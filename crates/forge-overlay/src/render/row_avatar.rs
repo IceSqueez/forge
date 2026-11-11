@@ -96,3 +96,53 @@ pub fn settle_chat_avatar(
         user_id: user_id.to_owned(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kinds::alert::AlertOverlayKind;
+    use crate::kinds::chat::ChatOverlayKind;
+
+    fn settled_platform(descriptor: &dyn OverlayKindDescriptor, given: &str) -> Option<Variant> {
+        let mut content = OverlayConfig::from([(PLATFORM.to_owned(), text(given))]);
+        settle_row_platform(descriptor, &mut content);
+        content.get(PLATFORM).cloned()
+    }
+
+    #[test]
+    fn a_chat_row_platform_in_any_case_or_padding_becomes_the_canonical_wire_name() {
+        for (given, canonical) in [
+            ("Twitch", "twitch"),
+            (" YouTube ", "youtube"),
+            ("kick", "kick"),
+            ("KICK", "kick"),
+        ] {
+            assert_eq!(
+                settled_platform(&ChatOverlayKind, given),
+                Some(text(canonical)),
+                "{given:?} must settle to {canonical:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chat_row_platform_naming_no_known_platform_is_blanked() {
+        for given in ["Mixer", "", "   "] {
+            assert_eq!(
+                settled_platform(&ChatOverlayKind, given),
+                Some(text("")),
+                "{given:?} must settle to an empty platform"
+            );
+        }
+    }
+
+    #[test]
+    fn a_non_chat_kind_keeps_its_platform_field_verbatim() {
+        for given in [" Twitch ", "Mixer"] {
+            assert_eq!(
+                settled_platform(&AlertOverlayKind, given),
+                Some(text(given))
+            );
+        }
+    }
+}

@@ -52,6 +52,14 @@ pub(crate) fn row_platform(content: &OverlayConfig) -> Option<PlatformId> {
     PlatformId::from_wire(read_str(content, PLATFORM).trim())
 }
 
+pub fn settle_row_platform(descriptor: &dyn OverlayKindDescriptor, content: &mut OverlayConfig) {
+    if descriptor.id() != KIND_ID {
+        return;
+    }
+    let canonical = row_platform(content).map_or("", PlatformId::as_str);
+    content.insert(PLATFORM.to_owned(), text(canonical));
+}
+
 pub fn page_avatar_url(platform: PlatformId, raw: &str) -> Option<String> {
     vetted_image_url(raw, image_hosts(platform))
 }

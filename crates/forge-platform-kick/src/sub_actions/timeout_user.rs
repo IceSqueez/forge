@@ -420,4 +420,26 @@ mod tests {
             Some("Alice".to_owned())
         );
     }
+
+    #[test]
+    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
+        let runner = TimeoutUserRunner::new(
+            Arc::new(KickModeration::new(
+                crate::test_support::unreachable_api(),
+                MemoryBanLedger::shared(),
+            )),
+            token_source(),
+            broadcaster_id_source(42),
+        );
+        let step = crate::viewer_step::viewer_step(
+            forge_platform_core::ViewerRef {
+                name: "Alice",
+                viewer_id: Some("777"),
+            },
+            &forge_platform_core::ViewerAction::Timeout { seconds: 604_800 },
+        )
+        .unwrap();
+
+        assert_eq!(runner.validate_config(&step.config).ok(), Some(()));
+    }
 }

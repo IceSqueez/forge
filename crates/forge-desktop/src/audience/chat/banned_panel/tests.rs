@@ -7,7 +7,7 @@ use forge_components::{Density, ThemeId};
 use forge_events::{Event, EventSource};
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
-    BanPageToken, UnbanAbility, UnbanRefusal,
+    BanPageToken, RestrictionStatusOutcome, UnbanAbility, UnbanRefusal,
 };
 use forge_registry::{
     RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRegistry, SubActionRunner,
@@ -73,6 +73,10 @@ impl BanListSource for FakeBans {
             .unwrap()
             .pop_front()
             .unwrap_or_else(|| outcome(&["1"], None))
+    }
+
+    async fn restriction_status(&self, _viewer_ids: &[String]) -> RestrictionStatusOutcome {
+        RestrictionStatusOutcome::Restricted(Vec::new())
     }
 }
 

@@ -309,4 +309,18 @@ mod tests {
             assert_eq!(body["snippet"]["banDurationSeconds"], expected, "{case}");
         }
     }
+
+    #[test]
+    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
+        let step = crate::viewer_step::viewer_step(
+            forge_platform_core::ViewerRef {
+                name: "Alice",
+                viewer_id: Some("UCviewer"),
+            },
+            &forge_platform_core::ViewerAction::Timeout { seconds: 86_400 },
+        )
+        .unwrap();
+
+        assert_eq!(runner().validate_config(&step.config).ok(), Some(()));
+    }
 }

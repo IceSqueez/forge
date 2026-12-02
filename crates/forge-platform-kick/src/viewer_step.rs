@@ -43,3 +43,30 @@ pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<Viewe
         ViewerAction::Shoutout | ViewerAction::Whisper(_) => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeout_rounds_seconds_up_to_whole_minutes_within_one_week() {
+        let viewer = ViewerRef {
+            name: "Alice",
+            viewer_id: Some("777"),
+        };
+        for (seconds, expected_minutes) in [
+            (-60, None),
+            (0, None),
+            (1, Some(1)),
+            (60, Some(1)),
+            (61, Some(2)),
+            (604_799, Some(10_080)),
+            (604_800, Some(10_080)),
+            (604_801, None),
+        ] {
+            let duration = viewer_step(viewer, &ViewerAction::Timeout { seconds })
+                .map(|step| step.config[config_keys::DURATION_MINUTES].clone());
+            assert_eq!(duration, expected_minutes.map(Variant::Int), "{seconds}");
+        }
+    }
+}

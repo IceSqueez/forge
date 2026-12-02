@@ -71,3 +71,72 @@ impl ViewerStep {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::TimeoutRange;
+
+    const TWO_WEEKS: i64 = 1_209_600;
+    const ONE_WEEK: i64 = 604_800;
+    const MINUTE: i64 = 60;
+
+    #[test]
+    fn contains_accepts_one_second_through_the_max_only() {
+        let range = TimeoutRange::new(TWO_WEEKS, 1);
+        for (seconds, expected) in [
+            (i64::MIN, false),
+            (-1, false),
+            (0, false),
+            (1, true),
+            (TWO_WEEKS - 1, true),
+            (TWO_WEEKS, true),
+            (TWO_WEEKS + 1, false),
+            (i64::MAX, false),
+        ] {
+            assert_eq!(range.contains(seconds), expected, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn clamp_on_whole_seconds_keeps_in_range_values_and_pins_the_ends() {
+        let range = TimeoutRange::new(TWO_WEEKS, 1);
+        for (seconds, expected) in [
+            (i64::MIN, 1),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+            (600, 600),
+            (TWO_WEEKS, TWO_WEEKS),
+            (TWO_WEEKS + 1, TWO_WEEKS),
+            (i64::MAX, TWO_WEEKS),
+        ] {
+            assert_eq!(range.clamp(seconds), expected, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn clamp_on_minute_granularity_rounds_up_to_the_next_whole_minute() {
+        let range = TimeoutRange::new(ONE_WEEK, MINUTE);
+        for (seconds, expected) in [
+            (0, MINUTE),
+            (1, MINUTE),
+            (59, MINUTE),
+            (60, MINUTE),
+            (61, 2 * MINUTE),
+            (ONE_WEEK - MINUTE + 1, ONE_WEEK),
+            (ONE_WEEK, ONE_WEEK),
+            (ONE_WEEK + 1, ONE_WEEK),
+            (i64::MAX, ONE_WEEK),
+        ] {
+            assert_eq!(range.clamp(seconds), expected, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn clamp_caps_at_the_largest_whole_step_not_above_an_unaligned_max() {
+        let range = TimeoutRange::new(150, MINUTE);
+        for (seconds, expected) in [(61, 120), (120, 120), (121, 120), (150, 120)] {
+            assert_eq!(range.clamp(seconds), expected, "{seconds}");
+        }
+    }
+}

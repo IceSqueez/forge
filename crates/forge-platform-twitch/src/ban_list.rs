@@ -687,4 +687,320 @@ mod tests {
             ),
         );
     }
+
+    fn ids(raw: &[&str]) -> Vec<String> {
+        raw.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    fn numbered_ids(count: usize) -> Vec<String> {
+        (0..count).map(|n| format!("2{n:08}")).collect()
+    }
+
+    fn user_ids_of(request: &HelixRequest) -> Vec<String> {
+        request
+            .query
+            .iter()
+            .filter(|(name, _)| name == "user_id")
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    fn restricted(viewer_id: &str, duration: BanDuration) -> ViewerRestriction {
+        ViewerRestriction {
+            viewer_id: viewer_id.to_owned(),
+            duration,
+            unban: UnbanAbility::Allowed,
+        }
+    }
+
+    fn sequenced(
+        responses: Vec<Result<Value, TwitchError>>,
+    ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
+        let transport = Arc::new(MockTransport::returning_sequence(responses));
+        let bundle = bundle(
+            Arc::clone(&transport) as Arc<dyn HelixTransport>,
+            BROADCASTER,
+        );
+        (transport, bundle)
+    }
+
+    #[tokio::test]
+    async fn restriction_status_asks_the_banned_users_endpoint_for_exactly_the_given_ids() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/helix/moderation/banned"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_json(page_of(
+                    vec![row_with(&[("expires_at", json!(EXPIRES_AT))])],
+                    json!({}),
+                )),
+            )
+            .mount(&server)
+            .await;
+        let bundle = over_http(&server, Arc::default());
+
+        let outcome = bundle
+            .restriction_status(&ids(&[VIEWER, "200000043"]))
+            .await;
+
+        let requests = server.received_requests().await.unwrap();
+        let mut query: Vec<(String, String)> = requests[0]
+            .url
+            .query_pairs()
+            .map(|(name, value)| (name.into_owned(), value.into_owned()))
+            .collect();
+        query.sort();
+        assert_eq!(
+            (outcome, query),
+            (
+                RestrictionStatusOutcome::Restricted(vec![restricted(
+                    VIEWER,
+                    BanDuration::Until(instant(BANNED_AT_UNIX + 600)),
+                )]),
+                vec![
+                    ("broadcaster_id".to_owned(), BROADCASTER.to_owned()),
+                    ("user_id".to_owned(), VIEWER.to_owned()),
+                    ("user_id".to_owned(), "200000043".to_owned()),
+                ],
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn restriction_status_asks_in_batches_of_at_most_a_hundred_ids() {
+        for (count, expected_batches) in [
+            (1, vec![1]),
+            (100, vec![100]),
+            (101, vec![100, 1]),
+            (200, vec![100, 100]),
+            (201, vec![100, 100, 1]),
+        ] {
+            let empty = || Ok(page_of(vec![], json!({})));
+            let (transport, bundle) = sequenced(vec![empty(), empty(), empty()]);
+
+            let outcome = bundle.restriction_status(&numbered_ids(count)).await;
+
+            let batches: Vec<usize> = (0..transport.call_count())
+                .map(|index| user_ids_of(&transport.request(index)).len())
+                .collect();
+            assert_eq!(
+                (outcome, batches),
+                (
+                    RestrictionStatusOutcome::Restricted(Vec::new()),
+                    expected_batches
+                ),
+                "{count} ids"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn restriction_status_trims_dedups_and_skips_blank_ids() {
+        let (transport, bundle) = answering(Ok(page_of(vec![], json!({}))));
+
+        bundle
+            .restriction_status(&ids(&[" 200000002 ", "200000001", "", "   ", "200000002"]))
+            .await;
+
+        let mut asked = user_ids_of(&transport.last_request());
+        asked.sort();
+        assert_eq!(asked, ["200000001", "200000002"]);
+    }
+
+    #[tokio::test]
+    async fn restriction_status_never_sends_page_size_or_cursor() {
+        let (transport, bundle) = answering(Ok(page_of(vec![], json!({}))));
+
+        bundle.restriction_status(&ids(&[VIEWER])).await;
+
+        let request = transport.last_request();
+        assert_eq!(
+            (
+                query_value(&request, "first"),
+                query_value(&request, "after")
+            ),
+            (None, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn restriction_status_without_usable_ids_reports_nobody_and_makes_no_request() {
+        for input in [ids(&[]), ids(&["", "  "])] {
+            let (transport, bundle) = answering(Err(TwitchError::RateLimited));
+
+            let outcome = bundle.restriction_status(&input).await;
+
+            assert_eq!(
+                (outcome, transport.call_count()),
+                (RestrictionStatusOutcome::Restricted(Vec::new()), 0),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn restriction_status_maps_permanent_bans_and_timeouts() {
+        let (_transport, bundle) = answering(Ok(page_of(
+            vec![
+                row_with(&[("user_id", json!("200000001"))]),
+                row_with(&[
+                    ("user_id", json!("200000002")),
+                    ("expires_at", json!(EXPIRES_AT)),
+                ]),
+            ],
+            json!({}),
+        )));
+
+        let outcome = bundle
+            .restriction_status(&ids(&["200000001", "200000002"]))
+            .await;
+
+        assert_eq!(
+            outcome,
+            RestrictionStatusOutcome::Restricted(vec![
+                restricted("200000001", BanDuration::Permanent),
+                restricted(
+                    "200000002",
+                    BanDuration::Until(instant(BANNED_AT_UNIX + 600))
+                ),
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn restriction_status_drops_unusable_rows_and_keeps_the_rest() {
+        let (_transport, bundle) = answering(Ok(page_of(
+            vec![
+                row_with(&[("user_id", json!(""))]),
+                row_with(&[
+                    ("user_id", json!("200000002")),
+                    ("expires_at", json!("soon")),
+                ]),
+                row_with(&[("user_id", json!("200000003"))]),
+            ],
+            json!({}),
+        )));
+
+        let outcome = bundle
+            .restriction_status(&ids(&["200000002", "200000003"]))
+            .await;
+
+        assert_eq!(
+            outcome,
+            RestrictionStatusOutcome::Restricted(vec![restricted(
+                "200000003",
+                BanDuration::Permanent
+            )])
+        );
+    }
+
+    #[tokio::test]
+    async fn restriction_status_merges_the_rows_of_every_batch() {
+        let viewers = numbered_ids(101);
+        let (_transport, bundle) = sequenced(vec![
+            Ok(page_of(
+                vec![row_with(&[("user_id", json!(viewers[0]))])],
+                json!({}),
+            )),
+            Ok(page_of(
+                vec![row_with(&[("user_id", json!(viewers[100]))])],
+                json!({}),
+            )),
+        ]);
+
+        let outcome = bundle.restriction_status(&viewers).await;
+
+        assert_eq!(
+            outcome,
+            RestrictionStatusOutcome::Restricted(vec![
+                restricted(&viewers[0], BanDuration::Permanent),
+                restricted(&viewers[100], BanDuration::Permanent),
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn restriction_status_is_unavailable_when_any_batch_fails() {
+        let forbidden = || {
+            Err(TwitchError::Http {
+                status: reqwest::StatusCode::FORBIDDEN.as_u16(),
+                body: String::new(),
+            })
+        };
+        let found = || Ok(page_of(vec![row()], json!({})));
+        for (label, responses, expected) in [
+            (
+                "first batch forbidden",
+                vec![forbidden(), found()],
+                BanListUnavailable::MissingScope,
+            ),
+            (
+                "second batch forbidden",
+                vec![found(), forbidden()],
+                BanListUnavailable::MissingScope,
+            ),
+            (
+                "second batch unparsable",
+                vec![found(), Ok(json!({ "data": "nope" }))],
+                BanListUnavailable::Transport,
+            ),
+        ] {
+            let (_transport, bundle) = sequenced(responses);
+
+            assert_eq!(
+                bundle.restriction_status(&numbered_ids(101)).await,
+                RestrictionStatusOutcome::Unavailable(expected),
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn restriction_status_maps_an_api_failure_like_the_ban_list() {
+        for (label, error, expected) in [
+            (
+                "no credentials",
+                TwitchError::Credentials("no twitch credentials".to_owned()),
+                BanListUnavailable::NotConnected,
+            ),
+            (
+                "rejected after refresh",
+                TwitchError::ReauthRequired,
+                BanListUnavailable::MissingScope,
+            ),
+            (
+                "500",
+                TwitchError::Http {
+                    status: reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
+                    body: String::new(),
+                },
+                BanListUnavailable::Transport,
+            ),
+        ] {
+            let (_transport, bundle) = answering(Err(error));
+
+            assert_eq!(
+                bundle.restriction_status(&ids(&[VIEWER])).await,
+                RestrictionStatusOutcome::Unavailable(expected),
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn restriction_status_is_a_transport_failure_when_the_body_is_not_a_banned_users_page() {
+        for (label, body) in [
+            ("null", Value::Null),
+            ("data is not a list", json!({ "data": "nope" })),
+            ("row is not an object", json!({ "data": [42] })),
+        ] {
+            let (_transport, bundle) = answering(Ok(body));
+
+            assert_eq!(
+                bundle.restriction_status(&ids(&[VIEWER])).await,
+                RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport),
+                "{label}"
+            );
+        }
+    }
 }

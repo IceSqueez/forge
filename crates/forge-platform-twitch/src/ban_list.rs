@@ -1,8 +1,10 @@
+use std::collections::BTreeSet;
+
 use crate::error::TwitchError;
 use async_trait::async_trait;
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
-    BanPageToken, UnbanAbility,
+    BanPageToken, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction,
 };
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -15,7 +17,9 @@ const BANNED_USERS_PATH: &str = "/helix/moderation/banned";
 const BROADCASTER_ID_PARAM: &str = "broadcaster_id";
 const FIRST_PARAM: &str = "first";
 const AFTER_PARAM: &str = "after";
+const USER_ID_PARAM: &str = "user_id";
 const MAX_PAGE_SIZE: u8 = 100;
+const MAX_USER_IDS_PER_LOOKUP: usize = 100;
 
 #[derive(Deserialize)]
 struct BannedUsersPage {
@@ -64,6 +68,14 @@ fn banned_users_request(broadcaster_id: &str, after: Option<&BanPageToken>) -> H
     }
 }
 
+fn restriction_request(broadcaster_id: &str, viewer_ids: &[&str]) -> HelixRequest {
+    viewer_ids.iter().fold(
+        HelixRequest::new(HelixMethod::Get, BANNED_USERS_PATH)
+            .query(BROADCASTER_ID_PARAM, broadcaster_id),
+        |request, viewer_id| request.query(USER_ID_PARAM, *viewer_id),
+    )
+}
+
 fn non_empty(raw: String) -> Option<String> {
     (!raw.is_empty()).then_some(raw)
 }
@@ -95,6 +107,21 @@ fn entry_from_row(row: BannedUserRow) -> Option<BanEntry> {
         duration,
         unban: UnbanAbility::Allowed,
     })
+}
+
+fn restrictions_from_response(response: serde_json::Value) -> Option<Vec<ViewerRestriction>> {
+    let page = serde_json::from_value::<BannedUsersPage>(response).ok()?;
+    Some(
+        page.data
+            .into_iter()
+            .filter_map(entry_from_row)
+            .map(|entry| ViewerRestriction {
+                viewer_id: entry.viewer_id,
+                duration: entry.duration,
+                unban: entry.unban,
+            })
+            .collect(),
+    )
 }
 
 fn page_from_response(response: serde_json::Value) -> BanListOutcome {
@@ -134,6 +161,35 @@ impl BanListSource for TwitchIntegrationBundle {
             Ok(response) => page_from_response(response),
             Err(error) => BanListOutcome::Unavailable(unavailability_of(&error)),
         }
+    }
+
+    async fn restriction_status(&self, viewer_ids: &[String]) -> RestrictionStatusOutcome {
+        let broadcaster_id = self.broadcaster_id();
+        let distinct: Vec<&str> = viewer_ids
+            .iter()
+            .map(|viewer_id| viewer_id.trim())
+            .filter(|viewer_id| !viewer_id.is_empty())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let mut restrictions = Vec::new();
+        for batch in distinct.chunks(MAX_USER_IDS_PER_LOOKUP) {
+            let response = match self
+                .helix()
+                .execute(restriction_request(broadcaster_id, batch))
+                .await
+            {
+                Ok(response) => response,
+                Err(error) => {
+                    return RestrictionStatusOutcome::Unavailable(unavailability_of(&error));
+                }
+            };
+            let Some(found) = restrictions_from_response(response) else {
+                return RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport);
+            };
+            restrictions.extend(found);
+        }
+        RestrictionStatusOutcome::Restricted(restrictions)
     }
 }
 

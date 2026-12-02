@@ -1,5 +1,6 @@
 use forge_platform_core::{
-    ChatLimits, EndpointSurface, IntegrationDeclaration, ViewerAction, ViewerRef, ViewerStep,
+    ChatLimits, EndpointSurface, IntegrationDeclaration, TimeoutRange, ViewerAction, ViewerRef,
+    ViewerStep,
 };
 use forge_types::{IntegrationId, MessageCatalog, PlatformId};
 
@@ -65,6 +66,14 @@ pub fn viewer_step(
         PlatformId::Twitch => forge_platform_twitch::viewer_step(viewer, action),
         PlatformId::YouTube => forge_platform_youtube::viewer_step(viewer, action),
         PlatformId::Kick => forge_platform_kick::viewer_step(viewer, action),
+    }
+}
+
+pub const fn timeout_range(platform: PlatformId) -> TimeoutRange {
+    match platform {
+        PlatformId::Twitch => forge_platform_twitch::TWITCH_TIMEOUT_RANGE,
+        PlatformId::YouTube => forge_platform_youtube::YOUTUBE_TIMEOUT_RANGE,
+        PlatformId::Kick => forge_platform_kick::KICK_TIMEOUT_RANGE,
     }
 }
 

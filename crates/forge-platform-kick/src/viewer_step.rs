@@ -1,10 +1,13 @@
-use forge_platform_core::{ViewerAction, ViewerRef, ViewerStep};
+use forge_platform_core::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};
 use forge_types::Variant;
 
-use crate::sub_actions::MAX_TIMEOUT_MINUTES;
 use crate::vocabulary::{config_keys, sub_action_ids};
 
 const SECONDS_PER_MINUTE: u64 = 60;
+const MAX_TIMEOUT_SECONDS: i64 = 604_800;
+
+pub const KICK_TIMEOUT_RANGE: TimeoutRange =
+    TimeoutRange::new(MAX_TIMEOUT_SECONDS, SECONDS_PER_MINUTE as i64);
 
 pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<ViewerStep> {
     let user_id = viewer.viewer_id.filter(|id| id.parse::<u64>().is_ok())?;
@@ -17,11 +20,9 @@ pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<Viewe
         ViewerAction::Timeout { seconds } => {
             let minutes = u64::try_from(*seconds)
                 .ok()
-                .filter(|seconds| *seconds >= 1)?
+                .filter(|_| KICK_TIMEOUT_RANGE.contains(*seconds))?
                 .div_ceil(SECONDS_PER_MINUTE);
-            let minutes = i64::try_from(minutes)
-                .ok()
-                .filter(|minutes| *minutes <= MAX_TIMEOUT_MINUTES)?;
+            let minutes = i64::try_from(minutes).ok()?;
             Some(ViewerStep::new(
                 sub_action_ids::MODERATION_TIMEOUT,
                 [

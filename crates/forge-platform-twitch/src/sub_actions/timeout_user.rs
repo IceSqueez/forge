@@ -13,11 +13,12 @@ use crate::account::identity::SelfIdentity;
 use crate::account::user_target::{InterpolatedTarget, UserTarget};
 use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
 use crate::step_failure;
+use crate::viewer_step::TWITCH_TIMEOUT_RANGE;
 use crate::vocabulary::{config_keys, sub_action_ids};
 
 const DEFAULT_DURATION_SECONDS: i64 = 600;
 const MIN_DURATION_SECONDS: i64 = 1;
-pub(crate) const MAX_DURATION_SECONDS: i64 = 1_209_600;
+const MAX_DURATION_SECONDS: i64 = TWITCH_TIMEOUT_RANGE.max_seconds();
 
 pub(crate) const TIMEOUT_DURATION: DurationField = DurationField {
     key: config_keys::DURATION_SECONDS,

@@ -62,7 +62,22 @@ pub enum BanListOutcome {
     Unavailable(BanListUnavailable),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewerRestriction {
+    pub viewer_id: String,
+    pub duration: BanDuration,
+    pub unban: UnbanAbility,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestrictionStatusOutcome {
+    Restricted(Vec<ViewerRestriction>),
+    Unavailable(BanListUnavailable),
+}
+
 #[async_trait]
 pub trait BanListSource: Send + Sync {
     async fn list_bans(&self, after: Option<&BanPageToken>) -> BanListOutcome;
+
+    async fn restriction_status(&self, viewer_ids: &[String]) -> RestrictionStatusOutcome;
 }

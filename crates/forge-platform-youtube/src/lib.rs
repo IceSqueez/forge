@@ -59,4 +59,4 @@ pub use chat::send_chat::YouTubeSendChat;
 pub use integration::{YOUTUBE_CHAT_LIMITS, YOUTUBE_INTEGRATION};
 pub use sub_actions::register_youtube_sub_actions;
 pub use triggers::register_youtube_triggers;
-pub use viewer_step::viewer_step;
+pub use viewer_step::{YOUTUBE_TIMEOUT_RANGE, viewer_step};

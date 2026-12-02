@@ -66,7 +66,7 @@ pub use oauth_client::{
 pub use sub_actions::register_twitch_sub_actions;
 pub use subscriptions::{SubStatus, SubscriptionTracker};
 pub use triggers::register_twitch_triggers;
-pub use viewer_step::viewer_step;
+pub use viewer_step::{TWITCH_TIMEOUT_RANGE, viewer_step};
 
 pub use assembly::TwitchSession;
 pub use auth::DeviceTiming;

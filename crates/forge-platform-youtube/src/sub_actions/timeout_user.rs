@@ -11,11 +11,12 @@ use forge_types::{ArgStack, SubActionTelemetry};
 use super::fields::CHANNEL_ID;
 use super::step_failure;
 use crate::chat::moderation::YouTubeModeration;
+use crate::viewer_step::YOUTUBE_TIMEOUT_RANGE;
 use crate::vocabulary::{config_keys, sub_action_ids};
 use forge_registry::interpolated_text;
 
 const MIN_TIMEOUT_SECONDS: i64 = 1;
-pub(crate) const MAX_TIMEOUT_SECONDS: i64 = 86_400;
+const MAX_TIMEOUT_SECONDS: i64 = YOUTUBE_TIMEOUT_RANGE.max_seconds();
 const DEFAULT_TIMEOUT_SECONDS: i64 = 300;
 
 const DURATION_SECONDS: DurationField = DurationField {

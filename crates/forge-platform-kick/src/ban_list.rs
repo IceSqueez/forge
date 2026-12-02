@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
-    BanPageToken, UnbanAbility,
+    BanPageToken, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction,
 };
-use forge_storage::{BAN_LEDGER_LIST_CAP, BanLedgerEntry};
+use forge_storage::{BAN_LEDGER_LIST_CAP, BanLedgerEntry, BanLedgerKey};
 use forge_types::PlatformId;
 use time::OffsetDateTime;
 
@@ -16,6 +16,16 @@ fn ban_entry_of(entry: BanLedgerEntry) -> BanEntry {
         reason: entry.reason,
         moderator: entry.moderator,
         created_at: Some(entry.banned_at),
+        duration: entry
+            .expires_at
+            .map_or(BanDuration::Permanent, BanDuration::Until),
+        unban: UnbanAbility::Allowed,
+    }
+}
+
+fn restriction_of(entry: BanLedgerEntry) -> ViewerRestriction {
+    ViewerRestriction {
+        viewer_id: entry.key.viewer_id,
         duration: entry
             .expires_at
             .map_or(BanDuration::Permanent, BanDuration::Until),
@@ -54,6 +64,37 @@ impl BanListSource for KickIntegrationBundle {
                 BanListOutcome::Unavailable(BanListUnavailable::Transport)
             }
         }
+    }
+
+    async fn restriction_status(&self, viewer_ids: &[String]) -> RestrictionStatusOutcome {
+        let broadcaster_user_id = match self.credentials_manager().load().await {
+            Ok(Some(credentials)) => credentials.user_id.to_string(),
+            Ok(None) => {
+                return RestrictionStatusOutcome::Unavailable(BanListUnavailable::NotConnected);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "kick credentials unreadable for the restriction status");
+                return RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport);
+            }
+        };
+        let now = OffsetDateTime::now_utc();
+        let mut restrictions = Vec::new();
+        for viewer_id in viewer_ids {
+            let key = BanLedgerKey {
+                platform: PlatformId::Kick,
+                channel_id: broadcaster_user_id.clone(),
+                viewer_id: viewer_id.clone(),
+            };
+            match self.platform().ban_ledger().get(&key, now).await {
+                Ok(Some(entry)) => restrictions.push(restriction_of(entry)),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "kick ban ledger lookup failed");
+                    return RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport);
+                }
+            }
+        }
+        RestrictionStatusOutcome::Restricted(restrictions)
     }
 }
 

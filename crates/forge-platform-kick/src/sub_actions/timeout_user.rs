@@ -14,11 +14,13 @@ use super::ban_reason::REASON;
 use super::fields::USER_ID;
 use super::step_failure;
 use crate::api::moderation::{BanNote, BanSubject, KickModeration};
+use crate::viewer_step::KICK_TIMEOUT_RANGE;
 use crate::vocabulary::{config_keys, sub_action_ids};
 use forge_registry::interpolated_text;
 
 const MIN_TIMEOUT_MINUTES: i64 = 1;
-pub(crate) const MAX_TIMEOUT_MINUTES: i64 = 10080;
+const MAX_TIMEOUT_MINUTES: i64 =
+    KICK_TIMEOUT_RANGE.max_seconds() / KICK_TIMEOUT_RANGE.granularity_seconds();
 const DEFAULT_TIMEOUT_MINUTES: i64 = 10;
 const SECONDS_PER_MINUTE: u64 = 60;
 

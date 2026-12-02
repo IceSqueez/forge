@@ -1,8 +1,13 @@
-use forge_platform_core::{ViewerAction, ViewerRef, ViewerStep};
+use forge_platform_core::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};
 use forge_types::Variant;
 
-use crate::sub_actions::MAX_DURATION_SECONDS;
 use crate::vocabulary::{config_keys, sub_action_ids};
+
+const LONGEST_TIMEOUT_SECONDS: i64 = 1_209_600;
+const TIMEOUT_GRANULARITY_SECONDS: i64 = 1;
+
+pub const TWITCH_TIMEOUT_RANGE: TimeoutRange =
+    TimeoutRange::new(LONGEST_TIMEOUT_SECONDS, TIMEOUT_GRANULARITY_SECONDS);
 
 pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<ViewerStep> {
     let user_id = viewer
@@ -26,20 +31,18 @@ pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<Viewe
                 ),
             ],
         )),
-        ViewerAction::Timeout { seconds } => {
-            (1..=MAX_DURATION_SECONDS).contains(seconds).then(|| {
-                ViewerStep::new(
-                    sub_action_ids::MODERATION_TIMEOUT_USER,
-                    [
-                        target,
-                        (
-                            config_keys::DURATION_SECONDS.to_owned(),
-                            Variant::Int(*seconds),
-                        ),
-                    ],
-                )
-            })
-        }
+        ViewerAction::Timeout { seconds } => TWITCH_TIMEOUT_RANGE.contains(*seconds).then(|| {
+            ViewerStep::new(
+                sub_action_ids::MODERATION_TIMEOUT_USER,
+                [
+                    target,
+                    (
+                        config_keys::DURATION_SECONDS.to_owned(),
+                        Variant::Int(*seconds),
+                    ),
+                ],
+            )
+        }),
         ViewerAction::Ban => Some(ViewerStep::new(
             sub_action_ids::MODERATION_BAN_USER,
             [target],

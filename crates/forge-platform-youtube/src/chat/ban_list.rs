@@ -1,29 +1,37 @@
 use async_trait::async_trait;
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
-    BanPageToken, UnbanAbility, UnbanRefusal,
+    BanPageToken, RestrictionStatusOutcome, UnbanAbility, UnbanRefusal, ViewerRestriction,
 };
-use forge_storage::{BAN_LEDGER_LIST_CAP, BanLedgerEntry};
+use forge_storage::{BAN_LEDGER_LIST_CAP, BanLedgerEntry, BanLedgerKey};
 use forge_types::PlatformId;
 use time::OffsetDateTime;
 
 use crate::builtin::YouTubeIntegrationBundle;
 
+fn unban_ability_of(entry: &BanLedgerEntry) -> UnbanAbility {
+    if entry.platform_ban_id.is_some() {
+        UnbanAbility::Allowed
+    } else {
+        UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge)
+    }
+}
+
+fn duration_of(entry: &BanLedgerEntry) -> BanDuration {
+    entry
+        .expires_at
+        .map_or(BanDuration::Permanent, BanDuration::Until)
+}
+
 fn ban_entry_of(entry: BanLedgerEntry) -> BanEntry {
     BanEntry {
-        unban: if entry.platform_ban_id.is_some() {
-            UnbanAbility::Allowed
-        } else {
-            UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge)
-        },
+        unban: unban_ability_of(&entry),
+        duration: duration_of(&entry),
         viewer_id: entry.key.viewer_id,
         name: entry.viewer_name,
         reason: entry.reason,
         moderator: entry.moderator,
         created_at: Some(entry.banned_at),
-        duration: entry
-            .expires_at
-            .map_or(BanDuration::Permanent, BanDuration::Until),
     }
 }
 
@@ -62,6 +70,37 @@ impl BanListSource for YouTubeIntegrationBundle {
                 BanListOutcome::Unavailable(BanListUnavailable::Transport)
             }
         }
+    }
+
+    async fn restriction_status(&self, viewer_ids: &[String]) -> RestrictionStatusOutcome {
+        let platform = self.platform();
+        let broadcaster_channel_id = platform.channel_id();
+        if broadcaster_channel_id.is_empty() {
+            return RestrictionStatusOutcome::Unavailable(BanListUnavailable::NotConnected);
+        }
+        let now = OffsetDateTime::now_utc();
+        let ledger = platform.ban_ledger();
+        let mut restrictions = Vec::new();
+        for viewer_id in viewer_ids {
+            let key = BanLedgerKey {
+                platform: PlatformId::YouTube,
+                channel_id: broadcaster_channel_id.clone(),
+                viewer_id: viewer_id.clone(),
+            };
+            match ledger.get(&key, now).await {
+                Ok(Some(entry)) => restrictions.push(ViewerRestriction {
+                    unban: unban_ability_of(&entry),
+                    duration: duration_of(&entry),
+                    viewer_id: entry.key.viewer_id,
+                }),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(%error, "youtube ban ledger lookup failed");
+                    return RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport);
+                }
+            }
+        }
+        RestrictionStatusOutcome::Restricted(restrictions)
     }
 }
 

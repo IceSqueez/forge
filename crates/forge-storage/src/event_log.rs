@@ -66,16 +66,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reading_the_retention_clamps_stored_values_to_one_through_365_days() {
+    async fn reading_the_retention_clamps_stored_values_to_one_through_30_days() {
         for (raw, expected) in [
             ("0", 1),
             ("1", 1),
             ("2", 2),
-            ("364", 364),
-            ("365", 365),
-            ("366", 365),
-            ("4294967295", 365),
-            (" 30 ", 30),
+            ("29", 29),
+            ("30", 30),
+            ("31", 30),
+            ("365", 30),
+            ("4294967295", 30),
+            (" 20 ", 20),
         ] {
             assert_eq!(stored_raw(Some(raw)).await, expected, "stored {raw:?}");
         }
@@ -91,7 +92,7 @@ mod tests {
     #[tokio::test]
     async fn setting_the_retention_stores_the_clamped_value() {
         let mut stored = Vec::new();
-        for days in [0, 1, 365, 366] {
+        for days in [0, 1, 30, 31, 365] {
             let repo = MemorySettings::new();
             set_event_log_retention_days(&repo, days).await.unwrap();
             stored.push(
@@ -102,7 +103,7 @@ mod tests {
 
         assert_eq!(
             stored,
-            ["1", "1", "365", "365"]
+            ["1", "1", "30", "30", "30"]
                 .map(|v| Some(v.to_owned()))
                 .to_vec()
         );

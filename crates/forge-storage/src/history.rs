@@ -85,17 +85,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_stored_action_history_retention_reads_clamped_to_seven_through_365_days() {
+    async fn a_stored_action_history_retention_reads_clamped_to_seven_through_30_days() {
         for (raw, expected) in [
             ("0", 7),
             ("6", 7),
             ("7", 7),
             ("8", 8),
-            ("364", 364),
-            ("365", 365),
-            ("366", 365),
-            ("4294967295", 365),
-            (" 30 ", 30),
+            ("29", 29),
+            ("30", 30),
+            ("31", 30),
+            ("365", 30),
+            ("4294967295", 30),
+            (" 20 ", 20),
         ] {
             assert_eq!(
                 read_back(Some(raw), Some(1)).await,
@@ -111,12 +112,13 @@ mod tests {
         for (raw, event_log_days, expected) in [
             (None, None, 7),
             (None, Some(3), 7),
+            (None, Some(20), 20),
             (None, Some(30), 30),
-            (None, Some(365), 365),
-            (Some(""), Some(30), 30),
-            (Some("abc"), Some(30), 30),
+            (None, Some(365), 30),
+            (Some(""), Some(20), 20),
+            (Some("abc"), Some(20), 20),
             (Some("-5"), Some(3), 7),
-            (Some("1.5"), Some(30), 30),
+            (Some("1.5"), Some(20), 20),
         ] {
             assert_eq!(
                 read_back(raw, event_log_days).await,
@@ -129,7 +131,7 @@ mod tests {
     #[tokio::test]
     async fn setting_the_action_history_retention_stores_the_clamped_value() {
         let mut stored = Vec::new();
-        for days in [0, 6, 7, 365, 366] {
+        for days in [0, 6, 7, 30, 31, 365] {
             let repo = MemorySettings::new();
             set_action_history_retention_days(&repo, days)
                 .await
@@ -142,7 +144,7 @@ mod tests {
 
         assert_eq!(
             stored,
-            ["7", "7", "7", "365", "365"]
+            ["7", "7", "7", "30", "30", "30"]
                 .map(|v| Some(v.to_owned()))
                 .to_vec()
         );

@@ -131,6 +131,7 @@ mod tests {
     };
     use forge_overlay::kinds::alert::AlertOverlayKind;
     use forge_overlay::kinds::chat::ChatOverlayKind;
+    use forge_overlay::kinds::latest::LatestOverlayKind;
     use forge_overlay::{
         ConfigSection, DeliveryDisposition, PageAssets, PreviewComposition, SectionedField,
     };
@@ -275,5 +276,76 @@ mod tests {
         let carried = carried_config(&GuardedLook, &before);
 
         assert_eq!(keys(&carried), vec![GUARDED, GUARDED_VALUE]);
+    }
+
+    fn section_of(specs: &[SectionedField], key: &str) -> ConfigSection {
+        specs
+            .iter()
+            .find(|sectioned| sectioned.field.key() == key)
+            .unwrap_or_else(|| panic!("no field {key} in the panel"))
+            .section
+    }
+
+    fn undelivered_content_keys(fields: &[SectionedField]) -> Vec<&'static str> {
+        fields
+            .iter()
+            .filter(|sectioned| sectioned.section == ConfigSection::Content && !sectioned.delivered)
+            .map(|sectioned| sectioned.field.key())
+            .collect()
+    }
+
+    #[test]
+    fn a_content_field_no_step_delivers_moves_to_the_card_section_for_looks_fed_by_steps() {
+        for (label, descriptor) in [
+            ("alert", &AlertOverlayKind as &dyn OverlayKindDescriptor),
+            ("chat", &ChatOverlayKind),
+        ] {
+            let declared = undelivered_content_keys(&descriptor.config_fields());
+            assert!(
+                !declared.is_empty(),
+                "{label} declares no undelivered content field, so the move is not exercised"
+            );
+
+            let specs = panel_specs(descriptor);
+
+            for key in declared {
+                assert_eq!(
+                    section_of(&specs, key),
+                    ConfigSection::Card,
+                    "{label} field {key} stayed under Content although no step can send it"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_content_field_a_step_delivers_stays_in_the_content_section() {
+        let specs = panel_specs(&AlertOverlayKind);
+
+        assert_eq!(section_of(&specs, HEADLINE), ConfigSection::Content);
+    }
+
+    #[test]
+    fn a_slot_bound_look_keeps_every_content_field_where_the_look_declares_it() {
+        let declared = LatestOverlayKind.config_fields();
+        assert!(
+            !undelivered_content_keys(&declared).is_empty(),
+            "the latest look declares no undelivered content field, so the exemption is not exercised"
+        );
+
+        let specs = panel_specs(&LatestOverlayKind);
+
+        for sectioned in &specs {
+            let original = declared
+                .iter()
+                .find(|d| d.field.key() == sectioned.field.key())
+                .expect("the panel shows only declared fields");
+            assert_eq!(
+                sectioned.section,
+                original.section,
+                "slot-bound field {} was moved",
+                sectioned.field.key()
+            );
+        }
     }
 }

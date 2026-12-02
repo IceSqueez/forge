@@ -2116,4 +2116,29 @@ pub(crate) mod tests {
             "only the sections holding a field, plus timing with its test fire, may show"
         );
     }
+
+    #[gpui::test]
+    fn the_edited_config_carries_an_unsaved_edit_over_every_default_while_the_pending_one_stays_sparse(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::new(cx, OverlayConfig::new());
+        fixture.type_into(cx, HEADLINE, EDITED_HEADLINE);
+
+        let (edited, pending) = fixture.panel().update(cx, |panel, cx| {
+            (panel.edited_config(cx), panel.pending_config(cx))
+        });
+
+        assert_eq!(
+            edited,
+            config(&[
+                (HEADLINE, Variant::String(EDITED_HEADLINE.into())),
+                (TEXT_COLOR, Variant::String("mauve".into())),
+                (BORDER_COLOR, Variant::String("mauve".into())),
+            ])
+        );
+        assert_eq!(
+            pending,
+            config(&[(HEADLINE, Variant::String(EDITED_HEADLINE.into()))])
+        );
+    }
 }

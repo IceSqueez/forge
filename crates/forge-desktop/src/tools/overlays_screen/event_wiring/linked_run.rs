@@ -212,3 +212,190 @@ impl LinkedRunHost {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_components::{Density, Presentation, ThemeId};
+    use forge_storage::{MockQueueRepo, MockTriggerInstanceRepo};
+    use forge_types::TriggerInstance;
+
+    use super::*;
+    use crate::automation::test_run::{WatchedRig, toasts};
+    use crate::test_support::{StubActions, StubHistory, action_running, trigger_of};
+
+    fn ids(count: usize) -> Vec<ActionId> {
+        (0..count).map(|_| ActionId::new()).collect()
+    }
+
+    fn detail_with(triggers: Vec<TriggerInstance>) -> ActionDetail {
+        ActionDetail {
+            action: action_running("Scene", Vec::new()),
+            trigger_instances: triggers,
+            sub_action_avg_ms: Vec::new(),
+            last_step_outcomes: Vec::new(),
+        }
+    }
+
+    fn disabled(kind_id: &str) -> TriggerInstance {
+        TriggerInstance {
+            enabled: false,
+            ..trigger_of(kind_id)
+        }
+    }
+
+    #[test]
+    fn linked_actions_tell_none_from_one_from_several() {
+        let one = ids(1);
+        assert_eq!(LinkedActions::of(Vec::new()), LinkedActions::Unlinked);
+        assert_eq!(LinkedActions::of(one.clone()), LinkedActions::One(one[0]));
+        assert_eq!(LinkedActions::of(ids(2)), LinkedActions::Several);
+        assert_eq!(LinkedActions::of(ids(3)), LinkedActions::Several);
+    }
+
+    #[test]
+    fn a_relaunch_keeps_the_trigger_the_user_picked_while_a_first_run_takes_the_first_enabled_one()
+    {
+        let detail = detail_with(vec![disabled("a"), trigger_of("b"), trigger_of("c")]);
+
+        assert_eq!(TriggerPick::FirstEnabled.resolve(&detail), Some(1));
+        assert_eq!(TriggerPick::Chosen(Some(2)).resolve(&detail), Some(2));
+        assert_eq!(
+            TriggerPick::Chosen(None).resolve(&detail),
+            None,
+            "a user who ran with no trigger must not be moved onto one"
+        );
+    }
+
+    fn host_over(cx: &mut gpui::TestAppContext, rig: &WatchedRig) -> Entity<LinkedRunHost> {
+        cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
+        let handles = LinkedRunLaunch {
+            actions: Arc::new(ActionsService::new(
+                Arc::new(StubActions),
+                Arc::new(MockQueueRepo::new()),
+                Arc::new(StubHistory),
+                Arc::new(MockTriggerInstanceRepo::new()),
+            )),
+            triggers: Arc::new(TriggerRegistry::new()),
+            sub_actions: Arc::new(SubActionRegistry::new()),
+            bus: Arc::clone(&rig.bus),
+            scheduler: rig.scheduler.clone(),
+            rt_handle: rig.rt.handle().clone(),
+        };
+        cx.update(|cx| cx.new(|cx| LinkedRunHost::new(handles, cx)))
+    }
+
+    fn detail_of(rig: &WatchedRig) -> ActionDetail {
+        ActionDetail {
+            action: rig.action.clone(),
+            trigger_instances: Vec::new(),
+            sub_action_avg_ms: Vec::new(),
+            last_step_outcomes: Vec::new(),
+        }
+    }
+
+    fn open_now(
+        cx: &mut gpui::TestAppContext,
+        host: &Entity<LinkedRunHost>,
+        rig: &WatchedRig,
+    ) -> Entity<TestRunModal> {
+        host.update(cx, |host, cx| {
+            let ticket = host.opening.next();
+            host.settle_open(ticket, TriggerPick::FirstEnabled, Ok(detail_of(rig)), cx);
+        });
+        let modal = host
+            .read_with(cx, |host, _| host.modal())
+            .expect("the run opens");
+        rig.settle_until_step_runs(cx, &modal);
+        modal
+    }
+
+    #[gpui::test]
+    fn a_load_that_a_newer_open_overtook_never_shows_its_modal(cx: &mut gpui::TestAppContext) {
+        let rig = WatchedRig::new(cx);
+        let host = host_over(cx, &rig);
+
+        host.update(cx, |host, cx| {
+            let stale = host.opening.next();
+            host.opening.next();
+            host.settle_open(stale, TriggerPick::FirstEnabled, Ok(detail_of(&rig)), cx);
+        });
+
+        assert!(!host.read_with(cx, |host, _| host.is_open()));
+    }
+
+    #[gpui::test]
+    fn a_closed_modal_leaves_the_host_without_one(cx: &mut gpui::TestAppContext) {
+        let rig = WatchedRig::new(cx);
+        let host = host_over(cx, &rig);
+        let modal = open_now(cx, &host, &rig);
+        let id = rig.action.id;
+
+        modal.update(cx, |_, cx| cx.emit(TestRunEvent::Closed(id)));
+
+        assert!(!host.read_with(cx, |host, _| host.is_open()));
+        assert!(toasts(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn a_failed_modal_leaves_the_host_without_one_and_toasts_the_reason(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let host = host_over(cx, &rig);
+        let modal = open_now(cx, &host, &rig);
+
+        modal.update(cx, |_, cx| {
+            cx.emit(TestRunEvent::Failed("disk on fire".to_owned()))
+        });
+
+        assert!(!host.read_with(cx, |host, _| host.is_open()));
+        let shown = toasts(cx);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, ToastKind::Error);
+        assert!(shown[0].1.contains("disk on fire"), "{}", shown[0].1);
+    }
+
+    #[gpui::test]
+    fn replacing_a_running_modal_lets_the_old_run_report_its_end_in_the_background(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let host = host_over(cx, &rig);
+        let first = open_now(cx, &host, &rig);
+
+        let second = open_now(cx, &host, &rig);
+        rig.open_gate();
+        rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+
+        assert_ne!(first.entity_id(), second.entity_id());
+        assert_eq!(
+            toasts(cx)
+                .into_iter()
+                .map(|(kind, _)| kind)
+                .collect::<Vec<_>>(),
+            vec![ToastKind::Success]
+        );
+    }
+
+    #[gpui::test]
+    fn releasing_the_host_mid_run_lets_the_run_report_its_end_in_the_background(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let host = host_over(cx, &rig);
+        open_now(cx, &host, &rig);
+
+        drop(host);
+        cx.run_until_parked();
+        rig.open_gate();
+        rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+
+        assert_eq!(
+            toasts(cx)
+                .into_iter()
+                .map(|(kind, _)| kind)
+                .collect::<Vec<_>>(),
+            vec![ToastKind::Success]
+        );
+    }
+}

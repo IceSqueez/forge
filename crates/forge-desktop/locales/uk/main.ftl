@@ -2635,6 +2635,7 @@ integration_settings_coming_soon = Налаштування зʼявляться
 integration_control_failed = Команда керування не виконалася
 integration_sign_out_failed = Не вдалося вийти з { $name }: збережені облікові дані не вдалося видалити
 integration_sign_out_still_connected = Вихід із { $name } виконано, але поточне підключення не вдалося закрити. Перезапустіть forge, якщо воно залишиться активним.
+integration_sign_out_data_erasure_pending = Вихід із { $name } виконано, але збережені для нього дані поки не вдалося видалити. forge спробує ще раз під час наступного запуску.
 integration_signing_out = Вихід...
 integration_quick_action_failed = Швидка дія не виконалася
 integration_row_action_failed = Не вдалося виконати дію рядка: { $error }

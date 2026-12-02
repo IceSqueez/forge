@@ -1,13 +1,23 @@
 use forge_types::PlatformId;
 
-use crate::settings::core_settings::PLATFORM_SIGN_OUT_PENDING;
-use crate::settings::typed::{family_members, reset_family_setting, write_family_setting};
+use crate::settings::core_settings::{
+    PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN, PLATFORM_SIGN_OUT_PENDING,
+};
+use crate::settings::typed::{
+    family_members, read_family_setting, reset_family_setting, write_family_setting,
+};
 use crate::{SettingsRepo, StorageError};
 
 pub async fn record_sign_out_intent(
     settings: &dyn SettingsRepo,
     platform: PlatformId,
 ) -> Result<(), StorageError> {
+    reset_family_setting(
+        settings,
+        &PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN,
+        platform.as_str(),
+    )
+    .await?;
     write_family_setting(
         settings,
         &PLATFORM_SIGN_OUT_PENDING,
@@ -17,13 +27,43 @@ pub async fn record_sign_out_intent(
     .await
 }
 
+pub async fn record_sign_out_credentials_forgotten(
+    settings: &dyn SettingsRepo,
+    platform: PlatformId,
+) -> Result<(), StorageError> {
+    write_family_setting(
+        settings,
+        &PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN,
+        platform.as_str(),
+        &true,
+    )
+    .await
+}
+
+pub async fn sign_out_credentials_forgotten(
+    settings: &dyn SettingsRepo,
+    platform: PlatformId,
+) -> Result<bool, StorageError> {
+    read_family_setting(
+        settings,
+        &PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN,
+        platform.as_str(),
+    )
+    .await
+}
+
 pub async fn clear_sign_out_intent(
     settings: &dyn SettingsRepo,
     platform: PlatformId,
 ) -> Result<(), StorageError> {
-    reset_family_setting(settings, &PLATFORM_SIGN_OUT_PENDING, platform.as_str())
-        .await
-        .map(drop)
+    reset_family_setting(settings, &PLATFORM_SIGN_OUT_PENDING, platform.as_str()).await?;
+    reset_family_setting(
+        settings,
+        &PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN,
+        platform.as_str(),
+    )
+    .await
+    .map(drop)
 }
 
 pub async fn pending_sign_outs(

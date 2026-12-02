@@ -137,13 +137,19 @@ impl IntegrationDetail {
                 this.live.signing_out = false;
                 match result {
                     Ok(outcome) => {
-                        if outcome == SignOutOutcome::StillConnected {
+                        let warning = match outcome {
+                            SignOutOutcome::Disconnected => None,
+                            SignOutOutcome::StillConnected => {
+                                Some("integration_sign_out_still_connected")
+                            }
+                            SignOutOutcome::DataErasurePending => {
+                                Some("integration_sign_out_data_erasure_pending")
+                            }
+                        };
+                        if let Some(key) = warning {
                             cx.push_toast(
                                 ToastKind::Warn,
-                                tr!(
-                                    "integration_sign_out_still_connected",
-                                    name = this.shown.display_name.clone()
-                                ),
+                                tr!(key, name = this.shown.display_name.clone()),
                             );
                         }
                         this.apply_signed_out(cx);

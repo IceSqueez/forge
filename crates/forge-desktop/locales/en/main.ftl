@@ -2572,6 +2572,7 @@ integration_settings_coming_soon = Settings coming soon
 integration_control_failed = Control command failed
 integration_sign_out_failed = Could not sign out of { $name }: the saved credentials could not be removed
 integration_sign_out_still_connected = Signed out of { $name }, but its live connection could not be closed. Restart forge if it stays connected.
+integration_sign_out_data_erasure_pending = Signed out of { $name }, but the data stored for it could not be deleted yet. forge tries again at the next start.
 integration_signing_out = Signing out...
 integration_quick_action_failed = Quick action failed
 integration_row_action_failed = Could not run that row action: { $error }

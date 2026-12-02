@@ -10,7 +10,8 @@ use forge_platform_core::{
 use forge_runtime::{FollowKnowledgeHandle, IntegrationSupervisor};
 use forge_storage::{
     CredentialsRepo, DataProvider, PlatformDataErasure as ErasedRows, SettingsRepo, StorageError,
-    clear_sign_out_intent, pending_sign_outs, record_sign_out_intent,
+    clear_sign_out_intent, pending_sign_outs, record_sign_out_credentials_forgotten,
+    record_sign_out_intent, sign_out_credentials_forgotten,
 };
 use forge_types::{IntegrationId, PlatformId};
 use futures_util::future::BoxFuture;
@@ -26,6 +27,13 @@ const STORED_ERASURE_BUDGET: Duration = Duration::from_secs(120);
 pub enum SignOutOutcome {
     Disconnected,
     StillConnected,
+    DataErasurePending,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StoredErasure {
+    Done,
+    Deferred,
 }
 
 async fn forget_then_disconnect<F, T, E>(
@@ -215,7 +223,70 @@ impl SignOutErasure {
         Ok(())
     }
 
-    async fn erase(&self, platform: PlatformId) {
+    async fn forget_for_sign_out(
+        &self,
+        platform: PlatformId,
+        forget: impl Future<Output = Result<(), PlatformError>>,
+    ) -> Result<(), PlatformError> {
+        match self.forget_sealing_grants(platform, forget).await {
+            Ok(()) => {
+                self.mark_credentials_forgotten(platform).await;
+                Ok(())
+            }
+            Err(error) => {
+                if let Err(cleared) = clear_sign_out_intent(self.intents.as_ref(), platform).await {
+                    tracing::warn!(
+                        platform = platform.as_str(),
+                        error = %cleared,
+                        "intent of a failed sign-out not cleared"
+                    );
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn mark_credentials_forgotten(&self, platform: PlatformId) {
+        if let Err(error) =
+            record_sign_out_credentials_forgotten(self.intents.as_ref(), platform).await
+        {
+            tracing::error!(
+                platform = platform.as_str(),
+                %error,
+                "sign-out progress not recorded; a later sign-in may be undone at next start"
+            );
+        }
+    }
+
+    async fn resume(&self, platform: PlatformId, forget: &ForgetCredentials) {
+        let forgotten = match sign_out_credentials_forgotten(self.intents.as_ref(), platform).await
+        {
+            Ok(forgotten) => forgotten,
+            Err(error) => {
+                tracing::error!(
+                    platform = platform.as_str(),
+                    %error,
+                    "interrupted sign-out progress unreadable"
+                );
+                return;
+            }
+        };
+        if !forgotten {
+            self.stage_grants(platform).await;
+            if let Err(error) = self.forget_sealing_grants(platform, forget()).await {
+                tracing::error!(
+                    platform = platform.as_str(),
+                    %error,
+                    "interrupted sign-out could not forget credentials"
+                );
+                return;
+            }
+            self.mark_credentials_forgotten(platform).await;
+        }
+        self.erase(platform).await;
+    }
+
+    async fn erase(&self, platform: PlatformId) -> StoredErasure {
         if tokio::time::timeout(PERSIST_PUBLISHED_BUDGET, self.published.persist_published())
             .await
             .is_err()
@@ -234,26 +305,29 @@ impl SignOutErasure {
                     rows = erased.total_rows(),
                     "stored platform data erased"
                 );
-                true
+                StoredErasure::Done
             }
             Ok(Err(error)) => {
                 tracing::error!(platform = platform.as_str(), %error, "stored platform data erasure failed");
-                false
+                StoredErasure::Deferred
             }
             Err(_) => {
                 tracing::error!(
                     platform = platform.as_str(),
                     "stored platform data erasure timed out"
                 );
-                false
+                StoredErasure::Deferred
             }
         };
         for erasure in &self.in_memory {
             erasure.erase(platform).await;
         }
-        if stored && let Err(error) = clear_sign_out_intent(self.intents.as_ref(), platform).await {
+        if stored == StoredErasure::Done
+            && let Err(error) = clear_sign_out_intent(self.intents.as_ref(), platform).await
+        {
             tracing::warn!(platform = platform.as_str(), %error, "sign-out intent not cleared");
         }
+        stored
     }
 }
 
@@ -320,19 +394,7 @@ impl IntegrationSignOut {
                 platform = platform.as_str(),
                 "resuming an interrupted sign-out"
             );
-            erasure.stage_grants(platform).await;
-            if let Err(error) = erasure
-                .forget_sealing_grants(platform, (route.forget)())
-                .await
-            {
-                tracing::error!(
-                    platform = platform.as_str(),
-                    %error,
-                    "interrupted sign-out could not forget credentials"
-                );
-                continue;
-            }
-            erasure.erase(platform).await;
+            erasure.resume(platform, &route.forget).await;
         }
     }
 }
@@ -383,6 +445,12 @@ impl SignOutEntry {
                     None => {}
                 }
                 let outcome = match &erasing {
+                    Some((erasure, platform)) if erases_data => {
+                        erasure
+                            .forget_for_sign_out(*platform, (route.forget)())
+                            .await?;
+                        SignOutOutcome::Disconnected
+                    }
                     Some((erasure, platform)) => {
                         erasure
                             .forget_sealing_grants(*platform, (route.forget)())
@@ -392,12 +460,15 @@ impl SignOutEntry {
                     None => forget_then_disconnect((route.forget)(), None).await?,
                 };
                 slots.rebuild(&id).await;
-                if let Some((erasure, platform)) = &erasing
-                    && erases_data
-                {
-                    erasure.erase(*platform).await;
+                match &erasing {
+                    Some((erasure, platform)) if erases_data => {
+                        Ok(match erasure.erase(*platform).await {
+                            StoredErasure::Done => outcome,
+                            StoredErasure::Deferred => SignOutOutcome::DataErasurePending,
+                        })
+                    }
+                    _ => Ok(outcome),
                 }
-                Ok(outcome)
             }
         }
     }

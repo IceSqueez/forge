@@ -20,6 +20,7 @@ mod scheduled_run;
 mod schema_file;
 mod script;
 pub mod settings;
+mod sign_out_intent;
 mod soundboard;
 #[cfg(feature = "settings-test-support")]
 pub mod test_support;
@@ -118,6 +119,7 @@ pub use settings::{
     set_voice_gate_threshold, set_voice_test_text, stored_display_formats, synthesis_defaults,
     take_credentials_key_loss, voice_gate_settings, voice_test_text,
 };
+pub use sign_out_intent::{clear_sign_out_intent, pending_sign_outs, record_sign_out_intent};
 pub use soundboard::{CLIP_SOURCE_SLOT, SoundboardClipsRepo, StoredClip, clip_source_referrer};
 pub use transit::{GlobalTransit, GlobalsExport};
 pub use trigger_instance::{TriggerChanges, TriggerInstanceRepo, TriggerWiring};

@@ -29,6 +29,8 @@ use crate::integrations::{
     kick_builtin_object, publisher, spawn_connect, twitch_builtin_object, youtube_builtin_object,
 };
 use crate::obs_stream_wake::spawn_obs_stream_wake;
+use crate::parked_revokers::{parked_kick, parked_twitch, parked_youtube};
+use crate::pending_revocation::ParkedRevoker;
 use crate::platform_identities::OAuthClientIdentity;
 use forge_hotkey::HotkeyReconciler;
 use forge_hotkey::bound_hotkey_combos;
@@ -62,6 +64,7 @@ pub(crate) struct TwitchFactory {
     bus: Arc<EventBus>,
     assembly: forge_platform_twitch::TwitchAssembly,
     channel_emotes: Option<forge_emotes::ChannelEmotes>,
+    parked_revoker: Option<ParkedRevoker>,
 }
 
 pub(crate) struct ChatImageBooks<'a> {
@@ -77,6 +80,7 @@ pub(crate) fn wire_twitch(
     client_id: String,
     books: ChatImageBooks<'_>,
 ) -> Option<TwitchFactory> {
+    let parked_revoker = parked_twitch(endpoints, &creds_of(backend), client_id.clone());
     let assembly = forge_platform_twitch::TwitchAssembly::new(
         sub_actions,
         creds_of(backend),
@@ -99,6 +103,7 @@ pub(crate) fn wire_twitch(
         bus: Arc::clone(bus),
         assembly,
         channel_emotes,
+        parked_revoker,
     })
 }
 
@@ -115,6 +120,10 @@ impl TwitchFactory {
         &self,
     ) -> Arc<forge_platform_twitch::TwitchCredentialsManager> {
         self.assembly.credentials_manager()
+    }
+
+    pub(crate) fn parked_revoker(&self) -> Option<ParkedRevoker> {
+        self.parked_revoker.clone()
     }
 }
 
@@ -192,6 +201,7 @@ pub(crate) struct YouTubeFactory {
     assembly: forge_platform_youtube::YouTubeAssembly,
     bus: Arc<EventBus>,
     creds: Arc<dyn CredentialsRepo>,
+    parked_revoker: Option<ParkedRevoker>,
 }
 
 pub(crate) fn wire_youtube(
@@ -203,6 +213,12 @@ pub(crate) fn wire_youtube(
     avatars: &ChatAvatars,
 ) -> Option<YouTubeFactory> {
     let creds = creds_of(backend);
+    let parked_revoker = parked_youtube(
+        endpoints,
+        &creds,
+        publisher(bus),
+        (identity.client_id.clone(), identity.client_secret.clone()),
+    );
     let assembly = forge_platform_youtube::YouTubeAssembly::new(
         endpoints,
         publisher(bus),
@@ -216,6 +232,7 @@ pub(crate) fn wire_youtube(
         assembly,
         bus: Arc::clone(bus),
         creds,
+        parked_revoker,
     })
 }
 
@@ -228,6 +245,10 @@ impl YouTubeFactory {
         &self,
     ) -> Arc<forge_platform_youtube::YouTubeCredentialsManager> {
         self.assembly.credentials_manager()
+    }
+
+    pub(crate) fn parked_revoker(&self) -> Option<ParkedRevoker> {
+        self.parked_revoker.clone()
     }
 }
 
@@ -291,6 +312,7 @@ pub(crate) struct KickFactory {
     channel: Arc<forge_platform_kick::KickChannel>,
     rewards: Arc<forge_platform_kick::KickRewards>,
     sign_in: forge_platform_kick::KickSignIn,
+    parked_revoker: Option<ParkedRevoker>,
 }
 
 pub(crate) fn wire_kick(
@@ -301,6 +323,7 @@ pub(crate) fn wire_kick(
     identity: OAuthClientIdentity,
     avatars: &ChatAvatars,
 ) -> Option<KickFactory> {
+    let parked_identity = (identity.client_id.clone(), identity.client_secret.clone());
     let oauth = forge_platform_kick::KickOAuthClient::new(
         endpoints,
         kick_oauth_gateway(endpoints)?,
@@ -316,6 +339,8 @@ pub(crate) fn wire_kick(
             .inspect_err(|e| tracing::error!(error = %e, "kick api gateway build failed"))
             .ok()?;
     let creds = creds_of(backend);
+    let parked_revoker = kick_oauth_gateway(endpoints)
+        .map(|gateway| parked_kick(endpoints, &creds, gateway, api.clone(), parked_identity));
     let manager = Arc::new(forge_platform_kick::KickCredentialsManager::new(
         Arc::clone(&creds),
         oauth,
@@ -380,6 +405,7 @@ pub(crate) fn wire_kick(
         channel,
         rewards,
         sign_in,
+        parked_revoker,
     })
 }
 
@@ -400,6 +426,10 @@ impl KickFactory {
 
     pub(crate) fn credentials_manager(&self) -> Arc<forge_platform_kick::KickCredentialsManager> {
         Arc::clone(&self.manager)
+    }
+
+    pub(crate) fn parked_revoker(&self) -> Option<ParkedRevoker> {
+        self.parked_revoker.clone()
     }
 }
 

@@ -225,6 +225,13 @@ pub const INTEGRATION_ENABLED: SettingFamily<Flag> = SettingFamily::new(
     Verbatim,
 );
 
+pub const PLATFORM_SIGN_OUT_PENDING: SettingFamily<Flag> = SettingFamily::new(
+    "platform.sign_out_pending.",
+    Flag { default: false },
+    MachineLocal,
+    Verbatim,
+);
+
 pub const PICKER_FAVORITES_SUB_ACTIONS: Setting<JsonDocument<Vec<String>>> = Setting::new(
     "picker.favorites.sub_actions",
     JsonDocument::new(),
@@ -421,6 +428,7 @@ pub const CORE_SETTINGS: &[SettingSpec] = &[
     CREDENTIALS_KEY_LOSS.spec(),
     SERVER_OVERLAY_ROOT.spec(),
     INTEGRATION_ENABLED.spec(),
+    PLATFORM_SIGN_OUT_PENDING.spec(),
     VOICE_ASSIGNMENT_STRATEGY.spec(),
     BACKUP_SCHEDULE_ENABLED.spec(),
     BACKUP_SCHEDULE_INTERVAL_MINUTES.spec(),

@@ -46,7 +46,7 @@ async fn delete_unmanaged(
         })
 }
 
-fn credential_key(platform: PlatformId) -> &'static str {
+pub(crate) fn credential_key(platform: PlatformId) -> &'static str {
     match platform {
         PlatformId::Twitch => forge_platform_twitch::TWITCH_CREDENTIAL_ID,
         PlatformId::YouTube => forge_platform_youtube::YOUTUBE_CREDENTIAL_ID,

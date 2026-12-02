@@ -5,12 +5,19 @@ use forge_events::{EventPublisher, EventSource, PlatformDataErased, TypedEvent};
 use forge_runtime::{ChatAvatars, EventBus, LatestValues, OverlayServiceHandle};
 use forge_types::PlatformId;
 
-use crate::integration_sign_out::PlatformDataErasure;
+use crate::integration_sign_out::{PlatformDataErasure, PublishedEventsPersistence};
 
 #[async_trait]
 impl PlatformDataErasure for EventBus {
     async fn erase(&self, platform: PlatformId) {
         self.forget_platform(platform);
+    }
+}
+
+#[async_trait]
+impl PublishedEventsPersistence for EventBus {
+    async fn persist_published(&self) {
+        EventBus::persist_published(self).await;
     }
 }
 

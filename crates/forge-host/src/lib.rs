@@ -17,6 +17,8 @@ mod obs_stream_wake;
 pub mod os_adapters;
 mod overlay_boot;
 pub mod overlay_removal;
+mod parked_revokers;
+pub mod pending_revocation;
 pub mod platform_credentials;
 pub mod platform_identities;
 mod remote_audio;

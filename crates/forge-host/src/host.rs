@@ -23,7 +23,9 @@ use crate::core_boot::build_core;
 use crate::host_handles::{
     AudioHandles, AutomationHandles, BootOutcomes, Host, IntegrationHandles, SpeechHandles,
 };
-use crate::integration_sign_out::PlatformDataErasure;
+use crate::integration_sign_out::{
+    PlatformDataErasure, ProviderPlatformData, PublishedEventsPersistence, SignOutErasure,
+};
 use crate::integrations::{IntegrationInputs, build_integrations};
 use crate::overlay_boot::{OverlayInputs, build_overlay_kinds, start_overlays};
 use crate::platform_identities::PlatformIdentities;
@@ -254,7 +256,15 @@ pub async fn build_host(inputs: HostInputs) -> Host {
     let sign_out = integrations
         .sign_out_routes
         .over(Arc::new(supervisor.clone()))
-        .erasing(erasures);
+        .erasing(SignOutErasure {
+            intents: backend.settings_repo(),
+            revocations: integrations.pending_revocations.clone(),
+            published: Arc::clone(bus) as Arc<dyn PublishedEventsPersistence>,
+            stored: Arc::new(ProviderPlatformData(Arc::clone(&backend))),
+            in_memory: erasures,
+        });
+    sign_out.resume_pending().await;
+    integrations.pending_revocations.clone().spawn_retries();
     donations.recover_unannounced().await;
     supervisor.boot().await;
     let integration_states = supervisor.watch().current();

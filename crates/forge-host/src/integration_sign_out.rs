@@ -1,18 +1,26 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_platform_core::{
     BuiltinControl, ControlFailure, PlatformError, credential_storage_error,
 };
 use forge_runtime::{FollowKnowledgeHandle, IntegrationSupervisor};
-use forge_storage::{CredentialsRepo, StorageError};
+use forge_storage::{
+    CredentialsRepo, DataProvider, PlatformDataErasure as ErasedRows, SettingsRepo, StorageError,
+    clear_sign_out_intent, pending_sign_outs, record_sign_out_intent,
+};
 use forge_types::{IntegrationId, PlatformId};
 use futures_util::future::BoxFuture;
 
 use crate::integrations::{BuiltinObject, ObsInstallSeed, VTubeInstallSeed};
+use crate::pending_revocation::PendingRevocations;
 use crate::platform_credentials::PlatformCredentialManagers;
+
+const PERSIST_PUBLISHED_BUDGET: Duration = Duration::from_secs(10);
+const STORED_ERASURE_BUDGET: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignOutOutcome {
@@ -133,6 +141,92 @@ impl PlatformDataErasure for FollowKnowledgeHandle {
     }
 }
 
+#[async_trait]
+pub trait PublishedEventsPersistence: Send + Sync {
+    async fn persist_published(&self);
+}
+
+#[async_trait]
+pub trait StoredPlatformData: Send + Sync {
+    async fn erase(&self, platform: PlatformId) -> Result<ErasedRows, StorageError>;
+}
+
+pub struct ProviderPlatformData(pub Arc<dyn DataProvider>);
+
+#[async_trait]
+impl StoredPlatformData for ProviderPlatformData {
+    async fn erase(&self, platform: PlatformId) -> Result<ErasedRows, StorageError> {
+        self.0.erase_platform_data(platform).await
+    }
+}
+
+pub struct SignOutErasure {
+    pub intents: Arc<dyn SettingsRepo>,
+    pub revocations: PendingRevocations,
+    pub published: Arc<dyn PublishedEventsPersistence>,
+    pub stored: Arc<dyn StoredPlatformData>,
+    pub in_memory: Vec<Arc<dyn PlatformDataErasure>>,
+}
+
+impl SignOutErasure {
+    async fn begin(&self, platform: PlatformId) -> Result<(), StorageError> {
+        record_sign_out_intent(self.intents.as_ref(), platform).await?;
+        self.seal_grants(platform).await;
+        Ok(())
+    }
+
+    async fn seal_grants(&self, platform: PlatformId) {
+        if let Err(error) = self.revocations.park(platform).await {
+            tracing::error!(
+                platform = platform.as_str(),
+                %error,
+                "grant could not be kept for revocation; signing out without revoking it"
+            );
+        }
+    }
+
+    async fn erase(&self, platform: PlatformId) {
+        if tokio::time::timeout(PERSIST_PUBLISHED_BUDGET, self.published.persist_published())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                platform = platform.as_str(),
+                "published events not persisted before erasure"
+            );
+        }
+        let stored = match tokio::time::timeout(STORED_ERASURE_BUDGET, self.stored.erase(platform))
+            .await
+        {
+            Ok(Ok(erased)) => {
+                tracing::info!(
+                    platform = platform.as_str(),
+                    rows = erased.total_rows(),
+                    "stored platform data erased"
+                );
+                true
+            }
+            Ok(Err(error)) => {
+                tracing::error!(platform = platform.as_str(), %error, "stored platform data erasure failed");
+                false
+            }
+            Err(_) => {
+                tracing::error!(
+                    platform = platform.as_str(),
+                    "stored platform data erasure timed out"
+                );
+                false
+            }
+        };
+        for erasure in &self.in_memory {
+            erasure.erase(platform).await;
+        }
+        if stored && let Err(error) = clear_sign_out_intent(self.intents.as_ref(), platform).await {
+            tracing::warn!(platform = platform.as_str(), %error, "sign-out intent not cleared");
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct SignOutRoutes {
     routes: HashMap<IntegrationId, SignOutRoute>,
@@ -147,7 +241,7 @@ impl SignOutRoutes {
         IntegrationSignOut {
             routes: Arc::new(self.routes),
             slots,
-            erasures: Arc::new(Vec::new()),
+            erasure: None,
         }
     }
 }
@@ -156,13 +250,13 @@ impl SignOutRoutes {
 pub struct IntegrationSignOut {
     routes: Arc<HashMap<IntegrationId, SignOutRoute>>,
     slots: Arc<dyn SlotRebuild>,
-    erasures: Arc<Vec<Arc<dyn PlatformDataErasure>>>,
+    erasure: Option<Arc<SignOutErasure>>,
 }
 
 impl IntegrationSignOut {
-    pub fn erasing(self, erasures: Vec<Arc<dyn PlatformDataErasure>>) -> Self {
+    pub fn erasing(self, erasure: SignOutErasure) -> Self {
         Self {
-            erasures: Arc::new(erasures),
+            erasure: Some(Arc::new(erasure)),
             ..self
         }
     }
@@ -172,8 +266,40 @@ impl IntegrationSignOut {
             id: id.clone(),
             route: route.clone(),
             slots: Arc::clone(&self.slots),
-            erasures: Arc::clone(&self.erasures),
+            erasure: self.erasure.clone(),
         })
+    }
+
+    pub async fn resume_pending(&self) {
+        let Some(erasure) = &self.erasure else {
+            return;
+        };
+        let pending = match pending_sign_outs(erasure.intents.as_ref()).await {
+            Ok(pending) => pending,
+            Err(error) => {
+                tracing::error!(%error, "pending sign-outs unreadable");
+                return;
+            }
+        };
+        for platform in pending {
+            let Some(route) = self.routes.get(&platform.integration_id()) else {
+                continue;
+            };
+            tracing::info!(
+                platform = platform.as_str(),
+                "resuming an interrupted sign-out"
+            );
+            erasure.seal_grants(platform).await;
+            if let Err(error) = (route.forget)().await {
+                tracing::error!(
+                    platform = platform.as_str(),
+                    %error,
+                    "interrupted sign-out could not forget credentials"
+                );
+                continue;
+            }
+            erasure.erase(platform).await;
+        }
     }
 }
 
@@ -181,7 +307,7 @@ pub struct SignOutEntry {
     id: IntegrationId,
     route: SignOutRoute,
     slots: Arc<dyn SlotRebuild>,
-    erasures: Arc<Vec<Arc<dyn PlatformDataErasure>>>,
+    erasure: Option<Arc<SignOutErasure>>,
 }
 
 impl SignOutEntry {
@@ -193,23 +319,30 @@ impl SignOutEntry {
             id,
             route,
             slots,
-            erasures,
+            erasure,
         } = self;
-        let forget = (route.forget)();
         match route.teardown {
             Teardown::DisconnectThenRelease(release) => {
-                let outcome = forget_then_disconnect(forget, control).await?;
+                let outcome = forget_then_disconnect((route.forget)(), control).await?;
                 release();
                 Ok(outcome)
             }
             Teardown::RebuildSlot => {
-                let outcome = forget_then_disconnect(forget, None).await?;
-                if let Some(platform) = PlatformId::from_canonical(id.as_str()) {
-                    for erasure in erasures.iter() {
-                        erasure.erase(platform).await;
-                    }
+                let erasing = erasure.zip(PlatformId::from_canonical(id.as_str()));
+                if let Some((erasure, platform)) = &erasing {
+                    erasure
+                        .begin(*platform)
+                        .await
+                        .map_err(|e| storage_failure(&id, e))?;
+                }
+                let outcome = forget_then_disconnect((route.forget)(), None).await?;
+                if let Some((erasure, _)) = &erasing {
+                    erasure.revocations.attempt_now();
                 }
                 slots.rebuild(&id).await;
+                if let Some((erasure, platform)) = &erasing {
+                    erasure.erase(*platform).await;
+                }
                 Ok(outcome)
             }
         }

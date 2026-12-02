@@ -1,4 +1,4 @@
-use forge_types::{IntegrationId, LiveSlot, MessageRef};
+use forge_types::{IntegrationId, LiveSlot, MessageRef, PlatformId};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use crate::integration_factories::{
     wire_vtube, wire_youtube,
 };
 use crate::integration_sign_out::{SignOutRoute, SignOutRoutes};
+use crate::pending_revocation::PendingRevocations;
 use crate::platform_credentials::PlatformCredentialManagers;
 use crate::platform_identities::PlatformIdentities;
 use forge_hotkey::HotkeyReconciler;
@@ -177,6 +178,7 @@ pub struct Integrations {
     pub youtube_sign_in: Option<forge_platform_youtube::YouTubeSignIn>,
     pub kick_sign_in: Option<forge_platform_kick::KickSignIn>,
     pub sign_out_routes: SignOutRoutes,
+    pub pending_revocations: PendingRevocations,
 }
 
 pub trait SeededClient: BuiltinStatus + BuiltinControl + Send + Sync + Sized + 'static {
@@ -394,6 +396,7 @@ pub async fn build_integrations(
     let mut twitch_bot = None;
     let mut twitch_sign_in = None;
     let mut platform_credentials = PlatformCredentialManagers::default();
+    let mut parked_revokers = HashMap::new();
     if let Some(twitch) = platform_identities.twitch_client_id.and_then(|client_id| {
         wire_twitch(
             sub_actions,
@@ -410,6 +413,11 @@ pub async fn build_integrations(
         twitch_bot = Some(twitch.bot());
         twitch_sign_in = Some(twitch.sign_in());
         platform_credentials.twitch = Some(twitch.credentials_manager());
+        parked_revokers.extend(
+            twitch
+                .parked_revoker()
+                .map(|revoker| (PlatformId::Twitch, revoker)),
+        );
         factories.push(Arc::new(twitch));
     }
     let builtins = BuiltinRegistry::default();
@@ -446,6 +454,11 @@ pub async fn build_integrations(
     }) {
         youtube_sign_in = Some(youtube.sign_in());
         platform_credentials.youtube = Some(youtube.credentials_manager());
+        parked_revokers.extend(
+            youtube
+                .parked_revoker()
+                .map(|revoker| (PlatformId::YouTube, revoker)),
+        );
         factories.push(Arc::new(youtube));
     }
     let mut kick_sign_in = None;
@@ -461,6 +474,10 @@ pub async fn build_integrations(
     }) {
         kick_sign_in = Some(kick.sign_in());
         platform_credentials.kick = Some(kick.credentials_manager());
+        parked_revokers.extend(
+            kick.parked_revoker()
+                .map(|revoker| (PlatformId::Kick, revoker)),
+        );
         factories.push(Arc::new(kick));
     }
     for declaration in declarations() {
@@ -500,6 +517,7 @@ pub async fn build_integrations(
         youtube_sign_in,
         kick_sign_in,
         sign_out_routes,
+        pending_revocations: PendingRevocations::new(creds_of(backend), parked_revokers),
     }
 }
 

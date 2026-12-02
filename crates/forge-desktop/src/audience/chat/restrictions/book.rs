@@ -1,8 +1,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::Duration;
 
-use forge_platform_core::{BanDuration, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction};
+use forge_platform_core::{
+    BanDuration, BanListUnavailable, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction,
+};
 use forge_types::PlatformId;
 use time::OffsetDateTime;
+
+const RETRY_FIRST_WAIT: Duration = Duration::from_secs(15);
+const RETRY_LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
+const RETRY_ATTEMPTS: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Restriction {
@@ -62,6 +69,27 @@ struct Known {
 }
 
 #[derive(Default)]
+struct RetryPlan {
+    failures: u32,
+    due: Option<OffsetDateTime>,
+}
+
+impl RetryPlan {
+    fn after_failure(&mut self, now: OffsetDateTime) {
+        self.failures += 1;
+        self.due = (self.failures <= RETRY_ATTEMPTS).then(|| now + retry_wait(self.failures));
+    }
+}
+
+fn retry_wait(failures: u32) -> Duration {
+    let doublings = failures.saturating_sub(1);
+    2_u32
+        .checked_pow(doublings)
+        .and_then(|factor| RETRY_FIRST_WAIT.checked_mul(factor))
+        .map_or(RETRY_LONGEST_WAIT, |wait| wait.min(RETRY_LONGEST_WAIT))
+}
+
+#[derive(Default)]
 struct PlatformBook {
     generation: u64,
     revision: u64,
@@ -69,6 +97,8 @@ struct PlatformBook {
     queued: BTreeSet<String>,
     in_flight: HashSet<String>,
     unanswered: HashSet<String>,
+    retry: RetryPlan,
+    reported: Vec<BanListUnavailable>,
 }
 
 impl PlatformBook {
@@ -134,7 +164,44 @@ impl RestrictionBook {
         if let Some(book) = self.platforms.get_mut(&platform) {
             let unanswered = std::mem::take(&mut book.unanswered);
             book.queued.extend(unanswered);
+            book.retry = RetryPlan::default();
+            book.reported.clear();
         }
+    }
+
+    pub(crate) fn retry_wait(&self, platform: PlatformId, now: OffsetDateTime) -> Option<Duration> {
+        let book = self.platforms.get(&platform)?;
+        if book.unanswered.is_empty() {
+            return None;
+        }
+        let due = book.retry.due?;
+        Some(Duration::try_from(due - now).unwrap_or_default())
+    }
+
+    pub(crate) fn retry_if_due(&mut self, platform: PlatformId, now: OffsetDateTime) -> bool {
+        let Some(book) = self.platforms.get_mut(&platform) else {
+            return false;
+        };
+        if !book.retry.due.is_some_and(|due| due <= now) {
+            return false;
+        }
+        book.retry.due = None;
+        let unanswered = std::mem::take(&mut book.unanswered);
+        book.queued.extend(unanswered);
+        !book.queued.is_empty()
+    }
+
+    pub(crate) fn first_report_of(
+        &mut self,
+        platform: PlatformId,
+        reason: BanListUnavailable,
+    ) -> bool {
+        let book = self.platforms.entry(platform).or_default();
+        if book.reported.contains(&reason) {
+            return false;
+        }
+        book.reported.push(reason);
+        true
     }
 
     pub(crate) fn take_batch(&mut self, platform: PlatformId) -> Option<ReadTicket> {
@@ -169,6 +236,7 @@ impl RestrictionBook {
         }
         match outcome {
             RestrictionStatusOutcome::Restricted(restricted) => {
+                book.retry.failures = 0;
                 let mut answered: HashMap<&str, Restriction> = restricted
                     .iter()
                     .map(|entry| (entry.viewer_id.as_str(), Restriction::of(entry)))
@@ -184,11 +252,16 @@ impl RestrictionBook {
                     book.set(viewer_id.clone(), restriction, ticket.revision);
                 }
             }
-            RestrictionStatusOutcome::Unavailable(_) => {
+            RestrictionStatusOutcome::Unavailable(reason) => {
                 for viewer_id in &ticket.viewer_ids {
                     if !book.known.contains_key(viewer_id) {
                         book.unanswered.insert(viewer_id.clone());
                     }
+                }
+                if reason == BanListUnavailable::Transport {
+                    book.retry.after_failure(now);
+                } else {
+                    book.retry.due = None;
                 }
             }
         }

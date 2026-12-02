@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_components::{PushToast, STICKY_TOAST, ToastKind};
 use forge_host::integrations::BuiltinRegistry;
 use forge_platform_core::{
     BanListSource, BanListUnavailable, RestrictionStatusOutcome, ViewerRestriction,
@@ -20,7 +21,7 @@ pub(crate) use self::book::ListingTicket;
 use self::book::{ReadTicket, Restriction, RestrictionBook};
 pub(crate) use self::lift::RestrictionLift;
 use self::signals::{RestrictionSignal, restriction_signals};
-use super::banned_panel::lists_only_what_forge_saw;
+use super::ban_labels::status_unavailable_notice;
 use super::platform_gate::platform_is_running;
 use super::viewer_actions::ViewerTarget;
 use crate::app::async_bridge::{self, EventBatch};
@@ -46,6 +47,7 @@ pub(crate) struct ViewerRestrictions {
     link: Option<RestrictionLink>,
     ticking: bool,
     _reads: HashMap<PlatformId, Task<()>>,
+    _retries: HashMap<PlatformId, Task<()>>,
     _tick: Option<Task<()>>,
     _bus_watch: Option<Task<()>>,
     _feed_obs: Subscription,
@@ -68,6 +70,7 @@ impl ViewerRestrictions {
             link: None,
             ticking: false,
             _reads: HashMap::new(),
+            _retries: HashMap::new(),
             _tick: None,
             _bus_watch: None,
             _feed_obs: feed_obs,
@@ -135,6 +138,7 @@ impl ViewerRestrictions {
         };
         for platform in running.difference(&link.running) {
             self.book.retry_unanswered(*platform);
+            self._retries.remove(platform);
         }
         link.running = running;
         self.want_shown(cx);
@@ -202,10 +206,57 @@ impl ViewerRestrictions {
         cx: &mut Context<Self>,
     ) {
         let now = self.clock.now();
+        let unreadable = match &outcome {
+            RestrictionStatusOutcome::Unavailable(reason) => Some(*reason),
+            RestrictionStatusOutcome::Restricted(_) => None,
+        };
         if self.book.apply_read(platform, ticket, outcome, now) {
+            if let Some(reason) = unreadable {
+                self.report_unreadable(platform, reason, cx);
+            }
+            self.arm_retry(platform, cx);
             self.changed(cx);
         }
         self.pump(platform, cx);
+    }
+
+    fn report_unreadable(
+        &mut self,
+        platform: PlatformId,
+        reason: BanListUnavailable,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(notice) = status_unavailable_notice(platform, reason) else {
+            return;
+        };
+        if self.book.first_report_of(platform, reason) {
+            cx.push_toast_full(ToastKind::Info, notice, None, None, STICKY_TOAST);
+        }
+    }
+
+    fn arm_retry(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        let Some(wait) = self.book.retry_wait(platform, self.clock.now()) else {
+            self._retries.remove(&platform);
+            return;
+        };
+        let retry = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the view may close before the retry is due"
+            )]
+            let _ = this.update(cx, |this, cx| this.on_retry_due(platform, cx));
+        });
+        self._retries.insert(platform, retry);
+    }
+
+    pub(crate) fn on_retry_due(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        if self.book.retry_if_due(platform, self.clock.now()) {
+            self._retries.remove(&platform);
+            self.pump(platform, cx);
+        } else {
+            self.arm_retry(platform, cx);
+        }
     }
 
     pub(crate) fn apply_signals(
@@ -245,9 +296,6 @@ impl ViewerRestrictions {
         let Some(viewer_id) = target.viewer_id.as_deref() else {
             return;
         };
-        if !lists_only_what_forge_saw(target.platform) {
-            return;
-        }
         self.book.reread(target.platform, viewer_id);
         self.pump(target.platform, cx);
     }

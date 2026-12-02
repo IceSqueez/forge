@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 
 use crate::app::runtime_event;
 use crate::audience::chat_drawer::DASH;
+use crate::integrations::integration_catalog::platform_display_name;
 
 pub(crate) fn changed_platforms(events: &[Event]) -> Vec<PlatformId> {
     let mut platforms = Vec::new();
@@ -24,6 +25,28 @@ pub(crate) fn unavailable_label(reason: BanListUnavailable) -> String {
         BanListUnavailable::QuotaExhausted | BanListUnavailable::Transport => {
             tr!("chat_banned_try_later")
         }
+    }
+}
+
+pub(crate) fn status_unavailable_notice(
+    platform: PlatformId,
+    reason: BanListUnavailable,
+) -> Option<String> {
+    let platform = platform_display_name(platform);
+    match reason {
+        BanListUnavailable::NotConnected => Some(tr!(
+            "chat_restriction_status_not_connected",
+            platform = platform
+        )),
+        BanListUnavailable::MissingScope => Some(tr!(
+            "chat_restriction_status_missing_permission",
+            platform = platform
+        )),
+        BanListUnavailable::QuotaExhausted => Some(tr!(
+            "chat_restriction_status_quota_exhausted",
+            platform = platform
+        )),
+        BanListUnavailable::Transport => None,
     }
 }
 

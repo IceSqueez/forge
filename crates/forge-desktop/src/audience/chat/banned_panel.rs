@@ -27,7 +27,7 @@ mod row_keys;
 mod row_view;
 mod unban;
 
-pub(super) use ban_group::lists_only_what_forge_saw;
+use ban_group::lists_only_what_forge_saw;
 use ban_group::{BanGroup, GroupStatus, ListResult, list_pages};
 #[cfg(test)]
 use ban_group::{BanRow, UnbanState};

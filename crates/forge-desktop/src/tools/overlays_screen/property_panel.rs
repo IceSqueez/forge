@@ -23,9 +23,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
-use super::base_sections::{
-    BaseEvent, BaseState, FIELD_SECTIONS, base_hint, base_label, hinted, section_heading,
-};
+use super::base_sections::{BaseEvent, BaseState, FIELD_SECTIONS, base_hint, base_label, hinted};
 use super::color_choice::{ColorChoices, settle_background_choice, stored_color_tint};
 use super::icon_choice::{IconImage, icon_field_row};
 use super::latest_section::LatestState;
@@ -310,11 +308,15 @@ impl OverlayPropertyPanel {
         &self.overlay_id
     }
 
-    pub(super) fn pending_config(&self, cx: &App) -> OverlayConfig {
+    pub(super) fn edited_config(&self, cx: &App) -> OverlayConfig {
         let mut buffer = self.defaults.clone();
         buffer.extend(with_split_accent(&self.stored));
         collect_field_values(&self.fields, &mut buffer, cx);
-        sparse_overrides(&self.defaults, &buffer)
+        buffer
+    }
+
+    pub(super) fn pending_config(&self, cx: &App) -> OverlayConfig {
+        sparse_overrides(&self.defaults, &self.edited_config(cx))
     }
 
     pub(super) fn emit_save(&mut self, cx: &mut Context<Self>) {
@@ -658,7 +660,7 @@ impl OverlayPropertyPanel {
                 .flex_col()
                 .pt(SECTION_TOP_GAP)
                 .child(div().pb(SECTION_GAP).child(section_label(
-                    section_heading(section).to_uppercase(),
+                    self.base.heading_of(section).to_uppercase(),
                     palette,
                     cx,
                 )));

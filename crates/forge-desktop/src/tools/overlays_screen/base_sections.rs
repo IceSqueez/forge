@@ -230,6 +230,17 @@ impl BaseState {
         self.look.slot_bound
     }
 
+    pub(super) fn heading_of(&self, section: ConfigSection) -> String {
+        match section {
+            ConfigSection::Content if self.slot_bound() => section_heading(section),
+            ConfigSection::Content if self.look.disposition.retains_last_content() => {
+                tr!("overlays_panel_section_opening_content")
+            }
+            ConfigSection::Content => tr!("overlays_panel_section_preview_sample"),
+            _ => section_heading(section),
+        }
+    }
+
     pub(super) fn default_text_hint(&self, key: &str) -> Option<String> {
         if self.slot_bound() {
             return None;
@@ -341,12 +352,13 @@ impl OverlayPropertyPanel {
         let service = self.service.clone();
         let samples = self.samples.clone();
         let id = self.overlay_id.clone();
+        let sample = self.edited_config(cx);
         if self.base.slot_bound() {
             async_bridge::run_async(
                 &self.rt_handle,
                 async move {
                     service
-                        .test_fire(&id, samples.as_ref())
+                        .test_fire_sample(&id, &sample, samples.as_ref())
                         .await
                         .map(|fired| Fired::Applied(fired.delivery))
                         .map_err(RepoFailure::from)
@@ -364,7 +376,7 @@ impl OverlayPropertyPanel {
                 match service
                     .preview_send(
                         &id,
-                        &OverlayConfig::new(),
+                        &sample,
                         &args,
                         forge_runtime::OverlaySendOptions::default(),
                     )

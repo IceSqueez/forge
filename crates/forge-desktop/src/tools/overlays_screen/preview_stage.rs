@@ -172,13 +172,27 @@ impl OverlaysView {
         self.stage.preview = next;
     }
 
+    fn panel_sample(&self, definition: &OverlayDefinition, cx: &App) -> Option<OverlayConfig> {
+        let open_panel = self
+            .panel_view()
+            .filter(|panel| panel.read(cx).overlay_id() == &definition.id);
+        match open_panel {
+            Some(panel) => Some(panel.read(cx).edited_config(cx)),
+            None => self.effective_config(definition),
+        }
+    }
+
     fn send_test(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.registry.selected.clone() else {
-            return;
-        };
         if self.is_sending() {
             return;
         }
+        let Some(definition) = self.selected_definition() else {
+            return;
+        };
+        let id = definition.id.clone();
+        let Some(sample) = self.panel_sample(definition, cx) else {
+            return;
+        };
 
         self.stage.fire_epoch = self.stage.fire_epoch.wrapping_add(1);
         let epoch = self.stage.fire_epoch;
@@ -194,7 +208,7 @@ impl OverlaysView {
             &self.handles.rt_handle,
             async move {
                 service
-                    .test_fire(&target, samples.as_ref())
+                    .test_fire_sample(&target, &sample, samples.as_ref())
                     .await
                     .map_err(RepoFailure::from)
             },

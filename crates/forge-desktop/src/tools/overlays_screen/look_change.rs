@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use forge_components::Icon;
 use forge_overlay::config::{SOUND, with_split_accent};
-use forge_overlay::{ContentFeed, OverlayConfig, OverlayKindDescriptor, SectionedField};
+use forge_overlay::{
+    ConfigSection, ContentFeed, OverlayConfig, OverlayKindDescriptor, SectionedField,
+};
 use forge_registry::FormField;
 use forge_storage::OverlayId;
 use gpui::Context;
@@ -33,6 +35,15 @@ pub(super) fn panel_specs(descriptor: &dyn OverlayKindDescriptor) -> Vec<Section
         .config_fields()
         .into_iter()
         .filter(|sectioned| !(slot_bound && sectioned.field.key() == SOUND))
+        .map(|sectioned| {
+            if slot_bound || sectioned.delivered || sectioned.section != ConfigSection::Content {
+                return sectioned;
+            }
+            SectionedField {
+                section: ConfigSection::Card,
+                ..sectioned
+            }
+        })
         .collect()
 }
 

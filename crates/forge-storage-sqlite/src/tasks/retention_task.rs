@@ -143,12 +143,21 @@ async fn sweep(
     })
     .await?;
 
-    let platform_cutoff = now - time::Duration::days(i64::from(PLATFORM_DATA_RETENTION_DAYS));
+    prune_platform_data(&targets.platform_data, platform_data_cutoff(now), signals).await
+}
+
+fn platform_data_cutoff(now: OffsetDateTime) -> OffsetDateTime {
+    now - time::Duration::days(i64::from(PLATFORM_DATA_RETENTION_DAYS))
+}
+
+async fn prune_platform_data(
+    platform_data: &PlatformAgeOut,
+    cutoff: OffsetDateTime,
+    signals: &RetentionSignals,
+) -> Result<(), Interrupt> {
     for store in PlatformStore::ALL {
         prune_in_chunks(store.table(), signals, |chunk_rows| {
-            targets
-                .platform_data
-                .prune_chunk_before(store, platform_cutoff, chunk_rows)
+            platform_data.prune_chunk_before(store, cutoff, chunk_rows)
         })
         .await?;
     }

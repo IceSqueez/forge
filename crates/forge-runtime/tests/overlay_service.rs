@@ -471,6 +471,31 @@ async fn test_fire_delivers_one_frame_carrying_the_content_it_returns() {
 }
 
 #[tokio::test]
+async fn a_sample_test_fire_plays_the_given_sample_and_never_the_stored_wording() {
+    let mut stored = definition("sub-alert");
+    stored.config = text_config(&[
+        (HEADLINE_KEY, "stored headline"),
+        (SUBLINE_KEY, "stored subline"),
+    ]);
+    let harness = harness(vec![stored.clone()], true);
+
+    let fired = harness
+        .service
+        .test_fire_sample(
+            &stored.id,
+            &text_config(&[(HEADLINE_KEY, SAMPLE_HEADLINE)]),
+            &common::NeutralSamples,
+        )
+        .await
+        .expect("a bound overlay plays an explicit sample");
+
+    assert_eq!(
+        fired.content,
+        text_config(&[(HEADLINE_KEY, SAMPLE_HEADLINE), (SUBLINE_KEY, "")])
+    );
+}
+
+#[tokio::test]
 async fn test_fire_without_a_serving_sink_still_returns_the_sample_and_says_it_landed_nowhere() {
     let mut stored = definition("sub-alert");
     stored.config = text_config(&[
@@ -829,8 +854,37 @@ async fn a_reconnecting_page_is_handed_back_the_content_it_was_last_showing() {
 }
 
 #[tokio::test]
-async fn a_page_connecting_with_nothing_retained_for_it_receives_no_replay() {
-    let stored = definition_of_kind("goal-box", GOAL_KIND);
+async fn a_goal_page_connecting_before_any_delivery_receives_its_opening_content() {
+    let mut stored = definition_of_kind("goal-box", GOAL_KIND);
+    stored.config = text_config(&[
+        (LABEL_KEY, "Bits goal"),
+        (VALUE_KEY, "7"),
+        (TARGET_KEY, "50"),
+    ]);
+    let harness = harness(vec![stored.clone()], true);
+
+    harness
+        .service
+        .overlay_connected(&stored.id, OverlayPage::new(1))
+        .await;
+
+    assert_eq!(
+        harness.sink.frames(),
+        vec![ContentFrame {
+            identity: stored.id.clone(),
+            content: serde_json::json!({
+                LABEL_KEY: "Bits goal",
+                VALUE_KEY: "7",
+                TARGET_KEY: "50",
+            }),
+            duration_ms: None,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_page_connecting_with_nothing_retained_and_no_opening_content_receives_no_replay() {
+    let stored = definition("sub-alert");
     let harness = harness(vec![stored.clone()], true);
 
     for identity in [stored.id.clone(), OverlayId::new("nobody")] {
@@ -848,7 +902,7 @@ async fn a_page_connecting_with_nothing_retained_for_it_receives_no_replay() {
 }
 
 #[tokio::test]
-async fn sending_content_funnels_the_step_fields_over_the_overlays_own_and_retains_the_result() {
+async fn sending_content_delivers_only_the_step_fields_and_retains_the_result() {
     let mut stored = definition_of_kind("goal-box", GOAL_KIND);
     stored.config = text_config(&[
         (LABEL_KEY, "%label% goal"),
@@ -881,23 +935,19 @@ async fn sending_content_funnels_the_step_fields_over_the_overlays_own_and_retai
         ),
         "a replacing look was queued instead of applied, or its connected page went uncounted: {delivered:?}"
     );
-    let expected = text_config(&[
-        (LABEL_KEY, "Sub goal"),
-        (VALUE_KEY, "42"),
-        (TARGET_KEY, "100"),
-    ]);
+    let expected = text_config(&[(LABEL_KEY, ""), (VALUE_KEY, "42"), (TARGET_KEY, "")]);
     assert_eq!(
         harness.sink.frames(),
         vec![ContentFrame {
             identity: stored.id.clone(),
             content: serde_json::json!({
-                LABEL_KEY: "Sub goal",
+                LABEL_KEY: "",
                 VALUE_KEY: "42",
-                TARGET_KEY: "100",
+                TARGET_KEY: "",
             }),
             duration_ms: Some(2_000),
         }],
-        "the page received something other than the funnelled content"
+        "the page received the overlay's stored wording or the step's look override"
     );
     assert_eq!(
         harness.retained_for(&stored.id),

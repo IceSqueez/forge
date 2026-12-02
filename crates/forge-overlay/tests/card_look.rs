@@ -1,8 +1,12 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
 mod common;
-use common::{ALERT_KIND, CARD_KIND, js_block, js_function, registry, text, with_kind};
+use common::{
+    ALERT_KIND, CARD_KIND, FRAME_KIND, GOAL_KIND, js_block, js_function, registry, text, with_kind,
+};
 
-use forge_overlay::config::{DURATION, FONT, HEADLINE, ICON, IMAGE, SPEECH, SUBLINE, TEXT_COLOR};
+use forge_overlay::config::{
+    DURATION, FONT, HEADLINE, ICON, IMAGE, LABEL, SPEECH, SUBLINE, TARGET, TEXT_COLOR, VALUE,
+};
 use forge_overlay::motion::{EXIT, EXIT_MS};
 use forge_overlay::{
     ConfigSection, OverlayConfig, OverlayKindDescriptor, effective_overlay_config,
@@ -42,8 +46,12 @@ fn one(key: &str, value: &str) -> OverlayConfig {
 }
 
 fn opening(stored: &OverlayConfig) -> OverlayConfig {
-    with_kind(CARD_KIND, |card| card.opening_content(stored))
-        .expect("a card opens on the content its panel holds")
+    opening_of(CARD_KIND, stored)
+}
+
+fn opening_of(kind_id: &str, stored: &OverlayConfig) -> OverlayConfig {
+    with_kind(kind_id, |descriptor| descriptor.opening_content(stored))
+        .expect("a retaining kind opens on the content its panel holds")
 }
 
 fn replaces(before: &OverlayConfig, after: &OverlayConfig) -> bool {
@@ -109,18 +117,60 @@ fn a_card_opening_never_speaks_even_with_a_saved_speech_line() {
 }
 
 #[test]
-fn no_kind_but_the_card_opens_on_or_replaces_panel_content() {
-    let edited = one(HEADLINE, "Edited");
-    for descriptor in registry().all().filter(|kind| kind.id() != CARD_KIND) {
-        let defaults = descriptor.default_config();
+fn only_the_card_frame_and_goal_open_on_their_panel_content() {
+    for descriptor in registry().all() {
+        let opens = descriptor
+            .opening_content(&descriptor.default_config())
+            .is_some();
 
-        assert!(
-            descriptor.opening_content(&defaults).is_none(),
-            "{} replays its panel text to a page nobody sent content to",
+        assert_eq!(
+            opens,
+            [CARD_KIND, FRAME_KIND, GOAL_KIND].contains(&descriptor.id()),
+            "{} opening content on connect",
             descriptor.id()
         );
+    }
+}
+
+#[test]
+fn a_frame_opens_on_the_caption_its_panel_saved() {
+    let mut stored = one(HEADLINE, "Nova");
+    stored.insert(SUBLINE.to_owned(), text("On air"));
+
+    let content = opening_of(FRAME_KIND, &stored);
+
+    assert_eq!(
+        (content.get(HEADLINE), content.get(SUBLINE)),
+        (Some(&text("Nova")), Some(&text("On air")))
+    );
+}
+
+#[test]
+fn a_goal_opens_on_the_progress_its_panel_saved() {
+    let stored = OverlayConfig::from([
+        (LABEL.to_owned(), text("Bits goal")),
+        (VALUE.to_owned(), text("7")),
+        (TARGET.to_owned(), text("50")),
+    ]);
+
+    let content = opening_of(GOAL_KIND, &stored);
+
+    assert_eq!(
+        (content.get(LABEL), content.get(VALUE), content.get(TARGET)),
+        (
+            Some(&text("Bits goal")),
+            Some(&text("7")),
+            Some(&text("50"))
+        )
+    );
+}
+
+#[test]
+fn no_kind_but_the_card_replaces_what_it_shows_from_panel_edits() {
+    let edited = one(HEADLINE, "Edited");
+    for descriptor in registry().all().filter(|kind| kind.id() != CARD_KIND) {
         assert!(
-            !descriptor.panel_replaces_content(&defaults, &edited),
+            !descriptor.panel_replaces_content(&descriptor.default_config(), &edited),
             "{} overwrites delivered content from its panel",
             descriptor.id()
         );

@@ -79,26 +79,22 @@ mod tests {
     }
 
     #[test]
-    fn a_supplied_value_wins_unless_the_step_left_it_blank() {
+    fn a_step_field_delivers_its_own_value_and_a_blank_or_absent_one_delivers_blank() {
         for (supplied, expected, label) in [
             (
+                one(config::HEADLINE, "Nova raided!"),
                 "Nova raided!",
-                "Nova raided!",
-                "a step that filled the field",
+                "filled",
             ),
-            ("", "stored headline", "a step that left the field blank"),
+            (one(config::HEADLINE, ""), "", "left blank"),
+            (OverlayConfig::new(), "", "absent"),
         ] {
-            let content = delivered_content(
-                &AlertOverlayKind,
-                &one(config::HEADLINE, "stored headline"),
-                &one(config::HEADLINE, supplied),
-                &ArgStack::new(),
-            );
+            let content = delivered_content(&AlertOverlayKind, &supplied, &ArgStack::new());
 
             assert_eq!(
-                text_at(&content, config::HEADLINE),
-                expected,
-                "{label} received the wrong headline"
+                content.get(config::HEADLINE),
+                Some(&Variant::String(expected.to_owned())),
+                "a step whose headline was {label}"
             );
         }
     }
@@ -118,12 +114,7 @@ mod tests {
             Variant::String("kept".to_owned()),
         );
 
-        let content = delivered_content(
-            &AlertOverlayKind,
-            &OverlayConfig::new(),
-            &supplied,
-            &ArgStack::new(),
-        );
+        let content = delivered_content(&AlertOverlayKind, &supplied, &ArgStack::new());
 
         assert_eq!(text_at(&content, config::HEADLINE), "kept");
         for smuggled in [
@@ -141,45 +132,35 @@ mod tests {
     }
 
     #[test]
-    fn the_supplied_side_expands_against_the_same_arguments_as_the_stored_side() {
+    fn a_step_value_expands_its_tokens_against_the_run_arguments() {
         let content = delivered_content(
             &AlertOverlayKind,
-            &one(config::SUBLINE, "%tier% for %user%"),
-            &one(config::HEADLINE, "%user% subscribed"),
+            &one(config::HEADLINE, "%user% subscribed at %tier%"),
             &args(&[("user", "Nova"), ("tier", "1000")]),
         );
 
         assert_eq!(
             text_at(&content, config::HEADLINE),
-            "Nova subscribed",
-            "a step's own wording reached the page with its tokens unexpanded"
-        );
-        assert_eq!(
-            text_at(&content, config::SUBLINE),
-            "1000 for Nova",
-            "the overlay's own wording expanded against a different stack than the step's"
+            "Nova subscribed at 1000"
         );
     }
 
     #[test]
     fn the_chat_platform_follows_the_sender_unless_the_wording_is_set() {
-        let rows: [(&str, &str, &str, &str, &str); 11] = [
-            ("twitch", "", "", "twitch", "twitch sender"),
-            ("youtube", "", "", "youtube", "youtube sender"),
-            ("kick", "", "", "kick", "kick sender"),
-            (" kick ", "", "", "kick", "padded wire id"),
-            ("donatello", "", "", "", "unsupported platform"),
-            ("you_tube", "", "", "", "near-miss spelling"),
-            ("", "", "", "", "empty platform argument"),
-            ("kick", "youtube", "", "youtube", "explicit step value"),
-            ("twitch", "", "kick", "kick", "explicit saved overlay value"),
-            ("kick", "%user_platform%", "", "kick", "step token"),
-            ("twitch", "", "%user_platform%", "twitch", "saved token"),
+        let rows: [(&str, &str, &str, &str); 9] = [
+            ("twitch", "", "twitch", "twitch sender"),
+            ("youtube", "", "youtube", "youtube sender"),
+            ("kick", "", "kick", "kick sender"),
+            (" kick ", "", "kick", "padded wire id"),
+            ("donatello", "", "", "unsupported platform"),
+            ("you_tube", "", "", "near-miss spelling"),
+            ("", "", "", "empty platform argument"),
+            ("kick", "youtube", "youtube", "explicit step value"),
+            ("kick", "%user_platform%", "kick", "step token"),
         ];
-        for (sender, supplied, stored, expected, label) in rows {
+        for (sender, supplied, expected, label) in rows {
             let content = delivered_content(
                 &ChatOverlayKind,
-                &one(config::PLATFORM, stored),
                 &one(config::PLATFORM, supplied),
                 &args(&[("user_platform", sender)]),
             );
@@ -190,12 +171,7 @@ mod tests {
 
     #[test]
     fn the_chat_platform_is_empty_when_the_event_carries_no_sender_platform() {
-        let content = delivered_content(
-            &ChatOverlayKind,
-            &OverlayConfig::new(),
-            &OverlayConfig::new(),
-            &ArgStack::new(),
-        );
+        let content = delivered_content(&ChatOverlayKind, &OverlayConfig::new(), &ArgStack::new());
 
         assert_eq!(
             content.get(config::PLATFORM),
@@ -207,7 +183,6 @@ mod tests {
     fn a_chat_row_carries_the_ids_a_removal_will_name() {
         let content = delivered_content(
             &ChatOverlayKind,
-            &OverlayConfig::new(),
             &OverlayConfig::new(),
             &args(&[
                 ("user_platform", "youtube"),
@@ -223,12 +198,7 @@ mod tests {
 
     #[test]
     fn a_chat_row_without_ids_in_the_event_carries_empty_ids() {
-        let content = delivered_content(
-            &ChatOverlayKind,
-            &OverlayConfig::new(),
-            &OverlayConfig::new(),
-            &ArgStack::new(),
-        );
+        let content = delivered_content(&ChatOverlayKind, &OverlayConfig::new(), &ArgStack::new());
 
         assert_eq!(text_at(&content, config::MESSAGE_ID), "");
         assert_eq!(text_at(&content, config::USER_ID), "");
@@ -238,7 +208,6 @@ mod tests {
     fn a_kind_without_implied_content_never_gains_a_platform_field() {
         let content = delivered_content(
             &AlertOverlayKind,
-            &OverlayConfig::new(),
             &OverlayConfig::new(),
             &args(&[("user_platform", "kick")]),
         );

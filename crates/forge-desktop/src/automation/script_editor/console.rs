@@ -3,6 +3,7 @@ use super::document::diagnostics::{EditorProblem, ProblemLevel};
 use crate::app::async_bridge::{BridgeFlow, drain_events};
 use crate::app::runtime_event;
 use crate::app::runtime_event::RuntimeEvent;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DateShape, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, ResizeEdge, ResizeRange, Spacing, badge, fmt_display, icon, install_resize,
@@ -394,7 +395,7 @@ impl ScriptConsole {
             .w_full()
             .flex()
             .flex_col()
-            .h(self.height)
+            .h(rems_from_design_px(self.height))
             .py(spacing(Spacing::Xs, density))
             .px(spacing(Spacing::Md, density))
             .font_family(cx.mono_family())

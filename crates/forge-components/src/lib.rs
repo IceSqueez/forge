@@ -27,6 +27,7 @@ mod highlight;
 mod icons;
 mod inline_edit;
 mod integration_gating;
+mod interface_zoom;
 mod key_activation;
 mod locale;
 mod menu;
@@ -120,6 +121,10 @@ pub use integration_gating::{
     health_tile, integration_disabled_notice, integration_disabled_reason,
     integration_inactive_badge,
 };
+pub use interface_zoom::{
+    DEFAULT_ZOOM_PERCENT, InterfaceZoom, MAX_ZOOM_PERCENT, MIN_ZOOM_PERCENT, ZOOM_LADDER,
+    apply_interface_zoom,
+};
 pub use key_activation::{KeyActivated, bind_key_activation, with_focus_ring};
 pub use locale::{
     CatalogLanguage, TrArgs, TrValue, catalog_source, duplicate_message_ids, fmt_bytes, fmt_clock,
@@ -174,7 +179,7 @@ pub use tokens::{
     FONT_MICRO, FONT_ROLE_BADGE, FONT_ROW, FONT_SECTION_LABEL, FONT_SM, FONT_XL, FONT_XS, FONT_XXL,
     FONT_XXS, HOVER_FILL_ALPHA, ModalSize, ROW_HOVER_WASH_ALPHA, ROW_OFF_OPACITY, Radius, Spacing,
     TINT_BORDER_ALPHA, TINT_FILL_ALPHA, TINT_STRONG_FILL_ALPHA, at_window_rem, design_px,
-    design_rems, modal_width, radius, scaled, spacing,
+    design_rems, modal_width, radius, rems_from_design_px, scaled, spacing, to_design_px,
 };
 pub(crate) use tokens::{Elevation, elevation_shadow};
 pub use tooltip::{tooltip, tooltip_builder, tooltip_lines_builder};

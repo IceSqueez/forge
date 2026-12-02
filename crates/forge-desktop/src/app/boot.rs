@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_audio::AudioSinkFactory;
-use forge_components::{AccentColor, Density, DisplayFormatChoices, ThemeId};
+use forge_components::{AccentColor, Density, DisplayFormatChoices, InterfaceZoom, ThemeId};
 use forge_host::host::{HostInputs, build_host};
 use forge_host::host_handles::{BootOutcomes, Host};
 use forge_host::platform_identities::PlatformIdentities;
@@ -18,6 +18,7 @@ use forge_storage::{
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::Shared;
 
+use crate::app::interface_zoom::INTERFACE_ZOOM;
 use crate::app::log_tail::LogTail;
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::stay_awake::StayAwakeSetting;
@@ -48,6 +49,7 @@ pub(crate) struct PersistedAppearance {
     pub body_font: Option<String>,
     pub mono_font: Option<String>,
     pub integrated_titlebar: bool,
+    pub zoom: InterfaceZoom,
 }
 
 impl Default for PersistedAppearance {
@@ -59,6 +61,7 @@ impl Default for PersistedAppearance {
             body_font: None,
             mono_font: None,
             integrated_titlebar: INTEGRATED_BY_DEFAULT,
+            zoom: InterfaceZoom::default(),
         }
     }
 }
@@ -82,6 +85,7 @@ impl PresentationRead {
             theme = ?presentation.appearance.theme,
             accent = ?presentation.appearance.accent,
             density = ?presentation.appearance.density,
+            zoom = presentation.appearance.zoom.percent(),
             "applied persisted presentation"
         );
         presentation
@@ -168,6 +172,7 @@ async fn load_appearance(settings: &dyn SettingsRepo) -> PersistedAppearance {
         body_font: stored_or_warn(read_setting(settings, &FONT_BODY).await, "body font"),
         mono_font: stored_or_warn(read_setting(settings, &FONT_MONO).await, "mono font"),
         integrated_titlebar: read_setting_or_default(settings, &INTEGRATED_TITLEBAR).await,
+        zoom: InterfaceZoom::nearest(read_setting_or_default(settings, &INTERFACE_ZOOM).await),
     }
 }
 

@@ -5,7 +5,8 @@ use forge_components::Spacing;
 use forge_components::spacing;
 use forge_components::{
     BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, ResizeEdge,
-    ResizeRange, icon, install_resize, pulse_dot, radius, scaled, status_dot, tr,
+    ResizeRange, design_rems, icon, install_resize, pulse_dot, radius, rems_from_design_px, scaled,
+    status_dot, tr,
 };
 use forge_platform_core::{ConnectionAffordance, IntegrationCategory};
 use gpui::{
@@ -34,11 +35,11 @@ const FLAT_ITEM_PAD_V: Pixels = px(6.0);
 const SECTION_ITEM_MB: Pixels = px(2.0);
 const FLAT_ITEM_MB: Pixels = px(1.0);
 
-const SECTION_ICON: Pixels = px(15.0);
-const FLAT_ICON: Pixels = px(13.0);
-const BRAND_DOT: Pixels = px(8.0);
-const BRAND_DOT_RADIUS: Pixels = px(2.0);
-const STATUS_DOT: Pixels = px(5.0);
+const SECTION_ICON: Rems = design_rems(15.0);
+const FLAT_ICON: Rems = design_rems(13.0);
+const BRAND_DOT: Rems = design_rems(8.0);
+const BRAND_DOT_RADIUS: Rems = design_rems(2.0);
+const STATUS_DOT: Rems = design_rems(5.0);
 
 const SECTION_LABEL_PAD_TOP: Pixels = px(14.0);
 const MINI_LABEL_PAD_TOP: Pixels = px(8.0);
@@ -516,7 +517,7 @@ impl Render for SidebarNav {
         let panel = div()
             .flex()
             .flex_col()
-            .w(self.width)
+            .w(rems_from_design_px(self.width))
             .h_full()
             .flex_none()
             .bg(palette.shell)

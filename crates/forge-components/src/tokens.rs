@@ -79,6 +79,14 @@ pub fn at_window_rem(length: Rems, window: &Window) -> Pixels {
     length.to_pixels(window.rem_size())
 }
 
+pub fn rems_from_design_px(length: Pixels) -> Rems {
+    design_rems(length.as_f32())
+}
+
+pub fn to_design_px(on_screen: Pixels, window: &Window) -> Pixels {
+    px(on_screen / window.rem_size() * BASE_REM_PX)
+}
+
 pub fn spacing(s: Spacing, d: Density) -> Rems {
     scaled(px(s.base_px()), d)
 }

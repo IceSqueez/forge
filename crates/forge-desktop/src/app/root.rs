@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 use forge_awake::StatusWatch;
 use forge_components::{
     Density, FONT_LG, FONT_SM, FONT_XXS, ForgePalette, Icon, Radius, Spacing, ToastKind, Toasts,
-    card, client_corners, icon, primary_button, radius, secondary_button, spacing, toast_layer, tr,
-    window_frame,
+    apply_interface_zoom, card, client_corners, icon, primary_button, radius, secondary_button,
+    spacing, toast_layer, tr, window_frame,
 };
 use forge_events::EventSubscription;
 use forge_platform_core::PlatformEndpoints;
@@ -611,6 +611,7 @@ async fn seed_chat_history(
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        apply_interface_zoom(window, cx);
         let palette = cx.palette();
         let density = cx.density();
         let body = match &self.state {

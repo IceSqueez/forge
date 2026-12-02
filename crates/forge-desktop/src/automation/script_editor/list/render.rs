@@ -3,6 +3,7 @@ use super::{ScriptEntry, ScriptList, ScriptListEvent};
 use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use forge_components::RevealsFocusIn;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_FIELD, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, ResizeEdge, ResizeRange, Spacing, context_menu, icon, install_resize,
@@ -146,11 +147,12 @@ impl ScriptList {
             .px(spacing(Spacing::Xs, density))
             .children(rows);
 
+        let list_width = rems_from_design_px(self.list_width);
         let pane = div()
             .flex_none()
-            .w(self.list_width)
-            .min_w(self.list_width)
-            .max_w(self.list_width)
+            .w(list_width)
+            .min_w(list_width)
+            .max_w(list_width)
             .h_full()
             .flex()
             .flex_col()

@@ -3,6 +3,7 @@ use super::{
     source_label,
 };
 use crate::audience::event_log::EventItem;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DateShape, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, SheetWidth, Spacing, badge, fmt_display, icon, radius, spacing, tr,
@@ -19,7 +20,7 @@ impl EventFeedView {
         let content = self.inspector_content(item, palette, cx);
         let width = self.inspector_width.clamp(INSPECTOR_MIN, INSPECTOR_MAX);
 
-        forge_components::side_sheet(px(width), content, palette)
+        forge_components::side_sheet(design_rems(width), content, palette)
             .header(tr!("event_feed_inspector_title"))
             .header_icon(Icon::Pin, palette.brand)
             .on_resize(

@@ -380,6 +380,7 @@ fn open_main_window(
             ),
         ),
     );
+    cx.set_global(appearance.zoom);
     #[cfg(target_os = "linux")]
     prewarm_kit_fonts(cx);
 
@@ -399,7 +400,7 @@ fn open_main_window(
         app_id: Some("forge-desktop".to_owned()),
         window_min_size: Some(size(
             SIDEBAR_MAX + NAV_WIDTH + PANE_MIN_WIDTH,
-            TITLEBAR_HEIGHT + design_px(FOOTER_HEIGHT) + SHELL_MIN_CONTENT_HEIGHT,
+            design_px(TITLEBAR_HEIGHT) + design_px(FOOTER_HEIGHT) + SHELL_MIN_CONTENT_HEIGHT,
         )),
         ..Default::default()
     };
@@ -419,6 +420,7 @@ fn open_main_window(
         )
     });
     let window = match cx.open_window(options, move |window, cx| {
+        crate::app::interface_zoom::follow_interface_zoom(window, cx);
         repaint_on_decoration_change(window);
         crate::app::window_presence::track_window_presence(window, cx);
         if let Some((backend, rt_handle, persisted)) = placement_storage {

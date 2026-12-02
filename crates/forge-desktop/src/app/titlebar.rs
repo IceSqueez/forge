@@ -1,10 +1,10 @@
 use forge_components::{
-    BORDER_THIN, FONT_SM, FONT_XS, ForgePalette, Radius, WindowControlsLayout, client_corners,
-    radius, scaled, window_controls,
+    BORDER_THIN, FONT_SM, FONT_XS, ForgePalette, Radius, WindowControlsLayout, at_window_rem,
+    client_corners, design_px, design_rems, radius, scaled, window_controls,
 };
 use gpui::{
     AbsoluteLength, App, ClickEvent, Context, Decorations, FontWeight, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Window, WindowControlArea, div, prelude::*, px,
+    MouseMoveEvent, MouseUpEvent, Pixels, Rems, Window, WindowControlArea, div, prelude::*, px,
 };
 
 use crate::app::actions::Quit;
@@ -12,9 +12,10 @@ use crate::app::window_chrome::{forge_titlebar_shown, forge_window_controls_show
 
 use forge_components::{ActivePresentation, Presentation};
 
-pub(crate) const TITLEBAR_HEIGHT: Pixels = px(32.0);
+pub(crate) const TITLEBAR_HEIGHT: Rems = design_rems(32.0);
+const TRAFFIC_LIGHT_CLEARANCE: Pixels = design_px(TITLEBAR_HEIGHT);
 const TITLEBAR_PAD_H: Pixels = px(14.0);
-const LOGO_SIZE: Pixels = px(16.0);
+const LOGO_SIZE: Rems = design_rems(16.0);
 const CLUSTER_GAP: Pixels = px(8.0);
 const DOUBLE_CLICK_COUNT: usize = 2;
 const BRAND_INITIAL: &str = "F";
@@ -31,14 +32,19 @@ impl TitleBar {
     }
 }
 
+fn titlebar_height(window: &Window) -> Pixels {
+    at_window_rem(TITLEBAR_HEIGHT, window).max(TRAFFIC_LIGHT_CLEARANCE)
+}
+
 pub(crate) fn brand_mark(
-    size: Pixels,
+    size: impl Into<AbsoluteLength>,
     corner: impl Into<AbsoluteLength>,
     glyph: impl Into<AbsoluteLength>,
     palette: &ForgePalette,
     cx: &App,
 ) -> impl IntoElement {
     let corner: AbsoluteLength = corner.into();
+    let size: AbsoluteLength = size.into();
     div()
         .flex_none()
         .size(size)
@@ -100,7 +106,7 @@ impl Render for TitleBar {
 
         div()
             .w_full()
-            .h(TITLEBAR_HEIGHT)
+            .h(titlebar_height(window))
             .flex_none()
             .flex()
             .items_center()

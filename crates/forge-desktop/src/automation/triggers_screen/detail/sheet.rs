@@ -3,6 +3,7 @@ use crate::integrations::integration_switch::{category_inactive_badge, inactive_
 use forge_components::FONT_SM;
 use forge_components::OverflowRevealingFocus;
 use forge_components::ROW_OFF_OPACITY;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, FONT_XXS, Icon, KeyActivated, Radius, ResizeEdge, ResizeRange, Spacing,
     ghost_button_with_icon, icon, install_resize, primary_button, radius, scaled, spacing,
@@ -38,7 +39,7 @@ impl TriggerDetailPane {
 
     fn detail_shell(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> gpui::Div {
         let panel = div()
-            .w(self.detail_width)
+            .w(rems_from_design_px(self.detail_width))
             .flex_none()
             .h_full()
             .flex()

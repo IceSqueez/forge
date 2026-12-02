@@ -1,5 +1,6 @@
 use super::*;
 use forge_components::ActivePresentation;
+use forge_components::rems_from_design_px;
 use gpui::{App, Div};
 
 impl TtsDashboardView {
@@ -160,7 +161,7 @@ impl TtsDashboardView {
         content = self.append_engine_cards(content, palette, density, cx);
 
         let panel = div()
-            .w(self.rail_width)
+            .w(rems_from_design_px(self.rail_width))
             .flex_shrink_0()
             .h_full()
             .flex()

@@ -1,5 +1,5 @@
 use crate::BORDER_THIN;
-use crate::tokens::design_rems;
+use crate::tokens::{design_rems, to_design_px};
 use gpui::{
     App, AppContext, Context, CursorStyle, Div, DragMoveEvent, InteractiveElement, IntoElement,
     ParentElement, Pixels, Rems, Render, StatefulInteractiveElement, Styled, Window, div,
@@ -112,7 +112,8 @@ pub fn install_resize<T: 'static>(
                 ResizeEdge::Top => e.bounds.bottom() - e.event.position.y,
                 ResizeEdge::Bottom => e.event.position.y - e.bounds.top(),
             };
-            handler(&clamp_extent(raw, range.min, range.max), window, cx);
+            let extent = clamp_extent(to_design_px(raw, window), range.min, range.max);
+            handler(&extent, window, cx);
         })
         .child(strip)
 }

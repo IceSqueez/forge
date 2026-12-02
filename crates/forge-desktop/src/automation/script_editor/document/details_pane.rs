@@ -1,5 +1,6 @@
 use super::ScriptDocument;
 use forge_components::OverflowRevealingFocus;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_BADGE, FONT_XS, FONT_XXS, ForgePalette,
     ResizeEdge, ResizeRange, Spacing, fmt_display_relative, install_resize, scaled, spacing, tr,
@@ -125,7 +126,7 @@ impl ScriptDocument {
     ) -> AnyElement {
         let pane = div()
             .flex_none()
-            .w(self.details_width)
+            .w(rems_from_design_px(self.details_width))
             .h_full()
             .flex()
             .flex_col()

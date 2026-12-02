@@ -16,6 +16,7 @@ pub(crate) mod footer;
 pub(crate) mod i18n;
 pub(crate) mod instance_lock;
 pub(crate) mod instance_raise;
+pub(crate) mod interface_zoom;
 pub(crate) mod issue_link;
 pub(crate) mod log_archive;
 pub(crate) mod log_level;

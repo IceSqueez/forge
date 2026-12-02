@@ -5,6 +5,7 @@ use super::{DRAWER_TIMEOUT_SECONDS, DrawerResizeDrag};
 use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_drawer::{ViewerSummary, author_summary, current_name, selected_summary};
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, MenuPlacement,
     Radius, ResizeEdge, ResizeRange, Spacing, icon, install_resize, menu_button, menu_divider,
@@ -88,7 +89,7 @@ impl ViewerDrawer {
         let list_el = self.render_viewer_list(selected_key, shown, palette, density, cx);
 
         let panel = div()
-            .w(self.drawer_width)
+            .w(rems_from_design_px(self.drawer_width))
             .flex_none()
             .h_full()
             .flex()

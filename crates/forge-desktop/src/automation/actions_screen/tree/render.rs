@@ -1,6 +1,7 @@
 use super::*;
 use forge_components::RevealsFocusIn;
 use forge_components::SEARCH_FIELD_WIDTH;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, ConfirmTone, FONT_XS, FONT_XXS, Icon, ResizeEdge,
     ResizeRange, chip, confirm_modal, context_menu, header_stat, header_stats, icon,
@@ -239,7 +240,7 @@ impl ActionTree {
             .children(rows);
 
         let panel = div()
-            .w(self.width)
+            .w(rems_from_design_px(self.width))
             .flex_none()
             .h_full()
             .flex()

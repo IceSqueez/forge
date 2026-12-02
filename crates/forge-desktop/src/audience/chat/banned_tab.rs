@@ -191,7 +191,7 @@ mod tests {
     use crate::audience::chat::tests::{mount_gated, mount_under_root};
     use crate::audience::chat::viewer_actions::ViewerTarget;
     use crate::test_support::{ClickArea, StubEventLog, click_until, runtime};
-    use forge_components::Toasts;
+    use forge_components::{DurationPick, Toasts};
 
     const PAST_ANY_RELIST_DEBOUNCE: Duration = Duration::from_secs(10);
 
@@ -403,8 +403,11 @@ mod tests {
 
         m.view.update(cx, |view, cx| {
             view.drawer.update(cx, |drawer, cx| {
-                drawer.timeout_viewer(target(PlatformId::Kick), cx)
-            })
+                drawer.choose_duration(target(PlatformId::Kick), gpui::Point::default(), cx)
+            });
+            view.moderation.update(cx, |moderation, cx| {
+                moderation.pick_duration(DurationPick::Seconds(600), cx)
+            });
         });
         settle_past_debounce(cx, &rt);
 

@@ -25,7 +25,7 @@ use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::test_support::{
     StubEventLog, install_presentation, pump, pump_until, runtime, switch_lifecycle,
 };
-use forge_components::Toasts;
+use forge_components::{DurationPick, Toasts};
 use forge_runtime::{LifecycleState, LifecycleStates};
 use forge_storage::{ChatAuthorKey, StorageError, Viewer};
 use std::collections::HashMap;
@@ -378,7 +378,10 @@ fn a_context_menu_ban_goes_out_only_after_it_is_confirmed(cx: &mut TestAppContex
                 Some("m1".to_owned()),
                 cx,
             );
-            view.ctx_ban_viewer(cx);
+            view.ctx_choose_duration(cx);
+            view.moderation.update(cx, |moderation, cx| {
+                moderation.pick_duration(DurationPick::Permanent, cx)
+            });
         });
     };
 

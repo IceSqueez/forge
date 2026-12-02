@@ -373,3 +373,106 @@ impl RenderOnce for DurationPicker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{DurationUnit, custom_duration_seconds, fmt_duration, offered_presets};
+    use crate::locale::{CatalogLanguage, install_thread_language};
+
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    const WEEK: i64 = 7 * DAY;
+
+    fn unmarked(text: String) -> String {
+        text.replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    #[test]
+    fn offered_presets_keep_exactly_those_at_or_under_the_maximum() {
+        for (max, expected) in [
+            (2 * WEEK, vec![10 * MINUTE, HOUR, DAY, WEEK, 2 * WEEK]),
+            (2 * WEEK - 1, vec![10 * MINUTE, HOUR, DAY, WEEK]),
+            (WEEK, vec![10 * MINUTE, HOUR, DAY, WEEK]),
+            (DAY, vec![10 * MINUTE, HOUR, DAY]),
+            (DAY - 1, vec![10 * MINUTE, HOUR]),
+            (10 * MINUTE, vec![10 * MINUTE]),
+            (10 * MINUTE - 1, Vec::new()),
+            (i64::MAX, vec![10 * MINUTE, HOUR, DAY, WEEK, 2 * WEEK]),
+        ] {
+            assert_eq!(offered_presets(max).collect::<Vec<_>>(), expected, "{max}");
+        }
+    }
+
+    #[test]
+    fn a_custom_amount_counts_whole_units() {
+        for (amount, unit, expected) in [
+            ("1", DurationUnit::Minutes, MINUTE),
+            ("90", DurationUnit::Minutes, 90 * MINUTE),
+            (" 2 ", DurationUnit::Hours, 2 * HOUR),
+            ("3", DurationUnit::Days, 3 * DAY),
+            ("9223372036854775807", DurationUnit::Days, i64::MAX),
+        ] {
+            assert_eq!(
+                custom_duration_seconds(amount, unit),
+                Some(expected),
+                "{amount:?} {unit:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_custom_amount_that_is_not_a_positive_whole_number_requests_nothing() {
+        for amount in [
+            "",
+            "   ",
+            "0",
+            "-1",
+            "1.5",
+            "ten",
+            "5m",
+            "99999999999999999999",
+        ] {
+            assert_eq!(
+                custom_duration_seconds(amount, DurationUnit::Minutes),
+                None,
+                "{amount:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn fmt_duration_names_the_largest_unit_that_divides_it_exactly_in_each_language() {
+        for (language, seconds, expected) in [
+            (CatalogLanguage::En, 0, "1 s"),
+            (CatalogLanguage::En, 45, "45 s"),
+            (CatalogLanguage::En, 90, "90 s"),
+            (CatalogLanguage::En, 10 * MINUTE, "10 min"),
+            (CatalogLanguage::En, 90 * MINUTE, "90 min"),
+            (CatalogLanguage::En, HOUR, "1 h"),
+            (CatalogLanguage::En, 25 * HOUR, "25 h"),
+            (CatalogLanguage::En, DAY, "1 day"),
+            (CatalogLanguage::En, 2 * DAY, "2 days"),
+            (CatalogLanguage::En, WEEK, "1 week"),
+            (CatalogLanguage::En, 2 * WEEK, "2 weeks"),
+            (CatalogLanguage::En, 8 * DAY, "8 days"),
+            (CatalogLanguage::Uk, 45, "45 с"),
+            (CatalogLanguage::Uk, 10 * MINUTE, "10 хв"),
+            (CatalogLanguage::Uk, HOUR, "1 год"),
+            (CatalogLanguage::Uk, DAY, "1 день"),
+            (CatalogLanguage::Uk, 2 * DAY, "2 дні"),
+            (CatalogLanguage::Uk, 5 * DAY, "5 днів"),
+            (CatalogLanguage::Uk, 11 * DAY, "11 днів"),
+            (CatalogLanguage::Uk, WEEK, "1 тиждень"),
+            (CatalogLanguage::Uk, 2 * WEEK, "2 тижні"),
+            (CatalogLanguage::Uk, 5 * WEEK, "5 тижнів"),
+        ] {
+            install_thread_language(language, &[]);
+            assert_eq!(
+                unmarked(fmt_duration(seconds)),
+                expected,
+                "{language:?} {seconds}"
+            );
+        }
+    }
+}

@@ -45,20 +45,25 @@ impl BannedHost {
 
 impl ChatView {
     #[must_use]
-    pub(crate) fn with_ban_list(mut self, builtins: BuiltinRegistry, bus: Arc<EventBus>) -> Self {
+    pub(crate) fn with_ban_list(
+        mut self,
+        builtins: BuiltinRegistry,
+        bus: Arc<EventBus>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         self.banned.builtins = builtins;
         self.banned.bus = Some(bus);
+        self.connect_restrictions(cx);
         self
     }
 
     pub(crate) fn connect_restrictions(&mut self, cx: &mut Context<Self>) {
-        let Some(bus) = self.banned.bus.clone() else {
+        let (Some(bus), Some(lifecycle)) = (self.banned.bus.clone(), self.lifecycle.clone()) else {
             return;
         };
         let builtins = self.banned.builtins.clone();
-        let lifecycle = self.lifecycle.clone();
         self.banned.restrictions.update(cx, |restrictions, cx| {
-            restrictions.connect(builtins, &bus, lifecycle, cx)
+            restrictions.connect(builtins, &bus, Some(lifecycle), cx)
         });
     }
 

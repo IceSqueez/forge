@@ -86,7 +86,7 @@ impl AppShell {
                 cx,
             )
             .with_follow_knowledge(builtins.clone(), follow_knowledge, cx)
-            .with_ban_list(builtins, Arc::clone(&bus))
+            .with_ban_list(builtins, Arc::clone(&bus), cx)
             .with_lifecycle(topics.integration_lifecycle.clone(), cx)
             .with_chat_bus(bus, cx)
             .with_twitch_bot(topics.twitch_bot.clone(), cx)

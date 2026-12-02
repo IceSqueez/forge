@@ -1,11 +1,15 @@
 use super::duration_choice::offers_duration_choice;
-use super::viewer_actions::ViewerTarget;
+use super::restrictions::RestrictionLift;
+use super::viewer_actions::{ViewerAction, ViewerTarget};
 use super::{ChatView, UserMenuTarget};
 use forge_components::{
-    ForgePalette, Icon, context_menu, menu_divider, menu_header, menu_item, tr,
+    ForgePalette, Icon, MenuEntry, MenuItem, context_menu, menu_divider, menu_header, menu_item, tr,
 };
 use forge_host::integration_catalog::chat_limits;
-use gpui::{AnyElement, ClickEvent, Context, Pixels, Point, SharedString, prelude::*};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, ElementId, Pixels, Point, SharedString, Window,
+    prelude::*,
+};
 
 impl ChatView {
     pub(super) fn open_user_menu(
@@ -41,6 +45,17 @@ impl ChatView {
         cx.notify();
     }
 
+    fn ctx_lift(&mut self, lift: RestrictionLift, cx: &mut Context<Self>) {
+        let Some(target) = self.reply_menu.user_menu.take() else {
+            cx.notify();
+            return;
+        };
+        self.moderation.update(cx, |moderation, cx| {
+            moderation.lift_viewer(&target.viewer, lift, cx);
+        });
+        cx.notify();
+    }
+
     pub(super) fn render_user_menu(
         &self,
         palette: &ForgePalette,
@@ -65,11 +80,9 @@ impl ChatView {
                 .into(),
             );
         }
+        let mut moderation_items: Vec<MenuItem> = Vec::new();
         if offers_duration_choice(viewer) {
-            if can_reply {
-                items.push(menu_divider());
-            }
-            items.push(
+            moderation_items.push(
                 menu_item(
                     "chat-ctx-duration",
                     tr!("chat_timeout_or_ban"),
@@ -80,6 +93,21 @@ impl ChatView {
                 .into(),
             );
         }
+        if let Some(lift) = self.lift_of(viewer, cx) {
+            moderation_items.push(
+                lift_menu_entry(
+                    "chat-ctx-lift",
+                    lift,
+                    viewer,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.ctx_lift(lift, cx)),
+                )
+                .into(),
+            );
+        }
+        if can_reply && !moderation_items.is_empty() {
+            items.push(menu_divider());
+        }
+        items.extend(moderation_items);
 
         Some(
             context_menu(position, palette)
@@ -90,5 +118,20 @@ impl ChatView {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+pub(super) fn lift_menu_entry(
+    id: impl Into<ElementId>,
+    lift: RestrictionLift,
+    target: &ViewerTarget,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> MenuEntry {
+    let entry = menu_item(id, lift.label(), on_click)
+        .icon(lift.icon())
+        .disabled(lift.refusal.is_some() || !target.supports(&ViewerAction::Unban));
+    match lift.refusal_note() {
+        Some(note) => entry.note(note),
+        None => entry,
     }
 }

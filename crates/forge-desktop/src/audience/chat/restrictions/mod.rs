@@ -1,5 +1,6 @@
 mod badge;
 mod book;
+mod lift;
 mod signals;
 
 use std::collections::{HashMap, HashSet};
@@ -17,6 +18,7 @@ use gpui::{App, Context, Entity, Subscription, Task};
 pub(crate) use self::badge::RestrictionBadge;
 pub(crate) use self::book::ListingTicket;
 use self::book::{ReadTicket, Restriction, RestrictionBook};
+pub(crate) use self::lift::RestrictionLift;
 use self::signals::{RestrictionSignal, restriction_signals};
 use super::banned_panel::lists_only_what_forge_saw;
 use super::platform_gate::platform_is_running;
@@ -277,6 +279,12 @@ impl ViewerRestrictions {
         };
         let restriction = self.book.restriction(key.platform, viewer_id)?;
         RestrictionBadge::of(key.platform, restriction, self.clock.now())
+    }
+
+    pub(crate) fn lift_of(&self, target: &ViewerTarget) -> Option<RestrictionLift> {
+        let viewer_id = target.viewer_id.as_deref()?;
+        let restriction = self.book.restriction(target.platform, viewer_id)?;
+        RestrictionLift::of(restriction, self.clock.now())
     }
 
     pub(crate) fn apply_unbanned(

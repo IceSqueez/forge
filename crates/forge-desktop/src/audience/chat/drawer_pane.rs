@@ -1,5 +1,6 @@
 use super::DrawerResizeDrag;
 use super::duration_choice::offers_duration_choice;
+use super::user_menu::lift_menu_entry;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use super::viewer_detail::{drawer_role_badge, viewer_avatar, with_transparent};
 use super::viewer_drawer::{ViewerDrawer, ViewerDrawerEvent};
@@ -178,7 +179,8 @@ impl ViewerDrawer {
         let has_tts_key = target.tts_alias_key().is_some();
         let duration_target = target.clone();
         let duration_anchor = self.drawer_menu_open.unwrap_or_default();
-        let items = vec![
+        let lift = self.restrictions.read(cx).lift_of(target);
+        let mut items = vec![
             menu_item(
                 "chat-drawer-menu-shoutout",
                 tr!("chat_drawer_shoutout"),
@@ -231,6 +233,20 @@ impl ViewerDrawer {
             .disabled(!offers_duration_choice(target))
             .into(),
         ];
+        if let Some(lift) = lift {
+            let lift_target = target.clone();
+            items.push(
+                lift_menu_entry(
+                    "chat-drawer-menu-lift",
+                    lift,
+                    target,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.lift_viewer(lift_target.clone(), lift, cx)
+                    }),
+                )
+                .into(),
+            );
+        }
 
         menu_button(Icon::DotsVertical, self.drawer_menu_open.is_some(), palette)
             .placement(MenuPlacement::TopRight)

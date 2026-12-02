@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use forge_components::{ForgePalette, Icon, segment, segmented, tr};
 use forge_runtime::EventBus;
-use gpui::{AnyElement, AppContext, ClickEvent, Context, Entity, IntoElement, Subscription};
+use gpui::{AnyElement, App, AppContext, ClickEvent, Context, Entity, IntoElement, Subscription};
 
 use super::ChatView;
 use super::banned_panel::{BannedPanel, BannedPanelEvent};
-use super::restrictions::ViewerRestrictions;
+use super::restrictions::{RestrictionLift, ViewerRestrictions};
 use super::viewer_actions::ViewerTarget;
 use forge_host::integrations::BuiltinRegistry;
 
@@ -74,6 +74,25 @@ impl ChatView {
         if let Some(panel) = &self.banned.panel {
             panel.update(cx, |panel, cx| panel.note_moderated(target.platform, cx));
         }
+    }
+
+    pub(crate) fn note_lifted(&mut self, target: &ViewerTarget, cx: &mut Context<Self>) {
+        let Some(viewer_id) = target.viewer_id.clone() else {
+            return;
+        };
+        let platform = target.platform;
+        self.banned.restrictions.update(cx, |restrictions, cx| {
+            restrictions.apply_unbanned(platform, &viewer_id, cx)
+        });
+        if let Some(panel) = &self.banned.panel {
+            panel.update(cx, |panel, cx| {
+                panel.apply_unban(platform, &viewer_id, Ok(()), cx)
+            });
+        }
+    }
+
+    pub(crate) fn lift_of(&self, target: &ViewerTarget, cx: &App) -> Option<RestrictionLift> {
+        self.banned.restrictions.read(cx).lift_of(target)
     }
 
     fn on_banned_panel_event(

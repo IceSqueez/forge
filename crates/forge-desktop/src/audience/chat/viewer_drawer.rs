@@ -1,6 +1,6 @@
 use super::DRAWER_WIDTH;
 use super::moderation::ChatModeration;
-use super::restrictions::ViewerRestrictions;
+use super::restrictions::{RestrictionLift, ViewerRestrictions};
 use super::viewer_actions::ViewerTarget;
 use super::viewer_follow::DisplayedFollow;
 use super::viewer_history::{ViewerHistory, ViewerHistoryDismissed};
@@ -174,6 +174,19 @@ impl ViewerDrawer {
         self.drawer_menu_open = None;
         self.moderation.update(cx, |moderation, cx| {
             moderation.request_duration(target, position, cx)
+        });
+        cx.notify();
+    }
+
+    pub(super) fn lift_viewer(
+        &mut self,
+        target: ViewerTarget,
+        lift: RestrictionLift,
+        cx: &mut Context<Self>,
+    ) {
+        self.drawer_menu_open = None;
+        self.moderation.update(cx, |moderation, cx| {
+            moderation.lift_viewer(&target, lift, cx)
         });
         cx.notify();
     }

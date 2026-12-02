@@ -231,6 +231,7 @@ impl ChatView {
     ) {
         match event {
             ChatModerationEvent::Moderated(target) => self.note_moderated(target, cx),
+            ChatModerationEvent::Lifted(target) => self.note_lifted(target, cx),
         }
     }
 

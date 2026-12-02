@@ -1,4 +1,5 @@
 use super::duration_choice::DurationChoice;
+use super::restrictions::RestrictionLift;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::{
@@ -11,6 +12,7 @@ use gpui::{AnyElement, ClickEvent, Context, EventEmitter, prelude::*};
 
 pub(super) enum ChatModerationEvent {
     Moderated(ViewerTarget),
+    Lifted(ViewerTarget),
 }
 
 pub(super) struct ChatModeration {
@@ -46,17 +48,19 @@ impl ChatModeration {
         let Some(step) = target.step(&action) else {
             return;
         };
-        let moderated = matches!(
-            action,
-            ViewerAction::Ban | ViewerAction::Unban | ViewerAction::Timeout { .. }
-        )
-        .then(|| target.clone());
+        let settled = match action {
+            ViewerAction::Unban => Some(ChatModerationEvent::Lifted(target.clone())),
+            ViewerAction::Ban | ViewerAction::Timeout { .. } => {
+                Some(ChatModerationEvent::Moderated(target.clone()))
+            }
+            ViewerAction::Shoutout | ViewerAction::Whisper(_) => None,
+        };
         self.dispatch(
             step,
             target.builtin_id(),
             target.label(&action),
             toast,
-            moderated,
+            settled,
             cx,
         );
     }
@@ -78,7 +82,7 @@ impl ChatModeration {
         builtin_id: String,
         label: String,
         toast: impl FnOnce(Result<(), RepoFailure>) -> (ToastKind, String) + 'static,
-        moderated: Option<ViewerTarget>,
+        settled: Option<ChatModerationEvent>,
         cx: &mut Context<Self>,
     ) {
         let engine = self.action_engine.clone();
@@ -102,8 +106,8 @@ impl ChatModeration {
                 let succeeded = outcome.is_ok();
                 let (kind, message) = toast(outcome);
                 cx.push_toast(kind, message);
-                if let (true, Some(target)) = (succeeded, moderated) {
-                    cx.emit(ChatModerationEvent::Moderated(target));
+                if let (true, Some(event)) = (succeeded, settled) {
+                    cx.emit(event);
                 }
             });
         })
@@ -145,6 +149,23 @@ impl ChatModeration {
                     tr!("chat_drawer_timeout_failed", error = e.text()),
                 ),
             },
+            cx,
+        );
+    }
+
+    pub(super) fn lift_viewer(
+        &self,
+        target: &ViewerTarget,
+        lift: RestrictionLift,
+        cx: &mut Context<Self>,
+    ) {
+        if lift.refusal.is_some() {
+            return;
+        }
+        self.run_viewer_action(
+            target,
+            ViewerAction::Unban,
+            move |outcome| lift.toast(outcome),
             cx,
         );
     }

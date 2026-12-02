@@ -18,8 +18,8 @@ use crate::overlay::{
 };
 use crate::palette::ForgePalette;
 use crate::tokens::{
-    BORDER_THIN, DISABLED_OPACITY, Density, FONT_XS, Spacing, at_window_rem, design_rems, scaled,
-    spacing,
+    BORDER_THIN, DISABLED_OPACITY, Density, FONT_XS, FONT_XXS, Spacing, at_window_rem, design_rems,
+    scaled, spacing,
 };
 
 const PANEL_MIN_WIDTH: Rems = design_rems(180.0);
@@ -59,6 +59,7 @@ pub struct MenuEntry {
     icon: Option<Icon>,
     color: Option<Rgba>,
     disabled: bool,
+    note: Option<SharedString>,
     on_click: ItemClick,
 }
 
@@ -73,6 +74,7 @@ pub fn menu_item(
         icon: None,
         color: None,
         disabled: false,
+        note: None,
         on_click: Rc::new(on_click),
     }
 }
@@ -93,6 +95,12 @@ impl MenuEntry {
     #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    #[must_use]
+    pub fn note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
         self
     }
 }
@@ -196,14 +204,26 @@ impl MenuInk {
             row = row.child(icon(glyph, ITEM_ICON_SIZE, glyph_ink));
         }
 
-        row = row.child(
-            div()
-                .flex_grow_1()
-                .whitespace_nowrap()
-                .text_size(FONT_XS)
-                .text_color(text_ink)
-                .child(entry.label),
-        );
+        let mut text = div()
+            .flex()
+            .flex_col()
+            .flex_grow_1()
+            .whitespace_nowrap()
+            .child(
+                div()
+                    .text_size(FONT_XS)
+                    .text_color(text_ink)
+                    .child(entry.label),
+            );
+        if let Some(note) = entry.note {
+            text = text.child(
+                div()
+                    .text_size(FONT_XXS)
+                    .text_color(self.faint_ink)
+                    .child(note),
+            );
+        }
+        row = row.child(text);
 
         if entry.disabled {
             return row.opacity(DISABLED_OPACITY).into_any_element();

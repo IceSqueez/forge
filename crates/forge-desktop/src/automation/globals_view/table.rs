@@ -2,6 +2,7 @@ use super::{ACTION_HOVER_ALPHA, GlobalsView, ROW_DOT, RowMenu, VALUE_ICON};
 use crate::app::navigable_list::navigable_list;
 use crate::automation::globals::{Global, variant_kind_color};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, ColumnWidth, DataRow, Density, FONT_SECTION_LABEL, FONT_XS, ForgePalette,
     Icon, KeyActivated, Radius, Spacing, badge, column, context_menu, empty_state, hover_reveal,
@@ -14,15 +15,15 @@ use gpui::{
     ClickEvent, Context, MouseButton, MouseDownEvent, Rgba, SharedString, Window, div, px, svg,
 };
 
-const COL_MARK_W: gpui::Pixels = px(24.0);
-const COL_TYPE_W: gpui::Pixels = px(80.0);
-const COL_MODIFIED_W: gpui::Pixels = px(120.0);
-const COL_BY_W: gpui::Pixels = px(96.0);
-const COL_PERSIST_W: gpui::Pixels = px(64.0);
-const COL_ACTIONS_W: gpui::Pixels = px(84.0);
+const COL_MARK_W: gpui::Rems = design_rems(24.0);
+const COL_TYPE_W: gpui::Rems = design_rems(80.0);
+const COL_MODIFIED_W: gpui::Rems = design_rems(120.0);
+const COL_BY_W: gpui::Rems = design_rems(96.0);
+const COL_PERSIST_W: gpui::Rems = design_rems(64.0);
+const COL_ACTIONS_W: gpui::Rems = design_rems(84.0);
 const ROW_ACTIONS_GAP: gpui::Pixels = px(2.0);
-const INSPECT_BUTTON_PAD: gpui::Pixels = px(2.0);
-const ROW_ACTION_PAD: gpui::Pixels = px(4.0);
+const INSPECT_BUTTON_PAD: gpui::Rems = design_rems(2.0);
+const ROW_ACTION_PAD: gpui::Rems = design_rems(4.0);
 
 impl GlobalsView {
     pub(super) fn render_table(

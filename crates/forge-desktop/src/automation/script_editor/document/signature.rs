@@ -2,21 +2,23 @@ use super::ScriptDocument;
 use super::contract_editing::KindTarget;
 use super::details_pane::details_heading;
 use crate::automation::globals::variant_kind_color;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, MenuItem,
     Radius, Spacing, context_menu, icon, menu_divider, menu_item, radius, spacing, tr, with_alpha,
 };
 use forge_types::{ScriptInput, VariantKind};
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, MouseButton, MouseDownEvent,
-    Pixels, Rgba, SharedString, Window, div, px,
+    Rgba, SharedString, Window, div,
 };
 
-const SIGNATURE_NAME_MIN_W: Pixels = px(56.0);
-const SIGNATURE_ACTION_PAD: Pixels = px(3.0);
-const GLYPH_SIGNATURE_ACTION: Pixels = px(11.0);
-const GLYPH_RETURNS: Pixels = px(11.0);
+const SIGNATURE_NAME_MIN_W: Rems = design_rems(56.0);
+const SIGNATURE_ACTION_PAD: Rems = design_rems(3.0);
+const GLYPH_SIGNATURE_ACTION: Rems = design_rems(11.0);
+const GLYPH_RETURNS: Rems = design_rems(11.0);
 
 impl ScriptDocument {
     pub(super) fn signature_section(

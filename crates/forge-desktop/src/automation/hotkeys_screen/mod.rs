@@ -1,4 +1,5 @@
 use forge_components::FONT_LABEL;
+use forge_components::design_rems;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -62,7 +63,7 @@ const SCROLL_PAD_Y: Pixels = px(18.0);
 const LABEL_FS: Rems = FONT_LABEL;
 
 const HEADER_GAP: Pixels = px(5.0);
-const HEADER_GLYPH: Pixels = px(13.0);
+const HEADER_GLYPH: Rems = design_rems(13.0);
 
 struct LastFired {
     combo: String,

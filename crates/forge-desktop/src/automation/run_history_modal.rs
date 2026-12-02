@@ -6,7 +6,7 @@ use crate::shared::user_text::{ResolvedText, resolve_user_text};
 use forge_components::BORDER_THIN;
 use forge_components::Language;
 use forge_components::OverflowRevealingFocus;
-use forge_components::design_px;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     ModalSize, OverlayPosition, Radius, Spacing, error_row, fmt_display_relative, highlighted_text,
@@ -37,17 +37,17 @@ fn run_duration_label(ctx: &ExecutionContext) -> String {
 
 const RAIL_ROW_GAP: Pixels = px(2.0);
 const CHIP_PAD_V: Pixels = px(1.0);
-const MODAL_W: Pixels = px(880.0);
-const BODY_H: Pixels = px(560.0);
-const RAIL_W: Pixels = px(220.0);
+const MODAL_W: Rems = design_rems(880.0);
+const BODY_H: Rems = design_rems(560.0);
+const RAIL_W: Rems = design_rems(220.0);
 const RAIL_ENTRY_GAP: Pixels = px(8.0);
 const RAIL_ENTRY_PAD_H: Pixels = px(8.0);
-const ROW_DOT: Pixels = px(7.0);
-const STEP_DOT: Pixels = px(5.0);
+const ROW_DOT: Rems = design_rems(7.0);
+const STEP_DOT: Rems = design_rems(5.0);
 const STEP_NEST_INDENT: Pixels = px(14.0);
-const EMPTY_GLYPH: Pixels = px(26.0);
+const EMPTY_GLYPH: Rems = design_rems(26.0);
 const CHIP_RADIUS: Rems = radius(Radius::Sm);
-const RAIL_DISABLED_GLYPH: Pixels = px(10.0);
+const RAIL_DISABLED_GLYPH: Rems = design_rems(10.0);
 
 pub(crate) struct RunHistoryDismissed;
 
@@ -441,7 +441,7 @@ impl RunHistoryModal {
         {
             col = col.child(
                 resolved_message_block(message, palette.danger, palette, cx)
-                    .pl(ROW_DOT + design_px(spacing(Spacing::Xs, density))),
+                    .pl(ROW_DOT + spacing(Spacing::Xs, density)),
             );
         }
         if !ctx.telemetry.is_empty() {
@@ -451,7 +451,7 @@ impl RunHistoryModal {
                 .gap(spacing(Spacing::Xxs, density))
                 .pt(spacing(Spacing::Xs, density))
                 .mt(spacing(Spacing::Xs, density))
-                .pl(ROW_DOT + design_px(spacing(Spacing::Xs, density)))
+                .pl(ROW_DOT + spacing(Spacing::Xs, density))
                 .border_t(BORDER_THIN)
                 .border_color(palette.border_regular);
             for (index, step) in ctx.telemetry.iter().enumerate() {
@@ -570,7 +570,7 @@ impl RunHistoryModal {
             .flex()
             .flex_col()
             .gap(spacing(Spacing::Xxs, density))
-            .pl(ROW_DOT + design_px(spacing(Spacing::Xs, density)))
+            .pl(ROW_DOT + spacing(Spacing::Xs, density))
             .child(header);
 
         if let Some(Some(json)) = self.argument_listings.get(self.selected) {

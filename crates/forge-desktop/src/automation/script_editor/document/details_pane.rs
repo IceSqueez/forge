@@ -1,10 +1,12 @@
 use super::ScriptDocument;
 use forge_components::OverflowRevealingFocus;
+use forge_components::design_rems;
 use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_BADGE, FONT_XS, FONT_XXS, ForgePalette,
     ResizeEdge, ResizeRange, Spacing, fmt_display_relative, install_resize, scaled, spacing, tr,
 };
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Context, FontWeight, Pixels, Rgba, SharedString, div, px};
 
@@ -12,7 +14,7 @@ const DETAILS_PANE_PAD: Pixels = px(14.0);
 const DETAILS_MAX_W: Pixels = px(420.0);
 const DETAILS_MIN_W: Pixels = px(200.0);
 const MINI_STAT_GAP: Pixels = px(8.0);
-const MINI_STAT_RADIUS: Pixels = px(7.0);
+const MINI_STAT_RADIUS: Rems = design_rems(7.0);
 const MINI_STAT_PAD_Y: Pixels = px(7.0);
 const MINI_STAT_PAD_X: Pixels = px(9.0);
 const MINI_STAT_LABEL_GAP: Pixels = px(3.0);

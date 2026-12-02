@@ -1,11 +1,13 @@
 use super::*;
 use crate::app::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use forge_components::design_rems;
 use forge_components::{
     Confirm, FONT_XS, InlineEditEvent, InputEvent, MultiSelection, SelectGesture, Spacing,
     inline_edit, spacing,
 };
 use forge_storage::ScheduledRunRepo;
+use gpui::Rems;
 use gpui::ScrollHandle;
 use std::sync::atomic::AtomicU64;
 
@@ -18,14 +20,14 @@ mod tests;
 const LEFT_PANEL_W: Pixels = px(290.0);
 const LEFT_PANEL_MIN: Pixels = px(220.0);
 const LEFT_PANEL_MAX: Pixels = px(480.0);
-const ROW_HEIGHT: Pixels = px(30.0);
-const RIGHT_SLOT_W: Pixels = px(46.0);
+const ROW_HEIGHT: Rems = design_rems(30.0);
+const RIGHT_SLOT_W: Rems = design_rems(46.0);
 const ROW_INDENT: Pixels = px(32.0);
-const ROW_GUTTER: Pixels = px(14.0);
-const STRIPE_W: Pixels = px(2.0);
-const TREE_GUTTER: Pixels = px(14.0);
-const TREE_GLYPH: Pixels = px(11.0);
-const HEADER_DIV_H: Pixels = px(16.0);
+const ROW_GUTTER: Rems = design_rems(14.0);
+const STRIPE_W: Rems = design_rems(2.0);
+const TREE_GUTTER: Rems = design_rems(14.0);
+const TREE_GLYPH: Rems = design_rems(11.0);
+const HEADER_DIV_H: Rems = design_rems(16.0);
 
 const TRIGGER_FILTERS: [(ActionsFilter, TriggerCategory); 3] = [
     (ActionsFilter::Chat, TriggerCategory::Chat),

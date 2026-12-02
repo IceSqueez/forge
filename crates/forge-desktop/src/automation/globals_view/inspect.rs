@@ -1,5 +1,6 @@
 use super::GlobalsView;
 use crate::automation::globals::{Global, variant_kind_color};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_XS, ForgePalette, Icon, Language,
     ModalSize, OverflowRevealingFocus, OverlayPosition, Radius, Spacing, SyntaxHighlights,
@@ -10,8 +11,8 @@ use forge_types::Variant;
 use gpui::prelude::*;
 use gpui::{ClickEvent, Context, SharedString, StyledText, div, px};
 
-const GUTTER_W: gpui::Pixels = px(34.0);
-const PANEL_MAX_H: gpui::Pixels = px(400.0);
+const GUTTER_W: gpui::Rems = design_rems(34.0);
+const PANEL_MAX_H: gpui::Rems = design_rems(400.0);
 const GUTTER_PAD_R: gpui::Pixels = px(12.0);
 const LISTING_PAD_H: gpui::Pixels = px(12.0);
 

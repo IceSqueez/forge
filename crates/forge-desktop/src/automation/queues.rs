@@ -14,6 +14,7 @@ use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 use edit_modal::{EditQueueEvent, EditQueueModal, QueueDraft};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Confirm, FONT_FIELD, FONT_LABEL, FONT_META, ForgePalette,
     Icon, InputEvent, OverflowRevealingFocus, PushToast, SearchState, Spacing, TextInput,
@@ -36,12 +37,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::{LiveApplyFailure, load_queues};
 
-const BADGE_RADIUS: Pixels = px(8.0);
-const PILL_RADIUS: Pixels = px(5.0);
-const CONCURRENCY_BOX_RADIUS: Pixels = px(7.0);
-const CONCURRENCY_VALUE_W: Pixels = px(28.0);
-const BADGE_GLYPH: Pixels = px(9.0);
-const PANEL_GLYPH: Pixels = px(12.0);
+const BADGE_RADIUS: Rems = design_rems(8.0);
+const PILL_RADIUS: Rems = design_rems(5.0);
+const CONCURRENCY_BOX_RADIUS: Rems = design_rems(7.0);
+const CONCURRENCY_VALUE_W: Rems = design_rems(28.0);
+const BADGE_GLYPH: Rems = design_rems(9.0);
+const PANEL_GLYPH: Rems = design_rems(12.0);
 const CARDS_PER_ROW: usize = 2;
 const STATS_FS: Rems = FONT_LABEL;
 const CARD_PAD: Pixels = px(14.0);

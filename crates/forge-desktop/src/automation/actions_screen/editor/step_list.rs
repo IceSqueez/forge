@@ -6,7 +6,6 @@ use crate::integrations::integration_switch::ClosedGate;
 use crate::integrations::integration_switch::integration_name;
 use crate::shared::user_text::resolve_user_text;
 use forge_components::ROW_OFF_OPACITY;
-use forge_components::design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, Radius, Spacing,
     health_tile, icon, radius, row_card, scaled, spacing, tooltip_lines_builder, tr,
@@ -105,7 +104,11 @@ fn step_number_column(i: usize, is_last: bool, palette: &ForgePalette, cx: &App)
         );
     let connector = div()
         .w(STEP_CONNECTOR_W)
-        .h(if is_last { px(0.0) } else { STEP_CONNECTOR_H })
+        .h(if is_last {
+            Rems::default()
+        } else {
+            STEP_CONNECTOR_H
+        })
         .bg(palette.border_regular);
     div()
         .flex()
@@ -183,7 +186,7 @@ impl ActionEditor {
         }
         steps_col = steps_col.child(
             div()
-                .pl(STEP_COL_W + design_px(spacing(Spacing::Xs, density)))
+                .pl(STEP_COL_W + spacing(Spacing::Xs, density))
                 .pt(spacing(Spacing::Xs, density))
                 .child(add_row_button(
                     "actions-add-step",
@@ -289,7 +292,7 @@ impl ActionEditor {
             .child(div().flex_1().min_w(px(0.0)).child(card));
         let row = div()
             .w_full()
-            .pb(if is_last { px(0.0) } else { STEP_GAP })
+            .pb(if is_last { Rems::default() } else { STEP_GAP })
             .child(step_row);
         self.wire_step_row_drop(row, i, total, palette, cx)
             .into_any_element()
@@ -337,7 +340,7 @@ impl ActionEditor {
         match self.render_branch_affordances(step, i, depth, palette, cx) {
             Some(branches) => {
                 let indented = div()
-                    .pl(STEP_COL_W + design_px(spacing(Spacing::Xs, density)))
+                    .pl(STEP_COL_W + spacing(Spacing::Xs, density))
                     .pt(spacing(Spacing::Xxs, density))
                     .child(branches);
                 div()
@@ -434,7 +437,7 @@ impl ActionEditor {
 
         let row = div()
             .w_full()
-            .pb(if is_last { px(0.0) } else { STEP_GAP })
+            .pb(if is_last { Rems::default() } else { STEP_GAP })
             .child(block);
         self.wire_step_row_drop(row, i, total, palette, cx)
             .into_any_element()

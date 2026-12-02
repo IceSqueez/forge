@@ -3,6 +3,7 @@ use crate::integrations::integration_switch::{category_inactive_badge, inactive_
 use forge_components::FONT_SM;
 use forge_components::OverflowRevealingFocus;
 use forge_components::ROW_OFF_OPACITY;
+use forge_components::design_rems;
 use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, FONT_XXS, Icon, KeyActivated, Radius, ResizeEdge, ResizeRange, Spacing,
@@ -13,10 +14,12 @@ use gpui::{AnyElement, ClickEvent, FontWeight, Rems, SharedString};
 
 const DETAIL_SHEET_MIN: Pixels = px(320.0);
 const DETAIL_SHEET_MAX: Pixels = px(640.0);
-const TILE: Pixels = px(30.0);
-const TILE_RADIUS: Pixels = px(8.0);
-const TILE_GLYPH: Pixels = px(16.0);
-const KIND_DOT: Pixels = px(5.0);
+const TILE: Rems = design_rems(30.0);
+const TILE_RADIUS: Rems = design_rems(8.0);
+const TILE_GLYPH: Rems = design_rems(16.0);
+const KIND_DOT: Rems = design_rems(5.0);
+const CLOSE_GLYPH: Rems = design_rems(15.0);
+const DELETE_GLYPH: Rems = design_rems(11.0);
 const NAME_FS: Rems = FONT_SM;
 const KIND_FS: Rems = FONT_XXS;
 struct TriggerDetailResizeDrag;
@@ -153,7 +156,7 @@ impl TriggerDetailPane {
             .flex_none()
             .cursor_pointer()
             .p(spacing(Spacing::Xxs, density))
-            .child(icon(Icon::X, px(15.0), palette.text_faint))
+            .child(icon(Icon::X, CLOSE_GLYPH, palette.text_faint))
             .key_activated(palette.text_primary)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_detail(cx)));
 
@@ -262,7 +265,7 @@ impl TriggerDetailPane {
             .rounded(radius(Radius::Sm))
             .border(BORDER_THIN)
             .border_color(palette.border_input)
-            .child(icon(Icon::Eraser, px(11.0), delete_color))
+            .child(icon(Icon::Eraser, DELETE_GLYPH, delete_color))
             .child(
                 div()
                     .font_family(cx.body_family())

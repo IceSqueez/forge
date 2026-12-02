@@ -1,6 +1,7 @@
 use forge_components::FONT_XS;
 use forge_components::Radius;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::radius;
 use forge_components::spacing;
 use forge_components::{
@@ -25,7 +26,7 @@ const ADD_BAR_FS: Rems = FONT_XS;
 
 const CAPTURE_PAD_V: Pixels = px(11.0);
 const CAPTURE_GAP: Pixels = px(8.0);
-const CAPTURE_GLYPH: Pixels = px(14.0);
+const CAPTURE_GLYPH: Rems = design_rems(14.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Capture {

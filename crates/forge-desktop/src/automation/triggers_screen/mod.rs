@@ -12,6 +12,7 @@ use forge_components::FONT_META;
 use forge_components::FONT_SM;
 use forge_components::FONT_XS;
 use forge_components::PushToast;
+use forge_components::design_rems;
 use forge_components::drive_overlay_focus;
 use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Confirm, ForgePalette, Icon, InlineEdit,
@@ -47,33 +48,34 @@ use detail::{TriggerDetailPane, TriggerPaneEvent};
 use list::{ListedRow, TriggerList, TriggerListEvent};
 pub(crate) use timer::{condition_display, cooldown_applies, timer_field_hints};
 
-const STRIPE_W: Pixels = px(2.0);
-const ROW_PAD_L: Pixels = px(16.0);
+const STRIPE_W: Rems = design_rems(2.0);
+const ROW_PAD_L: Rems = design_rems(16.0);
 const ROW_PAD_R: Pixels = px(18.0);
-const ROW_PAD_V: Pixels = px(4.0);
+const ROW_PAD_V: Rems = design_rems(4.0);
 const CAPTION_PAD_H: Pixels = px(18.0);
 const CAPTION_PAD_V: Pixels = px(7.0);
-const COL_DOT: Pixels = px(24.0);
-const COL_NAME: Pixels = px(220.0);
-const COL_USED: Pixels = px(110.0);
-const COL_ON: Pixels = px(36.0);
-const COL_MENU: Pixels = px(32.0);
-const ROW_DOT: Pixels = px(7.0);
-const KIND_GLYPH: Pixels = px(11.0);
+const COL_DOT: Rems = design_rems(24.0);
+const COL_NAME: Rems = design_rems(220.0);
+const COL_USED: Rems = design_rems(110.0);
+const COL_ON: Rems = design_rems(36.0);
+const COL_MENU: Rems = design_rems(32.0);
+const ROW_DOT: Rems = design_rems(7.0);
+const KIND_GLYPH: Rems = design_rems(11.0);
 const NAME_FS: Rems = FONT_META;
 const KIND_FS: Rems = FONT_META;
 const USED_FS: Rems = FONT_META;
 const BADGE_FS: Rems = FONT_BADGE;
 const FILTER_DIV_W: Pixels = BORDER_THIN;
-const FILTER_DIV_H: Pixels = px(16.0);
-const USED_CELL_GAP: Pixels = px(10.0);
+const FILTER_DIV_H: Rems = design_rems(16.0);
+const USED_CELL_GAP: Rems = design_rems(10.0);
 const EMPTY_PAD_V: Pixels = px(60.0);
 const EMPTY_PAD_H: Pixels = px(20.0);
-const EMPTY_TILE: Pixels = px(48.0);
-const EMPTY_TILE_RADIUS: Pixels = px(10.0);
-const EMPTY_GLYPH: Pixels = px(22.0);
+const EMPTY_TILE: Rems = design_rems(48.0);
+const EMPTY_TILE_RADIUS: Rems = design_rems(10.0);
+const EMPTY_GLYPH: Rems = design_rems(22.0);
 const EMPTY_TITLE_FS: Rems = FONT_SM;
 const EMPTY_BODY_FS: Rems = FONT_XS;
+const EMPTY_BODY_MAX_W: Rems = design_rems(360.0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Platform {

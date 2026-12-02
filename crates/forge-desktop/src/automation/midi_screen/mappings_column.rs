@@ -1,6 +1,7 @@
 use super::{Capture, MappingRow, MidiScreenView};
 use crate::app::navigable_list::{ListStep, NavigableList, cursor_ring, navigable_list};
 use crate::automation::midi_signal::kind_color;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_BADGE, FONT_LABEL, FONT_MICRO, FONT_XS,
     FONT_XXS, ForgePalette, Icon, KeyActivated, MenuPlacement, Radius, SectionLabel, Spacing,
@@ -14,30 +15,30 @@ const BINDINGS_FS: Rems = FONT_MICRO;
 const MAP_PAD_V: Pixels = px(9.0);
 const MAP_PAD_H: Pixels = px(12.0);
 const SIG_FS: Rems = FONT_LABEL;
-const SIG_RADIUS: Pixels = px(5.0);
+const SIG_RADIUS: Rems = design_rems(5.0);
 const SIG_PAD_V: Pixels = px(3.0);
 const SIG_PAD_H: Pixels = px(8.0);
-const SIG_MIN_W: Pixels = px(66.0);
-const SIG_LINE_H: Pixels = px(14.0);
+const SIG_MIN_W: Rems = design_rems(66.0);
+const SIG_LINE_H: Rems = design_rems(14.0);
 const CH_BADGE_FS: Rems = FONT_BADGE;
-const ARROW_GLYPH: Pixels = px(13.0);
-const ACCENT_DOT: Pixels = px(6.0);
+const ARROW_GLYPH: Rems = design_rems(13.0);
+const ACCENT_DOT: Rems = design_rems(6.0);
 const TARGET_FS: Rems = FONT_XS;
 const ADD_BAR_PAD_H: Pixels = px(12.0);
 const ADD_BAR_RADIUS: Rems = radius(Radius::Md);
-const ADD_BAR_GLYPH: Pixels = px(13.0);
+const ADD_BAR_GLYPH: Rems = design_rems(13.0);
 const ADD_BAR_FS: Rems = FONT_XS;
 const KBD_FS: Rems = FONT_MICRO;
 const KBD_PAD_V: Pixels = px(1.0);
-const KBD_RADIUS: Pixels = px(4.0);
+const KBD_RADIUS: Rems = design_rems(4.0);
 const FOOTER_FS: Rems = FONT_XXS;
-const FOOTER_DOT: Pixels = px(6.0);
+const FOOTER_DOT: Rems = design_rems(6.0);
 const FOOTER_PAD_V: Pixels = px(7.0);
 const FOOTER_PAD_H: Pixels = px(14.0);
-const FOOTER_MT: Pixels = px(14.0);
+const FOOTER_MT: Rems = design_rems(14.0);
 const LEARN_PAD_V: Pixels = px(11.0);
 const LEARN_GAP: Pixels = px(8.0);
-const LEARN_GLYPH: Pixels = px(14.0);
+const LEARN_GLYPH: Rems = design_rems(14.0);
 
 impl NavigableList for MidiScreenView {
     fn step_list(&mut self, step: ListStep, cx: &mut Context<Self>) {

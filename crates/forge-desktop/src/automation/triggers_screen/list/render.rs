@@ -681,7 +681,7 @@ impl TriggerList {
             )
             .child(
                 div()
-                    .max_w(px(360.0))
+                    .max_w(EMPTY_BODY_MAX_W)
                     .text_center()
                     .font_family(cx.body_family())
                     .text_size(EMPTY_BODY_FS)

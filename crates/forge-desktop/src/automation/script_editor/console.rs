@@ -3,6 +3,7 @@ use super::document::diagnostics::{EditorProblem, ProblemLevel};
 use crate::app::async_bridge::{BridgeFlow, drain_events};
 use crate::app::runtime_event;
 use crate::app::runtime_event::RuntimeEvent;
+use forge_components::design_rems;
 use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DateShape, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
@@ -12,6 +13,7 @@ use forge_components::{
 use forge_events::{ScriptLogLevel, ScriptLogged};
 use forge_runtime::EventBus;
 use forge_types::ScriptId;
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString,
@@ -21,7 +23,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use time::OffsetDateTime;
 
-const GLYPH_TAB: Pixels = px(12.0);
+const GLYPH_TAB: Rems = design_rems(12.0);
 const CONSOLE_LOG_CAP: usize = 1000;
 const CONSOLE_MAX_H: Pixels = px(400.0);
 const CONSOLE_MIN_H: Pixels = px(80.0);

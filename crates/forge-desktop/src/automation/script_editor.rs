@@ -10,6 +10,7 @@ use crate::app::navigation::{NavRequested, Screen};
 use crate::app::screen_shortcuts::ScreenShortcuts;
 use crate::automation::script_lifecycle::ScriptLifecycle;
 use crate::shared::unsaved_work::UnsavedWork;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ConfirmTone, Density, FONT_XXS, ForgePalette, Icon,
     OverlayPosition, Spacing, confirm_modal, drive_overlay_focus, icon, overlay, page_frame,
@@ -18,15 +19,16 @@ use forge_components::{
 use forge_runtime::{EventBus, ScriptCatalog};
 use forge_storage::DataProvider;
 use forge_types::{IntegrationAvailability, ScriptId};
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Pixels, SharedString,
-    Subscription, Window, div, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, SharedString,
+    Subscription, Window, div,
 };
 use std::sync::Arc;
 
-const GLYPH_ACTION: Pixels = px(12.0);
-const GLYPH_STATUS: Pixels = px(12.0);
+const GLYPH_ACTION: Rems = design_rems(12.0);
+const GLYPH_STATUS: Rems = design_rems(12.0);
 const SCRIPT_LANGUAGE_LABEL: &str = "Rhai";
 
 #[derive(Clone)]

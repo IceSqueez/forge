@@ -3,6 +3,7 @@ use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::resolve_user_text;
 use forge_components::ROW_OFF_OPACITY;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_SM, FONT_XS, FONT_XXS,
     KeyActivated, MenuItem, PushToast, Radius, Spacing, ToastKind, confirm_modal, context_menu,
@@ -16,6 +17,7 @@ use forge_runtime::{EventBus, QueueSchedulerHandle};
 use forge_runtime::{QueueAdmission, RunCanceller, RunCompletion, RunEnd, WatchedRun};
 use forge_types::{ActionId, QueueId};
 use forge_types::{ArgStack, EventId, ExecutionOutcome};
+use gpui::Rems;
 use gpui::{
     AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Pixels, Point, SharedString,
     Window, div, prelude::*, px,
@@ -25,13 +27,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-const MODAL_W: Pixels = px(560.0);
-const PROGRESS_H: Pixels = px(4.0);
-const MARK: Pixels = px(20.0);
+const MODAL_W: Rems = design_rems(560.0);
+const PROGRESS_H: Rems = design_rems(4.0);
+const MARK: Rems = design_rems(20.0);
 const ROW_PAD_V: Pixels = px(8.0);
 const ROW_PAD_H: Pixels = px(11.0);
-const ROW_GLYPH: Pixels = px(13.0);
-const BANNER_ICON: Pixels = px(15.0);
+const ROW_GLYPH: Rems = design_rems(13.0);
+const BANNER_ICON: Rems = design_rems(15.0);
 const EMPTY_PAD: Pixels = px(20.0);
 const SELECT_PAD_V: Pixels = px(5.0);
 const TRIGGER_TIMEOUT: Duration = Duration::from_secs(3);

@@ -1,5 +1,7 @@
 use forge_components::TINT_BORDER_ALPHA;
 use forge_components::TINT_STRONG_FILL_ALPHA;
+use forge_components::design_rems;
+use gpui::Rems;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,12 +38,12 @@ use forge_components::{DateShape, fmt_display};
 const RECENT_LIMIT: usize = 20;
 const COUNTDOWN_TICK: Duration = Duration::from_secs(30);
 const CARD_PAD: Pixels = px(14.0);
-const ROW_GLYPH: Pixels = px(12.0);
-const BADGE_GLYPH: Pixels = px(9.0);
-const BADGE_RADIUS: Pixels = px(8.0);
+const ROW_GLYPH: Rems = design_rems(12.0);
+const BADGE_GLYPH: Rems = design_rems(9.0);
+const BADGE_RADIUS: Rems = design_rems(8.0);
 const ROW_GAP: Pixels = px(8.0);
 const LINE_GAP: Pixels = px(3.0);
-const DUE_COL_W: Pixels = px(150.0);
+const DUE_COL_W: Rems = design_rems(150.0);
 
 struct ScheduledRow {
     run: ScheduledRun,

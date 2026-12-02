@@ -9,6 +9,7 @@ use crate::app::navigable_list::{ListCursor, ListStep, NavigableList};
 use crate::automation::globals::{Global, Globals, GlobalsFilter};
 use crate::shared::repo_failure::RepoFailure;
 use editor::{EditorMode, GlobalDraft, GlobalEditor, GlobalEditorEvent};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Confirm, FONT_XS, InlineEdit, InlineEditEvent, InputEvent,
     PushToast, SearchState, TextInput, ToastKind, drive_overlay_focus, focus_inside_modal,
@@ -20,15 +21,15 @@ use forge_types::VariantKind;
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, ScrollStrategy, SharedString, Subscription, Task,
-    UniformListScrollHandle, Window, div, px,
+    UniformListScrollHandle, Window, div,
 };
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const ROW_DOT: gpui::Pixels = px(6.0);
-const VALUE_ICON: gpui::Pixels = px(11.0);
+const ROW_DOT: gpui::Rems = design_rems(6.0);
+const VALUE_ICON: gpui::Rems = design_rems(11.0);
 const ACTION_HOVER_ALPHA: f32 = 0.14;
 
 struct RenameState {

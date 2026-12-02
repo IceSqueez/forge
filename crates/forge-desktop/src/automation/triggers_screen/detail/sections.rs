@@ -4,6 +4,7 @@ use crate::shared::config_field_label::row_label;
 use crate::shared::config_form::{config_label_cell, render_config_control};
 use forge_components::FONT_META;
 use forge_components::FONT_XS;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_XXS, Icon, KeyActivated, Radius, Spacing, icon, radius,
     row_card, scaled, segment, segmented, spacing, toggle, tr,
@@ -11,16 +12,17 @@ use forge_components::{
 use gpui::{AnyElement, App, ClickEvent, Rems, SharedString};
 use std::collections::HashSet;
 
-const ROW_GLYPH: Pixels = px(12.0);
+const ROW_GLYPH: Rems = design_rems(12.0);
 const CFG_KEY_FS: Rems = FONT_META;
 const USED_FS: Rems = FONT_XS;
-const CFG_KEY_W: Pixels = px(110.0);
-const REVERT_W: Pixels = px(22.0);
+const CFG_KEY_W: Rems = design_rems(110.0);
+const REVERT_W: Rems = design_rems(22.0);
+const REVERT_GLYPH: Rems = design_rems(11.0);
 
 const CFG_ROW_PAD_V: Pixels = px(8.0);
 const CFG_ROW_PAD_H: Pixels = px(12.0);
 const USED_ROW_PAD_V: Pixels = px(7.0);
-const USED_ROW_PAD_H: Pixels = px(10.0);
+const USED_ROW_PAD_H: Rems = design_rems(10.0);
 const PLACEHOLDER_PAD_V: Pixels = px(14.0);
 const PLACEHOLDER_PAD_H: Pixels = px(12.0);
 
@@ -186,7 +188,7 @@ impl TriggerDetailPane {
                 .rounded(radius(Radius::Sm))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .child(icon(Icon::X, px(11.0), palette.text_faint))
+                .child(icon(Icon::X, REVERT_GLYPH, palette.text_faint))
                 .key_activated(palette.text_primary)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.revert_config_field(revert_key.clone(), cx)

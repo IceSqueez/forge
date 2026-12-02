@@ -63,6 +63,12 @@ impl ViewerAvatarSource for AvatarBook {
         self.image_of(viewer_id)
     }
 
+    fn forget_remembered(&self) {
+        let mut book = self.0.lock_recover();
+        book.images.clear();
+        book.arrival.clear();
+    }
+
     fn batch_limit(&self) -> usize {
         REMEMBERED_AUTHORS
     }

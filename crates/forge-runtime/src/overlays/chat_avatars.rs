@@ -82,6 +82,9 @@ impl ChatAvatars {
     }
 
     pub fn forget_platform(&self, platform: PlatformId) {
+        if let Some(source) = self.source(platform) {
+            source.forget_remembered();
+        }
         self.book.lock_recover().forget_platform(platform);
     }
 

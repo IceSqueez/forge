@@ -21,7 +21,7 @@ use forge_emulator::harness::run::{
 use forge_emulator::harness::scenario::Scenario;
 use forge_emulator::vocabulary::REDACTED;
 use forge_events::{Event, EventSource};
-use forge_types::EventId;
+use forge_types::{DataOrigin, EventId};
 use serde_json::{Value, json};
 use time::macros::datetime;
 
@@ -114,6 +114,7 @@ fn event(id_text: &str, source: EventSource, kind: &str, payload: Value) -> Even
         caused_by: None,
         replay: false,
         causation_depth: 0,
+        data_origin: source.platform_origin_or(DataOrigin::Local),
     }
 }
 

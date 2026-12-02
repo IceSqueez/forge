@@ -42,6 +42,17 @@ pub(crate) fn stored_opening_content(
     content
 }
 
+pub(crate) fn panel_changed_any(
+    descriptor: &dyn OverlayKindDescriptor,
+    before: &OverlayConfig,
+    after: &OverlayConfig,
+    keys: &[&str],
+) -> bool {
+    let before = effective_overlay_config(descriptor, before);
+    let after = effective_overlay_config(descriptor, after);
+    keys.iter().any(|key| before.get(*key) != after.get(*key))
+}
+
 fn is_blank(value: &Variant) -> bool {
     matches!(value, Variant::String(text) if text.is_empty())
 }

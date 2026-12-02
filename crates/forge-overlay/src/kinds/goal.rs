@@ -10,7 +10,7 @@ use crate::messages;
 use crate::metrics;
 use crate::metrics::ElementSizing;
 use crate::motion::{self, MotionAxes, MotionProfile};
-use crate::render::content::stored_opening_content;
+use crate::render::content::{panel_changed_any, stored_opening_content};
 use crate::render::preview::{PreviewComposition, PreviewShape, compose};
 
 pub const KIND_ID: &str = "overlay.goal";
@@ -19,6 +19,8 @@ pub const CONFIG_SCHEMA_VERSION: u32 = 5;
 
 const DESIGN_WIDTH_PX: u32 = 640;
 const DESIGN_HEIGHT_PX: u32 = 160;
+
+const PANEL_CONTENT_KEYS: [&str; 3] = [config::LABEL, config::VALUE, config::TARGET];
 
 pub struct GoalOverlayKind;
 
@@ -49,6 +51,10 @@ impl OverlayKindDescriptor for GoalOverlayKind {
 
     fn opening_content(&self, stored: &OverlayConfig) -> Option<OverlayConfig> {
         Some(stored_opening_content(self, stored))
+    }
+
+    fn panel_replaces_content(&self, before: &OverlayConfig, after: &OverlayConfig) -> bool {
+        panel_changed_any(self, before, after, &PANEL_CONTENT_KEYS)
     }
 
     fn config_schema_version(&self) -> u32 {

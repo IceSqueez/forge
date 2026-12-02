@@ -60,7 +60,7 @@ const LOGIN_HOLDERS: &str = "SELECT platform, viewer_id FROM viewers \
      ORDER BY last_seen_at DESC";
 
 const UNSCOPED_ALIAS_PENDING: &str = "SELECT EXISTS(SELECT 1 FROM voice_aliases \
-     WHERE unmapped_since IS NOT NULL AND alias_key = ?1 COLLATE NOCASE)";
+     WHERE unmapped_since IS NOT NULL AND lower(alias_key) = lower(?1))";
 
 const MAP_ID_KEYED_ALIAS: &str = "UPDATE voice_aliases SET unmapped_since = NULL WHERE alias_key = ? AND unmapped_since IS NOT NULL";
 
@@ -68,8 +68,8 @@ const REKEY_HANDLE_ALIAS: &str = "UPDATE voice_aliases SET alias_key = ?1, unmap
      WHERE id = ( \
          SELECT candidate.id FROM voice_aliases candidate \
          WHERE candidate.unmapped_since IS NOT NULL \
-           AND (candidate.alias_key = ?2 COLLATE NOCASE OR candidate.alias_key = ?3 COLLATE NOCASE) \
-         ORDER BY (candidate.alias_key = ?2 COLLATE NOCASE) DESC, candidate.unmapped_since DESC \
+           AND (lower(candidate.alias_key) = lower(?2) OR lower(candidate.alias_key) = lower(?3)) \
+         ORDER BY (lower(candidate.alias_key) = lower(?2)) DESC, candidate.unmapped_since DESC \
          LIMIT 1) \
        AND NOT EXISTS (SELECT 1 FROM voice_aliases taken WHERE taken.alias_key = ?1)";
 

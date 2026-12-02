@@ -1,6 +1,7 @@
 use forge_platform_core::PlatformError;
 use forge_types::{MessageRef, SubActionOutcome, UserText};
 
+use crate::api::google_error;
 use crate::vocabulary::messages;
 
 pub(super) fn platform_message(error: &PlatformError) -> MessageRef {
@@ -11,7 +12,9 @@ pub(super) fn platform_message(error: &PlatformError) -> MessageRef {
         PlatformError::ReauthRequired { .. } => messages::reauth_required(),
         PlatformError::Auth { reason } => messages::auth_refused(reason),
         PlatformError::DeviceAuthEnded(_) => messages::auth_refused(&error.to_string()),
-        PlatformError::Http { status, .. } => messages::request_refused(*status),
+        PlatformError::Http { status, body } => {
+            messages::request_refused(*status, google_error::summary(body).as_deref())
+        }
         PlatformError::Refused { reason } => messages::request_failed(reason),
         PlatformError::MalformedResponse { reason } => messages::response_unreadable(reason),
         PlatformError::Serialization(error) => messages::response_unreadable(&error.to_string()),

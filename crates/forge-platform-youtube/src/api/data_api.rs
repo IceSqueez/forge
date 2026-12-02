@@ -11,6 +11,7 @@ use forge_net::{
 use forge_platform_core::{PlatformEndpoints, PlatformError};
 use tokio_util::sync::CancellationToken;
 
+use crate::api::google_error;
 use crate::api::quota_state::{SharedQuota, today_pacific};
 
 const YOUTUBE_CALL_BUDGET_CAPACITY: u32 = 10;
@@ -156,8 +157,9 @@ impl FailureObserver for RequestFailPublisher {
         let body_snippet: String = failure
             .excerpt()
             .map(|excerpt| {
-                excerpt
-                    .as_str()
+                google_error::summary(excerpt.as_str())
+                    .as_deref()
+                    .unwrap_or(excerpt.as_str())
                     .chars()
                     .take(BODY_SNIPPET_MAX_CHARS)
                     .collect()

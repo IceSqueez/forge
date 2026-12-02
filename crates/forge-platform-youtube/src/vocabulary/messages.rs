@@ -162,8 +162,12 @@ pub(crate) fn auth_refused(detail: &str) -> MessageRef {
     detailed(AUTH_REFUSED, detail)
 }
 
-pub(crate) fn request_refused(status: u16) -> MessageRef {
-    MessageRef::new(REQUEST_REFUSED).with_arg(STATUS_ARG, i64::from(status))
+pub(crate) fn request_refused(status: u16, upstream_summary: Option<&str>) -> MessageRef {
+    let message = MessageRef::new(REQUEST_REFUSED).with_arg(STATUS_ARG, i64::from(status));
+    match upstream_summary {
+        Some(summary) => message.with_detail(UpstreamDetail::from_redacted(summary)),
+        None => message,
+    }
 }
 
 pub(crate) fn request_failed(detail: &str) -> MessageRef {
@@ -227,7 +231,7 @@ mod tests {
             quota_exhausted(),
             reauth_required(),
             auth_refused("c"),
-            request_refused(500),
+            request_refused(500, None),
             request_failed("c"),
             response_unreadable("c"),
             unresolved_reference("title"),
@@ -299,7 +303,7 @@ mod tests {
     #[test]
     fn request_refused_status_is_an_integer_argument() {
         assert_eq!(
-            request_refused(404).arg("status"),
+            request_refused(404, None).arg("status"),
             Some(&forge_types::MessageArg::Int(404))
         );
     }

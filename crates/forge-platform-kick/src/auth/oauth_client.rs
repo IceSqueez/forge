@@ -17,6 +17,10 @@ use forge_net::status::BAD_REQUEST;
 const PLATFORM: &str = crate::vocabulary::INTEGRATION_ID;
 const AUTHORIZE_PATH: &str = "/authorize";
 const TOKEN_PATH: &str = "/token";
+const REVOKE_PATH: &str = "/revoke";
+
+const ACCESS_TOKEN_HINT: &str = "access_token";
+const REFRESH_TOKEN_HINT: &str = "refresh_token";
 
 const AUTHORIZATION_CODE_GRANT_TYPE: &str = "authorization_code";
 const REFRESH_GRANT_TYPE: &str = "refresh_token";
@@ -112,6 +116,33 @@ impl KickOAuthClient {
         match self.gateway.send(request).await {
             Ok(response) => decode(&response),
             Err(failure) if grant_rejected(&failure) => Err(reauth_required(PLATFORM)),
+            Err(failure) => Err(gateway_error(failure)),
+        }
+    }
+
+    pub(crate) async fn revoke_access_until_dead(&self, token: &str) -> Result<(), PlatformError> {
+        self.revoke_until_dead(token, ACCESS_TOKEN_HINT).await
+    }
+
+    pub(crate) async fn revoke_refresh_until_dead(&self, token: &str) -> Result<(), PlatformError> {
+        self.revoke_until_dead(token, REFRESH_TOKEN_HINT).await
+    }
+
+    async fn revoke_until_dead(
+        &self,
+        token: &str,
+        token_hint_type: &'static str,
+    ) -> Result<(), PlatformError> {
+        let request = GatewayRequest::post(REVOKE_PATH)
+            .label(REVOKE_PATH)
+            .secret_query("token", Secret::new(token))
+            .query("token_hint_type", token_hint_type);
+        match self.gateway.send(request).await {
+            Ok(_) => Ok(()),
+            Err(GatewayFailure::ClientRejected {
+                status: BAD_REQUEST,
+                ..
+            }) => Ok(()),
             Err(failure) => Err(gateway_error(failure)),
         }
     }

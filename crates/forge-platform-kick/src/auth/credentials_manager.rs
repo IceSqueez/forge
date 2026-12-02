@@ -97,6 +97,29 @@ impl KickCredentialsManager {
         self.refresh.replace_rejected(failed_access_token).await
     }
 
+    pub async fn revoke_grants(&self) -> Result<(), PlatformError> {
+        let _guard = self.refresh.exclusive().await;
+        let Some(stored) = self.store().load().await? else {
+            return Ok(());
+        };
+        let oauth = self.oauth_client();
+        let access = oauth
+            .revoke_access_until_dead(stored.access_token.expose())
+            .await;
+        let refresh = oauth
+            .revoke_refresh_until_dead(stored.refresh_token.expose())
+            .await;
+        let outcome = access.and(refresh);
+        match &outcome {
+            Ok(()) => tracing::info!("kick grants revoked"),
+            Err(PlatformError::Http { status, .. }) => {
+                tracing::warn!(status = *status, "kick grant revoke failed");
+            }
+            Err(error) => tracing::warn!(error = %error, "kick grant revoke failed"),
+        }
+        outcome
+    }
+
     pub async fn clear(&self) -> Result<(), PlatformError> {
         let _guard = self.refresh.exclusive().await;
         self.store().clear().await?;

@@ -14,7 +14,7 @@ use crate::repos::settings::{delete_row, upsert_row};
 use crate::repos::soundboard::{delete_clip, upsert_clip};
 use crate::repos::trigger_instance::{append_link, ignore_unique_violation, upsert_instance};
 use crate::repos::tts_filters::{write_pipeline_settings, write_rules};
-use crate::repos::voice_alias::{store_ignore_profile, upsert_alias};
+use crate::repos::voice_alias::{AliasKeyOrigin, store_ignore_profile, upsert_alias};
 
 pub(crate) async fn commit(
     pools: SqlitePools,
@@ -134,7 +134,16 @@ async fn apply(
         }
         StoreChange::SetPipelineSettings(settings) => write_pipeline_settings(conn, settings).await,
         StoreChange::ReplaceFilterRules(rules) => write_rules(conn, rules).await,
-        StoreChange::UpsertVoiceAlias(alias) => upsert_alias(conn, alias).await.map(drop),
+        StoreChange::UpsertVoiceAlias(alias) => {
+            upsert_alias(conn, alias, AliasKeyOrigin::Unverified)
+                .await
+                .map(drop)
+        }
+        StoreChange::UpsertIdKeyedVoiceAlias(alias) => {
+            upsert_alias(conn, alias, AliasKeyOrigin::PlatformUserId)
+                .await
+                .map(drop)
+        }
         StoreChange::DeleteVoiceAlias(id) => {
             execute(
                 conn,

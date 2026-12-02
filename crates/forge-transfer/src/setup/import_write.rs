@@ -21,6 +21,7 @@ use crate::documents::overlay_content_backfill::{
 };
 use crate::documents::overlay_files::{place_overlay_files, rewrite_overlay_media};
 use crate::error::TransferError;
+use crate::setup::documents::ID_KEYED_ALIASES_DOCUMENTS_VERSION;
 use crate::setup::import_apply::{SetupImport, SetupLivePart, SkippedSetting};
 
 const TTS_SETTINGS: [&str; 3] = [
@@ -339,10 +340,16 @@ impl<'a> SetupImport<'_, 'a> {
     }
 
     pub(super) fn write_voices(&mut self) -> Result<(), StorageError> {
-        let voices = &self.staged.documents().voices;
+        let documents = self.staged.documents();
+        let voices = &documents.voices;
+        let aliases_keyed_by_id = documents.version >= ID_KEYED_ALIASES_DOCUMENTS_VERSION;
         for alias in &voices.aliases {
-            self.changes
-                .push(StoreChange::UpsertVoiceAlias(Box::new(alias.clone())));
+            let alias = Box::new(alias.clone());
+            self.changes.push(if aliases_keyed_by_id {
+                StoreChange::UpsertIdKeyedVoiceAlias(alias)
+            } else {
+                StoreChange::UpsertVoiceAlias(alias)
+            });
         }
         self.changes.push(StoreChange::PutSetting(setting_row(
             &core_settings::VOICE_ASSIGNMENT_STRATEGY,

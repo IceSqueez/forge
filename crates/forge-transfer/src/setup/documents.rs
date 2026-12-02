@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::documents::model::PackDocuments;
 
-pub const SETUP_DOCUMENTS_VERSION: u32 = 1;
+pub const SETUP_DOCUMENTS_VERSION: u32 = 2;
+pub(crate) const ID_KEYED_ALIASES_DOCUMENTS_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SetupDocuments {

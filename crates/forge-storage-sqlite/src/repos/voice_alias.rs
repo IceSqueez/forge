@@ -11,9 +11,16 @@ use crate::error::SqliteStorageError;
 use crate::pool::SqlitePools;
 use crate::repos::settings::SqliteSettingsRepo;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AliasKeyOrigin {
+    Unverified,
+    PlatformUserId,
+}
+
 pub(crate) async fn upsert_alias(
     conn: &mut sqlx::SqliteConnection,
     alias: &VoiceAlias,
+    origin: AliasKeyOrigin,
 ) -> Result<VoiceAlias, StorageError> {
     let state_str = match alias.state {
         AliasState::Active => "Active",
@@ -43,11 +50,14 @@ pub(crate) async fn upsert_alias(
         _ => alias.id.clone(),
     };
 
-    let unmapped_since = if is_known_viewer_key(conn, &alias.alias_key).await? {
-        None
-    } else {
-        Some(epoch_ms_now())
-    };
+    let keyed_by_platform_user_id =
+        origin == AliasKeyOrigin::PlatformUserId && platform_scoped(&alias.alias_key).is_some();
+    let unmapped_since =
+        if keyed_by_platform_user_id || is_known_viewer_key(conn, &alias.alias_key).await? {
+            None
+        } else {
+            Some(epoch_ms_now())
+        };
 
     sqlx::query(
         "INSERT INTO voice_aliases
@@ -220,7 +230,7 @@ impl VoiceAliasRepo for SqliteVoiceAliasRepo {
             .begin()
             .await
             .map_err(SqliteStorageError::Sqlx)?;
-        let stored = upsert_alias(&mut tx, alias).await?;
+        let stored = upsert_alias(&mut tx, alias, AliasKeyOrigin::Unverified).await?;
         tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
         Ok(stored)
     }

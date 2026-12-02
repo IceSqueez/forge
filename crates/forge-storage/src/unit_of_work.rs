@@ -49,6 +49,7 @@ pub enum StoreChange {
     SetPipelineSettings(Box<TtsPipelineSettings>),
     ReplaceFilterRules(Vec<FilterRule>),
     UpsertVoiceAlias(Box<VoiceAlias>),
+    UpsertIdKeyedVoiceAlias(Box<VoiceAlias>),
     DeleteVoiceAlias(AliasId),
     SetIgnoreProfile(Box<IgnoreProfile>),
     PutSetting(SettingRow),

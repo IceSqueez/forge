@@ -135,7 +135,16 @@ impl Rig {
     async fn test_fire(&self) -> String {
         let fired = self
             .service
-            .test_fire(&OverlayId::new(OVERLAY), &common::NeutralSamples)
+            .test_fire_sample(
+                &OverlayId::new(OVERLAY),
+                &common::sample_of(&common::overlay_definition(
+                    OVERLAY,
+                    "Panel",
+                    CARD_KIND,
+                    card_config(),
+                )),
+                &common::NeutralSamples,
+            )
             .await
             .expect("a card can be test fired");
         headline_text(&fired.content).expect("the sample carries headline text")

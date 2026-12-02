@@ -648,7 +648,11 @@ async fn speech_text_never_reaches_the_page_for_any_look() {
         }
         let fired = harness
             .service
-            .test_fire(&OverlayId::new(STAGE), &common::NeutralSamples)
+            .test_fire_sample(
+                &OverlayId::new(STAGE),
+                &common::sample_of(&definition(kind, "  amy  ", exit(NO_MOTION, 0))),
+                &common::NeutralSamples,
+            )
             .await
             .expect("every shipped look can be test-fired");
 

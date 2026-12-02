@@ -604,7 +604,11 @@ async fn audio_and_a_test_fire_reach_a_page_whose_show_queue_is_busy_at_once() {
         .expect("an alert can carry audio");
     let fired = harness
         .service
-        .test_fire(&id, &common::NeutralSamples)
+        .test_fire_sample(
+            &id,
+            &common::sample_of(&definition(STAGE, ALERT_KIND)),
+            &common::NeutralSamples,
+        )
         .await
         .expect("an alert can be test-fired");
 

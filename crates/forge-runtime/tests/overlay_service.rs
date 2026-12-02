@@ -370,7 +370,11 @@ async fn test_fire_records_its_origin_without_broadcasting_anything() {
 
     harness
         .service
-        .test_fire(&stored.id, &common::NeutralSamples)
+        .test_fire_sample(
+            &stored.id,
+            &common::sample_of(&stored),
+            &common::NeutralSamples,
+        )
         .await
         .expect("a bound overlay samples its event");
 
@@ -441,7 +445,11 @@ async fn test_fire_delivers_one_frame_carrying_the_content_it_returns() {
 
     let fired = harness
         .service
-        .test_fire(&stored.id, &common::NeutralSamples)
+        .test_fire_sample(
+            &stored.id,
+            &common::sample_of(&stored),
+            &common::NeutralSamples,
+        )
         .await
         .expect("fire");
 
@@ -506,7 +514,11 @@ async fn test_fire_without_a_serving_sink_still_returns_the_sample_and_says_it_l
 
     let fired = harness
         .service
-        .test_fire(&stored.id, &common::NeutralSamples)
+        .test_fire_sample(
+            &stored.id,
+            &common::sample_of(&stored),
+            &common::NeutralSamples,
+        )
         .await
         .expect("fire");
 
@@ -547,7 +559,7 @@ async fn test_fire_refuses_and_delivers_nothing_when_no_sample_can_be_built() {
     ] {
         let err = harness
             .service
-            .test_fire(&id, &common::NeutralSamples)
+            .test_fire_sample(&id, &OverlayConfig::new(), &common::NeutralSamples)
             .await
             .expect_err("a sample that cannot be built must be refused");
 
@@ -1118,7 +1130,11 @@ async fn a_test_fire_of_a_chat_overlay_is_shown_even_when_its_sample_matches_the
 
     harness
         .service
-        .test_fire(&stored.id, &common::NeutralSamples)
+        .test_fire_sample(
+            &stored.id,
+            &common::sample_of(&stored),
+            &common::NeutralSamples,
+        )
         .await
         .expect("a stored chat overlay samples a row");
 

@@ -312,7 +312,7 @@ fn the_overlay_send_literals_live_in_exactly_one_file_under_crates() {
         .parent()
         .expect("the crate sits under the workspace crates directory")
         .to_path_buf();
-    let owner = crates_dir.join("forge-runtime/src/sub_action_runners/overlay_targets.rs");
+    let owner = crates_dir.join("forge-overlay/src/catalog/send_step.rs");
 
     let mut sources = Vec::new();
     collect_rust_sources(&crates_dir, &mut sources);

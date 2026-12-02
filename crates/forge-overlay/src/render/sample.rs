@@ -7,7 +7,7 @@ use forge_types::{ArgStack, NamesLanguage, Variant};
 
 use crate::catalog::descriptor::{OverlayConfig, OverlayKindDescriptor};
 use crate::catalog::latest::{latest_binding, latest_content, sample_latest_value};
-use crate::config::SPEECH;
+use crate::config::{SPEECH, effective_overlay_config};
 use crate::render::content::delivered_content;
 
 #[derive(Debug)]
@@ -70,11 +70,25 @@ pub fn sample_content(
     stored: &OverlayConfig,
     context: &SampleContext,
 ) -> OverlayConfig {
+    sample_content_from(
+        descriptor,
+        stored,
+        &effective_overlay_config(descriptor, stored),
+        context,
+    )
+}
+
+pub fn sample_content_from(
+    descriptor: &dyn OverlayKindDescriptor,
+    stored: &OverlayConfig,
+    sample: &OverlayConfig,
+    context: &SampleContext,
+) -> OverlayConfig {
     if let Some(binding) = latest_binding(descriptor, stored) {
         let sample = sample_latest_value(&binding.slot);
         return latest_content(descriptor, stored, Some(&sample), context.names_language);
     }
-    let mut content = delivered_content(descriptor, stored, &OverlayConfig::new(), &context.args());
+    let mut content = delivered_content(descriptor, sample, &context.args());
     content.remove(SPEECH);
     content
 }

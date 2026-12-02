@@ -12,10 +12,10 @@ use forge_overlay::{
     OverlayInstance, OverlayKindDescriptor, OverlayKindRegistry, OverlayMedia, RowAvatar,
     RowRemoval, SampleContext, delivered_content, ensure_shared_directory, joined_to_show,
     latest_binding, latest_content, materialize_overlay, read_overlay_source,
-    refresh_config_credential, remove_overlay_directory, sample_content, settle_badge_images,
-    settle_chat_avatar, settle_message_parts, settle_row_platform, show_media_key,
-    show_media_overrides, show_media_page_path, show_timing, take_speech, without_show_media,
-    write_overlay_source,
+    refresh_config_credential, remove_overlay_directory, sample_content, sample_content_from,
+    settle_badge_images, settle_chat_avatar, settle_message_parts, settle_row_platform,
+    show_media_key, show_media_overrides, show_media_page_path, show_timing, take_speech,
+    without_show_media, write_overlay_source,
 };
 use forge_registry::CancelSignal;
 use forge_storage::{
@@ -643,7 +643,7 @@ impl OverlayServiceHandle {
         if latest_binding(descriptor, &definition.config).is_some() {
             return Err(RuntimeError::SlotBound(definition.id));
         }
-        let mut content = delivered_content(descriptor, &definition.config, supplied, args);
+        let mut content = delivered_content(descriptor, supplied, args);
         if descriptor.withholds(&definition.config, &content, args) {
             return Ok(OverlayDispatch::Withheld);
         }
@@ -862,6 +862,24 @@ impl OverlayServiceHandle {
         id: &OverlayId,
         samples: &dyn OverlaySampleSource,
     ) -> Result<TestFire, RuntimeError> {
+        self.fire_sample(id, None, samples).await
+    }
+
+    pub async fn test_fire_sample(
+        &self,
+        id: &OverlayId,
+        sample: &OverlayConfig,
+        samples: &dyn OverlaySampleSource,
+    ) -> Result<TestFire, RuntimeError> {
+        self.fire_sample(id, Some(sample), samples).await
+    }
+
+    async fn fire_sample(
+        &self,
+        id: &OverlayId,
+        sample: Option<&OverlayConfig>,
+        samples: &dyn OverlaySampleSource,
+    ) -> Result<TestFire, RuntimeError> {
         let definition = self.load(id).await?;
         let Some(descriptor) = self.inner.kinds.get(&definition.kind_id) else {
             return Err(RuntimeError::UnavailableOverlayKind {
@@ -870,11 +888,11 @@ impl OverlayServiceHandle {
             });
         };
 
-        let content = sample_content(
-            descriptor,
-            &definition.config,
-            &samples.sample(&definition.id).await,
-        );
+        let context = samples.sample(&definition.id).await;
+        let content = match sample {
+            Some(sample) => sample_content_from(descriptor, &definition.config, sample, &context),
+            None => sample_content(descriptor, &definition.config, &context),
+        };
         let disposition = descriptor.delivery_disposition();
         self.inner.bus.record(Event::new(
             EventSource::Core,

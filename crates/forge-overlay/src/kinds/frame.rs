@@ -10,6 +10,7 @@ use crate::messages;
 use crate::metrics;
 use crate::metrics::ElementSizing;
 use crate::motion::{self, MotionAxes, MotionProfile};
+use crate::render::content::stored_opening_content;
 use crate::render::preview::{PreviewComposition, PreviewShape, compose};
 
 pub const KIND_ID: &str = "overlay.frame";
@@ -44,6 +45,10 @@ impl OverlayKindDescriptor for FrameOverlayKind {
 
     fn order_sensitive(&self) -> bool {
         false
+    }
+
+    fn opening_content(&self, stored: &OverlayConfig) -> Option<OverlayConfig> {
+        Some(stored_opening_content(self, stored))
     }
 
     fn config_schema_version(&self) -> u32 {

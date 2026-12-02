@@ -1,34 +1,45 @@
 use forge_types::{ArgStack, Variant};
 
 use crate::catalog::descriptor::{OverlayConfig, OverlayKindDescriptor};
-use crate::config::effective_overlay_config;
+use crate::config::{SPEECH, effective_overlay_config};
 
 pub fn delivered_content(
     descriptor: &dyn OverlayKindDescriptor,
-    stored: &OverlayConfig,
     supplied: &OverlayConfig,
     args: &ArgStack,
 ) -> OverlayConfig {
-    let configured = effective_overlay_config(descriptor, stored);
     let implied = descriptor.implied_content(args);
 
     descriptor
         .config_fields()
         .iter()
         .filter(|sectioned| sectioned.delivered)
-        .filter_map(|sectioned| {
+        .map(|sectioned| {
             let key = sectioned.field.key();
-            let value = supplied
-                .get(key)
-                .filter(|value| !is_blank(value))
-                .or_else(|| configured.get(key))?;
-            let delivered = match (expanded(value, args), implied.get(key)) {
-                (blank, Some(implied)) if is_blank(&blank) => implied.clone(),
-                (delivered, _) => delivered,
+            let value = supplied.get(key).map_or_else(
+                || Variant::String(String::new()),
+                |value| expanded(value, args),
+            );
+            let delivered = match implied.get(key) {
+                Some(implied) if is_blank(&value) => implied.clone(),
+                _ => value,
             };
-            Some((key.to_owned(), delivered))
+            (key.to_owned(), delivered)
         })
         .collect()
+}
+
+pub(crate) fn stored_opening_content(
+    descriptor: &dyn OverlayKindDescriptor,
+    stored: &OverlayConfig,
+) -> OverlayConfig {
+    let mut content = delivered_content(
+        descriptor,
+        &effective_overlay_config(descriptor, stored),
+        &ArgStack::new(),
+    );
+    content.remove(SPEECH);
+    content
 }
 
 fn is_blank(value: &Variant) -> bool {

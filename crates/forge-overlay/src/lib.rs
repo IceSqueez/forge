@@ -69,7 +69,9 @@ pub use render::preview::{
     PreviewImage, PreviewImageSide, PreviewLabel, PreviewLabelSide, PreviewLineRole, PreviewMark,
     PreviewPosition, PreviewShape, PreviewSurface, PreviewTextOverflow, TALLY_SEPARATOR,
 };
-pub use render::sample::{SampleContext, SampleTrigger, sample_content, sample_context};
+pub use render::sample::{
+    SampleContext, SampleTrigger, sample_content, sample_content_from, sample_context,
+};
 pub use render::show_media::{
     SHOW_IMAGE, SHOW_MEDIA_DIRECTORY, SHOW_SOUND, show_media_fields, show_media_key,
     show_media_overrides, show_media_page_path, without_show_media,

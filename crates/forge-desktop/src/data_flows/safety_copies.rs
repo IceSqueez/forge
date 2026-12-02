@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,15 +19,15 @@ use forge_transfer::{
     TransferExclusivity, change_safety_copy_settings, clean_up_safety_copies, safety_copy_usage,
 };
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, FocusHandle, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Entity, FocusHandle, Rems, SharedString, Subscription, Window,
+    div, prelude::*,
 };
 
 use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
 
-const MODE_SELECT_W: Pixels = px(200.0);
-const NUMBER_INPUT_W: Pixels = px(96.0);
+const MODE_SELECT_W: Rems = design_rems(200.0);
+const NUMBER_INPUT_W: Rems = design_rems(96.0);
 
 const MODES: [SafetyCopyMode; 3] = [
     SafetyCopyMode::KeepNewest,

@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use forge_storage::{
     write_setting,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Pixels, SharedString, Subscription, Window, div,
+    AnyElement, App, ClickEvent, Context, Entity, Rems, SharedString, Subscription, Window, div,
     prelude::*, px,
 };
 
@@ -23,8 +24,8 @@ use crate::app::async_bridge::{
 use crate::app::navigation::SettingsSection;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 
-const REMOVE_GLYPH: Pixels = px(11.0);
-const NUMERIC_INPUT_WIDTH: Pixels = px(120.0);
+const REMOVE_GLYPH: Rems = design_rems(11.0);
+const NUMERIC_INPUT_WIDTH: Rems = design_rems(120.0);
 const BYTES_PER_KIB: u64 = 1024;
 
 const OP_LIMIT_RANGE: RangeInclusive<u64> = 1_000..=10_000_000;

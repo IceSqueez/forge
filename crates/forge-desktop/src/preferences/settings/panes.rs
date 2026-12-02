@@ -1,21 +1,23 @@
 use super::*;
 use forge_components::ActivePresentation;
+use forge_components::design_rems;
+use forge_components::rems_from_design_px;
 use gpui::Div;
 
-const SKETCH_RADIUS: gpui::Pixels = px(2.0);
-const SWATCH_RADIUS: gpui::Pixels = px(11.0);
-const SKETCH_W: gpui::Pixels = px(46.0);
-const SKETCH_H: gpui::Pixels = px(100.0);
-const SWATCH: gpui::Pixels = px(48.0);
-const SKETCH_RAIL_PAD: gpui::Pixels = px(6.0);
-const SKETCH_CONTENT_PAD: gpui::Pixels = px(8.0);
+const SKETCH_RADIUS: Rems = design_rems(2.0);
+const SWATCH_RADIUS: Rems = design_rems(11.0);
+const SKETCH_W: Rems = design_rems(46.0);
+const SKETCH_H: Rems = design_rems(100.0);
+const SWATCH: Rems = design_rems(48.0);
+const SKETCH_RAIL_PAD: Rems = design_rems(6.0);
+const SKETCH_CONTENT_PAD: Rems = design_rems(8.0);
 const THEME_CARD_PAD: gpui::Pixels = px(12.0);
-const SKETCH_RAIL_GAP: gpui::Pixels = px(4.0);
-const SKETCH_CONTENT_GAP: gpui::Pixels = px(5.0);
+const SKETCH_RAIL_GAP: Rems = design_rems(4.0);
+const SKETCH_CONTENT_GAP: Rems = design_rems(5.0);
 
 fn sketch_bar(height: f32, width_frac: gpui::DefiniteLength, color: Rgba) -> Div {
     div()
-        .h(px(height))
+        .h(design_rems(height))
         .w(width_frac)
         .rounded(SKETCH_RADIUS)
         .bg(color)
@@ -153,9 +155,9 @@ impl SettingsView {
 
         div()
             .id("settings-nav")
-            .w(NAV_WIDTH)
-            .min_w(NAV_WIDTH)
-            .max_w(NAV_WIDTH)
+            .w(rems_from_design_px(NAV_WIDTH))
+            .min_w(rems_from_design_px(NAV_WIDTH))
+            .max_w(rems_from_design_px(NAV_WIDTH))
             .h_full()
             .flex_shrink_0()
             .overflow_y_revealing_focus()

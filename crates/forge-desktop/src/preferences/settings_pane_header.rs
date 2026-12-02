@@ -1,4 +1,5 @@
 use forge_components::FONT_ROW;
+use forge_components::design_rems;
 use forge_components::{ActivePresentation, FONT_LG, Spacing, icon, scaled, spacing};
 use gpui::{
     AnyElement, App, FontWeight, IntoElement, ParentElement, Pixels, Rems, RenderOnce,
@@ -7,7 +8,7 @@ use gpui::{
 
 use crate::app::navigation::SettingsSection;
 
-const ICON_SIZE: Pixels = px(20.0);
+const ICON_SIZE: Rems = design_rems(20.0);
 const SUBTITLE_FONT: Rems = FONT_ROW;
 const CONTENT_GAP_AFTER_SUBTITLE: Pixels = px(22.0);
 const CONTENT_GAP_AFTER_TITLE: Pixels = px(18.0);

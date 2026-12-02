@@ -1,4 +1,5 @@
 use forge_components::TINT_STRONG_FILL_ALPHA;
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -10,8 +11,8 @@ use forge_components::{
 use forge_hotkey::{DEFAULT_HOLD_CEILING_SECS, HotkeyClient};
 use forge_storage::{DataProvider, StorageError};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Keystroke, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, Keystroke, Pixels, Rems, SharedString,
+    Subscription, Window, div, prelude::*, px,
 };
 
 use crate::app::actions::{SHORTCUTS, ShortcutEntry, shortcut_entry};
@@ -26,7 +27,7 @@ use forge_hotkey::{load_hold_ceiling, save_hold_ceiling};
 
 const CEILING_MIN_SECS: u64 = 1;
 const CEILING_MAX_SECS: u64 = 3600;
-const CEILING_INPUT_W: Pixels = px(72.0);
+const CEILING_INPUT_W: Rems = design_rems(72.0);
 const UNKNOWN_CHORD: &str = "-";
 const CHIP_PAD_H: Pixels = px(8.0);
 const CHIP_PAD_V: Pixels = px(3.0);

@@ -1,6 +1,7 @@
 mod launch;
 mod panes;
 
+use forge_components::design_rems;
 use launch::SettingsServices;
 pub(crate) use launch::{SettingsAudioLaunch, SettingsLaunch};
 
@@ -63,16 +64,16 @@ const NAV_PAD_V: Pixels = px(12.0);
 const NAV_PAD_H: Pixels = px(8.0);
 const NAV_GROUP_LABEL_FONT: Rems = FONT_MICRO;
 const NAV_ROW_PAD_V: Pixels = px(7.0);
-const NAV_ROW_MB: Pixels = px(2.0);
+const NAV_ROW_MB: Rems = design_rems(2.0);
 const NAV_ROW_FONT: Rems = FONT_ROW;
-const NAV_ROW_ICON: Pixels = px(14.0);
+const NAV_ROW_ICON: Rems = design_rems(14.0);
 const PANE_PAD_V: Pixels = px(20.0);
 const CHOICE_LABEL_GAP: Pixels = px(2.0);
 const CHOICE_PAD_V: Pixels = px(8.0);
 const CHOICE_ACTIVE_FILL: f32 = 0.12;
 const CHOICE_ACTIVE_EDGE: f32 = 0.5;
-const ACCENT_SWATCH: Pixels = px(20.0);
-const ACCENT_SWATCH_SELECTED: Pixels = px(24.0);
+const ACCENT_SWATCH: Rems = design_rems(20.0);
+const ACCENT_SWATCH_SELECTED: Rems = design_rems(24.0);
 const ACCENT_SWATCH_RING: Pixels = px(2.0);
 
 const NAV_GROUPS: [(&str, &[SettingsSection]); 3] = [

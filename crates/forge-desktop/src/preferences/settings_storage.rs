@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -19,8 +20,8 @@ use forge_storage::{
 };
 use forge_transfer::TransferExclusivity;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
-    div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, Rems, SharedString, Subscription, Task, Window,
+    div, prelude::*,
 };
 
 use crate::app::async_bridge::{self, Loadable};
@@ -32,7 +33,7 @@ use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 
-const LIMIT_INPUT_W: Pixels = px(120.0);
+const LIMIT_INPUT_W: Rems = design_rems(120.0);
 const PER_VIEWER_PRESETS: [u32; 3] = [25, 50, 100];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

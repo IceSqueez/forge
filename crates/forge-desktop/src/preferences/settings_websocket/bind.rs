@@ -1,4 +1,5 @@
 use super::*;
+use forge_components::design_rems;
 
 use forge_components::focus_inside_modal;
 use forge_components::{
@@ -8,8 +9,8 @@ use forge_components::{
 };
 use forge_server::{LAN_BIND_ADDRESS, LOCALHOST_BIND_ADDRESS, ServerSettings};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight, Pixels, Rgba, SharedString,
-    Window, div, px,
+    AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight, Pixels, Rems, Rgba,
+    SharedString, Window, div, px,
 };
 
 use crate::shared::repo_failure::RepoFailure;
@@ -19,7 +20,7 @@ const BADGE_GAP: Pixels = px(3.0);
 const BADGE_PAD_V: Pixels = px(1.0);
 
 const MIN_PORT: u16 = 1024;
-const BADGE_GLYPH: Pixels = px(10.0);
+const BADGE_GLYPH: Rems = design_rems(10.0);
 
 struct BindCardFacts {
     title: String,

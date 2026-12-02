@@ -1,6 +1,7 @@
 mod model;
 mod rows;
 
+use forge_components::design_rems;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,7 +21,7 @@ use forge_transfer::{
     TransferExclusivity, backups_dir,
 };
 use gpui::{
-    AnyView, ClickEvent, Context, Entity, Pixels, SharedString, Subscription, Task, Window, div,
+    AnyView, ClickEvent, Context, Entity, Rems, SharedString, Subscription, Task, Window, div,
     prelude::*, px,
 };
 
@@ -34,7 +35,7 @@ use crate::shared::repo_failure::RepoFailure;
 
 pub(crate) use model::*;
 
-const NUMBER_INPUT_W: Pixels = px(120.0);
+const NUMBER_INPUT_W: Rems = design_rems(120.0);
 const UNKNOWN_VALUE: &str = "-";
 
 struct NumberField {

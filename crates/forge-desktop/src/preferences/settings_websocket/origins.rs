@@ -1,18 +1,19 @@
 use super::*;
+use forge_components::design_rems;
 
 use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, Spacing, error_row,
     ghost_button_with_icon, icon, setting_block, spacing, tr,
 };
 use forge_server::ServerSettings;
-use gpui::{App, ClickEvent, Context, Focusable, Pixels, Window, div, px};
+use gpui::{App, ClickEvent, Context, Focusable, Rems, Window, div, px};
 
 use crate::app::async_bridge::{self};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_restart::restart_ignoring_disabled;
 
 const ORIGINS_PERSIST_CONTEXT: &str = "websocket additional origins";
-const WARNING_GLYPH: Pixels = px(12.0);
+const WARNING_GLYPH: Rems = design_rems(12.0);
 
 impl SettingsWebSocketView {
     pub(super) fn attach_origins_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {

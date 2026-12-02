@@ -1,4 +1,5 @@
 use super::*;
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -8,14 +9,14 @@ use forge_components::{
 };
 use forge_server::ServerSettings;
 use forge_types::Secret;
-use gpui::{AnyElement, ClickEvent, Context, Pixels, div, px};
+use gpui::{AnyElement, ClickEvent, Context, Rems, div};
 
 use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_link_token;
 use crate::tools::server_bearer;
 
-const TOKEN_ACTION_GLYPH: Pixels = px(12.0);
+const TOKEN_ACTION_GLYPH: Rems = design_rems(12.0);
 
 impl SettingsWebSocketView {
     pub(super) fn toggle_require_ws_token(&mut self, cx: &mut Context<Self>) {

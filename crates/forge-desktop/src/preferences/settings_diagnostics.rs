@@ -1,4 +1,4 @@
-use forge_components::design_px;
+use forge_components::design_rems;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +14,8 @@ use forge_storage::{
 };
 use forge_types::LogLevel;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Pixels, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, Pixels, Rems, SharedString, Window, div,
+    prelude::*, px,
 };
 
 use crate::app::async_bridge::{self, Loadable};
@@ -36,11 +37,11 @@ use forge_host::integrations::BuiltinRegistry;
 use forge_transfer::ScheduledBackupHandle;
 
 const TAIL_REFRESH: Duration = Duration::from_secs(2);
-const TAIL_MAX_HEIGHT: Pixels = px(320.0);
-const TAIL_LINE_HEIGHT: Pixels = px(20.0);
+const TAIL_MAX_HEIGHT: Rems = design_rems(320.0);
+const TAIL_LINE_HEIGHT: Rems = design_rems(20.0);
 const FOLLOW_SLACK: Pixels = px(24.0);
-const NOTE_GLYPH: Pixels = px(14.0);
-const PREVIEW_WIDTH: Pixels = px(600.0);
+const NOTE_GLYPH: Rems = design_rems(14.0);
+const PREVIEW_WIDTH: Rems = design_rems(600.0);
 
 type LevelApplier = Rc<dyn Fn(&LogLevel) -> bool>;
 
@@ -239,8 +240,13 @@ impl SettingsDiagnosticsView {
 
     fn show_lines(&mut self, cx: &mut Context<Self>) {
         let shown = log_tail_text(&self.lines);
-        let pad = design_px(spacing(Spacing::Sm, cx.density()));
-        let height = (TAIL_LINE_HEIGHT * self.lines.len() as f32 + pad + pad).min(TAIL_MAX_HEIGHT);
+        let pad = spacing(Spacing::Sm, cx.density());
+        let content = TAIL_LINE_HEIGHT * self.lines.len() as f32 + pad + pad;
+        let height = if content.0 > TAIL_MAX_HEIGHT.0 {
+            TAIL_MAX_HEIGHT
+        } else {
+            content
+        };
         self.tail_paused = false;
         self.tail_text.update(cx, |text, cx| {
             let follow = text.is_near_end(FOLLOW_SLACK);

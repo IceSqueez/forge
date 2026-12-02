@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use forge_server::{DEFAULT_PORT, ServerHandle, ServerSettings};
 use forge_storage::{DataProvider, SettingsRepo};
 use forge_types::Secret;
 use gpui::{
-    ClickEvent, Context, Entity, Pixels, SharedString, Subscription, Task, Window, div, prelude::*,
+    ClickEvent, Context, Entity, Rems, SharedString, Subscription, Task, Window, div, prelude::*,
     px,
 };
 
@@ -31,9 +32,9 @@ mod tokens;
 
 pub(crate) use origins::host_is_valid;
 
-const ORIGINS_AREA_HEIGHT: Pixels = px(72.0);
-const PORT_COLUMN_MIN_W: Pixels = px(140.0);
-const TOKEN_COLUMN_MIN_W: Pixels = px(230.0);
+const ORIGINS_AREA_HEIGHT: Rems = design_rems(72.0);
+const PORT_COLUMN_MIN_W: Rems = design_rems(140.0);
+const TOKEN_COLUMN_MIN_W: Rems = design_rems(230.0);
 
 enum TokenRegenerateNote {
     Clean,

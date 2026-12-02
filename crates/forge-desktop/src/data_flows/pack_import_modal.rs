@@ -1,4 +1,5 @@
 use forge_components::OverflowRevealingFocus;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
     ModalSize, OverlayPosition, Radius, Spacing, badge, failure_note, ghost_button, icon, modal,
@@ -10,13 +11,13 @@ use forge_transfer::{
     PackManifest, PackPlanItem, PackResolution, PackWarning,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, EventEmitter, FontWeight, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, EventEmitter, FontWeight, Rems, Rgba, SharedString,
     Window, div, prelude::*, px, relative,
 };
 
 use crate::integrations::integration_switch::integration_name;
 
-const PREVIEW_H: Pixels = px(440.0);
+const PREVIEW_H: Rems = design_rems(440.0);
 const NOTICE_TINT_ALPHA: f32 = 0.08;
 const ITEM_COLUMN_SHARE: f32 = 0.56;
 const OVERLAY_FILE_SEPARATOR: &str = ", ";

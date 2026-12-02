@@ -10,7 +10,7 @@ use forge_storage::{
     GlobalEntry, GlobalsRepo, StorageError, UserGlobalEntry, UserGlobalKey, UserGlobalViewer,
     UserGlobalsRepo,
 };
-use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, Variant};
+use forge_types::{ArgStack, EventId, PlatformId, SubActionConfig, SubActionOutcome, Variant};
 use time::OffsetDateTime;
 
 struct EmptyGlobals;
@@ -135,6 +135,12 @@ struct MapUserGlobals {
     store: Mutex<HashMap<Key, Variant>>,
     get_keys: Mutex<Vec<Key>>,
     fail: bool,
+    directory: Option<(PlatformId, String)>,
+    lookups: Mutex<Vec<(String, Option<PlatformId>)>>,
+    adoptions: Mutex<Vec<(PlatformId, String, String)>>,
+    calls: Mutex<Vec<&'static str>>,
+    failing_lookup: bool,
+    failing_adoption: bool,
 }
 
 impl MapUserGlobals {
@@ -156,6 +162,25 @@ impl MapUserGlobals {
             value,
         );
         me
+    }
+
+    fn knowing(platform: PlatformId, viewer_id: &str) -> Self {
+        Self {
+            directory: Some((platform, viewer_id.to_owned())),
+            ..Self::default()
+        }
+    }
+
+    fn lookups(&self) -> Vec<(String, Option<PlatformId>)> {
+        self.lookups.lock().unwrap().clone()
+    }
+
+    fn adoptions(&self) -> Vec<(PlatformId, String, String)> {
+        self.adoptions.lock().unwrap().clone()
+    }
+
+    fn calls(&self) -> Vec<&'static str> {
+        self.calls.lock().unwrap().clone()
     }
 
     fn stored(&self, broadcaster: &str, user: &str, name: &str) -> Option<Variant> {
@@ -193,6 +218,7 @@ fn tuple_of(key: &UserGlobalKey) -> (String, String, String) {
 #[async_trait]
 impl UserGlobalsRepo for MapUserGlobals {
     async fn get(&self, key: &UserGlobalKey) -> Result<Option<Variant>, StorageError> {
+        self.calls.lock().unwrap().push("get");
         self.get_keys.lock().unwrap().push(tuple_of(key));
         if self.fail {
             return Err(StorageError::NotReady);
@@ -201,6 +227,7 @@ impl UserGlobalsRepo for MapUserGlobals {
     }
 
     async fn set(&self, key: &UserGlobalKey, value: Variant) -> Result<(), StorageError> {
+        self.calls.lock().unwrap().push("set");
         if self.fail {
             return Err(StorageError::NotReady);
         }
@@ -236,6 +263,39 @@ impl UserGlobalsRepo for MapUserGlobals {
         let next = forge_storage::incremented(&key.name, current, amount)?;
         forge_storage::UserGlobalsRepo::set(self, key, next.clone()).await?;
         Ok(next)
+    }
+
+    async fn find_viewer(
+        &self,
+        login: &str,
+        platform: Option<PlatformId>,
+    ) -> Result<Option<(PlatformId, String)>, StorageError> {
+        self.calls.lock().unwrap().push("find_viewer");
+        self.lookups
+            .lock()
+            .unwrap()
+            .push((login.to_owned(), platform));
+        if self.failing_lookup {
+            return Err(StorageError::NotReady);
+        }
+        Ok(self.directory.clone())
+    }
+
+    async fn adopt_login(
+        &self,
+        platform: PlatformId,
+        viewer_id: &str,
+        login: &str,
+    ) -> Result<u64, StorageError> {
+        self.calls.lock().unwrap().push("adopt_login");
+        self.adoptions
+            .lock()
+            .unwrap()
+            .push((platform, viewer_id.to_owned(), login.to_owned()));
+        if self.failing_adoption {
+            return Err(StorageError::NotReady);
+        }
+        Ok(0)
     }
 }
 
@@ -540,4 +600,320 @@ async fn set_var_stores_under_the_normalized_login() {
         repo.stored("local", "viewer", "points"),
         Some(Variant::Int(3))
     ));
+}
+
+type ActorSlots = &'static [(&'static str, &'static str)];
+
+fn with_actor(stack: ArgStack, role: &str, slots: &[(&str, &str)]) -> ArgStack {
+    slots.iter().fold(stack, |stack, (slot, value)| {
+        stack.set(
+            format!("{role}_{slot}"),
+            Variant::String((*value).to_owned()),
+        )
+    })
+}
+
+fn set_points(login: &str) -> SubActionConfig {
+    var_config(
+        login,
+        "points",
+        &[("value", Variant::String("3".to_owned()))],
+    )
+}
+
+#[tokio::test]
+async fn a_context_actor_whose_login_matches_keys_the_write_by_its_platform_and_id_without_a_lookup()
+ {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let stack = with_actor(
+        ArgStack::new(),
+        "user",
+        &[("login", "Alice"), ("platform", "twitch"), ("id", "t-1")],
+    );
+
+    let (outcome, _) = run(&runner, &set_points("%user_login%"), &stack).await;
+
+    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    assert!(repo.lookups().is_empty());
+    assert!(matches!(
+        repo.stored("local", "twitch:t-1", "points"),
+        Some(Variant::Int(3))
+    ));
+}
+
+#[tokio::test]
+async fn a_non_principal_role_whose_login_matches_supplies_the_viewer_id() {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let stack = with_actor(
+        with_actor(
+            ArgStack::new(),
+            "user",
+            &[("login", "bob"), ("platform", "twitch"), ("id", "b-1")],
+        ),
+        "recipient",
+        &[("login", "alice"), ("platform", "kick"), ("id", "k-1")],
+    );
+
+    run(&runner, &set_points("@Alice"), &stack).await;
+
+    assert!(matches!(
+        repo.stored("local", "kick:k-1", "points"),
+        Some(Variant::Int(3))
+    ));
+}
+
+#[tokio::test]
+async fn a_context_actor_without_a_matching_login_platform_and_id_falls_back_to_the_viewer_lookup()
+{
+    let cases: [(&str, ActorSlots, Option<PlatformId>); 4] = [
+        (
+            "youtube actor",
+            &[("login", "alice"), ("platform", "youtube"), ("id", "y-1")],
+            Some(PlatformId::YouTube),
+        ),
+        (
+            "no id",
+            &[("login", "alice"), ("platform", "twitch")],
+            Some(PlatformId::Twitch),
+        ),
+        (
+            "blank id",
+            &[("login", "alice"), ("platform", "twitch"), ("id", "  ")],
+            Some(PlatformId::Twitch),
+        ),
+        (
+            "unknown platform",
+            &[("login", "alice"), ("platform", "trovo"), ("id", "t-1")],
+            None,
+        ),
+    ];
+    for (label, slots, hint) in cases {
+        let repo = Arc::new(MapUserGlobals::new());
+        let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+        let stack = with_actor(ArgStack::new(), "user", slots);
+
+        run(&runner, &set_points("alice"), &stack).await;
+
+        assert_eq!(repo.lookups(), [("alice".to_owned(), hint)], "{label}");
+    }
+}
+
+#[tokio::test]
+async fn a_context_actor_matching_only_by_display_name_is_not_taken_as_the_viewer() {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let stack = with_actor(
+        ArgStack::new(),
+        "user",
+        &[("name", "Alice"), ("platform", "twitch"), ("id", "t-1")],
+    );
+
+    run(&runner, &set_points("alice"), &stack).await;
+
+    assert!(repo.stored("local", "twitch:t-1", "points").is_none());
+}
+
+#[tokio::test]
+async fn the_viewer_lookup_prefers_the_principals_platform() {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let stack = with_actor(
+        ArgStack::new(),
+        "user",
+        &[("login", "bob"), ("platform", "kick"), ("id", "b-1")],
+    );
+
+    run(&runner, &set_points("alice"), &stack).await;
+
+    assert_eq!(
+        repo.lookups(),
+        [("alice".to_owned(), Some(PlatformId::Kick))]
+    );
+}
+
+#[tokio::test]
+async fn a_lookup_miss_writes_under_the_login_without_adopting() {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+
+    run(&runner, &set_points("alice"), &ArgStack::new()).await;
+
+    assert!(repo.adoptions().is_empty());
+    assert!(matches!(
+        repo.stored("local", "alice", "points"),
+        Some(Variant::Int(3))
+    ));
+}
+
+#[tokio::test]
+async fn a_lookup_hit_adopts_the_login_onto_the_viewer_before_any_read_or_write() {
+    let set = var_config(
+        "alice",
+        "points",
+        &[("value", Variant::String("3".to_owned()))],
+    );
+    let increment = var_config("alice", "points", &[("amount", Variant::Int(1))]);
+    let set_repo = Arc::new(MapUserGlobals::knowing(PlatformId::Kick, "k-1"));
+    let increment_repo = Arc::new(MapUserGlobals::knowing(PlatformId::Kick, "k-1"));
+    let set_runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), set_repo.clone());
+    let increment_runner =
+        CoreUsersIncrementVarRunner::new(Arc::new(EmptyGlobals), increment_repo.clone());
+
+    run(&set_runner, &set, &ArgStack::new()).await;
+    run(&increment_runner, &increment, &ArgStack::new()).await;
+
+    for (label, repo) in [("set", &set_repo), ("increment", &increment_repo)] {
+        assert_eq!(
+            repo.adoptions(),
+            [(PlatformId::Kick, "k-1".to_owned(), "alice".to_owned())],
+            "{label}"
+        );
+        let calls = repo.calls();
+        assert_eq!(calls[..2], ["find_viewer", "adopt_login"], "{label}");
+        assert!(
+            repo.stored("local", "kick:k-1", "points").is_some(),
+            "{label}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn get_var_reads_the_viewers_id_row_else_their_provisional_row_without_adopting() {
+    for (label, id_value, login_value, expected) in [
+        ("id row present", Some(7), Some(5), 7),
+        ("only provisional", None, Some(5), 5),
+    ] {
+        let repo = Arc::new(MapUserGlobals::knowing(PlatformId::Twitch, "t-1"));
+        for (user, value) in [("twitch:t-1", id_value), ("viewer", login_value)] {
+            if let Some(value) = value {
+                repo.store.lock().unwrap().insert(
+                    ("local".to_owned(), user.to_owned(), "points".to_owned()),
+                    Variant::Int(value),
+                );
+            }
+        }
+        let runner = CoreUsersGetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+
+        let (_, stack) = run(&runner, &get_config(), &ArgStack::new()).await;
+
+        assert!(
+            matches!(stack.expect("a stack").get("result"), Some(Variant::Int(v)) if *v == expected),
+            "{label}"
+        );
+        assert!(repo.adoptions().is_empty(), "{label}");
+    }
+}
+
+#[tokio::test]
+async fn a_storage_error_while_resolving_the_viewer_fails_the_step_with_storage_failed_and_writes_nothing()
+ {
+    let lookup_failure = || MapUserGlobals {
+        failing_lookup: true,
+        ..MapUserGlobals::default()
+    };
+    let adoption_failure = || MapUserGlobals {
+        failing_adoption: true,
+        ..MapUserGlobals::knowing(PlatformId::Twitch, "t-1")
+    };
+    let config = cfg(&[
+        ("user_login", Variant::String("alice".to_owned())),
+        ("var_name", Variant::String("points".to_owned())),
+        ("into_var", Variant::String("result".to_owned())),
+        ("value", Variant::String("1".to_owned())),
+        ("amount", Variant::Int(1)),
+    ]);
+    let cases: [(&str, Arc<MapUserGlobals>, &str); 5] = [
+        ("get / lookup", Arc::new(lookup_failure()), "get"),
+        ("set / lookup", Arc::new(lookup_failure()), "set"),
+        (
+            "increment / lookup",
+            Arc::new(lookup_failure()),
+            "increment",
+        ),
+        ("set / adoption", Arc::new(adoption_failure()), "set"),
+        (
+            "increment / adoption",
+            Arc::new(adoption_failure()),
+            "increment",
+        ),
+    ];
+    for (label, repo, step) in cases {
+        let globals: Arc<dyn GlobalsRepo> = Arc::new(EmptyGlobals);
+        let (outcome, produced) = match step {
+            "get" => {
+                run(
+                    &CoreUsersGetVarRunner::new(globals, repo.clone()),
+                    &config,
+                    &ArgStack::new(),
+                )
+                .await
+            }
+            "set" => {
+                run(
+                    &CoreUsersSetVarRunner::new(globals, repo.clone()),
+                    &config,
+                    &ArgStack::new(),
+                )
+                .await
+            }
+            _ => {
+                run(
+                    &CoreUsersIncrementVarRunner::new(globals, repo.clone()),
+                    &config,
+                    &ArgStack::new(),
+                )
+                .await
+            }
+        };
+        match outcome {
+            SubActionOutcome::Failed(msg) => {
+                assert_eq!(msg.code_or_text(), "core.storage_failed", "{label}")
+            }
+            other => panic!("{label}: expected Failed, got {other:?}"),
+        }
+        assert!(produced.is_none(), "{label}");
+        assert!(repo.store.lock().unwrap().is_empty(), "{label}");
+    }
+}
+
+#[tokio::test]
+async fn incrementing_a_viewer_seen_in_context_carries_on_from_their_pre_upgrade_points() {
+    let backend = forge_storage_sqlite::test_support::sandboxed_backend().await;
+    let user_globals = forge_storage::DataProvider::user_globals_repo(&*backend);
+    user_globals
+        .set(
+            &UserGlobalKey::for_login("local", "alice", "points"),
+            Variant::Int(10),
+        )
+        .await
+        .expect("seed the pre-upgrade points");
+    let runner = CoreUsersIncrementVarRunner::new(Arc::new(EmptyGlobals), user_globals.clone());
+    let stack = with_actor(
+        ArgStack::new(),
+        "user",
+        &[("login", "alice"), ("platform", "twitch"), ("id", "t-1")],
+    );
+
+    let (outcome, _) = run(
+        &runner,
+        &var_config("%user_login%", "points", &[("amount", Variant::Int(1))]),
+        &stack,
+    )
+    .await;
+
+    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    assert_eq!(
+        user_globals
+            .get(&UserGlobalKey::for_viewer(
+                "local",
+                PlatformId::Twitch,
+                "t-1",
+                "points"
+            ))
+            .await
+            .expect("read the id key"),
+        Some(Variant::Int(11))
+    );
 }

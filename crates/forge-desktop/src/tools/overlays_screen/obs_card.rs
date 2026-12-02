@@ -1,5 +1,6 @@
 use forge_components::Density;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, icon,
@@ -9,6 +10,7 @@ use forge_overlay::config::{SOUND, SPEECH};
 use forge_overlay::{OverlayConfig, PreviewCanvas};
 use forge_storage::OverlayDefinition;
 use forge_types::Variant;
+use gpui::Rems;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Pixels, SharedString, div, prelude::*, px, relative,
 };
@@ -17,13 +19,13 @@ use super::OverlaysView;
 use crate::app::clipboard::copy_to_clipboard;
 
 const CARD_PAD: Pixels = px(12.0);
-const CARD_RADIUS: Pixels = px(10.0);
+const CARD_RADIUS: Rems = design_rems(10.0);
 const CARD_GAP: Pixels = px(8.0);
-const HEAD_GLYPH: Pixels = px(12.0);
+const HEAD_GLYPH: Rems = design_rems(12.0);
 const ROW_GAP: Pixels = px(8.0);
-const KEY_W: Pixels = px(52.0);
+const KEY_W: Rems = design_rems(52.0);
 const COPY_GAP: Pixels = px(3.0);
-const COPY_GLYPH: Pixels = px(12.0);
+const COPY_GLYPH: Rems = design_rems(12.0);
 const HALF: f32 = 0.5;
 
 pub(super) fn obs_controls_audio(config: &OverlayConfig, receiver: bool) -> bool {

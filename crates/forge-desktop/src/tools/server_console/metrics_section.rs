@@ -1,17 +1,19 @@
 use super::{HEADER_GLYPH, RECENT_CLIENT_WINDOW_SECONDS, ServerConsoleView};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XXS, ForgePalette, Icon, Radius,
     Spacing, card, fmt_bytes, fmt_number, header_status, icon, metric_card, scaled, spacing,
     sparkline, status_dot, tr,
 };
+use gpui::Rems;
 use gpui::{AnyElement, App, FontWeight, Pixels, Rgba, SharedString, div, prelude::*, px};
 
 const EVENT_RATE_WINDOW_SECONDS: i64 = 10;
 const RECENT_CLIENT_WINDOW_MINUTES: i64 = RECENT_CLIENT_WINDOW_SECONDS / 60;
 const FOOTER_PAD_V: Pixels = px(7.0);
 const FOOTER_PAD_H: Pixels = px(14.0);
-const FOOTER_DOT: Pixels = px(6.0);
-const SPARK_HEIGHT: Pixels = px(60.0);
+const FOOTER_DOT: Rems = design_rems(6.0);
+const SPARK_HEIGHT: Rems = design_rems(60.0);
 const SPARK_FILL_TOP_ALPHA: f32 = 0.4;
 const SPARK_STROKE_WIDTH: f32 = 1.0;
 

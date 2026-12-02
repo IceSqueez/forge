@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::time::Duration;
 
 use forge_components::{
@@ -19,7 +21,7 @@ use super::OverlaysView;
 use super::preview_stage::HINT_GLYPH;
 use crate::shared::option_labels::shared_option_label;
 
-const LINE_TOP: Pixels = px(8.0);
+const LINE_TOP: Rems = design_rems(8.0);
 const LINE_GAP: Pixels = px(12.0);
 const PART_GAP: Pixels = px(5.0);
 const REPLAY_GAP: Pixels = px(3.0);

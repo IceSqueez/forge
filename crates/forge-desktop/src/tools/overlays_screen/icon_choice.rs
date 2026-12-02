@@ -14,7 +14,7 @@ use forge_overlay::{
 };
 use forge_storage::settings::core_settings::PICKER_FAVORITES_ICONS;
 use forge_storage::{MediaBlob, MediaBlobId, MediaFormat, MediaKind, StorageError};
-use gpui::{App, Div, Pixels, Rems, Rgba, SharedString, div, prelude::*, px};
+use gpui::{App, Div, Rems, Rgba, SharedString, div, prelude::*, px};
 
 use super::property_panel::IconPickResult;
 use crate::audio::clip_messages::storage_refusal_message;
@@ -27,9 +27,9 @@ pub(super) const IMPORT_ICON_ID: &str = "forge-icon-import";
 const IMPORTED_SCOPE: &str = "imported";
 const WORD_SEPARATOR: &str = ", ";
 
-const FIELD_TILE: Pixels = px(22.0);
+const FIELD_TILE: Rems = design_rems(22.0);
 const FIELD_TILE_RADIUS: Rems = radius(Radius::Sm);
-const FIELD_ART: Pixels = px(13.0);
+const FIELD_ART: Rems = design_rems(13.0);
 
 pub(super) const PICK_TILE: Rems = design_rems(44.0);
 pub(super) const PICK_ART: Rems = design_rems(22.0);

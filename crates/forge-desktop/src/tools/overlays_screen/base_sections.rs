@@ -1,6 +1,7 @@
 use crate::shared::option_choices::ChoiceOption;
 use forge_components::Density;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, Picker, PickerEvent,
@@ -18,6 +19,7 @@ use forge_overlay::config::{
 };
 use forge_overlay::{ConfigSection, DeliveryDisposition, OverlayConfig};
 use forge_runtime::{OverlayDelivery, OverlayDispatch, ShowEnd, ShowTicket};
+use gpui::Rems;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
     div, prelude::*, px,
@@ -36,7 +38,7 @@ use crate::shared::repo_failure::RepoFailure;
 
 const LOOK_FIELD_KEY: &str = "look";
 const ROW_GAP: Pixels = px(8.0);
-const FLAG_GLYPH: Pixels = px(12.0);
+const FLAG_GLYPH: Rems = design_rems(12.0);
 
 pub(super) const FIELD_SECTIONS: [ConfigSection; 8] = [
     ConfigSection::Content,

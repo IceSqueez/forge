@@ -4,16 +4,18 @@ use super::{
     ServerConsoleView, caption,
 };
 use crate::app::async_bridge::{self, ErrorSink};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XXS, ForgePalette, Icon, KeyActivated,
     Radius, Spacing, card, empty_state, fmt_bytes, icon, radius, spacing, tooltip_builder, tr,
 };
 use forge_overlay::MARKUP_FILE;
 use forge_server::{overlay_file_url, overlay_origin, overlay_page_url};
-use gpui::{AnyElement, ClickEvent, Context, ElementId, FontWeight, Pixels, div, prelude::*, px};
+use gpui::Rems;
+use gpui::{AnyElement, ClickEvent, Context, ElementId, FontWeight, div, prelude::*, px};
 use std::ffi::OsStr;
 
-const FILE_GLYPH: Pixels = px(12.0);
+const FILE_GLYPH: Rems = design_rems(12.0);
 
 pub(super) struct OverlayListing {
     pub(super) root: String,

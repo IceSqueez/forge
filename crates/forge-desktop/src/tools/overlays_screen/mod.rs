@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 mod base_sections;
 mod bindings_panel;
 mod catalog;
@@ -84,7 +86,7 @@ use registry::RegistryState;
 use server_status::ServerStatus;
 
 const HEADER_GAP: Pixels = px(5.0);
-const HEADER_GLYPH: Pixels = px(13.0);
+const HEADER_GLYPH: Rems = design_rems(13.0);
 
 struct WiringLink {
     view: Entity<EventWiringView>,

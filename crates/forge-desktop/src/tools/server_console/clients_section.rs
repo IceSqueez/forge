@@ -4,6 +4,7 @@ use super::{
 };
 use crate::app::async_bridge;
 use crate::integrations::platform_visuals::platform_color;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ColumnWidth, ConfirmTone, DataRow, Density, FONT_SM, FONT_XS,
     FONT_XXS, ForgePalette, Icon, KeyActivated, OverlayPosition, PushToast, Radius, Spacing,
@@ -13,20 +14,21 @@ use forge_components::{
 use forge_events::EventSource;
 use forge_server::ClientId;
 use forge_types::PlatformId;
+use gpui::Rems;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, Pixels, Rgba, SharedString, div,
+    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, Rgba, SharedString, div,
     prelude::*, px,
 };
 
 const MAX_VISIBLE_CHIPS: usize = 6;
-const CLIENT_DOT: Pixels = px(6.0);
-const DOT_CELL_W: Pixels = px(12.0);
-const EVS_CELL_W: Pixels = px(60.0);
-const UPTIME_CELL_W: Pixels = px(70.0);
-const X_CELL_W: Pixels = px(20.0);
-const SUB_CHIP: Pixels = px(8.0);
-const SUB_CHIP_RADIUS: Pixels = px(2.0);
-const X_GLYPH: Pixels = px(12.0);
+const CLIENT_DOT: Rems = design_rems(6.0);
+const DOT_CELL_W: Rems = design_rems(12.0);
+const EVS_CELL_W: Rems = design_rems(60.0);
+const UPTIME_CELL_W: Rems = design_rems(70.0);
+const X_CELL_W: Rems = design_rems(20.0);
+const SUB_CHIP: Rems = design_rems(8.0);
+const SUB_CHIP_RADIUS: Rems = design_rems(2.0);
+const X_GLYPH: Rems = design_rems(12.0);
 const CLIENT_GROW: f32 = 1.4;
 const SUBS_GROW: f32 = 1.6;
 

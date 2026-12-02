@@ -1,16 +1,18 @@
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Button, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, empty_state, ghost_button_with_icon, icon, radius, scaled, tr,
 };
+use gpui::Rems;
 use gpui::{AnyElement, App, ClickEvent, Entity, Pixels, SharedString, div, prelude::*, px};
 
 use super::EventWiringView;
 use super::linked_run::LinkedRunHost;
 use super::plan::{FeedRow, feed_summary};
 
-const GLYPH: Pixels = px(12.0);
+const GLYPH: Rems = design_rems(12.0);
 const CHIP_PAD_V: Pixels = px(8.0);
 const CHIP_GAP: Pixels = px(8.0);
 

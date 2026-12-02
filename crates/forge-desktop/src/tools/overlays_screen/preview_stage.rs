@@ -2,6 +2,7 @@ use forge_components::Density;
 use forge_components::FONT_BADGE;
 use forge_components::FONT_XXS;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::path::Path;
 use std::sync::Arc;
@@ -34,18 +35,18 @@ use super::preview_shapes::{
 
 const REGION_PAD: Pixels = px(20.0);
 
-const STAGE_MIN_H: Pixels = px(300.0);
-const STAGE_RADIUS: Pixels = px(10.0);
-const CANVAS_NOTE_TOP: Pixels = px(8.0);
-const CANVAS_NOTE_LEFT: Pixels = px(10.0);
+const STAGE_MIN_H: Rems = design_rems(300.0);
+const STAGE_RADIUS: Rems = design_rems(10.0);
+const CANVAS_NOTE_TOP: Rems = design_rems(8.0);
+const CANVAS_NOTE_LEFT: Rems = design_rems(10.0);
 const CANVAS_NOTE_FS: Rems = FONT_BADGE;
 const CANVAS_NOTE_OPACITY: f32 = 0.6;
 const CHECKER_CELL: Pixels = px(11.0);
 
-const HINT_TOP: Pixels = px(8.0);
-pub(super) const HINT_GAP: Pixels = px(6.0);
+const HINT_TOP: Rems = design_rems(8.0);
+pub(super) const HINT_GAP: Rems = design_rems(6.0);
 pub(super) const HINT_FS: Rems = FONT_XXS;
-pub(super) const HINT_GLYPH: Pixels = px(12.0);
+pub(super) const HINT_GLYPH: Rems = design_rems(12.0);
 
 const ZOOM_FACTOR: f32 = 1.0;
 const PERCENT: f32 = 100.0;

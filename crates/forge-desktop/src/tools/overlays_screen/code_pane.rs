@@ -4,6 +4,7 @@ use forge_components::FONT_ROW;
 use forge_components::Language;
 use forge_components::Radius;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::radius;
 use forge_components::spacing;
 use forge_components::{
@@ -33,22 +34,22 @@ const TABS_GAP: Pixels = px(2.0);
 const TAB_PAD_H: Pixels = px(12.0);
 const TAB_RADIUS: Rems = radius(Radius::Sm);
 const TAB_FS: Rems = FONT_LABEL;
-const TAB_DOT: Pixels = px(6.0);
-const TAB_MARK: Pixels = px(11.0);
+const TAB_DOT: Rems = design_rems(6.0);
+const TAB_MARK: Rems = design_rems(11.0);
 
 const ACTIONS_GAP: Pixels = px(8.0);
-const ACTION_H: Pixels = px(24.0);
+const ACTION_H: Rems = design_rems(24.0);
 
 const HINT_PAD_V: Pixels = px(8.0);
-const HINT_GLYPH: Pixels = px(12.0);
+const HINT_GLYPH: Rems = design_rems(12.0);
 
 const EDITOR_FS: Rems = FONT_ROW;
-const EDITOR_LINE_HEIGHT: Pixels = px(20.0);
+const EDITOR_LINE_HEIGHT: Rems = design_rems(20.0);
 
 const FOOT_PAD_V: Pixels = px(7.0);
 const FOOT_PAD_H: Pixels = px(14.0);
 const FOOT_FS: Rems = FONT_XXS;
-const FOOT_GLYPH: Pixels = px(12.0);
+const FOOT_GLYPH: Rems = design_rems(12.0);
 
 pub(super) enum LeaveIntent {
     File(&'static str),

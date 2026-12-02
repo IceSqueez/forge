@@ -1,6 +1,7 @@
 use crate::shared::option_choices::ChoiceOption;
 use forge_components::Density;
 use forge_components::Radius;
+use forge_components::design_rems;
 use forge_components::radius;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -39,16 +40,16 @@ use crate::shared::config_form::{
 };
 use crate::shared::repo_failure::RepoFailure;
 
-const PANE_W: Pixels = px(246.0);
+const PANE_W: Rems = design_rems(246.0);
 const PANE_PAD: Pixels = px(14.0);
 
-pub(super) const SECTION_GAP: Pixels = px(10.0);
-pub(super) const SECTION_TOP_GAP: Pixels = px(16.0);
+pub(super) const SECTION_GAP: Rems = design_rems(10.0);
+pub(super) const SECTION_TOP_GAP: Rems = design_rems(16.0);
 pub(super) const FIELD_GAP: Pixels = px(12.0);
 
 pub(super) const NOTICE_PAD: Pixels = px(9.0);
 pub(super) const NOTICE_RADIUS: Rems = radius(Radius::Sm);
-pub(super) const NOTICE_LINE_H: Pixels = px(15.0);
+pub(super) const NOTICE_LINE_H: Rems = design_rems(15.0);
 
 const SLIDE_SETTLE: Duration = Duration::from_millis(400);
 

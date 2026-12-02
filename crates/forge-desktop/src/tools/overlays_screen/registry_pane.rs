@@ -6,6 +6,7 @@ use forge_components::FONT_ROW;
 use forge_components::FONT_SECTION_LABEL;
 use forge_components::OverflowRevealingFocus;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XXS, ForgePalette, Icon, KeyActivated, MenuPlacement,
@@ -19,7 +20,7 @@ use gpui::{
 
 use super::OverlaysView;
 
-const PANE_W: Pixels = px(254.0);
+const PANE_W: Rems = design_rems(254.0);
 const PANE_HEAD_PAD_TOP: Pixels = px(12.0);
 const PANE_HEAD_PAD_H: Pixels = px(12.0);
 const PANE_HEAD_PAD_BOTTOM: Pixels = px(8.0);
@@ -30,20 +31,20 @@ const LIST_PAD_TOP: Pixels = px(8.0);
 const LIST_PAD_BOTTOM: Pixels = px(12.0);
 
 const ROW_PAD_V: Pixels = px(9.0);
-const ROW_RADIUS: Pixels = px(8.0);
-const ROW_MB: Pixels = px(2.0);
-const ROW_STRIPE_W: Pixels = px(2.0);
-const ROW_TILE: Pixels = px(28.0);
-const ROW_TILE_RADIUS: Pixels = px(7.0);
-const ROW_GLYPH: Pixels = px(14.0);
+const ROW_RADIUS: Rems = design_rems(8.0);
+const ROW_MB: Rems = design_rems(2.0);
+const ROW_STRIPE_W: Rems = design_rems(2.0);
+const ROW_TILE: Rems = design_rems(28.0);
+const ROW_TILE_RADIUS: Rems = design_rems(7.0);
+const ROW_GLYPH: Rems = design_rems(14.0);
 const ROW_NAME_FS: Rems = FONT_ROW;
 const ROW_KIND_FS: Rems = FONT_SECTION_LABEL;
-const ROW_BADGE_GLYPH: Pixels = px(12.0);
+const ROW_BADGE_GLYPH: Rems = design_rems(12.0);
 
 const EMPTY_PAD_V: Pixels = px(14.0);
 
 const FOOTER_PAD_H: Pixels = px(12.0);
-const ADD_GLYPH: Pixels = px(13.0);
+const ADD_GLYPH: Rems = design_rems(13.0);
 
 fn row_element_id(control: &'static str, overlay: &OverlayId) -> ElementId {
     ElementId::from((

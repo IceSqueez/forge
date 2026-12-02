@@ -3,6 +3,7 @@ use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::ops::Range;
 
@@ -29,14 +30,14 @@ const GROUP_TOP_GAP: Pixels = px(14.0);
 const GROUP_HEADING_GAP: Pixels = px(8.0);
 
 const INTRO_FS: Rems = FONT_LABEL;
-const INTRO_LINE_H: Pixels = px(18.4);
+const INTRO_LINE_H: Rems = design_rems(18.4);
 const INTRO_GAP: Pixels = px(14.0);
 
 const CODE_FS: Rems = FONT_META;
 const ENTRY_GAP: Pixels = px(8.0);
 
 const CHIP_FS: Rems = FONT_MICRO;
-const CHIP_RADIUS: Pixels = px(4.0);
+const CHIP_RADIUS: Rems = design_rems(4.0);
 const CHIP_PAD_V: Pixels = px(2.0);
 const CHIP_GAP: Pixels = px(5.0);
 

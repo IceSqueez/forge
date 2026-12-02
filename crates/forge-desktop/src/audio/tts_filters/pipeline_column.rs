@@ -1,17 +1,18 @@
 use super::TtsFiltersView;
 use forge_components::OverflowRevealingFocus;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DISABLED_OPACITY, Density, FONT_SM, FONT_XS, FONT_XXS,
     ForgePalette, Icon, KeyActivated, Radius, Spacing, TINT_FILL_ALPHA, card, error_row_with_retry,
     icon, radius, scaled, spacing, toggle, tr, with_alpha,
 };
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rgba, SharedString, Window, div, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Rgba, SharedString, Window, div, px};
 
-const STAGE_CIRCLE: Pixels = px(22.0);
-const PIPELINE_PAD_Y: Pixels = px(18.0);
-const PIPELINE_PAD_X: Pixels = px(22.0);
-const PIPELINE_GAP: Pixels = px(14.0);
+const STAGE_CIRCLE: gpui::Rems = design_rems(22.0);
+const PIPELINE_PAD_Y: gpui::Pixels = px(18.0);
+const PIPELINE_PAD_X: gpui::Pixels = px(22.0);
+const PIPELINE_GAP: gpui::Pixels = px(14.0);
 
 impl TtsFiltersView {
     pub(super) fn pipeline_column(

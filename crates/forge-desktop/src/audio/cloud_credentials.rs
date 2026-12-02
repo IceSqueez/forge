@@ -1,4 +1,5 @@
 use forge_components::FONT_META;
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -21,7 +22,7 @@ use forge_tts_cloud::polly::PollyEngineFactory;
 use forge_tts_core::TtsEngineFactory;
 use forge_types::Secret;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Rems, Rgba, SharedString,
     Subscription, Window, div, prelude::*, px,
 };
 use serde::Deserialize;
@@ -31,18 +32,18 @@ use crate::shared::repo_failure::RepoFailure;
 use forge_components::PushToast;
 use forge_host::cloud_tts_boot;
 
-const VALUE_BOX_GAP: Pixels = px(8.0);
-const NOTE_GAP: Pixels = px(5.0);
-const RESULT_DOT: Pixels = px(6.0);
-const BOX_RADIUS: Pixels = px(7.0);
-const BOX_PAD_X: Pixels = px(11.0);
-const BOX_PAD_Y: Pixels = px(7.0);
+const VALUE_BOX_GAP: gpui::Pixels = px(8.0);
+const NOTE_GAP: gpui::Pixels = px(5.0);
+const RESULT_DOT: gpui::Rems = design_rems(6.0);
+const BOX_RADIUS: gpui::Rems = design_rems(7.0);
+const BOX_PAD_X: gpui::Pixels = px(11.0);
+const BOX_PAD_Y: gpui::Pixels = px(7.0);
 const NOTE_FS: Rems = FONT_META;
-const EYE_GLYPH: Pixels = px(12.0);
-const LOCK_GLYPH: Pixels = px(11.0);
-const GRID_GAP: Pixels = px(12.0);
-const CARD_PAD: Pixels = px(14.0);
-const CARD_MB: Pixels = px(18.0);
+const EYE_GLYPH: gpui::Rems = design_rems(12.0);
+const LOCK_GLYPH: gpui::Rems = design_rems(11.0);
+const GRID_GAP: gpui::Pixels = px(12.0);
+const CARD_PAD: gpui::Pixels = px(14.0);
+const CARD_MB: gpui::Rems = design_rems(18.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CloudEngineKind {

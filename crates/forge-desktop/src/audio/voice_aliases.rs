@@ -5,6 +5,7 @@ use forge_components::FONT_META;
 use forge_components::FONT_ROLE_BADGE;
 use forge_components::FONT_ROW;
 use forge_components::SEARCH_FIELD_WIDTH;
+use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use std::future::Future;
 use std::sync::Arc;
@@ -23,7 +24,7 @@ use forge_speech_types::{AliasId, AssignmentStrategy, EngineId, TtsVoice, VoiceA
 use forge_storage::{SettingsRepo, StorageError, ViewerRepo, VoiceAliasRepo};
 use forge_tts_core::engine_display_name;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rems, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Rems, Rgba, SharedString,
     Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
@@ -43,30 +44,30 @@ use forge_components::PushToast;
 
 mod rendering;
 
-const ACTIONS_W: Pixels = px(90.0);
-const AVATAR: Pixels = px(22.0);
-const TABLE_RADIUS: Pixels = px(8.0);
+const ACTIONS_W: gpui::Rems = design_rems(90.0);
+const AVATAR: gpui::Rems = design_rems(22.0);
+const TABLE_RADIUS: gpui::Rems = design_rems(8.0);
 const ROLE_BADGE_FS: Rems = FONT_ROLE_BADGE;
-const ENGINE_GLYPH: Pixels = px(12.0);
-const ACTION_GLYPH: Pixels = px(13.0);
-const BANNER_ICON: Pixels = px(18.0);
-const ROW_PAD_V: Pixels = px(9.0);
-const ROW_PAD_H: Pixels = px(12.0);
+const ENGINE_GLYPH: gpui::Rems = design_rems(12.0);
+const ACTION_GLYPH: gpui::Rems = design_rems(13.0);
+const BANNER_ICON: gpui::Rems = design_rems(18.0);
+const ROW_PAD_V: gpui::Pixels = px(9.0);
+const ROW_PAD_H: gpui::Pixels = px(12.0);
 const ROW_HOVER_ALPHA: f32 = 0.08;
-const HEADER_PAD_V: Pixels = px(7.0);
-const HEADER_PAD_H: Pixels = px(12.0);
-const FOOTER_PAD_TOP: Pixels = px(8.0);
+const HEADER_PAD_V: gpui::Pixels = px(7.0);
+const HEADER_PAD_H: gpui::Pixels = px(12.0);
+const FOOTER_PAD_TOP: gpui::Pixels = px(8.0);
 const VOICE_FS: Rems = FONT_LABEL;
 const META_FS: Rems = FONT_META;
-const PAGE_PAD_H: Pixels = px(18.0);
-const PAGE_GAP_V: Pixels = px(12.0);
-const BANNER_PAD_V: Pixels = px(12.0);
-const BANNER_PAD_H: Pixels = px(14.0);
-const BANNER_GAP: Pixels = px(14.0);
+const PAGE_PAD_H: gpui::Pixels = px(18.0);
+const PAGE_GAP_V: gpui::Pixels = px(12.0);
+const BANNER_PAD_V: gpui::Pixels = px(12.0);
+const BANNER_PAD_H: gpui::Pixels = px(14.0);
+const BANNER_GAP: gpui::Pixels = px(14.0);
 const BANNER_TITLE_FS: Rems = FONT_ROW;
-const BANNER_TITLE_MB: Pixels = px(1.0);
-const PLATFORM_DOT: Pixels = px(6.0);
-const PLATFORM_BADGE_PAD_V: Pixels = px(1.0);
+const BANNER_TITLE_MB: gpui::Rems = design_rems(1.0);
+const PLATFORM_DOT: gpui::Rems = design_rems(6.0);
+const PLATFORM_BADGE_PAD_V: gpui::Pixels = px(1.0);
 
 const VIEWER_GROW: f32 = 1.4;
 const VOICE_GROW: f32 = 1.6;

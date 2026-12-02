@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -5,7 +6,7 @@ use forge_components::{
     section_label, spacing, tr,
 };
 use forge_storage::StorageError;
-use gpui::{ClickEvent, Context, Entity, Pixels, div, prelude::*, px};
+use gpui::{ClickEvent, Context, Entity, div, prelude::*};
 
 use super::TtsEnginesView;
 use crate::app::async_bridge::{self, ErrorSink, Loadable};
@@ -14,7 +15,7 @@ use crate::audio::voice_test_text::{
     voice_test_text_too_long,
 };
 
-const TEST_TEXT_H: Pixels = px(56.0);
+const TEST_TEXT_H: gpui::Rems = design_rems(56.0);
 
 pub(super) fn new_input(cx: &mut Context<TtsEnginesView>) -> Entity<TextArea> {
     let default_text = default_voice_test_text();

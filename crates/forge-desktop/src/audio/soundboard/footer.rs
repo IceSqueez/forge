@@ -1,22 +1,21 @@
 use forge_components::FONT_XXS;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, ForgePalette, fmt_bytes, scaled, status_dot, tr,
 };
 use forge_types::ClipId;
-use gpui::{
-    AnyElement, Context, EventEmitter, Pixels, Rems, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{AnyElement, Context, EventEmitter, Rems, SharedString, Window, div, prelude::*, px};
 use std::sync::Arc;
 
 use super::SoundboardHandles;
 use crate::app::async_bridge;
 
 pub(super) const FOOTER_FS: Rems = FONT_XXS;
-const FOOTER_DOT: Pixels = px(6.0);
-pub(super) const FOOTER_PAD_Y: Pixels = px(7.0);
-pub(super) const FOOTER_PAD_X: Pixels = px(14.0);
+const FOOTER_DOT: gpui::Rems = design_rems(6.0);
+pub(super) const FOOTER_PAD_Y: gpui::Pixels = px(7.0);
+pub(super) const FOOTER_PAD_X: gpui::Pixels = px(14.0);
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) struct FooterFacts {

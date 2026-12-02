@@ -16,7 +16,7 @@ pub(super) fn eq_bars(animate: bool, color: Rgba) -> impl IntoElement {
         let base = *base;
         let bar = div()
             .w(EQ_BAR_W)
-            .h(px(base))
+            .h(design_rems(base))
             .rounded(EQ_BAR_RADIUS)
             .bg(color);
         let child: AnyElement = if animate {
@@ -28,7 +28,11 @@ pub(super) fn eq_bars(animate: bool, color: Rgba) -> impl IntoElement {
                 .repeat()
                 .with_easing(bounce(ease_in_out))
                 .with_max_fps(EQ_BAR_FPS),
-                move |el, delta| el.h(px(base * (EQ_MIN_SCALE + (1.0 - EQ_MIN_SCALE) * delta))),
+                move |el, delta| {
+                    el.h(design_rems(
+                        base * (EQ_MIN_SCALE + (1.0 - EQ_MIN_SCALE) * delta),
+                    ))
+                },
             )
             .into_any_element()
         } else {

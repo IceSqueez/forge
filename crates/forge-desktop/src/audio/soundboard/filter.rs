@@ -1,13 +1,14 @@
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{ChipGlyph, Density, ForgePalette, InputEvent, TextInput, chip, tr};
-use gpui::{AnyElement, ClickEvent, Context, Entity, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Entity, div, prelude::*};
 
 use super::categories::{category_color, category_label};
 use super::pad::GRID_GAP;
 use super::pads::SoundboardPads;
 
-const SEARCH_WIDTH: Pixels = px(220.0);
+const SEARCH_WIDTH: gpui::Rems = design_rems(220.0);
 
 impl SoundboardPads {
     pub(super) fn on_search_event(

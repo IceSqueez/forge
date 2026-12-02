@@ -1,4 +1,5 @@
 use forge_components::FONT_XXS;
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_audio::DeviceInfo;
@@ -11,7 +12,7 @@ use forge_soundboard::settings::{save_also_headphones, save_master_volume, save_
 use forge_soundboard::{SoundboardSettings, SoundboardSettingsHandle};
 use forge_storage::SettingsRepo;
 use gpui::{
-    AnyElement, ClickEvent, Context, Pixels, Rems, SharedString, Task, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Rems, SharedString, Task, Window, div, prelude::*, px,
 };
 
 use super::labels::{field_lite_label, section_label};
@@ -19,12 +20,12 @@ use super::{LABEL_FS, SMALL_GLYPH, SoundboardHandles};
 use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
 
-const DEVICE_HINT_MT: Pixels = px(5.0);
+const DEVICE_HINT_MT: gpui::Pixels = px(5.0);
 
-pub(super) const ROUTING_PAD: Pixels = px(14.0);
-const SELECT_RADIUS: Pixels = px(7.0);
-const SELECT_PAD_Y: Pixels = px(8.0);
-const SELECT_PAD_X: Pixels = px(11.0);
+pub(super) const ROUTING_PAD: gpui::Pixels = px(14.0);
+const SELECT_RADIUS: gpui::Rems = design_rems(7.0);
+const SELECT_PAD_Y: gpui::Pixels = px(8.0);
+const SELECT_PAD_X: gpui::Pixels = px(11.0);
 const HINT_FS: Rems = FONT_XXS;
 
 pub(super) struct SoundboardRouting {

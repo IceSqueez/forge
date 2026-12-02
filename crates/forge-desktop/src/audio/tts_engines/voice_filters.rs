@@ -1,14 +1,15 @@
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_LABEL, FONT_XXS, ForgePalette, InputEvent, SearchState,
     Spacing, choice_trigger, dropdown, dropdown_list, dropdown_row, segment, segmented, spacing,
     tr,
 };
-use gpui::{AnyElement, ClickEvent, Context, ElementId, FontWeight, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, ElementId, FontWeight, div, prelude::*, px};
 
 use super::TtsEnginesView;
 use crate::audio::voice_listing::{GenderFilter, VoiceFilter, VoiceListing, VoiceListingCache};
 
-const LANGUAGE_SELECT_W: Pixels = px(200.0);
+const LANGUAGE_SELECT_W: gpui::Rems = design_rems(200.0);
 
 pub(super) struct VoiceBrowser {
     pub(super) search: SearchState,

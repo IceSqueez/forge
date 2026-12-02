@@ -1,4 +1,5 @@
 use forge_components::FONT_HERO;
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -6,19 +7,19 @@ use forge_components::{
     radius, scaled, spacing, toggle, tr,
 };
 use forge_soundboard::settings::save_enabled;
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Rems, div, prelude::*, px};
 
 use super::routing::{ROUTING_PAD, SoundboardRouting};
 use super::{LABEL_FS, SoundboardView};
 
-const HEADER_ICON_GAP: Pixels = px(5.0);
+const HEADER_ICON_GAP: gpui::Pixels = px(5.0);
 
-const HERO_ICON_TILE: Pixels = px(40.0);
-const HERO_ICON_TILE_RADIUS: Pixels = px(10.0);
-const HERO_GLYPH: Pixels = px(20.0);
+const HERO_ICON_TILE: gpui::Rems = design_rems(40.0);
+const HERO_ICON_TILE_RADIUS: gpui::Rems = design_rems(10.0);
+const HERO_GLYPH: gpui::Rems = design_rems(20.0);
 const HERO_TITLE_FS: Rems = FONT_HERO;
-const HERO_GAP: Pixels = px(14.0);
-const HEADER_ICON: Pixels = px(13.0);
+const HERO_GAP: gpui::Pixels = px(14.0);
+const HEADER_ICON: gpui::Rems = design_rems(13.0);
 
 impl SoundboardRouting {
     fn toggle_enabled(&mut self, cx: &mut Context<Self>) {

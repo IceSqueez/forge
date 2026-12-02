@@ -1,11 +1,12 @@
 use forge_components::Density;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ForgePalette, Icon, icon, scaled, tooltip_builder, tr,
 };
 use forge_types::ClipId;
-use gpui::{AnyElement, App, Context, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, div, prelude::*, px};
 
 use super::HOTKEY_FS;
 use super::pads::{PadsEvent, SoundboardPads};
@@ -13,10 +14,10 @@ use crate::app::async_bridge;
 use crate::audio::clip_key_state::{PadKey, canonical_combo};
 use forge_hotkey::HotkeyReconciler;
 
-const HOTKEY_RADIUS: Pixels = px(4.0);
-const HOTKEY_PAD_Y: Pixels = px(1.0);
-const HOTKEY_WARN_GAP: Pixels = px(3.0);
-const HOTKEY_WARN_GLYPH: Pixels = px(10.0);
+const HOTKEY_RADIUS: gpui::Rems = design_rems(4.0);
+const HOTKEY_PAD_Y: gpui::Pixels = px(1.0);
+const HOTKEY_WARN_GAP: gpui::Pixels = px(3.0);
+const HOTKEY_WARN_GLYPH: gpui::Rems = design_rems(10.0);
 
 impl SoundboardPads {
     pub(super) fn reload_key_holders(&self, cx: &mut Context<Self>) {

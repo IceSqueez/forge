@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use gpui::Rgba;
 use std::sync::Arc;
 
@@ -10,8 +11,8 @@ use forge_storage::{CredentialsRepo, DataProvider, SettingsRepo};
 use forge_tts_cloud::CloudGateways;
 use forge_types::Shared;
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, EventEmitter, FontWeight, Pixels, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Entity, EventEmitter, FontWeight, Subscription, Window, div,
+    prelude::*, px,
 };
 
 use crate::app::navigation::{NavRequested, Screen, TtsSection};
@@ -22,12 +23,12 @@ use crate::audio::tts_filters::TtsFiltersView;
 use crate::audio::voice_aliases::VoiceAliasesView;
 use crate::integrations::hub_crumb::{core_category, hub_crumb};
 
-const TAB_PAD_V: Pixels = px(7.0);
-const TAB_PAD_H: Pixels = px(14.0);
-const TAB_INDICATOR_H: Pixels = px(2.0);
-const TAB_GAP: Pixels = px(2.0);
-const TAB_BAR_PAD_T: Pixels = px(8.0);
-const TAB_BAR_PAD_H: Pixels = px(14.0);
+const TAB_PAD_V: gpui::Pixels = px(7.0);
+const TAB_PAD_H: gpui::Pixels = px(14.0);
+const TAB_INDICATOR_H: gpui::Rems = design_rems(2.0);
+const TAB_GAP: gpui::Pixels = px(2.0);
+const TAB_BAR_PAD_T: gpui::Pixels = px(8.0);
+const TAB_BAR_PAD_H: gpui::Pixels = px(14.0);
 
 impl TtsSection {
     fn label(self) -> String {

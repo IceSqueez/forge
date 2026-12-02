@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -7,17 +8,17 @@ use forge_components::{
 };
 use forge_soundboard::{ClipAvailability, PlayOutcome, SoundboardError};
 use forge_types::ClipId;
-use gpui::{AnyElement, ClickEvent, Context, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, div, prelude::*, px};
 
 use super::pads::{PlaybackProgress, SoundboardPads};
 use crate::app::window_presence::PresenceGate;
 use crate::audio::clip_messages::failure_message;
 use crate::audio::clip_playback::PadPlayClaims;
 
-const STOP_ALL_ICON_GAP: Pixels = px(5.0);
+const STOP_ALL_ICON_GAP: gpui::Pixels = px(5.0);
 
 const TICK_INTERVAL: Duration = Duration::from_millis(100);
-const STOP_ICON: Pixels = px(12.0);
+const STOP_ICON: gpui::Rems = design_rems(12.0);
 
 impl SoundboardPads {
     fn has_active_playback(&self) -> bool {

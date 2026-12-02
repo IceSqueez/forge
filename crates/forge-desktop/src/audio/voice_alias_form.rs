@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, InputEvent, OverlayPosition,
     Picker, PickerEvent, PickerLabels, Spacing, TextInput, choice_trigger, dropdown, field_label,
@@ -8,8 +9,8 @@ use forge_speech_types::{AliasId, VoiceAlias};
 use forge_speech_types::{AliasState, EngineId, TtsVoice, VoiceId};
 use forge_types::PlatformId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, SharedString, Subscription, Window,
+    div, prelude::*,
 };
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use crate::audio::engine_voice_choices::{alias_voice_choices, alias_voice_field}
 use crate::audio::tts_engine_roster::RosterEngine;
 use crate::shared::option_choices::ChoiceOption;
 
-const MODAL_W: Pixels = px(440.0);
+const MODAL_W: gpui::Rems = design_rems(440.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AliasScope {

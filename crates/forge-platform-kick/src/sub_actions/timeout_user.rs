@@ -446,4 +446,31 @@ mod tests {
 
         assert_eq!(runner.validate_config(&step.config).ok(), Some(()));
     }
+
+    #[test]
+    fn the_summary_states_the_minute_range_the_config_check_enforces() {
+        let runner = TimeoutUserRunner::new(
+            Arc::new(KickModeration::new(
+                crate::test_support::unreachable_api(),
+                MemoryBanLedger::shared(),
+            )),
+            token_source(),
+            broadcaster_id_source(42),
+        );
+
+        let (shortest, longest) = runner
+            .summary()
+            .split_once("Duration ")
+            .and_then(|(_, rest)| rest.split_once(" minutes"))
+            .and_then(|(range, _)| range.split_once('-'))
+            .map(|(low, high)| (low.parse::<i64>().unwrap(), high.parse::<i64>().unwrap()))
+            .expect("the summary states a minute range");
+
+        assert_eq!(
+            [shortest - 1, shortest, longest, longest + 1]
+                .map(|minutes| runner.validate_config(&config("777", minutes)).is_ok()),
+            [false, true, true, false],
+            "{shortest}-{longest}"
+        );
+    }
 }

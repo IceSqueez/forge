@@ -90,3 +90,18 @@ pub trait BanListSource: Send + Sync {
 
     async fn restriction_status(&self, viewer_ids: &[String]) -> RestrictionStatusOutcome;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::distinct_viewer_ids;
+
+    #[test]
+    fn distinct_viewer_ids_trims_drops_blanks_and_keeps_the_first_sighting_order() {
+        let asked: Vec<String> = ["b", " a ", "", "  ", "\tb\n", "a", "c", "ü"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+
+        assert_eq!(distinct_viewer_ids(&asked), ["b", "a", "c", "ü"]);
+    }
+}

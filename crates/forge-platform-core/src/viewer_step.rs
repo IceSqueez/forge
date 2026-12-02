@@ -147,4 +147,36 @@ mod tests {
             assert_eq!(range.clamp(seconds), expected, "{seconds}");
         }
     }
+
+    #[test]
+    fn clamp_always_lands_inside_the_range_even_for_degenerate_bounds() {
+        for (max, step) in [
+            (0, 0),
+            (-5, -5),
+            (0, MINUTE),
+            (30, MINUTE),
+            (30, 0),
+            (1, 1),
+            (150, MINUTE),
+        ] {
+            let range = TimeoutRange::new(max, step);
+            for seconds in [i64::MIN, -1, 0, 1, 29, 30, 31, MINUTE, i64::MAX] {
+                let clamped = range.clamp(seconds);
+                assert!(
+                    range.contains(clamped) && clamped % range.granularity_seconds() == 0,
+                    "new({max}, {step}).clamp({seconds}) = {clamped}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_longer_than_the_max_shrinks_to_the_max() {
+        let range = TimeoutRange::new(30, MINUTE);
+
+        assert_eq!(
+            [i64::MIN, 0, 1, 30, MINUTE, i64::MAX].map(|seconds| range.clamp(seconds)),
+            [30; 6]
+        );
+    }
 }

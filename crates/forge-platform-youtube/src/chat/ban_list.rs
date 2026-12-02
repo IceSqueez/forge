@@ -327,4 +327,18 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn restriction_status_answers_once_for_an_id_asked_twice_or_padded() {
+        let ledger = Arc::new(MemoryBanLedger::default());
+        ledger.seed(row(BROADCASTER, "UCactive", None, Some("ban-1")));
+        ledger.seed(row(BROADCASTER, "UCpadded", None, Some("ban-2")));
+        let bundle = bundle_over(BROADCASTER, ledger);
+
+        let outcome = bundle
+            .restriction_status(&viewer_ids(&["UCactive", "UCactive", " UCpadded ", ""]))
+            .await;
+
+        assert_eq!(restricted_ids(outcome), ["UCactive", "UCpadded"]);
+    }
 }

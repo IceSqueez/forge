@@ -504,4 +504,41 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn restriction_status_answers_once_for_an_id_asked_twice_or_padded() {
+        let ledger = Arc::new(MemoryBanLedger::default());
+        ledger.seed(row(
+            PlatformId::Kick,
+            "42",
+            "100",
+            None,
+            BanOrigin::IssuedByForge,
+        ));
+        ledger.seed(row(
+            PlatformId::Kick,
+            "42",
+            "200",
+            None,
+            BanOrigin::IssuedByForge,
+        ));
+        let bundle = bundle_over(credentials(StoredCredentials::Broadcaster(42)), ledger);
+
+        let outcome = bundle
+            .restriction_status(&viewer_ids(&["100", "100", " 200 ", ""]))
+            .await;
+
+        assert_eq!(
+            outcome,
+            RestrictionStatusOutcome::Restricted(
+                ["100", "200"]
+                    .map(|viewer_id| ViewerRestriction {
+                        viewer_id: viewer_id.to_owned(),
+                        duration: BanDuration::Permanent,
+                        unban: UnbanAbility::Allowed,
+                    })
+                    .to_vec()
+            )
+        );
+    }
 }

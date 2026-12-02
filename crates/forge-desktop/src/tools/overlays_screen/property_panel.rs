@@ -1848,7 +1848,7 @@ pub(crate) mod tests {
             HashMap::new(),
         );
         let (panel, vcx) = cx.add_window_view(|_window, cx| OverlayPropertyPanel::new(launch, cx));
-        vcx.simulate_resize(gpui::size(PANE_W, px(PANEL_H)));
+        vcx.simulate_resize(gpui::size(forge_components::design_px(PANE_W), px(PANEL_H)));
         let heard = vcx.update(|_window, cx| {
             panel.update(cx, |panel, cx| {
                 panel.adopt_base(
@@ -2057,9 +2057,10 @@ pub(crate) mod tests {
             .map(|(section, key, _)| probe(*section, key))
             .collect();
         let shown = show_specs(cx, OverlayConfig::new(), declared_backwards);
-        shown
-            .vcx
-            .simulate_resize(gpui::size(PANE_W, px(TALL_PANEL_H)));
+        shown.vcx.simulate_resize(gpui::size(
+            forge_components::design_px(PANE_W),
+            px(TALL_PANEL_H),
+        ));
         shown.vcx.run_until_parked();
 
         let tops: Vec<(&str, Pixels)> = PROBES_IN_PANEL_ORDER

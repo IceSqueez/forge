@@ -85,25 +85,35 @@ fn a_page_binds_config_keys_its_own_form_declares_and_binds_none_when_it_draws_n
 }
 
 #[test]
-fn a_page_reads_config_members_its_own_form_declares_and_reads_none_when_it_draws_nothing() {
+fn a_page_reads_only_declared_config_members_that_are_not_delivered_and_none_when_it_draws_nothing()
+{
     for descriptor in registry().all() {
-        let declared: BTreeSet<&str> = descriptor
-            .config_fields()
+        let fields = descriptor.config_fields();
+        let declared: BTreeSet<&str> = fields
             .iter()
+            .filter(|field| !field.delivered)
+            .map(|field| field.field.key())
+            .collect();
+        let delivered: BTreeSet<&str> = fields
+            .iter()
+            .filter(|field| field.delivered)
             .map(|field| field.field.key())
             .collect();
         let behavior = without_line_comments(descriptor.page_assets().behavior);
         let members = members_after(&behavior, "config.");
 
-        assert_eq!(
-            !members.is_empty(),
-            descriptor.has_visual_page(),
-            "{} declares has_visual_page()={} but reads {} members off its config document",
+        assert!(
+            descriptor.has_visual_page() || members.is_empty(),
+            "{} draws no page but reads {} members off its config document",
             descriptor.id(),
-            descriptor.has_visual_page(),
             members.len()
         );
         for member in &members {
+            assert!(
+                !delivered.contains(member.as_str()),
+                "{} behavior reads config.{member}, which arrives only through content frames",
+                descriptor.id()
+            );
             assert!(
                 declared.contains(member.as_str()),
                 "{} behavior reads config.{member}, which its form never declares",

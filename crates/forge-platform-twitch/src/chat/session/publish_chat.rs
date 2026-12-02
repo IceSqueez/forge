@@ -97,7 +97,7 @@ impl ChatSession {
     ) {
         let gifter = wire_user(event_data, &USER_KEYS);
 
-        debug!(gifter_id = %gifter.id, "gift sub event received");
+        debug!("gift sub event received");
 
         let chat_payload = payload::build_gift_sub_chat_payload(event_data, frame_msg_id);
         self.publish_with_chat(

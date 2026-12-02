@@ -277,7 +277,7 @@ impl ChatSession {
     ) {
         let state = wire_shared_chat(event_data);
 
-        debug!(session_id = %state.shared_chat.session_id, host_id = %state.host.id, "shared chat session began");
+        debug!(session_id = %state.shared_chat.session_id, "shared chat session began");
 
         self.publish_typed(SharedChatBegan(state));
     }
@@ -289,7 +289,7 @@ impl ChatSession {
     ) {
         let state = wire_shared_chat(event_data);
 
-        debug!(session_id = %state.shared_chat.session_id, host_id = %state.host.id, "shared chat session updated");
+        debug!(session_id = %state.shared_chat.session_id, "shared chat session updated");
 
         self.publish_typed(SharedChatUpdated(state));
     }
@@ -301,7 +301,7 @@ impl ChatSession {
     ) {
         let state = wire_shared_chat(event_data);
 
-        debug!(session_id = %state.shared_chat.session_id, host_id = %state.host.id, "shared chat session ended");
+        debug!(session_id = %state.shared_chat.session_id, "shared chat session ended");
 
         self.publish_typed(SharedChatEnded(state));
     }

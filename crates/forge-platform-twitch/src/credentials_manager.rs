@@ -1090,4 +1090,196 @@ pub(crate) mod tests {
             }
         });
     }
+
+    mod revoke_grants {
+        use wiremock::matchers::body_string_contains;
+
+        use super::*;
+
+        const ACCESS: &str = "existing_access";
+        const REFRESH: &str = "existing_refresh";
+
+        fn far_future() -> SystemTime {
+            SystemTime::now() + std::time::Duration::from_secs(3600)
+        }
+
+        async fn revoke_answering(token: &'static str, status: u16, server: &MockServer) {
+            Mock::given(method("POST"))
+                .and(path("/revoke"))
+                .and(body_string_contains(format!("token={token}")))
+                .respond_with(
+                    ResponseTemplate::new(status)
+                        .set_body_string(format!("upstream echoed {ACCESS} and {REFRESH}")),
+                )
+                .mount(server)
+                .await;
+        }
+
+        async fn revoked_bodies(server: &MockServer) -> Vec<String> {
+            server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .map(|request| String::from_utf8(request.body.clone()).unwrap())
+                .collect()
+        }
+
+        #[tokio::test]
+        async fn posts_both_tokens_with_the_client_id_and_keeps_the_stored_row() {
+            let server = MockServer::start().await;
+            revoke_answering(ACCESS, 200, &server).await;
+            revoke_answering(REFRESH, 200, &server).await;
+            let repo = seeded_repo(&stub_cred(far_future()));
+            let row_before = repo.stored(TWITCH_CREDENTIAL_ID);
+
+            manager_with_server(repo.clone(), &server)
+                .revoke_grants()
+                .await
+                .unwrap();
+
+            let bodies = revoked_bodies(&server).await;
+            assert_eq!(bodies.len(), 2, "{bodies:?}");
+            for token in [ACCESS, REFRESH] {
+                assert!(
+                    bodies
+                        .iter()
+                        .any(|body| body.contains(&format!("token={token}"))),
+                    "{token} was never revoked: {bodies:?}"
+                );
+            }
+            assert!(
+                bodies
+                    .iter()
+                    .all(|body| body.contains("client_id=test_client_id")),
+                "{bodies:?}"
+            );
+            assert_eq!(repo.stored(TWITCH_CREDENTIAL_ID), row_before);
+        }
+
+        #[tokio::test]
+        async fn treats_bad_request_as_an_already_dead_grant() {
+            let server = MockServer::start().await;
+            revoke_answering(ACCESS, 400, &server).await;
+            revoke_answering(REFRESH, 400, &server).await;
+            let repo = seeded_repo(&stub_cred(far_future()));
+
+            let outcome = manager_with_server(repo, &server).revoke_grants().await;
+
+            assert!(outcome.is_ok(), "{outcome:?}");
+            assert_eq!(revoked_bodies(&server).await.len(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_server_error_on_the_access_token_still_revokes_the_refresh_token() {
+            let server = MockServer::start().await;
+            revoke_answering(ACCESS, 503, &server).await;
+            revoke_answering(REFRESH, 200, &server).await;
+            let repo = seeded_repo(&stub_cred(far_future()));
+
+            let outcome = manager_with_server(repo, &server).revoke_grants().await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::Http { status: 503, .. })),
+                "{outcome:?}"
+            );
+            let bodies = revoked_bodies(&server).await;
+            assert!(
+                bodies
+                    .iter()
+                    .any(|body| body.contains(&format!("token={REFRESH}"))),
+                "{bodies:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_server_error_on_the_refresh_token_fails_after_the_access_token_was_revoked() {
+            let server = MockServer::start().await;
+            revoke_answering(ACCESS, 200, &server).await;
+            revoke_answering(REFRESH, 502, &server).await;
+            let repo = seeded_repo(&stub_cred(far_future()));
+
+            let outcome = manager_with_server(repo, &server).revoke_grants().await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::Http { status: 502, .. })),
+                "{outcome:?}"
+            );
+            assert_eq!(revoked_bodies(&server).await.len(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_credential_without_a_refresh_token_revokes_only_the_access_token() {
+            let server = MockServer::start().await;
+            revoke_answering(ACCESS, 200, &server).await;
+            let mut credential = stub_cred(far_future());
+            credential.refresh_token = None;
+            let repo = seeded_repo(&credential);
+
+            manager_with_server(repo, &server)
+                .revoke_grants()
+                .await
+                .unwrap();
+
+            let bodies = revoked_bodies(&server).await;
+            assert_eq!(bodies.len(), 1, "{bodies:?}");
+            assert!(bodies[0].contains(&format!("token={ACCESS}")));
+        }
+
+        #[tokio::test]
+        async fn without_a_stored_credential_it_succeeds_and_sends_nothing() {
+            let server = MockServer::start().await;
+            let repo = Arc::new(MemoryCredentials::default());
+
+            let outcome = manager_with_server(repo.clone(), &server)
+                .revoke_grants()
+                .await;
+
+            assert!(outcome.is_ok(), "{outcome:?}");
+            assert!(server.received_requests().await.unwrap().is_empty());
+            assert_eq!(repo.stored(TWITCH_CREDENTIAL_ID), None);
+        }
+
+        #[tokio::test]
+        async fn a_failed_revoke_carries_no_token_text_in_its_display() {
+            let server = MockServer::start().await;
+            revoke_answering(ACCESS, 503, &server).await;
+            revoke_answering(REFRESH, 503, &server).await;
+            let repo = seeded_repo(&stub_cred(far_future()));
+
+            let error = manager_with_server(repo, &server)
+                .revoke_grants()
+                .await
+                .unwrap_err();
+
+            let shown = error.to_string();
+            for token in [ACCESS, REFRESH] {
+                assert!(!shown.contains(token), "{token} leaked into {shown}");
+            }
+        }
+
+        #[test]
+        fn a_failed_revoke_logs_no_token_text() {
+            let (_, lines) =
+                forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
+                    let server = MockServer::start().await;
+                    revoke_answering(ACCESS, 503, &server).await;
+                    revoke_answering(REFRESH, 503, &server).await;
+                    let repo = seeded_repo(&stub_cred(far_future()));
+                    manager_with_server(repo, &server)
+                        .revoke_grants()
+                        .await
+                        .unwrap_err();
+                });
+
+            let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
+            assert!(!forge_lines.is_empty(), "the revoke must have logged");
+            for token in [ACCESS, REFRESH] {
+                assert!(
+                    forge_lines.iter().all(|line| !line.mentions(token)),
+                    "{token} reached a log line"
+                );
+            }
+        }
+    }
 }

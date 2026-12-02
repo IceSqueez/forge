@@ -199,7 +199,7 @@ fn same_platform_context_viewer(
     platform: PlatformId,
     arg_stack: &ArgStack,
 ) -> Option<String> {
-    ActorRole::ALL.into_iter().find_map(|role| {
+    let mut matching_ids = ActorRole::ALL.into_iter().filter_map(|role| {
         if actor_platform(arg_stack, role) != Some(platform) {
             return None;
         }
@@ -209,8 +209,12 @@ fn same_platform_context_viewer(
             .filter_map(|slot| actor_text(arg_stack, role, slot))
             .chain([viewer_id])
             .any(|handle| normalized_login(handle) == login);
-        names_this_actor.then(|| viewer_id.to_owned())
-    })
+        names_this_actor.then_some(viewer_id)
+    });
+    let first = matching_ids.next()?;
+    matching_ids
+        .all(|other| other == first)
+        .then(|| first.to_owned())
 }
 
 fn actor_platform(arg_stack: &ArgStack, role: ActorRole) -> Option<PlatformId> {

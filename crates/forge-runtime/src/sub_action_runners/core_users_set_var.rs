@@ -101,7 +101,7 @@ impl SubActionRunner for CoreUsersSetVarRunner {
         let outcome = match self
             .user_globals
             .set(
-                &UserGlobalKey::new(&broadcaster_id, &user_login, &var_name),
+                &UserGlobalKey::for_login(&broadcaster_id, &user_login, &var_name),
                 value,
             )
             .await

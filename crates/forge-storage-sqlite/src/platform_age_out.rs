@@ -15,10 +15,12 @@ pub(crate) enum PlatformStore {
     EventLog,
     ActionHistory,
     ScheduledRuns,
+    ProvisionalUserGlobals,
+    ProvisionalVoiceAliases,
 }
 
 impl PlatformStore {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::ChatHistory,
         Self::Viewers,
         Self::BanLedger,
@@ -27,6 +29,8 @@ impl PlatformStore {
         Self::EventLog,
         Self::ActionHistory,
         Self::ScheduledRuns,
+        Self::ProvisionalUserGlobals,
+        Self::ProvisionalVoiceAliases,
     ];
 
     pub(crate) fn table(self) -> &'static str {
@@ -39,6 +43,8 @@ impl PlatformStore {
             Self::EventLog => "event_log",
             Self::ActionHistory => "action_history",
             Self::ScheduledRuns => "scheduled_runs",
+            Self::ProvisionalUserGlobals => "user_globals",
+            Self::ProvisionalVoiceAliases => "voice_aliases",
         }
     }
 
@@ -86,6 +92,16 @@ impl PlatformStore {
                 "DELETE FROM scheduled_runs WHERE rowid IN (
                      SELECT rowid FROM scheduled_runs
                      WHERE scheduled_at < ?1 AND data_origin <> 'local' LIMIT ?2
+                 )"
+            }
+            Self::ProvisionalUserGlobals => {
+                "DELETE FROM user_globals WHERE rowid IN (
+                     SELECT rowid FROM user_globals WHERE unmapped_since < ?1 LIMIT ?2
+                 )"
+            }
+            Self::ProvisionalVoiceAliases => {
+                "DELETE FROM voice_aliases WHERE id IN (
+                     SELECT id FROM voice_aliases WHERE unmapped_since < ?1 LIMIT ?2
                  )"
             }
         }

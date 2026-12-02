@@ -134,7 +134,11 @@ impl SubActionRunner for CoreUsersGetVarRunner {
 
         let (outcome, updated_stack) = match self
             .user_globals
-            .get(&UserGlobalKey::new(&broadcaster_id, &user_login, &var_name))
+            .get(&UserGlobalKey::for_login(
+                &broadcaster_id,
+                &user_login,
+                &var_name,
+            ))
             .await
         {
             Ok(Some(value)) => {

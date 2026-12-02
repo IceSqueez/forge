@@ -72,6 +72,21 @@ const DELETE_FOLLOWS: &str = "DELETE FROM follow_knowledge WHERE rowid IN (
      SELECT rowid FROM follow_knowledge WHERE platform = ?1 LIMIT ?2
  )";
 
+const DELETE_PROVISIONAL_USER_GLOBALS: &str = "DELETE FROM user_globals WHERE rowid IN (
+     SELECT rowid FROM user_globals WHERE unmapped_since IS NOT NULL LIMIT ?2
+ )";
+
+const DELETE_PROVISIONAL_VOICE_ALIASES: &str = "DELETE FROM voice_aliases WHERE id IN (
+     SELECT id FROM voice_aliases
+     WHERE unmapped_since IS NOT NULL
+       AND (
+           substr(alias_key, 1, instr(alias_key, ':') - 1) = ?1
+           OR substr(alias_key, 1, instr(alias_key, ':') - 1)
+               NOT IN (SELECT value FROM json_each(?3))
+       )
+     LIMIT ?2
+ )";
+
 pub(crate) async fn erase_platform_data(
     db: &SqlitePools,
     platform: PlatformId,
@@ -91,7 +106,41 @@ pub(crate) async fn erase_platform_data(
         bans: repeat_until_short(db, DELETE_BANS, label).await?,
         latest_values: repeat_until_short(db, DELETE_LATEST_VALUES, label).await?,
         follows: repeat_until_short(db, DELETE_FOLLOWS, label).await?,
+        provisional_user_globals: repeat_until_short(db, DELETE_PROVISIONAL_USER_GLOBALS, label)
+            .await?,
+        provisional_voice_aliases: erase_provisional_voice_aliases(db, label).await?,
     })
+}
+
+fn known_platform_labels() -> String {
+    serde_json::Value::from(
+        PlatformId::ALL
+            .iter()
+            .map(|platform| platform.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .to_string()
+}
+
+async fn erase_provisional_voice_aliases(
+    db: &SqlitePools,
+    platform: &'static str,
+) -> Result<u64, SqliteStorageError> {
+    let known_platforms = known_platform_labels();
+    let mut affected = 0;
+    loop {
+        let chunk = sqlx::query(DELETE_PROVISIONAL_VOICE_ALIASES)
+            .bind(platform)
+            .bind(ERASE_CHUNK_ROWS)
+            .bind(&known_platforms)
+            .execute(db.writer())
+            .await?
+            .rows_affected();
+        affected += chunk;
+        if chunk < ERASE_CHUNK_ROWS.unsigned_abs() {
+            return Ok(affected);
+        }
+    }
 }
 
 async fn repeat_until_short(

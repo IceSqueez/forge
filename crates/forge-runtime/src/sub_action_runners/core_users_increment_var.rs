@@ -93,7 +93,7 @@ impl SubActionRunner for CoreUsersIncrementVarRunner {
         let outcome = match self
             .user_globals
             .incr(
-                &UserGlobalKey::new(&broadcaster_id, &user_login, &var_name),
+                &UserGlobalKey::for_login(&broadcaster_id, &user_login, &var_name),
                 amount,
             )
             .await

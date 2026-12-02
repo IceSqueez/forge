@@ -126,7 +126,7 @@ pub use tts_filters::{
     SkipRegex, TtsFiltersRepo, TtsPipelineSettings, UrlMode,
 };
 pub use unit_of_work::StoreChange;
-pub use user_globals::{UserGlobalEntry, UserGlobalKey, UserGlobalsRepo};
+pub use user_globals::{UserGlobalEntry, UserGlobalKey, UserGlobalViewer, UserGlobalsRepo};
 pub use viewer::{Viewer, ViewerMessage, ViewerRepo};
 pub use voice_aliases::VoiceAliasRepo;
 

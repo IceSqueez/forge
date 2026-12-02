@@ -10,6 +10,8 @@ pub struct PlatformDataErasure {
     pub events: u64,
     pub action_runs: u64,
     pub scheduled_runs: u64,
+    pub provisional_user_globals: u64,
+    pub provisional_voice_aliases: u64,
 }
 
 impl PlatformDataErasure {
@@ -22,5 +24,7 @@ impl PlatformDataErasure {
             + self.events
             + self.action_runs
             + self.scheduled_runs
+            + self.provisional_user_globals
+            + self.provisional_voice_aliases
     }
 }

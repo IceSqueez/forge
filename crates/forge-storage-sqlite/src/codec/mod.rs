@@ -1,3 +1,4 @@
+pub(crate) mod alias_key;
 pub(crate) mod crypto;
 pub(crate) mod data_origin;
 pub(crate) mod epoch;

@@ -110,9 +110,7 @@ impl SubActionRunner for CoreUsersSetVarRunner {
         .await
         {
             Ok(key) => key,
-            Err(e) => {
-                return (timer.failed(core_messages::storage_failed(e).into()), None);
-            }
+            Err(reason) => return (timer.failed(reason.into()), None),
         };
 
         let outcome = match self.user_globals.set(&key, value).await {

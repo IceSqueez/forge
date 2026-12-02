@@ -45,6 +45,7 @@ msg-core-amount_not_negatable = Значення { $amount } не можна з�
 msg-core-user_variable_not_numeric = Збережена змінна користувача не є числом
 msg-core-user_login_unset = Змінну логіна користувача %{ $variable }% не задано в цьому запуску
 msg-core-user_login_empty = Логін користувача порожній
+msg-core-user_not_identifiable = { $name } - не глядач, який запустив цю дію, а ця платформа не має унікальних логінів, щоб визначити інших глядачів
 msg-core-loop_iteration_limit = Цикл foreach зупинено на ліміті ітерацій: { $limit }. Елементів у масиві: { $items }
 msg-core-loop_iterations_unrecorded = Кроки ітерацій від { $from } до { $to } не записано
 msg-core-substring_start_out_of_range = Початковий індекс { $start } виходить за межі тексту (довжина: { $length })

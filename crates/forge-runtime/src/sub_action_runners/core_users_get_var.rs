@@ -152,10 +152,7 @@ impl SubActionRunner for CoreUsersGetVarRunner {
                 let new_stack = ctx.arg_stack.clone().set(into_var, fallback);
                 (SubActionOutcome::Success, Some(new_stack))
             }
-            Err(e) => (
-                SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
-                None,
-            ),
+            Err(reason) => (SubActionOutcome::Failed(reason.into()), None),
         };
 
         (timer.finish(outcome), updated_stack)

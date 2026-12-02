@@ -70,25 +70,43 @@ fn normalized_login(raw: &str) -> String {
         .to_lowercase()
 }
 
+enum ViewerResolution {
+    Viewer {
+        platform: PlatformId,
+        viewer_id: String,
+    },
+    Provisional,
+    Unidentifiable,
+}
+
 pub(super) async fn user_global_key(
     broadcaster_id: &str,
     login: &str,
     var_name: &str,
     arg_stack: &ArgStack,
     user_globals: &dyn UserGlobalsRepo,
-) -> Result<UserGlobalKey, StorageError> {
-    let Some((platform, viewer_id)) = resolve_viewer(login, arg_stack, user_globals).await? else {
-        return Ok(UserGlobalKey::for_login(broadcaster_id, login, var_name));
-    };
-    user_globals
-        .adopt_login(platform, &viewer_id, login)
-        .await?;
-    Ok(UserGlobalKey::for_viewer(
-        broadcaster_id,
-        platform,
-        &viewer_id,
-        var_name,
-    ))
+) -> Result<UserGlobalKey, MessageRef> {
+    match resolve_viewer(login, arg_stack, user_globals).await? {
+        ViewerResolution::Viewer {
+            platform,
+            viewer_id,
+        } => {
+            user_globals
+                .adopt_login(platform, &viewer_id, login)
+                .await
+                .map_err(core_messages::storage_failed)?;
+            Ok(UserGlobalKey::for_viewer(
+                broadcaster_id,
+                platform,
+                &viewer_id,
+                var_name,
+            ))
+        }
+        ViewerResolution::Provisional => {
+            Ok(UserGlobalKey::for_login(broadcaster_id, login, var_name))
+        }
+        ViewerResolution::Unidentifiable => Err(core_messages::user_not_identifiable(login)),
+    }
 }
 
 pub(super) async fn read_user_global(
@@ -97,32 +115,71 @@ pub(super) async fn read_user_global(
     var_name: &str,
     arg_stack: &ArgStack,
     user_globals: &dyn UserGlobalsRepo,
-) -> Result<Option<Variant>, StorageError> {
-    if let Some((platform, viewer_id)) = resolve_viewer(login, arg_stack, user_globals).await? {
-        let viewer_key = UserGlobalKey::for_viewer(broadcaster_id, platform, &viewer_id, var_name);
-        if let Some(value) = user_globals.get(&viewer_key).await? {
-            return Ok(Some(value));
+) -> Result<Option<Variant>, MessageRef> {
+    let login_key = match resolve_viewer(login, arg_stack, user_globals).await? {
+        ViewerResolution::Viewer {
+            platform,
+            viewer_id,
+        } => {
+            let viewer_key =
+                UserGlobalKey::for_viewer(broadcaster_id, platform, &viewer_id, var_name);
+            let stored = user_globals
+                .get(&viewer_key)
+                .await
+                .map_err(core_messages::storage_failed)?;
+            if stored.is_some() || !platform.issues_unique_logins() {
+                return Ok(stored);
+            }
+            UserGlobalKey::for_login(broadcaster_id, login, var_name)
         }
-    }
+        ViewerResolution::Provisional => UserGlobalKey::for_login(broadcaster_id, login, var_name),
+        ViewerResolution::Unidentifiable => {
+            return Err(core_messages::user_not_identifiable(login));
+        }
+    };
     user_globals
-        .get(&UserGlobalKey::for_login(broadcaster_id, login, var_name))
+        .get(&login_key)
         .await
+        .map_err(core_messages::storage_failed)
 }
 
 async fn resolve_viewer(
     login: &str,
     arg_stack: &ArgStack,
     user_globals: &dyn UserGlobalsRepo,
-) -> Result<Option<(PlatformId, String)>, StorageError> {
-    if let Some(viewer) = context_viewer(login, arg_stack) {
-        return Ok(Some(viewer));
+) -> Result<ViewerResolution, MessageRef> {
+    if let Some((platform, viewer_id)) = unique_login_context_viewer(login, arg_stack) {
+        return Ok(ViewerResolution::Viewer {
+            platform,
+            viewer_id,
+        });
     }
-    user_globals
-        .find_viewer(login, actor_platform(arg_stack, ActorRole::Principal))
+    let principal_platform = actor_platform(arg_stack, ActorRole::Principal);
+    if let Some(platform) = principal_platform.filter(|platform| !platform.issues_unique_logins()) {
+        return Ok(
+            match same_platform_context_viewer(login, platform, arg_stack) {
+                Some(viewer_id) => ViewerResolution::Viewer {
+                    platform,
+                    viewer_id,
+                },
+                None => ViewerResolution::Unidentifiable,
+            },
+        );
+    }
+    let found = user_globals
+        .find_viewer(login, principal_platform)
         .await
+        .map_err(core_messages::storage_failed)?;
+    Ok(match found {
+        Some((platform, viewer_id)) => ViewerResolution::Viewer {
+            platform,
+            viewer_id,
+        },
+        None => ViewerResolution::Provisional,
+    })
 }
 
-fn context_viewer(login: &str, arg_stack: &ArgStack) -> Option<(PlatformId, String)> {
+fn unique_login_context_viewer(login: &str, arg_stack: &ArgStack) -> Option<(PlatformId, String)> {
     ActorRole::ALL.into_iter().find_map(|role| {
         let platform = actor_platform(arg_stack, role)?;
         if !platform.issues_unique_logins() {
@@ -134,6 +191,25 @@ fn context_viewer(login: &str, arg_stack: &ArgStack) -> Option<(PlatformId, Stri
         }
         let viewer_id = actor_text(arg_stack, role, ActorSlot::Id)?;
         Some((platform, viewer_id.to_owned()))
+    })
+}
+
+fn same_platform_context_viewer(
+    login: &str,
+    platform: PlatformId,
+    arg_stack: &ArgStack,
+) -> Option<String> {
+    ActorRole::ALL.into_iter().find_map(|role| {
+        if actor_platform(arg_stack, role) != Some(platform) {
+            return None;
+        }
+        let viewer_id = actor_text(arg_stack, role, ActorSlot::Id)?;
+        let names_this_actor = [ActorSlot::Login, ActorSlot::Name]
+            .into_iter()
+            .filter_map(|slot| actor_text(arg_stack, role, slot))
+            .chain([viewer_id])
+            .any(|handle| normalized_login(handle) == login);
+        names_this_actor.then(|| viewer_id.to_owned())
     })
 }
 

@@ -198,8 +198,11 @@ impl UserGlobalsRepo for SqliteUserGlobalsRepo {
         login: &str,
         platform: Option<PlatformId>,
     ) -> Result<Option<(PlatformId, String)>, StorageError> {
+        if platform.is_some_and(|platform| !platform.issues_unique_logins()) {
+            return Ok(None);
+        }
         let holders = login_holders(self.db.reader(), login).await?;
-        if let Some(preferred) = platform.filter(|platform| platform.issues_unique_logins()) {
+        if let Some(preferred) = platform {
             let mut on_preferred = holders.iter().filter(|(found, _)| *found == preferred);
             match (on_preferred.next(), on_preferred.next()) {
                 (Some(only), None) => return Ok(Some(only.clone())),

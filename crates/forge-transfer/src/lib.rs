@@ -72,5 +72,7 @@ pub use setup::{
 pub use staging_sweep::sweep_import_staging;
 #[cfg(feature = "test-support")]
 pub use test_surface::{
-    INCLUDED_DIRS, MAX_DECRYPT_SCRYPT_WORK_FACTOR, write_scheduled_backup_cancellable,
+    INCLUDED_DIRS, MAX_DECRYPT_SCRYPT_WORK_FACTOR, OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION,
+    OverlayFallbacks, backfill_overlay_content, delivered_content_keys, overlay_content_fallback,
+    overlay_content_fallbacks, write_scheduled_backup_cancellable,
 };

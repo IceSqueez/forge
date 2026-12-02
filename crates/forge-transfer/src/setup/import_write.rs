@@ -15,6 +15,10 @@ use crate::documents::apply::{
 };
 use crate::documents::convert::{action_of, queue_of, trigger_of};
 use crate::documents::model::{ClipSourceDocument, OverlayDocument};
+use crate::documents::overlay_content_backfill::{
+    OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION, OverlayFallbacks, backfill_overlay_content,
+    overlay_content_fallbacks,
+};
 use crate::documents::overlay_files::{place_overlay_files, rewrite_overlay_media};
 use crate::error::TransferError;
 use crate::setup::import_apply::{SetupImport, SetupLivePart, SkippedSetting};
@@ -212,6 +216,41 @@ impl<'a> SetupImport<'_, 'a> {
         id
     }
 
+    fn backfill_fallbacks(&self) -> Option<OverlayFallbacks> {
+        if self.staged.manifest().schema_version >= OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION {
+            return None;
+        }
+        let stored = self
+            .inventory
+            .configuration
+            .overlays
+            .values()
+            .map(|overlay| {
+                (
+                    overlay.id.as_str(),
+                    overlay.kind_id.as_str(),
+                    &overlay.config,
+                )
+            });
+        let carried = self
+            .staged
+            .documents()
+            .configuration
+            .overlays
+            .iter()
+            .map(|overlay| {
+                (
+                    overlay.id.as_str(),
+                    overlay.kind_id.as_str(),
+                    &overlay.config,
+                )
+            });
+        Some(overlay_content_fallbacks(
+            self.registries.overlays,
+            stored.chain(carried),
+        ))
+    }
+
     fn staged_content_schema(&self) -> ContentSchemaByIdentity<'a> {
         let staged = self.staged;
         self.registries.content_schema(
@@ -242,8 +281,12 @@ impl<'a> SetupImport<'_, 'a> {
         let staged = self.staged;
         let schema = self.staged_content_schema();
         let catalog = self.registries.catalog(&schema);
+        let fallbacks = self.backfill_fallbacks();
         for document in &staged.documents().configuration.actions {
             let mut action = action_of(document);
+            if let Some(fallbacks) = &fallbacks {
+                backfill_overlay_content(&mut action.sub_actions, fallbacks);
+            }
             catalog
                 .rewrite_action(&mut action, &self.remap)
                 .map_err(TransferError::damaged)?;

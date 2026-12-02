@@ -5,6 +5,7 @@ pub(crate) mod convert;
 pub(crate) mod inventory;
 pub(crate) mod model;
 pub(crate) mod overlay_configs;
+pub(crate) mod overlay_content_backfill;
 pub(crate) mod overlay_files;
 pub(crate) mod reference;
 pub(crate) mod source;

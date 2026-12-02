@@ -390,6 +390,7 @@ mod tests {
             completed_at: Some(started_at),
             telemetry: vec![],
             outcome: ExecutionOutcome::Success,
+            data_origin: forge_types::DataOrigin::Unattributed,
         }
     }
 
@@ -565,6 +566,18 @@ mod tests {
                      (target_action_id, due_at, missed_policy, args, scheduled_at, label, data_origin)
                  VALUES (?1, ?2, 'run_late_once', '{}', ?2, 'run', 'unattributed')",
                 "SELECT scheduled_at FROM scheduled_runs",
+            ),
+            "user_globals" => (
+                "INSERT INTO user_globals
+                     (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                      unmapped_since)
+                 VALUES ('broadcaster', '', ?1, 'points', '1', 'int', ?2, ?2)",
+                "SELECT unmapped_since FROM user_globals",
+            ),
+            "voice_aliases" => (
+                "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+                 VALUES (?1, ?1, 'piper', 'voice', ?2)",
+                "SELECT unmapped_since FROM voice_aliases",
             ),
             other => panic!("no age-out fixture for table {other}"),
         }

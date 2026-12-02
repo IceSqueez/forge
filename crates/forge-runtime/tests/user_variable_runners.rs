@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use forge_registry::{RunContext, SubActionRunner};
 use forge_runtime::{CoreUsersGetVarRunner, CoreUsersIncrementVarRunner, CoreUsersSetVarRunner};
 use forge_storage::{
-    GlobalEntry, GlobalsRepo, StorageError, UserGlobalEntry, UserGlobalKey, UserGlobalsRepo,
+    GlobalEntry, GlobalsRepo, StorageError, UserGlobalEntry, UserGlobalKey, UserGlobalViewer,
+    UserGlobalsRepo,
 };
 use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, Variant};
 use time::OffsetDateTime;
@@ -178,7 +179,13 @@ impl MapUserGlobals {
 fn tuple_of(key: &UserGlobalKey) -> (String, String, String) {
     (
         key.broadcaster_id.clone(),
-        key.user_id.clone(),
+        match &key.viewer {
+            UserGlobalViewer::Login(login) => login.clone(),
+            UserGlobalViewer::Platform {
+                platform,
+                viewer_id,
+            } => format!("{}:{viewer_id}", platform.as_str()),
+        },
         key.name.clone(),
     )
 }

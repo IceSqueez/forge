@@ -257,6 +257,18 @@ mod tests {
                      (target_action_id, due_at, missed_policy, args, scheduled_at, label, data_origin)
                  SELECT ?2 || i, ?4, 'run_late_once', '{}', ?3, 'run', ?5 FROM n"
             }
+            PlatformStore::ProvisionalUserGlobals => {
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+                 INSERT INTO user_globals
+                     (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                      unmapped_since)
+                 SELECT 'broadcaster', '', ?2 || i, 'points', '1', 'int', ?4, ?3 FROM n"
+            }
+            PlatformStore::ProvisionalVoiceAliases => {
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+                 INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+                 SELECT ?2 || i, ?2 || i, 'piper', 'voice', ?3 FROM n"
+            }
         }
     }
 
@@ -270,6 +282,8 @@ mod tests {
             PlatformStore::EventLog => "SELECT COUNT(*) FROM event_log",
             PlatformStore::ActionHistory => "SELECT COUNT(*) FROM action_history",
             PlatformStore::ScheduledRuns => "SELECT COUNT(*) FROM scheduled_runs",
+            PlatformStore::ProvisionalUserGlobals => "SELECT COUNT(*) FROM user_globals",
+            PlatformStore::ProvisionalVoiceAliases => "SELECT COUNT(*) FROM voice_aliases",
         }
     }
 
@@ -416,6 +430,48 @@ mod tests {
             assert_eq!(chunks, [u64::from(CHUNK_ROWS), 1, 0], "{store:?}");
             assert_eq!(fx.count(store).await, 1, "{store:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn id_keyed_viewer_settings_outlive_the_window_while_provisional_ones_go() {
+        let fx = fixture().await;
+        let stale = to_epoch_ms(cutoff() - Duration::days(1));
+        sqlx::query(
+            "INSERT INTO user_globals
+                 (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                  unmapped_since)
+             VALUES ('broadcaster', 'twitch', '123', 'points', '1', 'int', ?1, NULL),
+                    ('broadcaster', '', 'login', 'points', '1', 'int', ?1, ?1)",
+        )
+        .bind(stale)
+        .execute(fx.pools.writer())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+             VALUES ('kept', 'twitch:123', 'piper', 'voice', NULL),
+                    ('gone', 'login', 'piper', 'voice', ?1)",
+        )
+        .bind(stale)
+        .execute(fx.pools.writer())
+        .await
+        .unwrap();
+
+        fx.prune(PlatformStore::ProvisionalUserGlobals).await;
+        fx.prune(PlatformStore::ProvisionalVoiceAliases).await;
+
+        let globals: Vec<String> = sqlx::query_scalar("SELECT platform FROM user_globals")
+            .fetch_all(fx.pools.writer())
+            .await
+            .unwrap();
+        let aliases: Vec<String> = sqlx::query_scalar("SELECT alias_key FROM voice_aliases")
+            .fetch_all(fx.pools.writer())
+            .await
+            .unwrap();
+        assert_eq!(
+            (globals, aliases),
+            (vec!["twitch".to_owned()], vec!["twitch:123".to_owned()])
+        );
     }
 
     #[tokio::test]

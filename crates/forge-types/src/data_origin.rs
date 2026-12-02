@@ -44,3 +44,38 @@ impl<'de> Deserialize<'de> for DataOrigin {
             .ok_or_else(|| serde::de::Error::custom(format!("unknown data origin `{raw}`")))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_origin_round_trips_through_its_storage_label() {
+        let origins = PlatformId::ALL
+            .map(DataOrigin::Platform)
+            .into_iter()
+            .chain([DataOrigin::Local, DataOrigin::Unattributed]);
+        for origin in origins {
+            let json = serde_json::to_string(&origin).unwrap();
+
+            assert_eq!(
+                (
+                    json.clone(),
+                    serde_json::from_str::<DataOrigin>(&json).unwrap()
+                ),
+                (format!("\"{}\"", origin.as_str()), origin)
+            );
+        }
+    }
+
+    #[test]
+    fn labels_that_are_not_canonical_are_rejected() {
+        for raw in ["", "Twitch", "LOCAL", " local", "trovo", "core"] {
+            assert_eq!(DataOrigin::from_label(raw), None, "{raw:?}");
+            assert!(
+                serde_json::from_str::<DataOrigin>(&format!("\"{raw}\"")).is_err(),
+                "{raw:?}"
+            );
+        }
+    }
+}

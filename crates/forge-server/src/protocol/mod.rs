@@ -1194,6 +1194,7 @@ mod tests {
     fn sample_user_global_entry() -> forge_storage::UserGlobalEntry {
         forge_storage::UserGlobalEntry {
             broadcaster_id: "12345678".to_string(),
+            platform: Some(forge_types::PlatformId::Twitch),
             user_id: "87654321".to_string(),
             name: "points".to_string(),
             value: forge_types::Variant::Int(500),
@@ -1222,6 +1223,7 @@ mod tests {
         let entry = sample_user_global_entry();
         let other_entry = forge_storage::UserGlobalEntry {
             broadcaster_id: "12345678".to_string(),
+            platform: Some(forge_types::PlatformId::Twitch),
             user_id: "11111111".to_string(),
             name: "other".to_string(),
             value: forge_types::Variant::Int(0),
@@ -1264,6 +1266,7 @@ mod tests {
         let entry1 = sample_user_global_entry();
         let entry2 = forge_storage::UserGlobalEntry {
             broadcaster_id: "12345678".to_string(),
+            platform: Some(forge_types::PlatformId::Twitch),
             user_id: "11111111".to_string(),
             name: "level".to_string(),
             value: forge_types::Variant::Int(5),

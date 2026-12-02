@@ -1,11 +1,12 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 mod common;
 
-use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect};
+use forge_storage_sqlite::{MIGRATIONS, connect};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
 const VERSION_BEFORE_DROP: i64 = 73;
+const VERSION_OF_DROP: i64 = 74;
 const STAMP: &str = "2026-10-01T12:00:00Z";
 
 async fn seeded(dir: &TempDir) -> SqlitePool {
@@ -50,7 +51,10 @@ async fn migration_drops_the_timestamp_columns_and_keeps_every_other_alias_field
     let dir = TempDir::new().expect("a temporary directory");
     let pool = seeded(&dir).await;
 
-    apply_migrations(&pool).await.expect("migrate");
+    MIGRATIONS
+        .run_to(VERSION_OF_DROP, &pool)
+        .await
+        .expect("migrate through the drop");
 
     let alias: (String, String, String, String, f64, f64, String) = sqlx::query_as(
         "SELECT alias_key, viewer_name, engine_id, voice_id, pitch_semitones, rate_multiplier, state FROM voice_aliases WHERE id = 'alias-1'",
@@ -84,7 +88,10 @@ async fn migration_drops_the_ignore_profile_timestamp_and_keeps_its_lists() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = seeded(&dir).await;
 
-    apply_migrations(&pool).await.expect("migrate");
+    MIGRATIONS
+        .run_to(VERSION_OF_DROP, &pool)
+        .await
+        .expect("migrate through the drop");
 
     let lists: (String, String) = sqlx::query_as(
         "SELECT excluded_voice_ids, excluded_locales FROM ignore_profile WHERE id = 1",

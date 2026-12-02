@@ -33,11 +33,11 @@ use forge_storage::{
     ScheduledRunId, ScheduledRunOutcome, ScheduledRunPlacement, ScheduledRunRepo, ScheduledRunSpec,
     ScheduledRunState, StorageError,
 };
-use forge_types::WallClock;
 use forge_types::{
     Action, ActionId, ArgStack, EventId, ExecutionContext, ExecutionMetadata, Queue, QueueId,
     RehearsalKind, Variant,
 };
+use forge_types::{DataOrigin, PlatformId, WallClock};
 use tempfile::TempDir;
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
@@ -62,6 +62,7 @@ fn spec(target: ActionId, due_at: OffsetDateTime) -> ScheduledRunSpec {
         replay: false,
         scheduled_at: base() - Duration::from_secs(3_600),
         label: "follow-up".to_owned(),
+        data_origin: forge_types::DataOrigin::Local,
     }
 }
 
@@ -708,6 +709,110 @@ async fn a_triggered_run_still_records_trigger_metadata() {
             trigger_kind: Some("twitch.channel.follow".to_owned()),
         }
     );
+}
+
+fn platform_event(source: EventSource) -> Event {
+    Event::new(source, "chat.message", serde_json::Value::Null)
+}
+
+#[tokio::test]
+async fn a_triggered_run_records_the_origin_its_trigger_event_has_on_the_bus() {
+    for (trigger, expected) in [
+        (
+            Some(platform_event(EventSource::Kick)),
+            DataOrigin::Platform(PlatformId::Kick),
+        ),
+        (None, DataOrigin::Unattributed),
+    ] {
+        let mut harness = Harness::new().await;
+        let action = harness.action(|_| {}).await;
+        let trigger_event_id = trigger.as_ref().map_or_else(EventId::new, |event| event.id);
+        if let Some(event) = trigger {
+            harness.bus.publish(event);
+        }
+
+        harness
+            .queues
+            .dispatch(SchedulerRequest {
+                queue_id: harness.queue_id,
+                action_id: action.id,
+                trigger_event_id,
+                trigger_kind: None,
+                manual_test: false,
+                initial_args: ArgStack::new(),
+                admission: QueueAdmission::default(),
+            })
+            .unwrap();
+
+        assert_eq!(harness.next_run().await.data_origin, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_scheduled_run_whose_trigger_left_the_ring_fires_with_the_origin_stored_with_it() {
+    let mut harness = Harness::new().await;
+    let action = harness.action(|_| {}).await;
+    let mut late_run = overdue(action.id, LATE_BY);
+    late_run.trigger_event_id = Some(EventId::new());
+    late_run.data_origin = DataOrigin::Platform(PlatformId::YouTube);
+    harness.place(&late_run).await;
+
+    let _handle = harness.start(CatchUpSettle::immediately());
+
+    let context = harness.next_run().await;
+    let due = harness
+        .bus
+        .lookup(scheduled_event_id(&context))
+        .expect("the due event is in the lineage ring");
+    assert_eq!(
+        (context.data_origin, due.data_origin),
+        (
+            DataOrigin::Platform(PlatformId::YouTube),
+            DataOrigin::Platform(PlatformId::YouTube)
+        )
+    );
+}
+
+#[tokio::test]
+async fn scheduling_stores_the_first_known_origin_of_its_causes_or_local_without_any() {
+    let harness = Harness::new().await;
+    let action = harness.action(|_| {}).await;
+    let kick = platform_event(EventSource::Kick);
+    let twitch = platform_event(EventSource::Twitch);
+    let (kick_id, twitch_id) = (kick.id, twitch.id);
+    harness.bus.publish(kick);
+    harness.bus.publish(twitch);
+    let handle = harness.start(CatchUpSettle::immediately());
+
+    for (cause, trigger_event_id, expected) in [
+        (None, None, DataOrigin::Local),
+        (
+            Some(kick_id),
+            Some(twitch_id),
+            DataOrigin::Platform(PlatformId::Kick),
+        ),
+        (
+            Some(EventId::new()),
+            Some(twitch_id),
+            DataOrigin::Platform(PlatformId::Twitch),
+        ),
+        (Some(EventId::new()), None, DataOrigin::Unattributed),
+    ] {
+        let placed = handle
+            .schedule(ScheduleRequest {
+                cause,
+                trigger_event_id,
+                ..request(action.id)
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            harness.row(placed.id).await.spec.data_origin,
+            expected,
+            "{cause:?} / {trigger_event_id:?}"
+        );
+    }
 }
 
 #[tokio::test]

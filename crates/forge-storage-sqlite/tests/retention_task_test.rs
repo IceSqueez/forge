@@ -78,6 +78,7 @@ fn aged(age: time::Duration) -> Arc<Event> {
         caused_by: None,
         replay: false,
         causation_depth: 0,
+        data_origin: forge_types::DataOrigin::Unattributed,
     })
 }
 
@@ -98,6 +99,7 @@ fn spec(due_at: OffsetDateTime, scheduled_at: OffsetDateTime, label: &str) -> Sc
         replay: false,
         scheduled_at,
         label: label.to_owned(),
+        data_origin: forge_types::DataOrigin::Local,
     }
 }
 
@@ -192,6 +194,7 @@ impl Db {
                 completed_at: Some(started_at),
                 telemetry: vec![],
                 outcome: ExecutionOutcome::Success,
+                data_origin: forge_types::DataOrigin::Unattributed,
             })
             .await
             .expect("save run");

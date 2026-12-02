@@ -78,6 +78,7 @@ fn run(action_id: ActionId) -> ExecutionContext {
         completed_at: None,
         telemetry: Vec::new(),
         outcome: ExecutionOutcome::Success,
+        data_origin: forge_types::DataOrigin::Unattributed,
     }
 }
 

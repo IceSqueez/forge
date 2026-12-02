@@ -6,7 +6,10 @@ use std::sync::Arc;
 use forge_events::{Event, EventSource};
 use forge_storage::{DataProvider, MissedRunPolicy, ScheduledRunSpec};
 use forge_storage_sqlite::{SqliteBackend, connect};
-use forge_types::{ActionId, EventId, ExecutionContext, ExecutionMetadata, ExecutionOutcome};
+use forge_types::{
+    ActionId, DataOrigin, EventId, ExecutionContext, ExecutionMetadata, ExecutionOutcome,
+    PlatformId,
+};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 use time::OffsetDateTime;
@@ -47,7 +50,7 @@ fn expected(items: &[(&str, &str)]) -> BTreeSet<(String, String)> {
         .collect()
 }
 
-fn event(source: EventSource) -> Event {
+fn event(source: EventSource, data_origin: DataOrigin) -> Event {
     Event {
         id: EventId::new(),
         source,
@@ -57,36 +60,27 @@ fn event(source: EventSource) -> Event {
         caused_by: None,
         replay: false,
         causation_depth: 0,
+        data_origin,
     }
 }
 
-fn run(metadata: ExecutionMetadata) -> ExecutionContext {
+fn run(data_origin: DataOrigin) -> ExecutionContext {
     ExecutionContext {
         action_id: ActionId::new(),
-        metadata,
+        metadata: ExecutionMetadata::Trigger {
+            event_id: EventId::new(),
+            trigger_kind: None,
+        },
         arg_stack_snapshot: BTreeMap::new(),
         started_at: OffsetDateTime::now_utc(),
         completed_at: Some(OffsetDateTime::now_utc()),
         telemetry: vec![],
         outcome: ExecutionOutcome::Success,
+        data_origin,
     }
 }
 
-fn triggered() -> ExecutionMetadata {
-    ExecutionMetadata::Trigger {
-        event_id: EventId::new(),
-        trigger_kind: None,
-    }
-}
-
-fn quick_action() -> ExecutionMetadata {
-    ExecutionMetadata::QuickAction {
-        builtin_id: "obs".to_owned(),
-        label: "Start stream".to_owned(),
-    }
-}
-
-fn scheduled(label: &str, trigger_event_id: Option<EventId>) -> ScheduledRunSpec {
+fn scheduled(label: &str, data_origin: DataOrigin) -> ScheduledRunSpec {
     let now = OffsetDateTime::now_utc();
     ScheduledRunSpec {
         target_action_id: ActionId::new(),
@@ -96,24 +90,33 @@ fn scheduled(label: &str, trigger_event_id: Option<EventId>) -> ScheduledRunSpec
         args: BTreeMap::new(),
         scheduled_by_action: None,
         scheduled_by_run: None,
-        trigger_event_id,
+        trigger_event_id: Some(EventId::new()),
         replay: false,
         scheduled_at: now,
         label: label.to_owned(),
+        data_origin,
     }
 }
 
 #[tokio::test]
-async fn stored_events_carry_their_platform_as_origin_and_other_sources_stay_unattributed() {
+async fn stored_events_keep_the_origin_they_carry_regardless_of_their_source() {
     let db = open().await;
     let repo = db.backend.event_log_repo();
-    for source in [EventSource::Twitch, EventSource::Core] {
-        repo.insert(&event(source)).await.expect("insert");
-    }
+    repo.insert(&event(EventSource::Twitch, DataOrigin::Unattributed))
+        .await
+        .expect("insert");
+    repo.insert(&event(
+        EventSource::Core,
+        DataOrigin::Platform(PlatformId::Kick),
+    ))
+    .await
+    .expect("insert");
     repo.insert_batch(&[
-        Arc::new(event(EventSource::YouTube)),
-        Arc::new(event(EventSource::Kick)),
-        Arc::new(event(EventSource::Obs)),
+        Arc::new(event(EventSource::YouTube, DataOrigin::Local)),
+        Arc::new(event(
+            EventSource::Obs,
+            DataOrigin::Platform(PlatformId::YouTube),
+        )),
     ])
     .await
     .expect("insert batch");
@@ -121,56 +124,126 @@ async fn stored_events_carry_their_platform_as_origin_and_other_sources_stay_una
     assert_eq!(
         pairs(&db.raw, "SELECT source, data_origin FROM event_log").await,
         expected(&[
-            ("twitch", "twitch"),
-            ("core", "unattributed"),
-            ("youtube", "youtube"),
-            ("kick", "kick"),
-            ("obs", "unattributed"),
+            ("twitch", "unattributed"),
+            ("core", "kick"),
+            ("youtube", "local"),
+            ("obs", "youtube"),
         ])
     );
 }
 
 #[tokio::test]
-async fn stored_action_runs_are_local_without_a_trigger_event_and_unattributed_with_one() {
+async fn stored_action_runs_keep_the_origin_they_carry() {
     let db = open().await;
     let repo = db.backend.history_repo();
-    repo.save(&run(quick_action())).await.expect("save");
-    repo.save(&run(triggered())).await.expect("save");
-    repo.save_batch(&[run(quick_action()), run(triggered())])
-        .await
-        .expect("save batch");
+    let single = run(DataOrigin::Platform(PlatformId::Twitch));
+    let batch = [run(DataOrigin::Local), run(DataOrigin::Unattributed)];
+    repo.save(&single).await.expect("save");
+    repo.save_batch(&batch).await.expect("save batch");
 
+    let action = |ctx: &ExecutionContext| ctx.action_id.to_string();
     assert_eq!(
-        pairs(
-            &db.raw,
-            "SELECT CASE WHEN triggering_event_id IS NULL THEN 'none' ELSE 'event' END
-                    || '-' || id,
-                    data_origin
-             FROM action_history"
-        )
-        .await,
+        pairs(&db.raw, "SELECT action_id, data_origin FROM action_history").await,
         expected(&[
-            ("none-1", "local"),
-            ("event-2", "unattributed"),
-            ("none-3", "local"),
-            ("event-4", "unattributed"),
+            (&action(&single), "twitch"),
+            (&action(&batch[0]), "local"),
+            (&action(&batch[1]), "unattributed"),
         ])
     );
 }
 
 #[tokio::test]
-async fn stored_scheduled_runs_are_local_without_a_trigger_event_and_unattributed_with_one() {
+async fn stored_scheduled_runs_keep_the_origin_they_carry() {
     let db = open().await;
     let repo = db.backend.scheduled_run_repo();
-    repo.schedule(&scheduled("untriggered", None))
-        .await
-        .expect("schedule");
-    repo.schedule(&scheduled("triggered", Some(EventId::new())))
-        .await
-        .expect("schedule");
+    for (label, origin) in [
+        ("kick", DataOrigin::Platform(PlatformId::Kick)),
+        ("local", DataOrigin::Local),
+        ("unattributed", DataOrigin::Unattributed),
+    ] {
+        repo.schedule(&scheduled(label, origin))
+            .await
+            .expect("schedule");
+    }
 
     assert_eq!(
         pairs(&db.raw, "SELECT label, data_origin FROM scheduled_runs").await,
-        expected(&[("untriggered", "local"), ("triggered", "unattributed")])
+        expected(&[
+            ("kick", "kick"),
+            ("local", "local"),
+            ("unattributed", "unattributed"),
+        ])
     );
+}
+
+#[tokio::test]
+async fn event_and_scheduled_run_origins_read_back_as_stored() {
+    let db = open().await;
+    let stored = event(EventSource::Core, DataOrigin::Platform(PlatformId::YouTube));
+    db.backend
+        .event_log_repo()
+        .insert(&stored)
+        .await
+        .expect("insert");
+    db.backend
+        .scheduled_run_repo()
+        .schedule(&scheduled("run", DataOrigin::Local))
+        .await
+        .expect("schedule");
+
+    let event_origin = db
+        .backend
+        .event_log_repo()
+        .get(stored.id)
+        .await
+        .expect("get")
+        .expect("the event")
+        .data_origin;
+    let run_origins: Vec<DataOrigin> = db
+        .backend
+        .scheduled_run_repo()
+        .list_pending()
+        .await
+        .expect("pending")
+        .into_iter()
+        .map(|run| run.spec.data_origin)
+        .collect();
+    assert_eq!(
+        (event_origin, run_origins),
+        (
+            DataOrigin::Platform(PlatformId::YouTube),
+            vec![DataOrigin::Local]
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_stored_event_or_scheduled_run_with_an_unknown_origin_label_fails_to_decode() {
+    let db = open().await;
+    let stored = event(EventSource::Core, DataOrigin::Local);
+    db.backend
+        .event_log_repo()
+        .insert(&stored)
+        .await
+        .expect("insert");
+    let placed = db
+        .backend
+        .scheduled_run_repo()
+        .schedule(&scheduled("run", DataOrigin::Local))
+        .await
+        .expect("schedule");
+    for statement in [
+        "UPDATE event_log SET data_origin = 'Twitch'",
+        "UPDATE scheduled_runs SET data_origin = 'Twitch'",
+    ] {
+        sqlx::query(statement)
+            .execute(&db.raw)
+            .await
+            .expect("corrupt the origin");
+    }
+
+    let event = db.backend.event_log_repo().get(stored.id).await;
+    let run = db.backend.scheduled_run_repo().get(placed.id).await;
+
+    assert!(event.is_err() && run.is_err(), "{event:?} / {run:?}");
 }

@@ -578,10 +578,34 @@ mod tests {
                 produced: BTreeMap::new(),
             }],
             outcome: ExecutionOutcome::Success,
+            data_origin: DataOrigin::Platform(crate::PlatformId::Kick),
         };
         let json = serde_json::to_string(&ctx).unwrap();
         let back: ExecutionContext = serde_json::from_str(&json).unwrap();
         assert_eq!(back, ctx);
+    }
+
+    #[test]
+    fn a_stored_context_written_before_origins_existed_reads_as_unattributed() {
+        let ctx = ExecutionContext {
+            action_id: ActionId::new(),
+            metadata: ExecutionMetadata::Trigger {
+                event_id: EventId::new(),
+                trigger_kind: None,
+            },
+            arg_stack_snapshot: BTreeMap::new(),
+            started_at: OffsetDateTime::UNIX_EPOCH,
+            completed_at: None,
+            telemetry: vec![],
+            outcome: ExecutionOutcome::Success,
+            data_origin: DataOrigin::Local,
+        };
+        let mut stored = serde_json::to_value(&ctx).unwrap();
+        stored.as_object_mut().unwrap().remove("data_origin");
+
+        let back: ExecutionContext = serde_json::from_value(stored).unwrap();
+
+        assert_eq!(back.data_origin, DataOrigin::Unattributed);
     }
 
     #[test]

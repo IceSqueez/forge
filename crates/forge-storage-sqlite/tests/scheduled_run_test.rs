@@ -42,6 +42,7 @@ fn spec(target: ActionId, due_min: i64, key: Option<&str>) -> ScheduledRunSpec {
         replay: false,
         scheduled_at: at_min(0),
         label: "follow-up".to_owned(),
+        data_origin: forge_types::DataOrigin::Local,
     }
 }
 
@@ -529,6 +530,7 @@ async fn a_scheduled_run_reads_back_exactly_as_it_was_specified() {
         replay: true,
         scheduled_at: at_ms(7),
         label: "Remove VIP from алиса".to_owned(),
+        data_origin: forge_types::DataOrigin::Platform(forge_types::PlatformId::Kick),
     };
     let mut zero_threshold = spec(ActionId::new(), 1, None);
     zero_threshold.missed_run_policy = MissedRunPolicy::SkipIfLateBy(Duration::ZERO);

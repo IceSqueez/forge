@@ -480,6 +480,7 @@ mod tests {
     use forge_storage::DataProvider;
     use forge_storage::StorageError;
     use forge_storage_sqlite::SqliteBackend;
+    use forge_types::PlatformId;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -1304,5 +1305,112 @@ mod tests {
         bus.publish(step);
 
         assert!(bus.lookup(step_id).unwrap().replay);
+    }
+
+    fn platform_event(source: EventSource) -> Event {
+        Event::new(source, "chat.message", serde_json::Value::Null)
+    }
+
+    fn origin_after_publish(bus: &EventBus, event: Event) -> DataOrigin {
+        let id = event.id;
+        bus.publish(event);
+        bus.lookup(id).unwrap().data_origin
+    }
+
+    #[test]
+    fn a_core_chain_rooted_in_a_platform_event_carries_that_platform_down_every_step() {
+        let bus = null_bus();
+        let root = platform_event(EventSource::Kick);
+        let start = child_of(&root, "action.start", 1);
+        let step = child_of(&start, "subaction.run", 0);
+        let due = child_of(&step, "scheduled.run.due", 0);
+        let due_id = due.id;
+        bus.publish(root);
+        bus.publish(start);
+
+        let published = origin_after_publish(&bus, step);
+        bus.record(due);
+
+        assert_eq!(
+            (published, bus.lookup(due_id).unwrap().data_origin),
+            (
+                DataOrigin::Platform(PlatformId::Kick),
+                DataOrigin::Platform(PlatformId::Kick)
+            )
+        );
+    }
+
+    #[test]
+    fn a_platform_event_caused_by_another_platforms_chain_keeps_its_own_platform() {
+        let bus = null_bus();
+        let root = platform_event(EventSource::YouTube);
+        let start = child_of(&root, "action.start", 1);
+        let echo = Event::child_of(
+            EventSource::Twitch,
+            "chat.message",
+            serde_json::Value::Null,
+            start.id,
+        );
+        bus.publish(root);
+        bus.publish(start);
+
+        assert_eq!(
+            origin_after_publish(&bus, echo),
+            DataOrigin::Platform(PlatformId::Twitch)
+        );
+    }
+
+    #[test]
+    fn an_uncaused_core_event_is_local_and_one_whose_parent_is_unknown_is_unattributed() {
+        let bus = null_bus();
+        let orphan = child_of(&core_event("lost.parent"), "action.start", 1);
+
+        let origins = (
+            origin_after_publish(&bus, core_event("action.start")),
+            origin_after_publish(&bus, orphan),
+        );
+
+        assert_eq!(origins, (DataOrigin::Local, DataOrigin::Unattributed));
+    }
+
+    #[test]
+    fn the_origin_of_an_event_the_bus_never_saw_is_unattributed() {
+        assert_eq!(
+            null_bus().data_origin_of(EventId::new()),
+            DataOrigin::Unattributed
+        );
+    }
+
+    #[test]
+    fn held_start_evicted_from_the_ring_still_hands_its_origin_to_its_steps() {
+        let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
+        let root = platform_event(EventSource::YouTube);
+        let start = child_of(&root, "action.start", 1);
+        bus.publish(root.clone());
+        let _held = bus.hold_lineage(&start);
+        bus.publish(start.clone());
+        for i in 0..3 {
+            bus.publish(core_event(&format!("filler.{i}")));
+        }
+        assert!(bus.lookup(root.id).is_none() && bus.lookup(start.id).is_none());
+
+        assert_eq!(
+            origin_after_publish(&bus, child_of(&start, "subaction.run", 0)),
+            DataOrigin::Platform(PlatformId::YouTube)
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_of_an_evicted_event_keeps_the_origin_stored_with_it() {
+        let (bus, backend) = backed_bus_with_caps(64, 1).await;
+        let mut sub = bus.subscribe();
+        let mut stored = child_of(&core_event("gone.parent"), "action.start", 1);
+        stored.data_origin = DataOrigin::Platform(PlatformId::Kick);
+        backend.event_log_repo().insert(&stored).await.unwrap();
+
+        bus.replay_and_publish(stored.id).await.unwrap();
+        let replayed = sub.recv().await.unwrap();
+
+        assert_eq!(replayed.data_origin, DataOrigin::Platform(PlatformId::Kick));
     }
 }

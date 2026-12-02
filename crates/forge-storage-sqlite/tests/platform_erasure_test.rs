@@ -155,6 +155,35 @@ impl Db {
         .expect("a scheduled run");
     }
 
+    async fn user_global(&self, platform: &str, user_id: &str, provisional: bool) {
+        sqlx::query(
+            "INSERT INTO user_globals
+                (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                 unmapped_since)
+             VALUES ('broadcaster', ?1, ?2, 'points', '1', 'int', ?3, CASE WHEN ?4 THEN ?3 END)",
+        )
+        .bind(platform)
+        .bind(user_id)
+        .bind(now_ms())
+        .bind(provisional)
+        .execute(&self.raw)
+        .await
+        .expect("a user global row");
+    }
+
+    async fn alias(&self, alias_key: &str, provisional: bool) {
+        sqlx::query(
+            "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+             VALUES (?1, ?1, 'piper', 'voice', CASE WHEN ?2 THEN ?3 END)",
+        )
+        .bind(alias_key)
+        .bind(provisional)
+        .bind(now_ms())
+        .execute(&self.raw)
+        .await
+        .expect("an alias row");
+    }
+
     async fn column(&self, sql: &'static str) -> BTreeSet<String> {
         sqlx::query_scalar(sql)
             .fetch_all(&self.raw)
@@ -239,6 +268,14 @@ async fn erasure_reports_the_rows_removed_from_each_store() {
         db.scheduled_run(run, Some("core-event"), UNATTRIBUTED)
             .await;
     }
+    for login in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+        db.user_global("", login, true).await;
+    }
+    for alias_key in [
+        "twitch:a", "twitch:b", "twitch:c", "d", "e", "f", "g", "h", "i",
+    ] {
+        db.alias(alias_key, true).await;
+    }
 
     let erased = db.erase(PlatformId::Twitch).await;
 
@@ -253,6 +290,8 @@ async fn erasure_reports_the_rows_removed_from_each_store() {
             events: 2,
             action_runs: 6,
             scheduled_runs: 7,
+            provisional_user_globals: 8,
+            provisional_voice_aliases: 9,
         }
     );
 }
@@ -412,6 +451,70 @@ async fn erasure_removes_rows_beyond_one_chunk() {
         (
             erased.viewers,
             db.column("SELECT viewer_id FROM viewers").await.len()
+        ),
+        (MORE_ROWS_THAN_ONE_ERASE_CHUNK.unsigned_abs(), 0)
+    );
+}
+
+#[tokio::test]
+async fn erasing_any_platform_removes_every_provisional_user_global_and_keeps_id_keyed_ones() {
+    for platform in PlatformId::ALL {
+        let db = Db::open().await;
+        db.user_global("", "login", true).await;
+        for id_keyed in PlatformId::ALL {
+            db.user_global(id_keyed.as_str(), "viewer", false).await;
+        }
+
+        db.erase(platform).await;
+
+        assert_eq!(
+            db.column("SELECT platform FROM user_globals").await,
+            names(&[TWITCH, YOUTUBE, KICK]),
+            "{platform:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn erasure_removes_provisional_aliases_scoped_to_the_platform_or_unscoped_and_keeps_the_rest()
+{
+    let db = Db::open().await;
+    db.alias("twitch:login", true).await;
+    db.alias("login", true).await;
+    db.alias("other:login", true).await;
+    db.alias("Twitch:Login", true).await;
+    db.alias("youtube:login", true).await;
+    db.alias("kick:login", true).await;
+    db.alias("twitch:123", false).await;
+
+    db.erase(PlatformId::Twitch).await;
+
+    assert_eq!(
+        db.column("SELECT alias_key FROM voice_aliases").await,
+        names(&["youtube:login", "kick:login", "twitch:123"])
+    );
+}
+
+#[tokio::test]
+async fn erasure_removes_provisional_aliases_beyond_one_chunk() {
+    let db = Db::open().await;
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+         INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+         SELECT 'alias-' || i, 'twitch:login-' || i, 'piper', 'voice', ?2 FROM n",
+    )
+    .bind(MORE_ROWS_THAN_ONE_ERASE_CHUNK)
+    .bind(now_ms())
+    .execute(&db.raw)
+    .await
+    .expect("alias rows");
+
+    let erased = db.erase(PlatformId::Twitch).await;
+
+    assert_eq!(
+        (
+            erased.provisional_voice_aliases,
+            db.column("SELECT id FROM voice_aliases").await.len()
         ),
         (MORE_ROWS_THAN_ONE_ERASE_CHUNK.unsigned_abs(), 0)
     );

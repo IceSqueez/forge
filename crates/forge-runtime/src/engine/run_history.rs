@@ -144,6 +144,7 @@ mod tests {
             completed_at: None,
             telemetry: Vec::new(),
             outcome: ExecutionOutcome::Success,
+            data_origin: forge_types::DataOrigin::Unattributed,
         }
     }
 

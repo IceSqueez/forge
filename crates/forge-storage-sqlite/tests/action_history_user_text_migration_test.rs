@@ -46,6 +46,7 @@ fn run(outcome: ExecutionOutcome, telemetry: Vec<SubActionTelemetry>) -> Executi
         completed_at: Some(at(1_700_000_001)),
         telemetry,
         outcome,
+        data_origin: forge_types::DataOrigin::Unattributed,
     }
 }
 

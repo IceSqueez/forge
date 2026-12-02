@@ -295,6 +295,7 @@ mod tests {
             completed_at: Some(started_at),
             telemetry: vec![],
             outcome: ExecutionOutcome::Success,
+            data_origin: forge_types::DataOrigin::Unattributed,
         }
     }
 

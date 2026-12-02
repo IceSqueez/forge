@@ -16,6 +16,7 @@ fn make_event_at(source: EventSource, kind: &str, ts: OffsetDateTime) -> Event {
         caused_by: None,
         replay: false,
         causation_depth: 0,
+        data_origin: forge_types::DataOrigin::Unattributed,
     }
 }
 
@@ -102,6 +103,7 @@ async fn json_payload_roundtrip_with_caused_by_and_replay() {
         caused_by: Some(parent_id),
         replay: true,
         causation_depth: 0,
+        data_origin: forge_types::DataOrigin::Unattributed,
     };
     let id = event.id;
 

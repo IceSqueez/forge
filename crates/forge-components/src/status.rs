@@ -150,3 +150,64 @@ impl RenderOnce for Badge {
         root.child(label)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::{
+        Bounds, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Styled,
+        TestAppContext, Window, div, px,
+    };
+
+    use super::badge;
+    use crate::icons::Icon;
+    use crate::palette::FORGE_DEFAULT;
+    use crate::test_support::install_presentation;
+
+    const SLOT: &str = "badge-test-slot";
+    const LABEL_SIZE: Pixels = px(12.0);
+
+    struct Slot {
+        glyph: Option<Icon>,
+    }
+
+    impl Render for Slot {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let shown = badge(
+                FORGE_DEFAULT.surface_overlay,
+                FORGE_DEFAULT.warning,
+                "9 min",
+                false,
+                LABEL_SIZE,
+            );
+            let shown = match self.glyph {
+                Some(glyph) => shown.glyph(glyph),
+                None => shown,
+            };
+            div().size_full().flex().items_start().child(
+                div()
+                    .flex_none()
+                    .debug_selector(|| SLOT.to_owned())
+                    .child(shown),
+            )
+        }
+    }
+
+    fn painted(cx: &mut TestAppContext, glyph: Option<Icon>) -> Bounds<Pixels> {
+        install_presentation(cx);
+        let (_, vcx) = cx.add_window_view(move |_, _| Slot { glyph });
+        vcx.run_until_parked();
+        vcx.debug_bounds(SLOT).expect("the badge paints")
+    }
+
+    #[gpui::test]
+    fn a_glyph_sits_beside_the_label_at_its_size_on_the_same_line(cx: &mut TestAppContext) {
+        let plain = painted(cx, None);
+        let with_glyph = painted(cx, Some(Icon::Clock));
+
+        assert!(
+            with_glyph.size.width >= plain.size.width + LABEL_SIZE,
+            "{with_glyph:?} vs {plain:?}"
+        );
+        assert_eq!(with_glyph.size.height, plain.size.height);
+    }
+}

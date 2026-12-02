@@ -789,6 +789,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fmt_time_left_rounds_up_to_minutes_then_keeps_whole_hours_or_days_in_each_language() {
+        for (language, secs, expected) in [
+            (CatalogLanguage::En, 0, "1 min"),
+            (CatalogLanguage::En, 1, "1 min"),
+            (CatalogLanguage::En, 60, "1 min"),
+            (CatalogLanguage::En, 61, "2 min"),
+            (CatalogLanguage::En, 481, "9 min"),
+            (CatalogLanguage::En, 3_540, "59 min"),
+            (CatalogLanguage::En, 3_541, "1 h"),
+            (CatalogLanguage::En, 3_600, "1 h"),
+            (CatalogLanguage::En, 7_140, "1 h"),
+            (CatalogLanguage::En, 7_141, "2 h"),
+            (CatalogLanguage::En, 86_340, "23 h"),
+            (CatalogLanguage::En, 86_341, "1 d"),
+            (CatalogLanguage::En, 3 * 86_400 - 60, "2 d"),
+            (CatalogLanguage::En, 3 * 86_400 - 59, "3 d"),
+            (CatalogLanguage::En, u64::MAX, "213503982334601 d"),
+            (CatalogLanguage::Uk, 481, "9 хв"),
+            (CatalogLanguage::Uk, 7_200, "2 год"),
+            (CatalogLanguage::Uk, 3 * 86_400, "3 д"),
+        ] {
+            install_thread_language(language, &[]);
+            assert_eq!(
+                unmarked(fmt_time_left(secs)),
+                expected,
+                "{language:?} {secs}"
+            );
+        }
+    }
+
     #[derive(Default)]
     struct WarnFields {
         key: Option<String>,

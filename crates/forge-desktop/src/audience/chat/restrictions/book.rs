@@ -304,20 +304,6 @@ mod tests {
     const TWITCH: PlatformId = PlatformId::Twitch;
     const KICK: PlatformId = PlatformId::Kick;
 
-    impl RestrictionBook {
-        pub(crate) fn restriction_of(
-            &self,
-            platform: PlatformId,
-            viewer_id: &str,
-        ) -> Option<Restriction> {
-            self.platforms
-                .get(&platform)?
-                .known
-                .get(viewer_id)
-                .map(|known| known.restriction)
-        }
-    }
-
     fn now() -> OffsetDateTime {
         OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("valid instant")
     }
@@ -358,13 +344,23 @@ mod tests {
         book.apply_change(TWITCH, viewer_id, restriction, now());
     }
 
+    fn list(
+        book: &mut RestrictionBook,
+        platform: PlatformId,
+        listed: &[ViewerRestriction],
+        complete: bool,
+    ) -> bool {
+        let ticket = book.listing_ticket(platform);
+        book.apply_listing(platform, ticket, listed, complete, now())
+    }
+
     #[test]
     fn a_shown_viewer_stays_unknown_until_a_read_answers_for_them() {
         let mut book = RestrictionBook::default();
 
         read(&mut book, TWITCH, &["a"]);
 
-        assert_eq!(book.restriction_of(TWITCH, "a"), None);
+        assert_eq!(book.restriction(TWITCH, "a"), None);
     }
 
     #[test]
@@ -381,10 +377,7 @@ mod tests {
 
         assert!(applied);
         assert_eq!(
-            (
-                book.restriction_of(TWITCH, "a"),
-                book.restriction_of(TWITCH, "b"),
-            ),
+            (book.restriction(TWITCH, "a"), book.restriction(TWITCH, "b")),
             (
                 Some(restricted(BanDuration::Permanent)),
                 Some(Restriction::Clear),
@@ -456,10 +449,7 @@ mod tests {
         );
 
         assert_eq!(
-            (
-                book.restriction_of(TWITCH, "a"),
-                book.restriction_of(TWITCH, "b"),
-            ),
+            (book.restriction(TWITCH, "a"), book.restriction(TWITCH, "b")),
             (
                 Some(Restriction::Clear),
                 Some(restricted(BanDuration::Permanent)),
@@ -467,18 +457,155 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_read_does_not_overwrite_a_viewer_listed_after_it_began() {
+    #[derive(Clone, Copy, Debug)]
+    enum Started {
+        ReadFirst,
+        ListingFirst,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Answered {
+        ReadFirst,
+        ListingFirst,
+    }
+
+    fn race_read_against_listing(
+        started: Started,
+        answered: Answered,
+        read_says: Vec<ViewerRestriction>,
+        listing_says: &[ViewerRestriction],
+    ) -> Option<Restriction> {
         let mut book = RestrictionBook::default();
-        let ticket = read(&mut book, TWITCH, &["a"]);
-        book.apply_listing(TWITCH, &[entry("a", BanDuration::Permanent)], false, now());
+        let (read_ticket, listing_ticket) = match started {
+            Started::ReadFirst => {
+                let read_ticket = read(&mut book, TWITCH, &["a"]);
+                (read_ticket, book.listing_ticket(TWITCH))
+            }
+            Started::ListingFirst => {
+                let listing_ticket = book.listing_ticket(TWITCH);
+                (read(&mut book, TWITCH, &["a"]), listing_ticket)
+            }
+        };
+        let read_outcome = answer(read_says);
+        match answered {
+            Answered::ReadFirst => {
+                book.apply_read(TWITCH, &read_ticket, read_outcome, now());
+                book.apply_listing(TWITCH, listing_ticket, listing_says, true, now());
+            }
+            Answered::ListingFirst => {
+                book.apply_listing(TWITCH, listing_ticket, listing_says, true, now());
+                book.apply_read(TWITCH, &read_ticket, read_outcome, now());
+            }
+        }
+        book.restriction(TWITCH, "a")
+    }
 
-        book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
+    #[test]
+    fn of_a_read_and_a_listing_the_later_started_decides_a_listed_viewer_whichever_lands_first() {
+        let banned = Some(restricted(BanDuration::Permanent));
+        let timed = BanDuration::Until(now() + Duration::from_secs(600));
+        for (started, answered, expected) in [
+            (
+                Started::ReadFirst,
+                Answered::ReadFirst,
+                Some(restricted(timed)),
+            ),
+            (
+                Started::ReadFirst,
+                Answered::ListingFirst,
+                Some(restricted(timed)),
+            ),
+            (Started::ListingFirst, Answered::ReadFirst, banned),
+            (Started::ListingFirst, Answered::ListingFirst, banned),
+        ] {
+            let outcome = race_read_against_listing(
+                started,
+                answered,
+                vec![entry("a", BanDuration::Permanent)],
+                &[entry("a", timed)],
+            );
 
-        assert_eq!(
-            book.restriction_of(TWITCH, "a"),
-            Some(restricted(BanDuration::Permanent))
+            assert_eq!(outcome, expected, "{started:?} {answered:?}");
+        }
+    }
+
+    #[test]
+    fn of_a_read_and_a_complete_listing_the_later_started_decides_a_viewer_left_off_the_list() {
+        let banned = Some(restricted(BanDuration::Permanent));
+        for (started, answered, expected) in [
+            (
+                Started::ReadFirst,
+                Answered::ReadFirst,
+                Some(Restriction::Clear),
+            ),
+            (
+                Started::ReadFirst,
+                Answered::ListingFirst,
+                Some(Restriction::Clear),
+            ),
+            (Started::ListingFirst, Answered::ReadFirst, banned),
+            (Started::ListingFirst, Answered::ListingFirst, banned),
+        ] {
+            let outcome = race_read_against_listing(
+                started,
+                answered,
+                vec![entry("a", BanDuration::Permanent)],
+                &[],
+            );
+
+            assert_eq!(outcome, expected, "{started:?} {answered:?}");
+        }
+    }
+
+    #[test]
+    fn a_change_made_after_a_listing_began_survives_that_listing() {
+        let banned = restricted(BanDuration::Permanent);
+        let older_timeout = entry("a", BanDuration::Until(now() + Duration::from_secs(600)));
+        for (change, listed, complete) in [
+            (banned, Vec::new(), true),
+            (banned, vec![older_timeout.clone()], true),
+            (banned, vec![older_timeout], false),
+            (
+                Restriction::Clear,
+                vec![entry("a", BanDuration::Permanent)],
+                true,
+            ),
+            (
+                Restriction::Clear,
+                vec![entry("a", BanDuration::Permanent)],
+                false,
+            ),
+        ] {
+            let mut book = RestrictionBook::default();
+            let ticket = book.listing_ticket(TWITCH);
+            known(&mut book, "a", change);
+
+            book.apply_listing(TWITCH, ticket, &listed, complete, now());
+
+            assert_eq!(
+                book.restriction(TWITCH, "a"),
+                Some(change),
+                "{change:?} complete={complete}"
+            );
+        }
+    }
+
+    #[test]
+    fn forgetting_a_platform_drops_a_listing_begun_before() {
+        let mut book = RestrictionBook::default();
+        let ticket = book.listing_ticket(TWITCH);
+        book.forget(TWITCH);
+
+        let applied = book.apply_listing(
+            TWITCH,
+            ticket,
+            &[entry("a", BanDuration::Permanent)],
+            false,
+            now(),
         );
+
+        assert!(!applied);
+        assert_eq!(book.restriction(TWITCH, "a"), None);
     }
 
     #[test]
@@ -490,7 +617,7 @@ mod tests {
 
         book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
 
-        assert_eq!(book.restriction_of(TWITCH, "a"), Some(Restriction::Clear));
+        assert_eq!(book.restriction(TWITCH, "a"), Some(Restriction::Clear));
     }
 
     #[test]
@@ -514,7 +641,7 @@ mod tests {
         book.apply_read(TWITCH, &ticket, unavailable(), now());
 
         assert_eq!(
-            book.restriction_of(TWITCH, "a"),
+            book.restriction(TWITCH, "a"),
             Some(restricted(BanDuration::Permanent))
         );
     }
@@ -528,7 +655,7 @@ mod tests {
         book.want(TWITCH, ["a"]);
 
         assert_eq!(
-            (book.restriction_of(TWITCH, "a"), batch(&mut book, TWITCH)),
+            (book.restriction(TWITCH, "a"), batch(&mut book, TWITCH)),
             (None, None)
         );
     }
@@ -553,13 +680,15 @@ mod tests {
         known(&mut book, "a", restricted(BanDuration::Permanent));
         known(&mut book, "b", restricted(BanDuration::Permanent));
 
-        book.apply_listing(TWITCH, &[entry("a", BanDuration::Permanent)], true, now());
+        list(
+            &mut book,
+            TWITCH,
+            &[entry("a", BanDuration::Permanent)],
+            true,
+        );
 
         assert_eq!(
-            (
-                book.restriction_of(TWITCH, "a"),
-                book.restriction_of(TWITCH, "b"),
-            ),
+            (book.restriction(TWITCH, "a"), book.restriction(TWITCH, "b")),
             (
                 Some(restricted(BanDuration::Permanent)),
                 Some(Restriction::Clear),
@@ -572,13 +701,15 @@ mod tests {
         let mut book = RestrictionBook::default();
         known(&mut book, "b", restricted(BanDuration::Permanent));
 
-        book.apply_listing(TWITCH, &[entry("a", BanDuration::Permanent)], false, now());
+        list(
+            &mut book,
+            TWITCH,
+            &[entry("a", BanDuration::Permanent)],
+            false,
+        );
 
         assert_eq!(
-            (
-                book.restriction_of(TWITCH, "a"),
-                book.restriction_of(TWITCH, "b"),
-            ),
+            (book.restriction(TWITCH, "a"), book.restriction(TWITCH, "b")),
             (
                 Some(restricted(BanDuration::Permanent)),
                 Some(restricted(BanDuration::Permanent)),
@@ -591,10 +722,10 @@ mod tests {
         let mut book = RestrictionBook::default();
         book.apply_change(KICK, "b", restricted(BanDuration::Permanent), now());
 
-        book.apply_listing(TWITCH, &[], true, now());
+        list(&mut book, TWITCH, &[], true);
 
         assert_eq!(
-            book.restriction_of(KICK, "b"),
+            book.restriction(KICK, "b"),
             Some(restricted(BanDuration::Permanent))
         );
     }
@@ -607,7 +738,9 @@ mod tests {
                 let ticket = read(book, TWITCH, &["a"]);
                 book.apply_read(TWITCH, &ticket, answer(vec![entry("a", duration)]), now());
             },
-            |book, duration| book.apply_listing(TWITCH, &[entry("a", duration)], false, now()),
+            |book, duration| {
+                list(book, TWITCH, &[entry("a", duration)], false);
+            },
             |book, duration| book.apply_change(TWITCH, "a", restricted(duration), now()),
         ];
         for (path, arrive) in arrivals.into_iter().enumerate() {
@@ -616,7 +749,7 @@ mod tests {
             arrive(&mut book, ended);
 
             assert_eq!(
-                book.restriction_of(TWITCH, "a"),
+                book.restriction(TWITCH, "a"),
                 Some(Restriction::Clear),
                 "path {path}"
             );
@@ -630,11 +763,11 @@ mod tests {
         known(&mut book, "a", restricted(BanDuration::Until(end)));
 
         book.prune(end - Duration::from_nanos(1));
-        let just_before = book.restriction_of(TWITCH, "a");
+        let just_before = book.restriction(TWITCH, "a");
         book.prune(end);
 
         assert_eq!(just_before, Some(restricted(BanDuration::Until(end))));
-        assert_eq!(book.restriction_of(TWITCH, "a"), Some(Restriction::Clear));
+        assert_eq!(book.restriction(TWITCH, "a"), Some(Restriction::Clear));
     }
 
     #[test]
@@ -645,7 +778,7 @@ mod tests {
         book.prune(now() + Duration::from_secs(10 * 365 * 24 * 3600));
 
         assert_eq!(
-            book.restriction_of(TWITCH, "a"),
+            book.restriction(TWITCH, "a"),
             Some(restricted(BanDuration::Permanent))
         );
     }
@@ -679,7 +812,7 @@ mod tests {
         );
 
         assert!(!applied);
-        assert_eq!(book.restriction_of(TWITCH, "a"), None);
+        assert_eq!(book.restriction(TWITCH, "a"), None);
     }
 
     #[test]
@@ -705,10 +838,7 @@ mod tests {
         book.forget(TWITCH);
 
         assert_eq!(
-            (
-                book.restriction_of(TWITCH, "a"),
-                book.restriction_of(KICK, "a"),
-            ),
+            (book.restriction(TWITCH, "a"), book.restriction(KICK, "a")),
             (None, Some(restricted(BanDuration::Permanent)))
         );
     }

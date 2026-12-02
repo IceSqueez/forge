@@ -351,6 +351,7 @@ mod tests {
     use super::book::Restriction;
     use super::signals::RestrictionSignal;
     use super::{COUNTDOWN_TICK, ViewerRestrictions};
+    use crate::audience::chat_author::AuthorKey;
     use crate::audience::chat_feed::ChatFeed;
     use crate::test_support::runtime;
 
@@ -410,7 +411,7 @@ mod tests {
     ) -> (Option<Restriction>, bool) {
         restrictions.read_with(cx, |restrictions, _| {
             (
-                restrictions.book.restriction_of(PlatformId::Twitch, "42"),
+                restrictions.book.restriction(PlatformId::Twitch, "42"),
                 restrictions.ticking,
             )
         })
@@ -441,6 +442,26 @@ mod tests {
             )
         );
         assert_eq!(state(cx, &restrictions), (Some(Restriction::Clear), false));
+    }
+
+    #[gpui::test]
+    fn a_badge_is_looked_up_only_for_an_author_known_by_viewer_id(cx: &mut TestAppContext) {
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+        restrict(cx, &restrictions, BanDuration::Permanent);
+
+        let shown = restrictions.read_with(cx, |restrictions, _| {
+            (
+                restrictions
+                    .badge_of(&AuthorKey::by_viewer_id(PlatformId::Twitch, "42"))
+                    .is_some(),
+                restrictions
+                    .badge_of(&AuthorKey::by_name(PlatformId::Twitch, "42"))
+                    .is_some(),
+            )
+        });
+
+        assert_eq!(shown, (true, false));
     }
 
     #[gpui::test]

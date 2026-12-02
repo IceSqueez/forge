@@ -159,11 +159,7 @@ impl EventLogRepo for SqliteEventLogRepo {
             .map_err(SqliteStorageError::Sqlx)?;
         insert_rows(
             &mut tx,
-            concat!(
-                "INSERT INTO event_log (",
-                event_log_columns!(),
-                ") "
-            ),
+            concat!("INSERT INTO event_log (", event_log_columns!(), ") "),
             EVENT_LOG_INSERT_COLUMNS,
             " ON CONFLICT(id) DO NOTHING",
             &rows,

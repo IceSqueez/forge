@@ -123,7 +123,7 @@ impl EventLogRepo for SqliteEventLogRepo {
         sqlx::query(concat!(
             "INSERT INTO event_log (",
             event_log_columns!(),
-            ", data_origin)
+            ")
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO NOTHING"
         ))
@@ -162,7 +162,7 @@ impl EventLogRepo for SqliteEventLogRepo {
             concat!(
                 "INSERT INTO event_log (",
                 event_log_columns!(),
-                ", data_origin) "
+                ") "
             ),
             EVENT_LOG_INSERT_COLUMNS,
             " ON CONFLICT(id) DO NOTHING",

@@ -19,6 +19,14 @@ pub struct TimeoutRange {
 
 impl TimeoutRange {
     pub const fn new(max_seconds: i64, granularity_seconds: i64) -> Self {
+        let max_seconds = if max_seconds < 1 { 1 } else { max_seconds };
+        let granularity_seconds = if granularity_seconds < 1 {
+            1
+        } else if granularity_seconds > max_seconds {
+            max_seconds
+        } else {
+            granularity_seconds
+        };
         Self {
             max_seconds,
             granularity_seconds,
@@ -38,8 +46,8 @@ impl TimeoutRange {
     }
 
     pub fn clamp(&self, seconds: i64) -> i64 {
-        let step = self.granularity_seconds.max(1);
-        let longest = (self.max_seconds / step * step).max(step);
+        let step = self.granularity_seconds;
+        let longest = self.max_seconds / step * step;
         let rounded_up = seconds.max(1).saturating_add(step - 1) / step * step;
         rounded_up.clamp(step, longest)
     }

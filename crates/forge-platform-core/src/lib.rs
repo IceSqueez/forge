@@ -31,6 +31,7 @@ mod viewer_step;
 pub use ban_list::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
     BanPageToken, RestrictionStatusOutcome, UnbanAbility, UnbanRefusal, ViewerRestriction,
+    distinct_viewer_ids,
 };
 pub use builtin::{
     ActiveRow, BannerLevel, BuiltinContent, BuiltinControl, BuiltinHealth, BuiltinStatus,

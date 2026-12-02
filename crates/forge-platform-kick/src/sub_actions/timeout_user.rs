@@ -63,6 +63,7 @@ pub(crate) struct TimeoutUserRunner {
     token_source: Arc<dyn Fn() -> BoxFuture<'static, Result<String, PlatformError>> + Send + Sync>,
     broadcaster_id_source:
         Arc<dyn Fn() -> BoxFuture<'static, Result<u64, PlatformError>> + Send + Sync>,
+    summary: String,
 }
 
 impl TimeoutUserRunner {
@@ -79,6 +80,9 @@ impl TimeoutUserRunner {
             client,
             token_source,
             broadcaster_id_source,
+            summary: format!(
+                "Temporarily bans a user from the Kick channel. Duration {MIN_TIMEOUT_MINUTES}-{MAX_TIMEOUT_MINUTES} minutes. Requires moderation:ban scope."
+            ),
         }
     }
 }
@@ -91,7 +95,7 @@ impl StepCatalogEntry for TimeoutUserRunner {
         "Timeout User"
     }
     fn summary(&self) -> &str {
-        "Temporarily bans a user from the Kick channel. Duration 1-10080 minutes. Requires moderation:ban scope."
+        &self.summary
     }
     fn search_text(&self) -> &str {
         "kick timeout user moderation temporary ban"

@@ -1,10 +1,8 @@
-use std::collections::BTreeSet;
-
 use crate::error::TwitchError;
 use async_trait::async_trait;
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
-    BanPageToken, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction,
+    BanPageToken, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction, distinct_viewer_ids,
 };
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -165,13 +163,7 @@ impl BanListSource for TwitchIntegrationBundle {
 
     async fn restriction_status(&self, viewer_ids: &[String]) -> RestrictionStatusOutcome {
         let broadcaster_id = self.broadcaster_id();
-        let distinct: Vec<&str> = viewer_ids
-            .iter()
-            .map(|viewer_id| viewer_id.trim())
-            .filter(|viewer_id| !viewer_id.is_empty())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let distinct = distinct_viewer_ids(viewer_ids);
         let mut restrictions = Vec::new();
         for batch in distinct.chunks(MAX_USER_IDS_PER_LOOKUP) {
             let response = match self

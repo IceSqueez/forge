@@ -75,6 +75,15 @@ pub enum RestrictionStatusOutcome {
     Unavailable(BanListUnavailable),
 }
 
+pub fn distinct_viewer_ids(viewer_ids: &[String]) -> Vec<&str> {
+    let mut seen = std::collections::HashSet::new();
+    viewer_ids
+        .iter()
+        .map(|viewer_id| viewer_id.trim())
+        .filter(|viewer_id| !viewer_id.is_empty() && seen.insert(*viewer_id))
+        .collect()
+}
+
 #[async_trait]
 pub trait BanListSource: Send + Sync {
     async fn list_bans(&self, after: Option<&BanPageToken>) -> BanListOutcome;

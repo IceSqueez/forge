@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
-    BanPageToken, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction,
+    BanPageToken, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction, distinct_viewer_ids,
 };
 use forge_storage::{BAN_LEDGER_LIST_CAP, BanLedgerEntry, BanLedgerKey};
 use forge_types::PlatformId;
@@ -79,11 +79,11 @@ impl BanListSource for KickIntegrationBundle {
         };
         let now = OffsetDateTime::now_utc();
         let mut restrictions = Vec::new();
-        for viewer_id in viewer_ids {
+        for viewer_id in distinct_viewer_ids(viewer_ids) {
             let key = BanLedgerKey {
                 platform: PlatformId::Kick,
                 channel_id: broadcaster_user_id.clone(),
-                viewer_id: viewer_id.clone(),
+                viewer_id: viewer_id.to_owned(),
             };
             match self.platform().ban_ledger().get(&key, now).await {
                 Ok(Some(entry)) => restrictions.push(restriction_of(entry)),

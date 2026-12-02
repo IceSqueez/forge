@@ -54,3 +54,38 @@ impl PlatformDataErasure for PlatformDataErasedNotice {
         .publish(self.publisher.as_ref(), EventSource::Core, None);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_events::test_support::CapturingPublisher;
+    use forge_types::DataOrigin;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn the_erased_notice_is_a_core_event_naming_the_platform_with_no_cause() {
+        let capture = CapturingPublisher::shared();
+        let notice = PlatformDataErasedNotice::new(Arc::clone(&capture) as Arc<dyn EventPublisher>);
+
+        notice.erase(PlatformId::YouTube).await;
+
+        let events = capture.events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            (
+                events[0].source,
+                events[0].caused_by,
+                events[0].data_origin,
+                PlatformDataErased::from_event(&events[0]),
+            ),
+            (
+                EventSource::Core,
+                None,
+                DataOrigin::Local,
+                Some(PlatformDataErased {
+                    platform_id: PlatformId::YouTube
+                }),
+            )
+        );
+    }
+}

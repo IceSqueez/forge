@@ -405,3 +405,69 @@ async fn lookups_resume_once_the_pause_after_an_unavailable_answer_ends() {
 
     assert_eq!((during, after), (false, true));
 }
+
+fn with_twitch_and_kick(twitch_source: FakeSource, kick_source: FakeSource) -> ChatAvatars {
+    let (avatars, _) = with_twitch(twitch_source);
+    avatars.register(PlatformId::Kick, Arc::new(kick_source));
+    avatars
+}
+
+#[tokio::test]
+async fn forgetting_a_platform_drops_its_remembered_avatars_and_keeps_the_others() {
+    let avatars = with_twitch_and_kick(
+        FakeSource::new(100, Answer::Images).with_image("42", &image_of("42")),
+        FakeSource::new(100, Answer::Images).with_image("7", &image_of("7")),
+    );
+    avatars.ask(twitch("42"));
+    avatars.ask(kick("7"));
+    drain(&avatars, PlatformId::Twitch).await;
+    drain(&avatars, PlatformId::Kick).await;
+
+    avatars.forget_platform(PlatformId::Twitch);
+
+    assert_eq!(
+        (avatars.known(&twitch("42")), avatars.known(&kick("7"))),
+        (KnownAvatar::Unknown, KnownAvatar::NoImage)
+    );
+}
+
+#[tokio::test]
+async fn forgetting_a_platform_clears_its_queue_and_lets_its_viewers_be_asked_again() {
+    let (avatars, source) = with_twitch(FakeSource::new(100, Answer::Images));
+    avatars.ask(twitch("1"));
+    avatars.ask(twitch("2"));
+
+    avatars.forget_platform(PlatformId::Twitch);
+    let restarted = avatars.ask(twitch("1"));
+    drain(&avatars, PlatformId::Twitch).await;
+
+    assert!(restarted);
+    assert_eq!(source.asked(), vec![vec!["1".to_owned()]]);
+}
+
+#[tokio::test]
+async fn forgetting_a_platform_leaves_another_platforms_queue_untouched() {
+    let kick_source = Arc::new(FakeSource::new(100, Answer::Images));
+    let avatars = ChatAvatars::default();
+    avatars.register(
+        PlatformId::Kick,
+        Arc::clone(&kick_source) as Arc<dyn ViewerAvatarSource>,
+    );
+    avatars.ask(kick("7"));
+
+    avatars.forget_platform(PlatformId::Twitch);
+    drain(&avatars, PlatformId::Kick).await;
+
+    assert_eq!(kick_source.asked(), vec![vec!["7".to_owned()]]);
+}
+
+#[tokio::test]
+async fn forgetting_a_platform_does_not_end_its_pause_after_an_unavailable_answer() {
+    let (avatars, _) = with_twitch(FakeSource::new(100, Answer::Unavailable));
+    avatars.ask(twitch("42"));
+    drain(&avatars, PlatformId::Twitch).await;
+
+    avatars.forget_platform(PlatformId::Twitch);
+
+    assert!(!avatars.ask(twitch("43")));
+}

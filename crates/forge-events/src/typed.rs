@@ -65,10 +65,10 @@ mod tests {
         ActingSender, ActionDone, ActionSkipped, ActionStarted, ChatSendFailed, ChatSendRequest,
         ChatSent, CommandMatched, ConnectionState, GlobalArrayAppended, GlobalArrayRemoved,
         GlobalDecremented, GlobalDeleted, GlobalIncremented, GlobalSet, GlobalToggled,
-        LatestChanged, ManualTestRun, NowPlaying, PlatformConnectionChanged, PlaybackState,
-        QuickActionDone, RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall, ScriptHttpMethod,
-        ScriptLogLevel, ScriptLogged, ScriptReloaded, ScriptStarted, SenderRole, SubActionDone,
-        SubActionRun, TimerTick, WhisperSent,
+        LatestChanged, ManualTestRun, NowPlaying, PlatformConnectionChanged, PlatformDataErased,
+        PlaybackState, QuickActionDone, RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall,
+        ScriptHttpMethod, ScriptLogLevel, ScriptLogged, ScriptReloaded, ScriptStarted, SenderRole,
+        SubActionDone, SubActionRun, TimerTick, WhisperSent,
     };
 
     fn decodes_back<T: TypedEvent + Clone + PartialEq + Debug>(value: T) {
@@ -246,6 +246,9 @@ mod tests {
             interval_minutes: 15,
             message_count: 7,
         });
+        decodes_back(PlatformDataErased {
+            platform_id: forge_types::PlatformId::Kick,
+        });
         decodes_back(LatestChanged {
             slot: "donation".to_owned(),
             platform: None,
@@ -378,6 +381,31 @@ mod tests {
         assert_eq!(
             decoded,
             vec![(EventSource::Rhai, Some(cause), Some(deleted))]
+        );
+    }
+
+    #[test]
+    fn platform_data_erased_is_a_core_event_carrying_only_the_platform_id() {
+        let event = PlatformDataErased {
+            platform_id: forge_types::PlatformId::Twitch,
+        }
+        .into_event(EventSource::Core, None);
+
+        assert_eq!(
+            (
+                event.kind.as_str(),
+                event.source,
+                event.caused_by,
+                event.data_origin,
+                event.payload
+            ),
+            (
+                "platform.data.erased",
+                EventSource::Core,
+                None,
+                forge_types::DataOrigin::Local,
+                json!({ "platform_id": "twitch" })
+            )
         );
     }
 }

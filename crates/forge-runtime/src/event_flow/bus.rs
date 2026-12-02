@@ -1419,4 +1419,45 @@ mod tests {
 
         assert_eq!(replayed.data_origin, DataOrigin::Platform(PlatformId::Kick));
     }
+
+    #[test]
+    fn forgetting_a_platform_drops_its_events_chains_and_unattributed_ones_only() {
+        let bus = null_bus();
+        let twitch_root = platform_event(EventSource::Twitch);
+        let twitch_step = child_of(&twitch_root, "action.start", 1);
+        let kick_root = platform_event(EventSource::Kick);
+        let local = core_event("timer.tick");
+        let orphan = child_of(&core_event("lost.parent"), "action.start", 1);
+        let ids = (
+            twitch_root.id,
+            twitch_step.id,
+            kick_root.id,
+            local.id,
+            orphan.id,
+        );
+        bus.publish(twitch_root);
+        bus.publish(twitch_step);
+        bus.publish(kick_root);
+        bus.publish(local);
+        bus.publish(orphan);
+
+        let removed = bus.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (
+                removed,
+                bus.lookup(ids.0).is_some(),
+                bus.lookup(ids.1).is_some(),
+                bus.lookup(ids.2).is_some(),
+                bus.lookup(ids.3).is_some(),
+                bus.lookup(ids.4).is_some(),
+            ),
+            (3, false, false, true, true, false)
+        );
+        assert!(
+            bus.recent(RING_CAP)
+                .iter()
+                .all(|event| !event.data_origin.is_erased_with(PlatformId::Twitch))
+        );
+    }
 }

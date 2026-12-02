@@ -82,4 +82,19 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn erasing_a_platform_takes_its_own_and_unattributed_data_and_nothing_else() {
+        for platform in PlatformId::ALL {
+            for origin in PlatformId::ALL.map(DataOrigin::Platform) {
+                assert_eq!(
+                    origin.is_erased_with(platform),
+                    origin == DataOrigin::Platform(platform),
+                    "{origin:?} against {platform:?}"
+                );
+            }
+            assert!(DataOrigin::Unattributed.is_erased_with(platform));
+            assert!(!DataOrigin::Local.is_erased_with(platform));
+        }
+    }
 }

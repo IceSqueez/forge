@@ -1849,6 +1849,30 @@ async fn a_chat_removal_reaches_every_enabled_chat_overlay_and_no_other_kind() {
     assert!(rig.sink.frames().is_empty());
 }
 
+#[tokio::test]
+async fn clearing_a_platform_removes_its_rows_from_every_enabled_chat_overlay_only() {
+    let chat = definition_of_kind("chat", CHAT_KIND);
+    let mut disabled_chat = definition_of_kind("off-chat", CHAT_KIND);
+    disabled_chat.enabled = false;
+    let alert = definition_of_kind("alert", ALERT_KIND);
+    let rig = harness(vec![chat.clone(), disabled_chat, alert], true);
+
+    rig.service
+        .clear_platform_chat_rows(forge_types::PlatformId::Kick)
+        .await;
+
+    assert_eq!(
+        rig.sink.removals(),
+        vec![(
+            chat.id,
+            RowRemoval {
+                platform: forge_types::PlatformId::Kick,
+                scope: RowRemovalScope::Platform,
+            }
+        )]
+    );
+}
+
 const AVATAR_KEY: &str = "avatar";
 const VIEWER_ID: &str = "42";
 const VIEWER_IMAGE: &str = "https://static-cdn.jtvnw.net/jtv_user_pictures/42.png";

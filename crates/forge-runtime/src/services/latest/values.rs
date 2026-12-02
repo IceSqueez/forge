@@ -997,4 +997,55 @@ mod tests {
             None
         );
     }
+
+    #[tokio::test]
+    async fn forgetting_a_platform_clears_its_value_announces_it_and_keeps_the_others() {
+        for (twitch_offset, donatello_offset, merged_changed, case) in [
+            (30, 20, true, "the forgotten platform was the merged newest"),
+            (20, 30, false, "another platform stays the merged newest"),
+        ] {
+            let (values, _store, recorder) = rig(Store::default()).await;
+            values.project(&cheer("generous_one", twitch_offset)).await;
+            values
+                .project(&donation("donatello", "Olena", donatello_offset, false))
+                .await;
+            let announced_before = recorder.events().len();
+
+            values.forget_platform(PlatformId::Twitch).await;
+
+            let announced: Vec<LatestChanged> = changes(&recorder).split_off(announced_before);
+            assert_eq!(
+                (
+                    values.latest(LATEST_DONATION_SLOT, LatestScope::Platform("twitch")),
+                    merged_donor(&values),
+                    announced
+                ),
+                (
+                    None,
+                    Some("Olena".to_owned()),
+                    vec![LatestChanged {
+                        slot: LATEST_DONATION_SLOT.to_owned(),
+                        platform: Some("twitch".to_owned()),
+                        merged_changed,
+                        cleared: true,
+                    }]
+                ),
+                "{case}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_platform_with_no_values_announces_nothing() {
+        let (values, _store, recorder) = rig(Store::default()).await;
+        values
+            .project(&donation("donatello", "Olena", 20, false))
+            .await;
+        let announced_before = recorder.events().len();
+
+        values.forget_platform(PlatformId::Kick).await;
+
+        assert_eq!(recorder.events().len(), announced_before);
+        assert_eq!(merged_donor(&values).as_deref(), Some("Olena"));
+    }
 }

@@ -187,13 +187,11 @@ async fn find_viewer_ignores_youtube_and_unknown_platform_rows() {
     fx.viewer("trovo", "x-1", "alice", 200).await;
     fx.viewer("kick", "k-1", "alice", 100).await;
 
-    for preference in [None, Some(PlatformId::YouTube)] {
-        assert_eq!(
-            fx.find("alice", preference).await,
-            Some((PlatformId::Kick, "k-1".to_owned())),
-            "{preference:?}"
-        );
-    }
+    assert_eq!(
+        fx.find("alice", None).await,
+        Some((PlatformId::Kick, "k-1".to_owned()))
+    );
+    assert_eq!(fx.find("alice", Some(PlatformId::YouTube)).await, None);
 }
 
 #[tokio::test]

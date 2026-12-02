@@ -769,6 +769,7 @@ mod tests {
             user_variable_not_numeric(),
             user_login_unset("v"),
             user_login_empty(),
+            user_not_identifiable("x"),
             loop_iteration_limit(1, 2),
             loop_iterations_unrecorded(1, 2),
             substring_start_out_of_range(1, 2),

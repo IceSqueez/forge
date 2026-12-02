@@ -667,12 +667,7 @@ async fn a_non_principal_role_whose_login_matches_supplies_the_viewer_id() {
 #[tokio::test]
 async fn a_context_actor_without_a_matching_login_platform_and_id_falls_back_to_the_viewer_lookup()
 {
-    let cases: [(&str, ActorSlots, Option<PlatformId>); 4] = [
-        (
-            "youtube actor",
-            &[("login", "alice"), ("platform", "youtube"), ("id", "y-1")],
-            Some(PlatformId::YouTube),
-        ),
+    let cases: [(&str, ActorSlots, Option<PlatformId>); 3] = [
         (
             "no id",
             &[("login", "alice"), ("platform", "twitch")],
@@ -916,4 +911,284 @@ async fn incrementing_a_viewer_seen_in_context_carries_on_from_their_pre_upgrade
             .expect("read the id key"),
         Some(Variant::Int(11))
     );
+}
+
+const YOUTUBE_PRINCIPAL: ActorSlots = &[
+    ("name", "BigDonor"),
+    ("platform", "youtube"),
+    ("id", "UCbig1"),
+];
+
+fn youtube_stack() -> ArgStack {
+    with_actor(ArgStack::new(), "user", YOUTUBE_PRINCIPAL)
+}
+
+fn seed(repo: &MapUserGlobals, user: &str, value: i64) {
+    repo.store.lock().unwrap().insert(
+        ("local".to_owned(), user.to_owned(), "points".to_owned()),
+        Variant::Int(value),
+    );
+}
+
+fn failure_message(outcome: SubActionOutcome) -> forge_types::MessageRef {
+    match outcome {
+        SubActionOutcome::Failed(forge_types::UserText::Message(message)) => message,
+        other => unreachable!("expected a failed message, got {other:?}"),
+    }
+}
+
+fn assert_not_identifiable(outcome: SubActionOutcome, name: &str) {
+    let message = failure_message(outcome);
+    assert_eq!(message.code().to_string(), "core.user_not_identifiable");
+    assert_eq!(
+        message.arg("name"),
+        Some(&forge_types::MessageArg::from(
+            forge_types::VerbatimText::new(name)
+        ))
+    );
+}
+
+#[tokio::test]
+async fn a_youtube_principal_writes_under_its_channel_id_never_touching_a_same_named_twitch_viewer()
+{
+    for login_template in ["%user_name%", "%user_id%"] {
+        let repo = Arc::new(MapUserGlobals::knowing(PlatformId::Twitch, "t-9"));
+        seed(&repo, "twitch:t-9", 100);
+        seed(&repo, "bigdonor", 50);
+        let set = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+        let increment = CoreUsersIncrementVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+
+        let (set_outcome, _) = run(&set, &set_points(login_template), &youtube_stack()).await;
+        let (incr_outcome, _) = run(
+            &increment,
+            &var_config(login_template, "points", &[("amount", Variant::Int(2))]),
+            &youtube_stack(),
+        )
+        .await;
+
+        assert!(
+            matches!(set_outcome, SubActionOutcome::Success),
+            "{login_template}: {set_outcome:?}"
+        );
+        assert!(
+            matches!(incr_outcome, SubActionOutcome::Success),
+            "{login_template}: {incr_outcome:?}"
+        );
+        assert!(
+            matches!(
+                repo.stored("local", "youtube:UCbig1", "points"),
+                Some(Variant::Int(5))
+            ),
+            "{login_template}"
+        );
+        assert!(
+            matches!(
+                repo.stored("local", "twitch:t-9", "points"),
+                Some(Variant::Int(100))
+            ),
+            "{login_template}"
+        );
+        assert!(
+            matches!(
+                repo.stored("local", "bigdonor", "points"),
+                Some(Variant::Int(50))
+            ),
+            "{login_template}"
+        );
+        assert!(repo.lookups().is_empty(), "{login_template}");
+    }
+}
+
+#[tokio::test]
+async fn get_var_for_a_youtube_principal_without_a_value_returns_the_default_ignoring_provisional_rows()
+ {
+    let repo = Arc::new(MapUserGlobals::new());
+    seed(&repo, "bigdonor", 50);
+    let runner = CoreUsersGetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let config = var_config(
+        "%user_name%",
+        "points",
+        &[
+            ("into_var", Variant::String("result".to_owned())),
+            ("default_value", Variant::String("0".to_owned())),
+        ],
+    );
+
+    let (outcome, stack) = run(&runner, &config, &youtube_stack()).await;
+
+    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    assert!(matches!(
+        stack.expect("a stack").get("result"),
+        Some(Variant::Int(0))
+    ));
+    assert_eq!(
+        repo.last_get(),
+        (
+            "local".to_owned(),
+            "youtube:UCbig1".to_owned(),
+            "points".to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_youtube_principal_targeting_another_viewer_fails_every_step_without_writing() {
+    let repo = Arc::new(MapUserGlobals::knowing(PlatformId::Twitch, "t-9"));
+    seed(&repo, "someoneelse", 7);
+    let globals: Arc<dyn GlobalsRepo> = Arc::new(EmptyGlobals);
+    let get = CoreUsersGetVarRunner::new(globals.clone(), repo.clone());
+    let set = CoreUsersSetVarRunner::new(globals.clone(), repo.clone());
+    let increment = CoreUsersIncrementVarRunner::new(globals, repo.clone());
+    let stack = youtube_stack();
+
+    let (get_outcome, get_stack) = run(
+        &get,
+        &var_config(
+            "SomeoneElse",
+            "points",
+            &[("into_var", Variant::String("result".to_owned()))],
+        ),
+        &stack,
+    )
+    .await;
+    let (set_outcome, _) = run(&set, &set_points("SomeoneElse"), &stack).await;
+    let (incr_outcome, _) = run(
+        &increment,
+        &var_config("SomeoneElse", "points", &[("amount", Variant::Int(1))]),
+        &stack,
+    )
+    .await;
+
+    assert!(get_stack.is_none());
+    for outcome in [get_outcome, set_outcome, incr_outcome] {
+        assert_not_identifiable(outcome, "someoneelse");
+    }
+    assert!(repo.get_keys.lock().unwrap().is_empty());
+    assert!(repo.lookups().is_empty());
+    assert!(repo.adoptions().is_empty());
+    assert_eq!(repo.store.lock().unwrap().len(), 1);
+    assert!(matches!(
+        repo.stored("local", "someoneelse", "points"),
+        Some(Variant::Int(7))
+    ));
+}
+
+#[tokio::test]
+async fn a_youtube_recipient_matching_by_name_and_id_keys_by_its_own_id() {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let stack = with_actor(
+        with_actor(
+            ArgStack::new(),
+            "user",
+            &[("name", "Bob"), ("platform", "youtube"), ("id", "UCbob")],
+        ),
+        "recipient",
+        &[
+            ("name", "Lucky"),
+            ("platform", "youtube"),
+            ("id", "UClucky"),
+        ],
+    );
+
+    let (outcome, _) = run(&runner, &set_points("%recipient_name%"), &stack).await;
+
+    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    assert!(matches!(
+        repo.stored("local", "youtube:UClucky", "points"),
+        Some(Variant::Int(3))
+    ));
+    assert!(repo.lookups().is_empty());
+}
+
+#[tokio::test]
+async fn a_youtube_principal_leaves_a_same_named_provisional_row_untouched_in_real_storage() {
+    let backend = forge_storage_sqlite::test_support::sandboxed_backend().await;
+    let user_globals = forge_storage::DataProvider::user_globals_repo(&*backend);
+    let provisional = UserGlobalKey::for_login("local", "bigdonor", "points");
+    user_globals
+        .set(&provisional, Variant::Int(50))
+        .await
+        .expect("seed the provisional row");
+    let runner = CoreUsersIncrementVarRunner::new(Arc::new(EmptyGlobals), user_globals.clone());
+
+    let (outcome, _) = run(
+        &runner,
+        &var_config("%user_name%", "points", &[("amount", Variant::Int(1))]),
+        &youtube_stack(),
+    )
+    .await;
+
+    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    assert_eq!(
+        user_globals.get(&provisional).await.expect("read"),
+        Some(Variant::Int(50))
+    );
+    assert_eq!(
+        user_globals
+            .get(&UserGlobalKey::for_viewer(
+                "local",
+                PlatformId::YouTube,
+                "UCbig1",
+                "points"
+            ))
+            .await
+            .expect("read the id key"),
+        Some(Variant::Int(1))
+    );
+}
+
+fn gifter_and_recipient_named_lucky(gifter_id: &str, recipient_id: &str) -> ArgStack {
+    with_actor(
+        with_actor(
+            ArgStack::new(),
+            "gifter",
+            &[
+                ("name", "Lucky"),
+                ("platform", "youtube"),
+                ("id", gifter_id),
+            ],
+        ),
+        "recipient",
+        &[
+            ("name", "Lucky"),
+            ("platform", "youtube"),
+            ("id", recipient_id),
+        ],
+    )
+}
+
+#[tokio::test]
+async fn a_name_shared_by_two_different_youtube_channels_is_not_identifiable_and_writes_nothing() {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let stack = with_actor(
+        gifter_and_recipient_named_lucky("UCone", "UCtwo"),
+        "user",
+        &[("name", "Host"), ("platform", "youtube"), ("id", "UChost")],
+    );
+
+    let (outcome, _) = run(&runner, &set_points("%recipient_name%"), &stack).await;
+
+    assert_not_identifiable(outcome, "lucky");
+    assert!(repo.store.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_name_shared_by_two_roles_with_the_same_youtube_channel_resolves_to_that_channel() {
+    let repo = Arc::new(MapUserGlobals::new());
+    let runner = CoreUsersSetVarRunner::new(Arc::new(EmptyGlobals), repo.clone());
+    let stack = with_actor(
+        gifter_and_recipient_named_lucky("UCone", "UCone"),
+        "user",
+        &[("name", "Lucky"), ("platform", "youtube"), ("id", "UCone")],
+    );
+
+    let (outcome, _) = run(&runner, &set_points("%recipient_name%"), &stack).await;
+
+    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    assert!(matches!(
+        repo.stored("local", "youtube:UCone", "points"),
+        Some(Variant::Int(3))
+    ));
 }

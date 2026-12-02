@@ -4,6 +4,8 @@ use common::{
     ALERT_KIND, CARD_KIND, FRAME_KIND, GOAL_KIND, js_block, js_function, registry, text, with_kind,
 };
 
+use std::collections::BTreeMap;
+
 use forge_overlay::config::{
     DURATION, FONT, HEADLINE, ICON, IMAGE, LABEL, SPEECH, SUBLINE, TARGET, TEXT_COLOR, VALUE,
 };
@@ -166,12 +168,36 @@ fn a_goal_opens_on_the_progress_its_panel_saved() {
 }
 
 #[test]
-fn no_kind_but_the_card_replaces_what_it_shows_from_panel_edits() {
-    let edited = one(HEADLINE, "Edited");
-    for descriptor in registry().all().filter(|kind| kind.id() != CARD_KIND) {
-        assert!(
-            !descriptor.panel_replaces_content(&descriptor.default_config(), &edited),
-            "{} overwrites delivered content from its panel",
+fn only_the_card_frame_and_goal_replace_what_they_show_from_panel_edits() {
+    let image = "sha256-0000000000000000000000000000000000000000000000000000000000000000";
+    let probes = [
+        (HEADLINE, "Edited"),
+        (SUBLINE, "Edited"),
+        (ICON, "star"),
+        (IMAGE, image),
+        (LABEL, "Edited"),
+        (VALUE, "Edited"),
+        (TARGET, "Edited"),
+        (TEXT_COLOR, "#ff8800"),
+        (FONT, "Inter"),
+    ];
+    let expected: BTreeMap<&str, Vec<&str>> = BTreeMap::from([
+        (CARD_KIND, vec![HEADLINE, SUBLINE, ICON, IMAGE]),
+        (FRAME_KIND, vec![HEADLINE, SUBLINE]),
+        (GOAL_KIND, vec![LABEL, VALUE, TARGET]),
+    ]);
+
+    for descriptor in registry().all() {
+        let base = descriptor.default_config();
+        let replacing: Vec<&str> = probes
+            .iter()
+            .filter(|(key, value)| descriptor.panel_replaces_content(&base, &one(key, value)))
+            .map(|(key, _)| *key)
+            .collect();
+        assert_eq!(
+            replacing,
+            expected.get(descriptor.id()).cloned().unwrap_or_default(),
+            "{} replaces the wrong content from its panel",
             descriptor.id()
         );
     }

@@ -4,12 +4,12 @@
     reason = "test fixtures assert directly"
 )]
 mod common;
-use common::{BLANK_KIND, GOAL_KIND, LATEST_KIND};
+use common::{BLANK_KIND, CHAT_KIND, GOAL_KIND, LATEST_KIND};
 
 use std::collections::BTreeSet;
 
 use forge_overlay::PreviewComposition;
-use forge_overlay::config::{HEADLINE, SUBLINE};
+use forge_overlay::config::{AUTHOR, HEADLINE, LABEL, MESSAGE, SUBLINE, TARGET, VALUE};
 use forge_overlay::kinds::alert::AlertOverlayKind;
 use forge_overlay::{
     ContentFeed, DeliveryDisposition, OverlayConfig, OverlayKindDescriptor, SectionedField,
@@ -292,30 +292,80 @@ fn ordering_lifts_the_curated_rows_into_table_order_and_leaves_the_rest_as_offer
     }
 }
 
+fn chat_suggestion(variables: &[TriggerVariable]) -> OverlayConfig {
+    let kinds = builtin_kinds();
+    let chat = kinds.get(CHAT_KIND).expect("the chat kind ships");
+    suggested_content(
+        chat,
+        &EventWiringTrigger {
+            kind_id: UNCURATED,
+            label: STUB_LABEL,
+            variables,
+        },
+    )
+}
+
+fn actor(slot: ActorSlot) -> TriggerVariable {
+    canonical(CanonicalVariable::actor(ActorRole::Principal, slot))
+}
+
+fn name_of(variable: &TriggerVariable) -> &str {
+    variable.declared.name.as_str()
+}
+
 #[test]
-fn a_content_key_the_model_has_no_line_for_is_left_out_rather_than_invented() {
+fn a_goal_takes_its_own_defaults_for_content_the_event_cannot_supply() {
     let kinds = builtin_kinds();
     let goal = kinds.get(GOAL_KIND).expect("the goal kind ships");
-    let content_keys: BTreeSet<&str> = goal
-        .config_fields()
-        .iter()
-        .filter(|sectioned| sectioned.delivered)
-        .map(|sectioned| sectioned.field.key())
-        .collect();
+    let defaults = goal.look_defaults();
 
-    assert!(
-        !content_keys.contains(HEADLINE) && !content_keys.contains(SUBLINE),
-        "the goal kind grew a headline, so it no longer exercises the unfilled-key path",
+    let content = suggested_content(
+        goal,
+        &EventWiringTrigger {
+            kind_id: UNCURATED,
+            label: STUB_LABEL,
+            variables: &[canonical(CanonicalVariable::MessageText)],
+        },
+    );
+
+    assert_eq!(
+        [LABEL, VALUE, TARGET].map(|key| content.get(key)),
+        [LABEL, VALUE, TARGET].map(|key| defaults.get(key)),
+    );
+    assert!(!content.contains_key(HEADLINE) && !content.contains_key(SUBLINE));
+}
+
+#[test]
+fn chat_author_prefers_the_display_name_token_then_the_login_token_then_stays_empty() {
+    let name = actor(ActorSlot::Name);
+    let login = actor(ActorSlot::Login);
+
+    assert_eq!(
+        text_at(&chat_suggestion(&[login.clone(), name.clone()]), AUTHOR),
+        format!("%{}%", name_of(&name)),
+    );
+    assert_eq!(
+        text_at(&chat_suggestion(std::slice::from_ref(&login)), AUTHOR),
+        format!("%{}%", name_of(&login)),
     );
     assert!(
-        suggested_content(
-            goal,
-            &EventWiringTrigger {
-                kind_id: UNCURATED,
-                label: STUB_LABEL,
-                variables: &[canonical(CanonicalVariable::MessageText)],
-            },
-        )
-        .is_empty(),
+        !chat_suggestion(&[canonical(CanonicalVariable::MessageText)]).contains_key(AUTHOR),
+        "an author token the event lacks was invented",
     );
+}
+
+#[test]
+fn chat_message_is_the_message_token_when_the_event_has_one_else_the_subline_wording() {
+    let message = canonical(CanonicalVariable::MessageText);
+    let name = actor(ActorSlot::Name);
+
+    assert_eq!(
+        text_at(&chat_suggestion(std::slice::from_ref(&message)), MESSAGE),
+        format!("%{}%", name_of(&message)),
+    );
+    assert_eq!(
+        text_at(&chat_suggestion(std::slice::from_ref(&name)), MESSAGE),
+        STUB_LABEL,
+    );
+    assert_eq!(text_at(&chat_suggestion(&[]), MESSAGE), STUB_LABEL);
 }

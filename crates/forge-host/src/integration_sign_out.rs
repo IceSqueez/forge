@@ -915,6 +915,21 @@ mod tests {
                 .contains(&SIGNED_OUT)
         }
 
+        async fn credentials_marked_forgotten(&self) -> bool {
+            sign_out_credentials_forgotten(&self.settings, SIGNED_OUT)
+                .await
+                .unwrap()
+        }
+
+        fn stored_grant(&self) -> Option<String> {
+            self.creds.stored(credential_key(SIGNED_OUT))
+        }
+
+        fn parked_grant(&self) -> Option<String> {
+            self.creds
+                .stored(ParkedCredentials::parked_id(&Self::live_id()).as_str())
+        }
+
         fn live_id() -> forge_storage::CredentialId {
             forge_storage::CredentialId::new(credential_key(SIGNED_OUT))
         }
@@ -960,6 +975,19 @@ mod tests {
             forget_succeeds: bool,
             stored_erasure_succeeds: bool,
         ) -> IntegrationSignOut {
+            self.sign_out_over(
+                Arc::new(self.settings.clone()),
+                forget_succeeds,
+                stored_erasure_succeeds,
+            )
+        }
+
+        fn sign_out_over(
+            &self,
+            intents: Arc<dyn SettingsRepo>,
+            forget_succeeds: bool,
+            stored_erasure_succeeds: bool,
+        ) -> IntegrationSignOut {
             let mut routes = SignOutRoutes::default();
             routes.register(
                 SIGNED_OUT.integration_id(),
@@ -971,7 +999,7 @@ mod tests {
             routes
                 .over(Arc::new(PipelineRebuild(self.clone())))
                 .erasing(SignOutErasure {
-                    intents: Arc::new(self.settings.clone()),
+                    intents,
                     revocations: self.revocations.clone(),
                     published: Arc::new(PipelinePersist(self.clone())),
                     stored: Arc::new(PipelineStored {
@@ -1101,7 +1129,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_stored_erasure_keeps_the_intent_and_still_erases_in_memory() {
+    async fn a_failed_stored_erasure_reports_it_pending_keeps_the_intent_and_still_erases_in_memory()
+     {
         let pipeline = Pipeline::signed_in();
 
         let result = pipeline.run(true, false).await;
@@ -1113,7 +1142,7 @@ mod tests {
                 pipeline.steps()[4..].to_vec()
             ),
             (
-                Some(SignOutOutcome::Disconnected),
+                Some(SignOutOutcome::DataErasurePending),
                 true,
                 vec!["memory".to_owned(), "erased event".to_owned()]
             )
@@ -1143,7 +1172,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_forget_keeps_the_intent_and_the_live_grant_and_queues_nothing() {
+    async fn a_failed_forget_clears_the_intent_and_keeps_the_live_grant_queuing_nothing() {
         let pipeline = Pipeline::signed_in();
 
         let result = pipeline.run(false, true).await;
@@ -1160,15 +1189,16 @@ mod tests {
                 pipeline.staged(),
                 pipeline.parked()
             ),
-            (true, 1, true, false, false)
+            (false, 1, true, false, false)
         );
     }
 
     #[tokio::test]
     async fn boot_resume_completes_an_interrupted_sign_out_locally() {
         let pipeline = Pipeline::signed_in();
-        pipeline.run(false, true).await.unwrap_err();
-        pipeline.steps.lock().unwrap().clear();
+        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
+            .await
+            .unwrap();
 
         pipeline.sign_out(true, true).resume_pending().await;
 
@@ -1406,6 +1436,193 @@ mod tests {
                 ],
                 true
             )
+        );
+    }
+
+    const NEW_GRANT: &str = "{\"access_token\":\"signed in again\"}";
+
+    async fn signed_in_again_after_a_failed_erasure() -> (Pipeline, Option<String>) {
+        let pipeline = Pipeline::signed_in();
+        pipeline.run(true, false).await.unwrap();
+        let parked = pipeline.parked_grant();
+        pipeline.creds.put(credential_key(SIGNED_OUT), NEW_GRANT);
+        pipeline.steps.lock().unwrap().clear();
+        (pipeline, parked)
+    }
+
+    #[tokio::test]
+    async fn boot_resume_after_signing_in_again_past_a_failed_erasure_retries_only_the_erasure() {
+        let (pipeline, parked) = signed_in_again_after_a_failed_erasure().await;
+
+        pipeline.sign_out(true, true).resume_pending().await;
+
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.stored_grant(),
+                pipeline.staged(),
+                pipeline.parked_grant(),
+                pipeline.intent_recorded().await
+            ),
+            (
+                vec![
+                    "persist".to_owned(),
+                    "erase stored twitch intent=true".to_owned(),
+                    "memory".to_owned(),
+                    "erased event".to_owned(),
+                ],
+                Some(NEW_GRANT.to_owned()),
+                false,
+                parked,
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_after_signing_in_again_keeps_the_owed_erasure_while_it_still_fails() {
+        let (pipeline, _) = signed_in_again_after_a_failed_erasure().await;
+
+        pipeline.sign_out(true, false).resume_pending().await;
+
+        assert_eq!(
+            (
+                pipeline.intent_recorded().await,
+                pipeline.credentials_marked_forgotten().await,
+                pipeline.stored_grant()
+            ),
+            (true, true, Some(NEW_GRANT.to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_of_a_sign_out_interrupted_before_the_forget_marks_the_credentials_forgotten()
+     {
+        let pipeline = Pipeline::signed_in();
+        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
+            .await
+            .unwrap();
+
+        pipeline.sign_out(true, false).resume_pending().await;
+
+        assert_eq!(
+            (
+                pipeline.credentials_marked_forgotten().await,
+                pipeline.intent_recorded().await,
+                pipeline.signed_in_still(),
+                pipeline.parked()
+            ),
+            (true, true, false, true)
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_with_an_unreadable_progress_mark_forgets_and_erases_nothing() {
+        let pipeline = Pipeline::signed_in();
+        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
+            .await
+            .unwrap();
+        pipeline.settings.fail_reads_for(&progress_mark_key());
+
+        pipeline.sign_out(true, true).resume_pending().await;
+
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.intent_recorded().await
+            ),
+            (Vec::<String>::new(), true, false, true)
+        );
+    }
+
+    fn progress_mark_key() -> String {
+        forge_storage::settings::core_settings::PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN
+            .member_key(SIGNED_OUT.as_str())
+            .unwrap()
+    }
+
+    struct RefusingProgressMarks(MemorySettings);
+
+    #[async_trait]
+    impl SettingsRepo for RefusingProgressMarks {
+        async fn get_raw(
+            &self,
+            gate: forge_storage::RowGate,
+            key: &str,
+        ) -> Result<Option<String>, StorageError> {
+            self.0.get_raw(gate, key).await
+        }
+        async fn delete_raw(
+            &self,
+            gate: forge_storage::RowGate,
+            key: &str,
+        ) -> Result<bool, StorageError> {
+            self.0.delete_raw(gate, key).await
+        }
+        async fn load_rows(
+            &self,
+            gate: forge_storage::RowGate,
+        ) -> Result<Vec<forge_storage::SettingRow>, StorageError> {
+            self.0.load_rows(gate).await
+        }
+        async fn put_row(
+            &self,
+            gate: forge_storage::RowGate,
+            key: &str,
+            value: &str,
+            classes: forge_storage::RowClasses,
+        ) -> Result<(), StorageError> {
+            if key == progress_mark_key() {
+                return Err(StorageError::Connection {
+                    reason: "database is locked".to_owned(),
+                });
+            }
+            self.0.put_row(gate, key, value, classes).await
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unrecordable_progress_mark_still_completes_the_sign_out() {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline
+            .sign_out_over(
+                Arc::new(RefusingProgressMarks(pipeline.settings.clone())),
+                true,
+                true,
+            )
+            .entry(&SIGNED_OUT.integration_id())
+            .unwrap()
+            .run(None)
+            .await;
+
+        assert_eq!(
+            (
+                result.ok(),
+                pipeline.signed_in_still(),
+                pipeline.intent_recorded().await
+            ),
+            (Some(SignOutOutcome::Disconnected), false, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_in_again_writes_no_sign_out_progress_even_when_stored_erasure_would_fail() {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline
+            .sign_out(true, false)
+            .entry(&SIGNED_OUT.integration_id())
+            .unwrap()
+            .keeping_platform_data()
+            .run(None)
+            .await;
+
+        assert_eq!(
+            (result.ok(), pipeline.settings.write_log().len()),
+            (Some(SignOutOutcome::Disconnected), 0)
         );
     }
 

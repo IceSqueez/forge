@@ -118,4 +118,69 @@ mod tests {
 
         assert_eq!(pending_sign_outs(&settings).await.unwrap(), Vec::new());
     }
+
+    #[tokio::test]
+    async fn a_new_sign_out_intent_resets_the_progress_mark_of_an_earlier_one() {
+        let settings = MemorySettings::new();
+        record_sign_out_credentials_forgotten(&settings, PlatformId::Twitch)
+            .await
+            .unwrap();
+
+        record_sign_out_intent(&settings, PlatformId::Twitch)
+            .await
+            .unwrap();
+
+        assert!(
+            !sign_out_credentials_forgotten(&settings, PlatformId::Twitch)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn clearing_a_sign_out_intent_clears_its_progress_mark_too() {
+        let settings = MemorySettings::new();
+        record_sign_out_intent(&settings, PlatformId::Twitch)
+            .await
+            .unwrap();
+        record_sign_out_credentials_forgotten(&settings, PlatformId::Twitch)
+            .await
+            .unwrap();
+
+        clear_sign_out_intent(&settings, PlatformId::Twitch)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (
+                pending_sign_outs(&settings).await.unwrap(),
+                sign_out_credentials_forgotten(&settings, PlatformId::Twitch)
+                    .await
+                    .unwrap()
+            ),
+            (Vec::new(), false)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_progress_mark_is_unset_for_every_platform_it_was_not_recorded_for() {
+        let settings = MemorySettings::new();
+        for platform in [PlatformId::Twitch, PlatformId::Kick] {
+            record_sign_out_intent(&settings, platform).await.unwrap();
+        }
+        record_sign_out_credentials_forgotten(&settings, PlatformId::Twitch)
+            .await
+            .unwrap();
+
+        let mut marks = Vec::new();
+        for platform in [PlatformId::Twitch, PlatformId::Kick] {
+            marks.push(
+                sign_out_credentials_forgotten(&settings, platform)
+                    .await
+                    .unwrap(),
+            );
+        }
+
+        assert_eq!(marks, vec![true, false]);
+    }
 }

@@ -1426,6 +1426,20 @@ mod sign_out {
         }
     }
 
+    struct LockedStoredRows;
+
+    #[async_trait]
+    impl forge_host::integration_sign_out::StoredPlatformData for LockedStoredRows {
+        async fn erase(
+            &self,
+            _: PlatformId,
+        ) -> Result<forge_storage::PlatformDataErasure, StorageError> {
+            Err(StorageError::Connection {
+                reason: "database is locked".to_owned(),
+            })
+        }
+    }
+
     struct ErasingDetail {
         view: Entity<IntegrationDetail>,
         credentials: Arc<ScriptedCredentials>,
@@ -1436,6 +1450,15 @@ mod sign_out {
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
         actions: &Arc<ShiftingActions>,
+    ) -> ErasingDetail {
+        erasing_detail_over(cx, rt, actions, Arc::new(NoStoredRows))
+    }
+
+    fn erasing_detail_over(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        actions: &Arc<ShiftingActions>,
+        stored: Arc<dyn forge_host::integration_sign_out::StoredPlatformData>,
     ) -> ErasingDetail {
         cx.update(|cx| cx.set_global(Toasts::new()));
         let credentials = ScriptedCredentials::new(false, None);
@@ -1453,7 +1476,7 @@ mod sign_out {
                 std::collections::HashMap::new(),
             ),
             published: Arc::new(NothingBuffered),
-            stored: Arc::new(NoStoredRows),
+            stored,
             in_memory: vec![Arc::clone(&erased) as _],
         });
         let mut object = actions.object();
@@ -1479,6 +1502,55 @@ mod sign_out {
         settle(cx, &rt);
 
         assert_eq!(detail.erased.erased(), vec![PlatformId::Kick]);
+    }
+
+    #[gpui::test]
+    fn a_sign_out_whose_stored_data_erasure_is_pending_warns_and_still_signs_out(
+        cx: &mut TestAppContext,
+    ) {
+        crate::app::i18n::install_language(forge_storage::Language::En);
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = erasing_detail_over(
+            cx,
+            &rt,
+            &ShiftingActions::for_integration("kick", "x"),
+            Arc::new(LockedStoredRows),
+        );
+
+        detail.view.update(cx, |this, cx| {
+            this.request_disconnect(cx);
+            this.confirm_disconnect(cx);
+        });
+        settle(cx, &rt);
+
+        let (control_kept, connect_flow_open, display_name) =
+            detail.view.read_with(cx, |this, _| {
+                (
+                    this.ports.control.is_some(),
+                    this.sign_in.connect.is_some(),
+                    this.shown.display_name.clone(),
+                )
+            });
+        assert_eq!(
+            (
+                control_kept,
+                connect_flow_open,
+                cx.update(|cx| error_toasts(cx)),
+                warnings(cx)
+                    .iter()
+                    .map(|toast| toast.replace(crate::test_support::FORMAT_ISOLATES, ""))
+                    .collect::<Vec<_>>()
+            ),
+            (
+                false,
+                true,
+                0,
+                vec![format!(
+                    "Signed out of {display_name}, but the data stored for it could not be deleted yet. forge tries again at the next start."
+                )]
+            )
+        );
     }
 
     #[gpui::test]

@@ -115,6 +115,10 @@ impl PendingRevocations {
         }
     }
 
+    pub fn reach(&self, platform: PlatformId) -> Option<RevocationReach> {
+        self.revokers.get(&platform).map(|parked| parked.reach)
+    }
+
     pub async fn stage(&self, platform: PlatformId) -> Result<(), StorageError> {
         if !self.revokers.contains_key(&platform) {
             tracing::warn!(

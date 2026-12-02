@@ -16,7 +16,7 @@ use forge_types::{IntegrationId, PlatformId};
 use futures_util::future::BoxFuture;
 
 use crate::integrations::{BuiltinObject, ObsInstallSeed, VTubeInstallSeed};
-use crate::pending_revocation::PendingRevocations;
+use crate::pending_revocation::{PendingRevocations, RevocationReach};
 use crate::platform_credentials::PlatformCredentialManagers;
 
 const PERSIST_PUBLISHED_BUDGET: Duration = Duration::from_secs(10);
@@ -173,6 +173,10 @@ impl SignOutErasure {
         record_sign_out_intent(self.intents.as_ref(), platform).await?;
         self.stage_grants(platform).await;
         Ok(())
+    }
+
+    fn revokes_replaced_grant(&self, platform: PlatformId) -> bool {
+        self.revocations.reach(platform) != Some(RevocationReach::WholeGrant)
     }
 
     async fn stage_grants(&self, platform: PlatformId) {
@@ -367,7 +371,9 @@ impl SignOutEntry {
                 Ok(outcome)
             }
             Teardown::RebuildSlot => {
-                let erasing = erasure.zip(PlatformId::from_canonical(id.as_str()));
+                let erasing = erasure.zip(PlatformId::from_canonical(id.as_str())).filter(
+                    |(erasure, platform)| erases_data || erasure.revokes_replaced_grant(*platform),
+                );
                 match &erasing {
                     Some((erasure, platform)) if erases_data => erasure
                         .begin(*platform)

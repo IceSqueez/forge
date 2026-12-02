@@ -5,11 +5,13 @@ use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TypedField,
 };
-use forge_storage::{GlobalsRepo, StorageError, UserGlobalKey, UserGlobalsRepo};
+use forge_storage::{GlobalsRepo, StorageError, UserGlobalsRepo};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_globals_shared::AMOUNT;
-use super::core_users_shared::{USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login};
+use super::core_users_shared::{
+    USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login, user_global_key,
+};
 use crate::core_messages;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&USER_LOGIN, &VAR_NAME, &AMOUNT]);
@@ -90,14 +92,22 @@ impl SubActionRunner for CoreUsersIncrementVarRunner {
                 }
             };
 
-        let outcome = match self
-            .user_globals
-            .incr(
-                &UserGlobalKey::for_login(&broadcaster_id, &user_login, &var_name),
-                amount,
-            )
-            .await
+        let key = match user_global_key(
+            &broadcaster_id,
+            &user_login,
+            &var_name,
+            ctx.arg_stack,
+            self.user_globals.as_ref(),
+        )
+        .await
         {
+            Ok(key) => key,
+            Err(e) => {
+                return (timer.failed(core_messages::storage_failed(e).into()), None);
+            }
+        };
+
+        let outcome = match self.user_globals.incr(&key, amount).await {
             Ok(_) => SubActionOutcome::Success,
             Err(StorageError::TypeMismatch { .. }) => {
                 SubActionOutcome::Failed(core_messages::user_variable_not_numeric().into())

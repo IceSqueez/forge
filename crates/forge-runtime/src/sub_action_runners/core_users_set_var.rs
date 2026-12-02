@@ -5,10 +5,12 @@ use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TextEditor, TextField, TypedField,
 };
-use forge_storage::{GlobalsRepo, UserGlobalKey, UserGlobalsRepo};
+use forge_storage::{GlobalsRepo, UserGlobalsRepo};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
-use super::core_users_shared::{USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login};
+use super::core_users_shared::{
+    USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login, user_global_key,
+};
 use crate::core_messages;
 
 const VALUE: TextField = TextField {
@@ -98,14 +100,22 @@ impl SubActionRunner for CoreUsersSetVarRunner {
                 }
             };
 
-        let outcome = match self
-            .user_globals
-            .set(
-                &UserGlobalKey::for_login(&broadcaster_id, &user_login, &var_name),
-                value,
-            )
-            .await
+        let key = match user_global_key(
+            &broadcaster_id,
+            &user_login,
+            &var_name,
+            ctx.arg_stack,
+            self.user_globals.as_ref(),
+        )
+        .await
         {
+            Ok(key) => key,
+            Err(e) => {
+                return (timer.failed(core_messages::storage_failed(e).into()), None);
+            }
+        };
+
+        let outcome = match self.user_globals.set(&key, value).await {
             Ok(()) => SubActionOutcome::Success,
             Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
         };

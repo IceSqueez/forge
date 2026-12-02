@@ -1,6 +1,8 @@
-use forge_registry::{TemplateField, TextEditor, TextField};
-use forge_storage::{GlobalsRepo, StorageError};
-use forge_types::{ArgStack, MessageRef, variable_references};
+use forge_registry::{
+    ActorRole, ActorSlot, CanonicalVariable, TemplateField, TextEditor, TextField,
+};
+use forge_storage::{GlobalsRepo, StorageError, UserGlobalKey, UserGlobalsRepo};
+use forge_types::{ArgStack, MessageRef, PlatformId, Variant, variable_references};
 
 use crate::core_messages;
 
@@ -51,17 +53,75 @@ pub(super) fn resolve_user_login(
     {
         return Err(core_messages::user_login_unset(missing));
     }
-    let interpolated = arg_stack.interpolate(template);
-    let trimmed = interpolated.trim();
-    let login = trimmed
-        .strip_prefix('@')
-        .unwrap_or(trimmed)
-        .trim_start()
-        .to_lowercase();
+    let login = normalized_login(&arg_stack.interpolate(template));
     if login.is_empty() {
         Err(core_messages::user_login_empty())
     } else {
         Ok(login)
+    }
+}
+
+fn normalized_login(raw: &str) -> String {
+    let trimmed = raw.trim();
+    trimmed
+        .strip_prefix('@')
+        .unwrap_or(trimmed)
+        .trim_start()
+        .to_lowercase()
+}
+
+pub(super) async fn user_global_key(
+    broadcaster_id: &str,
+    login: &str,
+    var_name: &str,
+    arg_stack: &ArgStack,
+    user_globals: &dyn UserGlobalsRepo,
+) -> Result<UserGlobalKey, StorageError> {
+    let viewer = match context_viewer(login, arg_stack) {
+        Some(viewer) => Some(viewer),
+        None => {
+            user_globals
+                .find_viewer(login, actor_platform(arg_stack, ActorRole::Principal))
+                .await?
+        }
+    };
+    let Some((platform, viewer_id)) = viewer else {
+        return Ok(UserGlobalKey::for_login(broadcaster_id, login, var_name));
+    };
+    user_globals
+        .adopt_login(platform, &viewer_id, login)
+        .await?;
+    Ok(UserGlobalKey::for_viewer(
+        broadcaster_id,
+        platform,
+        &viewer_id,
+        var_name,
+    ))
+}
+
+fn context_viewer(login: &str, arg_stack: &ArgStack) -> Option<(PlatformId, String)> {
+    ActorRole::ALL.into_iter().find_map(|role| {
+        let names_login = [ActorSlot::Login, ActorSlot::Name]
+            .into_iter()
+            .filter_map(|slot| actor_text(arg_stack, role, slot))
+            .any(|name| normalized_login(name) == login);
+        if !names_login {
+            return None;
+        }
+        let platform = actor_platform(arg_stack, role)?;
+        let viewer_id = actor_text(arg_stack, role, ActorSlot::Id)?;
+        Some((platform, viewer_id.to_owned()))
+    })
+}
+
+fn actor_platform(arg_stack: &ArgStack, role: ActorRole) -> Option<PlatformId> {
+    actor_text(arg_stack, role, ActorSlot::Platform).and_then(PlatformId::from_wire)
+}
+
+fn actor_text(arg_stack: &ArgStack, role: ActorRole, slot: ActorSlot) -> Option<&str> {
+    match arg_stack.get(CanonicalVariable::actor(role, slot).name()) {
+        Some(Variant::String(value)) if !value.trim().is_empty() => Some(value.trim()),
+        _ => None,
     }
 }
 

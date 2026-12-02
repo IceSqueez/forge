@@ -42,6 +42,12 @@ impl EditSubActionForm {
             grid_items.push((half, element));
         }
 
+        grid_items.extend(
+            self.overlay_content_notes(palette, density, cx)
+                .into_iter()
+                .map(|note| (false, note)),
+        );
+
         (
             field_grid_layout(grid_items, palette, density, cx),
             rejection_shown_inline,
@@ -221,7 +227,7 @@ fn show_media_helper(key: &str) -> Option<String> {
     (key == SHOW_IMAGE || key == SHOW_SOUND).then(|| tr!("actions_overlay_show_media_helper"))
 }
 
-fn with_field_warning(
+pub(super) fn with_field_warning(
     element: AnyElement,
     warning: String,
     palette: &ForgePalette,
@@ -243,7 +249,7 @@ fn with_field_warning(
         .into_any_element()
 }
 
-fn with_field_helper(
+pub(super) fn with_field_helper(
     element: AnyElement,
     helper: String,
     palette: &ForgePalette,

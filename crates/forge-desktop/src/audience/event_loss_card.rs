@@ -1,16 +1,17 @@
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
     Spacing, card, icon, scaled, spacing, status_dot, tr,
 };
 use forge_runtime::ConsumerLoss;
-use gpui::{AnyElement, App, IntoElement, Pixels, Rgba, div, prelude::*, px};
+use gpui::{AnyElement, App, IntoElement, Pixels, Rems, Rgba, div, prelude::*, px};
 
 use crate::audience::event_loss::{EventLoss, breakdown, consumer_label, tier_label};
 
-const HEADER_ICON: Pixels = px(14.0);
-const ROW_DOT: Pixels = px(6.0);
+const HEADER_ICON: Rems = design_rems(14.0);
+const ROW_DOT: Rems = design_rems(6.0);
 const ROW_PAD_V: Pixels = px(5.0);
-const TIER_W: Pixels = px(72.0);
+const TIER_W: Rems = design_rems(72.0);
 
 fn row_color(row: &ConsumerLoss, palette: &ForgePalette) -> Rgba {
     if row.loss.priority_dropped > 0 {

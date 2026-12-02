@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_components::RevealsFocusIn;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Icon, Radius, Spacing, drive_overlay_focus, empty_state,
     radius, spacing, tr,
@@ -10,8 +11,8 @@ use forge_components::{
 use forge_platform_core::{BanListSource, BanPageToken, ViewerRestriction};
 use forge_runtime::{ActionEngineHandle, EventBus};
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Pixels, ScrollHandle,
-    Subscription, Task, Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Rems, ScrollHandle, Subscription,
+    Task, Window, div, prelude::*, px,
 };
 
 use super::ban_labels::changed_platforms;
@@ -36,7 +37,7 @@ use row_keys::{BanCursor, RowMenu};
 const BAN_RELIST_DEBOUNCE: Duration = Duration::from_millis(750);
 const UNBAN_RELIST_SUPPRESSION: Duration = Duration::from_secs(5);
 const ROWS_ALWAYS_SHOWN: usize = 6;
-const LONG_GROUP_MIN_H: Pixels = px(240.0);
+const LONG_GROUP_MIN_H: Rems = design_rems(240.0);
 const PLATFORM_ORDER: [PlatformId; 3] = [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick];
 
 pub(crate) enum BannedPanelEvent {

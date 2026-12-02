@@ -1,4 +1,4 @@
-use forge_components::design_px;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Spacing,
     empty_state, ghost_button, scaled, secondary_button, spacing, status_dot, tooltip_builder, tr,
@@ -7,8 +7,8 @@ use forge_platform_core::{BanDuration, UnbanAbility};
 use forge_storage::BAN_LEDGER_LIST_CAP;
 use forge_types::PlatformId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, Pixels, SharedString, div, prelude::*, px,
-    uniform_list,
+    AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rems, SharedString, div, prelude::*,
+    px, uniform_list,
 };
 
 use super::BannedPanel;
@@ -21,13 +21,13 @@ use crate::integrations::integration_catalog::platform_display_name;
 use crate::integrations::integration_disabled::disclaimer_line;
 use crate::integrations::platform_visuals::platform_color;
 
-const GROUP_DOT: Pixels = px(6.0);
+const GROUP_DOT: Rems = design_rems(6.0);
 const ROW_HEIGHT: Pixels = px(38.0);
-const NAME_COLUMN_W: Pixels = px(160.0);
-const MODERATOR_COLUMN_W: Pixels = px(130.0);
-const BANNED_AT_COLUMN_W: Pixels = px(90.0);
-const EXPIRY_COLUMN_W: Pixels = px(170.0);
-const UNBAN_COLUMN_W: Pixels = px(84.0);
+const NAME_COLUMN_W: Rems = design_rems(160.0);
+const MODERATOR_COLUMN_W: Rems = design_rems(130.0);
+const BANNED_AT_COLUMN_W: Rems = design_rems(90.0);
+const EXPIRY_COLUMN_W: Rems = design_rems(170.0);
+const UNBAN_COLUMN_W: Rems = design_rems(84.0);
 
 impl BannedPanel {
     fn render_note(text: impl Into<SharedString>, color: gpui::Rgba, cx: &App) -> AnyElement {
@@ -123,7 +123,7 @@ impl BannedPanel {
     }
 
     fn render_column_header(palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
-        let cell = |label: String, width: Option<Pixels>| {
+        let cell = |label: String, width: Option<Rems>| {
             let base = div()
                 .font_family(cx.mono_family())
                 .text_size(FONT_XXS)
@@ -222,12 +222,7 @@ impl BannedPanel {
         shown.into_any_element()
     }
 
-    fn ban_text_cell(
-        text: String,
-        color: gpui::Rgba,
-        width: Option<Pixels>,
-        cx: &App,
-    ) -> gpui::Div {
+    fn ban_text_cell(text: String, color: gpui::Rgba, width: Option<Rems>, cx: &App) -> gpui::Div {
         let base = div()
             .font_family(cx.body_family())
             .text_size(FONT_XS)
@@ -443,7 +438,7 @@ impl BannedPanel {
             }),
         )
         .track_scroll(&group.row_scroll)
-        .h(design_px(scaled(ROW_HEIGHT, density)) * group.rows.len())
+        .h(scaled(ROW_HEIGHT, density) * group.rows.len() as f32)
         .min_h(px(0.0));
         let more = group.next.as_ref().map(|_| {
             let failed = group

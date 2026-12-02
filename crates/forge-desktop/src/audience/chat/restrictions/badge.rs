@@ -4,7 +4,7 @@ use forge_components::{
 use forge_platform_core::BanDuration;
 use forge_types::PlatformId;
 use gpui::{
-    ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, StatefulInteractiveElement,
+    ElementId, InteractiveElement, IntoElement, ParentElement, Rems, StatefulInteractiveElement,
     Styled, div,
 };
 use time::OffsetDateTime;
@@ -58,7 +58,7 @@ impl RestrictionBadge {
     pub(crate) fn render(
         &self,
         id: ElementId,
-        size: Pixels,
+        size: Rems,
         palette: &ForgePalette,
     ) -> impl IntoElement + use<> {
         let (glyph, color) = match self.tone {

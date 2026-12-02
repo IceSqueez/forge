@@ -5,24 +5,25 @@ use super::viewer_drawer::ViewerDrawer;
 use super::viewer_follow::follow_display;
 use crate::audience::chat_drawer::{DASH, SubStatus, ViewerSummary};
 use crate::integrations::platform_visuals::{BadgeKind, badge_color, badge_label};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_MD, FONT_SM, FONT_XS, FONT_XXS, ForgePalette,
     Icon, KeyActivated, Radius, Spacing, avatar_tile, badge, ghost_button_with_icon, radius,
     spacing, tr,
 };
 use gpui::{
-    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, Rgba,
+    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, FontWeight, Rems, Rgba,
     SharedString, Window, div, prelude::*, px,
 };
 
-const AVATAR_DETAIL: Pixels = px(38.0);
-const DRAWER_ICON: Pixels = px(11.0);
-const BADGE_DETAIL: Pixels = px(9.0);
+const AVATAR_DETAIL: Rems = design_rems(38.0);
+const DRAWER_ICON: Rems = design_rems(11.0);
+const BADGE_DETAIL: Rems = design_rems(9.0);
 
 pub(super) fn viewer_avatar(
     letter: char,
     color: Rgba,
-    size: Pixels,
+    size: Rems,
     corner: Radius,
     font: impl Into<AbsoluteLength>,
     palette: &ForgePalette,
@@ -35,7 +36,7 @@ pub(super) fn viewer_avatar(
 
 pub(super) fn drawer_role_badge(
     kind: BadgeKind,
-    size: Pixels,
+    size: Rems,
     palette: &ForgePalette,
 ) -> impl IntoElement {
     badge(

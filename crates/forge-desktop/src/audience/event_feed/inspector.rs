@@ -8,7 +8,7 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, DateShape, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, SheetWidth, Spacing, badge, fmt_display, icon, radius, spacing, tr,
 };
-use gpui::{App, ClickEvent, Context, Pixels, Rgba, div, prelude::*, px};
+use gpui::{App, ClickEvent, Context, Pixels, Rgba, div, prelude::*};
 
 impl EventFeedView {
     pub(super) fn render_inspector(
@@ -300,7 +300,7 @@ const JSON_INDENT_PX: f32 = 10.0;
 fn json_line(indent: usize, children: Vec<gpui::AnyElement>) -> gpui::AnyElement {
     div()
         .flex()
-        .pl(px(indent as f32 * JSON_INDENT_PX))
+        .pl(design_rems(indent as f32 * JSON_INDENT_PX))
         .children(children)
         .into_any_element()
 }

@@ -1,10 +1,11 @@
 use super::*;
 use crate::integrations::integration_catalog::{connection_strip_mark, tint_color};
 use forge_components::ActivePresentation;
+use forge_components::design_rems;
 use forge_types::IntegrationId;
-use gpui::App;
+use gpui::{App, Rems};
 
-const BAR_H: gpui::Pixels = px(40.0);
+const BAR_H: Rems = design_rems(40.0);
 const HEALTH_STAT_GAP: gpui::Pixels = px(3.0);
 
 pub(super) struct GlanceCounts {

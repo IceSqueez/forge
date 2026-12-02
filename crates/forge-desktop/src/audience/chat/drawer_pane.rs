@@ -7,6 +7,7 @@ use super::viewer_drawer::{ViewerDrawer, ViewerDrawerEvent};
 use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_drawer::{ViewerSummary, author_summary, current_name, selected_summary};
+use forge_components::design_rems;
 use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, MenuPlacement,
@@ -14,16 +15,16 @@ use forge_components::{
     menu_item, spacing, tr,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, Pixels, ScrollStrategy, SharedString, Window,
-    div, prelude::*, px, uniform_list,
+    AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rems, ScrollStrategy, SharedString,
+    Window, div, prelude::*, px, uniform_list,
 };
 
 const DRAWER_MIN: Pixels = px(260.0);
 const DRAWER_MAX: Pixels = px(520.0);
-const AVATAR_ROW: Pixels = px(22.0);
-const ROW_STRIPE: Pixels = px(2.0);
-const VIEWERS_ICON: Pixels = px(13.0);
-const BADGE_ROW: Pixels = px(8.5);
+const AVATAR_ROW: Rems = design_rems(22.0);
+const ROW_STRIPE: Rems = design_rems(2.0);
+const VIEWERS_ICON: Rems = design_rems(13.0);
+const BADGE_ROW: Rems = design_rems(8.5);
 
 impl NavigableList for ViewerDrawer {
     fn step_list(&mut self, step: ListStep, cx: &mut Context<Self>) {

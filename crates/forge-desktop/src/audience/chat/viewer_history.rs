@@ -3,14 +3,14 @@ use std::sync::Arc;
 
 use forge_components::{
     ActivePresentation, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, ModalSize, OverlayPosition,
-    Spacing, fmt_display_relative, ghost_button, modal, overlay, spacing, tr,
+    Spacing, design_rems, fmt_display_relative, ghost_button, modal, overlay, spacing, tr,
 };
 use forge_storage::{
     ChatAuthorKey, ChatAuthorPage, ChatAuthorTally, ChatHistoryCursor, ChatHistoryRepo,
 };
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, IntoElement, ListAlignment,
-    ListScrollEvent, ListSizingBehavior, ListState, Pixels, Render, Rgba, SharedString,
+    ListScrollEvent, ListSizingBehavior, ListState, Pixels, Rems, Render, Rgba, SharedString,
     Subscription, Task, Window, div, list, prelude::*, px,
 };
 
@@ -22,7 +22,8 @@ use crate::integrations::integration_catalog::platform_display_name;
 
 const HISTORY_PAGE_SIZE: usize = 100;
 const HISTORY_PREFETCH_ROWS: usize = 25;
-const HISTORY_MAX_H: Pixels = px(420.0);
+const HISTORY_MAX_H: Rems = design_rems(420.0);
+const HISTORY_LIST_OVERDRAW: Pixels = px(420.0);
 const PENDING_ROW_TEXT: &str = "...";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +133,7 @@ impl ViewerHistory {
             this.sync_rows(cx);
             cx.notify();
         });
-        let list_state = ListState::new(0, ListAlignment::Top, HISTORY_MAX_H);
+        let list_state = ListState::new(0, ListAlignment::Top, HISTORY_LIST_OVERDRAW);
         list_state.set_scroll_handler(cx.listener(|this, event: &ListScrollEvent, _, cx| {
             this.on_scrolled(event.visible_range.end, cx);
         }));

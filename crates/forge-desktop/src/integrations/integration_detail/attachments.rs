@@ -45,7 +45,7 @@ impl IntegrationDetail {
         self.sign_in._twitch_bot_subs = vec![
             cx.subscribe(
                 &section,
-                |this, _section, _: &StreamerSignInRequested, cx| this.sign_out(cx),
+                |this, _section, _: &StreamerSignInRequested, cx| this.reauthorize(cx),
             ),
             cx.observe(&section, |_, _, cx| cx.notify()),
         ];

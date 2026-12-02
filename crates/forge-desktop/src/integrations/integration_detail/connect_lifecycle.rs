@@ -14,6 +14,12 @@ use forge_types::PlatformId;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;
 
+#[derive(Clone, Copy)]
+enum CredentialRelease {
+    SignOut,
+    Reauthorize,
+}
+
 impl IntegrationDetail {
     pub(super) fn open_connect_flow(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         let launch = ConnectFlowLaunch {
@@ -103,11 +109,23 @@ impl IntegrationDetail {
     }
 
     pub(super) fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.release_credentials(CredentialRelease::SignOut, cx);
+    }
+
+    pub(super) fn reauthorize(&mut self, cx: &mut Context<Self>) {
+        self.release_credentials(CredentialRelease::Reauthorize, cx);
+    }
+
+    fn release_credentials(&mut self, release: CredentialRelease, cx: &mut Context<Self>) {
         if self.live.signing_out {
             return;
         }
         let Some(entry) = self.services.sign_out.entry(self.ports.status.id()) else {
             return;
+        };
+        let entry = match release {
+            CredentialRelease::SignOut => entry,
+            CredentialRelease::Reauthorize => entry.keeping_platform_data(),
         };
         let control = self.ports.control.clone();
         self.live.signing_out = true;

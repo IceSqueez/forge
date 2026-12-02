@@ -96,7 +96,7 @@ impl IntegrationDetail {
                 self.on_header_action(HeaderAction::Settings, window, cx)
             }
             CredentialRecovery::ReplaceCredentials | CredentialRecovery::SignInAgain => {
-                self.sign_out(cx)
+                self.reauthorize(cx)
             }
         }
     }

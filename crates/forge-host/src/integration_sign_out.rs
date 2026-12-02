@@ -340,6 +340,13 @@ pub struct SignOutEntry {
 }
 
 impl SignOutEntry {
+    pub fn keeping_platform_data(self) -> Self {
+        Self {
+            erasure: None,
+            ..self
+        }
+    }
+
     pub async fn run(
         self,
         control: Option<Arc<dyn BuiltinControl>>,

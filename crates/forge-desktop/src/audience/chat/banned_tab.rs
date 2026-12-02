@@ -484,7 +484,8 @@ mod tests {
             Some(Arc::clone(&source)),
         )]);
         let bus = EventBus::new(Arc::new(StubEventLog));
-        let (view, vcx) = mount_under_root(cx, &rt, |view| view.with_ban_list(builtins, bus));
+        let (view, vcx) =
+            mount_under_root(cx, &rt, |view, cx| view.with_ban_list(builtins, bus, cx));
 
         click_tab(vcx, &view, ChatTab::Banned);
         settle(vcx, &rt);

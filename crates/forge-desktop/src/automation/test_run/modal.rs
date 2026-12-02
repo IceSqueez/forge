@@ -1119,7 +1119,7 @@ fn row_status_from_done(done: &SubActionDone) -> RowStatus {
 }
 
 #[cfg(test)]
-pub(in crate::automation::actions_screen) mod tests {
+pub(crate) mod tests {
     use forge_components::Toasts;
     use forge_registry::{RunContext, StepTimer, SubActionRegistry};
     use forge_runtime::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
@@ -1128,6 +1128,7 @@ pub(in crate::automation::actions_screen) mod tests {
         Action, IntegrationId, SubActionConfig, SubActionTelemetry, UserText,
         integration_disabled_message,
     };
+    use gpui::Entity;
     use std::cell::RefCell;
     use std::rc::Rc;
     use tokio::sync::watch;
@@ -1229,17 +1230,17 @@ pub(in crate::automation::actions_screen) mod tests {
         )
     }
 
-    pub(in crate::automation::actions_screen) struct WatchedRig {
-        pub(in crate::automation::actions_screen) rt: tokio::runtime::Runtime,
-        pub(in crate::automation::actions_screen) bus: Arc<EventBus>,
-        pub(in crate::automation::actions_screen) scheduler: QueueSchedulerHandle,
-        pub(in crate::automation::actions_screen) action: Action,
+    pub(crate) struct WatchedRig {
+        pub(crate) rt: tokio::runtime::Runtime,
+        pub(crate) bus: Arc<EventBus>,
+        pub(crate) scheduler: QueueSchedulerHandle,
+        pub(crate) action: Action,
         gate: watch::Sender<bool>,
         _provider: Sandboxed<Arc<dyn DataProvider>>,
     }
 
     impl WatchedRig {
-        pub(in crate::automation::actions_screen) fn new(cx: &mut gpui::TestAppContext) -> Self {
+        pub(crate) fn new(cx: &mut gpui::TestAppContext) -> Self {
             crate::app::i18n::install_language(forge_storage::Language::En);
             cx.update(|cx| cx.set_global(Toasts::new()));
             let rt = runtime();
@@ -1271,7 +1272,7 @@ pub(in crate::automation::actions_screen) mod tests {
             }
         }
 
-        pub(in crate::automation::actions_screen) fn open_gate(&self) {
+        pub(crate) fn open_gate(&self) {
             self.gate.send_replace(true);
         }
 
@@ -1294,7 +1295,7 @@ pub(in crate::automation::actions_screen) mod tests {
             })
         }
 
-        pub(in crate::automation::actions_screen) fn settle_until(
+        pub(crate) fn settle_until(
             &self,
             cx: &mut gpui::TestAppContext,
             reached: impl FnMut(&mut gpui::TestAppContext) -> bool,
@@ -1302,7 +1303,7 @@ pub(in crate::automation::actions_screen) mod tests {
             settle_until(cx, &self.rt, reached);
         }
 
-        pub(in crate::automation::actions_screen) fn settle_until_step_runs(
+        pub(crate) fn settle_until_step_runs(
             &self,
             cx: &mut gpui::TestAppContext,
             modal: &Entity<TestRunModal>,
@@ -1311,7 +1312,7 @@ pub(in crate::automation::actions_screen) mod tests {
         }
     }
 
-    pub(in crate::automation::actions_screen) fn step_runs(modal: &TestRunModal, _: &App) -> bool {
+    pub(crate) fn step_runs(modal: &TestRunModal, _: &App) -> bool {
         matches!(modal.run, RunControl::Live(_))
             && matches!(modal.rows[0].status, RowStatus::Running)
     }
@@ -1320,16 +1321,11 @@ pub(in crate::automation::actions_screen) mod tests {
         matches!(modal.run, RunControl::Ended | RunControl::Refused)
     }
 
-    pub(in crate::automation::actions_screen) fn press_run_again(
-        modal: &mut TestRunModal,
-        cx: &mut Context<TestRunModal>,
-    ) {
+    pub(crate) fn press_run_again(modal: &mut TestRunModal, cx: &mut Context<TestRunModal>) {
         modal.run_test_again(cx);
     }
 
-    pub(in crate::automation::actions_screen) fn toasts(
-        cx: &mut gpui::TestAppContext,
-    ) -> Vec<(ToastKind, String)> {
+    pub(crate) fn toasts(cx: &mut gpui::TestAppContext) -> Vec<(ToastKind, String)> {
         cx.update(|cx| {
             cx.global::<Toasts>()
                 .items()

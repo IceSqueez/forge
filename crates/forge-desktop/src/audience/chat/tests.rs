@@ -326,7 +326,7 @@ pub(super) fn mount_in_window<'a>(
 pub(super) fn mount_under_root<'a>(
     cx: &'a mut TestAppContext,
     rt: &tokio::runtime::Runtime,
-    decorate: impl FnOnce(ChatView) -> ChatView,
+    decorate: impl FnOnce(ChatView, &mut Context<ChatView>) -> ChatView,
 ) -> (Entity<ChatView>, &'a mut VisualTestContext) {
     install_language(Language::En);
     install_presentation(cx);
@@ -335,13 +335,14 @@ pub(super) fn mount_under_root<'a>(
     let feed = cx.update(capped_feed);
     let (view, vcx) = crate::test_support::open_under_root(cx, |cx| {
         cx.new(|cx| {
-            decorate(new_view(
+            let view = new_view(
                 feed,
                 rt,
                 MockChatHistoryRepo::new(),
                 MockVoiceAliasRepo::new(),
                 cx,
-            ))
+            );
+            decorate(view, cx)
         })
     });
     (view, vcx)
@@ -824,7 +825,7 @@ fn the_keyboard_opens_the_user_menu_on_the_drawer_cursor_and_replies_from_it(
     cx: &mut TestAppContext,
 ) {
     let rt = runtime();
-    let (view, vcx) = mount_under_root(cx, &rt, |view| view);
+    let (view, vcx) = mount_under_root(cx, &rt, |view, _| view);
     let feed = view.read_with(vcx, |view, cx| view.timeline.read(cx).feed.clone());
     let mut said = message(1, false);
     said.author_id = Some("42".into());

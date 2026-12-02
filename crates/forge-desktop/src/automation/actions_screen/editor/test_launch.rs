@@ -89,7 +89,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::automation::actions_screen::test_run::tests::{WatchedRig, press_run_again, toasts};
+    use crate::automation::test_run::{WatchedRig, press_run_again, toasts};
     use crate::test_support::{ActionsRepos, StubActions, actions_deps, test_backend};
 
     fn editor_over(cx: &mut gpui::TestAppContext, rig: &WatchedRig) -> Entity<ActionEditor> {

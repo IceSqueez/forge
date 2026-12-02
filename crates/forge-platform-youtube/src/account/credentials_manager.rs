@@ -176,6 +176,25 @@ impl YouTubeCredentialsManager {
         Ok(latest)
     }
 
+    pub async fn revoke_grants(&self) -> Result<(), PlatformError> {
+        let _guard = self.refresh.exclusive().await;
+        let Some(stored) = self.store().load().await? else {
+            return Ok(());
+        };
+        let outcome = self
+            .oauth_client()
+            .revoke_until_dead(stored.refresh_token.expose())
+            .await;
+        match &outcome {
+            Ok(()) => tracing::info!("youtube grant revoked"),
+            Err(PlatformError::Http { status, .. }) => {
+                tracing::warn!(status = *status, "youtube grant revoke failed");
+            }
+            Err(error) => tracing::warn!(error = %error, "youtube grant revoke failed"),
+        }
+        outcome
+    }
+
     pub async fn clear(&self) -> Result<(), PlatformError> {
         let _guard = self.refresh.exclusive().await;
         self.store().clear().await?;

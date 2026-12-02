@@ -14,6 +14,7 @@ use serde::Deserialize;
 
 use crate::vocabulary::INTEGRATION_ID as PLATFORM;
 const TOKEN_PATH: &str = "/token";
+const REVOKE_PATH: &str = "/revoke";
 
 const AUTHORIZATION_CODE_GRANT_TYPE: &str = "authorization_code";
 const REFRESH_GRANT_TYPE: &str = "refresh_token";
@@ -107,6 +108,24 @@ impl GoogleOAuthClient {
             Err(failure) => Err(oauth_error(failure)),
         }
     }
+}
+
+impl GoogleOAuthClient {
+    pub(crate) async fn revoke_until_dead(&self, token: &str) -> Result<(), PlatformError> {
+        let form = FormBody::new().secret_field("token", Secret::new(token));
+        let request = GatewayRequest::post(REVOKE_PATH)
+            .label(REVOKE_PATH)
+            .body(form);
+        match self.gateway.send(request).await {
+            Ok(_) => Ok(()),
+            Err(failure) if is_invalid_token(&failure) => Ok(()),
+            Err(failure) => Err(oauth_error(failure)),
+        }
+    }
+}
+
+fn is_invalid_token(failure: &GatewayFailure) -> bool {
+    matches!(failure, GatewayFailure::ClientRejected { status, .. } if *status == BAD_REQUEST)
 }
 
 fn is_invalid_grant(failure: &GatewayFailure) -> bool {

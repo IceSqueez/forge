@@ -386,7 +386,10 @@ mod tests {
     use forge_types::PlatformId;
     use time::OffsetDateTime;
 
-    use super::{ReadTicket, Restriction, RestrictionBook};
+    use super::{
+        RETRY_ATTEMPTS, RETRY_FIRST_WAIT, RETRY_LONGEST_WAIT, ReadTicket, Restriction,
+        RestrictionBook, retry_wait,
+    };
 
     const TWITCH: PlatformId = PlatformId::Twitch;
     const KICK: PlatformId = PlatformId::Kick;
@@ -927,6 +930,202 @@ mod tests {
         assert_eq!(
             (book.restriction(TWITCH, "a"), book.restriction(KICK, "a")),
             (None, Some(restricted(BanDuration::Permanent)))
+        );
+    }
+
+    fn fail_read(book: &mut RestrictionBook, viewer_id: &str, reason: BanListUnavailable) {
+        book.reread(TWITCH, viewer_id);
+        let ticket = book.take_batch(TWITCH).expect("a read starts");
+        book.apply_read(
+            TWITCH,
+            &ticket,
+            RestrictionStatusOutcome::Unavailable(reason),
+            now(),
+        );
+    }
+
+    fn fail_transport(book: &mut RestrictionBook, viewer_id: &str) {
+        fail_read(book, viewer_id, BanListUnavailable::Transport);
+    }
+
+    #[test]
+    fn consecutive_transport_failures_wait_longer_each_time_up_to_the_cap() {
+        let mut book = RestrictionBook::default();
+        let secs = Duration::from_secs;
+
+        let waits: Vec<Option<Duration>> = (0..RETRY_ATTEMPTS)
+            .map(|_| {
+                fail_transport(&mut book, "a");
+                book.retry_wait(TWITCH, now())
+            })
+            .collect();
+
+        assert_eq!(RETRY_FIRST_WAIT, secs(15));
+        assert_eq!(
+            waits,
+            [15, 30, 60, 120, 240, 300, 300, 300].map(|s| Some(secs(s)))
+        );
+        assert_eq!(RETRY_LONGEST_WAIT, secs(300));
+    }
+
+    #[test]
+    fn the_wait_never_overflows_however_many_failures_pile_up() {
+        for failures in [32, 33, 64, u32::MAX] {
+            assert_eq!(retry_wait(failures), RETRY_LONGEST_WAIT, "{failures}");
+        }
+        assert_eq!(retry_wait(1), RETRY_FIRST_WAIT);
+    }
+
+    #[test]
+    fn retrying_stops_after_the_attempt_budget_of_consecutive_failures() {
+        let mut book = RestrictionBook::default();
+        for _ in 0..RETRY_ATTEMPTS {
+            fail_transport(&mut book, "a");
+        }
+        let last_scheduled = book.retry_wait(TWITCH, now());
+
+        fail_transport(&mut book, "a");
+
+        assert!(last_scheduled.is_some());
+        assert_eq!(book.retry_wait(TWITCH, now()), None);
+    }
+
+    #[test]
+    fn a_platform_running_again_restarts_the_backoff_from_the_first_wait() {
+        let mut book = RestrictionBook::default();
+        for _ in 0..=RETRY_ATTEMPTS {
+            fail_transport(&mut book, "a");
+        }
+
+        book.retry_unanswered(TWITCH);
+        fail_transport(&mut book, "a");
+
+        assert_eq!(book.retry_wait(TWITCH, now()), Some(RETRY_FIRST_WAIT));
+    }
+
+    #[test]
+    fn a_successful_read_resets_the_failure_count() {
+        let mut book = RestrictionBook::default();
+        for _ in 0..3 {
+            fail_transport(&mut book, "a");
+        }
+        let ticket = read(&mut book, TWITCH, &["b"]);
+        book.apply_read(TWITCH, &ticket, answer(vec![]), now());
+
+        fail_transport(&mut book, "a");
+
+        assert_eq!(book.retry_wait(TWITCH, now()), Some(RETRY_FIRST_WAIT));
+    }
+
+    #[test]
+    fn only_a_transport_failure_schedules_a_retry() {
+        for reason in [
+            BanListUnavailable::MissingScope,
+            BanListUnavailable::NotConnected,
+            BanListUnavailable::QuotaExhausted,
+        ] {
+            let mut book = RestrictionBook::default();
+
+            fail_read(&mut book, "a", reason);
+
+            assert_eq!(book.retry_wait(TWITCH, now()), None, "{reason:?}");
+        }
+    }
+
+    #[test]
+    fn a_non_transport_failure_cancels_a_retry_already_scheduled() {
+        let mut book = RestrictionBook::default();
+        fail_transport(&mut book, "a");
+
+        fail_read(&mut book, "b", BanListUnavailable::MissingScope);
+
+        assert_eq!(book.retry_wait(TWITCH, now()), None);
+    }
+
+    #[test]
+    fn no_retry_is_waited_for_when_every_failed_viewer_is_already_known() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", Restriction::Clear);
+
+        fail_transport(&mut book, "a");
+
+        assert_eq!(book.retry_wait(TWITCH, now()), None);
+        assert_eq!(book.retry_wait(KICK, now()), None);
+    }
+
+    #[test]
+    fn the_wait_shrinks_as_time_passes_and_is_zero_once_overdue() {
+        let mut book = RestrictionBook::default();
+        fail_transport(&mut book, "a");
+
+        let after = |secs| book.retry_wait(TWITCH, now() + Duration::from_secs(secs));
+
+        assert_eq!(after(5), Some(Duration::from_secs(10)));
+        assert_eq!(after(15), Some(Duration::ZERO));
+        assert_eq!(after(90), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn parked_viewers_are_requeued_only_once_the_retry_is_due() {
+        let mut book = RestrictionBook::default();
+        fail_transport(&mut book, "a");
+        let due = now() + RETRY_FIRST_WAIT;
+
+        let early = book.retry_if_due(TWITCH, due - Duration::from_millis(1));
+        let queued_early = batch(&mut book, TWITCH);
+        let on_time = book.retry_if_due(TWITCH, due);
+
+        assert!(!early);
+        assert_eq!(queued_early, None);
+        assert!(on_time);
+        assert_eq!(batch(&mut book, TWITCH), Some(vec!["a".to_owned()]));
+    }
+
+    #[test]
+    fn a_due_retry_fires_once_and_not_again_until_another_failure() {
+        let mut book = RestrictionBook::default();
+        fail_transport(&mut book, "a");
+        let later = now() + RETRY_LONGEST_WAIT;
+        assert!(book.retry_if_due(TWITCH, later));
+        batch(&mut book, TWITCH);
+
+        assert!(!book.retry_if_due(TWITCH, later));
+        assert!(!book.retry_if_due(KICK, later));
+    }
+
+    #[test]
+    fn a_spent_retry_budget_never_comes_due() {
+        let mut book = RestrictionBook::default();
+        for _ in 0..=RETRY_ATTEMPTS {
+            fail_transport(&mut book, "a");
+        }
+
+        assert!(!book.retry_if_due(TWITCH, now() + RETRY_LONGEST_WAIT));
+    }
+
+    #[test]
+    fn an_unavailable_reason_is_reported_once_per_platform_until_it_runs_again() {
+        let mut book = RestrictionBook::default();
+        let scope = BanListUnavailable::MissingScope;
+
+        let first = book.first_report_of(TWITCH, scope);
+        let repeat = book.first_report_of(TWITCH, scope);
+        let other_reason = book.first_report_of(TWITCH, BanListUnavailable::QuotaExhausted);
+        let other_platform = book.first_report_of(KICK, scope);
+        book.retry_unanswered(TWITCH);
+        let after_rerun = book.first_report_of(TWITCH, scope);
+        let kick_untouched = book.first_report_of(KICK, scope);
+
+        assert_eq!(
+            [
+                first,
+                repeat,
+                other_reason,
+                other_platform,
+                after_rerun,
+                kick_untouched
+            ],
+            [true, false, true, true, true, false]
         );
     }
 }

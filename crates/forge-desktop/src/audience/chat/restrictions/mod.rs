@@ -391,7 +391,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use forge_platform_core::{BanDuration, UnbanAbility};
+    use forge_platform_core::{
+        BanDuration, BanListUnavailable, RestrictionStatusOutcome, UnbanAbility,
+    };
     use forge_types::{PlatformId, WallClock};
     use gpui::{AppContext, Entity, TestAppContext};
     use time::OffsetDateTime;
@@ -542,5 +544,84 @@ mod tests {
         restrict(cx, &restrictions, BanDuration::Permanent);
 
         assert!(!state(cx, &restrictions).1);
+    }
+
+    fn target(platform: PlatformId, viewer_id: Option<&str>) -> ViewerTarget {
+        ViewerTarget {
+            platform,
+            name: "viewer".to_owned(),
+            viewer_id: viewer_id.map(str::to_owned),
+        }
+    }
+
+    #[gpui::test]
+    fn moderating_a_viewer_queues_a_fresh_status_read_on_every_platform(cx: &mut TestAppContext) {
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+
+        let queued = restrictions.update(cx, |restrictions, cx| {
+            [PlatformId::Twitch, PlatformId::Kick, PlatformId::YouTube].map(|platform| {
+                restrictions.note_moderated(&target(platform, Some("42")), cx);
+                restrictions
+                    .book
+                    .take_batch(platform)
+                    .map(|ticket| ticket.viewer_ids)
+            })
+        });
+
+        assert_eq!(queued, [(); 3].map(|()| Some(vec!["42".to_owned()])));
+    }
+
+    #[gpui::test]
+    fn moderating_a_viewer_without_an_id_queues_nothing(cx: &mut TestAppContext) {
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+
+        let queued = restrictions.update(cx, |restrictions, cx| {
+            restrictions.note_moderated(&target(PlatformId::Twitch, None), cx);
+            restrictions.book.take_batch(PlatformId::Twitch).is_some()
+        });
+
+        assert!(!queued);
+    }
+
+    #[gpui::test]
+    fn a_transport_failure_rereads_the_parked_viewers_once_the_wait_has_elapsed(
+        cx: &mut TestAppContext,
+    ) {
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+        restrictions.update(cx, |restrictions, cx| {
+            restrictions.book.want(PlatformId::Twitch, ["42"]);
+            let ticket = restrictions
+                .book
+                .take_batch(PlatformId::Twitch)
+                .expect("a read starts");
+            restrictions.apply_read(
+                PlatformId::Twitch,
+                &ticket,
+                RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport),
+                cx,
+            );
+        });
+        let wait = Duration::from_secs(15);
+
+        cx.executor().advance_clock(wait - Duration::from_secs(1));
+        cx.run_until_parked();
+        let early = restrictions.update(cx, |restrictions, _| {
+            restrictions.book.take_batch(PlatformId::Twitch)
+        });
+        clock.set(start() + wait);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        let due = restrictions.update(cx, |restrictions, _| {
+            restrictions
+                .book
+                .take_batch(PlatformId::Twitch)
+                .map(|ticket| ticket.viewer_ids)
+        });
+
+        assert!(early.is_none());
+        assert_eq!(due, Some(vec!["42".to_owned()]));
     }
 }

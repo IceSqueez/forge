@@ -240,6 +240,20 @@ impl RestrictionBook {
                     known.revision = ticket.revision;
                 }
             }
+            let awaiting: Vec<String> = book
+                .queued
+                .iter()
+                .chain(&book.in_flight)
+                .chain(&book.unanswered)
+                .filter(|viewer_id| {
+                    !listed_ids.contains(viewer_id.as_str())
+                        && !book.changed_since(viewer_id, ticket.revision)
+                })
+                .cloned()
+                .collect();
+            for viewer_id in awaiting {
+                book.set(viewer_id, Restriction::Clear, ticket.revision);
+            }
         }
         for entry in listed {
             if book.changed_since(&entry.viewer_id, ticket.revision) {

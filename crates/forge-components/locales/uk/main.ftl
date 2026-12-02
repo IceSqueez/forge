@@ -119,3 +119,39 @@ fmt_bytes_kib = { $value } КіБ
 fmt_bytes_mib = { $value } МіБ
 
 fmt_bytes_gib = { $value } ГіБ
+
+fmt_duration_seconds = { $count } с
+
+fmt_duration_minutes = { $count } хв
+
+fmt_duration_hours = { $count } год
+
+fmt_duration_days = { $count ->
+    [one] { $count } день
+    [few] { $count } дні
+    [many] { $count } днів
+   *[other] { $count } дня
+}
+
+fmt_duration_weeks = { $count ->
+    [one] { $count } тиждень
+    [few] { $count } тижні
+    [many] { $count } тижнів
+   *[other] { $count } тижня
+}
+
+duration_permanent = Назавжди
+
+duration_other = Інша тривалість...
+
+duration_amount_placeholder = Кількість
+
+duration_unit_minutes = хв
+
+duration_unit_hours = год
+
+duration_unit_days = дн
+
+duration_apply = Таймаут { $duration }
+
+duration_apply_empty = Вкажіть тривалість

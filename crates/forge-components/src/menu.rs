@@ -290,6 +290,10 @@ impl MenuInk {
     }
 }
 
+pub(crate) fn menu_panel(items: Vec<MenuItem>, palette: &ForgePalette, cx: &App) -> Div {
+    MenuInk::from_palette(palette).render_panel(items, None, None, cx.density(), cx)
+}
+
 #[derive(Default)]
 struct MenuKeyCursor(Option<usize>);
 

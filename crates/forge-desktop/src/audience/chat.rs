@@ -3,6 +3,7 @@ mod banned_panel;
 mod banned_tab;
 mod composer;
 mod drawer_pane;
+mod duration_choice;
 mod feed_keys;
 mod feed_pane;
 mod log_export;
@@ -51,8 +52,6 @@ use std::time::Duration;
 const DRAWER_WIDTH: Pixels = px(320.0);
 const VIEWER_REFRESH: Duration = Duration::from_secs(15);
 const INFINITY_GLYPH: &str = "\u{221e}";
-const DRAWER_TIMEOUT_SECONDS: i64 = CTX_TIMEOUT_10M;
-const CTX_TIMEOUT_10M: i64 = 600;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlatformFilter {
@@ -104,8 +103,12 @@ impl ChatView {
         });
         let viewer_count = cx.new(|cx| ChatViewerCount::new(home_stats, cx));
 
-        let moderation = cx.new(|_| {
-            ChatModeration::new(services.action_engine.clone(), services.rt_handle.clone())
+        let moderation = cx.new(|cx| {
+            ChatModeration::new(
+                services.action_engine.clone(),
+                services.rt_handle.clone(),
+                cx,
+            )
         });
         let moderation_sub = cx.subscribe(&moderation, Self::on_moderation_event);
 
@@ -275,6 +278,9 @@ impl Render for ChatView {
         let ban_confirm = self.moderation.update(cx, |moderation, cx| {
             moderation.render_ban_confirm(&palette, cx)
         });
+        let duration_picker = self.moderation.update(cx, |moderation, cx| {
+            moderation.render_duration_picker(&palette, window, cx)
+        });
         let reply_compose = self
             .reply_menu
             .reply_target
@@ -336,6 +342,7 @@ impl Render for ChatView {
             .bg(palette.base)
             .child(frame)
             .children(user_menu)
+            .children(duration_picker)
             .children(ban_confirm)
             .children(drawer.viewer_history.as_ref().map(|host| host.view.clone()))
             .children(drawer.tts_voice.as_ref().map(|host| host.view.clone()))

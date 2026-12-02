@@ -16,6 +16,7 @@ mod dismiss_contract;
 mod display_formats;
 mod display_zone;
 mod dropdown;
+mod duration_picker;
 mod error_row;
 mod focus_reveal;
 mod fonts;
@@ -98,6 +99,10 @@ pub use display_formats::{
     FirstWeekday, FormatChoice, FormatOption,
 };
 pub use dropdown::{dropdown, dropdown_list, dropdown_row, dropdown_surface};
+pub use duration_picker::{
+    DURATION_PRESETS, DurationPick, DurationPicker, DurationUnit, custom_duration_seconds,
+    duration_picker, fmt_duration, offered_presets,
+};
 pub use error_row::{error_row, error_row_with_retry};
 pub use focus_reveal::{
     FocusRevealingScroll, OverflowRevealingFocus, ReportsRevealBounds, RevealsFocusIn,

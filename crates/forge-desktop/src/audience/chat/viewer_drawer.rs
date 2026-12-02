@@ -165,17 +165,16 @@ impl ViewerDrawer {
         cx.notify();
     }
 
-    pub(super) fn timeout_viewer(&mut self, target: ViewerTarget, cx: &mut Context<Self>) {
+    pub(super) fn choose_duration(
+        &mut self,
+        target: ViewerTarget,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         self.drawer_menu_open = None;
-        self.moderation
-            .update(cx, |moderation, cx| moderation.timeout_viewer(&target, cx));
-        cx.notify();
-    }
-
-    pub(super) fn request_ban(&mut self, target: ViewerTarget, cx: &mut Context<Self>) {
-        self.drawer_menu_open = None;
-        self.moderation
-            .update(cx, |moderation, cx| moderation.request_ban(target, cx));
+        self.moderation.update(cx, |moderation, cx| {
+            moderation.request_duration(target, position, cx)
+        });
         cx.notify();
     }
 

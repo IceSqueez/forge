@@ -1,7 +1,8 @@
+use super::DrawerResizeDrag;
+use super::duration_choice::offers_duration_choice;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use super::viewer_detail::{drawer_role_badge, viewer_avatar, with_transparent};
 use super::viewer_drawer::{ViewerDrawer, ViewerDrawerEvent};
-use super::{DRAWER_TIMEOUT_SECONDS, DrawerResizeDrag};
 use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_drawer::{ViewerSummary, author_summary, current_name, selected_summary};
@@ -175,8 +176,8 @@ impl ViewerDrawer {
         let block_target = target.clone();
         let voice_target = target.clone();
         let has_tts_key = target.tts_alias_key().is_some();
-        let timeout_target = target.clone();
-        let ban_target = target.clone();
+        let duration_target = target.clone();
+        let duration_anchor = self.drawer_menu_open.unwrap_or_default();
         let items = vec![
             menu_item(
                 "chat-drawer-menu-shoutout",
@@ -220,26 +221,14 @@ impl ViewerDrawer {
             .disabled(!has_tts_key)
             .into(),
             menu_item(
-                "chat-drawer-menu-timeout",
-                tr!("chat_drawer_timeout"),
+                "chat-drawer-menu-duration",
+                tr!("chat_timeout_or_ban"),
                 cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.timeout_viewer(timeout_target.clone(), cx)
+                    this.choose_duration(duration_target.clone(), duration_anchor, cx)
                 }),
             )
             .color(palette.warning)
-            .disabled(!target.supports(&ViewerAction::Timeout {
-                seconds: DRAWER_TIMEOUT_SECONDS,
-            }))
-            .into(),
-            menu_item(
-                "chat-drawer-menu-ban",
-                tr!("chat_drawer_ban"),
-                cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.request_ban(ban_target.clone(), cx)
-                }),
-            )
-            .color(palette.danger)
-            .disabled(!target.supports(&ViewerAction::Ban))
+            .disabled(!offers_duration_choice(target))
             .into(),
         ];
 

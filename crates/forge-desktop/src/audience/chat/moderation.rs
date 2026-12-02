@@ -1,9 +1,9 @@
-use super::DRAWER_TIMEOUT_SECONDS;
+use super::duration_choice::DurationChoice;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::{
     Confirm, ConfirmTone, ForgePalette, OverlayPosition, PushToast, ToastKind, confirm_modal,
-    overlay, tr,
+    fmt_duration, overlay, tr,
 };
 use forge_runtime::ActionEngineHandle;
 use forge_types::SubActionStep;
@@ -17,6 +17,7 @@ pub(super) struct ChatModeration {
     pub(super) action_engine: ActionEngineHandle,
     rt_handle: tokio::runtime::Handle,
     pub(super) pending_ban: Confirm<ViewerTarget>,
+    pub(super) duration: DurationChoice,
 }
 
 impl EventEmitter<ChatModerationEvent> for ChatModeration {}
@@ -25,11 +26,13 @@ impl ChatModeration {
     pub(super) fn new(
         action_engine: ActionEngineHandle,
         rt_handle: tokio::runtime::Handle,
+        cx: &mut Context<Self>,
     ) -> Self {
         Self {
             action_engine,
             rt_handle,
             pending_ban: Confirm::default(),
+            duration: DurationChoice::new(cx),
         }
     }
 
@@ -122,14 +125,21 @@ impl ChatModeration {
         );
     }
 
-    pub(super) fn timeout_viewer(&self, target: &ViewerTarget, cx: &mut Context<Self>) {
+    pub(super) fn timeout_viewer(
+        &self,
+        target: &ViewerTarget,
+        seconds: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let duration = fmt_duration(seconds);
         self.run_viewer_action(
             target,
-            ViewerAction::Timeout {
-                seconds: DRAWER_TIMEOUT_SECONDS,
-            },
-            |outcome| match outcome {
-                Ok(()) => (ToastKind::Success, tr!("chat_drawer_timeout_sent")),
+            ViewerAction::Timeout { seconds },
+            move |outcome| match outcome {
+                Ok(()) => (
+                    ToastKind::Success,
+                    tr!("chat_timeout_sent", duration = duration),
+                ),
                 Err(e) => (
                     ToastKind::Error,
                     tr!("chat_drawer_timeout_failed", error = e.text()),

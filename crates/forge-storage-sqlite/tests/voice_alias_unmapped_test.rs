@@ -1,6 +1,6 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 use forge_speech_types::{AliasId, AliasState, EngineId, VoiceAlias, VoiceId};
-use forge_storage::{ViewerRepo, VoiceAliasRepo};
+use forge_storage::{DataProvider, StoreChange, ViewerRepo, VoiceAliasRepo};
 use forge_storage_sqlite::{SqliteViewerRepo, SqliteVoiceAliasRepo};
 use forge_types::PlatformId;
 use sqlx::SqlitePool;
@@ -203,4 +203,56 @@ async fn portable_aliases_come_ordered_by_alias_key() {
         fx.portable_keys().await,
         ["kick:1", "twitch:10", "twitch:9"]
     );
+}
+
+async fn portable_keys_of(backend: &forge_storage_sqlite::SqliteBackend) -> Vec<String> {
+    backend
+        .voice_alias_repo()
+        .list_portable()
+        .await
+        .expect("portable aliases")
+        .into_iter()
+        .map(|alias| alias.alias_key)
+        .collect()
+}
+
+async fn write_id_keyed(backend: &forge_storage_sqlite::SqliteBackend, alias_key: &str) {
+    backend
+        .commit_changes(&[StoreChange::UpsertIdKeyedVoiceAlias(Box::new(alias(
+            alias_key,
+        )))])
+        .await
+        .expect("id-keyed alias write");
+}
+
+#[tokio::test]
+async fn an_id_keyed_write_stores_a_platform_scoped_alias_as_mapped_without_a_known_viewer() {
+    let backend = common::setup().await;
+
+    write_id_keyed(&backend, "twitch:42").await;
+
+    assert_eq!(portable_keys_of(&backend).await, ["twitch:42"]);
+}
+
+#[tokio::test]
+async fn an_id_keyed_write_keeps_an_alias_without_a_platform_scope_provisional() {
+    let backend = common::setup().await;
+
+    write_id_keyed(&backend, "ann").await;
+
+    assert_eq!(portable_keys_of(&backend).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_id_keyed_write_clears_the_provisional_mark_of_the_same_alias() {
+    let backend = common::setup().await;
+    backend
+        .voice_alias_repo()
+        .upsert(&alias("twitch:42"))
+        .await
+        .expect("provisional alias");
+
+    write_id_keyed(&backend, "twitch:42").await;
+
+    assert_eq!(portable_keys_of(&backend).await, ["twitch:42"]);
 }

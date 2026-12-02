@@ -525,6 +525,40 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn an_alias_written_as_keyed_by_a_platform_user_id_outlives_an_age_out_of_everything() {
+        let fx = fixture().await;
+        let alias = forge_speech_types::VoiceAlias {
+            id: forge_speech_types::AliasId::from_string("imported".to_owned()),
+            alias_key: "twitch:42".to_owned(),
+            viewer_name: String::new(),
+            engine_id: forge_speech_types::EngineId("piper".to_owned()),
+            voice_id: forge_speech_types::VoiceId("voice".to_owned()),
+            pitch_semitones: None,
+            rate_multiplier: None,
+            state: forge_speech_types::AliasState::Active,
+        };
+        let mut conn = fx.pools.writer().acquire().await.unwrap();
+        crate::repos::voice_alias::upsert_alias(
+            &mut conn,
+            &alias,
+            crate::repos::voice_alias::AliasKeyOrigin::PlatformUserId,
+        )
+        .await
+        .unwrap();
+        drop(conn);
+
+        fx.age_out
+            .prune_everything_before(
+                OffsetDateTime::from_unix_timestamp(4_102_444_800).unwrap(),
+                CHUNK_ROWS,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(fx.count(PlatformStore::ProvisionalVoiceAliases).await, 1);
+    }
+
+    #[tokio::test]
     async fn a_ban_the_platform_reports_again_outlives_its_first_report() {
         let fx = fixture().await;
         let repo = SqliteBanLedgerRepo::new(fx.pools.clone());

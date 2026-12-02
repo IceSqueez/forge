@@ -55,6 +55,13 @@ const DELETE_PROVISIONAL: &str = concat!(
     provisional_login_match!("user_globals", "?1", "?2")
 );
 
+const LOGIN_HOLDERS: &str = "SELECT platform, viewer_id FROM viewers \
+     WHERE lower(username) = lower(?1) OR username = ?1 \
+     ORDER BY last_seen_at DESC";
+
+const UNSCOPED_ALIAS_PENDING: &str = "SELECT EXISTS(SELECT 1 FROM voice_aliases \
+     WHERE unmapped_since IS NOT NULL AND alias_key = ?1 COLLATE NOCASE)";
+
 const MAP_ID_KEYED_ALIAS: &str = "UPDATE voice_aliases SET unmapped_since = NULL WHERE alias_key = ? AND unmapped_since IS NOT NULL";
 
 const REKEY_HANDLE_ALIAS: &str = "UPDATE voice_aliases SET alias_key = ?1, unmapped_since = NULL \
@@ -114,11 +121,61 @@ pub(crate) async fn adopt_user_globals(
     Ok(adopted.rows_affected())
 }
 
-pub(crate) async fn adopt_voice_aliases(
+pub(crate) async fn login_holders<'e, E>(
+    executor: E,
+    login: &str,
+) -> Result<Vec<(PlatformId, String)>, StorageError>
+where
+    E: sqlx::SqliteExecutor<'e>,
+{
+    let rows: Vec<(String, String)> = sqlx::query_as(LOGIN_HOLDERS)
+        .bind(login)
+        .fetch_all(executor)
+        .await
+        .map_err(SqliteStorageError::Sqlx)?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(label, viewer_id)| {
+            PlatformId::from_canonical(&label)
+                .filter(|platform| platform.issues_unique_logins())
+                .map(|platform| (platform, viewer_id))
+        })
+        .collect())
+}
+
+pub(crate) async fn login_held_only_by(
+    conn: &mut SqliteConnection,
+    login: &str,
+    platform: PlatformId,
+    viewer_id: &str,
+) -> Result<bool, StorageError> {
+    if !platform.issues_unique_logins() {
+        return Ok(false);
+    }
+    let holders = login_holders(conn, login).await?;
+    Ok(holders
+        .iter()
+        .all(|(holder, holder_id)| *holder == platform && holder_id == viewer_id))
+}
+
+async fn unscoped_alias_pending(
+    conn: &mut SqliteConnection,
+    username: &str,
+) -> Result<bool, StorageError> {
+    let (pending,): (bool,) = sqlx::query_as(UNSCOPED_ALIAS_PENDING)
+        .bind(username)
+        .fetch_one(conn)
+        .await
+        .map_err(SqliteStorageError::Sqlx)?;
+    Ok(pending)
+}
+
+async fn adopt_voice_aliases(
     conn: &mut SqliteConnection,
     platform: PlatformId,
     viewer_id: &str,
     username: &str,
+    unscoped_adoptable: bool,
 ) -> Result<(), StorageError> {
     let viewer_key = scoped_key(platform, viewer_id);
     sqlx::query(MAP_ID_KEYED_ALIAS)
@@ -129,7 +186,7 @@ pub(crate) async fn adopt_voice_aliases(
     sqlx::query(REKEY_HANDLE_ALIAS)
         .bind(&viewer_key)
         .bind(scoped_key(platform, username))
-        .bind(username)
+        .bind(unscoped_adoptable.then_some(username))
         .execute(&mut *conn)
         .await
         .map_err(SqliteStorageError::Sqlx)?;
@@ -142,6 +199,13 @@ pub(crate) async fn adopt_sighting(
     viewer_id: &str,
     username: &str,
 ) -> Result<(), StorageError> {
-    adopt_user_globals(conn, platform, viewer_id, username).await?;
-    adopt_voice_aliases(conn, platform, viewer_id, username).await
+    let login_pending = platform.issues_unique_logins()
+        && (login_has_provisional(&mut *conn, username).await?
+            || unscoped_alias_pending(conn, username).await?);
+    let unambiguous =
+        login_pending && login_held_only_by(conn, username, platform, viewer_id).await?;
+    if unambiguous {
+        adopt_user_globals(conn, platform, viewer_id, username).await?;
+    }
+    adopt_voice_aliases(conn, platform, viewer_id, username, unambiguous).await
 }

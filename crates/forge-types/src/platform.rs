@@ -43,6 +43,10 @@ impl PlatformId {
     pub const fn supports_whispers(self) -> bool {
         matches!(self, PlatformId::Twitch)
     }
+
+    pub const fn issues_unique_logins(self) -> bool {
+        !matches!(self, PlatformId::YouTube)
+    }
 }
 
 pub fn requested_chat_target(raw: &str) -> Option<&str> {

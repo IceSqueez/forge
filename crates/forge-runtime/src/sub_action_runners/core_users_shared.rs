@@ -77,15 +77,7 @@ pub(super) async fn user_global_key(
     arg_stack: &ArgStack,
     user_globals: &dyn UserGlobalsRepo,
 ) -> Result<UserGlobalKey, StorageError> {
-    let viewer = match context_viewer(login, arg_stack) {
-        Some(viewer) => Some(viewer),
-        None => {
-            user_globals
-                .find_viewer(login, actor_platform(arg_stack, ActorRole::Principal))
-                .await?
-        }
-    };
-    let Some((platform, viewer_id)) = viewer else {
+    let Some((platform, viewer_id)) = resolve_viewer(login, arg_stack, user_globals).await? else {
         return Ok(UserGlobalKey::for_login(broadcaster_id, login, var_name));
     };
     user_globals
@@ -99,16 +91,47 @@ pub(super) async fn user_global_key(
     ))
 }
 
+pub(super) async fn read_user_global(
+    broadcaster_id: &str,
+    login: &str,
+    var_name: &str,
+    arg_stack: &ArgStack,
+    user_globals: &dyn UserGlobalsRepo,
+) -> Result<Option<Variant>, StorageError> {
+    if let Some((platform, viewer_id)) = resolve_viewer(login, arg_stack, user_globals).await? {
+        let viewer_key = UserGlobalKey::for_viewer(broadcaster_id, platform, &viewer_id, var_name);
+        if let Some(value) = user_globals.get(&viewer_key).await? {
+            return Ok(Some(value));
+        }
+    }
+    user_globals
+        .get(&UserGlobalKey::for_login(broadcaster_id, login, var_name))
+        .await
+}
+
+async fn resolve_viewer(
+    login: &str,
+    arg_stack: &ArgStack,
+    user_globals: &dyn UserGlobalsRepo,
+) -> Result<Option<(PlatformId, String)>, StorageError> {
+    if let Some(viewer) = context_viewer(login, arg_stack) {
+        return Ok(Some(viewer));
+    }
+    user_globals
+        .find_viewer(login, actor_platform(arg_stack, ActorRole::Principal))
+        .await
+}
+
 fn context_viewer(login: &str, arg_stack: &ArgStack) -> Option<(PlatformId, String)> {
     ActorRole::ALL.into_iter().find_map(|role| {
-        let names_login = [ActorSlot::Login, ActorSlot::Name]
-            .into_iter()
-            .filter_map(|slot| actor_text(arg_stack, role, slot))
-            .any(|name| normalized_login(name) == login);
-        if !names_login {
+        let platform = actor_platform(arg_stack, role)?;
+        if !platform.issues_unique_logins() {
             return None;
         }
-        let platform = actor_platform(arg_stack, role)?;
+        let actor_login = actor_text(arg_stack, role, ActorSlot::Login)?;
+        if normalized_login(actor_login) != login {
+            return None;
+        }
         let viewer_id = actor_text(arg_stack, role, ActorSlot::Id)?;
         Some((platform, viewer_id.to_owned()))
     })

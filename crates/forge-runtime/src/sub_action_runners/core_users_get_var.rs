@@ -11,7 +11,7 @@ use forge_types::{
 };
 
 use super::core_users_shared::{
-    USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login, user_global_key,
+    USER_LOGIN, VAR_NAME, read_user_global, resolve_broadcaster_id, resolve_user_login,
 };
 use crate::core_messages;
 
@@ -134,22 +134,15 @@ impl SubActionRunner for CoreUsersGetVarRunner {
                 }
             };
 
-        let key = match user_global_key(
+        let stored = read_user_global(
             &broadcaster_id,
             &user_login,
             &var_name,
             ctx.arg_stack,
             self.user_globals.as_ref(),
         )
-        .await
-        {
-            Ok(key) => key,
-            Err(e) => {
-                return (timer.failed(core_messages::storage_failed(e).into()), None);
-            }
-        };
-
-        let (outcome, updated_stack) = match self.user_globals.get(&key).await {
+        .await;
+        let (outcome, updated_stack) = match stored {
             Ok(Some(value)) => {
                 let new_stack = ctx.arg_stack.clone().set(into_var, value);
                 (SubActionOutcome::Success, Some(new_stack))

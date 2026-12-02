@@ -8,7 +8,9 @@ use forge_types::{PlatformId, Variant};
 use crate::codec::epoch::{epoch_ms_now, from_epoch_ms};
 use crate::error::SqliteStorageError;
 use crate::pool::SqlitePools;
-use crate::repos::provisional_adoption::{adopt_user_globals, login_has_provisional};
+use crate::repos::provisional_adoption::{
+    adopt_user_globals, login_has_provisional, login_held_only_by, login_holders,
+};
 
 const PROVISIONAL_PLATFORM: &str = "";
 
@@ -196,33 +198,19 @@ impl UserGlobalsRepo for SqliteUserGlobalsRepo {
         login: &str,
         platform: Option<PlatformId>,
     ) -> Result<Option<(PlatformId, String)>, StorageError> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT platform, viewer_id FROM viewers \
-             WHERE lower(username) = lower(?1) OR username = ?1 \
-             ORDER BY last_seen_at DESC",
-        )
-        .bind(login)
-        .fetch_all(self.db.reader())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        let mut decoded = Vec::with_capacity(rows.len());
-        for (label, viewer_id) in rows {
-            if let Some(found) = decode_platform(&label)? {
-                decoded.push((found, viewer_id));
+        let holders = login_holders(self.db.reader(), login).await?;
+        if let Some(preferred) = platform.filter(|platform| platform.issues_unique_logins()) {
+            let mut on_preferred = holders.iter().filter(|(found, _)| *found == preferred);
+            match (on_preferred.next(), on_preferred.next()) {
+                (Some(only), None) => return Ok(Some(only.clone())),
+                (Some(_), Some(_)) => return Ok(None),
+                _ => {}
             }
         }
-        if let Some(preferred) = platform
-            && let Some(hit) = decoded.iter().find(|(found, _)| *found == preferred)
-        {
-            return Ok(Some(hit.clone()));
-        }
-        let mut matches = decoded.into_iter();
-        let Some(newest) = matches.next() else {
-            return Ok(None);
-        };
-        let single_platform = matches.all(|(found, _)| found == newest.0);
-        Ok(single_platform.then_some(newest))
+        Ok(match holders.as_slice() {
+            [only] => Some(only.clone()),
+            _ => None,
+        })
     }
 
     async fn adopt_login(
@@ -231,7 +219,9 @@ impl UserGlobalsRepo for SqliteUserGlobalsRepo {
         viewer_id: &str,
         login: &str,
     ) -> Result<u64, StorageError> {
-        if !login_has_provisional(self.db.reader(), login).await? {
+        if !platform.issues_unique_logins()
+            || !login_has_provisional(self.db.reader(), login).await?
+        {
             return Ok(0);
         }
         let mut tx = self
@@ -240,6 +230,9 @@ impl UserGlobalsRepo for SqliteUserGlobalsRepo {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(SqliteStorageError::Sqlx)?;
+        if !login_held_only_by(&mut tx, login, platform, viewer_id).await? {
+            return Ok(0);
+        }
         let adopted = adopt_user_globals(&mut tx, platform, viewer_id, login).await?;
         tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
         Ok(adopted)

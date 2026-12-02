@@ -220,7 +220,7 @@ mod tests {
     use serde_json::json;
     use time::{Duration, OffsetDateTime};
     use tokio::sync::Notify;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::KickCredentialsManager;
@@ -910,5 +910,228 @@ mod tests {
         rig.manager.clear().await.unwrap();
 
         assert!(rig.repo.stored().is_none());
+    }
+
+    const REVOKE_PATH: &str = "/revoke";
+
+    #[derive(Debug, PartialEq)]
+    struct RevokeCall {
+        token: String,
+        hint: String,
+        body_empty: bool,
+    }
+
+    impl Rig {
+        async fn answer_revoke(&self, hint: &str, reply: ResponseTemplate) {
+            Mock::given(method("POST"))
+                .and(path(REVOKE_PATH))
+                .and(query_param("token_hint_type", hint))
+                .respond_with(reply)
+                .mount(&self.server)
+                .await;
+        }
+
+        async fn answer_revokes(&self, access: ResponseTemplate, refresh: ResponseTemplate) {
+            self.answer_revoke("access_token", access).await;
+            self.answer_revoke("refresh_token", refresh).await;
+        }
+
+        async fn revoke_calls(&self) -> Vec<RevokeCall> {
+            self.server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .filter(|request| request.url.path() == REVOKE_PATH)
+                .map(|request| {
+                    let query = |name: &str| {
+                        request
+                            .url
+                            .query_pairs()
+                            .find(|(key, _)| key == name)
+                            .map(|(_, value)| value.into_owned())
+                            .unwrap_or_default()
+                    };
+                    RevokeCall {
+                        token: query("token"),
+                        hint: query("token_hint_type"),
+                        body_empty: request.body.is_empty(),
+                    }
+                })
+                .collect()
+        }
+    }
+
+    fn revoke_reply(status: reqwest::StatusCode) -> ResponseTemplate {
+        ResponseTemplate::new(status.as_u16())
+    }
+
+    fn both_revoked() -> Vec<RevokeCall> {
+        vec![
+            RevokeCall {
+                token: EXISTING_ACCESS.to_owned(),
+                hint: "access_token".to_owned(),
+                body_empty: true,
+            },
+            RevokeCall {
+                token: EXISTING_REFRESH.to_owned(),
+                hint: "refresh_token".to_owned(),
+                body_empty: true,
+            },
+        ]
+    }
+
+    #[tokio::test]
+    async fn revoking_posts_the_access_then_the_refresh_token_in_the_query_without_a_body() {
+        let rig = rig(&fresh()).await;
+        rig.answer_revokes(
+            revoke_reply(reqwest::StatusCode::OK),
+            revoke_reply(reqwest::StatusCode::OK),
+        )
+        .await;
+
+        let outcome = rig.manager.revoke_grants().await;
+
+        assert_eq!(
+            (outcome.is_ok(), rig.revoke_calls().await),
+            (true, both_revoked())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_revoke_answered_bad_request_counts_as_an_already_dead_token() {
+        let rig = rig(&fresh()).await;
+        rig.answer_revokes(
+            revoke_reply(reqwest::StatusCode::BAD_REQUEST),
+            revoke_reply(reqwest::StatusCode::BAD_REQUEST),
+        )
+        .await;
+
+        let outcome = rig.manager.revoke_grants().await;
+
+        assert_eq!(
+            (outcome.is_ok(), rig.revoke_calls().await),
+            (true, both_revoked())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_access_revoke_still_revokes_the_refresh_token_and_returns_the_access_error() {
+        let rig = rig(&fresh()).await;
+        rig.answer_revokes(
+            revoke_reply(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            revoke_reply(reqwest::StatusCode::OK),
+        )
+        .await;
+
+        let outcome = rig.manager.revoke_grants().await;
+
+        assert!(
+            matches!(
+                outcome,
+                Err(PlatformError::Http { status, .. })
+                    if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16()
+            ),
+            "{outcome:?}"
+        );
+        assert_eq!(rig.revoke_calls().await, both_revoked());
+    }
+
+    #[tokio::test]
+    async fn a_rate_limited_refresh_revoke_returns_rate_limited() {
+        let rig = rig(&fresh()).await;
+        rig.answer_revokes(
+            revoke_reply(reqwest::StatusCode::OK),
+            revoke_reply(reqwest::StatusCode::TOO_MANY_REQUESTS).insert_header("retry-after", "7"),
+        )
+        .await;
+
+        let outcome = rig.manager.revoke_grants().await;
+
+        assert!(
+            matches!(
+                &outcome,
+                Err(PlatformError::RateLimited { retry_after }) if retry_after.as_secs() == 7
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn revoking_with_nothing_stored_succeeds_without_a_request() {
+        let server = MockServer::start().await;
+        let manager = KickCredentialsManager::new(
+            Arc::new(InMemRepo::default()),
+            oauth_client_at(&server.uri()),
+            unreachable_api(),
+        );
+
+        let outcome = manager.revoke_grants().await;
+
+        assert_eq!(
+            (
+                outcome.is_ok(),
+                server.received_requests().await.unwrap().len()
+            ),
+            (true, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn revoking_leaves_the_stored_credentials_in_place() {
+        let rig = rig(&fresh()).await;
+        rig.answer_revokes(
+            revoke_reply(reqwest::StatusCode::OK),
+            revoke_reply(reqwest::StatusCode::OK),
+        )
+        .await;
+
+        rig.manager.revoke_grants().await.unwrap();
+
+        let stored = rig.repo.stored().map(|creds| {
+            (
+                creds.access_token.expose().to_owned(),
+                creds.refresh_token.expose().to_owned(),
+            )
+        });
+        assert_eq!(
+            stored,
+            Some((EXISTING_ACCESS.to_owned(), EXISTING_REFRESH.to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_failed_revoke_keeps_both_tokens_out_of_the_error_and_the_logs() {
+        for status in [
+            reqwest::StatusCode::UNAUTHORIZED,
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
+            let (shown, lines) =
+                crate::test_support::capture_blocking(tracing::Level::TRACE, async {
+                    let rig = rig(&fresh()).await;
+                    rig.answer_revokes(revoke_reply(status), revoke_reply(status))
+                        .await;
+                    rig.manager
+                        .revoke_grants()
+                        .await
+                        .expect_err("a refused revoke fails")
+                        .to_string()
+                });
+
+            assert!(
+                lines
+                    .iter()
+                    .any(|line| line.message().contains("kick grant revoke failed")),
+                "{status}: no line to audit"
+            );
+            for token in [EXISTING_ACCESS, EXISTING_REFRESH] {
+                assert!(!shown.contains(token), "{status}: error shows {token}");
+                assert!(
+                    lines.iter().all(|line| !line.mentions(token)),
+                    "{status}: logs show {token}: {lines:?}"
+                );
+            }
+        }
     }
 }

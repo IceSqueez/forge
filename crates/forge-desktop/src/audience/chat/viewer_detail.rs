@@ -1,4 +1,5 @@
 use super::INFINITY_GLYPH;
+use super::restrictions::RestrictionBadge;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use super::viewer_drawer::ViewerDrawer;
 use super::viewer_follow::follow_display;
@@ -142,7 +143,8 @@ impl ViewerDrawer {
                 .into_any_element();
         };
 
-        let info = Self::viewer_identity(&summary, palette, density, cx);
+        let restriction = self.restrictions.read(cx).badge_of(&summary.key);
+        let info = Self::viewer_identity(&summary, restriction, palette, density, cx);
         let grid = self.viewer_stats(&summary, palette, density, cx);
 
         let target = ViewerTarget::new(&summary.key, summary.username.clone());
@@ -162,6 +164,7 @@ impl ViewerDrawer {
 
     fn viewer_identity(
         summary: &ViewerSummary,
+        restriction: Option<RestrictionBadge>,
         palette: &ForgePalette,
         density: Density,
         cx: &App,
@@ -189,6 +192,18 @@ impl ViewerDrawer {
             );
         if let Some(role) = summary.role {
             name_row = name_row.child(drawer_role_badge(role, BADGE_DETAIL, palette));
+        }
+        if let Some(restriction) = restriction {
+            name_row = name_row.child(
+                restriction.render(
+                    summary
+                        .key
+                        .element_id("chat-drawer-detail-restriction")
+                        .into(),
+                    BADGE_DETAIL,
+                    palette,
+                ),
+            );
         }
 
         let last_seen = tr!("chat_drawer_last_seen", when = summary.last_seen_label());

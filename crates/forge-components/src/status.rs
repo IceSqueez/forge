@@ -5,6 +5,7 @@ use gpui::{
 use std::time::Duration;
 
 use crate::ActivePresentation;
+use crate::icons::{Icon, icon};
 use crate::tokens::{Radius, Spacing, design_rems, radius, scaled, spacing};
 
 const BADGE_PAD_V: Pixels = px(1.0);
@@ -51,6 +52,7 @@ pub struct Badge {
     padding: Option<(AbsoluteLength, AbsoluteLength)>,
     radius: AbsoluteLength,
     flex_none: bool,
+    glyph: Option<Icon>,
 }
 
 pub fn badge(
@@ -70,6 +72,7 @@ pub fn badge(
         padding: None,
         radius: BADGE_RADIUS.into(),
         flex_none: false,
+        glyph: None,
     }
 }
 
@@ -101,6 +104,12 @@ impl Badge {
         self.flex_none = true;
         self
     }
+
+    #[must_use]
+    pub fn glyph(mut self, glyph: Icon) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
 }
 
 impl RenderOnce for Badge {
@@ -130,6 +139,13 @@ impl RenderOnce for Badge {
             .bg(self.background);
         if self.flex_none {
             root = root.flex_none();
+        }
+        if let Some(glyph) = self.glyph {
+            root = root
+                .flex()
+                .items_center()
+                .gap(spacing(Spacing::Xxs, density))
+                .child(icon(glyph, self.size, self.text_color));
         }
         root.child(label)
     }

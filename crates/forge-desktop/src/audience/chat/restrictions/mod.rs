@@ -1,3 +1,4 @@
+mod badge;
 mod book;
 mod signals;
 
@@ -13,13 +14,15 @@ use forge_runtime::EventBus;
 use forge_types::{PlatformId, WallClock};
 use gpui::{App, Context, Entity, Subscription, Task};
 
+pub(crate) use self::badge::RestrictionBadge;
+pub(crate) use self::book::ListingTicket;
 use self::book::{ReadTicket, Restriction, RestrictionBook};
 use self::signals::{RestrictionSignal, restriction_signals};
 use super::banned_panel::lists_only_what_forge_saw;
 use super::platform_gate::platform_is_running;
 use super::viewer_actions::ViewerTarget;
 use crate::app::async_bridge::{self, EventBatch};
-use crate::audience::chat_author::AuthorHandle;
+use crate::audience::chat_author::{AuthorHandle, AuthorKey};
 use crate::audience::chat_feed::ChatFeed;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 
@@ -247,16 +250,33 @@ impl ViewerRestrictions {
         self.pump(target.platform, cx);
     }
 
+    pub(crate) fn listing_ticket(&mut self, platform: PlatformId) -> ListingTicket {
+        self.book.listing_ticket(platform)
+    }
+
     pub(crate) fn apply_listing(
         &mut self,
         platform: PlatformId,
+        ticket: ListingTicket,
         listed: &[ViewerRestriction],
         complete: bool,
         cx: &mut Context<Self>,
     ) {
         let now = self.clock.now();
-        self.book.apply_listing(platform, listed, complete, now);
-        self.changed(cx);
+        if self
+            .book
+            .apply_listing(platform, ticket, listed, complete, now)
+        {
+            self.changed(cx);
+        }
+    }
+
+    pub(crate) fn badge_of(&self, key: &AuthorKey) -> Option<RestrictionBadge> {
+        let AuthorHandle::ViewerId(viewer_id) = &key.handle else {
+            return None;
+        };
+        let restriction = self.book.restriction(key.platform, viewer_id)?;
+        RestrictionBadge::of(key.platform, restriction, self.clock.now())
     }
 
     pub(crate) fn apply_unbanned(

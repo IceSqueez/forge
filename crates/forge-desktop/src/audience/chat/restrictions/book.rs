@@ -49,6 +49,12 @@ pub(crate) struct ReadTicket {
     pub revision: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ListingTicket {
+    generation: u64,
+    revision: u64,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Known {
     restriction: Restriction,
@@ -82,10 +88,20 @@ impl PlatformBook {
         );
     }
 
-    fn change(&mut self, viewer_id: String, restriction: Restriction) {
+    fn next_revision(&mut self) -> u64 {
         self.revision += 1;
-        let revision = self.revision;
+        self.revision
+    }
+
+    fn change(&mut self, viewer_id: String, restriction: Restriction) {
+        let revision = self.next_revision();
         self.set(viewer_id, restriction, revision);
+    }
+
+    fn changed_since(&self, viewer_id: &str, revision: u64) -> bool {
+        self.known
+            .get(viewer_id)
+            .is_some_and(|known| known.revision > revision)
     }
 }
 
@@ -131,7 +147,7 @@ impl RestrictionBook {
         Some(ReadTicket {
             viewer_ids,
             generation: book.generation,
-            revision: book.revision,
+            revision: book.next_revision(),
         })
     }
 
@@ -158,11 +174,7 @@ impl RestrictionBook {
                     .map(|entry| (entry.viewer_id.as_str(), Restriction::of(entry)))
                     .collect();
                 for viewer_id in &ticket.viewer_ids {
-                    let changed_since = book
-                        .known
-                        .get(viewer_id)
-                        .is_some_and(|known| known.revision > ticket.revision);
-                    if changed_since {
+                    if book.changed_since(viewer_id, ticket.revision) {
                         continue;
                     }
                     let restriction = answered
@@ -195,36 +207,52 @@ impl RestrictionBook {
         book.change(viewer_id.to_owned(), restriction.lapsed(now));
     }
 
+    pub(crate) fn listing_ticket(&mut self, platform: PlatformId) -> ListingTicket {
+        let book = self.platforms.entry(platform).or_default();
+        ListingTicket {
+            generation: book.generation,
+            revision: book.next_revision(),
+        }
+    }
+
     pub(crate) fn apply_listing(
         &mut self,
         platform: PlatformId,
+        ticket: ListingTicket,
         listed: &[ViewerRestriction],
         complete: bool,
         now: OffsetDateTime,
-    ) {
-        let book = self.platforms.entry(platform).or_default();
-        book.revision += 1;
-        let revision = book.revision;
+    ) -> bool {
+        let Some(book) = self.platforms.get_mut(&platform) else {
+            return false;
+        };
+        if book.generation != ticket.generation {
+            return false;
+        }
         let listed_ids: HashSet<&str> = listed
             .iter()
             .map(|entry| entry.viewer_id.as_str())
             .collect();
         if complete {
             for (viewer_id, known) in &mut book.known {
-                if !listed_ids.contains(viewer_id.as_str()) {
+                if !listed_ids.contains(viewer_id.as_str()) && known.revision <= ticket.revision {
                     known.restriction = Restriction::Clear;
-                    known.revision = revision;
+                    known.revision = ticket.revision;
                 }
             }
         }
         for entry in listed {
+            if book.changed_since(&entry.viewer_id, ticket.revision) {
+                continue;
+            }
             book.unanswered.remove(&entry.viewer_id);
             book.set(
                 entry.viewer_id.clone(),
                 Restriction::of(entry).lapsed(now),
-                revision,
+                ticket.revision,
             );
         }
+        true
     }
 
     pub(crate) fn forget(&mut self, platform: PlatformId) {
@@ -243,6 +271,14 @@ impl RestrictionBook {
         {
             known.restriction = known.restriction.lapsed(now);
         }
+    }
+
+    pub(crate) fn restriction(&self, platform: PlatformId, viewer_id: &str) -> Option<Restriction> {
+        self.platforms
+            .get(&platform)?
+            .known
+            .get(viewer_id)
+            .map(|known| known.restriction)
     }
 
     pub(crate) fn counts_down(&self) -> bool {

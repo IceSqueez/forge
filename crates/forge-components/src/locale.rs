@@ -365,6 +365,22 @@ pub fn fmt_uptime_short(secs: u64) -> String {
     }
 }
 
+const SECS_PER_MINUTE: u64 = 60;
+const MINUTES_PER_HOUR: u64 = 60;
+const HOURS_PER_DAY: u64 = 24;
+
+pub fn fmt_time_left(secs: u64) -> String {
+    let minutes = secs.div_ceil(SECS_PER_MINUTE).max(1);
+    let hours = minutes / MINUTES_PER_HOUR;
+    if hours == 0 {
+        uptime_copy("fmt_time_left_minutes", &[("count", minutes)])
+    } else if hours < HOURS_PER_DAY {
+        uptime_copy("fmt_time_left_hours", &[("count", hours)])
+    } else {
+        uptime_copy("fmt_time_left_days", &[("count", hours / HOURS_PER_DAY)])
+    }
+}
+
 fn uptime_copy(key: &str, parts: &[(&'static str, u64)]) -> String {
     let args = parts.iter().fold(TrArgs::new(), |args, (name, value)| {
         args.set(name, i64::try_from(*value).unwrap_or(i64::MAX))

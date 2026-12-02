@@ -87,9 +87,10 @@ impl ChatView {
             .update(cx, |restrictions, cx| match event {
                 BannedPanelEvent::Listed {
                     platform,
+                    since,
                     restricted,
                     complete,
-                } => restrictions.apply_listing(*platform, restricted, *complete, cx),
+                } => restrictions.apply_listing(*platform, *since, restricted, *complete, cx),
                 BannedPanelEvent::Unbanned {
                     platform,
                     viewer_id,
@@ -109,8 +110,11 @@ impl ChatView {
             let bus = self.banned.bus.clone();
             let rt_handle = self.services.rt_handle.clone();
             let action_engine = self.services.action_engine.clone();
-            let panel = cx
-                .new(|cx| BannedPanel::new(builtins, lifecycle, bus, rt_handle, action_engine, cx));
+            let restrictions = self.banned.restrictions.clone();
+            let panel = cx.new(|cx| {
+                BannedPanel::new(builtins, lifecycle, bus, rt_handle, action_engine, cx)
+                    .with_restrictions(restrictions, cx)
+            });
             self.banned._panel_events = Some(cx.subscribe(&panel, Self::on_banned_panel_event));
             self.banned.panel = Some(panel);
         }

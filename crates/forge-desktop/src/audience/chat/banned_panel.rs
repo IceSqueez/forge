@@ -16,6 +16,7 @@ use gpui::{
 
 use super::ban_labels::changed_platforms;
 use super::platform_gate::platform_is_running;
+use super::restrictions::{ListingTicket, ViewerRestrictions};
 use crate::app::async_bridge::{self, EventBatch};
 use crate::app::navigable_list::{ListCursor, navigable_list};
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
@@ -41,6 +42,7 @@ const PLATFORM_ORDER: [PlatformId; 3] = [PlatformId::Twitch, PlatformId::YouTube
 pub(crate) enum BannedPanelEvent {
     Listed {
         platform: PlatformId,
+        since: ListingTicket,
         restricted: Vec<ViewerRestriction>,
         complete: bool,
     },
@@ -55,6 +57,7 @@ pub(crate) struct BannedPanel {
     lifecycle: Option<Entity<IntegrationLifecycle>>,
     rt_handle: tokio::runtime::Handle,
     action_engine: ActionEngineHandle,
+    restrictions: Option<Entity<ViewerRestrictions>>,
     groups: Vec<BanGroup>,
     visible: bool,
     last_request: u64,
@@ -87,6 +90,7 @@ impl BannedPanel {
             lifecycle,
             rt_handle,
             action_engine,
+            restrictions: None,
             groups: Vec::new(),
             visible: true,
             last_request: 0,
@@ -100,6 +104,33 @@ impl BannedPanel {
         };
         this.sync_platforms(cx);
         this
+    }
+
+    #[must_use]
+    pub(crate) fn with_restrictions(
+        mut self,
+        restrictions: Entity<ViewerRestrictions>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.restrictions = Some(restrictions);
+        let platforms: Vec<PlatformId> = self.groups.iter().map(|group| group.platform).collect();
+        for platform in platforms {
+            let since = self.listing_ticket(platform, cx);
+            if let Some(group) = self.group_mut(platform) {
+                group.request_since = since;
+            }
+        }
+        self
+    }
+
+    fn listing_ticket(
+        &self,
+        platform: PlatformId,
+        cx: &mut Context<Self>,
+    ) -> Option<ListingTicket> {
+        self.restrictions.as_ref().map(|restrictions| {
+            restrictions.update(cx, |restrictions, _| restrictions.listing_ticket(platform))
+        })
     }
 
     fn watch_ban_changes(bus: &Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
@@ -267,10 +298,16 @@ impl BannedPanel {
             }
         });
 
+        let since = if appending {
+            None
+        } else {
+            self.listing_ticket(platform, cx)
+        };
         let group = self.ensure_group(platform);
         group.request_id = request_id;
         group.loading_more = appending;
         if !appending {
+            group.request_since = since;
             group.stale = false;
             if group.status != GroupStatus::Loaded {
                 group.status = GroupStatus::Loading;
@@ -297,8 +334,12 @@ impl BannedPanel {
         }
         let result = group.without_recent_unbans(result, now);
         group.apply(appending, result);
-        let listed = (group.status == GroupStatus::Loaded).then(|| BannedPanelEvent::Listed {
+        let since = group
+            .listed_since
+            .filter(|_| group.status == GroupStatus::Loaded);
+        let listed = since.map(|since| BannedPanelEvent::Listed {
             platform,
+            since,
             restricted: group
                 .rows
                 .iter()

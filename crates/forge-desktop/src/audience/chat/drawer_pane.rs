@@ -375,6 +375,13 @@ impl ViewerDrawer {
         if let Some(role) = summary.role {
             name_row = name_row.child(drawer_role_badge(role, BADGE_ROW, palette));
         }
+        if let Some(restriction) = self.restrictions.read(cx).badge_of(&summary.key) {
+            name_row = name_row.child(restriction.render(
+                summary.key.element_id("chat-drawer-row-restriction").into(),
+                BADGE_ROW,
+                palette,
+            ));
+        }
 
         let meta = tr!("chat_drawer_message_count", count = summary.message_count);
         let name_col = div()

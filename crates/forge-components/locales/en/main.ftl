@@ -16,6 +16,12 @@ fmt_uptime_minutes = { $minutes }m
 
 fmt_uptime_seconds = { $seconds }s
 
+fmt_time_left_minutes = { $count } min
+
+fmt_time_left_hours = { $count } h
+
+fmt_time_left_days = { $count } d
+
 fmt_relative_never = never
 
 fmt_relative_seconds = { $count ->

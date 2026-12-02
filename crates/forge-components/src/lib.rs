@@ -128,7 +128,7 @@ pub use interface_zoom::{
 pub use key_activation::{KeyActivated, bind_key_activation, with_focus_ring};
 pub use locale::{
     CatalogLanguage, TrArgs, TrValue, catalog_source, duplicate_message_ids, fmt_bytes, fmt_clock,
-    fmt_number, fmt_uptime, fmt_uptime_short, ftl_id, install_process_language,
+    fmt_number, fmt_time_left, fmt_uptime, fmt_uptime_short, ftl_id, install_process_language,
     install_thread_language, resolve_in_language, tr_find, tr_find_warned, tr_lookup,
 };
 pub use menu::{

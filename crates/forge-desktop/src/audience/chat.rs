@@ -115,19 +115,6 @@ impl ChatView {
             voice_alias_repo: Arc::clone(&services.voice_alias_repo),
             speak: services.speak.clone(),
         };
-        let drawer_moderation = moderation.clone();
-        let drawer_feed = feed.clone();
-        let drawer = cx.new(|cx| {
-            ViewerDrawer::new(
-                drawer_feed,
-                viewer_repo,
-                drawer_services,
-                drawer_moderation,
-                cx,
-            )
-        });
-        let drawer_sub = cx.subscribe(&drawer, Self::on_drawer_event);
-
         let restrictions_feed = feed.clone();
         let restrictions_rt = services.rt_handle.clone();
         let restrictions = cx.new(|cx| {
@@ -138,6 +125,20 @@ impl ChatView {
                 cx,
             )
         });
+
+        let drawer_moderation = moderation.clone();
+        let drawer_feed = feed.clone();
+        let drawer = cx.new(|cx| {
+            ViewerDrawer::new(
+                drawer_feed,
+                viewer_repo,
+                drawer_services,
+                drawer_moderation,
+                restrictions.clone(),
+                cx,
+            )
+        });
+        let drawer_sub = cx.subscribe(&drawer, Self::on_drawer_event);
 
         let bot_accounts = services.bot_accounts.clone();
         let rt_handle = services.rt_handle.clone();

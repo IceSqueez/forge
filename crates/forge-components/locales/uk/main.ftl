@@ -16,6 +16,12 @@ fmt_uptime_minutes = { $minutes } хв
 
 fmt_uptime_seconds = { $seconds } с
 
+fmt_time_left_minutes = { $count } хв
+
+fmt_time_left_hours = { $count } год
+
+fmt_time_left_days = { $count } д
+
 fmt_relative_never = ніколи
 
 fmt_relative_seconds = { $count ->

@@ -1,5 +1,6 @@
 use super::DRAWER_WIDTH;
 use super::moderation::ChatModeration;
+use super::restrictions::ViewerRestrictions;
 use super::viewer_actions::ViewerTarget;
 use super::viewer_follow::DisplayedFollow;
 use super::viewer_history::{ViewerHistory, ViewerHistoryDismissed};
@@ -44,6 +45,7 @@ pub(super) struct ViewerHistoryHost {
 pub(super) struct ViewerDrawer {
     pub(super) feed: Entity<ChatFeed>,
     pub(super) moderation: Entity<ChatModeration>,
+    pub(super) restrictions: Entity<ViewerRestrictions>,
     pub(super) services: DrawerServices,
     pub(super) lifecycle: Option<Entity<IntegrationLifecycle>>,
     pub(super) drawer_width: Pixels,
@@ -65,6 +67,7 @@ pub(super) struct ViewerDrawer {
     _search_sub: Subscription,
     _whisper_sub: Subscription,
     _viewer_messages_obs: Subscription,
+    _restrictions_obs: Subscription,
 }
 
 impl EventEmitter<ViewerDrawerEvent> for ViewerDrawer {}
@@ -75,6 +78,7 @@ impl ViewerDrawer {
         viewer_repo: Arc<dyn ViewerRepo>,
         services: DrawerServices,
         moderation: Entity<ChatModeration>,
+        restrictions: Entity<ViewerRestrictions>,
         cx: &mut Context<Self>,
     ) -> Self {
         let drawer_search = SearchState::on_surface(cx, tr!("chat_drawer_search_placeholder"));
@@ -84,6 +88,7 @@ impl ViewerDrawer {
         let whisper_sub = cx.subscribe(&whisper_input, Self::on_whisper_event);
         let viewer_messages = cx.new(|_| ViewerMessages::default());
         let viewer_messages_obs = cx.observe(&viewer_messages, |_, _, cx| cx.notify());
+        let restrictions_obs = cx.observe(&restrictions, |_, _, cx| cx.notify());
         let (feed_changed, feed_changes) = tokio::sync::watch::channel(());
         Self::spawn_viewer_refresh(
             viewer_repo,
@@ -96,6 +101,7 @@ impl ViewerDrawer {
         let mut drawer = Self {
             feed,
             moderation,
+            restrictions,
             services,
             lifecycle: None,
             drawer_width: DRAWER_WIDTH,
@@ -117,6 +123,7 @@ impl ViewerDrawer {
             _search_sub: search_sub,
             _whisper_sub: whisper_sub,
             _viewer_messages_obs: viewer_messages_obs,
+            _restrictions_obs: restrictions_obs,
         };
         drawer.refresh_drawer_keys(cx);
         drawer.absorb_viewer_messages(cx);

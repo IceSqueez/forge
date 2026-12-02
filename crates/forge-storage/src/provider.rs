@@ -10,7 +10,7 @@ use crate::{
     VoiceAliasRepo,
 };
 
-pub const EXPECTED_SCHEMA_VERSION: u32 = 80;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 81;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
 const WAL_SUFFIX: &str = "-wal";

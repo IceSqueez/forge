@@ -148,7 +148,7 @@ pub(crate) fn author_color_field() -> SectionedField {
         FormField::Text {
             key: AUTHOR_COLOR,
             label: "Name color",
-            placeholder: "#f9e2af",
+            placeholder: "e.g. #f9e2af",
         },
     )
 }
@@ -181,7 +181,7 @@ pub(crate) fn chat_platform_field() -> SectionedField {
         FormField::Text {
             key: PLATFORM,
             label: "Platform",
-            placeholder: "twitch",
+            placeholder: "e.g. twitch",
         },
     )
 }
@@ -192,7 +192,7 @@ pub(crate) fn chat_message_id_field() -> SectionedField {
         FormField::Text {
             key: MESSAGE_ID,
             label: "Message ID",
-            placeholder: "%message_id%",
+            placeholder: "e.g. %message_id%",
         },
     )
 }
@@ -203,7 +203,7 @@ pub(crate) fn chat_user_id_field() -> SectionedField {
         FormField::Text {
             key: USER_ID,
             label: "User ID",
-            placeholder: "%user_id%",
+            placeholder: "e.g. %user_id%",
         },
     )
 }
@@ -225,7 +225,7 @@ pub(crate) fn chat_avatar_field() -> SectionedField {
         FormField::Text {
             key: AVATAR,
             label: "Avatar",
-            placeholder: "https://static-cdn.jtvnw.net/...",
+            placeholder: "e.g. https://static-cdn.jtvnw.net/...",
         },
     )
 }
@@ -447,7 +447,7 @@ pub(crate) fn placeholder_field() -> SectionedField {
         FormField::Text {
             key: PLACEHOLDER,
             label: "Empty text",
-            placeholder: "No donations yet",
+            placeholder: "e.g. No donations yet",
         },
     )
 }

@@ -105,8 +105,8 @@ impl OverlayKindDescriptor for LatestOverlayKind {
     fn look_fields(&self) -> Vec<SectionedField> {
         let mut fields = vec![
             config::label_field(),
-            config::headline_field("%user_name%"),
-            config::subline_field("%amount_formatted%"),
+            config::headline_field("e.g. %user_name%"),
+            config::subline_field("e.g. %amount_formatted%"),
             config::placeholder_field(),
             config::slot_field(SLOT_OPTIONS),
             config::platform_scope_field(),

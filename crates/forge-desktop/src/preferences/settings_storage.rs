@@ -1025,7 +1025,7 @@ mod tests {
             forge_storage::settings::core_settings::EVENT_LOG_RETENTION_DAYS.name(),
             cx,
             |view, cx| {
-                enter_limit(view, Limit::EventLogRetention, "90", cx);
+                enter_limit(view, Limit::EventLogRetention, "20", cx);
             },
             |view, cx| shown_limit(view, Limit::EventLogRetention, cx),
         ));
@@ -1088,9 +1088,12 @@ mod tests {
         for (raw, expected) in [
             ("0", None),
             ("1", Some(1)),
-            ("365", Some(365)),
-            ("366", None),
-            (" 30 ", Some(30)),
+            ("2", Some(2)),
+            ("29", Some(29)),
+            ("30", Some(30)),
+            ("31", None),
+            ("365", None),
+            (" 20 ", Some(20)),
             ("", None),
             ("-1", None),
         ] {
@@ -1107,9 +1110,12 @@ mod tests {
         for (raw, expected) in [
             ("6", None),
             ("7", Some(7)),
-            ("365", Some(365)),
-            ("366", None),
-            (" 30 ", Some(30)),
+            ("8", Some(8)),
+            ("29", Some(29)),
+            ("30", Some(30)),
+            ("31", None),
+            ("365", None),
+            (" 20 ", Some(20)),
             ("0", None),
             ("", None),
             ("abc", None),
@@ -1130,7 +1136,7 @@ mod tests {
         for (typed, shown, written) in [
             (" 30 ", "30", Some("30")),
             ("6", "7", None),
-            ("366", "7", None),
+            ("31", "7", None),
             ("abc", "7", None),
         ] {
             let mut rig = rig(cx);

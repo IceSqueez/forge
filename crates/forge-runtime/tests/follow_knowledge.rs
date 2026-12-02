@@ -995,6 +995,7 @@ impl FollowKnowledgeRepo for HeldFollows {
     async fn upsert(&self, entry: &FollowKnowledgeEntry) -> Result<(), StorageError> {
         self.upserts.fetch_add(1, Ordering::SeqCst);
         self.upsert_entered.notify_one();
+        tokio::task::yield_now().await;
         if self.hold_upserts.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }
@@ -1114,6 +1115,38 @@ async fn follow_events_queued_at_shutdown_are_written_before_the_flush_completes
     guarded(rig.bus.await_flush()).await;
 
     assert_eq!(repo.remembered(PlatformId::Twitch), [VIEWER, OTHER_VIEWER]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn follow_events_published_before_a_persist_barrier_are_written_when_it_returns() {
+    let repo = Arc::new(HeldFollows::default());
+    let rig = spawn_rig(repo.clone(), Arc::new(NullEventLogRepo));
+    let _clearing = spawn_clear(&rig.handle);
+    guarded(repo.clear_entered.notified()).await;
+    publish_follows_of(&rig.bus, &[VIEWER, OTHER_VIEWER]);
+    let bus = Arc::clone(&rig.bus);
+    let persisting = tokio::spawn(async move { bus.persist_published().await });
+    tokio::task::yield_now().await;
+
+    repo.clear_release.notify_one();
+    guarded(persisting).await.unwrap();
+
+    assert_eq!(repo.remembered(PlatformId::Twitch), [VIEWER, OTHER_VIEWER]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_persist_barrier_leaves_the_follow_writer_serving() {
+    let rig = spawn_rig(
+        Arc::new(MemoryFollows::default()),
+        Arc::new(NullEventLogRepo),
+    );
+    writer_idle(&rig.handle).await;
+    guarded(rig.bus.persist_published()).await;
+
+    let cleared =
+        tokio::time::timeout(HANG_GUARD, rig.handle.clear_platform(PlatformId::Twitch)).await;
+
+    assert!(cleared.is_ok());
 }
 
 #[tokio::test(start_paused = true)]

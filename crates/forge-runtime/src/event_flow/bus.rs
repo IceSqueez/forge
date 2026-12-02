@@ -1082,6 +1082,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn persist_published_returns_once_every_published_event_is_in_the_event_log() {
+        let (bus, repo) = recording_bus();
+        EventBus::spawn_flush_task(Arc::clone(&bus));
+        let events: Vec<Event> = (0..3)
+            .map(|n| core_event(&format!("persist.{n}")))
+            .collect();
+        let ids: Vec<EventId> = events.iter().map(|event| event.id).collect();
+        for event in events {
+            bus.publish(event);
+        }
+
+        tokio::time::timeout(Duration::from_secs(30), bus.persist_published())
+            .await
+            .unwrap();
+
+        assert_eq!(repo.stored_ids(), ids);
+    }
+
+    #[tokio::test]
+    async fn persist_published_does_not_wait_on_an_event_log_writer_that_has_exited() {
+        let (bus, _repo) = recording_bus();
+        EventBus::spawn_flush_task(Arc::clone(&bus));
+        bus.shutdown();
+        tokio::time::timeout(Duration::from_secs(30), bus.await_flush())
+            .await
+            .unwrap();
+
+        let persisted =
+            tokio::time::timeout(Duration::from_secs(30), bus.persist_published()).await;
+
+        assert!(persisted.is_ok());
+    }
+
+    #[tokio::test]
     async fn second_await_flush_returns_immediately_after_receiver_consumed() {
         let (bus, _repo) = recording_bus();
         EventBus::spawn_flush_task(Arc::clone(&bus));

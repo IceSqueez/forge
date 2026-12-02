@@ -369,6 +369,7 @@ mod tests {
         type Item = u32;
 
         async fn flush(&mut self, batch: &mut Vec<u32>) {
+            tokio::task::yield_now().await;
             self.batches.lock().unwrap().push(std::mem::take(batch));
         }
     }
@@ -544,5 +545,57 @@ mod tests {
             ),
             (Some(5), 12)
         );
+    }
+
+    fn answering_ticket() -> (
+        mpsc::UnboundedSender<BarrierAck>,
+        watch::Sender<bool>,
+        FlushTicket,
+        oneshot::Receiver<()>,
+    ) {
+        let (barrier, barriers) = mpsc::unbounded_channel();
+        let (stop, ticket, done) = ticket();
+        (barrier, stop, ticket.answering(barriers), done)
+    }
+
+    fn barrier(barriers: &mpsc::UnboundedSender<BarrierAck>) -> oneshot::Receiver<()> {
+        let (ack, acknowledged) = oneshot::channel();
+        barriers.send(ack).unwrap();
+        acknowledged
+    }
+
+    #[tokio::test]
+    async fn a_barrier_is_acknowledged_only_after_every_queued_row_is_committed() {
+        let max = default_policy().max_rows;
+        let (_tx, rx) = queued(2 * max + 1).await;
+        let sink = RecordingSink::default();
+        let (barriers, _stop, ticket, _done) = answering_ticket();
+        let acknowledged = barrier(&barriers);
+        tokio::spawn(run_batched(rx, sink.clone(), default_policy(), ticket));
+
+        tokio::time::timeout(DEADLINE, acknowledged)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(sink.sizes(), vec![max, max, 1]);
+    }
+
+    #[tokio::test]
+    async fn the_writer_keeps_committing_rows_that_arrive_after_a_barrier() {
+        let (tx, rx) = queued(0).await;
+        let sink = RecordingSink::default();
+        let (barriers, _stop, ticket, done) = answering_ticket();
+        tokio::spawn(run_batched(rx, sink.clone(), default_policy(), ticket));
+        tokio::time::timeout(DEADLINE, barrier(&barriers))
+            .await
+            .unwrap()
+            .unwrap();
+
+        tx.send(7).await.unwrap();
+        drop(tx);
+        tokio::time::timeout(DEADLINE, done).await.unwrap().unwrap();
+
+        assert_eq!(sink.sizes(), vec![1]);
     }
 }

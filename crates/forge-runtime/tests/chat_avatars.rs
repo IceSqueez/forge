@@ -70,6 +70,10 @@ impl ViewerAvatarSource for FakeSource {
             .then(|| image_of(viewer_id))
     }
 
+    fn forget_remembered(&self) {
+        self.remembering.store(false, Ordering::SeqCst);
+    }
+
     fn batch_limit(&self) -> usize {
         self.limit
     }
@@ -428,6 +432,24 @@ async fn forgetting_a_platform_drops_its_remembered_avatars_and_keeps_the_others
     assert_eq!(
         (avatars.known(&twitch("42")), avatars.known(&kick("7"))),
         (KnownAvatar::Unknown, KnownAvatar::NoImage)
+    );
+}
+
+#[tokio::test]
+async fn forgetting_a_platform_makes_its_source_forget_the_avatars_it_remembers() {
+    let avatars = with_twitch_and_kick(
+        FakeSource::new(100, Answer::Images).remembering(),
+        FakeSource::new(100, Answer::Images).remembering(),
+    );
+
+    avatars.forget_platform(PlatformId::Kick);
+    let after_another_platform = avatars.known(&twitch("42"));
+    avatars.forget_platform(PlatformId::Twitch);
+    let after_its_own = avatars.known(&twitch("42"));
+
+    assert_eq!(
+        (after_another_platform, after_its_own),
+        (KnownAvatar::Image(image_of("42")), KnownAvatar::Unknown)
     );
 }
 

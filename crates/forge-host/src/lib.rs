@@ -24,6 +24,7 @@ pub mod routed_sink;
 mod safety_copy_prune;
 pub mod server_boot;
 mod soundboard_boot;
+mod speak_alias_reload;
 pub mod speak_boot;
 pub mod speak_bridge;
 pub mod stop;

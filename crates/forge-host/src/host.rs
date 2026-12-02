@@ -29,6 +29,7 @@ use crate::overlay_boot::{OverlayInputs, build_overlay_kinds, start_overlays};
 use crate::platform_identities::PlatformIdentities;
 use crate::server_boot::{ServerBoot, ServerInputs, build_server};
 use crate::soundboard_boot::{SoundboardInputs, build_soundboard};
+use crate::speak_alias_reload::SpeakAliasReload;
 use crate::speak_boot::{LocalTtsEngine, Speech, build_speech};
 use crate::stop::{OrderedStop, OrderedStopParts};
 
@@ -233,12 +234,17 @@ pub async fn build_host(inputs: HostInputs) -> Host {
         Arc::new(integrations.builtins.clone()),
         live_viewers.clone(),
     );
+    let mut erasures = vec![Arc::new(follow_knowledge.clone()) as Arc<dyn PlatformDataErasure>];
+    if let Some(speak) = &speak {
+        erasures.push(Arc::new(SpeakAliasReload::new(
+            backend.voice_alias_repo(),
+            speak.clone(),
+        )));
+    }
     let sign_out = integrations
         .sign_out_routes
         .over(Arc::new(supervisor.clone()))
-        .erasing(vec![
-            Arc::new(follow_knowledge.clone()) as Arc<dyn PlatformDataErasure>
-        ]);
+        .erasing(erasures);
     donations.recover_unannounced().await;
     supervisor.boot().await;
     let integration_states = supervisor.watch().current();

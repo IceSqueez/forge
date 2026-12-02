@@ -90,6 +90,11 @@ impl VoiceAliasResolver {
         self.lowered_handles = lowered_handles_of(&self.aliases);
     }
 
+    pub fn replace_aliases(&mut self, aliases: Vec<VoiceAlias>) {
+        self.lowered_handles = lowered_handles_of(&aliases);
+        self.aliases = aliases;
+    }
+
     pub fn remove_alias(&mut self, id: &AliasId) {
         self.aliases.retain(|alias| &alias.id != id);
         self.lowered_handles = lowered_handles_of(&self.aliases);

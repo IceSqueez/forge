@@ -214,7 +214,7 @@ impl ChatPlatform for YouTubePlatform {
         });
 
         *self.cancel.lock_recover() = Some(cancel);
-        tracing::info!(channel_id = %channel_id, "youtube chat receive started");
+        tracing::info!("youtube chat receive started");
         Ok(())
     }
 

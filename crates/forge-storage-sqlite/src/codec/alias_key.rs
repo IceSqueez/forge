@@ -10,3 +10,7 @@ pub(crate) fn platform_scoped(alias_key: &str) -> Option<(PlatformId, &str)> {
 pub(crate) fn handle_of(alias_key: &str) -> &str {
     platform_scoped(alias_key).map_or(alias_key, |(_, handle)| handle)
 }
+
+pub(crate) fn scoped_key(platform: PlatformId, handle: &str) -> String {
+    format!("{}{PLATFORM_SEPARATOR}{handle}", platform.as_str())
+}

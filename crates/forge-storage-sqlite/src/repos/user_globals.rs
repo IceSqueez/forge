@@ -8,6 +8,7 @@ use forge_types::{PlatformId, Variant};
 use crate::codec::epoch::{epoch_ms_now, from_epoch_ms};
 use crate::error::SqliteStorageError;
 use crate::pool::SqlitePools;
+use crate::repos::provisional_adoption::{adopt_user_globals, login_has_provisional};
 
 const PROVISIONAL_PLATFORM: &str = "";
 
@@ -188,6 +189,60 @@ impl UserGlobalsRepo for SqliteUserGlobalsRepo {
 
         tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
         Ok(next)
+    }
+
+    async fn find_viewer(
+        &self,
+        login: &str,
+        platform: Option<PlatformId>,
+    ) -> Result<Option<(PlatformId, String)>, StorageError> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT platform, viewer_id FROM viewers \
+             WHERE lower(username) = lower(?1) OR username = ?1 \
+             ORDER BY last_seen_at DESC",
+        )
+        .bind(login)
+        .fetch_all(self.db.reader())
+        .await
+        .map_err(SqliteStorageError::Sqlx)?;
+
+        let mut decoded = Vec::with_capacity(rows.len());
+        for (label, viewer_id) in rows {
+            if let Some(found) = decode_platform(&label)? {
+                decoded.push((found, viewer_id));
+            }
+        }
+        if let Some(preferred) = platform
+            && let Some(hit) = decoded.iter().find(|(found, _)| *found == preferred)
+        {
+            return Ok(Some(hit.clone()));
+        }
+        let mut matches = decoded.into_iter();
+        let Some(newest) = matches.next() else {
+            return Ok(None);
+        };
+        let single_platform = matches.all(|(found, _)| found == newest.0);
+        Ok(single_platform.then_some(newest))
+    }
+
+    async fn adopt_login(
+        &self,
+        platform: PlatformId,
+        viewer_id: &str,
+        login: &str,
+    ) -> Result<u64, StorageError> {
+        if !login_has_provisional(self.db.reader(), login).await? {
+            return Ok(0);
+        }
+        let mut tx = self
+            .db
+            .writer()
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(SqliteStorageError::Sqlx)?;
+        let adopted = adopt_user_globals(&mut tx, platform, viewer_id, login).await?;
+        tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
+        Ok(adopted)
     }
 }
 

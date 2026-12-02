@@ -547,6 +547,23 @@ impl UserGlobalsRepo for TestRepos {
         forge_storage::UserGlobalsRepo::set(self, key, next.clone()).await?;
         Ok(next)
     }
+
+    async fn find_viewer(
+        &self,
+        _: &str,
+        _: Option<forge_types::PlatformId>,
+    ) -> Result<Option<(forge_types::PlatformId, String)>, StorageError> {
+        unreachable!("this TestBackend was built without user globals")
+    }
+
+    async fn adopt_login(
+        &self,
+        _: forge_types::PlatformId,
+        _: &str,
+        _: &str,
+    ) -> Result<u64, StorageError> {
+        unreachable!("this TestBackend was built without user globals")
+    }
 }
 
 impl TestRepos {

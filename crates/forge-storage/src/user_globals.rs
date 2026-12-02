@@ -95,6 +95,19 @@ pub trait UserGlobalsRepo: Send + Sync {
     ) -> Result<Vec<UserGlobalEntry>, StorageError>;
 
     async fn incr(&self, key: &UserGlobalKey, amount: i64) -> Result<Variant, StorageError>;
+
+    async fn find_viewer(
+        &self,
+        login: &str,
+        platform: Option<PlatformId>,
+    ) -> Result<Option<(PlatformId, String)>, StorageError>;
+
+    async fn adopt_login(
+        &self,
+        platform: PlatformId,
+        viewer_id: &str,
+        login: &str,
+    ) -> Result<u64, StorageError>;
 }
 
 pub fn incremented(

@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::actions::{STEP_DRAG_CONTEXT, StepDragCancel};
+use forge_components::design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DRAG_SOURCE_OPACITY, FONT_XS, ForgePalette, Icon, Radius,
     Spacing, icon, radius, scaled, spacing,
@@ -266,7 +267,7 @@ impl ActionEditor {
         let indicator = self.step_drop_indicator_slot().and_then(|slot| {
             let line = div()
                 .absolute()
-                .left(STEP_COL_W + spacing(Spacing::Xs, density))
+                .left(STEP_COL_W + design_px(spacing(Spacing::Xs, density)))
                 .right_0()
                 .h(BORDER_THIN)
                 .bg(palette.brand);

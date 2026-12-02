@@ -6,6 +6,7 @@ use crate::shared::user_text::{ResolvedText, resolve_user_text};
 use forge_components::BORDER_THIN;
 use forge_components::Language;
 use forge_components::OverflowRevealingFocus;
+use forge_components::design_px;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     ModalSize, OverlayPosition, Radius, Spacing, error_row, fmt_display_relative, highlighted_text,
@@ -18,8 +19,8 @@ use forge_types::{
     SubActionOutcome, SubActionTelemetry,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, EventEmitter, Pixels, Rgba, SharedString,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, EventEmitter, Pixels, Rems, Rgba,
+    SharedString, Window, div, prelude::*, px,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -45,7 +46,7 @@ const ROW_DOT: Pixels = px(7.0);
 const STEP_DOT: Pixels = px(5.0);
 const STEP_NEST_INDENT: Pixels = px(14.0);
 const EMPTY_GLYPH: Pixels = px(26.0);
-const CHIP_RADIUS: Pixels = radius(Radius::Sm);
+const CHIP_RADIUS: Rems = radius(Radius::Sm);
 const RAIL_DISABLED_GLYPH: Pixels = px(10.0);
 
 pub(crate) struct RunHistoryDismissed;
@@ -440,7 +441,7 @@ impl RunHistoryModal {
         {
             col = col.child(
                 resolved_message_block(message, palette.danger, palette, cx)
-                    .pl(ROW_DOT + spacing(Spacing::Xs, density)),
+                    .pl(ROW_DOT + design_px(spacing(Spacing::Xs, density))),
             );
         }
         if !ctx.telemetry.is_empty() {
@@ -450,7 +451,7 @@ impl RunHistoryModal {
                 .gap(spacing(Spacing::Xxs, density))
                 .pt(spacing(Spacing::Xs, density))
                 .mt(spacing(Spacing::Xs, density))
-                .pl(ROW_DOT + spacing(Spacing::Xs, density))
+                .pl(ROW_DOT + design_px(spacing(Spacing::Xs, density)))
                 .border_t(BORDER_THIN)
                 .border_color(palette.border_regular);
             for (index, step) in ctx.telemetry.iter().enumerate() {
@@ -569,7 +570,7 @@ impl RunHistoryModal {
             .flex()
             .flex_col()
             .gap(spacing(Spacing::Xxs, density))
-            .pl(ROW_DOT + spacing(Spacing::Xs, density))
+            .pl(ROW_DOT + design_px(spacing(Spacing::Xs, density)))
             .child(header);
 
         if let Some(Some(json)) = self.argument_listings.get(self.selected) {

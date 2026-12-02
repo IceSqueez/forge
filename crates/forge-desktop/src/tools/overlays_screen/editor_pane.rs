@@ -11,8 +11,8 @@ use forge_components::{
 use forge_overlay::look_contract;
 use forge_storage::OverlayDefinition;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, SharedString, div, prelude::*,
-    px,
+    AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, Rems, SharedString, div,
+    prelude::*, px,
 };
 
 use super::OverlaysView;
@@ -22,12 +22,12 @@ use super::property_panel::override_notice;
 
 const HEAD_PAD_V: Pixels = px(9.0);
 const HEAD_GLYPH: Pixels = px(15.0);
-const HEAD_TITLE_FS: Pixels = FONT_FIELD;
+const HEAD_TITLE_FS: Rems = FONT_FIELD;
 
 const URL_BOX_GAP: Pixels = px(8.0);
 const URL_BOX_PAD_V: Pixels = px(5.0);
 const URL_BOX_RADIUS: Pixels = px(7.0);
-const URL_FS: Pixels = FONT_META;
+const URL_FS: Rems = FONT_META;
 const URL_GLYPH: Pixels = px(12.0);
 const COPY_GAP: Pixels = px(3.0);
 

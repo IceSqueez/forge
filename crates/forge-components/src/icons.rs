@@ -2,8 +2,8 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AssetSource, ElementId, IntoElement, Pixels, Rgba, SharedString,
-    Styled, Transformation, percentage, svg,
+    AbsoluteLength, Animation, AnimationExt, AssetSource, ElementId, IntoElement, Rgba,
+    SharedString, Styled, Transformation, percentage, svg,
 };
 
 const SPINNER_PERIOD: Duration = Duration::from_millis(1200);
@@ -568,10 +568,10 @@ impl AssetSource for IconAssets {
     }
 }
 
-pub fn icon(icon: Icon, size: Pixels, color: Rgba) -> impl IntoElement {
+pub fn icon(icon: Icon, size: impl Into<AbsoluteLength>, color: Rgba) -> impl IntoElement {
     svg()
         .flex_none()
-        .size(size)
+        .size(size.into())
         .path(icon.path())
         .text_color(color)
 }
@@ -579,12 +579,12 @@ pub fn icon(icon: Icon, size: Pixels, color: Rgba) -> impl IntoElement {
 pub fn spinner(
     id: impl Into<ElementId>,
     glyph: Icon,
-    size: Pixels,
+    size: impl Into<AbsoluteLength>,
     color: Rgba,
 ) -> impl IntoElement {
     svg()
         .flex_none()
-        .size(size)
+        .size(size.into())
         .path(glyph.path())
         .text_color(color)
         .with_animation(

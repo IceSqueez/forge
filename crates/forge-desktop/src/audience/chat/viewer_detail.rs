@@ -10,8 +10,8 @@ use forge_components::{
     spacing, tr,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, Rgba, SharedString, Window, div,
-    prelude::*, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, Rgba,
+    SharedString, Window, div, prelude::*, px,
 };
 
 const AVATAR_DETAIL: Pixels = px(38.0);
@@ -23,7 +23,7 @@ pub(super) fn viewer_avatar(
     color: Rgba,
     size: Pixels,
     corner: Radius,
-    font: Pixels,
+    font: impl Into<AbsoluteLength>,
     palette: &ForgePalette,
 ) -> impl IntoElement {
     avatar_tile(letter.to_string(), color, palette)

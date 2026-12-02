@@ -26,7 +26,7 @@ use forge_storage::{DataProvider, StorageError};
 use forge_types::{Action, IntegrationId, MessageRef, TriggerInstance};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight, Pixels,
-    SharedString, Subscription, Window, div, prelude::*, px,
+    Rems, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
 use crate::app::async_bridge::{self, Generation};
@@ -70,12 +70,12 @@ impl ConnectFollowUp {
 const BODY_PAD_V: Pixels = px(22.0);
 const BODY_PAD_H: Pixels = px(28.0);
 const INTRO_MB: Pixels = px(20.0);
-const INTRO_TITLE: Pixels = FONT_MD;
-const INTRO_TEXT: Pixels = FONT_ROW;
-const HEADER_COUNT: Pixels = FONT_META;
+const INTRO_TITLE: Rems = FONT_MD;
+const INTRO_TEXT: Rems = FONT_ROW;
+const HEADER_COUNT: Rems = FONT_META;
 const SECTION_MB: Pixels = px(22.0);
 const GRID_COLUMNS: usize = 3;
-const FOOTER_TEXT: Pixels = FONT_META;
+const FOOTER_TEXT: Rems = FONT_META;
 const FOOTER_ICON: Pixels = px(11.0);
 const FOOTER_GAP: Pixels = px(5.0);
 const OPEN_GAP: Pixels = px(3.0);

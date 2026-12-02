@@ -13,7 +13,7 @@ use forge_components::{
     ghost_button, icon, modal, overlay, radius, scaled, tr,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, HighlightStyle, Hsla, Pixels, Rgba,
+    AnyElement, App, ClickEvent, Context, FontWeight, HighlightStyle, Hsla, Pixels, Rems, Rgba,
     SharedString, StyledText, div, prelude::*, px,
 };
 
@@ -23,25 +23,25 @@ use forge_registry::IntegrationReferences;
 const BODY_PAD_V: Pixels = px(14.0);
 const BODY_PAD_H: Pixels = px(18.0);
 const BODY_GAP: Pixels = px(12.0);
-const LEAD_SIZE: Pixels = FONT_ROW;
+const LEAD_SIZE: Rems = FONT_ROW;
 const LEAD_LINE: Pixels = px(19.0);
 const LINES_GAP: Pixels = px(7.0);
 const LINE_GAP: Pixels = px(8.0);
-const LINE_SIZE: Pixels = FONT_XS;
+const LINE_SIZE: Rems = FONT_XS;
 const LINE_ICON: Pixels = px(13.0);
 const LINE_ICON_NUDGE: Pixels = px(2.0);
-const USED_BY_SIZE: Pixels = FONT_SECTION_LABEL;
-const CHIP_SIZE: Pixels = FONT_XXS;
+const USED_BY_SIZE: Rems = FONT_SECTION_LABEL;
+const CHIP_SIZE: Rems = FONT_XXS;
 const CHIP_ICON: Pixels = px(10.0);
 const CHIP_PAD_V: Pixels = px(2.0);
 const CHIP_PAD_H: Pixels = px(7.0);
 const SHOWN_CHIPS: usize = 4;
-const FOOTER_HINT: Pixels = FONT_META;
+const FOOTER_HINT: Rems = FONT_META;
 const FOOTER_GAP: Pixels = px(8.0);
 const CONFIRM_PAD_V: Pixels = px(5.0);
 const CONFIRM_PAD_H: Pixels = px(12.0);
 const CONFIRM_GAP: Pixels = px(5.0);
-const CONFIRM_SIZE: Pixels = FONT_XS;
+const CONFIRM_SIZE: Rems = FONT_XS;
 const CONFIRM_ICON: Pixels = px(12.0);
 
 pub(crate) struct DisablePrompt {

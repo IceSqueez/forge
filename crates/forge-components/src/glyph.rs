@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui::{AnyElement, ElementId, Pixels, Rgba, img, prelude::*, svg};
+use gpui::{AbsoluteLength, AnyElement, ElementId, Rgba, img, prelude::*, svg};
 
 use crate::icons::{Icon, icon};
 
@@ -12,7 +12,13 @@ pub enum GlyphArt {
     Image(Arc<Path>),
 }
 
-pub fn glyph_art(art: &GlyphArt, size: Pixels, tint: Rgba, id: impl Into<ElementId>) -> AnyElement {
+pub fn glyph_art(
+    art: &GlyphArt,
+    size: impl Into<AbsoluteLength>,
+    tint: Rgba,
+    id: impl Into<ElementId>,
+) -> AnyElement {
+    let size: AbsoluteLength = size.into();
     match art {
         GlyphArt::Icon(glyph) => icon(*glyph, size, tint).into_any_element(),
         GlyphArt::Svg(bytes) => svg()

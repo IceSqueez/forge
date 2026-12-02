@@ -5,10 +5,10 @@ use gpui::{
 };
 
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, Radius, radius};
+use crate::tokens::{BORDER_THIN, Radius, design_px, radius};
 
 pub const CLIENT_SHADOW: Pixels = px(10.0);
-const CLIENT_CORNER: Pixels = radius(Radius::Md);
+const CLIENT_CORNER: Pixels = design_px(radius(Radius::Md));
 const SQUARE_CORNER: Pixels = px(0.0);
 const NO_INSET: Pixels = px(0.0);
 const CORNER_GRAB_SCALE: f32 = 1.5;

@@ -10,7 +10,7 @@ use forge_vtube::{
     PLUGIN_NAME, VTubeAttemptPhase, VTubeClient, VTubeConfig, VTubeConnectAttempt, VTubeProbeResult,
 };
 use gpui::{
-    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Focusable, Pixels, Rgba,
+    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Focusable, Pixels, Rems, Rgba,
     Subscription, Task, WeakEntity, Window, div, prelude::*, px,
 };
 
@@ -29,7 +29,7 @@ use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 pub(crate) const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 8001;
 
-const IDLE_TEXT_SIZE: Pixels = FONT_META;
+const IDLE_TEXT_SIZE: Rems = FONT_META;
 const ACTIVE_DOT: Pixels = px(8.0);
 
 const IDLE_LOOK: StripLook = StripLook {

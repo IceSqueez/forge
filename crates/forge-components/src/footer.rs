@@ -1,7 +1,7 @@
 use crate::ActivePresentation;
 use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Rgba,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Rems,
+    Rgba, SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 
 use crate::icons::{Icon, icon};
@@ -30,12 +30,7 @@ pub(crate) fn split_version_stage(version: &str) -> (&str, Option<&str>) {
     }
 }
 
-fn mono_cell(
-    text: impl Into<SharedString>,
-    color: Rgba,
-    size: Pixels,
-    cx: &App,
-) -> impl IntoElement {
+fn mono_cell(text: impl Into<SharedString>, color: Rgba, size: Rems, cx: &App) -> impl IntoElement {
     div()
         .font_family(cx.mono_family())
         .text_size(size)

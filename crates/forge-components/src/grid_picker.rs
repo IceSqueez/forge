@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use crate::focus_reveal::OverflowRevealingFocus;
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight,
-    ListAlignment, ListState, Pixels, Rgba, SharedString, Subscription, Window, div, list,
+    ListAlignment, ListState, Pixels, Rems, Rgba, SharedString, Subscription, Window, div, list,
     prelude::*, px,
 };
 
@@ -40,7 +40,7 @@ const GRID_CLOSE_ICON: Pixels = px(15.0);
 const GRID_SEARCH_PAD_T: Pixels = px(11.0);
 const GRID_SEARCH_PAD_B: Pixels = px(9.0);
 const GRID_SEARCH_ICON: Pixels = px(14.0);
-const GRID_SEARCH_FS: Pixels = FONT_FIELD;
+const GRID_SEARCH_FS: Rems = FONT_FIELD;
 const RAIL_W: Pixels = px(184.0);
 const RAIL_GAP: Pixels = px(2.0);
 const RAIL_ENTRY_GAP: Pixels = px(8.0);
@@ -49,7 +49,7 @@ const RAIL_LEAD_SLOT: Pixels = px(14.0);
 const RAIL_DOT: Pixels = px(6.0);
 const RAIL_STAR: Pixels = px(12.0);
 const GRID_BODY_PAD_V: Pixels = px(13.0);
-const GRID_GROUP_FS: Pixels = FONT_SECTION_LABEL;
+const GRID_GROUP_FS: Rems = FONT_SECTION_LABEL;
 const GRID_GROUP_DOT: Pixels = px(5.0);
 const GRID_CARD_GAP: Pixels = px(8.0);
 const GRID_CARD_PAD_V: Pixels = px(11.0);
@@ -57,20 +57,20 @@ const GRID_CARD_PAD_H: Pixels = px(12.0);
 const GRID_CARD_TILE: Pixels = px(26.0);
 const GRID_CARD_TILE_RADIUS: Pixels = px(7.0);
 const GRID_CARD_ICON: Pixels = px(13.0);
-const GRID_CARD_NAME_FS: Pixels = FONT_ROW;
+const GRID_CARD_NAME_FS: Rems = FONT_ROW;
 const GRID_CARD_ROW_MB: Pixels = px(6.0);
-const GRID_META_FS: Pixels = FONT_META;
+const GRID_META_FS: Rems = FONT_META;
 const GRID_FOOTER_PAD_V: Pixels = px(8.0);
 const GRID_EMPTY_PAD_V: Pixels = px(50.0);
 const GRID_EMPTY_GLYPH: Pixels = px(22.0);
-const GRID_BADGE_FS: Pixels = FONT_BADGE;
+const GRID_BADGE_FS: Rems = FONT_BADGE;
 const GRID_CARD_DESC_H: Pixels = px(18.0);
 const GRID_LIST_OVERDRAW: Pixels = px(320.0);
 const GRID_STAR_PAD: Pixels = px(2.0);
 
 const GRID_HEADER_ROW_H: Pixels = px(30.0);
 const GRID_SECTION_ROW_H: Pixels = px(36.0);
-const GRID_SECTION_FS: Pixels = FONT_XS;
+const GRID_SECTION_FS: Rems = FONT_XS;
 const GRID_SECTION_DOT: Pixels = RAIL_DOT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

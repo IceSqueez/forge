@@ -21,7 +21,7 @@ use forge_tts_cloud::polly::PollyEngineFactory;
 use forge_tts_core::TtsEngineFactory;
 use forge_types::Secret;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, Rgba, SharedString,
     Subscription, Window, div, prelude::*, px,
 };
 use serde::Deserialize;
@@ -37,7 +37,7 @@ const RESULT_DOT: Pixels = px(6.0);
 const BOX_RADIUS: Pixels = px(7.0);
 const BOX_PAD_X: Pixels = px(11.0);
 const BOX_PAD_Y: Pixels = px(7.0);
-const NOTE_FS: Pixels = FONT_META;
+const NOTE_FS: Rems = FONT_META;
 const EYE_GLYPH: Pixels = px(12.0);
 const LOCK_GLYPH: Pixels = px(11.0);
 const GRID_GAP: Pixels = px(12.0);

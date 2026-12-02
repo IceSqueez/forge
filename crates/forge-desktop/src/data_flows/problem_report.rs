@@ -17,7 +17,8 @@ use forge_storage::{
 };
 use forge_types::LogLevel;
 use gpui::{
-    AnyElement, App, AsyncApp, ClickEvent, Context, Entity, Pixels, Window, div, prelude::*, px,
+    AbsoluteLength, AnyElement, App, AsyncApp, ClickEvent, Context, Entity, Pixels, Window, div,
+    prelude::*, px,
 };
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
@@ -409,7 +410,12 @@ impl Render for ProblemReport {
     }
 }
 
-fn paragraph(text: String, color: gpui::Rgba, size: Pixels, cx: &App) -> impl IntoElement {
+fn paragraph(
+    text: String,
+    color: gpui::Rgba,
+    size: impl Into<AbsoluteLength>,
+    cx: &App,
+) -> impl IntoElement {
     div()
         .font_family(cx.body_family())
         .text_size(size)

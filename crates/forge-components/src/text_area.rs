@@ -4,7 +4,7 @@ use std::ops::Range;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
     Entity, EventEmitter, FocusHandle, Focusable, FontStyle, FontWeight, GlobalElementId, Hsla,
-    LayoutId, PaintQuad, Pixels, Point, ScrollEvent, SharedString, Style, TextAlign, TextRun,
+    LayoutId, PaintQuad, Pixels, Point, Rems, ScrollEvent, SharedString, Style, TextAlign, TextRun,
     UnderlineStyle, Window, WrappedLine, div, fill, point, prelude::*, px, relative, size,
 };
 
@@ -14,7 +14,7 @@ use crate::text_buffer::{EditKind, TextBuffer};
 use crate::text_drag::{DragViewport, ScrollAxis, paint_drag_tracking};
 use crate::text_editing::*;
 use crate::text_input::InputEvent;
-use crate::tokens::{BORDER_THIN, FONT_XS, Radius, Spacing, radius, spacing};
+use crate::tokens::{BORDER_THIN, FONT_XS, Radius, Spacing, design_px, radius, spacing};
 
 const KEY_CONTEXT: &str = "ForgeTextArea";
 
@@ -155,7 +155,7 @@ impl TextArea {
             last_bounds: None,
             scroll_offset: px(0.0),
             motion: CaretMotion::default(),
-            font_size: FONT_XS,
+            font_size: design_px(FONT_XS),
             mono: false,
             height: DEFAULT_AREA_HEIGHT,
             on_surface: false,
@@ -164,15 +164,15 @@ impl TextArea {
             invalid: false,
             read_only: false,
             plain: false,
-            line_height: FONT_XS * LINE_HEIGHT_RATIO,
+            line_height: design_px(FONT_XS) * LINE_HEIGHT_RATIO,
             tints: Vec::new(),
         }
     }
 
     #[must_use]
-    pub fn with_font_size(mut self, size: Pixels) -> Self {
-        self.font_size = size;
-        self.line_height = size * LINE_HEIGHT_RATIO;
+    pub fn with_font_size(mut self, size: Rems) -> Self {
+        self.font_size = design_px(size);
+        self.line_height = self.font_size * LINE_HEIGHT_RATIO;
         self
     }
 

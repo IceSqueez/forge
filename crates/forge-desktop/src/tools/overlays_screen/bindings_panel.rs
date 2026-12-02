@@ -20,7 +20,7 @@ use forge_overlay::{
 };
 use forge_overlay::{LookContract, PAGE_CONTRACT, PageContract, PageFunction};
 use gpui::{
-    AnyElement, App, Div, HighlightStyle, Hsla, Pixels, Rgba, StyledText, div, prelude::*, px,
+    AnyElement, App, Div, HighlightStyle, Hsla, Pixels, Rems, Rgba, StyledText, div, prelude::*, px,
 };
 
 use super::base_sections::base_label;
@@ -28,14 +28,14 @@ use super::base_sections::base_label;
 const GROUP_TOP_GAP: Pixels = px(14.0);
 const GROUP_HEADING_GAP: Pixels = px(8.0);
 
-const INTRO_FS: Pixels = FONT_LABEL;
+const INTRO_FS: Rems = FONT_LABEL;
 const INTRO_LINE_H: Pixels = px(18.4);
 const INTRO_GAP: Pixels = px(14.0);
 
-const CODE_FS: Pixels = FONT_META;
+const CODE_FS: Rems = FONT_META;
 const ENTRY_GAP: Pixels = px(8.0);
 
-const CHIP_FS: Pixels = FONT_MICRO;
+const CHIP_FS: Rems = FONT_MICRO;
 const CHIP_RADIUS: Pixels = px(4.0);
 const CHIP_PAD_V: Pixels = px(2.0);
 const CHIP_GAP: Pixels = px(5.0);

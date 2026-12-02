@@ -2,10 +2,11 @@ use crate::presentation::ActivePresentation;
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
-    Entity, EventEmitter, FocusHandle, Focusable, FontStyle, GlobalElementId, Hsla, KeyBinding,
-    LayoutId, PaintQuad, Pixels, Point, Rgba, ShapedLine, SharedString, Style, TextAlign, TextRun,
-    UnderlineStyle, Window, actions, div, fill, point, prelude::*, px, relative, size,
+    AbsoluteLength, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId,
+    ElementInputHandler, Entity, EventEmitter, FocusHandle, Focusable, FontStyle, GlobalElementId,
+    Hsla, KeyBinding, LayoutId, PaintQuad, Pixels, Point, Rems, Rgba, ShapedLine, SharedString,
+    Style, TextAlign, TextRun, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
+    relative, size,
 };
 
 use crate::caret_blink::{CaretBlink, CaretHost, watch_focus};
@@ -16,7 +17,7 @@ use crate::text_buffer::TextBuffer;
 use crate::text_drag::{DragViewport, ScrollAxis, paint_drag_tracking};
 use crate::text_edit::{content_offset_for_mask, mask_graphemes, mask_offset};
 use crate::text_editing::*;
-use crate::tokens::{BORDER_THIN, FONT_SM, FONT_XS, Radius, Spacing, radius, spacing};
+use crate::tokens::{BORDER_THIN, FONT_SM, FONT_XS, Radius, Spacing, design_px, radius, spacing};
 
 const KEY_CONTEXT: &str = "ForgeTextInput";
 pub const SEARCH_FIELD_WIDTH: Pixels = px(240.0);
@@ -86,7 +87,7 @@ pub struct TextInput {
     plain: bool,
     mono: bool,
     compact: bool,
-    fixed_box: Option<(Pixels, Pixels)>,
+    fixed_box: Option<(AbsoluteLength, AbsoluteLength)>,
     invalid: bool,
     caret: CaretBlink,
     committed: SharedString,
@@ -114,7 +115,7 @@ impl TextInput {
             last_bounds: None,
             scroll_offset: px(0.0),
             motion: CaretMotion::default(),
-            font_size: FONT_XS,
+            font_size: design_px(FONT_XS),
             read_only: false,
             secure: false,
             leading_icon: None,
@@ -146,8 +147,8 @@ impl TextInput {
     }
 
     #[must_use]
-    pub fn with_font_size(mut self, size: Pixels) -> Self {
-        self.font_size = size;
+    pub fn with_font_size(mut self, size: Rems) -> Self {
+        self.font_size = design_px(size);
         self
     }
 
@@ -158,8 +159,12 @@ impl TextInput {
     }
 
     #[must_use]
-    pub fn fixed_box(mut self, height: Pixels, pad_x: Pixels) -> Self {
-        self.fixed_box = Some((height, pad_x));
+    pub fn fixed_box(
+        mut self,
+        height: impl Into<AbsoluteLength>,
+        pad_x: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.fixed_box = Some((height.into(), pad_x.into()));
         self
     }
 
@@ -775,10 +780,10 @@ impl Render for TextInput {
             .items_center()
             .overflow_hidden();
         if !self.plain {
-            let py = if self.compact {
-                px(4.0)
+            let py: AbsoluteLength = if self.compact {
+                px(4.0).into()
             } else {
-                spacing(Spacing::Xs, density)
+                spacing(Spacing::Xs, density).into()
             };
             field = match self.fixed_box {
                 Some((height, pad_x)) => field.h(height).px(pad_x),

@@ -22,7 +22,7 @@ use forge_storage::settings::core_settings;
 use forge_storage::{DataProvider, Language, write_setting};
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rems, Rgba, SharedString,
     Subscription, Window, div, prelude::*, px,
 };
 
@@ -61,10 +61,10 @@ pub(crate) const PANE_MIN_WIDTH: Pixels = px(360.0);
 
 const NAV_PAD_V: Pixels = px(12.0);
 const NAV_PAD_H: Pixels = px(8.0);
-const NAV_GROUP_LABEL_FONT: Pixels = FONT_MICRO;
+const NAV_GROUP_LABEL_FONT: Rems = FONT_MICRO;
 const NAV_ROW_PAD_V: Pixels = px(7.0);
 const NAV_ROW_MB: Pixels = px(2.0);
-const NAV_ROW_FONT: Pixels = FONT_ROW;
+const NAV_ROW_FONT: Rems = FONT_ROW;
 const NAV_ROW_ICON: Pixels = px(14.0);
 const PANE_PAD_V: Pixels = px(20.0);
 const CHOICE_LABEL_GAP: Pixels = px(2.0);

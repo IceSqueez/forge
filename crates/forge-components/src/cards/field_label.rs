@@ -1,5 +1,5 @@
 use gpui::{
-    AnyElement, App, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce, Rgba,
+    AbsoluteLength, AnyElement, App, FontWeight, IntoElement, ParentElement, RenderOnce, Rgba,
     SharedString, Styled, Window, div,
 };
 
@@ -12,7 +12,7 @@ pub struct FieldLabel {
     label: SharedString,
     control: AnyElement,
     tone: Rgba,
-    size: Pixels,
+    size: AbsoluteLength,
     density: Option<Density>,
 }
 
@@ -25,7 +25,7 @@ pub fn field_label(
         label: label.into(),
         control: control.into_any_element(),
         tone: palette.text_faint,
-        size: FONT_XXS,
+        size: FONT_XXS.into(),
         density: None,
     }
 }
@@ -38,8 +38,8 @@ impl FieldLabel {
     }
 
     #[must_use]
-    pub fn size(mut self, size: Pixels) -> Self {
-        self.size = size;
+    pub fn size(mut self, size: impl Into<AbsoluteLength>) -> Self {
+        self.size = size.into();
         self
     }
 

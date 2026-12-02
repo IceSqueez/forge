@@ -8,7 +8,7 @@ use forge_components::{
     ghost_button_with_icon, icon, install_resize, primary_button, radius, scaled, spacing,
     status_dot, toggle, tr,
 };
-use gpui::{AnyElement, ClickEvent, FontWeight, SharedString};
+use gpui::{AnyElement, ClickEvent, FontWeight, Rems, SharedString};
 
 const DETAIL_SHEET_MIN: Pixels = px(320.0);
 const DETAIL_SHEET_MAX: Pixels = px(640.0);
@@ -16,8 +16,8 @@ const TILE: Pixels = px(30.0);
 const TILE_RADIUS: Pixels = px(8.0);
 const TILE_GLYPH: Pixels = px(16.0);
 const KIND_DOT: Pixels = px(5.0);
-const NAME_FS: Pixels = FONT_SM;
-const KIND_FS: Pixels = FONT_XXS;
+const NAME_FS: Rems = FONT_SM;
+const KIND_FS: Rems = FONT_XXS;
 struct TriggerDetailResizeDrag;
 
 const HEADER_PAD_V: Pixels = px(12.0);

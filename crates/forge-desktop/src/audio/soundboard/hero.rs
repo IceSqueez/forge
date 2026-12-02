@@ -6,7 +6,7 @@ use forge_components::{
     radius, scaled, spacing, toggle, tr,
 };
 use forge_soundboard::settings::save_enabled;
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 
 use super::routing::{ROUTING_PAD, SoundboardRouting};
 use super::{LABEL_FS, SoundboardView};
@@ -16,7 +16,7 @@ const HEADER_ICON_GAP: Pixels = px(5.0);
 const HERO_ICON_TILE: Pixels = px(40.0);
 const HERO_ICON_TILE_RADIUS: Pixels = px(10.0);
 const HERO_GLYPH: Pixels = px(20.0);
-const HERO_TITLE_FS: Pixels = FONT_HERO;
+const HERO_TITLE_FS: Rems = FONT_HERO;
 const HERO_GAP: Pixels = px(14.0);
 const HEADER_ICON: Pixels = px(13.0);
 

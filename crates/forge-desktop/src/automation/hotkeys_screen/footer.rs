@@ -5,11 +5,11 @@ use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ForgePalette, fmt_display_relative, scaled, status_dot, tr,
 };
-use gpui::{AnyElement, App, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, App, Pixels, Rems, div, prelude::*, px};
 
 use super::HotkeysScreenView;
 
-const FOOTER_FS: Pixels = FONT_XXS;
+const FOOTER_FS: Rems = FONT_XXS;
 const FOOTER_DOT: Pixels = px(6.0);
 const FOOTER_PAD_V: Pixels = px(7.0);
 const FOOTER_PAD_H: Pixels = px(14.0);

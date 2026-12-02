@@ -13,7 +13,7 @@ use forge_components::{
 };
 use forge_storage::{OverlayDefinition, OverlayId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, ElementId, FontWeight, Pixels, Rems, Rgba, SharedString,
     Window, div, prelude::*, px,
 };
 
@@ -23,7 +23,7 @@ const PANE_W: Pixels = px(254.0);
 const PANE_HEAD_PAD_TOP: Pixels = px(12.0);
 const PANE_HEAD_PAD_H: Pixels = px(12.0);
 const PANE_HEAD_PAD_BOTTOM: Pixels = px(8.0);
-const PANE_TITLE_FS: Pixels = FONT_FIELD;
+const PANE_TITLE_FS: Rems = FONT_FIELD;
 
 const LIST_PAD_H: Pixels = px(8.0);
 const LIST_PAD_TOP: Pixels = px(8.0);
@@ -36,8 +36,8 @@ const ROW_STRIPE_W: Pixels = px(2.0);
 const ROW_TILE: Pixels = px(28.0);
 const ROW_TILE_RADIUS: Pixels = px(7.0);
 const ROW_GLYPH: Pixels = px(14.0);
-const ROW_NAME_FS: Pixels = FONT_ROW;
-const ROW_KIND_FS: Pixels = FONT_SECTION_LABEL;
+const ROW_NAME_FS: Rems = FONT_ROW;
+const ROW_KIND_FS: Rems = FONT_SECTION_LABEL;
 const ROW_BADGE_GLYPH: Pixels = px(12.0);
 
 const EMPTY_PAD_V: Pixels = px(14.0);

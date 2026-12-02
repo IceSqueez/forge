@@ -16,8 +16,8 @@ use forge_soundboard::{ClipLibrary, SoundboardPlayer};
 use forge_storage::SettingsRepo;
 use forge_types::ClipId;
 use gpui::{
-    App, Context, Entity, EventEmitter, Pixels, SharedString, Subscription, Task, Window, div,
-    prelude::*, px,
+    App, Context, Entity, EventEmitter, Pixels, Rems, SharedString, Subscription, Task, Window,
+    div, prelude::*, px,
 };
 
 use crate::app::async_bridge::{BridgeFlow, drain_events};
@@ -56,8 +56,8 @@ pub(crate) use labels::field_lite_label;
 const SCROLL_PAD_X: Pixels = px(22.0);
 const SCROLL_PAD_Y: Pixels = px(18.0);
 const SECTION_GAP: Pixels = px(14.0);
-const LABEL_FS: Pixels = FONT_LABEL;
-const HOTKEY_FS: Pixels = FONT_MICRO;
+const LABEL_FS: Rems = FONT_LABEL;
+const HOTKEY_FS: Rems = FONT_MICRO;
 const SMALL_GLYPH: Pixels = px(10.0);
 
 #[derive(Clone)]

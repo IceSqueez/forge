@@ -6,7 +6,9 @@ use forge_components::{
     tr, with_alpha,
 };
 use forge_types::ActionId;
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rgba, SharedString, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Pixels, Rems, Rgba, SharedString, div, prelude::*, px,
+};
 
 use super::form::{Popover, TargetMode, WiringForm, WordingField};
 use super::plan::{ActionRecord, TriggerRecord, WiringDraft};
@@ -18,7 +20,7 @@ const ROW_LABEL_GAP: Pixels = px(8.0);
 const RECORDS_PAD: Pixels = px(12.0);
 const RECORD_LABEL_W: Pixels = px(64.0);
 const NOTE_GLYPH: Pixels = px(12.0);
-const TAG_FS: Pixels = FONT_XXS;
+const TAG_FS: Rems = FONT_XXS;
 
 #[derive(Clone, Copy)]
 enum FooterAction {

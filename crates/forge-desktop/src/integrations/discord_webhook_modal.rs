@@ -9,8 +9,8 @@ use forge_components::{
 };
 use forge_discord::validate_webhook_url;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, SharedString,
+    Subscription, Window, div, prelude::*, px,
 };
 
 use crate::app::clipboard::copy_to_clipboard;
@@ -22,7 +22,7 @@ const BOX_PAD_V: Pixels = px(7.0);
 const BOX_PAD_H: Pixels = px(11.0);
 const BOX_GAP: Pixels = px(8.0);
 const CONTROL_GLYPH: Pixels = px(12.0);
-const NAME_LOCK_FS: Pixels = FONT_XS;
+const NAME_LOCK_FS: Rems = FONT_XS;
 
 const FOOTER_GAP: Pixels = px(8.0);
 const TEST_HEIGHT: Pixels = px(32.0);

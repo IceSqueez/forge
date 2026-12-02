@@ -29,7 +29,7 @@ use crate::shared::user_text::user_text_string;
 
 const GRID_COLUMNS: u16 = 3;
 const LIVE_DOT: Pixels = px(5.0);
-const SEARCH_FONT: Pixels = px(11.5);
+const SEARCH_FONT: gpui::Rems = FONT_LABEL;
 const SEARCH_W: Pixels = px(240.0);
 const CARD_GAP: Pixels = px(12.0);
 const CARD_PAD_X: Pixels = px(14.0);

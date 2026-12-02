@@ -1,3 +1,4 @@
+use forge_components::design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Spacing,
     empty_state, ghost_button, scaled, secondary_button, spacing, status_dot, tooltip_builder, tr,
@@ -442,7 +443,7 @@ impl BannedPanel {
             }),
         )
         .track_scroll(&group.row_scroll)
-        .h(scaled(ROW_HEIGHT, density) * group.rows.len())
+        .h(design_px(scaled(ROW_HEIGHT, density)) * group.rows.len())
         .min_h(px(0.0));
         let more = group.next.as_ref().map(|_| {
             let failed = group

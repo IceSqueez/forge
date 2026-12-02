@@ -7,7 +7,7 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, ForgePalette, Icon, KeyActivated, ToastKind, icon, scaled, tr,
 };
 use forge_types::TriggerInstanceId;
-use gpui::{AnyElement, ClickEvent, Context, Keystroke, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Keystroke, Pixels, Rems, div, prelude::*, px};
 
 use super::HotkeysScreenView;
 use super::conflict::ConflictPrompt;
@@ -19,9 +19,9 @@ use forge_components::PushToast;
 
 const ADD_BAR_PAD_H: Pixels = px(12.0);
 
-const ADD_BAR_RADIUS: Pixels = radius(Radius::Md);
+const ADD_BAR_RADIUS: Rems = radius(Radius::Md);
 
-const ADD_BAR_FS: Pixels = FONT_XS;
+const ADD_BAR_FS: Rems = FONT_XS;
 
 const CAPTURE_PAD_V: Pixels = px(11.0);
 const CAPTURE_GAP: Pixels = px(8.0);

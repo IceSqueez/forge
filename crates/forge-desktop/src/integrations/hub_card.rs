@@ -7,9 +7,9 @@ use forge_components::spacing;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use forge_components::ForgePalette;
@@ -30,8 +30,8 @@ const CARD_PAD_BOTTOM: Pixels = px(12.0);
 const HEADER_GAP: Pixels = px(12.0);
 const TITLE_GAP: Pixels = px(8.0);
 const TITLE_MB: Pixels = px(3.0);
-const TITLE_SIZE: Pixels = FONT_SM;
-const DESC_SIZE: Pixels = FONT_LABEL;
+const TITLE_SIZE: Rems = FONT_SM;
+const DESC_SIZE: Rems = FONT_LABEL;
 const DESC_LINE: Pixels = px(16.0);
 const DESC_LINES: usize = 2;
 
@@ -42,19 +42,19 @@ const TILE_GLYPH_DIVISOR: f32 = 2.0;
 const NOTE_HEIGHT: Pixels = px(20.0);
 const NOTE_MT: Pixels = px(8.0);
 const NOTE_ICON: Pixels = px(11.0);
-const NOTE_SIZE: Pixels = FONT_META;
+const NOTE_SIZE: Rems = FONT_META;
 
 const FOOTER_HEIGHT: Pixels = px(36.0);
 const FOOTER_PAD_TOP: Pixels = px(9.0);
 const FOOTER_GAP: Pixels = px(8.0);
 
-const BADGE_SIZE: Pixels = FONT_SECTION_LABEL;
+const BADGE_SIZE: Rems = FONT_SECTION_LABEL;
 const BADGE_PAD_V: Pixels = px(1.0);
 const BADGE_RADIUS: Pixels = px(8.0);
 const BADGE_GLYPH: Pixels = px(10.0);
 const BADGE_DOT: Pixels = px(5.0);
 
-const COMPACT_SIZE: Pixels = FONT_META;
+const COMPACT_SIZE: Rems = FONT_META;
 const COMPACT_ICON: Pixels = px(11.0);
 const COMPACT_ICON_ONLY: Pixels = px(12.0);
 const COMPACT_GAP: Pixels = px(5.0);
@@ -63,7 +63,7 @@ const GHOST_PAD_H: Pixels = px(9.0);
 const ICON_ONLY_PAD_V: Pixels = px(4.0);
 const ICON_ONLY_PAD_H: Pixels = px(6.0);
 
-const SECTION_BLURB_SIZE: Pixels = FONT_META;
+const SECTION_BLURB_SIZE: Rems = FONT_META;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -439,26 +439,27 @@ pub(crate) fn compact_button(
     density: Density,
 ) -> Button {
     let text = label.clone().unwrap_or_default();
-    let (button, glyph_size, pad_v, pad_h) = match (tone, label.is_some()) {
-        (CompactTone::Primary, _) => (
-            primary_button_with_icon(glyph, text, palette).weight(FontWeight::MEDIUM),
-            COMPACT_ICON,
-            scaled(COMPACT_PAD_V, density),
-            spacing(Spacing::Sm, density),
-        ),
-        (CompactTone::Ghost, true) => (
-            ghost_button_with_icon(glyph, text, palette),
-            COMPACT_ICON,
-            scaled(COMPACT_PAD_V, density),
-            scaled(GHOST_PAD_H, density),
-        ),
-        (CompactTone::Ghost, false) => (
-            ghost_button_with_icon(glyph, text, palette),
-            COMPACT_ICON_ONLY,
-            ICON_ONLY_PAD_V,
-            ICON_ONLY_PAD_H,
-        ),
-    };
+    let (button, glyph_size, pad_v, pad_h): (Button, Pixels, AbsoluteLength, AbsoluteLength) =
+        match (tone, label.is_some()) {
+            (CompactTone::Primary, _) => (
+                primary_button_with_icon(glyph, text, palette).weight(FontWeight::MEDIUM),
+                COMPACT_ICON,
+                scaled(COMPACT_PAD_V, density).into(),
+                spacing(Spacing::Sm, density).into(),
+            ),
+            (CompactTone::Ghost, true) => (
+                ghost_button_with_icon(glyph, text, palette),
+                COMPACT_ICON,
+                scaled(COMPACT_PAD_V, density).into(),
+                scaled(GHOST_PAD_H, density).into(),
+            ),
+            (CompactTone::Ghost, false) => (
+                ghost_button_with_icon(glyph, text, palette),
+                COMPACT_ICON_ONLY,
+                ICON_ONLY_PAD_V.into(),
+                ICON_ONLY_PAD_H.into(),
+            ),
+        };
     button
         .label(label)
         .text_size(COMPACT_SIZE)

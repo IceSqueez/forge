@@ -6,7 +6,7 @@ use std::ops::{Range, RangeInclusive};
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable,
-    KeyBinding, Pixels, Point, ScrollEvent, SharedString, Subscription, Window, actions, div,
+    KeyBinding, Pixels, Point, Rems, ScrollEvent, SharedString, Subscription, Window, actions, div,
     point, prelude::*, px,
 };
 
@@ -19,7 +19,7 @@ use crate::text_buffer::TextBuffer;
 use crate::text_drag::{DragViewport, ScrollAxis};
 use crate::text_editing::*;
 use crate::text_input::{CommitFocusedField, FocusNextField, FocusPreviousField, InputEvent};
-use crate::tokens::{BORDER_THIN, Density, FONT_XS, Radius, Spacing, radius, spacing};
+use crate::tokens::{BORDER_THIN, Density, FONT_XS, Radius, Spacing, design_px, radius, spacing};
 
 use element::{CodeEditorElement, PAD_Y};
 use layout::{Geometry, Lines};
@@ -90,8 +90,8 @@ impl CodeEditor {
             geometry: Geometry::default(),
             placeholder: placeholder.into(),
             palette: FORGE_DEFAULT,
-            font_size: FONT_XS,
-            line_height: FONT_XS * LINE_HEIGHT_RATIO,
+            font_size: design_px(FONT_XS),
+            line_height: design_px(FONT_XS) * LINE_HEIGHT_RATIO,
             gutter_marks: Vec::new(),
             field_rows: None,
             compact: false,
@@ -111,9 +111,9 @@ impl CodeEditor {
     }
 
     #[must_use]
-    pub fn with_font_size(mut self, size: Pixels) -> Self {
-        self.font_size = size;
-        self.line_height = size * LINE_HEIGHT_RATIO;
+    pub fn with_font_size(mut self, size: Rems) -> Self {
+        self.font_size = design_px(size);
+        self.line_height = self.font_size * LINE_HEIGHT_RATIO;
         self
     }
 
@@ -208,7 +208,7 @@ impl CodeEditor {
 
     fn pad_y(&self) -> Pixels {
         if self.compact {
-            spacing(Spacing::Xs, self.density)
+            design_px(spacing(Spacing::Xs, self.density))
         } else {
             PAD_Y
         }
@@ -236,7 +236,7 @@ impl CodeEditor {
 
     fn gutter_corner_radius(&self) -> Pixels {
         match self.field_rows {
-            Some(_) => radius(Radius::Md) - BORDER_THIN,
+            Some(_) => design_px(radius(Radius::Md)) - BORDER_THIN,
             None => px(0.0),
         }
     }

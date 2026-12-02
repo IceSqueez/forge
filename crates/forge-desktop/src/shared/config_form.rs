@@ -14,7 +14,7 @@ use crate::automation::amount_scale::AmountScale;
 
 use crate::shared::option_choices::ChoiceOption;
 use forge_types::Variant;
-use gpui::{App, Context, Entity, Pixels, Subscription, Window, px};
+use gpui::{App, Context, Entity, Pixels, Rems, Subscription, Window, px};
 
 mod choices;
 mod collect;
@@ -36,15 +36,15 @@ pub(crate) use render::{
 };
 
 const FILL_KEY_W: Pixels = px(110.0);
-const FILL_KEY_FS: Pixels = FONT_META;
-pub(crate) const FILL_VAL_FS: Pixels = FONT_LABEL;
+const FILL_KEY_FS: Rems = FONT_META;
+pub(crate) const FILL_VAL_FS: Rems = FONT_LABEL;
 const FILL_ROW_PAD_V: Pixels = px(8.0);
 const FILL_ROW_PAD_H: Pixels = px(12.0);
 
 const SLIDER_READOUT_W: Pixels = px(34.0);
 
 const SWATCH_SIZE: Pixels = px(22.0);
-const SWATCH_RADIUS: Pixels = radius(Radius::Sm);
+const SWATCH_RADIUS: Rems = radius(Radius::Sm);
 const SWATCH_RING: Pixels = px(2.0);
 
 pub(crate) const CHOICE_PAD_V: Pixels = px(6.0);

@@ -5,13 +5,15 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, Density, ForgePalette, fmt_bytes, scaled, status_dot, tr,
 };
 use forge_types::ClipId;
-use gpui::{AnyElement, Context, EventEmitter, Pixels, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, EventEmitter, Pixels, Rems, SharedString, Window, div, prelude::*, px,
+};
 use std::sync::Arc;
 
 use super::SoundboardHandles;
 use crate::app::async_bridge;
 
-pub(super) const FOOTER_FS: Pixels = FONT_XXS;
+pub(super) const FOOTER_FS: Rems = FONT_XXS;
 const FOOTER_DOT: Pixels = px(6.0);
 pub(super) const FOOTER_PAD_Y: Pixels = px(7.0);
 pub(super) const FOOTER_PAD_X: Pixels = px(14.0);

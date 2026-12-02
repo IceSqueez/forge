@@ -2,7 +2,7 @@ use forge_components::FONT_HERO;
 use forge_components::{
     ActivePresentation, FONT_XS, ForgePalette, Icon, card, icon, scaled, toggle, tr,
 };
-use gpui::{AnyElement, ClickEvent, Context, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 
 use super::{HotkeysScreenView, LABEL_FS};
 use crate::app::async_bridge::{self, ErrorSink};
@@ -16,7 +16,7 @@ const HERO_MARGIN_B: Pixels = px(14.0);
 const HERO_TILE: Pixels = px(40.0);
 const HERO_TILE_RADIUS: Pixels = px(10.0);
 const HERO_GLYPH: Pixels = px(20.0);
-const HERO_TITLE_FS: Pixels = FONT_HERO;
+const HERO_TITLE_FS: Rems = FONT_HERO;
 const HERO_BLURB_MT: Pixels = px(1.0);
 const HERO_TOGGLE_GAP: Pixels = px(8.0);
 

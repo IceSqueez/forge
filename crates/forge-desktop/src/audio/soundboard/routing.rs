@@ -11,7 +11,7 @@ use forge_soundboard::settings::{save_also_headphones, save_master_volume, save_
 use forge_soundboard::{SoundboardSettings, SoundboardSettingsHandle};
 use forge_storage::SettingsRepo;
 use gpui::{
-    AnyElement, ClickEvent, Context, Pixels, SharedString, Task, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Pixels, Rems, SharedString, Task, Window, div, prelude::*, px,
 };
 
 use super::labels::{field_lite_label, section_label};
@@ -25,7 +25,7 @@ pub(super) const ROUTING_PAD: Pixels = px(14.0);
 const SELECT_RADIUS: Pixels = px(7.0);
 const SELECT_PAD_Y: Pixels = px(8.0);
 const SELECT_PAD_X: Pixels = px(11.0);
-const HINT_FS: Pixels = FONT_XXS;
+const HINT_FS: Rems = FONT_XXS;
 
 pub(super) struct SoundboardRouting {
     pub(super) settings: Arc<SoundboardSettings>,

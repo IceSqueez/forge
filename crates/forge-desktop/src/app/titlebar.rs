@@ -3,8 +3,8 @@ use forge_components::{
     radius, scaled, window_controls,
 };
 use gpui::{
-    App, ClickEvent, Context, Decorations, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Window, WindowControlArea, div, prelude::*, px,
+    AbsoluteLength, App, ClickEvent, Context, Decorations, FontWeight, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Window, WindowControlArea, div, prelude::*, px,
 };
 
 use crate::app::actions::Quit;
@@ -33,11 +33,12 @@ impl TitleBar {
 
 pub(crate) fn brand_mark(
     size: Pixels,
-    corner: Pixels,
-    glyph: Pixels,
+    corner: impl Into<AbsoluteLength>,
+    glyph: impl Into<AbsoluteLength>,
     palette: &ForgePalette,
     cx: &App,
 ) -> impl IntoElement {
+    let corner: AbsoluteLength = corner.into();
     div()
         .flex_none()
         .size(size)

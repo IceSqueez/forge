@@ -9,8 +9,8 @@ use crate::focus_reveal::{FocusRevealingScroll, OverflowRevealingFocus};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
-    Styled, Window, deferred, div, px, relative,
+    IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString,
+    StatefulInteractiveElement, Styled, Window, deferred, div, px, relative,
 };
 
 use crate::icons::{Icon, icon};
@@ -30,8 +30,8 @@ const PANEL_RADIUS: Pixels = px(8.0);
 const ROW_PAD_X: Pixels = px(9.0);
 const ROW_RADIUS: Pixels = px(5.0);
 const ROW_GAP: Pixels = px(8.0);
-const ROW_FONT: Pixels = FONT_ROW;
-const SUFFIX_FONT: Pixels = FONT_META;
+const ROW_FONT: Rems = FONT_ROW;
+const SUFFIX_FONT: Rems = FONT_META;
 const CHECK_SIZE: Pixels = px(12.0);
 const ICON_SIZE: Pixels = px(13.0);
 

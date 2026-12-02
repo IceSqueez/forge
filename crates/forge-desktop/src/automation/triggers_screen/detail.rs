@@ -11,7 +11,7 @@ use crate::shared::config_form::{
 use forge_components::FONT_LABEL;
 use forge_components::{InputEvent, Picker, PickerEvent, TextInput, tr};
 use forge_registry::effective_config;
-use gpui::{App, SharedString};
+use gpui::{App, Rems, SharedString};
 
 mod sections;
 mod sheet;
@@ -19,7 +19,7 @@ mod sheet;
 pub(super) mod tests;
 
 pub(super) const DETAIL_SHEET_W: Pixels = px(420.0);
-const CFG_VAL_FS: Pixels = FONT_LABEL;
+const CFG_VAL_FS: Rems = FONT_LABEL;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DetailAfterSave {

@@ -1,7 +1,7 @@
 use crate::{ActivePresentation, FONT_META};
 use gpui::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Rems,
+    RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon};
@@ -17,7 +17,7 @@ const CHIP_GAP: Pixels = px(5.0);
 const CHIP_PAD_Y: Pixels = px(3.0);
 const CHIP_PAD_X: Pixels = px(9.0);
 const CHIP_RADIUS: Pixels = px(11.0);
-const CHIP_FS: Pixels = FONT_META;
+const CHIP_FS: Rems = FONT_META;
 
 #[derive(Clone, Copy)]
 pub enum ChipGlyph {

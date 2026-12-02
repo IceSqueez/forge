@@ -1,8 +1,8 @@
 use crate::FONT_ROW;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div, px, relative,
+    AbsoluteLength, AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, px, relative,
 };
 
 use crate::key_activation::KeyActivated;
@@ -23,11 +23,11 @@ const PAD_TILE_PAD_Y: Pixels = px(12.0);
 const PAD_TILE_PAD_X: Pixels = px(13.0);
 const PAD_TILE_ICON_SIZE: Pixels = px(30.0);
 const PAD_TILE_ICON_RADIUS: Pixels = px(8.0);
-const PAD_TILE_TITLE_FS: Pixels = FONT_ROW;
+const PAD_TILE_TITLE_FS: Rems = FONT_ROW;
 const PAD_TILE_PROGRESS_H: Pixels = px(2.0);
 const PAD_TILE_PROGRESS_RADIUS: Pixels = px(2.0);
 const PAD_TILE_PROGRESS_INSET: Pixels = px(5.0);
-const PAD_BAR_RADIUS: Pixels = radius(Radius::Md);
+const PAD_BAR_RADIUS: Rems = radius(Radius::Md);
 const PAD_BAR_PAD_Y: Pixels = px(9.0);
 const PAD_BAR_PAD_X: Pixels = px(12.0);
 const PAD_BAR_GAP: Pixels = px(6.0);
@@ -52,7 +52,7 @@ pub struct PadTile {
     selected: bool,
     selected_bg: Rgba,
     selected_border: Rgba,
-    radius: Pixels,
+    radius: AbsoluteLength,
     pad_v: Pixels,
     pad_h: Pixels,
     gap: Pixels,
@@ -84,7 +84,7 @@ pub fn pad_tile(
         selected: false,
         selected_bg: palette.surface_overlay,
         selected_border: palette.brand,
-        radius: PAD_TILE_RADIUS,
+        radius: PAD_TILE_RADIUS.into(),
         pad_v: PAD_TILE_PAD_Y,
         pad_h: PAD_TILE_PAD_X,
         gap: PAD_BAR_GAP,
@@ -141,7 +141,7 @@ impl PadTile {
         self.idle_bg = palette.shell;
         self.idle_border = palette.border_input;
         self.hover_background = Some(palette.surface_overlay);
-        self.radius = PAD_BAR_RADIUS;
+        self.radius = PAD_BAR_RADIUS.into();
         self.pad_v = PAD_BAR_PAD_Y;
         self.pad_h = PAD_BAR_PAD_X;
         self

@@ -32,8 +32,8 @@ use forge_storage::SettingsRepo;
 use forge_tts_core::engine_display_name;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, CursorStyle, Entity, FontWeight,
-    Pixels, Rgba, SharedString, Subscription, Window, bounce, div, ease_in_out, prelude::*, px,
-    relative,
+    Pixels, Rems, Rgba, SharedString, Subscription, Window, bounce, div, ease_in_out, prelude::*,
+    px, relative,
 };
 
 use crate::app::async_bridge::{self, ErrorSink};
@@ -73,25 +73,25 @@ const NOW_TILE: Pixels = px(32.0);
 const NOW_TILE_RADIUS: Pixels = px(8.0);
 const NOW_TILE_GLYPH: Pixels = px(16.0);
 const NOW_NAME_MB: Pixels = px(2.0);
-const NOW_NAME_FONT: Pixels = FONT_ROW;
-const NOW_PILL_FONT: Pixels = FONT_SECTION_LABEL;
-const NOW_MSG_FONT: Pixels = FONT_XS;
+const NOW_NAME_FONT: Rems = FONT_ROW;
+const NOW_PILL_FONT: Rems = FONT_SECTION_LABEL;
+const NOW_MSG_FONT: Rems = FONT_XS;
 const NOW_MSG_LINE_HEIGHT: f32 = 1.45;
 const PROGRESS_GAP: Pixels = px(8.0);
 const PROGRESS_MT: Pixels = px(7.0);
-const PROGRESS_FONT: Pixels = FONT_MICRO;
+const PROGRESS_FONT: Rems = FONT_MICRO;
 const PROGRESS_BAR_H: Pixels = px(3.0);
 const PROGRESS_BAR_RADIUS: Pixels = px(2.0);
 
 const QUEUE_ROW_PAD_V: Pixels = px(9.0);
 const QUEUE_ROW_PAD_H: Pixels = px(14.0);
-const QUEUE_BITS_FONT: Pixels = FONT_BADGE;
-const QUEUE_INDEX_FONT: Pixels = FONT_META;
+const QUEUE_BITS_FONT: Rems = FONT_BADGE;
+const QUEUE_INDEX_FONT: Rems = FONT_META;
 const QUEUE_GRIP_GLYPH: Pixels = px(13.0);
-const QUEUE_NAME_FONT: Pixels = FONT_XS;
-const QUEUE_PREVIEW_FONT: Pixels = FONT_MICRO;
-const QUEUE_MSG_FONT: Pixels = FONT_META;
-const QUEUE_DUR_FONT: Pixels = FONT_MICRO;
+const QUEUE_NAME_FONT: Rems = FONT_XS;
+const QUEUE_PREVIEW_FONT: Rems = FONT_MICRO;
+const QUEUE_MSG_FONT: Rems = FONT_META;
+const QUEUE_DUR_FONT: Rems = FONT_MICRO;
 const QUEUE_ACTION_GLYPH: Pixels = px(13.0);
 const QUEUE_DROP_TINT_ALPHA: f32 = 0.06;
 const QUEUE_GHOST_MAX_W: Pixels = px(280.0);
@@ -103,22 +103,22 @@ const GHOST_BTN_PAD_H: Pixels = px(11.0);
 const BTN_GAP: Pixels = px(5.0);
 const STRIP_GAP: Pixels = px(8.0);
 const VOL_GAP: Pixels = px(7.0);
-const VOL_PCT_FONT: Pixels = FONT_META;
+const VOL_PCT_FONT: Rems = FONT_META;
 const VOL_PCT_W: Pixels = px(32.0);
 const TEST_ICON: Pixels = px(12.0);
-const TEST_FONT: Pixels = FONT_LABEL;
-const BTN_FONT: Pixels = FONT_XS;
-const COUNT_BADGE_FONT: Pixels = FONT_MICRO;
+const TEST_FONT: Rems = FONT_LABEL;
+const BTN_FONT: Rems = FONT_XS;
+const COUNT_BADGE_FONT: Rems = FONT_MICRO;
 const RAIL_PAD_Y: Pixels = px(18.0);
 const RAIL_PAD_X: Pixels = px(14.0);
 const STAT_CARD_PAD_V: Pixels = px(2.0);
 const STAT_CARD_PAD_H: Pixels = px(11.0);
-const STAT_LABEL_FONT: Pixels = FONT_LABEL;
-const STAT_VALUE_FONT: Pixels = FONT_FIELD;
+const STAT_LABEL_FONT: Rems = FONT_LABEL;
+const STAT_VALUE_FONT: Rems = FONT_FIELD;
 const ENGINE_PAD_V: Pixels = px(9.0);
 const ENGINE_PAD_H: Pixels = px(11.0);
-const ENGINE_NAME_FONT: Pixels = FONT_LABEL;
-const ENGINE_META_FONT: Pixels = FONT_MICRO;
+const ENGINE_NAME_FONT: Rems = FONT_LABEL;
+const ENGINE_META_FONT: Rems = FONT_MICRO;
 const ENGINE_NAME_MB: Pixels = px(3.0);
 
 struct TtsRailResizeDrag;

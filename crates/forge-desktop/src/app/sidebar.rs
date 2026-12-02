@@ -10,7 +10,7 @@ use forge_components::{
 use forge_platform_core::{ConnectionAffordance, IntegrationCategory};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight, Pixels,
-    Rgba, SharedString, Window, div, prelude::*, px,
+    Rems, Rgba, SharedString, Window, div, prelude::*, px,
 };
 
 use crate::app::actions::FocusContent;
@@ -44,7 +44,7 @@ const SECTION_LABEL_PAD_TOP: Pixels = px(14.0);
 const MINI_LABEL_PAD_TOP: Pixels = px(8.0);
 const MINI_LABEL_PAD_BOTTOM: Pixels = px(3.0);
 const INTEGRATIONS_GAP: Pixels = px(8.0);
-const SECTION_BADGE: Pixels = FONT_MICRO;
+const SECTION_BADGE: Rems = FONT_MICRO;
 
 struct SidebarResizeDrag;
 

@@ -26,7 +26,7 @@ use forge_types::{
     ActionId, IntegrationId, PermissionRung, TriggerConfig, TriggerInstance, TriggerInstanceId,
 };
 use gpui::{
-    ClickEvent, Context, Entity, EventEmitter, FocusHandle, Pixels, Rgba, SharedString,
+    ClickEvent, Context, Entity, EventEmitter, FocusHandle, Pixels, Rems, Rgba, SharedString,
     Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
 };
 use std::future::Future;
@@ -60,10 +60,10 @@ const COL_ON: Pixels = px(36.0);
 const COL_MENU: Pixels = px(32.0);
 const ROW_DOT: Pixels = px(7.0);
 const KIND_GLYPH: Pixels = px(11.0);
-const NAME_FS: Pixels = FONT_META;
-const KIND_FS: Pixels = FONT_META;
-const USED_FS: Pixels = FONT_META;
-const BADGE_FS: Pixels = FONT_BADGE;
+const NAME_FS: Rems = FONT_META;
+const KIND_FS: Rems = FONT_META;
+const USED_FS: Rems = FONT_META;
+const BADGE_FS: Rems = FONT_BADGE;
 const FILTER_DIV_W: Pixels = BORDER_THIN;
 const FILTER_DIV_H: Pixels = px(16.0);
 const USED_CELL_GAP: Pixels = px(10.0);
@@ -72,8 +72,8 @@ const EMPTY_PAD_H: Pixels = px(20.0);
 const EMPTY_TILE: Pixels = px(48.0);
 const EMPTY_TILE_RADIUS: Pixels = px(10.0);
 const EMPTY_GLYPH: Pixels = px(22.0);
-const EMPTY_TITLE_FS: Pixels = FONT_SM;
-const EMPTY_BODY_FS: Pixels = FONT_XS;
+const EMPTY_TITLE_FS: Rems = FONT_SM;
+const EMPTY_BODY_FS: Rems = FONT_XS;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Platform {

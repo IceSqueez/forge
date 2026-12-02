@@ -9,8 +9,8 @@ use crate::tokens::Spacing;
 use crate::tokens::spacing;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon};
@@ -25,11 +25,11 @@ const HEALTH_TILE_ALPHA: f32 = 0.14;
 const WARN_FILL_ALPHA: f32 = 0.06;
 const WARN_BORDER_ALPHA: f32 = 0.2;
 
-const INACTIVE_SIZE: Pixels = FONT_SECTION_LABEL;
+const INACTIVE_SIZE: Rems = FONT_SECTION_LABEL;
 const INACTIVE_GLYPH: Pixels = px(10.0);
 const INACTIVE_PAD_V: Pixels = px(1.0);
 
-const REASON_SIZE: Pixels = FONT_MICRO;
+const REASON_SIZE: Rems = FONT_MICRO;
 const REASON_GLYPH: Pixels = px(10.0);
 const REASON_PAD_V: Pixels = px(1.0);
 const REASON_PAD_H: Pixels = px(7.0);
@@ -38,8 +38,8 @@ const REASON_FILL_ALPHA: f32 = 0.12;
 const NOTICE_GAP: Pixels = px(8.0);
 const NOTICE_PAD_V: Pixels = px(5.0);
 const NOTICE_GLYPH: Pixels = px(12.0);
-const NOTICE_TEXT: Pixels = FONT_LABEL;
-const ENABLE_SIZE: Pixels = FONT_META;
+const NOTICE_TEXT: Rems = FONT_LABEL;
+const ENABLE_SIZE: Rems = FONT_META;
 const ENABLE_GLYPH: Pixels = px(11.0);
 const ENABLE_GAP: Pixels = px(5.0);
 const ENABLE_PAD_V: Pixels = px(2.0);

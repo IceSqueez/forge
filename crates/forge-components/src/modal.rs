@@ -2,17 +2,17 @@ use crate::focus_reveal::OverflowRevealingFocus;
 use crate::key_activation::KeyActivated;
 use crate::presentation::ActivePresentation;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon, spinner};
 use crate::overlay::confine_tab;
 use crate::palette::{ForgePalette, with_alpha};
 use crate::tokens::{
-    BORDER_THIN, Density, FONT_MD, FONT_XS, ModalSize, Radius, Spacing, modal_width, radius,
-    scaled, spacing,
+    BORDER_THIN, Density, FONT_MD, FONT_XS, ModalSize, Radius, Spacing, at_window_rem, modal_width,
+    radius, scaled, spacing,
 };
 
 const BODY_ID: &str = "forge-modal-body";
@@ -38,7 +38,7 @@ pub struct Modal {
     header_icon: Option<(Icon, Rgba)>,
     tile_size: Option<(Pixels, Pixels)>,
     size: ModalSize,
-    width_override: Option<Pixels>,
+    width_override: Option<AbsoluteLength>,
     close_id: Option<ElementId>,
     on_close: Option<CloseHandler>,
     card_bg: Rgba,
@@ -166,8 +166,8 @@ impl Modal {
     }
 
     #[must_use]
-    pub fn width(mut self, width: Pixels) -> Self {
-        self.width_override = Some(width);
+    pub fn width(mut self, width: impl Into<AbsoluteLength>) -> Self {
+        self.width_override = Some(width.into());
         self
     }
 
@@ -318,8 +318,11 @@ impl RenderOnce for Modal {
             .flex_col()
             .w(self
                 .width_override
-                .unwrap_or_else(|| modal_width(self.size)))
-            .max_h(window.viewport_size().height - spacing(Spacing::Lg, density) * 2.0)
+                .unwrap_or_else(|| modal_width(self.size).into()))
+            .max_h(
+                window.viewport_size().height
+                    - at_window_rem(spacing(Spacing::Lg, density), window) * 2.0,
+            )
             .bg(self.card_bg)
             .rounded(radius(Radius::Lg))
             .overflow_hidden()

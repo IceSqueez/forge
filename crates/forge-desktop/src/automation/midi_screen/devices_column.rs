@@ -6,7 +6,7 @@ use forge_components::{
     FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, SectionLabel, Spacing, badge,
     card, error_row_with_retry, ghost_button_with_icon, icon, radius, scaled, spacing, toggle, tr,
 };
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 
 const UNKNOWN_VALUE: &str = "-";
 const HERO_PAD_V: Pixels = px(14.0);
@@ -16,19 +16,19 @@ const HERO_MARGIN_B: Pixels = px(14.0);
 const HERO_TILE: Pixels = px(40.0);
 const HERO_TILE_RADIUS: Pixels = px(10.0);
 const HERO_GLYPH: Pixels = px(20.0);
-const HERO_TITLE_FS: Pixels = FONT_HERO;
+const HERO_TITLE_FS: Rems = FONT_HERO;
 const HERO_BLURB_MT: Pixels = px(1.0);
 const HERO_TOGGLE_GAP: Pixels = px(8.0);
-const LABEL_FS: Pixels = FONT_LABEL;
+const LABEL_FS: Rems = FONT_LABEL;
 const DEVICE_PAD_H: Pixels = px(12.0);
 const DEVICE_GLYPH: Pixels = px(14.0);
-const DEVICE_NAME_FS: Pixels = FONT_ROW;
-const DEVICE_BADGE_FS: Pixels = FONT_SECTION_LABEL;
+const DEVICE_NAME_FS: Rems = FONT_ROW;
+const DEVICE_BADGE_FS: Rems = FONT_SECTION_LABEL;
 const OFFLINE_OPACITY: f32 = 0.6;
 const RESCAN_MT: Pixels = px(2.0);
 const MONITOR_MT: Pixels = px(12.0);
 const MONITOR_PAD: Pixels = px(12.0);
-const MONITOR_FS: Pixels = FONT_XXS;
+const MONITOR_FS: Rems = FONT_XXS;
 const MONITOR_LINE_H: Pixels = px(18.9);
 const MONITOR_GAP: Pixels = px(8.0);
 const MONITOR_KIND_W: Pixels = px(54.0);

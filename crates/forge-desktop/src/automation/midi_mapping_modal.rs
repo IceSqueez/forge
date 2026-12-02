@@ -16,8 +16,8 @@ use forge_components::{
 use forge_storage::ActionRepo;
 use forge_types::{ActionId, TriggerInstanceId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, SharedString,
+    Subscription, Window, div, prelude::*, px,
 };
 
 use crate::automation::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
@@ -31,7 +31,7 @@ const BODY_PAD_H: Pixels = px(18.0);
 const BODY_MAX_H: Pixels = px(460.0);
 
 const SECTION_LABEL_MB: Pixels = px(8.0);
-const FIELD_LABEL_FS: Pixels = FONT_MICRO;
+const FIELD_LABEL_FS: Rems = FONT_MICRO;
 
 const GRID_GAP: Pixels = px(8.0);
 const INPUT_FLEX: f32 = 1.3;
@@ -41,14 +41,14 @@ const CHANNEL_FLEX: f32 = 0.7;
 const CONTROL_RADIUS: Pixels = px(7.0);
 const CONTROL_PAD_H: Pixels = px(9.0);
 const DISPLAY_PAD_H: Pixels = px(11.0);
-const CONTROL_FS: Pixels = FONT_ROW;
+const CONTROL_FS: Rems = FONT_ROW;
 const DISPLAY_GAP: Pixels = px(7.0);
 const LISTEN_GLYPH: Pixels = px(12.0);
 const CONTROL_HEIGHT: Pixels = px(32.0);
 const FILTER_HEADER_GAP: Pixels = px(12.0);
 
 const FOOTER_GAP: Pixels = px(8.0);
-const FOOTER_HINT_FS: Pixels = FONT_META;
+const FOOTER_HINT_FS: Rems = FONT_META;
 
 pub(crate) struct MappingModalLaunch {
     pub instance_id: Option<TriggerInstanceId>,

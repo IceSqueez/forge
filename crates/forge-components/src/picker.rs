@@ -1,7 +1,7 @@
 use crate::{ActivePresentation, FONT_ROW};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, KeyDownEvent, ParentElement, Pixels, Render, ScrollStrategy,
+    IntoElement, KeyBinding, KeyDownEvent, ParentElement, Pixels, Rems, Render, ScrollStrategy,
     SharedString, Styled, Subscription, UniformListScrollHandle, Window, actions, div,
     uniform_list,
 };
@@ -16,7 +16,7 @@ use crate::text_input::{InputEvent, TextInput};
 use crate::tokens::{ENTER_KEY, ESCAPE_KEY};
 
 const SEARCH_THRESHOLD: usize = 10;
-const MESSAGE_FONT: Pixels = FONT_ROW;
+const MESSAGE_FONT: Rems = FONT_ROW;
 
 pub(crate) const PICKER_CONTEXT: &str = "ForgePicker";
 

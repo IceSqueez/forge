@@ -1,6 +1,7 @@
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
+    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
+    Window, div, px,
 };
 
 use crate::ActivePresentation;
@@ -31,9 +32,9 @@ pub struct RadioRow {
     dot_inner: Pixels,
     dot_border_width: Pixels,
     dot_unselected: Rgba,
-    gap: Option<Pixels>,
-    padding: Option<(Pixels, Pixels)>,
-    corner_radius: Pixels,
+    gap: Option<AbsoluteLength>,
+    padding: Option<(AbsoluteLength, AbsoluteLength)>,
+    corner_radius: AbsoluteLength,
     row_border_selected: Pixels,
     row_border_unselected: Pixels,
     row_border_color: Rgba,
@@ -63,7 +64,7 @@ pub fn radio_row(
         dot_unselected: palette.border_regular,
         gap: None,
         padding: None,
-        corner_radius: radius(Radius::Sm),
+        corner_radius: radius(Radius::Sm).into(),
         row_border_selected: BORDER_THIN,
         row_border_unselected: BORDER_THIN,
         row_border_color: palette.border_regular,
@@ -138,20 +139,20 @@ impl RadioRow {
     }
 
     #[must_use]
-    pub fn gap(mut self, gap: Pixels) -> Self {
-        self.gap = Some(gap);
+    pub fn gap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
+        self.gap = Some(gap.into());
         self
     }
 
     #[must_use]
-    pub fn padding(mut self, x: Pixels, y: Pixels) -> Self {
-        self.padding = Some((x, y));
+    pub fn padding(mut self, x: impl Into<AbsoluteLength>, y: impl Into<AbsoluteLength>) -> Self {
+        self.padding = Some((x.into(), y.into()));
         self
     }
 
     #[must_use]
-    pub fn corner_radius(mut self, radius: Pixels) -> Self {
-        self.corner_radius = radius;
+    pub fn corner_radius(mut self, radius: impl Into<AbsoluteLength>) -> Self {
+        self.corner_radius = radius.into();
         self
     }
 
@@ -194,10 +195,15 @@ impl RadioRow {
 impl RenderOnce for RadioRow {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let density = cx.density();
-        let gap = self.gap.unwrap_or_else(|| spacing(Spacing::Sm, density));
-        let (pad_x, pad_y) = self
-            .padding
-            .unwrap_or_else(|| (scaled(ROW_PAD_X, density), scaled(ROW_PAD_Y, density)));
+        let gap = self
+            .gap
+            .unwrap_or_else(|| spacing(Spacing::Sm, density).into());
+        let (pad_x, pad_y) = self.padding.unwrap_or_else(|| {
+            (
+                scaled(ROW_PAD_X, density).into(),
+                scaled(ROW_PAD_Y, density).into(),
+            )
+        });
         let mut dot = div()
             .flex_none()
             .flex()

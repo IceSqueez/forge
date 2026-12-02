@@ -1,7 +1,8 @@
 use crate::{ActivePresentation, FONT_META};
 use gpui::{
-    App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AbsoluteLength, App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon};
@@ -13,7 +14,7 @@ type SegClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 const SEG_PAD_V: Pixels = px(5.0);
 const SEG_PAD_H: Pixels = px(11.0);
-const SEG_FS: Pixels = FONT_META;
+const SEG_FS: Rems = FONT_META;
 const SEG_RADIUS: Pixels = px(5.0);
 const GROUP_RADIUS: Pixels = px(7.0);
 const GROUP_PAD: Pixels = px(2.0);
@@ -63,8 +64,8 @@ impl Segment {
 pub struct SegmentedControl {
     segments: Vec<Segment>,
     joined: bool,
-    wrap_gap: Pixels,
-    group_radius: Pixels,
+    wrap_gap: AbsoluteLength,
+    group_radius: AbsoluteLength,
     group_border: Rgba,
     group_bg: Rgba,
     active_bg: Rgba,
@@ -72,8 +73,8 @@ pub struct SegmentedControl {
     inactive_fg: Rgba,
     disabled_fg: Rgba,
     hover_bg: Rgba,
-    seg_radius: Pixels,
-    seg_fs: Pixels,
+    seg_radius: AbsoluteLength,
+    seg_fs: AbsoluteLength,
     glyph_active: Option<Rgba>,
     glyph_idle: Rgba,
 }
@@ -82,8 +83,8 @@ pub fn segmented(segments: Vec<Segment>, palette: &ForgePalette) -> SegmentedCon
     SegmentedControl {
         segments,
         joined: true,
-        wrap_gap: px(0.0),
-        group_radius: GROUP_RADIUS,
+        wrap_gap: px(0.0).into(),
+        group_radius: GROUP_RADIUS.into(),
         group_border: palette.surface_overlay,
         group_bg: palette.shell,
         active_bg: palette.brand,
@@ -91,8 +92,8 @@ pub fn segmented(segments: Vec<Segment>, palette: &ForgePalette) -> SegmentedCon
         inactive_fg: palette.text_secondary,
         disabled_fg: palette.text_faint,
         hover_bg: with_alpha(palette.border_regular, HOVER_ALPHA),
-        seg_radius: SEG_RADIUS,
-        seg_fs: SEG_FS,
+        seg_radius: SEG_RADIUS.into(),
+        seg_fs: SEG_FS.into(),
         glyph_active: None,
         glyph_idle: palette.text_faint,
     }
@@ -100,9 +101,9 @@ pub fn segmented(segments: Vec<Segment>, palette: &ForgePalette) -> SegmentedCon
 
 impl SegmentedControl {
     #[must_use]
-    pub fn wrap(mut self, gap: Pixels) -> Self {
+    pub fn wrap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
         self.joined = false;
-        self.wrap_gap = gap;
+        self.wrap_gap = gap.into();
         self
     }
 

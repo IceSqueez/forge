@@ -13,8 +13,8 @@ use forge_components::{
 };
 use forge_types::PlatformId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, Rgba,
-    div, list, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Div, Entity, MouseButton, MouseDownEvent, Pixels, Rems,
+    Rgba, div, list, prelude::*, px,
 };
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -253,7 +253,7 @@ struct FeedRowFrame {
     view: Entity<ChatTimeline>,
     palette: ForgePalette,
     density: Density,
-    row_gap: Pixels,
+    row_gap: Rems,
     cursor_seq: Option<u64>,
     cursor_bg: Rgba,
     query: String,

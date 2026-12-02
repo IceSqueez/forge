@@ -8,7 +8,8 @@ use forge_components::{
 use forge_events::EventPublisher;
 use forge_storage::{CredentialsRepo, SettingsRepo};
 use gpui::{
-    ClickEvent, Context, Entity, EventEmitter, Pixels, Subscription, Window, div, prelude::*, px,
+    ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, Subscription, Window, div, prelude::*,
+    px,
 };
 
 use crate::integrations::obs_credentials_form::{ObsConnected, ObsCredentialsForm, ObsSubmit};
@@ -16,7 +17,7 @@ use forge_host::integrations::ObsInstallSeed;
 
 const MODAL_WIDTH: Pixels = px(460.0);
 const FOOTER_GAP: Pixels = px(12.0);
-const HINT_SIZE: Pixels = FONT_META;
+const HINT_SIZE: Rems = FONT_META;
 
 pub(crate) enum ObsSettingsModalEvent {
     Close,

@@ -1,4 +1,4 @@
-use gpui::{BoxShadow, Pixels, hsla, point, px};
+use gpui::{BoxShadow, Pixels, Rems, Window, hsla, point, px};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Density {
@@ -65,14 +65,30 @@ impl Spacing {
     }
 }
 
-pub fn spacing(s: Spacing, d: Density) -> Pixels {
+pub const BASE_REM_PX: f32 = 16.0;
+
+pub const fn design_rems(design_px: f32) -> Rems {
+    Rems(design_px / BASE_REM_PX)
+}
+
+pub const fn design_px(length: Rems) -> Pixels {
+    px(length.0 * BASE_REM_PX)
+}
+
+pub fn at_window_rem(length: Rems, window: &Window) -> Pixels {
+    length.to_pixels(window.rem_size())
+}
+
+pub fn spacing(s: Spacing, d: Density) -> Rems {
     scaled(px(s.base_px()), d)
 }
 
-pub fn scaled(value: Pixels, d: Density) -> Pixels {
+pub fn scaled(value: Pixels, d: Density) -> Rems {
     match d {
-        Density::Cozy => value,
-        Density::Compact | Density::Spacious => px((value.as_f32() * d.multiplier()).round()),
+        Density::Cozy => design_rems(value.as_f32()),
+        Density::Compact | Density::Spacious => {
+            design_rems((value.as_f32() * d.multiplier()).round())
+        }
     }
 }
 
@@ -84,12 +100,12 @@ pub enum Radius {
     Pill,
 }
 
-pub const fn radius(r: Radius) -> Pixels {
+pub const fn radius(r: Radius) -> Rems {
     match r {
-        Radius::Sm => px(6.0),
-        Radius::Md => px(9.0),
-        Radius::Lg => px(12.0),
-        Radius::Pill => px(999.0),
+        Radius::Sm => design_rems(6.0),
+        Radius::Md => design_rems(9.0),
+        Radius::Lg => design_rems(12.0),
+        Radius::Pill => design_rems(999.0),
     }
 }
 
@@ -100,32 +116,32 @@ pub enum ModalSize {
     Lg,
 }
 
-pub const fn modal_width(s: ModalSize) -> Pixels {
+pub const fn modal_width(s: ModalSize) -> Rems {
     match s {
-        ModalSize::Sm => px(440.0),
-        ModalSize::Md => px(540.0),
-        ModalSize::Lg => px(640.0),
+        ModalSize::Sm => design_rems(440.0),
+        ModalSize::Md => design_rems(540.0),
+        ModalSize::Lg => design_rems(640.0),
     }
 }
 
 pub const BORDER_THIN: Pixels = px(1.0);
 
-pub const FONT_ROLE_BADGE: Pixels = px(8.5);
-pub const FONT_BADGE: Pixels = px(9.0);
-pub const FONT_SECTION_LABEL: Pixels = px(9.5);
-pub const FONT_MICRO: Pixels = px(10.0);
-pub const FONT_XXS: Pixels = px(10.5);
-pub const FONT_META: Pixels = px(11.0);
-pub const FONT_LABEL: Pixels = px(11.5);
-pub const FONT_XS: Pixels = px(12.0);
-pub const FONT_ROW: Pixels = px(12.5);
-pub const FONT_FIELD: Pixels = px(13.0);
-pub const FONT_SM: Pixels = px(14.0);
-pub const FONT_HERO: Pixels = px(15.0);
-pub const FONT_MD: Pixels = px(16.0);
-pub const FONT_LG: Pixels = px(18.0);
-pub const FONT_XL: Pixels = px(22.0);
-pub const FONT_XXL: Pixels = px(24.0);
+pub const FONT_ROLE_BADGE: Rems = design_rems(8.5);
+pub const FONT_BADGE: Rems = design_rems(9.0);
+pub const FONT_SECTION_LABEL: Rems = design_rems(9.5);
+pub const FONT_MICRO: Rems = design_rems(10.0);
+pub const FONT_XXS: Rems = design_rems(10.5);
+pub const FONT_META: Rems = design_rems(11.0);
+pub const FONT_LABEL: Rems = design_rems(11.5);
+pub const FONT_XS: Rems = design_rems(12.0);
+pub const FONT_ROW: Rems = design_rems(12.5);
+pub const FONT_FIELD: Rems = design_rems(13.0);
+pub const FONT_SM: Rems = design_rems(14.0);
+pub const FONT_HERO: Rems = design_rems(15.0);
+pub const FONT_MD: Rems = design_rems(16.0);
+pub const FONT_LG: Rems = design_rems(18.0);
+pub const FONT_XL: Rems = design_rems(22.0);
+pub const FONT_XXL: Rems = design_rems(24.0);
 
 pub const ESCAPE_KEY: &str = "escape";
 pub(crate) const ENTER_KEY: &str = "enter";

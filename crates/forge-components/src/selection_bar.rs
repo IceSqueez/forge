@@ -1,5 +1,5 @@
 use gpui::{
-    App, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled, Window, div,
+    App, IntoElement, ParentElement, Pixels, Rems, RenderOnce, SharedString, Styled, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -11,7 +11,7 @@ use crate::tokens::{BORDER_THIN, Density, FONT_XS, Spacing, scaled, spacing};
 const SELECTION_BAR_HEIGHT: Pixels = px(36.0);
 const DIVIDER_HEIGHT: Pixels = px(16.0);
 
-pub fn selection_bar_height(density: Density) -> Pixels {
+pub fn selection_bar_height(density: Density) -> Rems {
     scaled(SELECTION_BAR_HEIGHT, density)
 }
 

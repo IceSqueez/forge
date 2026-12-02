@@ -13,7 +13,7 @@ use forge_components::{
     radius, scaled, spacing, sparkline, status_dot, tr,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Pixels, Rgba,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Pixels, Rems, Rgba,
     ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
@@ -76,13 +76,13 @@ const HERO_PAD_V: Pixels = px(22.0);
 const HERO_PAD_H: Pixels = px(24.0);
 const HERO_BRAND_BOX: Pixels = px(54.0);
 const HERO_BRAND_FONT: Pixels = px(26.0);
-const HERO_TITLE_FONT: Pixels = FONT_XL;
+const HERO_TITLE_FONT: Rems = FONT_XL;
 
 const JUMP_PAD_H: Pixels = px(18.0);
 const JUMP_ICON_BOX: Pixels = px(34.0);
 const JUMP_ICON_RADIUS: Pixels = px(8.0);
-const JUMP_ICON_GLYPH: Pixels = FONT_LG;
-const JUMP_STAT_FONT: Pixels = FONT_XXL;
+const JUMP_ICON_GLYPH: Rems = FONT_LG;
+const JUMP_STAT_FONT: Rems = FONT_XXL;
 const JUMP_HINT_ARROW: Pixels = px(12.0);
 const JUMP_WARN_ICON: Pixels = px(14.0);
 

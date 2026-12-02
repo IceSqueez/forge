@@ -9,7 +9,7 @@ use forge_components::{
     Icon, Radius, grow_cell, icon, page_frame, radius, scaled, status_dot, tr,
 };
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, Context, EventEmitter, FontWeight, Pixels, Rgba,
+    AnyElement, AnyView, App, ClickEvent, Context, EventEmitter, FontWeight, Pixels, Rems, Rgba,
     SharedString, div, prelude::*, px,
 };
 
@@ -30,19 +30,19 @@ const HERO_GLYPH: Pixels = px(24.0);
 const CARD_HEAD_PAD_V: Pixels = px(12.0);
 const CARD_HEAD_PAD_H: Pixels = px(14.0);
 const CARD_BODY_PAD: Pixels = px(14.0);
-const CARD_TITLE_SIZE: Pixels = FONT_FIELD;
+const CARD_TITLE_SIZE: Rems = FONT_FIELD;
 const CARD_TITLE_GAP: Pixels = px(7.0);
 const CARD_GLYPH: Pixels = px(14.0);
 
 const STEP_PAD_V: Pixels = px(7.0);
-const STEP_NUMBER_SIZE: Pixels = FONT_META;
-const STEP_TEXT_SIZE: Pixels = FONT_LABEL;
+const STEP_NUMBER_SIZE: Rems = FONT_META;
+const STEP_TEXT_SIZE: Rems = FONT_LABEL;
 const STEP_LINE_HEIGHT: Pixels = px(17.25);
 const INTRO_LINE_HEIGHT: Pixels = px(17.8);
 
 const HEADER_STATUS_GAP: Pixels = px(5.0);
 const HEADER_DOT_SIZE: Pixels = px(7.0);
-const HEADER_STATUS_SIZE: Pixels = FONT_LABEL;
+const HEADER_STATUS_SIZE: Rems = FONT_LABEL;
 
 const LEFT_COLUMN_GROW: f32 = 10.0;
 const RIGHT_COLUMN_GROW: f32 = 12.0;

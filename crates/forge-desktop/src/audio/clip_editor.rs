@@ -11,8 +11,8 @@ use forge_components::{
 };
 use forge_types::ClipId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Keystroke, Pixels, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Keystroke, Pixels, Rems,
+    SharedString, Subscription, Window, div, prelude::*, px,
 };
 
 use crate::app::async_bridge;
@@ -31,8 +31,8 @@ use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch, in
 use forge_soundboard::SoundCategory;
 
 const MODAL_W: Pixels = px(440.0);
-const LABEL_FS: Pixels = FONT_LABEL;
-const HINT_FS: Pixels = FONT_XXS;
+const LABEL_FS: Rems = FONT_LABEL;
+const HINT_FS: Rems = FONT_XXS;
 const KEY_DISPLAY_PAD_H: Pixels = px(11.0);
 const KEY_DISPLAY_RADIUS: Pixels = px(7.0);
 const KEY_DISPLAY_GAP: Pixels = px(7.0);

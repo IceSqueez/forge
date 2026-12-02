@@ -8,29 +8,29 @@ use forge_components::{
     status_dot, tr,
 };
 use forge_types::TriggerInstanceId;
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rems, Window, div, prelude::*, px};
 
-const BINDINGS_FS: Pixels = FONT_MICRO;
+const BINDINGS_FS: Rems = FONT_MICRO;
 const MAP_PAD_V: Pixels = px(9.0);
 const MAP_PAD_H: Pixels = px(12.0);
-const SIG_FS: Pixels = FONT_LABEL;
+const SIG_FS: Rems = FONT_LABEL;
 const SIG_RADIUS: Pixels = px(5.0);
 const SIG_PAD_V: Pixels = px(3.0);
 const SIG_PAD_H: Pixels = px(8.0);
 const SIG_MIN_W: Pixels = px(66.0);
 const SIG_LINE_H: Pixels = px(14.0);
-const CH_BADGE_FS: Pixels = FONT_BADGE;
+const CH_BADGE_FS: Rems = FONT_BADGE;
 const ARROW_GLYPH: Pixels = px(13.0);
 const ACCENT_DOT: Pixels = px(6.0);
-const TARGET_FS: Pixels = FONT_XS;
+const TARGET_FS: Rems = FONT_XS;
 const ADD_BAR_PAD_H: Pixels = px(12.0);
-const ADD_BAR_RADIUS: Pixels = radius(Radius::Md);
+const ADD_BAR_RADIUS: Rems = radius(Radius::Md);
 const ADD_BAR_GLYPH: Pixels = px(13.0);
-const ADD_BAR_FS: Pixels = FONT_XS;
-const KBD_FS: Pixels = FONT_MICRO;
+const ADD_BAR_FS: Rems = FONT_XS;
+const KBD_FS: Rems = FONT_MICRO;
 const KBD_PAD_V: Pixels = px(1.0);
 const KBD_RADIUS: Pixels = px(4.0);
-const FOOTER_FS: Pixels = FONT_XXS;
+const FOOTER_FS: Rems = FONT_XXS;
 const FOOTER_DOT: Pixels = px(6.0);
 const FOOTER_PAD_V: Pixels = px(7.0);
 const FOOTER_PAD_H: Pixels = px(14.0);

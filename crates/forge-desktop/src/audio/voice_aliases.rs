@@ -23,7 +23,7 @@ use forge_speech_types::{AliasId, AssignmentStrategy, EngineId, TtsVoice, VoiceA
 use forge_storage::{SettingsRepo, StorageError, ViewerRepo, VoiceAliasRepo};
 use forge_tts_core::engine_display_name;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rems, Rgba, SharedString,
     Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
@@ -46,7 +46,7 @@ mod rendering;
 const ACTIONS_W: Pixels = px(90.0);
 const AVATAR: Pixels = px(22.0);
 const TABLE_RADIUS: Pixels = px(8.0);
-const ROLE_BADGE_FS: Pixels = FONT_ROLE_BADGE;
+const ROLE_BADGE_FS: Rems = FONT_ROLE_BADGE;
 const ENGINE_GLYPH: Pixels = px(12.0);
 const ACTION_GLYPH: Pixels = px(13.0);
 const BANNER_ICON: Pixels = px(18.0);
@@ -56,14 +56,14 @@ const ROW_HOVER_ALPHA: f32 = 0.08;
 const HEADER_PAD_V: Pixels = px(7.0);
 const HEADER_PAD_H: Pixels = px(12.0);
 const FOOTER_PAD_TOP: Pixels = px(8.0);
-const VOICE_FS: Pixels = FONT_LABEL;
-const META_FS: Pixels = FONT_META;
+const VOICE_FS: Rems = FONT_LABEL;
+const META_FS: Rems = FONT_META;
 const PAGE_PAD_H: Pixels = px(18.0);
 const PAGE_GAP_V: Pixels = px(12.0);
 const BANNER_PAD_V: Pixels = px(12.0);
 const BANNER_PAD_H: Pixels = px(14.0);
 const BANNER_GAP: Pixels = px(14.0);
-const BANNER_TITLE_FS: Pixels = FONT_ROW;
+const BANNER_TITLE_FS: Rems = FONT_ROW;
 const BANNER_TITLE_MB: Pixels = px(1.0);
 const PLATFORM_DOT: Pixels = px(6.0);
 const PLATFORM_BADGE_PAD_V: Pixels = px(1.0);

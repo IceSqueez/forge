@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use forge_components::{BORDER_THIN, ForgePalette, Radius, offset_revealing, radius};
 use gpui::{
-    App, Bounds, Context, FocusHandle, Global, InteractiveElement, IntoElement, Pixels,
+    App, Bounds, Context, FocusHandle, Global, InteractiveElement, IntoElement, Pixels, Rems,
     ScrollHandle, Styled, Subscription, WeakFocusHandle, Window, canvas, div,
 };
 
@@ -11,7 +11,7 @@ use crate::app::actions::{
     LIST_CONTEXT, ListActivate, ListCancel, ListOpenMenu, ListSelectNext, ListSelectPrev,
 };
 
-const CURSOR_RING_RADIUS: Pixels = radius(Radius::Md);
+const CURSOR_RING_RADIUS: Rems = radius(Radius::Md);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ListStep {

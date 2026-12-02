@@ -6,6 +6,7 @@ use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
 use forge_components::ROW_HOVER_WASH_ALPHA;
 use forge_components::SEARCH_FIELD_WIDTH;
+use forge_components::design_px;
 use std::collections::{HashSet, VecDeque};
 
 use forge_components::{
@@ -21,9 +22,9 @@ use forge_registry::TriggerCategory;
 use forge_runtime::{EventBus, RuntimeError};
 use forge_types::{EventId, PlatformId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Pixels, Rgba, ScrollEvent,
-    ScrollStrategy, Stateful, Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
-    uniform_list,
+    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Pixels, Rems, Rgba,
+    ScrollEvent, ScrollStrategy, Stateful, Subscription, UniformListScrollHandle, Window, div,
+    prelude::*, px, uniform_list,
 };
 
 use crate::app::async_bridge;
@@ -44,9 +45,9 @@ const TS_COL_W_TWELVE_HOUR: Pixels = px(112.0);
 const KIND_COL_MIN_W: Pixels = px(104.0);
 const KIND_COL_MAX_W: Pixels = px(280.0);
 const KIND_COL_SLACK: Pixels = px(2.0);
-const ROW_FS: Pixels = FONT_META;
-const BADGE_FS: Pixels = FONT_BADGE;
-const SUFFIX_FS: Pixels = FONT_MICRO;
+const ROW_FS: Rems = FONT_META;
+const BADGE_FS: Rems = FONT_BADGE;
+const SUFFIX_FS: Rems = FONT_MICRO;
 const STATUS_DOT: Pixels = px(6.0);
 const ROW_RAIL_W: Pixels = px(2.0);
 const ROW_PAD_V: Pixels = px(5.0);
@@ -229,7 +230,7 @@ impl EventFeedView {
             let width = item
                 .kind
                 .chars()
-                .filter_map(|ch| text_system.advance(font_id, ROW_FS, ch).ok())
+                .filter_map(|ch| text_system.advance(font_id, design_px(ROW_FS), ch).ok())
                 .fold(px(0.0), |acc, size| acc + size.width)
                 + KIND_COL_SLACK;
             widest = widest.max(width.min(KIND_COL_MAX_W));
@@ -911,7 +912,7 @@ impl FilterCounts {
     }
 }
 
-fn replay_badge(palette: &ForgePalette, size: Pixels) -> impl IntoElement + use<> {
+fn replay_badge(palette: &ForgePalette, size: Rems) -> impl IntoElement + use<> {
     badge(
         palette.surface_overlay,
         palette.brand,

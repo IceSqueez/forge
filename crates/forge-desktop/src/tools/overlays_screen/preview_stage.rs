@@ -19,8 +19,8 @@ use forge_runtime::{OverlayDelivery, TestFire};
 use forge_storage::{OverlayDefinition, OverlayId};
 use forge_types::NamesLanguage;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Pixels, Rgba, Size, Window, canvas, div, fill,
-    point, prelude::*, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Pixels, Rems, Rgba, Size, Window, canvas, div,
+    fill, point, prelude::*, px, size,
 };
 
 use crate::app::async_bridge::{self, ErrorSink};
@@ -38,13 +38,13 @@ const STAGE_MIN_H: Pixels = px(300.0);
 const STAGE_RADIUS: Pixels = px(10.0);
 const CANVAS_NOTE_TOP: Pixels = px(8.0);
 const CANVAS_NOTE_LEFT: Pixels = px(10.0);
-const CANVAS_NOTE_FS: Pixels = FONT_BADGE;
+const CANVAS_NOTE_FS: Rems = FONT_BADGE;
 const CANVAS_NOTE_OPACITY: f32 = 0.6;
 const CHECKER_CELL: Pixels = px(11.0);
 
 const HINT_TOP: Pixels = px(8.0);
 pub(super) const HINT_GAP: Pixels = px(6.0);
-pub(super) const HINT_FS: Pixels = FONT_XXS;
+pub(super) const HINT_FS: Rems = FONT_XXS;
 pub(super) const HINT_GLYPH: Pixels = px(12.0);
 
 const ZOOM_FACTOR: f32 = 1.0;

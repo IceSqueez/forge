@@ -1,7 +1,7 @@
 use crate::ActivePresentation;
 use gpui::{
-    App, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString, Styled,
-    Window, div, px,
+    AbsoluteLength, App, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce, Rgba,
+    SharedString, Styled, Window, div, px,
 };
 
 use crate::palette::ForgePalette;
@@ -32,8 +32,8 @@ pub struct AvatarTile {
     bg: Rgba,
     fg: Rgba,
     size: Pixels,
-    corner: Pixels,
-    font: Pixels,
+    corner: AbsoluteLength,
+    font: AbsoluteLength,
     mono: bool,
 }
 
@@ -47,8 +47,8 @@ pub fn avatar_tile(
         bg,
         fg: palette.shell,
         size: DEFAULT_TILE_SIZE,
-        corner: radius(Radius::Sm),
-        font: FONT_XXS,
+        corner: radius(Radius::Sm).into(),
+        font: FONT_XXS.into(),
         mono: false,
     }
 }
@@ -61,14 +61,14 @@ impl AvatarTile {
     }
 
     #[must_use]
-    pub fn corner(mut self, corner: Pixels) -> Self {
-        self.corner = corner;
+    pub fn corner(mut self, corner: impl Into<AbsoluteLength>) -> Self {
+        self.corner = corner.into();
         self
     }
 
     #[must_use]
-    pub fn font(mut self, font: Pixels) -> Self {
-        self.font = font;
+    pub fn font(mut self, font: impl Into<AbsoluteLength>) -> Self {
+        self.font = font.into();
         self
     }
 

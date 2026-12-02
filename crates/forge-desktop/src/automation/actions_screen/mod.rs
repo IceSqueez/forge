@@ -22,7 +22,7 @@ use forge_storage::{ActionRepo, ActionTelemetry, SettingsRepo, StorageError, Tri
 use forge_types::{Action, ActionId, ExecutionOutcome, QueueId, TriggerInstanceId};
 use gpui::FocusHandle;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, Pixels, Point,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, Pixels, Point, Rems,
     SharedString, Subscription, Window, div, prelude::*, px,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -95,7 +95,7 @@ const STEP_TILE: Pixels = px(32.0);
 const STEP_TILE_GLYPH: Pixels = px(16.0);
 const GRID_COL_GAP: Pixels = px(12.0);
 
-const CHIP_RADIUS: Pixels = radius(Radius::Sm);
+const CHIP_RADIUS: Rems = radius(Radius::Sm);
 const BRANCH_GLYPH: Pixels = px(11.0);
 const CASE_MATCH_W: Pixels = px(160.0);
 

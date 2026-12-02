@@ -1,6 +1,6 @@
 use gpui::{
-    Animation, AnimationExt, App, ElementId, FontWeight, IntoElement, ParentElement, Pixels,
-    RenderOnce, Rgba, SharedString, Styled, Window, div, px,
+    AbsoluteLength, Animation, AnimationExt, App, ElementId, FontWeight, IntoElement,
+    ParentElement, Pixels, RenderOnce, Rgba, SharedString, Styled, Window, div, px,
 };
 use std::time::Duration;
 
@@ -13,18 +13,22 @@ const PULSE_PERIOD: Duration = Duration::from_millis(1400);
 const PULSE_DEPTH: f32 = 0.6;
 const PULSE_FPS: f32 = 20.0;
 
-pub fn status_dot(color: Rgba, size: Pixels) -> impl IntoElement {
+pub fn status_dot(color: Rgba, size: impl Into<AbsoluteLength>) -> impl IntoElement {
     div()
         .flex_none()
-        .size(size)
+        .size(size.into())
         .rounded(radius(Radius::Pill))
         .bg(color)
 }
 
-pub fn pulse_dot(id: impl Into<ElementId>, color: Rgba, size: Pixels) -> impl IntoElement {
+pub fn pulse_dot(
+    id: impl Into<ElementId>,
+    color: Rgba,
+    size: impl Into<AbsoluteLength>,
+) -> impl IntoElement {
     div()
         .flex_none()
-        .size(size)
+        .size(size.into())
         .rounded(radius(Radius::Pill))
         .bg(color)
         .with_animation(
@@ -42,10 +46,10 @@ pub struct Badge {
     text_color: Rgba,
     content: SharedString,
     mono: bool,
-    size: Pixels,
+    size: AbsoluteLength,
     weight: FontWeight,
-    padding: Option<(Pixels, Pixels)>,
-    radius: Pixels,
+    padding: Option<(AbsoluteLength, AbsoluteLength)>,
+    radius: AbsoluteLength,
     flex_none: bool,
 }
 
@@ -54,17 +58,17 @@ pub fn badge(
     text_color: Rgba,
     content: impl Into<SharedString>,
     mono: bool,
-    size: Pixels,
+    size: impl Into<AbsoluteLength>,
 ) -> Badge {
     Badge {
         background,
         text_color,
         content: content.into(),
         mono,
-        size,
+        size: size.into(),
         weight: FontWeight::MEDIUM,
         padding: None,
-        radius: BADGE_RADIUS,
+        radius: BADGE_RADIUS.into(),
         flex_none: false,
     }
 }
@@ -77,14 +81,18 @@ impl Badge {
     }
 
     #[must_use]
-    pub fn padding_xy(mut self, vertical: Pixels, horizontal: Pixels) -> Self {
-        self.padding = Some((vertical, horizontal));
+    pub fn padding_xy(
+        mut self,
+        vertical: impl Into<AbsoluteLength>,
+        horizontal: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.padding = Some((vertical.into(), horizontal.into()));
         self
     }
 
     #[must_use]
-    pub fn radius(mut self, radius: Pixels) -> Self {
-        self.radius = radius;
+    pub fn radius(mut self, radius: impl Into<AbsoluteLength>) -> Self {
+        self.radius = radius.into();
         self
     }
 
@@ -98,9 +106,12 @@ impl Badge {
 impl RenderOnce for Badge {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let density = cx.density();
-        let (pad_v, pad_h) = self
-            .padding
-            .unwrap_or_else(|| (scaled(BADGE_PAD_V, density), spacing(Spacing::Xs, density)));
+        let (pad_v, pad_h) = self.padding.unwrap_or_else(|| {
+            (
+                scaled(BADGE_PAD_V, density).into(),
+                spacing(Spacing::Xs, density).into(),
+            )
+        });
         let family = if self.mono {
             cx.mono_family()
         } else {

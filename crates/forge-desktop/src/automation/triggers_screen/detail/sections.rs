@@ -8,12 +8,12 @@ use forge_components::{
     ActivePresentation, Density, FONT_XXS, Icon, KeyActivated, Radius, Spacing, icon, radius,
     row_card, scaled, segment, segmented, spacing, toggle, tr,
 };
-use gpui::{AnyElement, App, ClickEvent, SharedString};
+use gpui::{AnyElement, App, ClickEvent, Rems, SharedString};
 use std::collections::HashSet;
 
 const ROW_GLYPH: Pixels = px(12.0);
-const CFG_KEY_FS: Pixels = FONT_META;
-const USED_FS: Pixels = FONT_XS;
+const CFG_KEY_FS: Rems = FONT_META;
+const USED_FS: Rems = FONT_XS;
 const CFG_KEY_W: Pixels = px(110.0);
 const REVERT_W: Pixels = px(22.0);
 

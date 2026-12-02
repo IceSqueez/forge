@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui::{
     Anchor, AnchoredPositionMode, AnimationExt, AnyElement, App, ClickEvent, Div, ElementId,
     Entity, FocusHandle, InteractiveElement, IntoElement, KeyBinding, KeyboardClickEvent,
-    ParentElement, Pixels, Point, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    ParentElement, Pixels, Point, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
     Styled, Window, actions, anchored, deferred, div, point, px,
 };
 
@@ -27,7 +27,7 @@ const ITEM_GAP: Pixels = px(9.0);
 const ITEM_RADIUS: Pixels = px(5.0);
 const HEADER_BOTTOM_PAD_RATIO: f32 = 0.5;
 const ITEM_ICON_SIZE: Pixels = px(13.0);
-const HEADER_FONT_SIZE: Pixels = FONT_SECTION_LABEL;
+const HEADER_FONT_SIZE: Rems = FONT_SECTION_LABEL;
 
 const TRIGGER_SIZE: Pixels = px(20.0);
 const TRIGGER_ICON_SIZE: Pixels = px(14.0);

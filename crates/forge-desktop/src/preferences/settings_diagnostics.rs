@@ -1,3 +1,4 @@
+use forge_components::design_px;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -238,7 +239,7 @@ impl SettingsDiagnosticsView {
 
     fn show_lines(&mut self, cx: &mut Context<Self>) {
         let shown = log_tail_text(&self.lines);
-        let pad = spacing(Spacing::Sm, cx.density());
+        let pad = design_px(spacing(Spacing::Sm, cx.density()));
         let height = (TAIL_LINE_HEIGHT * self.lines.len() as f32 + pad + pad).min(TAIL_MAX_HEIGHT);
         self.tail_paused = false;
         self.tail_text.update(cx, |text, cx| {

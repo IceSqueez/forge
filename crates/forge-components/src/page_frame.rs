@@ -1,6 +1,6 @@
 use crate::FONT_LABEL;
 use gpui::{
-    AnyElement, App, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce, Rgba,
+    AnyElement, App, FontWeight, IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba,
     SharedString, Styled, Window, div, px,
 };
 
@@ -11,7 +11,7 @@ use crate::presentation::ActivePresentation;
 use crate::status::status_dot;
 use crate::tokens::{Density, FONT_XS, Spacing, scaled, spacing};
 
-const HEADER_STAT_FS: Pixels = FONT_LABEL;
+const HEADER_STAT_FS: Rems = FONT_LABEL;
 
 const HEADER_STATUS_DOT: Pixels = px(7.0);
 

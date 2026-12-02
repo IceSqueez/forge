@@ -8,8 +8,8 @@ use forge_components::{
 };
 use forge_platform_core::AccountTarget;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Pixels, Rgba, SharedString,
-    Window, div, prelude::*, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Pixels, Rgba,
+    SharedString, Window, div, prelude::*, px,
 };
 
 use super::{Busy, DonationSettingsView, JarSource, Outcome, jar_title};
@@ -461,7 +461,12 @@ fn mono_label(label: String, palette: &ForgePalette, cx: &App) -> Div {
         .child(label.to_uppercase())
 }
 
-fn text(content: impl Into<SharedString>, size: Pixels, color: Rgba, cx: &App) -> Div {
+fn text(
+    content: impl Into<SharedString>,
+    size: impl Into<AbsoluteLength>,
+    color: Rgba,
+    cx: &App,
+) -> Div {
     div()
         .font_family(cx.body_family())
         .text_size(size)

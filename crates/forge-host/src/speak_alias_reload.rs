@@ -33,3 +33,104 @@ impl PlatformDataErasure for SpeakAliasReload {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forge_speak_queue::{SpeakEventStream, VoiceAliasResolver};
+    use forge_speech_types::{AliasId, AliasState, EngineId, VoiceAlias, VoiceId};
+    use forge_storage::{MockVoiceAliasRepo, StorageError};
+
+    use super::*;
+
+    const HANG_GUARD: Duration = Duration::from_secs(10);
+
+    fn alias(key: &str) -> VoiceAlias {
+        VoiceAlias {
+            id: AliasId::generate(),
+            alias_key: key.to_owned(),
+            viewer_name: String::new(),
+            engine_id: EngineId("piper".to_owned()),
+            voice_id: VoiceId("amy".to_owned()),
+            pitch_semitones: None,
+            rate_multiplier: None,
+            state: AliasState::Active,
+        }
+    }
+
+    fn speak_queue(aliases: Vec<VoiceAlias>) -> (SpeakQueueHandle, SpeakEventStream) {
+        let resolver = VoiceAliasResolver::new(
+            aliases,
+            forge_speech_types::AssignmentStrategy::DeterministicByName,
+            forge_speech_types::IgnoreProfile::default(),
+            forge_speech_types::SynthesisDefaults::default(),
+        );
+        let deps = forge_speak_queue::QueueDeps {
+            registry: forge_tts_core::TtsRegistry::new(),
+            resolver,
+            pipeline: forge_speak_queue::PipelineConfigHandle::new(
+                crate::test_support::neutral_pipeline_config(),
+            ),
+            audio_sink: Arc::new(forge_audio::NullSink),
+            event_bus: Arc::new(forge_events::test_support::NullPublisher),
+            disabled_engines: std::collections::HashSet::new(),
+            engine_gains: std::collections::HashMap::new(),
+        };
+        forge_speak_queue::spawn(forge_speak_queue::QueueConfig::default(), deps)
+    }
+
+    fn live_keys(speak: &SpeakQueueHandle) -> Vec<String> {
+        let mut keys = speak
+            .resolver_snapshot()
+            .aliases()
+            .iter()
+            .map(|alias| alias.alias_key.clone())
+            .collect::<Vec<_>>();
+        keys.sort();
+        keys
+    }
+
+    async fn wait_for_live_keys(speak: &SpeakQueueHandle, wanted: &[&str]) {
+        tokio::time::timeout(HANG_GUARD, async {
+            while live_keys(speak) != wanted {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the live alias set never reached the wanted keys");
+    }
+
+    #[tokio::test]
+    async fn an_erasure_swaps_the_live_aliases_for_the_ones_still_stored() {
+        let mut repo = MockVoiceAliasRepo::new();
+        repo.expect_list()
+            .returning(|| Ok(vec![alias("kick:7"), alias("twitch:2")]));
+        let (speak, _events) = speak_queue(vec![alias("twitch:1"), alias("twitch:2")]);
+        let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
+
+        reload.erase(PlatformId::Twitch).await;
+
+        wait_for_live_keys(&speak, &["kick:7", "twitch:2"]).await;
+    }
+
+    #[tokio::test]
+    async fn an_erasure_whose_alias_reload_fails_leaves_the_live_aliases_alone() {
+        let mut repo = MockVoiceAliasRepo::new();
+        repo.expect_list().returning(|| {
+            Err(StorageError::Connection {
+                reason: "closed".to_owned(),
+            })
+        });
+        let (speak, _events) = speak_queue(vec![alias("twitch:1")]);
+        let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
+
+        reload.erase(PlatformId::Twitch).await;
+        speak
+            .send(SpeakCommand::SetAlias(alias("barrier")))
+            .await
+            .expect("queue alive");
+
+        wait_for_live_keys(&speak, &["barrier", "twitch:1"]).await;
+    }
+}

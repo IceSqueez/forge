@@ -779,6 +779,15 @@ mod tests {
         rt: &tokio::runtime::Runtime,
         seeded: Vec<VoiceAlias>,
     ) -> Services {
+        services_seeing(cx, rt, seeded, &[])
+    }
+
+    fn services_seeing(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        seeded: Vec<VoiceAlias>,
+        viewers: &[(forge_types::PlatformId, &str, &str)],
+    ) -> Services {
         install_language(Language::En);
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
@@ -788,6 +797,11 @@ mod tests {
         let repo = backend.voice_alias_repo();
         for alias in &seeded {
             rt.block_on(repo.upsert(alias)).expect("seed alias");
+        }
+        let viewer_repo = backend.viewer_repo();
+        for (platform, viewer_id, username) in viewers {
+            rt.block_on(viewer_repo.record_message(*platform, viewer_id, username))
+                .expect("seed viewer");
         }
         let (speak, _events, resolver) = rt.block_on(async { spawn_speak_queue(seeded) });
         Services {
@@ -812,7 +826,16 @@ mod tests {
         rt: &tokio::runtime::Runtime,
         seeded: Vec<VoiceAlias>,
     ) -> (Fixture, &'a mut VisualTestContext) {
-        let services = services(cx, rt, seeded);
+        mount_in_window_seeing(cx, rt, seeded, &[])
+    }
+
+    fn mount_in_window_seeing<'a>(
+        cx: &'a mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        seeded: Vec<VoiceAlias>,
+        viewers: &[(forge_types::PlatformId, &str, &str)],
+    ) -> (Fixture, &'a mut VisualTestContext) {
+        let services = services_seeing(cx, rt, seeded, viewers);
         let (view, vcx) = cx.add_window_view(|_window, cx| services.view(rt, cx));
         vcx.update(|window, cx| {
             window.activate_window();
@@ -871,6 +894,13 @@ mod tests {
         assert_eq!(messages, [tr!("tts_aliases_viewer_taken")]);
     }
 
+    fn unknown_viewer(alias: VoiceAlias) -> ListedAlias {
+        ListedAlias {
+            alias,
+            known_viewer: false,
+        }
+    }
+
     fn stored_ids(fixture: &Fixture, rt: &tokio::runtime::Runtime) -> Vec<String> {
         let mut ids = rt
             .block_on(fixture.backend.voice_alias_repo().list())
@@ -906,7 +936,7 @@ mod tests {
 
         fixture.view.update(cx, |view, cx| {
             view.request_delete(AliasId::from_string("b".to_owned()), cx);
-            view.apply_aliases(vec![bob, alice], cx);
+            view.apply_aliases(vec![unknown_viewer(bob), unknown_viewer(alice)], cx);
             view.confirm_delete(cx);
         });
         settle_until(cx, &rt, |_| stored_ids(&fixture, &rt).len() == 1);
@@ -923,7 +953,7 @@ mod tests {
 
         fixture.view.update(cx, |view, cx| {
             view.request_delete(AliasId::from_string("b".to_owned()), cx);
-            view.apply_aliases(vec![alice], cx);
+            view.apply_aliases(vec![unknown_viewer(alice)], cx);
             view.confirm_delete(cx);
         });
         cx.run_until_parked();
@@ -945,19 +975,23 @@ mod tests {
     }
 
     #[gpui::test]
-    fn editing_a_row_locks_the_viewer_only_when_the_alias_is_keyed_by_viewer_id(
+    fn editing_a_row_saves_under_its_locked_key_or_the_key_its_typed_name_resolves_to(
         cx: &mut TestAppContext,
     ) {
-        for (viewer_id, viewer_name, saved_under) in [
-            ("twitch:141981764", "alice", "twitch:141981764"),
-            ("twitch:alice", "alice", "twitch:alicex"),
+        let known_alice = [(forge_types::PlatformId::Twitch, "141981764", "alice")];
+        let known_alicex = [(forge_types::PlatformId::Twitch, "999", "alicex")];
+        for (viewer_id, viewers, saved_under) in [
+            ("twitch:141981764", &known_alice[..], "twitch:141981764"),
+            ("twitch:alice", &known_alicex[..], "twitch:999"),
+            ("twitch:141981764", &[][..], "twitch:141981764x"),
+            ("twitch:alice", &[][..], "twitch:alicex"),
         ] {
             let rt = runtime();
             let seeded = VoiceAlias {
                 id: AliasId::from_string("a1".to_owned()),
-                ..stored_alias(viewer_id, viewer_name)
+                ..stored_alias(viewer_id, "")
             };
-            let (fixture, vcx) = mount_in_window(cx, &rt, vec![seeded]);
+            let (fixture, vcx) = mount_in_window_seeing(cx, &rt, vec![seeded], viewers);
             let view = fixture.view.clone();
             settle_until(vcx, &rt, |cx| {
                 view.read_with(cx, |view, _| !view.aliases.is_empty())
@@ -983,7 +1017,7 @@ mod tests {
                 view.read_with(cx, |view, _| view.form.is_none())
             });
 
-            assert_eq!(saved(), [saved_under], "{viewer_id:?}");
+            assert_eq!(saved(), [saved_under], "{viewer_id:?} {viewers:?}");
         }
     }
 
@@ -1031,41 +1065,6 @@ mod tests {
             saved().iter().map(alias_shape).collect::<Vec<_>>(),
             [alias_shape(&renamed)]
         );
-    }
-
-    #[test]
-    fn row_shows_the_viewer_name_without_the_platform_prefix() {
-        for (viewer_id, viewer_name, platform, shown) in [
-            ("twitch:Alice", "Alice", AliasScope::Twitch, "Alice"),
-            ("kick:Alice", "kick:Alice", AliasScope::Kick, "Alice"),
-            ("Alice", "Alice", AliasScope::Any, "Alice"),
-            (
-                "youtube:Alice",
-                "kick:Alice",
-                AliasScope::YouTube,
-                "kick:Alice",
-            ),
-            (
-                "discord:Alice",
-                "discord:Alice",
-                AliasScope::Any,
-                "discord:Alice",
-            ),
-            (
-                "Twitch:Alice",
-                "Twitch:Alice",
-                AliasScope::Any,
-                "Twitch:Alice",
-            ),
-        ] {
-            let row = row_from_alias(stored_alias(viewer_id, viewer_name));
-
-            assert_eq!(
-                (row.platform, row.viewer_name.as_str()),
-                (platform, shown),
-                "{viewer_id:?} / {viewer_name:?}"
-            );
-        }
     }
 
     const UNDECODABLE_STRATEGY: &str = "strategy: not a known shape";
@@ -1621,6 +1620,7 @@ mod tests {
             .returning(|| Ok(AssignmentStrategy::Random));
         let mut viewers = forge_storage::MockViewerRepo::new();
         viewers.expect_count().returning(|| Ok(0));
+        viewers.expect_get().returning(|_, _| Ok(None));
         let handle = rt.handle().clone();
         let view = cx.update(|cx| {
             cx.new(|cx| {

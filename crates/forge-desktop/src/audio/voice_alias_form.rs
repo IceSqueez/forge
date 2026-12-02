@@ -841,29 +841,6 @@ mod tests {
     }
 
     #[gpui::test]
-    fn submit_keeps_a_locked_identity_key_and_recomputes_an_unlocked_one(cx: &mut TestAppContext) {
-        for (locked, viewer_id) in [(true, "twitch:141981764"), (false, "twitch:alice")] {
-            let mounted = mount(
-                cx,
-                None,
-                Some(identity("twitch:141981764", "alice", AliasScope::Twitch)),
-                locked,
-                AliasValues::default(),
-            );
-
-            let seen = submit(cx, &mounted);
-
-            assert_eq!(
-                seen.iter()
-                    .map(|shape| (shape.viewer_id.as_str(), shape.viewer_name.as_str()))
-                    .collect::<Vec<_>>(),
-                [(viewer_id, "alice")],
-                "locked = {locked}"
-            );
-        }
-    }
-
-    #[gpui::test]
     fn a_new_alias_typed_by_hand_is_keyed_by_the_trimmed_name_on_the_picked_platform(
         cx: &mut TestAppContext,
     ) {
@@ -881,15 +858,17 @@ mod tests {
                 seen.iter()
                     .map(|shape| (shape.viewer_id.as_str(), shape.viewer_name.as_str()))
                     .collect::<Vec<_>>(),
-                [(viewer_id, "Зірка")],
+                [(viewer_id, "")],
                 "{platform:?}"
             );
         }
     }
 
     #[gpui::test]
-    fn a_locked_form_keeps_the_viewer_name_it_was_opened_with(cx: &mut TestAppContext) {
-        for (locked, viewer_name) in [(true, "alice"), (false, "alicex")] {
+    fn a_locked_form_keeps_its_viewer_key_while_an_unlocked_one_rekeys_from_the_typed_name(
+        cx: &mut TestAppContext,
+    ) {
+        for (locked, viewer_id) in [(true, "twitch:141981764"), (false, "twitch:alicex")] {
             let mounted = mount(
                 cx,
                 None,
@@ -909,9 +888,9 @@ mod tests {
 
             assert_eq!(
                 seen.iter()
-                    .map(|shape| shape.viewer_name.as_str())
+                    .map(|shape| shape.viewer_id.as_str())
                     .collect::<Vec<_>>(),
-                [viewer_name],
+                [viewer_id],
                 "locked = {locked}"
             );
         }
@@ -953,6 +932,13 @@ mod tests {
         }
     }
 
+    fn unnamed(alias: VoiceAlias) -> VoiceAlias {
+        VoiceAlias {
+            viewer_name: String::new(),
+            ..alias
+        }
+    }
+
     fn mount_editing(cx: &mut TestAppContext, existing: &VoiceAlias) -> Mounted {
         mount(
             cx,
@@ -973,7 +959,11 @@ mod tests {
             let existing = stored(state.clone());
             let mounted = mount_editing(cx, &existing);
 
-            assert_eq!(submit(cx, &mounted), [alias_shape(&existing)], "{state:?}");
+            assert_eq!(
+                submit(cx, &mounted),
+                [alias_shape(&unnamed(existing))],
+                "{state:?}"
+            );
         }
     }
 
@@ -987,7 +977,7 @@ mod tests {
 
         assert_eq!(
             submit(cx, &mounted),
-            [alias_shape(&stored(AliasState::Active))]
+            [alias_shape(&unnamed(stored(AliasState::Active)))]
         );
     }
 
@@ -1055,7 +1045,7 @@ mod tests {
             let shape = alias_shape(&VoiceAlias {
                 engine_id: EngineId(engine.to_owned()),
                 voice_id: VoiceId(voice.to_owned()),
-                ..existing
+                ..unnamed(existing)
             });
             assert_eq!(submitted, [shape], "{label}");
         }

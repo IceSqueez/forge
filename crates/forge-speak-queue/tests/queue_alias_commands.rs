@@ -218,6 +218,46 @@ async fn remove_alias_with_absent_id_leaves_existing_alias_intact() {
     );
 }
 
+#[tokio::test]
+async fn replace_aliases_drops_aliases_missing_from_the_new_set_and_adds_the_new_ones() {
+    let (sink, _plays) = recording_sink();
+    let deps = make_deps(
+        standard_registry(),
+        sink,
+        AssignmentStrategy::Single {
+            voice_id: VoiceId("alpha-1".into()),
+            engine_id: EngineId("alpha".into()),
+        },
+        vec![alias("v1", "beta", "beta-1")],
+    );
+    let (handle, mut stream) = forge_speak_queue::spawn(QueueConfig::default(), deps);
+
+    handle
+        .send(SpeakCommand::ReplaceAliases(vec![alias(
+            "v2", "beta", "beta-1",
+        )]))
+        .await
+        .unwrap();
+    handle
+        .send(SpeakCommand::Enqueue(request("v1", "hello")))
+        .await
+        .unwrap();
+    let dropped = wait_for_resolved_voice(&mut stream).await;
+    handle
+        .send(SpeakCommand::Enqueue(request("v2", "hello")))
+        .await
+        .unwrap();
+    let added = wait_for_resolved_voice(&mut stream).await;
+
+    assert_eq!(
+        (dropped, added),
+        (
+            ("alpha-1".to_owned(), "alpha".to_owned()),
+            ("beta-1".to_owned(), "beta".to_owned())
+        )
+    );
+}
+
 fn viewer_request(viewer_id: &str, viewer_name: &str) -> SpeakRequest {
     SpeakRequest {
         viewer_id: viewer_id.into(),

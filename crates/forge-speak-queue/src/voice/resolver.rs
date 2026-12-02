@@ -850,6 +850,10 @@ mod tests {
             ..active("twitch:KitCat", "replaced-voice")
         });
         assert_eq!(voice_of(&resolver, "twitch:1", "kitcat"), "replaced-voice");
+
+        resolver.replace_aliases(vec![active("Aurora", "swapped-voice")]);
+        assert_eq!(voice_of(&resolver, "twitch:1", "kitcat"), "default-voice");
+        assert_eq!(voice_of(&resolver, "kick:4", "AURORA"), "swapped-voice");
     }
 
     #[test]

@@ -502,6 +502,7 @@ impl Render for CodeEditor {
 mod tests {
     use super::*;
     use crate::test_support::install_presentation;
+    use crate::tokens::design_px;
     use gpui::{Entity, TestAppContext, VisualTestContext};
 
     const LOADED: &str = "let a = 1;\nlet b=2;";
@@ -852,7 +853,7 @@ mod tests {
     #[gpui::test]
     fn a_field_shows_its_line_count_clamped_to_the_row_range(cx: &mut TestAppContext) {
         const LINE: Pixels = px(10.0);
-        let chrome = PAD_Y + PAD_Y + BORDER_THIN + BORDER_THIN;
+        let chrome = design_px(PAD_Y) + design_px(PAD_Y) + BORDER_THIN + BORDER_THIN;
         install_presentation(cx);
         let (editor, vcx) = cx.add_window_view(|_window, cx| {
             CodeEditor::new(Language::Rhai, "", cx)

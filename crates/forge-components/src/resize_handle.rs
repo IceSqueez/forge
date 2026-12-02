@@ -121,6 +121,7 @@ pub fn install_resize<T: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::px;
 
     const MIN: Pixels = px(200.0);
     const MAX: Pixels = px(400.0);

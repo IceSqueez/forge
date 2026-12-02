@@ -337,6 +337,7 @@ mod tests {
 
     use super::*;
     use crate::palette::FORGE_DEFAULT;
+    use crate::tokens::design_px;
 
     const TRIGGER_HEIGHT: Pixels = px(30.0);
     const TRIGGER_WIDTH: Pixels = px(200.0);
@@ -397,7 +398,7 @@ mod tests {
     #[gpui::test]
     fn a_click_inside_the_panel_under_the_trigger_keeps_it_open(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = open_host(cx);
-        let inside_panel = TRIGGER_HEIGHT + TRIGGER_GAP + PANEL_HEIGHT / 2.0;
+        let inside_panel = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
 
         vcx.simulate_click(point(TRIGGER_WIDTH / 2.0, inside_panel), Modifiers::none());
 
@@ -407,7 +408,7 @@ mod tests {
     #[gpui::test]
     fn a_click_right_of_the_trigger_at_panel_height_dismisses_it(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = open_host(cx);
-        let panel_row = TRIGGER_HEIGHT + TRIGGER_GAP + PANEL_HEIGHT / 2.0;
+        let panel_row = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
 
         vcx.simulate_click(
             point(TRIGGER_WIDTH + px(20.0), panel_row),

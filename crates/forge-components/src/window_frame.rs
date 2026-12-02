@@ -198,6 +198,7 @@ mod tests {
     use gpui::{Corners, Pixels, Point, ResizeEdge, Size, Tiling, point, px, size};
 
     use super::{CLIENT_CORNER, SQUARE_CORNER, resize_edge, rounded_corners};
+    use crate::tokens::design_px;
 
     fn window() -> Size<Pixels> {
         size(px(800.0), px(600.0))
@@ -303,7 +304,7 @@ mod tests {
 
     #[test]
     fn a_tiled_side_squares_the_two_corners_it_touches() {
-        let rounded = CLIENT_CORNER;
+        let rounded = design_px(CLIENT_CORNER);
         let square = SQUARE_CORNER;
         for (tiling, expected) in [
             (
@@ -350,7 +351,7 @@ mod tests {
                 },
             ),
         ] {
-            assert_eq!(rounded_corners(tiling), expected, "for {tiling:?}");
+            assert_eq!(rounded_corners(tiling, rounded), expected, "for {tiling:?}");
         }
     }
 }

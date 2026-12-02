@@ -1162,7 +1162,7 @@ mod tests {
     fn a_taller_tile_grows_the_card_and_its_row_by_what_the_tile_gained() {
         let base = GridPickerArt::default();
 
-        for extra in [px(4.0), px(18.0)] {
+        for extra in [design_rems(4.0), design_rems(18.0)] {
             let grown = GridPickerArt {
                 tile: base.tile + extra,
                 ..base

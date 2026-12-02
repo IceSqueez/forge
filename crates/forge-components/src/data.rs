@@ -454,10 +454,10 @@ mod tests {
     fn column_flex_maps_each_width_to_its_flexbox_spec() {
         let cases = [
             (
-                ColumnWidth::Fixed(px(120.0)),
+                ColumnWidth::Fixed(px(120.0).into()),
                 0.0_f32,
                 0.0_f32,
-                Some(px(120.0)),
+                Some(px(120.0).into()),
             ),
             (ColumnWidth::Flex(1.0), 1.0, 1.0, None),
             (ColumnWidth::Flex(2.0), 2.0, 1.0, None),

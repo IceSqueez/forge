@@ -293,6 +293,7 @@ impl IntegrationSignOut {
             route: route.clone(),
             slots: Arc::clone(&self.slots),
             erasure: self.erasure.clone(),
+            erases_data: true,
         })
     }
 
@@ -337,12 +338,13 @@ pub struct SignOutEntry {
     route: SignOutRoute,
     slots: Arc<dyn SlotRebuild>,
     erasure: Option<Arc<SignOutErasure>>,
+    erases_data: bool,
 }
 
 impl SignOutEntry {
     pub fn keeping_platform_data(self) -> Self {
         Self {
-            erasure: None,
+            erases_data: false,
             ..self
         }
     }
@@ -356,6 +358,7 @@ impl SignOutEntry {
             route,
             slots,
             erasure,
+            erases_data,
         } = self;
         match route.teardown {
             Teardown::DisconnectThenRelease(release) => {
@@ -365,11 +368,13 @@ impl SignOutEntry {
             }
             Teardown::RebuildSlot => {
                 let erasing = erasure.zip(PlatformId::from_canonical(id.as_str()));
-                if let Some((erasure, platform)) = &erasing {
-                    erasure
+                match &erasing {
+                    Some((erasure, platform)) if erases_data => erasure
                         .begin(*platform)
                         .await
-                        .map_err(|e| storage_failure(&id, e))?;
+                        .map_err(|e| storage_failure(&id, e))?,
+                    Some((erasure, platform)) => erasure.stage_grants(*platform).await,
+                    None => {}
                 }
                 let outcome = match &erasing {
                     Some((erasure, platform)) => {
@@ -381,7 +386,9 @@ impl SignOutEntry {
                     None => forget_then_disconnect((route.forget)(), None).await?,
                 };
                 slots.rebuild(&id).await;
-                if let Some((erasure, platform)) = &erasing {
+                if let Some((erasure, platform)) = &erasing
+                    && erases_data
+                {
                     erasure.erase(*platform).await;
                 }
                 Ok(outcome)

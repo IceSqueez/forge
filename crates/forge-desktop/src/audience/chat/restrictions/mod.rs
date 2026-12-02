@@ -351,6 +351,7 @@ mod tests {
     use super::book::Restriction;
     use super::signals::RestrictionSignal;
     use super::{COUNTDOWN_TICK, ViewerRestrictions};
+    use crate::audience::chat::viewer_actions::ViewerTarget;
     use crate::audience::chat_author::AuthorKey;
     use crate::audience::chat_feed::ChatFeed;
     use crate::test_support::runtime;
@@ -462,6 +463,27 @@ mod tests {
         });
 
         assert_eq!(shown, (true, false));
+    }
+
+    #[gpui::test]
+    fn a_lift_is_offered_only_for_a_viewer_known_by_viewer_id(cx: &mut TestAppContext) {
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+        restrict(cx, &restrictions, BanDuration::Permanent);
+        let viewer = |viewer_id: Option<&str>| ViewerTarget {
+            platform: PlatformId::Twitch,
+            name: "42".to_owned(),
+            viewer_id: viewer_id.map(str::to_owned),
+        };
+
+        let offered = restrictions.read_with(cx, |restrictions, _| {
+            (
+                restrictions.lift_of(&viewer(Some("42"))).is_some(),
+                restrictions.lift_of(&viewer(None)).is_some(),
+            )
+        });
+
+        assert_eq!(offered, (true, false));
     }
 
     #[gpui::test]

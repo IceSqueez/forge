@@ -795,4 +795,45 @@ mod tests {
         assert!(picked(vcx, &host).is_empty());
         assert!(!host.read_with(vcx, |host, _| host.open));
     }
+
+    const NOTED_SLOT: &str = "menu-test-noted-slot";
+
+    struct NotedPanel {
+        note: Option<&'static str>,
+    }
+
+    impl Render for NotedPanel {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let entry = menu_item("unban", "Unban", |_, _, _| {});
+            let entry = match self.note {
+                Some(note) => entry.note(note),
+                None => entry,
+            };
+            div().size_full().flex().items_start().child(
+                div()
+                    .debug_selector(|| NOTED_SLOT.to_owned())
+                    .child(menu_panel(vec![entry.into()], &FORGE_DEFAULT, cx)),
+            )
+        }
+    }
+
+    fn noted_panel_height(cx: &mut TestAppContext, note: Option<&'static str>) -> Pixels {
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+        });
+        let (_, vcx) = cx.add_window_view(move |_, _| NotedPanel { note });
+        vcx.run_until_parked();
+        vcx.debug_bounds(NOTED_SLOT)
+            .expect("the menu paints")
+            .size
+            .height
+    }
+
+    #[gpui::test]
+    fn an_item_note_adds_a_second_line_under_its_label(cx: &mut TestAppContext) {
+        let plain = noted_panel_height(cx, None);
+        let noted = noted_panel_height(cx, Some("Banned outside forge"));
+
+        assert!(noted > plain, "{noted:?} <= {plain:?}");
+    }
 }

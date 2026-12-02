@@ -192,6 +192,7 @@ mod tests {
     use crate::audience::chat::viewer_actions::ViewerTarget;
     use crate::test_support::{ClickArea, StubEventLog, click_until, runtime};
     use forge_components::{DurationPick, Toasts};
+    use forge_platform_core::{BanDuration, UnbanAbility, ViewerRestriction};
 
     const PAST_ANY_RELIST_DEBOUNCE: Duration = Duration::from_secs(10);
 
@@ -523,5 +524,39 @@ mod tests {
         settle(vcx, &rt);
 
         assert_eq!(stepped_viewer(vcx, &view), ["2"]);
+    }
+
+    #[gpui::test]
+    fn a_lifted_viewer_is_clear_in_the_restriction_model(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (_feed, view) = mount_gated(cx, &rt, None, MockChatHistoryRepo::new());
+        let viewer = target(PlatformId::Twitch);
+        view.update(cx, |view, cx| {
+            view.banned.restrictions.update(cx, |restrictions, cx| {
+                let ticket = restrictions.listing_ticket(PlatformId::Twitch);
+                restrictions.apply_listing(
+                    PlatformId::Twitch,
+                    ticket,
+                    &[ViewerRestriction {
+                        viewer_id: "42".to_owned(),
+                        duration: BanDuration::Permanent,
+                        unban: UnbanAbility::Allowed,
+                    }],
+                    false,
+                    cx,
+                );
+            })
+        });
+        let before = view.read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some());
+
+        view.update(cx, |view, cx| view.note_lifted(&viewer, cx));
+
+        assert_eq!(
+            (
+                before,
+                view.read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some())
+            ),
+            (true, false)
+        );
     }
 }

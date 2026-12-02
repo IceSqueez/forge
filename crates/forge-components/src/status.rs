@@ -1,14 +1,14 @@
 use gpui::{
     AbsoluteLength, Animation, AnimationExt, App, ElementId, FontWeight, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, Styled, Window, div, px,
+    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, Styled, Window, div, px,
 };
 use std::time::Duration;
 
 use crate::ActivePresentation;
-use crate::tokens::{Radius, Spacing, radius, scaled, spacing};
+use crate::tokens::{Radius, Spacing, design_rems, radius, scaled, spacing};
 
 const BADGE_PAD_V: Pixels = px(1.0);
-const BADGE_RADIUS: Pixels = px(8.0);
+const BADGE_RADIUS: Rems = design_rems(8.0);
 const PULSE_PERIOD: Duration = Duration::from_millis(1400);
 const PULSE_DEPTH: f32 = 0.6;
 const PULSE_FPS: f32 = 20.0;

@@ -18,22 +18,22 @@ use crate::overlay::{
     DismissHandler, PRESS_LEFT, dismiss_backdrop, dismissing_on_escape, enter_animation,
 };
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, Density, FONT_XXS, scaled};
+use crate::tokens::{BORDER_THIN, Density, FONT_XXS, design_rems, scaled};
 
-pub(crate) const DROPDOWN_ROW_HEIGHT: Pixels = px(27.0);
-pub(crate) const DROPDOWN_PADDING: Pixels = px(4.0);
-pub(crate) const DROPDOWN_MAX_HEIGHT: Pixels = px(200.0);
+pub(crate) const DROPDOWN_ROW_HEIGHT: Rems = design_rems(27.0);
+pub(crate) const DROPDOWN_PADDING: Rems = design_rems(4.0);
+pub(crate) const DROPDOWN_MAX_HEIGHT: Rems = design_rems(200.0);
 
-const TRIGGER_GAP: Pixels = px(4.0);
-const PANEL_RADIUS: Pixels = px(8.0);
+const TRIGGER_GAP: Rems = design_rems(4.0);
+const PANEL_RADIUS: Rems = design_rems(8.0);
 
 const ROW_PAD_X: Pixels = px(9.0);
-const ROW_RADIUS: Pixels = px(5.0);
+const ROW_RADIUS: Rems = design_rems(5.0);
 const ROW_GAP: Pixels = px(8.0);
 const ROW_FONT: Rems = FONT_ROW;
 const SUFFIX_FONT: Rems = FONT_META;
-const CHECK_SIZE: Pixels = px(12.0);
-const ICON_SIZE: Pixels = px(13.0);
+const CHECK_SIZE: Rems = design_rems(12.0);
+const ICON_SIZE: Rems = design_rems(13.0);
 
 const DROPDOWN_PRIORITY: usize = 1;
 
@@ -170,10 +170,14 @@ pub(crate) fn dropdown_group_header(
         .child(label.into())
 }
 
-pub(crate) fn dropdown_list_height(row_count: usize) -> Pixels {
+pub(crate) fn dropdown_list_height(row_count: usize) -> Rems {
     let natural = DROPDOWN_ROW_HEIGHT * row_count as f32;
     let ceiling = DROPDOWN_MAX_HEIGHT - DROPDOWN_PADDING * 2.0;
-    if natural < ceiling { natural } else { ceiling }
+    if natural.0 < ceiling.0 {
+        natural
+    } else {
+        ceiling
+    }
 }
 
 impl RenderOnce for DropdownRow {

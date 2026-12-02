@@ -1,13 +1,13 @@
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{Density, Spacing, scaled, spacing};
+use crate::tokens::{Density, Spacing, design_rems, scaled, spacing};
 
 type RowClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -18,7 +18,7 @@ const TRANSPARENT: Rgba = Rgba {
     a: 0.0,
 };
 
-const ROW_BORDER: Pixels = px(2.0);
+const ROW_BORDER: Rems = design_rems(2.0);
 
 const TITLE_META_GAP: Pixels = px(2.0);
 
@@ -53,7 +53,7 @@ pub struct RowCard {
     meta: Option<AnyElement>,
     trailing: Option<AnyElement>,
     pub(crate) colors: RowCardColors,
-    border_width: Pixels,
+    border_width: AbsoluteLength,
     corner_radius: AbsoluteLength,
     density: Option<Density>,
     align_top: bool,
@@ -77,7 +77,7 @@ pub fn row_card(title: impl IntoElement, palette: &ForgePalette) -> RowCard {
             idle_border: None,
             text: palette.text_primary,
         },
-        border_width: ROW_BORDER,
+        border_width: ROW_BORDER.into(),
         corner_radius: px(0.0).into(),
         density: None,
         align_top: false,
@@ -124,11 +124,11 @@ impl RowCard {
     pub fn bordered(
         mut self,
         color: Rgba,
-        width: Pixels,
+        width: impl Into<AbsoluteLength>,
         radius: impl Into<AbsoluteLength>,
     ) -> Self {
         self.colors.idle_border = Some(color);
-        self.border_width = width;
+        self.border_width = width.into();
         self.corner_radius = radius.into();
         self
     }

@@ -1,23 +1,23 @@
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon};
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{BORDER_THIN, Density, FONT_XS, Spacing, scaled, spacing};
+use crate::tokens::{BORDER_THIN, Density, FONT_XS, Spacing, design_rems, scaled, spacing};
 
 type CrumbClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-const HOME_ICON_SIZE: Pixels = px(13.0);
+const HOME_ICON_SIZE: Rems = design_rems(13.0);
 
-const SEPARATOR_ICON_SIZE: Pixels = px(11.0);
+const SEPARATOR_ICON_SIZE: Rems = design_rems(11.0);
 
 const TRAIL_GAP: Pixels = px(8.0);
 
-const MIN_HEIGHT: Pixels = px(40.0);
+const MIN_HEIGHT: Rems = design_rems(40.0);
 
 pub struct BreadcrumbCrumb {
     label: SharedString,

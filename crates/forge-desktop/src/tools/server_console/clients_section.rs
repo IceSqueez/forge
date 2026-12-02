@@ -184,15 +184,18 @@ impl ServerConsoleView {
         let header = self.clients_header(palette, density, cx);
 
         let columns = vec![
-            column("", ColumnWidth::Fixed(DOT_CELL_W)),
+            column("", ColumnWidth::Fixed(DOT_CELL_W.into())),
             column(tr!("server_col_client"), ColumnWidth::Flex(CLIENT_GROW)),
             column(
                 tr!("server_col_subscriptions"),
                 ColumnWidth::Flex(SUBS_GROW),
             ),
-            column(tr!("server_col_evs"), ColumnWidth::Fixed(EVS_CELL_W)),
-            column(tr!("server_col_uptime"), ColumnWidth::Fixed(UPTIME_CELL_W)),
-            column("", ColumnWidth::Fixed(X_CELL_W)),
+            column(tr!("server_col_evs"), ColumnWidth::Fixed(EVS_CELL_W.into())),
+            column(
+                tr!("server_col_uptime"),
+                ColumnWidth::Fixed(UPTIME_CELL_W.into()),
+            ),
+            column("", ColumnWidth::Fixed(X_CELL_W.into())),
         ];
 
         let table: AnyElement = if self.clients.connected.is_empty() {

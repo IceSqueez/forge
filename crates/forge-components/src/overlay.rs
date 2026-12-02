@@ -4,8 +4,8 @@ use std::sync::Arc;
 use gpui::{
     Anchor, AnchoredPositionMode, Animation, AnimationExt, AnyElement, App, Div, ElementId, Entity,
     FocusHandle, Global, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce, Rgba,
-    ScrollDelta, ScrollEvent, SharedString, Size, Styled, WeakFocusHandle, Window, anchored,
+    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, PlatformInput, Point, Rems, RenderOnce,
+    Rgba, ScrollDelta, ScrollEvent, SharedString, Size, Styled, WeakFocusHandle, Window, anchored,
     deferred, div, point, px,
 };
 
@@ -269,11 +269,11 @@ pub(crate) fn enter_animation() -> Animation {
     Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(ease_out_cubic)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum OverlayPosition {
     Center,
-    Left(Pixels),
-    Right(Pixels),
+    Left(Rems),
+    Right(Rems),
 }
 
 pub(crate) type DismissHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -394,7 +394,7 @@ impl Overlay {
             .child(content_layer)
     }
 
-    fn left_root(&self, content: AnyElement, width: Pixels, viewport: Size<Pixels>) -> Div {
+    fn left_root(&self, content: AnyElement, width: Rems, viewport: Size<Pixels>) -> Div {
         let panel_id = self.panel_anim_id();
         let card = div()
             .absolute()
@@ -412,7 +412,7 @@ impl Overlay {
             .child(card)
     }
 
-    fn right_root(&self, content: AnyElement, width: Pixels, viewport: Size<Pixels>) -> Div {
+    fn right_root(&self, content: AnyElement, width: Rems, viewport: Size<Pixels>) -> Div {
         let panel_id = self.panel_anim_id();
         let card = div()
             .absolute()

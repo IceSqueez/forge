@@ -5,8 +5,8 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, KeyDownEvent, KeyboardClickEvent, NoAction, ParentElement, Pixels, RenderOnce,
-    Rgba, SharedString, Styled, Window, div, px,
+    KeyBinding, KeyDownEvent, KeyboardClickEvent, NoAction, ParentElement, Pixels, Rems,
+    RenderOnce, Rgba, SharedString, Styled, Window, div, px,
 };
 
 use crate::buttons::{Button, secondary_button};
@@ -16,14 +16,14 @@ use crate::overlay::{ModalFocusClaim, confine_tab, modal_focus};
 use crate::palette::ForgePalette;
 use crate::tokens::{
     BORDER_THIN, Density, ENTER_KEY, FONT_MD, FONT_META, FONT_SM, FONT_XS, ModalSize, Spacing,
-    scaled, spacing,
+    design_rems, scaled, spacing,
 };
 
 pub(crate) const HEADER_GAP: Pixels = px(12.0);
-const ICON_TILE_GLYPH: Pixels = px(18.0);
+const ICON_TILE_GLYPH: Rems = design_rems(18.0);
 const ACTIONS_GAP: Pixels = px(8.0);
-const ESC_HINT_GAP: Pixels = px(5.0);
-const ESC_HINT_GLYPH: Pixels = px(12.0);
+const ESC_HINT_GAP: Rems = design_rems(5.0);
+const ESC_HINT_GLYPH: Rems = design_rems(12.0);
 const ESC_KEY_LABEL: &str = "Esc";
 const KEY_CONTEXT: &str = "ForgeConfirm";
 const ENTER_FOCUS_KEY: &str = "enter-confirms";

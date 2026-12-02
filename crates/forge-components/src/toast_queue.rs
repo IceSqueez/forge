@@ -10,7 +10,7 @@ use crate::footer::FOOTER_HEIGHT;
 use crate::icons::Icon;
 use crate::palette::ForgePalette;
 use crate::toast::{ToastAction, ToastData, ToastKind, UNDO_TOAST_DURATION, toast_card};
-use crate::tokens::{Spacing, design_rems, spacing};
+use crate::tokens::{Spacing, spacing};
 use crate::tr;
 
 const DEFAULT_TOAST_MS: u64 = 4000;
@@ -262,7 +262,7 @@ pub fn toast_layer(palette: &ForgePalette, cx: &App) -> Option<AnyElement> {
         column = column.child(card);
     }
 
-    let mut bottom_offset = design_rems(FOOTER_HEIGHT.as_f32());
+    let mut bottom_offset = FOOTER_HEIGHT;
     bottom_offset += spacing(Spacing::Sm, density);
     Some(
         deferred(

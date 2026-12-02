@@ -5,9 +5,9 @@ pub(crate) mod lines;
 use std::ops::{Range, RangeInclusive};
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable,
-    KeyBinding, Pixels, Point, Rems, ScrollEvent, SharedString, Subscription, Window, actions, div,
-    point, prelude::*, px,
+    AbsoluteLength, App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle,
+    Focusable, KeyBinding, Pixels, Point, Rems, ScrollEvent, SharedString, Subscription, Window,
+    actions, div, point, prelude::*, px,
 };
 
 use crate::caret_blink::{CaretBlink, CaretHost, watch_focus};
@@ -19,7 +19,7 @@ use crate::text_buffer::TextBuffer;
 use crate::text_drag::{DragViewport, ScrollAxis};
 use crate::text_editing::*;
 use crate::text_input::{CommitFocusedField, FocusNextField, FocusPreviousField, InputEvent};
-use crate::tokens::{BORDER_THIN, Density, FONT_XS, Radius, Spacing, design_px, radius, spacing};
+use crate::tokens::{BASE_REM_PX, BORDER_THIN, Density, FONT_XS, Radius, Spacing, radius, spacing};
 
 use element::{CodeEditorElement, PAD_Y};
 use layout::{Geometry, Lines};
@@ -48,8 +48,9 @@ pub struct CodeEditor {
     geometry: Geometry,
     placeholder: SharedString,
     palette: ForgePalette,
-    font_size: Pixels,
-    line_height: Pixels,
+    font_size: Rems,
+    line_height: AbsoluteLength,
+    rem_size: Pixels,
     gutter_marks: Vec<usize>,
     field_rows: Option<RangeInclusive<usize>>,
     compact: bool,
@@ -90,8 +91,9 @@ impl CodeEditor {
             geometry: Geometry::default(),
             placeholder: placeholder.into(),
             palette: FORGE_DEFAULT,
-            font_size: design_px(FONT_XS),
-            line_height: design_px(FONT_XS) * LINE_HEIGHT_RATIO,
+            font_size: FONT_XS,
+            line_height: (FONT_XS * LINE_HEIGHT_RATIO).into(),
+            rem_size: px(BASE_REM_PX),
             gutter_marks: Vec::new(),
             field_rows: None,
             compact: false,
@@ -112,14 +114,14 @@ impl CodeEditor {
 
     #[must_use]
     pub fn with_font_size(mut self, size: Rems) -> Self {
-        self.font_size = design_px(size);
-        self.line_height = self.font_size * LINE_HEIGHT_RATIO;
+        self.font_size = size;
+        self.line_height = (size * LINE_HEIGHT_RATIO).into();
         self
     }
 
     #[must_use]
-    pub fn with_line_height(mut self, line_height: Pixels) -> Self {
-        self.line_height = line_height;
+    pub fn with_line_height(mut self, line_height: impl Into<AbsoluteLength>) -> Self {
+        self.line_height = line_height.into();
         self
     }
 
@@ -206,11 +208,19 @@ impl CodeEditor {
         cx.notify();
     }
 
+    fn at_rem(&self, length: Rems) -> Pixels {
+        length.to_pixels(self.rem_size)
+    }
+
+    fn line_height_px(&self) -> Pixels {
+        self.line_height.to_pixels(self.rem_size)
+    }
+
     fn pad_y(&self) -> Pixels {
         if self.compact {
-            design_px(spacing(Spacing::Xs, self.density))
+            self.at_rem(spacing(Spacing::Xs, self.density))
         } else {
-            PAD_Y
+            self.at_rem(PAD_Y)
         }
     }
 
@@ -231,12 +241,12 @@ impl CodeEditor {
     fn field_height(&self, rows: &RangeInclusive<usize>) -> Pixels {
         let shown = self.content_rows().max(*rows.start()).min(*rows.end());
         let pad_y = self.pad_y();
-        self.line_height * shown as f32 + pad_y + pad_y + BORDER_THIN + BORDER_THIN
+        self.line_height_px() * shown as f32 + pad_y + pad_y + BORDER_THIN + BORDER_THIN
     }
 
     fn gutter_corner_radius(&self) -> Pixels {
         match self.field_rows {
-            Some(_) => design_px(radius(Radius::Md)) - BORDER_THIN,
+            Some(_) => self.at_rem(radius(Radius::Md)) - BORDER_THIN,
             None => px(0.0),
         }
     }
@@ -302,7 +312,7 @@ impl CodeEditor {
     }
 
     fn on_scroll_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(self.line_height).y;
+        let delta = event.delta.pixel_delta(self.line_height_px()).y;
         if delta == px(0.0) {
             return;
         }
@@ -356,7 +366,7 @@ impl TextEditor for CodeEditor {
             axis: ScrollAxis::Vertical,
             scroll: self.scroll_offset,
             max_scroll: self.max_scroll(),
-            line_height: self.line_height,
+            line_height: self.line_height_px(),
         })
     }
 
@@ -426,6 +436,7 @@ impl Focusable for CodeEditor {
 
 impl Render for CodeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.rem_size = window.rem_size();
         let focus = self.focus_handle.clone();
         watch_focus(self, &focus, window, cx);
         let focused = focus.is_focused(window);

@@ -1,13 +1,13 @@
 use gpui::{
-    App, Div, FontWeight, IntoElement, ParentElement, Pixels, Rgba, SharedString, Styled, div, px,
-    relative,
+    App, Div, FontWeight, IntoElement, ParentElement, Pixels, Rems, Rgba, SharedString, Styled,
+    div, px, relative,
 };
 
 use crate::cards::card::card;
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
 use crate::tokens::{
-    BORDER_THIN, Density, FONT_SM, FONT_XXS, Radius, Spacing, radius, scaled, spacing,
+    BORDER_THIN, Density, FONT_SM, FONT_XXS, Radius, Spacing, design_rems, radius, scaled, spacing,
 };
 
 pub fn metric_card(
@@ -86,9 +86,9 @@ pub fn stat_row(
         )
 }
 
-const STAT_CARD_PAD_V: Pixels = px(10.0);
+const STAT_CARD_PAD_V: Rems = design_rems(10.0);
 const STAT_CARD_PAD_H: Pixels = px(12.0);
-const STAT_CARD_HINT_MT: Pixels = px(2.0);
+const STAT_CARD_HINT_MT: Rems = design_rems(2.0);
 const STAT_CARD_GROW: f32 = 1.0;
 
 pub fn stat_card(

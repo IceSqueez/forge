@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, ForgePalette, GlyphArt, GridPickerGroup,
-    GridPickerItem, GridPickerItemState, Icon, Radius, Spacing, glyph_art, icon, radius, scaled,
-    spacing, tr,
+    GridPickerItem, GridPickerItemState, Icon, Radius, Spacing, design_rems, glyph_art, icon,
+    radius, scaled, spacing, tr,
 };
 use forge_overlay::{
     CURATED_ICONS, CuratedIcon, IconCategory, IconValue, MediaSlot, curated_icon, image_reference,
@@ -31,8 +31,8 @@ const FIELD_TILE: Pixels = px(22.0);
 const FIELD_TILE_RADIUS: Rems = radius(Radius::Sm);
 const FIELD_ART: Pixels = px(13.0);
 
-pub(super) const PICK_TILE: Pixels = px(44.0);
-pub(super) const PICK_ART: Pixels = px(22.0);
+pub(super) const PICK_TILE: Rems = design_rems(44.0);
+pub(super) const PICK_ART: Rems = design_rems(22.0);
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct IconImage {

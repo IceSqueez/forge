@@ -63,28 +63,28 @@ impl GlobalsView {
                 .into_any_element()
         } else {
             let columns = vec![
-                column("", ColumnWidth::Fixed(COL_MARK_W)),
+                column("", ColumnWidth::Fixed(COL_MARK_W.into())),
                 column(tr!("globals_editor_section_name"), ColumnWidth::Flex(8.0)),
                 column(
                     tr!("globals_editor_section_type"),
-                    ColumnWidth::Fixed(COL_TYPE_W),
+                    ColumnWidth::Fixed(COL_TYPE_W.into()),
                 ),
                 column(tr!("globals_editor_section_value"), ColumnWidth::Flex(8.0)),
                 column(
                     tr!("globals_col_modified"),
-                    ColumnWidth::Fixed(COL_MODIFIED_W),
+                    ColumnWidth::Fixed(COL_MODIFIED_W.into()),
                 ),
                 column(
                     tr!("globals_col_reads_writes"),
-                    ColumnWidth::Fixed(COL_BY_W),
+                    ColumnWidth::Fixed(COL_BY_W.into()),
                 ),
                 column(
                     tr!("globals_col_persist"),
-                    ColumnWidth::Fixed(COL_PERSIST_W),
+                    ColumnWidth::Fixed(COL_PERSIST_W.into()),
                 ),
                 column(
                     tr!("globals_col_actions"),
-                    ColumnWidth::Fixed(COL_ACTIONS_W),
+                    ColumnWidth::Fixed(COL_ACTIONS_W.into()),
                 ),
             ];
             let pal = *palette;

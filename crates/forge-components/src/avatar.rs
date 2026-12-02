@@ -1,11 +1,11 @@
 use crate::ActivePresentation;
 use gpui::{
-    AbsoluteLength, App, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce, Rgba,
-    SharedString, Styled, Window, div, px,
+    AbsoluteLength, App, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, Rgba,
+    SharedString, Styled, Window, div,
 };
 
 use crate::palette::ForgePalette;
-use crate::tokens::{FONT_XXS, Radius, radius};
+use crate::tokens::{FONT_XXS, Radius, design_rems, radius};
 
 pub fn hash_accent(name: &str, palette: &ForgePalette) -> Rgba {
     let accents = [
@@ -24,14 +24,14 @@ pub fn hash_accent(name: &str, palette: &ForgePalette) -> Rgba {
     accents[hash % accents.len()]
 }
 
-const DEFAULT_TILE_SIZE: Pixels = px(24.0);
+const DEFAULT_TILE_SIZE: Rems = design_rems(24.0);
 
 #[derive(IntoElement)]
 pub struct AvatarTile {
     letter: SharedString,
     bg: Rgba,
     fg: Rgba,
-    size: Pixels,
+    size: AbsoluteLength,
     corner: AbsoluteLength,
     font: AbsoluteLength,
     mono: bool,
@@ -46,7 +46,7 @@ pub fn avatar_tile(
         letter: letter.into(),
         bg,
         fg: palette.shell,
-        size: DEFAULT_TILE_SIZE,
+        size: DEFAULT_TILE_SIZE.into(),
         corner: radius(Radius::Sm).into(),
         font: FONT_XXS.into(),
         mono: false,
@@ -55,8 +55,8 @@ pub fn avatar_tile(
 
 impl AvatarTile {
     #[must_use]
-    pub fn size(mut self, size: Pixels) -> Self {
-        self.size = size;
+    pub fn size(mut self, size: impl Into<AbsoluteLength>) -> Self {
+        self.size = size.into();
         self
     }
 

@@ -9,11 +9,11 @@ use crate::cards::toolbar_row;
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
 use crate::status::status_dot;
-use crate::tokens::{Density, FONT_XS, Spacing, scaled, spacing};
+use crate::tokens::{Density, FONT_XS, Spacing, design_rems, scaled, spacing};
 
 const HEADER_STAT_FS: Rems = FONT_LABEL;
 
-const HEADER_STATUS_DOT: Pixels = px(7.0);
+const HEADER_STATUS_DOT: Rems = design_rems(7.0);
 
 const HEADER_STATUS_GAP: Pixels = px(5.0);
 

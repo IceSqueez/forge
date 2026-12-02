@@ -1,14 +1,14 @@
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Corners, CursorStyle, Decorations, Global, HitboxBehavior,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, ResizeEdge, Size,
-    Styled, Tiling, Window, canvas, div, prelude::FluentBuilder, px,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Rems, ResizeEdge,
+    Size, Styled, Tiling, Window, canvas, div, prelude::FluentBuilder, px,
 };
 
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, Radius, design_px, radius};
+use crate::tokens::{BORDER_THIN, Radius, at_window_rem, radius};
 
 pub const CLIENT_SHADOW: Pixels = px(10.0);
-const CLIENT_CORNER: Pixels = design_px(radius(Radius::Md));
+const CLIENT_CORNER: Rems = radius(Radius::Md);
 const SQUARE_CORNER: Pixels = px(0.0);
 const NO_INSET: Pixels = px(0.0);
 const CORNER_GRAB_SCALE: f32 = 1.5;
@@ -30,16 +30,16 @@ pub fn client_frame_tiling(window: &Window) -> Option<Tiling> {
 
 pub fn client_corners(window: &Window) -> Corners<Pixels> {
     client_frame_tiling(window)
-        .map(rounded_corners)
+        .map(|tiling| rounded_corners(tiling, at_window_rem(CLIENT_CORNER, window)))
         .unwrap_or_default()
 }
 
-pub fn rounded_corners(tiling: Tiling) -> Corners<Pixels> {
+pub fn rounded_corners(tiling: Tiling, rounded: Pixels) -> Corners<Pixels> {
     let corner = |vertical: bool, horizontal: bool| {
         if vertical || horizontal {
             SQUARE_CORNER
         } else {
-            CLIENT_CORNER
+            rounded
         }
     };
     Corners {
@@ -122,7 +122,7 @@ pub fn window_frame(
     };
     window.set_client_inset(CLIENT_SHADOW);
 
-    let corners = rounded_corners(tiling);
+    let corners = rounded_corners(tiling, at_window_rem(CLIENT_CORNER, window));
     let resizable = window.is_resizable();
     let floating = !tiling.is_tiled();
 

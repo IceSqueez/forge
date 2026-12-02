@@ -21,7 +21,8 @@ use crate::picker::{PICKER_CONTEXT, SelectNext, SelectPrev};
 use crate::search_state::{SearchState, contains_folded};
 use crate::text_input::{InputEvent, TextInput};
 use crate::tokens::{
-    BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, Radius, Spacing, radius, scaled, spacing,
+    BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, Radius, Spacing, design_rems, radius, scaled,
+    spacing,
 };
 use crate::tr;
 
@@ -29,49 +30,49 @@ mod rows;
 
 use rows::{render_card_row, render_header_row, render_section_row};
 
-const GRID_W: Pixels = px(880.0);
-const GRID_H: Pixels = px(640.0);
-const GRID_TILE: Pixels = px(30.0);
-const GRID_TILE_RADIUS: Pixels = px(7.0);
-const GRID_TILE_ICON: Pixels = px(15.0);
+const GRID_W: Rems = design_rems(880.0);
+const GRID_H: Rems = design_rems(640.0);
+const GRID_TILE: Rems = design_rems(30.0);
+const GRID_TILE_RADIUS: Rems = design_rems(7.0);
+const GRID_TILE_ICON: Rems = design_rems(15.0);
 const GRID_HEADER_GAP: Pixels = px(11.0);
 const GRID_HEADER_PAD_V: Pixels = px(13.0);
-const GRID_CLOSE_ICON: Pixels = px(15.0);
+const GRID_CLOSE_ICON: Rems = design_rems(15.0);
 const GRID_SEARCH_PAD_T: Pixels = px(11.0);
 const GRID_SEARCH_PAD_B: Pixels = px(9.0);
-const GRID_SEARCH_ICON: Pixels = px(14.0);
+const GRID_SEARCH_ICON: Rems = design_rems(14.0);
 const GRID_SEARCH_FS: Rems = FONT_FIELD;
-const RAIL_W: Pixels = px(184.0);
+const RAIL_W: Rems = design_rems(184.0);
 const RAIL_GAP: Pixels = px(2.0);
 const RAIL_ENTRY_GAP: Pixels = px(8.0);
 const RAIL_ENTRY_PAD_H: Pixels = px(8.0);
-const RAIL_LEAD_SLOT: Pixels = px(14.0);
-const RAIL_DOT: Pixels = px(6.0);
-const RAIL_STAR: Pixels = px(12.0);
+const RAIL_LEAD_SLOT: Rems = design_rems(14.0);
+const RAIL_DOT: Rems = design_rems(6.0);
+const RAIL_STAR: Rems = design_rems(12.0);
 const GRID_BODY_PAD_V: Pixels = px(13.0);
 const GRID_GROUP_FS: Rems = FONT_SECTION_LABEL;
-const GRID_GROUP_DOT: Pixels = px(5.0);
-const GRID_CARD_GAP: Pixels = px(8.0);
-const GRID_CARD_PAD_V: Pixels = px(11.0);
+const GRID_GROUP_DOT: Rems = design_rems(5.0);
+const GRID_CARD_GAP: Rems = design_rems(8.0);
+const GRID_CARD_PAD_V: Rems = design_rems(11.0);
 const GRID_CARD_PAD_H: Pixels = px(12.0);
-const GRID_CARD_TILE: Pixels = px(26.0);
-const GRID_CARD_TILE_RADIUS: Pixels = px(7.0);
-const GRID_CARD_ICON: Pixels = px(13.0);
+const GRID_CARD_TILE: Rems = design_rems(26.0);
+const GRID_CARD_TILE_RADIUS: Rems = design_rems(7.0);
+const GRID_CARD_ICON: Rems = design_rems(13.0);
 const GRID_CARD_NAME_FS: Rems = FONT_ROW;
-const GRID_CARD_ROW_MB: Pixels = px(6.0);
+const GRID_CARD_ROW_MB: Rems = design_rems(6.0);
 const GRID_META_FS: Rems = FONT_META;
 const GRID_FOOTER_PAD_V: Pixels = px(8.0);
 const GRID_EMPTY_PAD_V: Pixels = px(50.0);
-const GRID_EMPTY_GLYPH: Pixels = px(22.0);
+const GRID_EMPTY_GLYPH: Rems = design_rems(22.0);
 const GRID_BADGE_FS: Rems = FONT_BADGE;
-const GRID_CARD_DESC_H: Pixels = px(18.0);
+const GRID_CARD_DESC_H: Rems = design_rems(18.0);
 const GRID_LIST_OVERDRAW: Pixels = px(320.0);
-const GRID_STAR_PAD: Pixels = px(2.0);
+const GRID_STAR_PAD: Rems = design_rems(2.0);
 
-const GRID_HEADER_ROW_H: Pixels = px(30.0);
-const GRID_SECTION_ROW_H: Pixels = px(36.0);
+const GRID_HEADER_ROW_H: Rems = design_rems(30.0);
+const GRID_SECTION_ROW_H: Rems = design_rems(36.0);
 const GRID_SECTION_FS: Rems = FONT_XS;
-const GRID_SECTION_DOT: Pixels = RAIL_DOT;
+const GRID_SECTION_DOT: Rems = RAIL_DOT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GridPickerItemState {
@@ -159,8 +160,8 @@ pub enum GridPickerSubtitle {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GridPickerArt {
-    pub tile: Pixels,
-    pub glyph: Pixels,
+    pub tile: Rems,
+    pub glyph: Rems,
 }
 
 impl Default for GridPickerArt {
@@ -173,11 +174,11 @@ impl Default for GridPickerArt {
 }
 
 impl GridPickerArt {
-    fn card_height(self) -> Pixels {
+    fn card_height(self) -> Rems {
         GRID_CARD_PAD_V + self.tile + GRID_CARD_ROW_MB + GRID_CARD_DESC_H + GRID_CARD_PAD_V
     }
 
-    fn row_height(self) -> Pixels {
+    fn row_height(self) -> Rems {
         self.card_height() + GRID_CARD_GAP
     }
 }

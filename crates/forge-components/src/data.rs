@@ -1,8 +1,8 @@
 use crate::focus_reveal::OverflowRevealingFocus;
 use gpui::{
     AbsoluteLength, AnyElement, App, Context, Div, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, Styled, UniformListScrollHandle, Window,
-    div, px, relative, uniform_list,
+    ParentElement, RenderOnce, Rgba, SharedString, Styled, UniformListScrollHandle, Window, div,
+    px, relative, uniform_list,
 };
 
 use crate::palette::ForgePalette;
@@ -11,7 +11,7 @@ use crate::tokens::{BORDER_THIN, Density, FONT_XXS, Spacing, spacing};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ColumnWidth {
-    Fixed(Pixels),
+    Fixed(AbsoluteLength),
     Flex(f32),
 }
 
@@ -24,7 +24,7 @@ pub(crate) enum HeaderAlign {
 pub(crate) struct FlexSpec {
     pub grow: f32,
     pub shrink: f32,
-    pub fixed: Option<Pixels>,
+    pub fixed: Option<AbsoluteLength>,
 }
 
 pub(crate) fn column_flex(width: ColumnWidth) -> FlexSpec {

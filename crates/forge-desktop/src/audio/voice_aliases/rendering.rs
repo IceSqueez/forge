@@ -467,7 +467,7 @@ fn alias_table_columns() -> Vec<Column> {
         column(tr!("tts_aliases_col_speed"), ColumnWidth::Flex(SPEED_GROW)),
         column(
             tr!("tts_aliases_col_actions"),
-            ColumnWidth::Fixed(ACTIONS_W),
+            ColumnWidth::Fixed(ACTIONS_W.into()),
         )
         .align_end(),
     ]

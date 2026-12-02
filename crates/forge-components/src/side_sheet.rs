@@ -5,19 +5,20 @@ use crate::tokens::Density;
 use crate::tokens::Spacing;
 use crate::tokens::spacing;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon};
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, FONT_MD, FONT_SM, Radius, radius, scaled};
+use crate::tokens::{BORDER_THIN, FONT_MD, FONT_SM, Radius, design_rems, radius, scaled};
 
-const HEADER_H: Pixels = px(56.0);
+const HEADER_H: Rems = design_rems(56.0);
 const PAD_V: Pixels = px(12.0);
-const HEADER_TILE: Pixels = px(28.0);
-const HEADER_TILE_ICON: Pixels = px(15.0);
-const CLOSE_HIT: Pixels = px(32.0);
+const HEADER_TILE: Rems = design_rems(28.0);
+const HEADER_TILE_ICON: Rems = design_rems(15.0);
+const CLOSE_HIT: Rems = design_rems(32.0);
 const DIVIDER_H: Pixels = BORDER_THIN;
 
 #[derive(Clone, Copy, Debug)]
@@ -65,7 +66,7 @@ struct SheetResizeDrag;
 #[derive(IntoElement)]
 pub struct SideSheet {
     content: AnyElement,
-    width: Pixels,
+    width: AbsoluteLength,
     palette: ForgePalette,
     surface_bg: Rgba,
     border: Rgba,
@@ -81,10 +82,14 @@ pub struct SideSheet {
     resize: Option<ResizeConfig>,
 }
 
-pub fn side_sheet(width: Pixels, content: impl IntoElement, palette: &ForgePalette) -> SideSheet {
+pub fn side_sheet(
+    width: impl Into<AbsoluteLength>,
+    content: impl IntoElement,
+    palette: &ForgePalette,
+) -> SideSheet {
     SideSheet {
         content: content.into_any_element(),
-        width,
+        width: width.into(),
         palette: *palette,
         surface_bg: palette.shell,
         border: palette.border_regular,

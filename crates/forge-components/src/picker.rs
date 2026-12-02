@@ -1,7 +1,7 @@
 use crate::{ActivePresentation, FONT_ROW};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, KeyDownEvent, ParentElement, Pixels, Rems, Render, ScrollStrategy,
+    IntoElement, KeyBinding, KeyDownEvent, ParentElement, Rems, Render, ScrollStrategy,
     SharedString, Styled, Subscription, UniformListScrollHandle, Window, actions, div,
     uniform_list,
 };
@@ -270,7 +270,7 @@ impl Picker {
             .into_any_element()
     }
 
-    fn list_height(&self, count: usize) -> Pixels {
+    fn list_height(&self, count: usize) -> Rems {
         dropdown_list_height(count)
     }
 }

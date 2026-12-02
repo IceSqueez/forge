@@ -17,21 +17,24 @@ use crate::overlay::{
     drive_overlay_focus, enter_animation,
 };
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, DISABLED_OPACITY, Density, FONT_XS, Spacing, scaled, spacing};
+use crate::tokens::{
+    BORDER_THIN, DISABLED_OPACITY, Density, FONT_XS, Spacing, at_window_rem, design_rems, scaled,
+    spacing,
+};
 
-const PANEL_MIN_WIDTH: Pixels = px(180.0);
-const PANEL_RADIUS: Pixels = px(8.0);
-const PANEL_GAP: Pixels = px(4.0);
+const PANEL_MIN_WIDTH: Rems = design_rems(180.0);
+const PANEL_RADIUS: Rems = design_rems(8.0);
+const PANEL_GAP: Rems = design_rems(4.0);
 
 const ITEM_GAP: Pixels = px(9.0);
-const ITEM_RADIUS: Pixels = px(5.0);
+const ITEM_RADIUS: Rems = design_rems(5.0);
 const HEADER_BOTTOM_PAD_RATIO: f32 = 0.5;
-const ITEM_ICON_SIZE: Pixels = px(13.0);
+const ITEM_ICON_SIZE: Rems = design_rems(13.0);
 const HEADER_FONT_SIZE: Rems = FONT_SECTION_LABEL;
 
-const TRIGGER_SIZE: Pixels = px(20.0);
-const TRIGGER_ICON_SIZE: Pixels = px(14.0);
-const TRIGGER_RADIUS: Pixels = px(5.0);
+const TRIGGER_SIZE: Rems = design_rems(20.0);
+const TRIGGER_ICON_SIZE: Rems = design_rems(14.0);
+const TRIGGER_RADIUS: Rems = design_rems(5.0);
 
 const MENU_PRIORITY: usize = 1;
 const MENU_KEY_CONTEXT: &str = "ForgeMenu";
@@ -123,17 +126,14 @@ pub enum MenuPlacement {
 }
 
 impl MenuPlacement {
-    fn anchor_and_offset(self) -> (Anchor, Point<Pixels>) {
+    fn anchor_and_offset(self, window: &Window) -> (Anchor, Point<Pixels>) {
+        let trigger = at_window_rem(TRIGGER_SIZE, window);
+        let gap = at_window_rem(PANEL_GAP, window);
         match self {
-            MenuPlacement::BottomLeft => {
-                (Anchor::TopLeft, point(px(0.0), TRIGGER_SIZE + PANEL_GAP))
-            }
-            MenuPlacement::BottomRight => (
-                Anchor::TopRight,
-                point(TRIGGER_SIZE, TRIGGER_SIZE + PANEL_GAP),
-            ),
-            MenuPlacement::TopLeft => (Anchor::BottomLeft, point(px(0.0), -PANEL_GAP)),
-            MenuPlacement::TopRight => (Anchor::BottomRight, point(TRIGGER_SIZE, -PANEL_GAP)),
+            MenuPlacement::BottomLeft => (Anchor::TopLeft, point(px(0.0), trigger + gap)),
+            MenuPlacement::BottomRight => (Anchor::TopRight, point(trigger, trigger + gap)),
+            MenuPlacement::TopLeft => (Anchor::BottomLeft, point(px(0.0), -gap)),
+            MenuPlacement::TopRight => (Anchor::BottomRight, point(trigger, -gap)),
         }
     }
 }
@@ -484,7 +484,7 @@ impl RenderOnce for MenuButton {
             return root;
         }
 
-        let (anchor_corner, offset) = self.placement.anchor_and_offset();
+        let (anchor_corner, offset) = self.placement.anchor_and_offset(window);
         let panel_anim_id = ElementId::NamedChild(
             Arc::new(self.trigger_id.clone()),
             SharedString::new_static("panel"),

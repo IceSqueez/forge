@@ -8,15 +8,15 @@ use crate::icons::{Icon, icon};
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
 use crate::status::status_dot;
-use crate::tokens::scaled;
+use crate::tokens::{design_rems, scaled};
 
 type ChipClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-const CHIP_DOT: Pixels = px(5.0);
+const CHIP_DOT: Rems = design_rems(5.0);
 const CHIP_GAP: Pixels = px(5.0);
 const CHIP_PAD_Y: Pixels = px(3.0);
 const CHIP_PAD_X: Pixels = px(9.0);
-const CHIP_RADIUS: Pixels = px(11.0);
+const CHIP_RADIUS: Rems = design_rems(11.0);
 const CHIP_FS: Rems = FONT_META;
 
 #[derive(Clone, Copy)]

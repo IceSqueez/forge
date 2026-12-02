@@ -1,15 +1,15 @@
 use gpui::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString,
-    Styled, Window, div, px,
+    AnyElement, App, ElementId, IntoElement, ParentElement, Rems, RenderOnce, Rgba, SharedString,
+    Styled, Window, div,
 };
 
 use crate::icons::{Icon, icon, spinner};
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{Density, FONT_SM, Spacing, spacing};
+use crate::tokens::{Density, FONT_SM, Spacing, design_rems, spacing};
 
-const EMPTY_STATE_GLYPH: Pixels = px(24.0);
-const EMPTY_STATE_SPINNER: Pixels = px(20.0);
+const EMPTY_STATE_GLYPH: Rems = design_rems(24.0);
+const EMPTY_STATE_SPINNER: Rems = design_rems(20.0);
 
 #[derive(IntoElement)]
 pub struct EmptyState {

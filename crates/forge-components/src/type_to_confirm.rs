@@ -1,7 +1,7 @@
 use crate::presentation::ActivePresentation;
 use gpui::{
     App, AppContext, Context, Div, Entity, EventEmitter, FontWeight, IntoElement, ParentElement,
-    Pixels, Render, Rgba, SharedString, Styled, Subscription, Window, div, px,
+    Pixels, Rems, Render, Rgba, SharedString, Styled, Subscription, Window, div, px,
 };
 
 use crate::buttons::secondary_button;
@@ -11,14 +11,14 @@ use crate::modal::{alert_tile, bare_modal};
 use crate::palette::{ForgePalette, PaletteColor};
 use crate::text_input::{InputEvent, TextInput};
 use crate::tokens::{
-    BORDER_THIN, Density, FONT_MD, FONT_SM, Radius, Spacing, radius, scaled, spacing,
+    BORDER_THIN, Density, FONT_MD, FONT_SM, Radius, Spacing, design_rems, radius, scaled, spacing,
 };
 
-const ICON_TILE_GLYPH: Pixels = px(20.0);
+const ICON_TILE_GLYPH: Rems = design_rems(20.0);
 const SECTION_STACK_GAP: Pixels = px(8.0);
-const BULLET_GLYPH: Pixels = px(14.0);
+const BULLET_GLYPH: Rems = design_rems(14.0);
 const CHIP_PAD_Y: Pixels = px(1.0);
-const CARD_WIDTH: Pixels = px(520.0);
+const CARD_WIDTH: Rems = design_rems(520.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BulletKind {

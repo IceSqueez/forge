@@ -8,15 +8,15 @@ use gpui::{
 use crate::icons::{Icon, icon};
 use crate::key_activation::KeyActivated;
 use crate::palette::{ForgePalette, with_alpha};
-use crate::tokens::{BORDER_THIN, DISABLED_OPACITY, scaled};
+use crate::tokens::{BORDER_THIN, DISABLED_OPACITY, design_rems, scaled};
 
 type SegClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 const SEG_PAD_V: Pixels = px(5.0);
 const SEG_PAD_H: Pixels = px(11.0);
 const SEG_FS: Rems = FONT_META;
-const SEG_RADIUS: Pixels = px(5.0);
-const GROUP_RADIUS: Pixels = px(7.0);
+const SEG_RADIUS: Rems = design_rems(5.0);
+const GROUP_RADIUS: Rems = design_rems(7.0);
 const GROUP_PAD: Pixels = px(2.0);
 const SEG_GLYPH_GAP: Pixels = px(5.0);
 const HOVER_ALPHA: f32 = 0.06;

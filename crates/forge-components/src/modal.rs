@@ -3,23 +3,23 @@ use crate::key_activation::KeyActivated;
 use crate::presentation::ActivePresentation;
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
-    Styled, Window, div, px,
+    MouseButton, ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon, spinner};
 use crate::overlay::confine_tab;
 use crate::palette::{ForgePalette, with_alpha};
 use crate::tokens::{
-    BORDER_THIN, Density, FONT_MD, FONT_XS, ModalSize, Radius, Spacing, at_window_rem, modal_width,
-    radius, scaled, spacing,
+    BORDER_THIN, Density, FONT_MD, FONT_XS, ModalSize, Radius, Spacing, at_window_rem, design_rems,
+    modal_width, radius, scaled, spacing,
 };
 
 const BODY_ID: &str = "forge-modal-body";
-const HEADER_TILE: Pixels = px(28.0);
-const HEADER_TILE_ICON: Pixels = px(15.0);
+const HEADER_TILE: Rems = design_rems(28.0);
+const HEADER_TILE_ICON: Rems = design_rems(15.0);
 const TITLE_GAP: Pixels = px(2.0);
-const ALERT_TILE: Pixels = px(36.0);
+const ALERT_TILE: Rems = design_rems(36.0);
 const ALERT_TILE_ALPHA: f32 = 0.12;
 type CloseHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -36,7 +36,7 @@ pub struct Modal {
     footer_in_band: bool,
     keeps_focus_on_press: bool,
     header_icon: Option<(Icon, Rgba)>,
-    tile_size: Option<(Pixels, Pixels)>,
+    tile_size: Option<(AbsoluteLength, AbsoluteLength)>,
     size: ModalSize,
     width_override: Option<AbsoluteLength>,
     close_id: Option<ElementId>,
@@ -91,7 +91,7 @@ pub(crate) fn bare_modal(body: impl IntoElement, palette: &ForgePalette) -> Moda
     card
 }
 
-pub(crate) fn alert_tile(accent: Rgba, glyph: Pixels) -> Div {
+pub(crate) fn alert_tile(accent: Rgba, glyph: Rems) -> Div {
     div()
         .flex_none()
         .flex()
@@ -142,8 +142,12 @@ impl Modal {
     }
 
     #[must_use]
-    pub fn header_tile_size(mut self, tile: Pixels, glyph: Pixels) -> Self {
-        self.tile_size = Some((tile, glyph));
+    pub fn header_tile_size(
+        mut self,
+        tile: impl Into<AbsoluteLength>,
+        glyph: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.tile_size = Some((tile.into(), glyph.into()));
         self
     }
 
@@ -199,7 +203,9 @@ impl Modal {
             .border_color(self.border);
 
         if let Some((glyph, tint)) = self.header_icon {
-            let (tile, glyph_size) = self.tile_size.unwrap_or((HEADER_TILE, HEADER_TILE_ICON));
+            let (tile, glyph_size) = self
+                .tile_size
+                .unwrap_or((HEADER_TILE.into(), HEADER_TILE_ICON.into()));
             row = row.child(
                 div()
                     .flex_none()
@@ -334,7 +340,7 @@ impl RenderOnce for Modal {
     }
 }
 
-const BUSY_GLYPH: Pixels = px(16.0);
+const BUSY_GLYPH: Rems = design_rems(16.0);
 
 pub fn busy_modal(
     id: impl Into<ElementId>,

@@ -3,20 +3,21 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext, Bounds, Context, DragMoveEvent, ElementId, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement, Pixels, Render, RenderOnce, Rgba,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Rems, Render, RenderOnce, Rgba,
     StatefulInteractiveElement, Styled, Window, canvas, div, px, relative,
 };
 
 use crate::key_activation::{KeyActivated, StepDown, StepUp};
 use crate::palette::ForgePalette;
+use crate::tokens::design_rems;
 
-const TRACK_HEIGHT: Pixels = px(4.0);
-const KNOB_DIAMETER: Pixels = px(11.0);
-const KNOB_RADIUS: Pixels = px(5.5);
-const TRACK_RADIUS: Pixels = px(2.0);
-const RAIL_TOP: Pixels = px(3.5);
-const KNOB_TOP: Pixels = px(-3.5);
-const KNOB_RIGHT: Pixels = px(-5.5);
+const TRACK_HEIGHT: Rems = design_rems(4.0);
+const KNOB_DIAMETER: Rems = design_rems(11.0);
+const KNOB_RADIUS: Rems = design_rems(5.5);
+const TRACK_RADIUS: Rems = design_rems(2.0);
+const RAIL_TOP: Rems = design_rems(3.5);
+const KNOB_TOP: Rems = design_rems(-3.5);
+const KNOB_RIGHT: Rems = design_rems(-5.5);
 const KEY_STEPS_ACROSS: f32 = 20.0;
 
 type ChangeHandler = Rc<dyn Fn(&f32, &mut Window, &mut App) + 'static>;

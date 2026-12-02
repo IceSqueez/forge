@@ -1,23 +1,23 @@
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 
 use crate::ActivePresentation;
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
 use crate::tokens::{
-    BORDER_THIN, DISABLED_OPACITY, Density, FONT_SM, FONT_XXS, Radius, Spacing, radius, scaled,
-    spacing,
+    BORDER_THIN, DISABLED_OPACITY, Density, FONT_SM, FONT_XXS, Radius, Spacing, design_rems,
+    radius, scaled, spacing,
 };
 
 type RowClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-const DOT_TOP_NUDGE: Pixels = px(1.0);
-const DOT_SIZE: Pixels = px(15.0);
-const DOT_INNER: Pixels = px(7.0);
-const DOT_BORDER: Pixels = px(1.5);
+const DOT_TOP_NUDGE: Rems = design_rems(1.0);
+const DOT_SIZE: Rems = design_rems(15.0);
+const DOT_INNER: Rems = design_rems(7.0);
+const DOT_BORDER: Rems = design_rems(1.5);
 const ROW_PAD_X: Pixels = px(11.0);
 const ROW_PAD_Y: Pixels = px(9.0);
 
@@ -28,15 +28,15 @@ pub struct RadioRow {
     disabled: bool,
     align_start: bool,
     accent: Rgba,
-    dot_size: Pixels,
-    dot_inner: Pixels,
-    dot_border_width: Pixels,
+    dot_size: AbsoluteLength,
+    dot_inner: AbsoluteLength,
+    dot_border_width: AbsoluteLength,
     dot_unselected: Rgba,
     gap: Option<AbsoluteLength>,
     padding: Option<(AbsoluteLength, AbsoluteLength)>,
     corner_radius: AbsoluteLength,
-    row_border_selected: Pixels,
-    row_border_unselected: Pixels,
+    row_border_selected: AbsoluteLength,
+    row_border_unselected: AbsoluteLength,
     row_border_color: Rgba,
     row_bg_selected: Rgba,
     row_bg_unselected: Rgba,
@@ -58,15 +58,15 @@ pub fn radio_row(
         disabled: false,
         align_start: false,
         accent,
-        dot_size: DOT_SIZE,
-        dot_inner: DOT_INNER,
-        dot_border_width: DOT_BORDER,
+        dot_size: DOT_SIZE.into(),
+        dot_inner: DOT_INNER.into(),
+        dot_border_width: DOT_BORDER.into(),
         dot_unselected: palette.border_regular,
         gap: None,
         padding: None,
         corner_radius: radius(Radius::Sm).into(),
-        row_border_selected: BORDER_THIN,
-        row_border_unselected: BORDER_THIN,
+        row_border_selected: BORDER_THIN.into(),
+        row_border_unselected: BORDER_THIN.into(),
         row_border_color: palette.border_regular,
         row_bg_selected: palette.surface_overlay,
         row_bg_unselected: palette.shell,
@@ -119,10 +119,15 @@ pub fn radio_row_label(
 
 impl RadioRow {
     #[must_use]
-    pub fn dot_metrics(mut self, size: Pixels, inner: Pixels, border_width: Pixels) -> Self {
-        self.dot_size = size;
-        self.dot_inner = inner;
-        self.dot_border_width = border_width;
+    pub fn dot_metrics(
+        mut self,
+        size: impl Into<AbsoluteLength>,
+        inner: impl Into<AbsoluteLength>,
+        border_width: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.dot_size = size.into();
+        self.dot_inner = inner.into();
+        self.dot_border_width = border_width.into();
         self
     }
 
@@ -157,9 +162,13 @@ impl RadioRow {
     }
 
     #[must_use]
-    pub fn row_border(mut self, selected_width: Pixels, unselected_width: Pixels) -> Self {
-        self.row_border_selected = selected_width;
-        self.row_border_unselected = unselected_width;
+    pub fn row_border(
+        mut self,
+        selected_width: impl Into<AbsoluteLength>,
+        unselected_width: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.row_border_selected = selected_width.into();
+        self.row_border_unselected = unselected_width.into();
         self
     }
 

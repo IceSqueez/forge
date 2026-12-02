@@ -15,32 +15,32 @@ use gpui::{
 
 use crate::icons::{Icon, icon};
 use crate::palette::{ForgePalette, with_alpha};
-use crate::tokens::{BORDER_THIN, Radius, radius, scaled};
+use crate::tokens::{BORDER_THIN, Radius, design_rems, radius, scaled};
 
-const HEALTH_TILE: Pixels = px(18.0);
-const HEALTH_CORNER: Pixels = px(5.0);
-const HEALTH_GLYPH: Pixels = px(12.0);
+const HEALTH_TILE: Rems = design_rems(18.0);
+const HEALTH_CORNER: Rems = design_rems(5.0);
+const HEALTH_GLYPH: Rems = design_rems(12.0);
 const HEALTH_TILE_ALPHA: f32 = 0.14;
 
 const WARN_FILL_ALPHA: f32 = 0.06;
 const WARN_BORDER_ALPHA: f32 = 0.2;
 
 const INACTIVE_SIZE: Rems = FONT_SECTION_LABEL;
-const INACTIVE_GLYPH: Pixels = px(10.0);
+const INACTIVE_GLYPH: Rems = design_rems(10.0);
 const INACTIVE_PAD_V: Pixels = px(1.0);
 
 const REASON_SIZE: Rems = FONT_MICRO;
-const REASON_GLYPH: Pixels = px(10.0);
+const REASON_GLYPH: Rems = design_rems(10.0);
 const REASON_PAD_V: Pixels = px(1.0);
 const REASON_PAD_H: Pixels = px(7.0);
 const REASON_FILL_ALPHA: f32 = 0.12;
 
 const NOTICE_GAP: Pixels = px(8.0);
 const NOTICE_PAD_V: Pixels = px(5.0);
-const NOTICE_GLYPH: Pixels = px(12.0);
+const NOTICE_GLYPH: Rems = design_rems(12.0);
 const NOTICE_TEXT: Rems = FONT_LABEL;
 const ENABLE_SIZE: Rems = FONT_META;
-const ENABLE_GLYPH: Pixels = px(11.0);
+const ENABLE_GLYPH: Rems = design_rems(11.0);
 const ENABLE_GAP: Pixels = px(5.0);
 const ENABLE_PAD_V: Pixels = px(2.0);
 const ENABLE_PAD_H: Pixels = px(9.0);

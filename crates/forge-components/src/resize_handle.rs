@@ -1,13 +1,14 @@
 use crate::BORDER_THIN;
+use crate::tokens::design_rems;
 use gpui::{
     App, AppContext, Context, CursorStyle, Div, DragMoveEvent, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Pixels, Rems, Render, StatefulInteractiveElement, Styled, Window, div,
 };
 
 use crate::palette::ForgePalette;
 
 const RESIZE_VISUAL_W: Pixels = BORDER_THIN;
-const RESIZE_HIT_W: Pixels = px(8.0);
+const RESIZE_HIT_W: Rems = design_rems(8.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ResizeEdge {

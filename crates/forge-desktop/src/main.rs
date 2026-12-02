@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 #[cfg(target_os = "linux")]
 use forge_components::ActivePresentation;
-use forge_components::{FOOTER_HEIGHT, IconAssets};
+use forge_components::{FOOTER_HEIGHT, IconAssets, design_px};
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, Pixels, Point, QuitMode, SharedString, Size,
     TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
@@ -399,7 +399,7 @@ fn open_main_window(
         app_id: Some("forge-desktop".to_owned()),
         window_min_size: Some(size(
             SIDEBAR_MAX + NAV_WIDTH + PANE_MIN_WIDTH,
-            TITLEBAR_HEIGHT + FOOTER_HEIGHT + SHELL_MIN_CONTENT_HEIGHT,
+            TITLEBAR_HEIGHT + design_px(FOOTER_HEIGHT) + SHELL_MIN_CONTENT_HEIGHT,
         )),
         ..Default::default()
     };

@@ -2,7 +2,10 @@ use super::*;
 use forge_components::ActivePresentation;
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
+use forge_components::{InterfaceZoom, SettingRow, ghost_button, segment, segmented};
 use gpui::Div;
+
+use crate::app::zoom_control::current_zoom;
 
 const SKETCH_RADIUS: Rems = design_rems(2.0);
 const SWATCH_RADIUS: Rems = design_rems(11.0);
@@ -304,6 +307,8 @@ impl SettingsView {
             cx,
         );
 
+        let scale_row = self.interface_scale_row(palette, density, cx);
+
         let fonts_block = setting_block(
             tr!("settings_appearance_fonts_label"),
             None,
@@ -340,6 +345,7 @@ impl SettingsView {
                     accent_row.into_any_element(),
                     titlebar_row.into_any_element(),
                     density_block.into_any_element(),
+                    scale_row.into_any_element(),
                     fonts_block.into_any_element(),
                 ],
                 palette,
@@ -455,6 +461,50 @@ impl SettingsView {
                     .text_color(palette.text_muted)
                     .child(subtitle),
             )
+    }
+
+    pub(super) fn interface_scale_row(
+        &self,
+        palette: &ForgePalette,
+        density: Density,
+        cx: &mut Context<Self>,
+    ) -> SettingRow {
+        let current = current_zoom(cx);
+        let segments = InterfaceZoom::ladder()
+            .map(|step| {
+                segment(
+                    SharedString::from(format!("settings-interface-scale-{}", step.percent())),
+                    tr!("interface_zoom_percent", percent = step.percent()),
+                    step == current,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.select_interface_zoom(step, cx)
+                    }),
+                )
+            })
+            .collect();
+        let reset = ghost_button(tr!("settings_appearance_scale_reset"), palette)
+            .disabled(current == InterfaceZoom::default())
+            .on_click(
+                "settings-interface-scale-reset",
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.select_interface_zoom(InterfaceZoom::default(), cx)
+                }),
+            );
+        let controls = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(spacing(Spacing::Sm, density))
+            .child(segmented(segments, palette).wrap(spacing(Spacing::Xxs, density)))
+            .child(reset);
+        setting_row(
+            tr!("settings_appearance_scale_label"),
+            Some(tr!("settings_appearance_scale_hint").into()),
+            controls,
+            palette,
+            density,
+        )
+        .stacked()
     }
 
     pub(super) fn density_row(

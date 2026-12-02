@@ -383,6 +383,11 @@ fn seed_shell_globals(
         cx,
     );
     crate::app::message_catalogs::report_catalog_problems(cx);
+    crate::app::zoom_control::install_zoom_control(
+        handles.backend.settings_repo(),
+        handles.rt_handle.clone(),
+        cx,
+    );
     if let Some(reason) = handles.server_unavailable.clone() {
         cx.set_global(crate::tools::server_unavailable::ServerUnavailable(reason));
     }

@@ -36,6 +36,14 @@ fn titlebar_height(window: &Window) -> Pixels {
     at_window_rem(TITLEBAR_HEIGHT, window).max(TRAFFIC_LIGHT_CLEARANCE)
 }
 
+pub(crate) fn titlebar_extent(window: &Window, cx: &App) -> Pixels {
+    if forge_titlebar_shown(window, cx) {
+        titlebar_height(window)
+    } else {
+        Pixels::ZERO
+    }
+}
+
 pub(crate) fn brand_mark(
     size: impl Into<AbsoluteLength>,
     corner: impl Into<AbsoluteLength>,

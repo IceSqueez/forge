@@ -15,7 +15,7 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::actions::{SHORTCUTS, ShortcutEntry, shortcut_entry};
+use crate::app::actions::{SHORTCUTS, ShortcutEntry, platform_default_aliases, shortcut_entry};
 use crate::app::async_bridge::{self, ErrorSink, Loadable, SnapshotWriter, WriteOutcome};
 use crate::app::navigation::SettingsSection;
 use crate::automation::shortcut_overrides::{
@@ -430,7 +430,12 @@ impl SettingsShortcutsView {
         } else if let Some(overrides) = self.overrides.loaded() {
             match overrides.resolved_chord_of(entry) {
                 Some(chord) => {
-                    controls = controls.child(self.chord_chip(chord, palette, density, cx))
+                    controls = controls.child(self.chord_chip(chord, palette, density, cx));
+                    if !overrides.is_overridden(entry.id) {
+                        for alias in platform_default_aliases(entry) {
+                            controls = controls.child(self.chord_chip(alias, palette, density, cx));
+                        }
+                    }
                 }
                 None => {
                     controls = controls.child(

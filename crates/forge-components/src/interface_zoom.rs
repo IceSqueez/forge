@@ -2,7 +2,7 @@ use gpui::{App, Global, Pixels, Window, px};
 
 use crate::tokens::BASE_REM_PX;
 
-pub const ZOOM_LADDER: [u16; 9] = [75, 80, 90, 100, 110, 125, 150, 175, 200];
+pub const ZOOM_LADDER: [u16; 7] = [75, 80, 90, 100, 110, 125, 150];
 pub const DEFAULT_ZOOM_PERCENT: u16 = 100;
 pub const MIN_ZOOM_PERCENT: u16 = ZOOM_LADDER[0];
 pub const MAX_ZOOM_PERCENT: u16 = ZOOM_LADDER[ZOOM_LADDER.len() - 1];
@@ -21,6 +21,23 @@ impl InterfaceZoom {
             .min_by_key(|step| u32::from(*step).abs_diff(percent))
             .unwrap_or(DEFAULT_ZOOM_PERCENT);
         Self { percent }
+    }
+
+    pub fn ladder() -> impl DoubleEndedIterator<Item = Self> {
+        ZOOM_LADDER.into_iter().map(|percent| Self { percent })
+    }
+
+    pub fn zoomed_in(self) -> Self {
+        Self::ladder()
+            .find(|step| step.percent > self.percent)
+            .unwrap_or(self)
+    }
+
+    pub fn zoomed_out(self) -> Self {
+        Self::ladder()
+            .rev()
+            .find(|step| step.percent < self.percent)
+            .unwrap_or(self)
     }
 
     pub fn percent(self) -> u16 {

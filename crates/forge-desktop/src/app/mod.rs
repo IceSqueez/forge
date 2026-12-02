@@ -44,3 +44,4 @@ pub(crate) mod topics;
 pub(crate) mod window_chrome;
 pub(crate) mod window_placement;
 pub(crate) mod window_presence;
+pub(crate) mod zoom_control;

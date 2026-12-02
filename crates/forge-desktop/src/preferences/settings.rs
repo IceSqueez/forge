@@ -10,6 +10,7 @@ use forge_components::FONT_ROW;
 use forge_components::FONT_XXL;
 use std::sync::Arc;
 
+use forge_components::InterfaceZoom;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     AccentColor, BORDER_THIN, BreadcrumbCrumb, Density, FONT_MD, FONT_SM, FONT_XS, FONT_XXS,
@@ -34,6 +35,7 @@ use crate::app::presentation::{LanguageSinks, LocaleState, apply_language};
 use crate::app::window_chrome::{
     APPLIES_LIVE, INTEGRATED_TITLEBAR, TitlebarChoice, apply_titlebar_choice,
 };
+use crate::app::zoom_control::choose_interface_zoom;
 use crate::data_flows::backup_schedule::BackupScheduleView;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::safety_copies::SafetyCopiesView;
@@ -701,6 +703,11 @@ impl SettingsView {
             cx,
         );
         cx.refresh_windows();
+        cx.notify();
+    }
+
+    fn select_interface_zoom(&mut self, zoom: InterfaceZoom, cx: &mut Context<Self>) {
+        choose_interface_zoom(zoom, cx);
         cx.notify();
     }
 

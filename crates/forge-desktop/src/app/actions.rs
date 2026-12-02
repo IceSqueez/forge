@@ -9,6 +9,9 @@ pub(crate) const STEP_DRAG_CONTEXT: &str = "ForgeStepDrag";
 const NEXT_FIELD_CHORD: &str = "tab";
 const PREVIOUS_FIELD_CHORD: &str = "shift-tab";
 const QUIT_CHORD: &str = "cmd-q";
+const MINUS_KEY: &str = "-";
+const PRIMARY_MODIFIER: &str = "ctrl-";
+const SECONDARY_MODIFIER: &str = "secondary-";
 
 actions!(
     forge_shell,
@@ -22,7 +25,10 @@ actions!(
         NewAction,
         ToggleLiveChat,
         ToggleEventFeed,
-        RunFocused
+        RunFocused,
+        ZoomIn,
+        ZoomOut,
+        ResetZoom
     ]
 );
 
@@ -59,6 +65,7 @@ pub(crate) struct ShortcutEntry {
     pub id: &'static str,
     pub default_chord: &'static str,
     pub label_key: &'static str,
+    pub default_aliases: &'static [&'static str],
 }
 
 pub(crate) const SHORTCUTS: &[ShortcutEntry] = &[
@@ -66,56 +73,85 @@ pub(crate) const SHORTCUTS: &[ShortcutEntry] = &[
         id: "nav.home",
         default_chord: "ctrl-1",
         label_key: "settings_shortcuts_action_nav_home",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "nav.chat",
         default_chord: "ctrl-2",
         label_key: "settings_shortcuts_action_nav_live_chat",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "nav.actions",
         default_chord: "ctrl-3",
         label_key: "settings_shortcuts_action_nav_actions",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "nav.triggers",
         default_chord: "ctrl-4",
         label_key: "settings_shortcuts_action_nav_triggers",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "nav.twitch",
         default_chord: "ctrl-5",
         label_key: "settings_shortcuts_action_nav_twitch",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "nav.settings",
         default_chord: "ctrl-6",
         label_key: "settings_shortcuts_action_nav_settings",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "app.save",
         default_chord: "ctrl-s",
         label_key: "settings_shortcuts_action_save",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "app.new_action",
         default_chord: "ctrl-n",
         label_key: "settings_shortcuts_action_new_action",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "app.toggle_live_chat",
         default_chord: "ctrl-shift-c",
         label_key: "settings_shortcuts_action_toggle_live_chat",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "app.toggle_event_feed",
         default_chord: "ctrl-shift-e",
         label_key: "settings_shortcuts_action_toggle_event_feed",
+        default_aliases: &[],
     },
     ShortcutEntry {
         id: "app.run",
         default_chord: "f5",
         label_key: "settings_shortcuts_action_run_script",
+        default_aliases: &[],
+    },
+    ShortcutEntry {
+        id: "app.zoom_in",
+        default_chord: "ctrl-=",
+        label_key: "settings_shortcuts_action_zoom_in",
+        default_aliases: &["ctrl-+"],
+    },
+    ShortcutEntry {
+        id: "app.zoom_out",
+        default_chord: "ctrl--",
+        label_key: "settings_shortcuts_action_zoom_out",
+        default_aliases: &[],
+    },
+    ShortcutEntry {
+        id: "app.zoom_reset",
+        default_chord: "ctrl-0",
+        label_key: "settings_shortcuts_action_zoom_reset",
+        default_aliases: &[],
     },
 ];
 
@@ -146,10 +182,15 @@ fn has_strong_modifier(chord: &str) -> bool {
         .any(|token| matches!(*token, "ctrl" | "alt" | "cmd" | "super" | "win"))
 }
 
+fn chord_key(chord: &str) -> &str {
+    match chord.strip_suffix(MINUS_KEY) {
+        Some(prefix) if prefix.is_empty() || prefix.ends_with('-') => MINUS_KEY,
+        _ => chord.rsplit('-').next().unwrap_or_default(),
+    }
+}
+
 pub(crate) fn chord_is_bindable(chord: &str) -> bool {
-    let Some(key) = chord.rsplit('-').next() else {
-        return false;
-    };
+    let key = chord_key(chord);
     if key.is_empty() || is_modifier_token(key) {
         return false;
     }
@@ -219,13 +260,24 @@ pub(crate) fn chord_caps(chord: &str) -> String {
     caps.join("+")
 }
 
-pub(crate) fn platform_default_chord(entry: &ShortcutEntry) -> String {
+fn on_this_platform(chord: &str) -> String {
     let primary = if cfg!(target_os = "macos") {
         "cmd-"
     } else {
-        "ctrl-"
+        PRIMARY_MODIFIER
     };
-    entry.default_chord.replacen("ctrl-", primary, 1)
+    chord.replacen(PRIMARY_MODIFIER, primary, 1)
+}
+
+pub(crate) fn platform_default_chord(entry: &ShortcutEntry) -> String {
+    on_this_platform(entry.default_chord)
+}
+
+pub(crate) fn platform_default_aliases(entry: &ShortcutEntry) -> impl Iterator<Item = String> {
+    entry
+        .default_aliases
+        .iter()
+        .map(|alias| on_this_platform(alias))
 }
 
 pub(crate) fn shortcut_entry(id: &str) -> Option<&'static ShortcutEntry> {
@@ -260,6 +312,9 @@ fn make_binding(entry_id: &str, chord: &str) -> Option<KeyBinding> {
         "app.toggle_live_chat" => KeyBinding::new(chord, ToggleLiveChat, context),
         "app.toggle_event_feed" => KeyBinding::new(chord, ToggleEventFeed, context),
         "app.run" => KeyBinding::new(chord, RunFocused, context),
+        "app.zoom_in" => KeyBinding::new(chord, ZoomIn, context),
+        "app.zoom_out" => KeyBinding::new(chord, ZoomOut, context),
+        "app.zoom_reset" => KeyBinding::new(chord, ResetZoom, context),
         _ => return None,
     };
     Some(binding)
@@ -269,8 +324,24 @@ fn keymap_chord(overrides: &HashMap<String, String>, entry: &ShortcutEntry) -> O
     if overrides.contains_key(entry.id) {
         effective_chord(overrides, entry).map(str::to_owned)
     } else {
-        Some(entry.default_chord.replacen("ctrl-", "secondary-", 1))
+        Some(on_both_platforms(entry.default_chord))
     }
+}
+
+fn on_both_platforms(chord: &str) -> String {
+    chord.replacen(PRIMARY_MODIFIER, SECONDARY_MODIFIER, 1)
+}
+
+fn keymap_aliases(
+    overrides: &HashMap<String, String>,
+    entry: &ShortcutEntry,
+) -> impl Iterator<Item = String> {
+    let untouched = !overrides.contains_key(entry.id);
+    entry
+        .default_aliases
+        .iter()
+        .filter(move |_| untouched)
+        .map(|alias| on_both_platforms(alias))
 }
 
 fn bind_shell(cx: &mut App, overrides: &HashMap<String, String>) {
@@ -283,7 +354,10 @@ fn bind_shell(cx: &mut App, overrides: &HashMap<String, String>) {
         ),
     ];
     for entry in SHORTCUTS {
-        if let Some(chord) = keymap_chord(overrides, entry) {
+        let chords = keymap_chord(overrides, entry)
+            .into_iter()
+            .chain(keymap_aliases(overrides, entry));
+        for chord in chords {
             bindings.extend(make_binding(entry.id, &chord));
         }
     }

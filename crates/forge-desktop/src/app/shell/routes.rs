@@ -265,6 +265,7 @@ impl AppShell {
             sub_actions: handles.automation.sub_action_registry.clone(),
             latest_values: handles.core.latest_values.clone(),
             bus: Arc::clone(&handles.core.bus),
+            scheduler: handles.automation.scheduler.clone(),
         };
         let view = cx.new(|cx| OverlaysView::new(launch, cx));
         Self::guarded(view.clone(), cx).with_shortcuts(&view)

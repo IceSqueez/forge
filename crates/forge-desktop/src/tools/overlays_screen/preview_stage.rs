@@ -27,7 +27,7 @@ use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
 
 use super::OverlaysView;
-use super::event_wiring;
+use super::event_wiring::{self, LinkedActions};
 use super::preview_shapes::{
     ElementPlan, Scale, StageGlyphs, centers_horizontally, fills_canvas, render_composition,
 };
@@ -401,7 +401,12 @@ impl OverlaysView {
             .children(self.render_motion_timing(definition, served, palette, cx))
             .child(self.render_obs_card(definition, preview.composition.canvas, palette, cx))
             .child(self.render_hints(definition, served, palette, cx))
-            .children(event_wiring::render_readout(&self.wiring.view, palette, cx))
+            .children(event_wiring::render_readout(
+                &self.wiring.view,
+                &self.wiring.runs,
+                palette,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -417,14 +422,11 @@ impl OverlaysView {
         let descriptor = self.handles.kinds.get(&definition.kind_id);
         let page = descriptor.is_some_and(|d| d.has_visual_page());
         let test_fire_ok = descriptor.is_some();
-        let wire_button = self
-            .wiring
-            .view
-            .read(cx)
-            .accepts(&definition.kind_id)
-            .then(|| {
-                event_wiring::entry_button(&self.wiring.view, "overlays-wire-entry-head", palette)
-            });
+        let wireable = self.wiring.view.read(cx).accepts(&definition.kind_id);
+        let wire_button = wireable.then(|| {
+            event_wiring::entry_button(&self.wiring.view, "overlays-wire-entry-head", palette)
+        });
+        let run_button = wireable.then(|| self.render_run_linked(palette, cx));
 
         let size_label = page.then(|| {
             let width = canvas.width.to_string();
@@ -459,6 +461,7 @@ impl OverlaysView {
             .children(scale_switch)
             .child(div().flex_1().min_w(px(0.0)))
             .children(wire_button)
+            .children(run_button)
             .children(open_button)
             .child(
                 div()
@@ -472,6 +475,31 @@ impl OverlaysView {
                                 "overlays-send-test",
                                 cx.listener(|this, _: &ClickEvent, _, cx| this.send_test(cx)),
                             ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_run_linked(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let linked = self.wiring.view.read(cx).linked_actions();
+        let hint = match linked {
+            LinkedActions::Unlinked => tr!("overlays_run_linked_hint_none"),
+            LinkedActions::One(_) => tr!("overlays_run_linked_hint_one"),
+            LinkedActions::Several => tr!("overlays_run_linked_hint_several"),
+        };
+        let runs = self.wiring.runs.clone();
+        div()
+            .id("overlays-run-linked-hint")
+            .flex_none()
+            .tooltip(tooltip_builder(hint))
+            .child(
+                ghost_button_with_icon(Icon::PlayerPlay, tr!("overlays_run_linked"), palette)
+                    .disabled(linked == LinkedActions::Unlinked)
+                    .on_click(
+                        "overlays-run-linked",
+                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                            runs.update(cx, |host, cx| host.run_linked(linked, window, cx));
+                        },
                     ),
             )
             .into_any_element()

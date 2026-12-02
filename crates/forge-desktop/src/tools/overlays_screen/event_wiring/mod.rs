@@ -1,5 +1,6 @@
 mod confirm;
 mod form;
+mod linked_run;
 mod plan;
 mod readout;
 
@@ -37,6 +38,7 @@ use forge_components::PushToast;
 use form::{TargetMode, WiringChoices, WiringForm};
 use plan::{FeedRow, WiringDraft};
 
+pub(super) use linked_run::{LinkedActions, LinkedRunHost, LinkedRunLaunch};
 pub(super) use readout::{entry_button, render_readout};
 
 const TOAST_WITH_ACTION: Duration = Duration::from_secs(8);
@@ -174,6 +176,10 @@ impl EventWiringView {
             .kinds
             .get(kind_id)
             .is_some_and(accepts_event_wiring)
+    }
+
+    pub(super) fn linked_actions(&self) -> LinkedActions {
+        LinkedActions::of(self.feeds.iter().map(|row| row.action_id))
     }
 
     fn eligible(&self) -> bool {

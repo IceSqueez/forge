@@ -1420,7 +1420,7 @@ mod tests {
     }
 
     #[test]
-    fn author_index_matches_a_from_scratch_scan_after_any_push_evict_seed_sequence() {
+    fn author_index_matches_a_from_scratch_scan_after_any_push_evict_seed_forget_sequence() {
         const NAMES: [&str; 6] = ["alice", "bob", "carol", "dave", "Alice", ""];
         const VIEWER_IDS: [Option<&str>; 4] = [None, Some("u1"), Some("u2"), Some("")];
         const PLATFORMS: [PlatformId; 2] = [PlatformId::Twitch, PlatformId::Kick];
@@ -1450,6 +1450,9 @@ mod tests {
                     1 => {
                         let history = (0..rng.below(5)).map(|_| next_message(&mut rng)).collect();
                         feed.seed(history);
+                    }
+                    2 => {
+                        feed.forget_platform(PLATFORMS[rng.below(PLATFORMS.len() as u64) as usize]);
                     }
                     _ => feed.push(next_message(&mut rng)),
                 }
@@ -1632,6 +1635,74 @@ mod tests {
                 "7 events skipped here - some may have been messages",
                 "3 messages and 9 other events skipped here",
             ]
+        );
+    }
+
+    fn spoken_on(platform: PlatformId, id: &str) -> ChatMessage {
+        ChatMessage {
+            platform,
+            ..authored(id, id, vec![], 0)
+        }
+    }
+
+    #[test]
+    fn forgetting_a_platform_renumbers_the_survivors_after_the_old_end() {
+        let mut feed = feed_with_capacity(10);
+        for (platform, id) in [
+            (PlatformId::Twitch, "t0"),
+            (PlatformId::Kick, "k0"),
+            (PlatformId::Twitch, "t1"),
+            (PlatformId::Kick, "k1"),
+        ] {
+            feed.push(spoken_on(platform, id));
+        }
+        let end_before = feed.end_seq();
+
+        let changed = feed.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, feed.start_seq(), retained_ids(&feed)),
+            (true, end_before, vec!["k0".to_owned(), "k1".to_owned()])
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_clears_every_recorded_gap() {
+        let mut feed = feed_with_capacity(10);
+        feed.record_gap(skipped(2, 0));
+        feed.push(spoken_on(PlatformId::Kick, "k0"));
+        feed.record_gap(skipped(1, 1));
+        feed.push(spoken_on(PlatformId::Twitch, "t0"));
+        feed.push(spoken_on(PlatformId::Kick, "k1"));
+
+        feed.forget_platform(PlatformId::Twitch);
+
+        let first = feed.start_seq();
+        assert_eq!(
+            (
+                feed.gap_before(None, first),
+                feed.gap_before(Some(first), first + 1)
+            ),
+            (FeedGap::default(), FeedGap::default())
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_with_no_rows_keeps_the_rows_their_seqs_and_gaps() {
+        let mut feed = feed_with_capacity(10);
+        feed.record_gap(skipped(2, 0));
+        feed.push(spoken_on(PlatformId::Kick, "k0"));
+
+        let changed = feed.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (
+                changed,
+                feed.start_seq(),
+                retained_ids(&feed),
+                feed.gap_before(None, 0)
+            ),
+            (false, 0, vec!["k0".to_owned()], skipped(2, 0))
         );
     }
 

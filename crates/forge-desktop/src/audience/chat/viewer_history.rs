@@ -1482,4 +1482,60 @@ mod tests {
             )
         );
     }
+
+    fn erase_platform(cx: &mut TestAppContext, view: &Entity<ChatView>, platform_id: PlatformId) {
+        let feed = view.read_with(cx, |view, cx| view.drawer.read(cx).feed.clone());
+        feed.update(cx, |feed, cx| {
+            feed.forget_platform(platform_id);
+            cx.emit(forge_events::PlatformDataErased { platform_id });
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+
+    fn selected(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<AuthorKey> {
+        view.read_with(cx, |view, cx| view.drawer.read(cx).selected_viewer.clone())
+    }
+
+    fn open_card_and_history(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+    ) -> Entity<ChatView> {
+        let (repo, _queries) = counting_repo();
+        let (feed, view) = mount_with_chat_history(cx, rt, repo);
+        push_each(cx, &feed, vec![chatter(0, "10")]);
+        view.update(cx, |view, cx| {
+            view.drawer
+                .update(cx, |drawer, cx| drawer.open_viewer(viewer("10"), cx))
+        });
+        open_history_for(cx, &view, "10");
+        settle(cx, rt);
+        view
+    }
+
+    #[gpui::test]
+    fn erasing_the_viewers_platform_closes_their_card_and_history_dialog(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = open_card_and_history(cx, &rt);
+
+        erase_platform(cx, &view, PlatformId::Twitch);
+
+        assert_eq!(
+            (selected(cx, &view), dialog_viewer(cx, &view)),
+            (None, None)
+        );
+    }
+
+    #[gpui::test]
+    fn erasing_another_platform_keeps_the_viewers_card_and_history_dialog(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = open_card_and_history(cx, &rt);
+
+        erase_platform(cx, &view, PlatformId::Kick);
+
+        assert_eq!(
+            (selected(cx, &view), dialog_viewer(cx, &view)),
+            (Some(viewer("10")), Some(viewer("10")))
+        );
+    }
 }

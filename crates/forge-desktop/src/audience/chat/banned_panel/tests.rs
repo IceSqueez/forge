@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use forge_components::{Density, ThemeId};
-use forge_events::{Event, EventSource};
+use forge_events::{Event, EventSource, PlatformDataErased, TypedEvent};
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
     BanPageToken, RestrictionStatusOutcome, UnbanAbility, UnbanRefusal,
@@ -702,6 +702,45 @@ fn events_that_are_not_twitch_ban_changes_never_relist_twitch(cx: &mut TestAppCo
     settle(cx, &rt);
 
     assert_eq!(twitch.calls(), 1);
+}
+
+#[gpui::test]
+fn an_erasure_drops_that_platforms_listed_bans_and_leaves_other_platforms_alone(
+    cx: &mut TestAppContext,
+) {
+    let rt = runtime();
+    let bus = EventBus::new(Arc::new(StubEventLog));
+    let twitch = FakeBans::answering(vec![
+        outcome(&["1", "2"], Some("p2")),
+        outcome(&["3"], None),
+    ]);
+    let kick = FakeBans::answering(Vec::new());
+    let mut mount = Mount::over(registry_with(&[
+        (
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        ),
+        (PlatformId::Kick.integration_id(), Some(Arc::clone(&kick))),
+    ]));
+    mount.bus = Some(Arc::clone(&bus));
+    let panel = mount.open(cx, &rt);
+
+    bus.publish(
+        PlatformDataErased {
+            platform_id: PlatformId::Twitch,
+        }
+        .into_event(EventSource::Core, None),
+    );
+    settle(cx, &rt);
+
+    assert_eq!(
+        (
+            twitch_ids(cx, &panel),
+            twitch.asked().last().cloned(),
+            kick.calls()
+        ),
+        (vec!["3".to_owned()], Some(None), 1)
+    );
 }
 
 #[gpui::test]

@@ -636,6 +636,42 @@ mod tests {
     }
 
     #[test]
+    fn forgetting_a_platform_drops_its_and_unattributed_recent_events_only() {
+        let mut stats = HomeStats::new();
+        for event in [
+            notable("twitch"),
+            Event::new(EventSource::Kick, "kick", serde_json::json!({})),
+            Event::new(EventSource::Core, "local", serde_json::json!({})),
+            Event::child_of(
+                EventSource::Core,
+                "unattributed",
+                serde_json::json!({}),
+                forge_types::EventId::new(),
+            ),
+        ] {
+            stats.record_event(&event, None);
+        }
+
+        let changed = stats.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, names(&stats, RECENT_CAP)),
+            (true, vec!["local".to_owned(), "kick".to_owned()])
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_with_no_recent_event_reports_no_change() {
+        let mut stats = HomeStats::new();
+        stats.record_event(
+            &Event::new(EventSource::Core, "local", serde_json::json!({})),
+            None,
+        );
+
+        assert!(!stats.forget_platform(PlatformId::Twitch));
+    }
+
+    #[test]
     fn set_stats_reports_a_change_only_when_a_value_differs() {
         let mut stats = HomeStats::new();
 

@@ -1004,6 +1004,7 @@ mod tests {
     use crate::test_support::{pump, runtime};
     use forge_components::Presentation;
     use forge_components::Toasts;
+    use forge_types::DataOrigin;
 
     const REPLAY_KEYS: [&str; 4] = [
         "event_feed_replay_success",
@@ -1086,6 +1087,7 @@ mod tests {
             typed: None,
             categories: Vec::new(),
             owners: Vec::new(),
+            data_origin: DataOrigin::Local,
         }
     }
 

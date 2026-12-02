@@ -86,4 +86,5 @@ key	voice:strategy	repository_owned	withheld
 key	vtube.auto_reconnect	portable	withheld
 key	vtube.connect_on_launch	portable	withheld
 prefix	integration.enabled.	portable	verbatim
+prefix	platform.sign_out_pending.	machine_local	verbatim
 prefix	tts.engine_params.	portable	verbatim

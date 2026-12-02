@@ -232,10 +232,11 @@ mod tests {
     use std::rc::Rc;
 
     use forge_events::EventSource;
+    use forge_events::TypedEvent;
     use forge_runtime::{Config, NullEventLogRepo};
     use forge_types::{
         ChatModerationAction, ChatModerationPayload, ChatPayload, ChatSegment, EventId,
-        ModerationMarks,
+        ModerationMarks, PlatformId,
     };
     use gpui::{AppContext as _, TestAppContext};
 
@@ -289,10 +290,17 @@ mod tests {
         FeedItem::Gap(FeedGap { messages, events })
     }
 
+    fn erasure(platform_id: PlatformId) -> FeedItem {
+        FeedItem::Annotation(Arc::new(
+            PlatformDataErased { platform_id }.into_event(EventSource::Core, None),
+        ))
+    }
+
     #[derive(Debug, PartialEq, Eq)]
     enum Shape {
         Msg(String),
         Note,
+        Erased,
         Gap(u64, u64),
     }
 
@@ -306,6 +314,7 @@ mod tests {
                         .unwrap()
                         .to_owned(),
                 ),
+                FeedItem::Annotation(event) if ChatFeed::is_erasure(&event) => Shape::Erased,
                 FeedItem::Annotation(_) => Shape::Note,
                 FeedItem::Gap(gap) => Shape::Gap(gap.messages, gap.events),
             })
@@ -375,6 +384,33 @@ mod tests {
                 Shape::Note,
                 Shape::Note
             ]
+        );
+    }
+
+    #[test]
+    fn overflow_evicts_an_ordinary_annotation_before_an_erasure_queued_ahead_of_it() {
+        let mut pushed = vec![erasure(PlatformId::Twitch)];
+        pushed.extend((0..CAP).map(|i| annotation(&format!("m{i}"))));
+
+        assert_eq!(
+            inbox_after(pushed),
+            vec![
+                Shape::Erased,
+                Shape::Gap(0, 1),
+                Shape::Note,
+                Shape::Note,
+                Shape::Note
+            ]
+        );
+    }
+
+    #[test]
+    fn an_inbox_overfilled_with_erasures_keeps_every_one_of_them() {
+        let pushed = (0..CAP + 2).map(|_| erasure(PlatformId::Kick)).collect();
+
+        assert_eq!(
+            inbox_after(pushed),
+            (0..CAP + 2).map(|_| Shape::Erased).collect::<Vec<_>>()
         );
     }
 
@@ -616,6 +652,46 @@ mod tests {
         );
         cx.run_until_parked();
         notified.get()
+    }
+
+    #[gpui::test]
+    fn the_bridge_announces_an_erasure_after_dropping_the_rows_and_before_the_repaint(
+        cx: &mut TestAppContext,
+    ) {
+        let channel = channel();
+        channel.push(erasure(PlatformId::Twitch));
+        let feed = cx.new(|_| {
+            let mut feed = ChatFeed::new();
+            feed.apply_event(&chat_event("m0"));
+            feed
+        });
+        let seen: Rc<std::cell::RefCell<Vec<(&str, usize)>>> = Rc::default();
+        let (_erased, _observer) = cx.update(|cx| {
+            let on_erased = Rc::clone(&seen);
+            let on_notify = Rc::clone(&seen);
+            (
+                cx.subscribe(&feed, move |feed, erased: &PlatformDataErased, cx| {
+                    assert_eq!(erased.platform_id, PlatformId::Twitch);
+                    on_erased
+                        .borrow_mut()
+                        .push(("erased", feed.read(cx).messages().len()));
+                }),
+                cx.observe(&feed, move |feed, cx| {
+                    on_notify
+                        .borrow_mut()
+                        .push(("repaint", feed.read(cx).messages().len()));
+                }),
+            )
+        });
+
+        ChatFeedBridge { channel }.start(
+            &mut cx.to_async(),
+            feed.clone(),
+            cx.new(|_| EventLoss::new()),
+        );
+        cx.run_until_parked();
+
+        assert_eq!(*seen.borrow(), vec![("erased", 0), ("repaint", 0)]);
     }
 
     #[gpui::test]

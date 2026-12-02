@@ -189,6 +189,27 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_request_with_a_google_error_body_carries_its_summary_as_the_detail() {
+        let message = platform_message(&PlatformError::Http {
+            status: 400,
+            body: r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#.into(),
+        });
+
+        assert_eq!(
+            (
+                code(&message),
+                message.arg("status").cloned(),
+                detail(&message)
+            ),
+            (
+                "youtube.request_refused".to_owned(),
+                Some(MessageArg::Int(400)),
+                Some("Precondition check failed. - INSERT_FAILED")
+            )
+        );
+    }
+
+    #[test]
     fn upstream_text_is_only_ever_the_detail_never_an_argument() {
         let message = platform_message(&PlatformError::Network {
             reason: UPSTREAM_TEXT.into(),

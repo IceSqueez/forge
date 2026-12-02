@@ -666,6 +666,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn request_fail_body_snippet_prefers_the_google_summary_over_the_raw_body() {
+        let long_message = "m".repeat(BODY_SNIPPET_MAX_CHARS + 50);
+        let not_google = r#"{"message":"not a google error"}"#;
+        for (label, reply, expected) in [
+            (
+                "google error",
+                StubReply::text(
+                    StatusCode::BAD_REQUEST.as_u16(),
+                    r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#,
+                ),
+                "Precondition check failed. - INSERT_FAILED".to_owned(),
+            ),
+            (
+                "long google message",
+                StubReply::json(
+                    StatusCode::BAD_REQUEST.as_u16(),
+                    &json!({ "error": { "code": 400, "message": long_message } }),
+                ),
+                long_message[..BODY_SNIPPET_MAX_CHARS].to_owned(),
+            ),
+            (
+                "not a google error",
+                StubReply::text(StatusCode::BAD_GATEWAY.as_u16(), not_google),
+                not_google.to_owned(),
+            ),
+        ] {
+            let events = request_fails_published_for(reply).await;
+
+            assert_eq!(
+                events[0].payload["body_snippet"],
+                json!(expected),
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn failures_that_never_got_an_answer_publish_nothing() {
         let unreachable_bus = Arc::new(CapturingPublisher::default());
         data_api_with(

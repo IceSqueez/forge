@@ -13,6 +13,7 @@ mod integration_state;
 mod latest_value;
 mod media;
 mod overlay;
+mod platform_data;
 mod provider;
 mod queue;
 mod scheduled_run;
@@ -75,6 +76,7 @@ pub use overlay::{
     NewOverlay, OVERLAY_TOKEN_PREFIX, OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo,
     is_token_shaped, unique_overlay_id,
 };
+pub use platform_data::{PLATFORM_DATA_RETENTION_DAYS, PlatformDataErasure};
 pub use provider::{
     DATABASE_FILE_NAME, DataProvider, EXPECTED_SCHEMA_VERSION, LAST_PRE_BASELINE_RELEASE,
     database_unit_file_names,

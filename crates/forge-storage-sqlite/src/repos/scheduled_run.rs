@@ -9,6 +9,7 @@ use forge_types::{ActionId, EventId, Variant};
 use sqlx::SqliteConnection;
 use time::OffsetDateTime;
 
+use crate::codec::data_origin::origin_through_trigger_event;
 use crate::codec::epoch::{from_epoch_ms, to_epoch_ms};
 use crate::codec::wire_label::parse_label;
 use crate::error::SqliteStorageError;
@@ -263,6 +264,7 @@ impl ScheduledRunRepo for SqliteScheduledRunRepo {
         reject_non_finite_args(spec)?;
         let (policy, skip_late_ms) = policy_columns(spec.missed_run_policy)?;
         let args = serde_json::to_string(&spec.args)?;
+        let trigger_event_id = spec.trigger_event_id.map(|id| id.to_string());
         let mut tx = self
             .db
             .writer()
@@ -279,8 +281,8 @@ impl ScheduledRunRepo for SqliteScheduledRunRepo {
             "INSERT INTO scheduled_runs (
                 target_action_id, due_at, key, missed_policy, skip_late_ms, args,
                 scheduled_by_action, scheduled_by_run, trigger_event_id, replay, scheduled_at, label,
-                state
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                state, data_origin
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(spec.target_action_id.to_string())
         .bind(to_epoch_ms(spec.due_at))
@@ -290,11 +292,12 @@ impl ScheduledRunRepo for SqliteScheduledRunRepo {
         .bind(args)
         .bind(spec.scheduled_by_action.map(|id| id.to_string()))
         .bind(spec.scheduled_by_run.map(|run| run.to_string()))
-        .bind(spec.trigger_event_id.map(|id| id.to_string()))
+        .bind(trigger_event_id.as_deref())
         .bind(spec.replay)
         .bind(to_epoch_ms(spec.scheduled_at))
         .bind(&spec.label)
         .bind(STATE_PENDING)
+        .bind(origin_through_trigger_event(trigger_event_id.as_deref()))
         .fetch_one(&mut *tx)
         .await
         .map_err(SqliteStorageError::Sqlx)?;

@@ -10,13 +10,14 @@ use forge_storage::{
     ActionRepo, BanLedgerRepo, CatalogRevision, ChatHistoryRepo, CredentialsKeyLoss,
     CredentialsRepo, DataProvider, DonationRepo, EXPECTED_SCHEMA_VERSION, EventLogRepo,
     FollowKnowledgeRepo, GlobalsRepo, HistoryRepo, LatestValueRepo, MediaRepo, OverlayRepo,
-    QueueRepo, RevisingActionRepo, RevisingQueueRepo, RevisingScheduledRunRepo, RevisingScriptRepo,
-    RevisingTriggerInstanceRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo, SoundboardClipsRepo,
-    StorageError, StoreChange, TriggerInstanceRepo, TtsFiltersRepo, UserGlobalsRepo, ViewerRepo,
-    VoiceAliasRepo,
+    PlatformDataErasure, QueueRepo, RevisingActionRepo, RevisingQueueRepo,
+    RevisingScheduledRunRepo, RevisingScriptRepo, RevisingTriggerInstanceRepo, ScheduledRunRepo,
+    ScriptRepo, SettingsRepo, SoundboardClipsRepo, StorageError, StoreChange, TriggerInstanceRepo,
+    TtsFiltersRepo, UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
 #[cfg(any(test, feature = "test-support"))]
 use forge_types::ActionId;
+use forge_types::PlatformId;
 #[cfg(any(test, feature = "test-support"))]
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
@@ -451,6 +452,17 @@ impl DataProvider for SqliteBackend {
 
     fn scheduled_run_revision(&self) -> CatalogRevision {
         self.scheduled_run_revision.clone()
+    }
+
+    async fn erase_platform_data(
+        &self,
+        platform: PlatformId,
+    ) -> Result<PlatformDataErasure, StorageError> {
+        let erased = crate::platform_erasure::erase_platform_data(&self.pool, platform).await?;
+        if erased.scheduled_runs > 0 {
+            self.scheduled_run_revision.advance();
+        }
+        Ok(erased)
     }
 
     async fn export(&self, path: &std::path::Path) -> Result<(), StorageError> {

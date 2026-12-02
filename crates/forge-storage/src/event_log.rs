@@ -6,7 +6,7 @@ use forge_types::EventId;
 
 use crate::settings::core_settings;
 use crate::settings::typed::{read_setting, write_setting};
-use crate::{SettingsRepo, StorageError};
+use crate::{PLATFORM_DATA_RETENTION_DAYS, SettingsRepo, StorageError};
 
 #[cfg_attr(feature = "test-mocks", mockall::automock)]
 #[async_trait]
@@ -38,7 +38,7 @@ pub trait EventLogRepo: Send + Sync {
 
 pub const DEFAULT_EVENT_LOG_RETENTION_DAYS: u32 = 7;
 pub const MIN_EVENT_LOG_RETENTION_DAYS: u32 = 1;
-pub const MAX_EVENT_LOG_RETENTION_DAYS: u32 = 365;
+pub const MAX_EVENT_LOG_RETENTION_DAYS: u32 = PLATFORM_DATA_RETENTION_DAYS;
 
 pub async fn event_log_retention_days(repo: &dyn SettingsRepo) -> Result<u32, StorageError> {
     read_setting(repo, &core_settings::EVENT_LOG_RETENTION_DAYS).await

@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_types::PlatformId;
 
 use crate::{
     ActionRepo, BanLedgerRepo, CatalogRevision, ChatHistoryRepo, CredentialsRepo, DonationRepo,
     EventLogRepo, FollowKnowledgeRepo, GlobalsRepo, HistoryRepo, LatestValueRepo, MediaRepo,
-    OverlayRepo, QueueRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo, SoundboardClipsRepo,
-    StorageError, StoreChange, TriggerInstanceRepo, TtsFiltersRepo, UserGlobalsRepo, ViewerRepo,
-    VoiceAliasRepo,
+    OverlayRepo, PlatformDataErasure, QueueRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo,
+    SoundboardClipsRepo, StorageError, StoreChange, TriggerInstanceRepo, TtsFiltersRepo,
+    UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
 
-pub const EXPECTED_SCHEMA_VERSION: u32 = 81;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 82;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
 const WAL_SUFFIX: &str = "-wal";
@@ -57,6 +58,15 @@ pub trait DataProvider: Send + Sync {
     fn scheduled_run_revision(&self) -> CatalogRevision;
 
     async fn commit_changes(&self, changes: &[StoreChange]) -> Result<(), StorageError>;
+
+    async fn erase_platform_data(
+        &self,
+        _platform: PlatformId,
+    ) -> Result<PlatformDataErasure, StorageError> {
+        Err(StorageError::Connection {
+            reason: "this backend cannot erase platform data".to_owned(),
+        })
+    }
 
     async fn export(&self, path: &std::path::Path) -> Result<(), StorageError>;
 

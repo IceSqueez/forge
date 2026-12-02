@@ -10,7 +10,6 @@ impl ChatSession {
         let is_permanent = wire_flag(event_data, "is_permanent");
 
         debug!(
-            user_id = %user.id,
             is_permanent,
             "ban event received"
         );
@@ -47,7 +46,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "unban event received");
+        debug!("unban event received");
 
         self.publish_typed(UserUnbanned {
             user,
@@ -62,7 +61,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "moderator added");
+        debug!("moderator added");
 
         self.publish_typed(ModeratorAdded(UserRef { user }));
     }
@@ -74,7 +73,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "moderator removed");
+        debug!("moderator removed");
 
         self.publish_typed(ModeratorRemoved(UserRef { user }));
     }
@@ -86,7 +85,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "vip added");
+        debug!("vip added");
 
         self.publish_typed(VipAdded(UserRef { user }));
     }
@@ -98,7 +97,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "vip removed");
+        debug!("vip removed");
 
         self.publish_typed(VipRemoved(UserRef { user }));
     }
@@ -111,7 +110,7 @@ impl ChatSession {
         let id = wire_text(event_data, "id");
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, request_id = %id, "unban request created");
+        debug!(request_id = %id, "unban request created");
 
         self.publish_typed(UnbanRequestCreated {
             id,
@@ -129,7 +128,7 @@ impl ChatSession {
         let user = wire_user(event_data, &USER_KEYS);
         let status = wire_text(event_data, "status");
 
-        debug!(user_id = %user.id, request_id = %id, status = %status, "unban request resolved");
+        debug!(request_id = %id, status = %status, "unban request resolved");
 
         self.publish_typed(UnbanRequestResolved {
             id,
@@ -147,7 +146,7 @@ impl ChatSession {
     ) {
         let moderator = wire_user(event_data, &MODERATOR_KEYS);
 
-        debug!(moderator_id = %moderator.id, "shield mode started");
+        debug!("shield mode started");
 
         self.publish_typed(ShieldModeBegan {
             moderator,
@@ -162,7 +161,7 @@ impl ChatSession {
     ) {
         let moderator = wire_user(event_data, &MODERATOR_KEYS);
 
-        debug!(moderator_id = %moderator.id, "shield mode ended");
+        debug!("shield mode ended");
 
         self.publish_typed(ShieldModeEnded {
             moderator,
@@ -178,7 +177,7 @@ impl ChatSession {
         let to_broadcaster = wire_user(event_data, &TO_BROADCASTER_KEYS);
         let viewer_count = wire_count(event_data, "viewer_count");
 
-        debug!(to_broadcaster_id = %to_broadcaster.id, viewer_count, "shoutout sent");
+        debug!(viewer_count, "shoutout sent");
 
         self.publish_typed(ShoutoutSent {
             to_broadcaster,
@@ -195,7 +194,7 @@ impl ChatSession {
         let from_broadcaster = wire_user(event_data, &FROM_BROADCASTER_KEYS);
         let viewer_count = wire_count(event_data, "viewer_count");
 
-        debug!(from_broadcaster_id = %from_broadcaster.id, viewer_count, "shoutout received");
+        debug!(viewer_count, "shoutout received");
 
         self.publish_typed(ShoutoutReceived {
             from_broadcaster,
@@ -212,7 +211,7 @@ impl ChatSession {
         let user = wire_user(event_data, &USER_KEYS);
         let low_trust_status = wire_text(event_data, "low_trust_status");
 
-        debug!(user_id = %user.id, low_trust_status = %low_trust_status, "suspicious user message");
+        debug!(low_trust_status = %low_trust_status, "suspicious user message");
 
         self.publish_typed(SuspiciousUserMessaged {
             user,
@@ -228,7 +227,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "warning acknowledged");
+        debug!("warning acknowledged");
 
         self.publish_typed(WarningAcknowledged(UserRef { user }));
     }
@@ -241,7 +240,7 @@ impl ChatSession {
         let user = wire_user(event_data, &USER_KEYS);
         let moderator = wire_user(event_data, &MODERATOR_KEYS);
 
-        debug!(user_id = %user.id, moderator_id = %moderator.id, "warning sent");
+        debug!("warning sent");
 
         self.publish_typed(WarningSent {
             user,

@@ -18,7 +18,6 @@ impl ChatSession {
 
         debug!(
             broadcaster_id = %broadcaster_id,
-            user_id = %user_id,
             "chat message received"
         );
 
@@ -120,7 +119,7 @@ impl ChatSession {
         let user = wire_user(event_data, &USER_KEYS);
         let bits = wire_count(event_data, "bits");
 
-        debug!(user_id = %user.id, bits, "cheer event received");
+        debug!(bits, "cheer event received");
 
         let chat_payload = payload::build_cheer_chat_payload(event_data, frame_msg_id);
         self.publish_with_chat(
@@ -149,7 +148,6 @@ impl ChatSession {
         };
 
         debug!(
-            from_broadcaster_id = %from_broadcaster.id,
             viewer_count,
             direction = direction.as_str(),
             "raid event received"
@@ -181,7 +179,7 @@ impl ChatSession {
             prompt: wire_text(reward, "prompt"),
         };
 
-        debug!(user_id = %user.id, reward_id = %reward.id, "channel point reward redemption received");
+        debug!(reward_id = %reward.id, "channel point reward redemption received");
 
         self.publish_typed(RewardRedeemed {
             redemption: wire_redemption(event_data),
@@ -198,7 +196,7 @@ impl ChatSession {
         let message_id = wire_text(event_data, "message_id");
         let target_user = wire_user(event_data, &TARGET_USER_KEYS);
 
-        debug!(target_user_id = %target_user.id, message_id = %message_id, "chat message deleted");
+        debug!(message_id = %message_id, "chat message deleted");
 
         self.publish_with_moderation(
             ChatMessageDeleted {
@@ -228,7 +226,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "follow event received");
+        debug!("follow event received");
 
         self.publish_typed(ChannelFollowed {
             followed_at: wire_text(event_data, "followed_at"),

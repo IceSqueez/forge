@@ -12,6 +12,7 @@ use tokio::sync::Notify;
 use crate::platform_credentials::credential_key;
 
 const PARKED_PREFIX: &str = "revocation:";
+const STAGED_PREFIX: &str = "revocation-staged:";
 const FIRST_RETRY_DELAY: Duration = Duration::from_secs(60);
 const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(6 * 60 * 60);
 const REVOKE_ATTEMPT_BUDGET: Duration = Duration::from_secs(60);
@@ -91,6 +92,10 @@ impl CredentialsRepo for ParkedCredentials {
     }
 }
 
+fn staged_id(live: &CredentialId) -> CredentialId {
+    CredentialId::new(format!("{STAGED_PREFIX}{}", live.as_str()))
+}
+
 #[derive(Clone)]
 pub struct PendingRevocations {
     creds: Arc<dyn CredentialsRepo>,
@@ -110,7 +115,7 @@ impl PendingRevocations {
         }
     }
 
-    pub async fn park(&self, platform: PlatformId) -> Result<(), StorageError> {
+    pub async fn stage(&self, platform: PlatformId) -> Result<(), StorageError> {
         if !self.revokers.contains_key(&platform) {
             tracing::warn!(
                 platform = platform.as_str(),
@@ -122,9 +127,24 @@ impl PendingRevocations {
         let Some(bundle) = self.creds.load(&live).await? else {
             return Ok(());
         };
+        self.creds.store(&staged_id(&live), &bundle).await
+    }
+
+    pub async fn promote(&self, platform: PlatformId) -> Result<(), StorageError> {
+        let live = CredentialId::new(credential_key(platform));
+        let staged = staged_id(&live);
+        let Some(bundle) = self.creds.load(&staged).await? else {
+            return Ok(());
+        };
         self.creds
             .store(&ParkedCredentials::parked_id(&live), &bundle)
-            .await
+            .await?;
+        self.creds.delete(&staged).await.map(drop)
+    }
+
+    pub async fn discard_staged(&self, platform: PlatformId) -> Result<(), StorageError> {
+        let live = CredentialId::new(credential_key(platform));
+        self.creds.delete(&staged_id(&live)).await.map(drop)
     }
 
     pub fn attempt_now(&self) {

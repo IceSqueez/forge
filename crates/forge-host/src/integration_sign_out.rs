@@ -171,18 +171,44 @@ pub struct SignOutErasure {
 impl SignOutErasure {
     async fn begin(&self, platform: PlatformId) -> Result<(), StorageError> {
         record_sign_out_intent(self.intents.as_ref(), platform).await?;
-        self.seal_grants(platform).await;
+        self.stage_grants(platform).await;
         Ok(())
     }
 
-    async fn seal_grants(&self, platform: PlatformId) {
-        if let Err(error) = self.revocations.park(platform).await {
+    async fn stage_grants(&self, platform: PlatformId) {
+        if let Err(error) = self.revocations.stage(platform).await {
             tracing::error!(
                 platform = platform.as_str(),
                 %error,
                 "grant could not be kept for revocation; signing out without revoking it"
             );
         }
+    }
+
+    async fn forget_sealing_grants(
+        &self,
+        platform: PlatformId,
+        forget: impl Future<Output = Result<(), PlatformError>>,
+    ) -> Result<(), PlatformError> {
+        if let Err(error) = forget.await {
+            if let Err(staged) = self.revocations.discard_staged(platform).await {
+                tracing::error!(
+                    platform = platform.as_str(),
+                    error = %staged,
+                    "staged grant copy not discarded after a failed sign-out"
+                );
+            }
+            return Err(error);
+        }
+        if let Err(error) = self.revocations.promote(platform).await {
+            tracing::error!(
+                platform = platform.as_str(),
+                %error,
+                "grant could not be queued for revocation; signing out without revoking it"
+            );
+        }
+        self.revocations.attempt_now();
+        Ok(())
     }
 
     async fn erase(&self, platform: PlatformId) {
@@ -289,8 +315,11 @@ impl IntegrationSignOut {
                 platform = platform.as_str(),
                 "resuming an interrupted sign-out"
             );
-            erasure.seal_grants(platform).await;
-            if let Err(error) = (route.forget)().await {
+            erasure.stage_grants(platform).await;
+            if let Err(error) = erasure
+                .forget_sealing_grants(platform, (route.forget)())
+                .await
+            {
                 tracing::error!(
                     platform = platform.as_str(),
                     %error,
@@ -335,10 +364,15 @@ impl SignOutEntry {
                         .await
                         .map_err(|e| storage_failure(&id, e))?;
                 }
-                let outcome = forget_then_disconnect((route.forget)(), None).await?;
-                if let Some((erasure, _)) = &erasing {
-                    erasure.revocations.attempt_now();
-                }
+                let outcome = match &erasing {
+                    Some((erasure, platform)) => {
+                        erasure
+                            .forget_sealing_grants(*platform, (route.forget)())
+                            .await?;
+                        SignOutOutcome::Disconnected
+                    }
+                    None => forget_then_disconnect((route.forget)(), None).await?,
+                };
                 slots.rebuild(&id).await;
                 if let Some((erasure, platform)) = &erasing {
                     erasure.erase(*platform).await;

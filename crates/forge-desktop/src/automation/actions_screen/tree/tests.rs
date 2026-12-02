@@ -276,7 +276,7 @@ impl Fixture {
     fn click_step_counter(&self, vcx: &mut gpui::VisualTestContext, position: usize) {
         let bounds = self.row_bounds(vcx, position);
         let counter = gpui::point(
-            bounds.right() - ROW_GUTTER - RIGHT_SLOT_W / 2.0,
+            bounds.right() - forge_components::design_px(ROW_GUTTER + RIGHT_SLOT_W / 2.0),
             bounds.center().y,
         );
         vcx.simulate_click(counter, gpui::Modifiers::none());

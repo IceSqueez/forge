@@ -1,4 +1,3 @@
-use super::*;
 use crate::app::async_bridge::{BridgeFlow, drain_subscription};
 use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::shared::repo_failure::RepoFailure;
@@ -9,10 +8,21 @@ use forge_components::{
     KeyActivated, MenuItem, PushToast, Radius, Spacing, ToastKind, confirm_modal, context_menu,
     ghost_button_with_icon, menu_header, menu_item, modal, primary_button, radius, scaled, spacing,
 };
+use forge_components::{
+    ForgePalette, Icon, OverlayPosition, drive_overlay_focus, icon, overlay, tr,
+};
 use forge_events::{Event, RunOutcome, SubActionDone};
+use forge_runtime::{EventBus, QueueSchedulerHandle};
 use forge_runtime::{QueueAdmission, RunCanceller, RunCompletion, RunEnd, WatchedRun};
+use forge_types::{ActionId, QueueId};
 use forge_types::{ArgStack, EventId, ExecutionOutcome};
+use gpui::{
+    AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Pixels, Point, SharedString,
+    Window, div, prelude::*, px,
+};
 use gpui::{App, Rgba, Task, relative};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 const MODAL_W: Pixels = px(560.0);
@@ -103,7 +113,7 @@ enum AfterClose {
     Report,
 }
 
-pub(super) struct TestRunLaunch {
+pub(crate) struct TestRunLaunch {
     pub(super) action_id: ActionId,
     pub(super) action_name: SharedString,
     pub(super) queue_id: QueueId,
@@ -116,7 +126,7 @@ pub(super) struct TestRunLaunch {
     pub(super) note: Option<TestRunNote>,
 }
 
-pub(super) enum TestRunEvent {
+pub(crate) enum TestRunEvent {
     Relaunch {
         action_id: ActionId,
         selected: Option<usize>,
@@ -126,7 +136,7 @@ pub(super) enum TestRunEvent {
     Failed(String),
 }
 
-pub(super) struct TestRunModal {
+pub(crate) struct TestRunModal {
     action_id: ActionId,
     action_name: SharedString,
     rows: Vec<TestRunRow>,
@@ -225,7 +235,7 @@ impl TestRowLook {
 }
 
 impl TestRunModal {
-    pub(super) fn new(
+    pub(crate) fn new(
         launch: TestRunLaunch,
         bus: Arc<EventBus>,
         scheduler: QueueSchedulerHandle,
@@ -259,13 +269,13 @@ impl TestRunModal {
             .await;
         });
 
-        let dispatch_root = super::test_trigger::manual_test_root(action_id);
+        let dispatch_root = super::dispatch::manual_test_root(action_id);
         let dispatched = dispatch_root.id;
         let reply = crate::app::async_bridge::on_runtime(&rt_handle, async move {
-            super::test_trigger::dispatch_test_run(
+            super::dispatch::dispatch_test_run(
                 &scheduler,
                 &bus,
-                super::test_trigger::TestRunRequest {
+                super::dispatch::TestRunRequest {
                     root: dispatch_root,
                     action_id,
                     queue_id,
@@ -400,7 +410,7 @@ impl TestRunModal {
         cx.notify();
     }
 
-    pub(super) fn continue_in_background(&mut self) {
+    pub(crate) fn continue_in_background(&mut self) {
         if !self.run_settled() && self.after_close.is_none() {
             self.after_close = Some(AfterClose::Report);
         }

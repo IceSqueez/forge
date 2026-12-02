@@ -35,7 +35,8 @@ mod trigger_picker;
 
 pub(in crate::automation::actions_screen) use action_writes::{ActionSettings, ActionWrite};
 pub(crate) use step_presentation::parse_variable_segments;
-pub(super) use step_presentation::{StepGroup, UNKNOWN_STEP_ICON, step_card_detail, step_glyph};
+pub(super) use step_presentation::step_card_detail;
+pub(crate) use step_presentation::{StepGroup, UNKNOWN_STEP_ICON, step_glyph};
 
 use cards::inline_warning_card;
 use step_drag::StepDragSession;
@@ -85,7 +86,7 @@ impl StepChoices {
 
 #[derive(Default)]
 struct EditorModals {
-    test_run: Option<Entity<test_run::TestRunModal>>,
+    test_run: Option<Entity<crate::automation::test_run::TestRunModal>>,
     _test_run_sub: Option<Subscription>,
     sub_form: Option<Entity<sub_action_modal::EditSubActionForm>>,
     _sub_form_sub: Option<Subscription>,
@@ -209,7 +210,7 @@ impl ActionEditor {
 
     pub(in crate::automation::actions_screen) fn test_run_modal(
         &self,
-    ) -> Option<Entity<test_run::TestRunModal>> {
+    ) -> Option<Entity<crate::automation::test_run::TestRunModal>> {
         self.modals.test_run.clone()
     }
 

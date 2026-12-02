@@ -8,6 +8,7 @@ use forge_components::{
 };
 use forge_host::integration_catalog::declaration_of;
 use forge_platform_core::{ConnectionState, CredentialState, HeaderAction, SignInRoute};
+use forge_storage::PLATFORM_DATA_RETENTION_DAYS;
 use gpui::{AnyElement, App, ClickEvent, Context, Rgba, Window, div, prelude::*, px};
 
 pub(super) const CREDENTIAL_RECOVERY_SELECTOR: &str = "credential-recovery";
@@ -38,17 +39,9 @@ impl IntegrationDetail {
         palette: &ForgePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let hint = if self.sign_out_erases_data() {
-            tr!(
-                "integration_sign_out_erase_hint",
-                name = self.shown.display_name.clone()
-            )
-        } else {
-            tr!("builtin_disconnect_confirm_hint")
-        };
         let card = confirm_modal(
             tr!("integration_disconnect_title"),
-            hint,
+            self.disconnect_hint(),
             ConfirmTone::Warning,
             palette,
         )
@@ -73,9 +66,21 @@ impl IntegrationDetail {
             })
     }
 
-    fn sign_out_erases_data(&self) -> bool {
+    fn disconnect_hint(&self) -> String {
         let id = self.ports.status.id();
-        chat_platform_of(id).is_some() && self.services.sign_out.entry(id).is_some()
+        let name = self.shown.display_name.clone();
+        let signs_out_of_platform = chat_platform_of(id).is_some();
+        match self.services.sign_out.entry(id) {
+            Some(entry) if signs_out_of_platform && entry.erases_platform_data() => {
+                tr!("integration_sign_out_erase_hint", name = name)
+            }
+            Some(_) if signs_out_of_platform => tr!(
+                "integration_sign_out_age_out_hint",
+                name = name,
+                days = PLATFORM_DATA_RETENTION_DAYS
+            ),
+            _ => tr!("builtin_disconnect_confirm_hint"),
+        }
     }
 
     pub(super) fn needed_credential_recovery(&self) -> Option<CredentialRecovery> {

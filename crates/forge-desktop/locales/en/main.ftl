@@ -2566,6 +2566,10 @@ script_editor_run_input_placeholder_example = Enter { $label } value, e.g. { $ex
 ## Integration detail - OBS / quick-action
 
 builtin_disconnect_confirm_hint = You will be disconnected and will need to reconnect manually. Live events from this integration stop arriving until then.
+integration_sign_out_age_out_hint = { $days ->
+    [one] Signing out revokes forge's access to { $name }. Data already stored for it is deleted after { $days } day, like all platform data. Live events from { $name } stop arriving.
+   *[other] Signing out revokes forge's access to { $name }. Data already stored for it is deleted after { $days } days, like all platform data. Live events from { $name } stop arriving.
+}
 integration_sign_out_erase_hint = Signing out revokes forge's access to { $name } and deletes the chat messages, viewers, bans and events stored for it. This cannot be undone. Live events from { $name } stop arriving.
 integration_disconnect_title = Disconnect integration
 integration_settings_coming_soon = Settings coming soon

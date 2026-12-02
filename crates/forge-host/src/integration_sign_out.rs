@@ -38,6 +38,21 @@ enum StoredErasure {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DataOnSignOut {
+    Erased,
+    AgesOut,
+}
+
+impl DataOnSignOut {
+    fn of(platform: PlatformId) -> Self {
+        match platform {
+            PlatformId::YouTube => Self::Erased,
+            PlatformId::Twitch | PlatformId::Kick => Self::AgesOut,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SignedOutGrant {
     Forgotten,
     ReplacedBySignIn,
@@ -73,7 +88,10 @@ type GrantStoredAt =
 #[derive(Clone)]
 enum Teardown {
     DisconnectThenRelease(ReleaseLiveObject),
-    RebuildSlot { grant_stored_at: GrantStoredAt },
+    RebuildSlot {
+        grant_stored_at: GrantStoredAt,
+        data: DataOnSignOut,
+    },
 }
 
 #[derive(Clone)]
@@ -83,6 +101,16 @@ pub struct SignOutRoute {
 }
 
 impl SignOutRoute {
+    fn erases_data(&self) -> bool {
+        matches!(
+            self.teardown,
+            Teardown::RebuildSlot {
+                data: DataOnSignOut::Erased,
+                ..
+            }
+        )
+    }
+
     pub fn platform(
         platform: PlatformId,
         managers: PlatformCredentialManagers,
@@ -104,6 +132,7 @@ impl SignOutRoute {
                             .await
                     })
                 }),
+                data: DataOnSignOut::of(platform),
             },
         }
     }
@@ -461,7 +490,7 @@ impl IntegrationSignOut {
             route: route.clone(),
             slots: Arc::clone(&self.slots),
             erasure: self.erasure.clone(),
-            erases_data: true,
+            erases_data: route.erases_data(),
         })
     }
 
@@ -480,7 +509,11 @@ impl IntegrationSignOut {
             let Some(route) = self.routes.get(&intent.platform.integration_id()) else {
                 continue;
             };
-            let Teardown::RebuildSlot { grant_stored_at } = &route.teardown else {
+            let Teardown::RebuildSlot {
+                grant_stored_at,
+                data: DataOnSignOut::Erased,
+            } = &route.teardown
+            else {
                 continue;
             };
             tracing::info!(
@@ -506,6 +539,10 @@ impl SignOutEntry {
             erases_data: false,
             ..self
         }
+    }
+
+    pub fn erases_platform_data(&self) -> bool {
+        self.erases_data
     }
 
     pub async fn run(

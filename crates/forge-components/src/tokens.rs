@@ -197,7 +197,7 @@ mod tests {
         Density, FONT_BADGE, FONT_FIELD, FONT_HERO, FONT_LABEL, FONT_LG, FONT_MD, FONT_META,
         FONT_MICRO, FONT_ROLE_BADGE, FONT_ROW, FONT_SECTION_LABEL, FONT_SM, FONT_XL, FONT_XS,
         FONT_XXL, FONT_XXS, ModalSize, Radius, Spacing, at_window_rem, design_px, modal_width,
-        radius, scaled, spacing,
+        radius, rems_from_design_px, scaled, spacing, to_design_px,
     };
 
     const ALL_DENSITIES: [Density; 3] = [Density::Compact, Density::Cozy, Density::Spacious];
@@ -329,5 +329,29 @@ mod tests {
         let compact_sm = spacing(Spacing::Sm, Density::Compact);
 
         assert_eq!(compact_sm.to_pixels(ZOOMED_REM), px(11.25));
+    }
+
+    #[gpui::test]
+    fn a_design_length_survives_the_trip_through_a_zoomed_window_rem(cx: &mut TestAppContext) {
+        let design = px(37.0);
+        let window = cx.add_empty_window();
+        let back = window.update(|window, _| {
+            window.set_rem_size(ZOOMED_REM);
+            let on_screen = at_window_rem(rems_from_design_px(design), window);
+            to_design_px(on_screen, window)
+        });
+
+        assert_eq!(back, design);
+    }
+
+    #[gpui::test]
+    fn an_on_screen_length_reads_back_in_design_px_at_a_zoomed_window_rem(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+        let design = window.update(|window, _| {
+            window.set_rem_size(ZOOMED_REM);
+            to_design_px(px(25.0), window)
+        });
+
+        assert_eq!(design, px(20.0));
     }
 }

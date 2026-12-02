@@ -49,3 +49,77 @@ pub fn apply_interface_zoom(window: &mut Window, cx: &App) {
         .unwrap_or_default();
     window.set_rem_size(zoom.rem_size());
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::{TestAppContext, px};
+
+    use super::{InterfaceZoom, apply_interface_zoom};
+
+    #[test]
+    fn a_requested_percent_snaps_to_the_nearest_ladder_step_within_the_range() {
+        for (requested, snapped) in [
+            (0, 75),
+            (74, 75),
+            (75, 75),
+            (76, 75),
+            (79, 80),
+            (100, 100),
+            (104, 100),
+            (106, 110),
+            (163, 175),
+            (200, 200),
+            (201, 200),
+            (u32::MAX, 200),
+        ] {
+            assert_eq!(
+                InterfaceZoom::nearest(requested).percent(),
+                snapped,
+                "requested {requested}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_window_rem_scales_the_sixteen_px_base_by_the_zoom_percent() {
+        for (percent, rem) in [
+            (75, 12.0),
+            (100, 16.0),
+            (125, 20.0),
+            (150, 24.0),
+            (200, 32.0),
+        ] {
+            assert_eq!(
+                InterfaceZoom::nearest(percent).rem_size(),
+                px(rem),
+                "{percent}%"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn applying_the_zoom_sets_the_window_rem_from_the_global_choice(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(InterfaceZoom::nearest(150)));
+        let window = cx.add_empty_window();
+
+        let rem = window.update(|window, cx| {
+            apply_interface_zoom(window, cx);
+            window.rem_size()
+        });
+
+        assert_eq!(rem, px(24.0));
+    }
+
+    #[gpui::test]
+    fn applying_without_a_chosen_zoom_keeps_the_base_rem(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+
+        let rem = window.update(|window, cx| {
+            window.set_rem_size(px(30.0));
+            apply_interface_zoom(window, cx);
+            window.rem_size()
+        });
+
+        assert_eq!(rem, px(16.0));
+    }
+}

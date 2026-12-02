@@ -156,10 +156,19 @@ fn commit(data_dir: &Path, mut journal: RestoreJournal) -> Result<RestoreOutcome
 }
 
 fn request_age_out(data_dir: &Path, pre_restore_snapshot: &Path) -> Result<(), TransferError> {
-    let pre_restore_name = pre_restore_snapshot
+    let pre_restore_name = match pre_restore_snapshot
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or_default();
+    {
+        Some(name) => name,
+        None => {
+            tracing::warn!(
+                path = %pre_restore_snapshot.display(),
+                "pre-restore copy has no UTF-8 name; it keeps its platform data"
+            );
+            ""
+        }
+    };
     write_atomically(
         &data_dir.join(RESTORE_AGE_OUT_MARKER_FILE_NAME),
         pre_restore_name.as_bytes(),

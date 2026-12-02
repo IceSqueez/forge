@@ -8,7 +8,7 @@ use crate::event_flow::delivery_loss::{
 };
 use crate::event_flow::event_log_writer::EventLogSink;
 use crate::event_flow::event_ring::EventRing;
-use crate::event_flow::persist_batch::{BatchPolicy, FlushTicket, run_batched};
+use crate::event_flow::persist_batch::{BarrierAck, BatchPolicy, FlushTicket, run_batched};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use forge_events::{
@@ -26,7 +26,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use time::OffsetDateTime;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub trait EventStamp: Send + Sync {
     fn stamp(&self, event: &mut Event);
@@ -48,6 +48,7 @@ pub struct EventBus {
     flush_abandon: watch::Sender<bool>,
     abandoned_rows: Arc<AtomicU64>,
     flushes: Mutex<Vec<Shared<oneshot::Receiver<()>>>>,
+    barriers: Mutex<Vec<mpsc::UnboundedSender<BarrierAck>>>,
     stamps: Vec<Box<dyn EventStamp>>,
     held_lineages: Mutex<HashMap<EventId, Lineage>>,
 }
@@ -159,6 +160,7 @@ impl EventBus {
             flush_abandon: watch::channel(false).0,
             abandoned_rows: Arc::new(AtomicU64::new(0)),
             flushes: Mutex::new(Vec::new()),
+            barriers: Mutex::new(Vec::new()),
             stamps,
             held_lineages: Mutex::new(HashMap::new()),
         })
@@ -414,10 +416,29 @@ impl EventBus {
     pub(crate) fn flush_ticket(&self) -> FlushTicket {
         let (done, finished) = oneshot::channel();
         self.flushes.lock_recover().push(finished.shared());
-        FlushTicket::new(self.flush_stop.subscribe(), done).abandonable(
-            self.flush_abandon.subscribe(),
-            Arc::clone(&self.abandoned_rows),
-        )
+        let (barrier, barriers) = mpsc::unbounded_channel();
+        self.barriers.lock_recover().push(barrier);
+        FlushTicket::new(self.flush_stop.subscribe(), done)
+            .abandonable(
+                self.flush_abandon.subscribe(),
+                Arc::clone(&self.abandoned_rows),
+            )
+            .answering(barriers)
+    }
+
+    pub async fn persist_published(&self) {
+        let acknowledged: Vec<oneshot::Receiver<()>> = {
+            let mut barriers = self.barriers.lock_recover();
+            barriers.retain(|barrier| !barrier.is_closed());
+            barriers
+                .iter()
+                .filter_map(|barrier| {
+                    let (ack, acknowledged) = oneshot::channel();
+                    barrier.send(ack).ok().map(|()| acknowledged)
+                })
+                .collect()
+        };
+        futures_util::future::join_all(acknowledged).await;
     }
 
     pub fn shutdown(&self) {

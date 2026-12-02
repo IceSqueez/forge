@@ -206,6 +206,15 @@ impl TwitchOAuthClient {
     }
 }
 
+impl TwitchOAuthClient {
+    pub(crate) async fn revoke_until_dead(&self, token: &OAuthToken) -> Result<(), PlatformError> {
+        match self.revoke(token).await {
+            Err(PlatformError::Http { status, .. }) if status == BAD_REQUEST => Ok(()),
+            outcome => outcome,
+        }
+    }
+}
+
 pub(crate) fn oauth_error(failure: GatewayFailure) -> PlatformError {
     match failure {
         GatewayFailure::Cancelled => PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled),

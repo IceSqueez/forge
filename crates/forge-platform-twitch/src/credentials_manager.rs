@@ -96,6 +96,28 @@ impl TwitchCredentialsManager {
         self.forget_stored().await
     }
 
+    pub async fn revoke_grants(&self) -> Result<(), PlatformError> {
+        let _guard = self.refresh.exclusive().await;
+        let Some(stored) = self.load().await? else {
+            return Ok(());
+        };
+        let oauth = &self.refresh.rotation().oauth;
+        let access = oauth.revoke_until_dead(&stored.access_token).await;
+        let refresh = match &stored.refresh_token {
+            Some(token) => oauth.revoke_until_dead(token).await,
+            None => Ok(()),
+        };
+        let outcome = access.and(refresh);
+        match &outcome {
+            Ok(()) => info!("twitch grants revoked"),
+            Err(PlatformError::Http { status, .. }) => {
+                warn!(status = *status, "twitch grant revoke failed");
+            }
+            Err(error) => warn!(error = %error, "twitch grant revoke failed"),
+        }
+        outcome
+    }
+
     async fn forget_stored(&self) -> Result<(), PlatformError> {
         self.refresh.rotation().delete_stored().await?;
         self.credential_state().report(CredentialState::Valid);

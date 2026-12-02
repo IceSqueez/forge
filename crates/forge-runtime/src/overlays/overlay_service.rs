@@ -10,8 +10,8 @@ use forge_net::TaskOwner;
 use forge_overlay::{
     DEFAULT_DISPLAY_SECS, DeliveryDisposition, GENERATOR_VERSION, MaterializeReport,
     OverlayInstance, OverlayKindDescriptor, OverlayKindRegistry, OverlayMedia, RowAvatar,
-    RowRemoval, SampleContext, delivered_content, ensure_shared_directory, joined_to_show,
-    latest_binding, latest_content, materialize_overlay, read_overlay_source,
+    RowRemoval, RowRemovalScope, SampleContext, delivered_content, ensure_shared_directory,
+    joined_to_show, latest_binding, latest_content, materialize_overlay, read_overlay_source,
     refresh_config_credential, remove_overlay_directory, sample_content_from, settle_badge_images,
     settle_chat_avatar, settle_message_parts, settle_row_platform, show_media_key,
     show_media_overrides, show_media_page_path, show_timing, take_speech, without_show_media,
@@ -578,6 +578,14 @@ impl OverlayServiceHandle {
                 .deliver_removal(&definition.id, removal)
                 .await;
         }
+    }
+
+    pub async fn clear_platform_chat_rows(&self, platform: PlatformId) {
+        self.remove_chat_rows(&RowRemoval {
+            platform,
+            scope: RowRemovalScope::Platform,
+        })
+        .await;
     }
 
     pub async fn receivers(&self, id: &OverlayId) -> OverlayReceivers {

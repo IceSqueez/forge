@@ -21,6 +21,7 @@ pub mod platform_credentials;
 pub mod platform_identities;
 mod remote_audio;
 pub mod routed_sink;
+mod runtime_erasures;
 mod safety_copy_prune;
 pub mod server_boot;
 mod soundboard_boot;

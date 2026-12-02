@@ -17,7 +17,7 @@ use forge_events::{
 };
 use forge_registry::TriggerRegistry;
 use forge_storage::EventLogRepo;
-use forge_types::{DataOrigin, EventId, RecoverMutex, RehearsalKind};
+use forge_types::{DataOrigin, EventId, PlatformId, RecoverMutex, RehearsalKind};
 use futures_util::FutureExt;
 use futures_util::future::Shared;
 use std::collections::HashMap;
@@ -306,6 +306,12 @@ impl EventBus {
     fn lineage_of(&self, event_id: EventId, ring: &EventRing) -> Option<Lineage> {
         let held = self.held_lineages.lock_recover().get(&event_id).copied();
         held.or_else(|| ring.get(event_id).map(|event| Lineage::of(event)))
+    }
+
+    pub fn forget_platform(&self, platform: PlatformId) -> usize {
+        self.ring
+            .lock_recover()
+            .discard_where(|event| event.data_origin.is_erased_with(platform))
     }
 
     pub fn recent(&self, limit: usize) -> Vec<Event> {

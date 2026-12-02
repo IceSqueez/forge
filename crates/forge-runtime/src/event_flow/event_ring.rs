@@ -35,6 +35,18 @@ impl EventRing {
         self.events.push_back(event);
     }
 
+    pub(crate) fn discard_where(&mut self, discarded: impl Fn(&Event) -> bool) -> usize {
+        let before = self.events.len();
+        self.events.retain(|event| !discarded(event));
+        self.by_id = self
+            .events
+            .iter()
+            .zip(self.first_seq..)
+            .map(|(event, seq)| (event.id, seq))
+            .collect();
+        before - self.events.len()
+    }
+
     pub(crate) fn get(&self, id: EventId) -> Option<&Arc<Event>> {
         self.position(id).and_then(|index| self.events.get(index))
     }

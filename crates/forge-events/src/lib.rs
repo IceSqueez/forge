@@ -3,6 +3,7 @@ mod channel;
 mod chat_send;
 mod connection;
 mod donation;
+mod erasure;
 mod globals;
 mod lane;
 mod latest;
@@ -27,6 +28,7 @@ pub use chat_send::{
 };
 pub use connection::{ConnectionState, PlatformConnectionChanged};
 pub use donation::{DONATION_PROVIDER_CONFIG_KEY, DONATION_RECEIVED_KIND, DonationReceived};
+pub use erasure::PlatformDataErased;
 pub use globals::{
     GlobalArrayAppended, GlobalArrayRemoved, GlobalDecremented, GlobalDeleted, GlobalIncremented,
     GlobalSet, GlobalToggled,

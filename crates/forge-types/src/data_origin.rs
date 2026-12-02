@@ -22,6 +22,10 @@ impl DataOrigin {
         }
     }
 
+    pub fn is_erased_with(self, platform: PlatformId) -> bool {
+        matches!(self, Self::Unattributed) || self == Self::Platform(platform)
+    }
+
     pub fn from_label(raw: &str) -> Option<Self> {
         match raw {
             LOCAL_LABEL => Some(Self::Local),

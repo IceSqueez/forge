@@ -27,6 +27,7 @@ use crate::integration_sign_out::PlatformDataErasure;
 use crate::integrations::{IntegrationInputs, build_integrations};
 use crate::overlay_boot::{OverlayInputs, build_overlay_kinds, start_overlays};
 use crate::platform_identities::PlatformIdentities;
+use crate::runtime_erasures::PlatformDataErasedNotice;
 use crate::server_boot::{ServerBoot, ServerInputs, build_server};
 use crate::soundboard_boot::{SoundboardInputs, build_soundboard};
 use crate::speak_alias_reload::SpeakAliasReload;
@@ -158,7 +159,7 @@ pub async fn build_host(inputs: HostInputs) -> Host {
             endpoints,
             hotkey_main_thread,
             platform_identities,
-            chat_avatars,
+            chat_avatars: chat_avatars.clone(),
             chat_emotes,
         },
     )
@@ -241,6 +242,15 @@ pub async fn build_host(inputs: HostInputs) -> Host {
             speak.clone(),
         )));
     }
+    erasures.extend([
+        Arc::clone(bus) as Arc<dyn PlatformDataErasure>,
+        Arc::new(chat_avatars),
+        Arc::new(core.latest_values.clone()),
+        Arc::new(overlay_service.clone()),
+        Arc::new(PlatformDataErasedNotice::new(
+            Arc::clone(bus) as Arc<dyn EventPublisher>
+        )),
+    ]);
     let sign_out = integrations
         .sign_out_routes
         .over(Arc::new(supervisor.clone()))

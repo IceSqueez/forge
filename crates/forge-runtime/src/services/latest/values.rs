@@ -1,6 +1,7 @@
 use crate::error::RuntimeError;
 use forge_types::{
-    EventId, LatestScope, LatestValue, LatestValueReader, RecoverRwLock, Shared, Variant,
+    EventId, LatestScope, LatestValue, LatestValueReader, PlatformId, RecoverRwLock, Shared,
+    Variant,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
@@ -88,6 +89,33 @@ impl LatestValues {
             );
         }
         Ok(())
+    }
+
+    pub async fn forget_platform(&self, platform: PlatformId) {
+        let label = platform.as_str();
+        let _store_write = self.store_writes.lock().await;
+        let forgotten: Vec<(&'static str, bool)> = {
+            let mut values = self.values.write_recover();
+            values
+                .iter_mut()
+                .filter_map(|(slot, slot_values)| {
+                    let before = merged_identity(slot_values);
+                    slot_values.remove(label)?;
+                    Some((*slot, before != merged_identity(slot_values)))
+                })
+                .collect()
+        };
+        for (slot, merged_changed) in forgotten {
+            self.announce(
+                LatestChanged {
+                    slot: slot.to_owned(),
+                    platform: Some(label.to_owned()),
+                    merged_changed,
+                    cleared: true,
+                },
+                None,
+            );
+        }
     }
 
     pub(crate) async fn project(&self, event: &Event) {

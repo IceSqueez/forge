@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn connect_logs_a_started_line_identifying_the_channel_and_nothing_else() {
+    fn connect_logs_a_started_line_carrying_no_channel_identity() {
         let (result, lines) =
             forge_test_support::log_capture::capture_blocking(tracing::Level::INFO, async {
                 platform().connect().await
@@ -702,13 +702,12 @@ mod tests {
             "connect must log exactly one INFO lifecycle line, got {captured:?}"
         );
         let started = captured.first().unwrap();
-        assert_eq!(started.field("channel_id"), Some("UCtest"));
         assert_eq!(
             started.field_names(),
-            ["channel_id", "message"],
-            "the lifecycle line must carry the channel id and nothing else - any extra field \
-             here is an unreviewed value on an INFO-level record: {started:?}"
+            ["message"],
+            "any extra field here is an unreviewed value on an INFO-level record: {started:?}"
         );
+        assert!(!started.mentions("UCtest"), "{started:?}");
     }
 
     #[tokio::test]

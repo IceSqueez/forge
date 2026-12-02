@@ -502,6 +502,8 @@ mod tests {
     use forge_storage::{DataProvider, StoreChange};
 
     use super::SqliteBackend;
+    use crate::platform_age_out::PlatformStore;
+    use crate::platform_age_out::tests::{LOCAL, ORIGIN_AWARE, Rows, count_rows, insert_rows};
 
     #[tokio::test]
     async fn export_completes_while_the_writer_holds_an_open_transaction_and_omits_its_rows() {
@@ -702,5 +704,142 @@ mod tests {
 
         assert!(failed.is_err());
         assert!(!retention_signal_is_waiting(&backend).await);
+    }
+
+    const PLATFORM_TRACE: &str = "zq-platform-trace-7341";
+
+    fn recent_rows(origin: &'static str) -> Rows {
+        Rows {
+            origin,
+            ..Rows::aged_at(time::OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap())
+        }
+    }
+
+    async fn exported_copy(backend: &SqliteBackend, dir: &tempfile::TempDir) -> sqlx::SqlitePool {
+        let export_path = dir.path().join("export.db");
+        backend.export(&export_path).await.unwrap();
+        crate::pool::connect(&format!("sqlite://{}", export_path.display()))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn export_copy_holds_no_platform_rows_in_any_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend_with_settings(&dir, &[]).await;
+        for store in PlatformStore::ALL {
+            insert_rows(
+                backend.pool.writer(),
+                store,
+                "platform",
+                recent_rows("twitch"),
+            )
+            .await;
+        }
+
+        let copy = exported_copy(&backend, &dir).await;
+
+        let mut left_behind = Vec::new();
+        for store in PlatformStore::ALL {
+            let rows = count_rows(&copy, store).await;
+            if rows != 0 {
+                left_behind.push((store, rows));
+            }
+        }
+        assert_eq!(left_behind, []);
+    }
+
+    #[tokio::test]
+    async fn export_keeps_local_history_id_keyed_viewer_settings_and_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend_with_settings(&dir, &[]).await;
+        for store in ORIGIN_AWARE {
+            insert_rows(backend.pool.writer(), store, "local", recent_rows(LOCAL)).await;
+        }
+        sqlx::query(
+            "INSERT INTO user_globals
+                 (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                  unmapped_since)
+             VALUES ('broadcaster', 'twitch', '123', 'points', '1', 'int', 0, NULL)",
+        )
+        .execute(backend.pool.writer())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+             VALUES ('kept', 'twitch:123', 'piper', 'voice', NULL)",
+        )
+        .execute(backend.pool.writer())
+        .await
+        .unwrap();
+        backend
+            .credentials_repo()
+            .store(
+                &forge_storage::CredentialId::new("twitch:broadcaster"),
+                "token",
+            )
+            .await
+            .unwrap();
+
+        let copy = exported_copy(&backend, &dir).await;
+
+        let mut kept = Vec::new();
+        for store in [
+            PlatformStore::EventLog,
+            PlatformStore::ActionHistory,
+            PlatformStore::ScheduledRuns,
+            PlatformStore::ProvisionalUserGlobals,
+            PlatformStore::ProvisionalVoiceAliases,
+        ] {
+            kept.push(count_rows(&copy, store).await);
+        }
+        let credentials: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM credentials")
+            .fetch_one(&copy)
+            .await
+            .unwrap();
+        kept.push(credentials);
+        assert_eq!(kept, [1, 1, 1, 1, 1, 1]);
+    }
+
+    #[tokio::test]
+    async fn export_leaves_platform_rows_in_the_live_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend_with_settings(&dir, &[]).await;
+        insert_rows(
+            backend.pool.writer(),
+            PlatformStore::Viewers,
+            "viewer",
+            recent_rows("twitch"),
+        )
+        .await;
+
+        exported_copy(&backend, &dir).await;
+
+        assert_eq!(
+            count_rows(backend.pool.writer(), PlatformStore::Viewers).await,
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn export_file_holds_no_bytes_of_a_dropped_platform_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = backend_with_settings(&dir, &[]).await;
+        insert_rows(
+            backend.pool.writer(),
+            PlatformStore::ChatHistory,
+            PLATFORM_TRACE,
+            recent_rows("twitch"),
+        )
+        .await;
+
+        exported_copy(&backend, &dir).await.close().await;
+
+        let bytes = std::fs::read(dir.path().join("export.db")).unwrap();
+        assert!(
+            !bytes
+                .windows(PLATFORM_TRACE.len())
+                .any(|window| window == PLATFORM_TRACE.as_bytes())
+        );
     }
 }

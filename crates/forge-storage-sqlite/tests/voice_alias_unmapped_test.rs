@@ -28,8 +28,12 @@ async fn setup() -> Fixture {
 }
 
 fn alias(alias_key: &str) -> VoiceAlias {
+    alias_with_id(ALIAS_ID, alias_key)
+}
+
+fn alias_with_id(id: &str, alias_key: &str) -> VoiceAlias {
     VoiceAlias {
-        id: AliasId::from_string(ALIAS_ID.to_owned()),
+        id: AliasId::from_string(id.to_owned()),
         alias_key: alias_key.to_owned(),
         viewer_name: String::new(),
         engine_id: EngineId("piper".to_owned()),
@@ -126,4 +130,77 @@ async fn moving_a_provisional_alias_onto_a_known_viewer_id_clears_its_unmapped_s
     fx.upsert("kick:7").await;
 
     assert_eq!(fx.unmapped_since().await, None);
+}
+
+impl Fixture {
+    async fn sight(&self, platform: PlatformId, viewer_id: &str, username: &str) {
+        self.viewers
+            .record_message(platform, viewer_id, username)
+            .await
+            .expect("viewer");
+    }
+
+    async fn upsert_with_id(&self, id: &str, alias_key: &str) {
+        self.aliases
+            .upsert(&alias_with_id(id, alias_key))
+            .await
+            .expect("upsert");
+    }
+
+    async fn portable_keys(&self) -> Vec<String> {
+        self.aliases
+            .list_portable()
+            .await
+            .expect("portable aliases")
+            .into_iter()
+            .map(|alias| alias.alias_key)
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn portable_aliases_leave_out_provisional_ones() {
+    let fx = setup().await;
+    fx.sight(PlatformId::Twitch, "42", "ann").await;
+    fx.upsert_with_id("mapped", "twitch:42").await;
+    fx.upsert_with_id("provisional", "bob").await;
+
+    assert_eq!(fx.portable_keys().await, ["twitch:42"]);
+}
+
+#[tokio::test]
+async fn portable_aliases_carry_no_viewer_name_even_for_a_known_viewer() {
+    let fx = setup().await;
+    fx.sight(PlatformId::Twitch, "42", "ann").await;
+    fx.upsert("twitch:42").await;
+
+    let names: Vec<String> = fx
+        .aliases
+        .list_portable()
+        .await
+        .expect("portable aliases")
+        .into_iter()
+        .map(|alias| alias.viewer_name)
+        .collect();
+
+    assert_eq!(names, [""]);
+}
+
+#[tokio::test]
+async fn portable_aliases_come_ordered_by_alias_key() {
+    let fx = setup().await;
+    for (id, platform, viewer_id, username) in [
+        ("a", PlatformId::Twitch, "9", "ann"),
+        ("b", PlatformId::Kick, "1", "zed"),
+        ("c", PlatformId::Twitch, "10", "bob"),
+    ] {
+        fx.sight(platform, viewer_id, username).await;
+        fx.upsert_with_id(id, &format!("{}:{viewer_id}", platform.as_str()))
+            .await;
+    }
+
+    assert_eq!(
+        fx.portable_keys().await,
+        ["kick:1", "twitch:10", "twitch:9"]
+    );
 }

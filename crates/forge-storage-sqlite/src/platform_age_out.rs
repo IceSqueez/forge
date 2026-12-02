@@ -178,7 +178,7 @@ impl PlatformAgeOut {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use forge_storage::{
         BanLedgerEntry, BanLedgerKey, BanLedgerRepo, BanOrigin, PLATFORM_DATA_RETENTION_DAYS,
     };
@@ -193,9 +193,9 @@ mod tests {
 
     const CHUNK_ROWS: u32 = 1_000;
     const ONE_MS: Duration = Duration::milliseconds(1);
-    const LOCAL: &str = "local";
+    pub(crate) const LOCAL: &str = "local";
     const UNATTRIBUTED: &str = "unattributed";
-    const ORIGIN_AWARE: [PlatformStore; 3] = [
+    pub(crate) const ORIGIN_AWARE: [PlatformStore; 3] = [
         PlatformStore::EventLog,
         PlatformStore::ActionHistory,
         PlatformStore::ScheduledRuns,
@@ -230,15 +230,15 @@ mod tests {
         now() - Duration::days(i64::from(PLATFORM_DATA_RETENTION_DAYS))
     }
 
-    struct Rows {
-        count: i64,
-        aged_at: OffsetDateTime,
-        other_times_at: OffsetDateTime,
-        origin: &'static str,
+    pub(crate) struct Rows {
+        pub(crate) count: i64,
+        pub(crate) aged_at: OffsetDateTime,
+        pub(crate) other_times_at: OffsetDateTime,
+        pub(crate) origin: &'static str,
     }
 
     impl Rows {
-        fn aged_at(aged_at: OffsetDateTime) -> Self {
+        pub(crate) fn aged_at(aged_at: OffsetDateTime) -> Self {
             Self {
                 count: 1,
                 aged_at,
@@ -332,26 +332,39 @@ mod tests {
         }
     }
 
+    pub(crate) async fn insert_rows(
+        db: &sqlx::SqlitePool,
+        store: PlatformStore,
+        tag: &str,
+        rows: Rows,
+    ) {
+        let query = sqlx::query(insert_sql(store))
+            .bind(rows.count)
+            .bind(tag)
+            .bind(to_epoch_ms(rows.aged_at))
+            .bind(to_epoch_ms(rows.other_times_at));
+        let query = if ORIGIN_AWARE.contains(&store) {
+            query.bind(rows.origin)
+        } else {
+            query
+        };
+        query.execute(db).await.unwrap();
+    }
+
+    pub(crate) async fn count_rows(db: &sqlx::SqlitePool, store: PlatformStore) -> i64 {
+        sqlx::query_scalar(count_sql(store))
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
     impl Fixture {
         async fn insert(&self, store: PlatformStore, tag: &str, rows: Rows) {
-            let query = sqlx::query(insert_sql(store))
-                .bind(rows.count)
-                .bind(tag)
-                .bind(to_epoch_ms(rows.aged_at))
-                .bind(to_epoch_ms(rows.other_times_at));
-            let query = if ORIGIN_AWARE.contains(&store) {
-                query.bind(rows.origin)
-            } else {
-                query
-            };
-            query.execute(self.pools.writer()).await.unwrap();
+            insert_rows(self.pools.writer(), store, tag, rows).await;
         }
 
         async fn count(&self, store: PlatformStore) -> i64 {
-            sqlx::query_scalar(count_sql(store))
-                .fetch_one(self.pools.writer())
-                .await
-                .unwrap()
+            count_rows(self.pools.writer(), store).await
         }
 
         async fn prune(&self, store: PlatformStore) -> u64 {

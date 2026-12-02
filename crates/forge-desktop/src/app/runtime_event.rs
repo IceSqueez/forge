@@ -3,9 +3,9 @@ use forge_events::{
     ActionDone, ActionSkipped, ActionStarted, ChatSendFailed, ChatSent, CommandMatched, Event,
     EventSource, GlobalArrayAppended, GlobalArrayRemoved, GlobalDecremented, GlobalDeleted,
     GlobalIncremented, GlobalSet, GlobalToggled, LatestChanged, PlatformConnectionChanged,
-    QuickActionDone, RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall, ScriptLogLevel,
-    ScriptLogged, ScriptReloaded, ScriptStarted, SubActionDone, SubActionRun, TimerTick,
-    TypedEvent, WhisperSent,
+    PlatformDataErased, QuickActionDone, RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall,
+    ScriptLogLevel, ScriptLogged, ScriptReloaded, ScriptStarted, SubActionDone, SubActionRun,
+    TimerTick, TypedEvent, WhisperSent,
 };
 use forge_hotkey::vocabulary::{HotkeyEnableFailed, HotkeyPressed, event_kinds as hotkey_kinds};
 use forge_midi::vocabulary::event_kinds as midi_kinds;
@@ -245,6 +245,13 @@ pub(crate) fn viewer_ban_platform(event: &Event) -> Option<PlatformId> {
         .iter()
         .find(|(change, _)| *change == event.kind)
         .map(|(_, platform)| *platform)
+}
+
+pub(crate) fn erased_platform(event: &Event) -> Option<PlatformId> {
+    if event.source != EventSource::Core {
+        return None;
+    }
+    PlatformDataErased::from_event(event).map(|erased| erased.platform_id)
 }
 
 pub(crate) fn marks_chat_run(event: &Event) -> bool {

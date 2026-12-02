@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_components::{PushToast, STICKY_TOAST, ToastKind};
+use forge_events::PlatformDataErased;
 use forge_host::integrations::BuiltinRegistry;
 use forge_platform_core::{
     BanListSource, BanListUnavailable, RestrictionStatusOutcome, ViewerRestriction,
@@ -51,6 +52,7 @@ pub(crate) struct ViewerRestrictions {
     _tick: Option<Task<()>>,
     _bus_watch: Option<Task<()>>,
     _feed_obs: Subscription,
+    _feed_erased: Subscription,
     _lifecycle_obs: Option<Subscription>,
 }
 
@@ -62,6 +64,9 @@ impl ViewerRestrictions {
         cx: &mut Context<Self>,
     ) -> Self {
         let feed_obs = cx.observe(&feed, |this, _, cx| this.want_shown(cx));
+        let feed_erased = cx.subscribe(&feed, |this, _, erased: &PlatformDataErased, cx| {
+            this.forget_platform(erased.platform_id, cx)
+        });
         Self {
             book: RestrictionBook::default(),
             feed,
@@ -74,6 +79,7 @@ impl ViewerRestrictions {
             _tick: None,
             _bus_watch: None,
             _feed_obs: feed_obs,
+            _feed_erased: feed_erased,
             _lifecycle_obs: None,
         }
     }
@@ -347,13 +353,10 @@ impl ViewerRestrictions {
         self.changed(cx);
     }
 
-    #[expect(
-        dead_code,
-        reason = "called once the platform data erased signal reaches the chat view"
-    )]
     pub(crate) fn forget_platform(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         self.book.forget(platform);
         self._reads.remove(&platform);
+        self._retries.remove(&platform);
         cx.notify();
     }
 

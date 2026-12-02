@@ -3,6 +3,7 @@ use super::timeline::ChatTimeline;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage};
 use crate::integrations::platform_visuals::platform_color;
 use forge_components::{ForgePalette, InputEvent, TextInput, hash_accent};
+use forge_events::PlatformDataErased;
 use forge_types::is_bot_account;
 use gpui::{Context, Entity, Rgba};
 use std::collections::VecDeque;
@@ -21,6 +22,17 @@ impl ChatTimeline {
             self.unread = self.unread.saturating_add(arrived);
         }
         self.last_seen_seq = end;
+        cx.notify();
+    }
+
+    pub(super) fn on_feed_erased(
+        &mut self,
+        _feed: Entity<ChatFeed>,
+        _erased: &PlatformDataErased,
+        cx: &mut Context<Self>,
+    ) {
+        self.feed_keys.clear();
+        self.reset_chat_list(cx);
         cx.notify();
     }
 

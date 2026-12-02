@@ -717,13 +717,20 @@ settings_storage_per_viewer_limit_label = Chat history per viewer
 settings_storage_per_viewer_limit_hint = How many of each viewer's latest chat messages to keep in the database.
 settings_storage_per_viewer_limit_custom = Custom
 settings_storage_per_viewer_limit_unlimited = Unlimited
-settings_storage_per_viewer_limit_unlimited_hint = The database grows without limit.
+settings_storage_per_viewer_limit_unlimited_hint = { $days ->
+    [one] No count limit - messages older than { $days } day are still deleted.
+   *[other] No count limit - messages older than { $days } days are still deleted.
+}
 settings_storage_display_limit_label = Chat history shown on open
 settings_storage_display_limit_hint = How many recent messages the chat shows; older ones drop off. Takes effect after a restart.
 settings_storage_retention_label = Event log retention
-settings_storage_retention_hint = How many days of event log history to keep in the database.
+settings_storage_retention_hint = How many days of event log history to keep in the database - { $min } to { $max }.
 settings_storage_history_retention_label = Action history retention
-settings_storage_history_retention_hint = How many days of action run history to keep in the database - at least { $min }.
+settings_storage_history_retention_hint = How many days of action run history to keep in the database - { $min } to { $max }.
+settings_storage_platform_data_notice = { $days ->
+    [one] Data from Twitch, YouTube and Kick is kept for at most { $days } day, whatever the limits above are set to.
+   *[other] Data from Twitch, YouTube and Kick is kept for at most { $days } days, whatever the limits above are set to.
+}
 
 ## Settings → Queues pane
 
@@ -2306,6 +2313,10 @@ chat_drawer_whisper_cancel = Cancel
 chat_drawer_set_tts_voice = Set TTS voice...
 chat_drawer_block_tts = Block from TTS
 chat_stat_messages = MESSAGES
+chat_stat_messages_window = { $days ->
+    [one] Messages in the last day
+   *[other] Messages in the last { $days } days
+}
 chat_stat_sub = SUB
 chat_stat_sub_yes = Yes
 chat_stat_follow = FOLLOW
@@ -2555,6 +2566,7 @@ script_editor_run_input_placeholder_example = Enter { $label } value, e.g. { $ex
 ## Integration detail - OBS / quick-action
 
 builtin_disconnect_confirm_hint = You will be disconnected and will need to reconnect manually. Live events from this integration stop arriving until then.
+integration_sign_out_erase_hint = Signing out revokes forge's access to { $name } and deletes the chat messages, viewers, bans and events stored for it. This cannot be undone. Live events from { $name } stop arriving.
 integration_disconnect_title = Disconnect integration
 integration_settings_coming_soon = Settings coming soon
 integration_control_failed = Control command failed

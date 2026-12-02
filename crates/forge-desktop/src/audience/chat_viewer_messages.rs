@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use forge_storage::{ChatAuthorKey, ChatAuthorTally};
+use forge_types::PlatformId;
 use time::Duration;
 
 use crate::audience::chat_author::{AuthorHandle, AuthorKey};
@@ -90,6 +91,21 @@ impl ViewerMessages {
                 self.note(message, None);
             }
         }
+    }
+
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId, feed: &ChatFeed) -> bool {
+        let before = (self.stored.len(), self.unsaved.len());
+        self.stored.retain(|key, _| key.platform != platform);
+        self.unsaved.retain(|key, _| key.platform != platform);
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|key| key.platform == platform)
+        {
+            self.held = None;
+        }
+        self.scanned_through = feed.end_seq();
+        before != (self.stored.len(), self.unsaved.len())
     }
 
     pub(crate) fn hold(&mut self, key: AuthorKey) {

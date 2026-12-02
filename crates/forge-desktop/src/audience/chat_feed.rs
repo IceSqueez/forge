@@ -2,12 +2,12 @@ use crate::integrations::platform_visuals::BadgeKind;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use forge_components::tr;
-use forge_events::Event;
+use forge_events::{Event, PlatformDataErased};
 use forge_types::{
     ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply,
     ChatViewer, EventId, PlatformId, UnifiedChatRow, UserBadge,
 };
-use gpui::{Rgba, SharedString};
+use gpui::{EventEmitter, Rgba, SharedString};
 use time::OffsetDateTime;
 
 use crate::app::runtime_event::{self, RuntimeEvent};
@@ -189,6 +189,8 @@ pub(crate) struct ChatFeed {
     gaps: BTreeMap<u64, FeedGap>,
 }
 
+impl EventEmitter<PlatformDataErased> for ChatFeed {}
+
 impl ChatFeed {
     pub(crate) fn new() -> Self {
         Self {
@@ -330,7 +332,32 @@ impl ChatFeed {
         let moderation = event.source.to_platform_id().is_some()
             && event.payload.get(ChatModerationPayload::KEY).is_some();
         let run_mark = event.caused_by.is_some() && runtime_event::marks_chat_run(event);
-        moderation || run_mark
+        moderation || run_mark || Self::is_erasure(event)
+    }
+
+    pub(crate) fn is_erasure(event: &Event) -> bool {
+        runtime_event::erased_platform(event).is_some()
+    }
+
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
+        if !self
+            .messages
+            .iter()
+            .any(|message| message.platform == platform)
+        {
+            return false;
+        }
+        self.start_seq = self.end_seq();
+        let kept: Vec<ChatMessage> = std::mem::take(&mut self.messages)
+            .into_iter()
+            .filter(|message| message.platform != platform)
+            .collect();
+        self.authors = AuthorIndex::default();
+        self.gaps.clear();
+        for message in kept {
+            self.push(message);
+        }
+        true
     }
 
     pub(crate) fn is_message(event: &Event) -> bool {

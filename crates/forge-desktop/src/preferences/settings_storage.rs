@@ -2,9 +2,9 @@ use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
-    ActivePresentation, Density, FONT_SM, ForgePalette, InputEvent, PushToast, SettingRow, Spacing,
-    TextInput, ToastKind, primary_button, secondary_button, segment, segmented, setting_groups,
-    setting_row, setting_rows, setting_value_row, spacing, tr,
+    ActivePresentation, Density, FONT_SM, ForgePalette, Icon, InputEvent, PushToast, SettingRow,
+    Spacing, TextInput, ToastKind, primary_button, secondary_button, segment, segmented,
+    setting_groups, setting_row, setting_rows, setting_value_row, spacing, tr,
 };
 use forge_runtime::ChatHistoryRetentionHandle;
 use forge_storage::{
@@ -12,7 +12,7 @@ use forge_storage::{
     DEFAULT_EVENT_LOG_RETENTION_DAYS, DataProvider, MAX_ACTION_HISTORY_RETENTION_DAYS,
     MAX_CHAT_HISTORY_PER_VIEWER_LIMIT, MAX_EVENT_LOG_RETENTION_DAYS,
     MIN_ACTION_HISTORY_RETENTION_DAYS, MIN_CHAT_HISTORY_PER_VIEWER_LIMIT,
-    MIN_EVENT_LOG_RETENTION_DAYS, SettingsRepo, StorageError,
+    MIN_EVENT_LOG_RETENTION_DAYS, PLATFORM_DATA_RETENTION_DAYS, SettingsRepo, StorageError,
     UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT, action_history_retention_days,
     chat_history_display_limit, chat_history_per_viewer_limit, clamp_action_history_retention_days,
     event_log_retention_days, set_action_history_retention_days, set_chat_history_display_limit,
@@ -403,7 +403,10 @@ impl SettingsStorageView {
         }
 
         let hint = if choice == PerViewerChoice::Unlimited {
-            tr!("settings_storage_per_viewer_limit_unlimited_hint")
+            tr!(
+                "settings_storage_per_viewer_limit_unlimited_hint",
+                days = PLATFORM_DATA_RETENTION_DAYS
+            )
         } else {
             tr!("settings_storage_per_viewer_limit_hint")
         };
@@ -576,7 +579,11 @@ impl SettingsStorageView {
             ))
             .row(self.limit_row(
                 tr!("settings_storage_retention_label"),
-                tr!("settings_storage_retention_hint"),
+                tr!(
+                    "settings_storage_retention_hint",
+                    min = MIN_EVENT_LOG_RETENTION_DAYS.to_string(),
+                    max = MAX_EVENT_LOG_RETENTION_DAYS.to_string()
+                ),
                 Limit::EventLogRetention,
                 palette,
                 density,
@@ -585,12 +592,26 @@ impl SettingsStorageView {
                 tr!("settings_storage_history_retention_label"),
                 tr!(
                     "settings_storage_history_retention_hint",
-                    min = MIN_ACTION_HISTORY_RETENTION_DAYS.to_string()
+                    min = MIN_ACTION_HISTORY_RETENTION_DAYS.to_string(),
+                    max = MAX_ACTION_HISTORY_RETENTION_DAYS.to_string()
                 ),
                 Limit::ActionHistoryRetention,
                 palette,
                 density,
             ))
+            .row(
+                setting_row(
+                    tr!(
+                        "settings_storage_platform_data_notice",
+                        days = PLATFORM_DATA_RETENTION_DAYS
+                    ),
+                    None,
+                    div(),
+                    palette,
+                    density,
+                )
+                .leading(Icon::InfoCircle, palette.info),
+            )
             .in_card(palette)
             .into_any_element()
     }

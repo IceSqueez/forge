@@ -740,13 +740,22 @@ settings_storage_per_viewer_limit_label = Історія чату на гляд�
 settings_storage_per_viewer_limit_hint = Скільки останніх повідомлень кожного глядача зберігати в базі даних.
 settings_storage_per_viewer_limit_custom = Своє
 settings_storage_per_viewer_limit_unlimited = Без ліміту
-settings_storage_per_viewer_limit_unlimited_hint = База даних росте без обмежень.
+settings_storage_per_viewer_limit_unlimited_hint = { $days ->
+    [one] Без ліміту кількості - повідомлення, старші за { $days } день, однаково видаляються.
+    [few] Без ліміту кількості - повідомлення, старші за { $days } дні, однаково видаляються.
+   *[other] Без ліміту кількості - повідомлення, старші за { $days } днів, однаково видаляються.
+}
 settings_storage_display_limit_label = Показувати при відкритті чату
 settings_storage_display_limit_hint = Скільки останніх повідомлень показує чат; старіші зникають. Діє після перезапуску.
 settings_storage_retention_label = Зберігання журналу подій
-settings_storage_retention_hint = Скільки днів зберігати журнал подій у базі даних.
+settings_storage_retention_hint = Скільки днів зберігати журнал подій у базі даних - від { $min } до { $max }.
 settings_storage_history_retention_label = Зберігання історії дій
-settings_storage_history_retention_hint = Скільки днів зберігати історію запусків дій у базі даних - щонайменше { $min }.
+settings_storage_history_retention_hint = Скільки днів зберігати історію запусків дій у базі даних - від { $min } до { $max }.
+settings_storage_platform_data_notice = { $days ->
+    [one] Дані з Twitch, YouTube і Kick зберігаються щонайбільше { $days } день, незалежно від лімітів вище.
+    [few] Дані з Twitch, YouTube і Kick зберігаються щонайбільше { $days } дні, незалежно від лімітів вище.
+   *[other] Дані з Twitch, YouTube і Kick зберігаються щонайбільше { $days } днів, незалежно від лімітів вище.
+}
 
 ## Налаштування → панель черг
 
@@ -2364,6 +2373,11 @@ chat_drawer_whisper_cancel = Скасувати
 chat_drawer_set_tts_voice = Встановити голос TTS...
 chat_drawer_block_tts = Заблокувати TTS
 chat_stat_messages = ПОВІДОМЛЕННЯ
+chat_stat_messages_window = { $days ->
+    [one] Повідомлень за останній день
+    [few] Повідомлень за останні { $days } дні
+   *[other] Повідомлень за останні { $days } днів
+}
 chat_stat_sub = ПІДПИСКА
 chat_stat_sub_yes = Так
 chat_stat_follow = ФОЛОУ
@@ -2615,6 +2629,7 @@ script_editor_run_input_placeholder_example = Введіть значення { 
 ## Integration detail - OBS / quick-action
 
 builtin_disconnect_confirm_hint = Вас буде відключено, і потрібно буде підключитися повторно вручну. Живі події від цієї інтеграції перестануть надходити до цього моменту.
+integration_sign_out_erase_hint = Вихід відкликає доступ forge до { $name } і видаляє збережені для нього повідомлення чату, глядачів, бани та події. Це незворотно. Живі події від { $name } перестануть надходити.
 integration_disconnect_title = Відключити інтеграцію
 integration_settings_coming_soon = Налаштування зʼявляться згодом
 integration_control_failed = Команда керування не виконалася

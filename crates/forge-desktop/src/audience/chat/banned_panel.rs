@@ -20,6 +20,7 @@ use super::platform_gate::platform_is_running;
 use super::restrictions::{ListingTicket, ViewerRestrictions};
 use crate::app::async_bridge::{self, EventBatch};
 use crate::app::navigable_list::{ListCursor, navigable_list};
+use crate::app::runtime_event;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use forge_host::integrations::BuiltinRegistry;
 
@@ -140,11 +141,18 @@ impl BannedPanel {
             while let EventBatch::Ready(batch) =
                 async_bridge::recv_event_batch(&mut subscription).await
             {
+                let erased: Vec<PlatformId> = batch
+                    .iter()
+                    .filter_map(runtime_event::erased_platform)
+                    .collect();
                 let platforms = changed_platforms(&batch);
-                if platforms.is_empty() {
+                if platforms.is_empty() && erased.is_empty() {
                     continue;
                 }
                 let alive = this.update(cx, |this, cx| {
+                    for platform in erased {
+                        this.forget_platform(platform, cx);
+                    }
                     for platform in platforms {
                         this.schedule_relist(platform, cx);
                     }
@@ -154,6 +162,12 @@ impl BannedPanel {
                 }
             }
         })
+    }
+
+    fn forget_platform(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        self.groups.retain(|group| group.platform != platform);
+        self.row_menu = None;
+        self.sync_platforms(cx);
     }
 
     fn platform_running(&self, platform: PlatformId, cx: &App) -> bool {

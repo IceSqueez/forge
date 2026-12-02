@@ -14,8 +14,10 @@ use crate::audience::chat_feed::ChatFeed;
 use crate::audience::chat_viewer_messages::ViewerMessages;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use forge_components::{ActivePresentation, InputEvent, SearchState, TextInput, tr};
+use forge_events::PlatformDataErased;
 use forge_speak_queue::SpeakQueueHandle;
 use forge_storage::{ChatHistoryRepo, ViewerRepo, VoiceAliasRepo};
+use forge_types::PlatformId;
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, Subscription,
     UniformListScrollHandle, Window, prelude::*,
@@ -64,6 +66,7 @@ pub(super) struct ViewerDrawer {
     pub(super) whisper_input: Entity<TextInput>,
     pub(super) feed_changed: tokio::sync::watch::Sender<()>,
     _feed_obs: Subscription,
+    _feed_erased: Subscription,
     _search_sub: Subscription,
     _whisper_sub: Subscription,
     _viewer_messages_obs: Subscription,
@@ -84,6 +87,9 @@ impl ViewerDrawer {
         let drawer_search = SearchState::on_surface(cx, tr!("chat_drawer_search_placeholder"));
         let whisper_input = cx.new(|cx| TextInput::new(tr!("chat_drawer_whisper_placeholder"), cx));
         let feed_obs = cx.observe(&feed, Self::on_feed_changed);
+        let feed_erased = cx.subscribe(&feed, |this, _, erased: &PlatformDataErased, cx| {
+            this.forget_platform(erased.platform_id, cx)
+        });
         let search_sub = cx.subscribe(drawer_search.field(), Self::on_drawer_search_event);
         let whisper_sub = cx.subscribe(&whisper_input, Self::on_whisper_event);
         let viewer_messages = cx.new(|_| ViewerMessages::default());
@@ -120,6 +126,7 @@ impl ViewerDrawer {
             whisper_input,
             feed_changed,
             _feed_obs: feed_obs,
+            _feed_erased: feed_erased,
             _search_sub: search_sub,
             _whisper_sub: whisper_sub,
             _viewer_messages_obs: viewer_messages_obs,
@@ -142,6 +149,35 @@ impl ViewerDrawer {
         self.feed_changed.send_replace(());
         self.refresh_drawer_keys(cx);
         self.absorb_viewer_messages(cx);
+        self.sync_displayed_follow(cx);
+        cx.notify();
+    }
+
+    fn forget_platform(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        let feed = self.feed.clone();
+        self.viewer_messages.update(cx, |messages, cx| {
+            if messages.forget_platform(platform, feed.read(cx)) {
+                cx.notify();
+            }
+        });
+        self.viewers.forget_platform(platform);
+        if self
+            .selected_viewer
+            .as_ref()
+            .is_some_and(|key| key.platform == platform)
+        {
+            self.selected_viewer = None;
+            self.drawer_menu_open = None;
+            self.reset_whisper(cx);
+        }
+        if self
+            .viewer_history
+            .as_ref()
+            .is_some_and(|history| history.view.read(cx).platform() == platform)
+        {
+            self.viewer_history = None;
+        }
+        self.refresh_drawer_keys(cx);
         self.sync_displayed_follow(cx);
         cx.notify();
     }

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use forge_components::{ForgePalette, fmt_display_relative, hash_accent};
 use forge_storage::Viewer;
+use forge_types::PlatformId;
 use gpui::{Rgba, SharedString};
 use time::OffsetDateTime;
 
@@ -94,6 +95,23 @@ impl ViewerDirectory {
             changed = true;
         }
         changed
+    }
+
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
+        if !self
+            .viewers
+            .iter()
+            .any(|viewer| viewer.platform == platform)
+        {
+            return false;
+        }
+        let kept: Vec<Viewer> = std::mem::take(&mut self.viewers)
+            .into_iter()
+            .filter(|viewer| viewer.platform != platform)
+            .collect();
+        self.by_key.clear();
+        self.absorb(kept);
+        true
     }
 
     pub(crate) fn get(&self, key: &AuthorKey) -> Option<&Viewer> {

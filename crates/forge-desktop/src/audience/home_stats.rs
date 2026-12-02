@@ -5,7 +5,7 @@ use forge_components::{ForgePalette, fmt_number, fmt_uptime, tr};
 use forge_events::{Event, EventSource};
 use forge_obs::ObsStreamStats;
 use forge_runtime::{DashboardStats, LiveViewerCount};
-use forge_types::{IntegrationId, PlatformId};
+use forge_types::{DataOrigin, IntegrationId, PlatformId};
 use gpui::{Rgba, SharedString};
 use time::OffsetDateTime;
 
@@ -40,6 +40,7 @@ pub(crate) struct HomeEvent {
     pub name: SharedString,
     pub desc: SharedString,
     pub hue: SourceHue,
+    data_origin: DataOrigin,
 }
 
 impl HomeEvent {
@@ -54,6 +55,7 @@ impl HomeEvent {
             name: event.kind.clone().into(),
             desc: EventLog::summarize(event, typed).into(),
             hue: SourceHue::from_source(event.source),
+            data_origin: event.data_origin,
         })
     }
 }
@@ -201,6 +203,13 @@ impl HomeStats {
         }
         self.recent_events.push_back(home_event);
         true
+    }
+
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
+        let before = self.recent_events.len();
+        self.recent_events
+            .retain(|recent| !recent.data_origin.is_erased_with(platform));
+        self.recent_events.len() != before
     }
 
     pub(crate) fn record_action_done(&mut self) {

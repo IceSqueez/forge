@@ -11,6 +11,7 @@ use forge_components::{
     Icon, KeyActivated, Radius, Spacing, avatar_tile, badge, ghost_button_with_icon, radius,
     spacing, tr,
 };
+use forge_storage::PLATFORM_DATA_RETENTION_DAYS;
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, FontWeight, Rems, Rgba,
     SharedString, Window, div, prelude::*, px,
@@ -261,6 +262,16 @@ impl ViewerDrawer {
                         palette,
                         density,
                         cx,
+                    )
+                    .child(
+                        div()
+                            .font_family(cx.body_family())
+                            .text_size(FONT_XXS)
+                            .text_color(palette.text_faint)
+                            .child(tr!(
+                                "chat_stat_messages_window",
+                                days = PLATFORM_DATA_RETENTION_DAYS
+                            )),
                     )
                     .id("chat-drawer-messages")
                     .cursor_pointer()

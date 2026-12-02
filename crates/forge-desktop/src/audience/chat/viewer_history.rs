@@ -8,6 +8,7 @@ use forge_components::{
 use forge_storage::{
     ChatAuthorKey, ChatAuthorPage, ChatAuthorTally, ChatHistoryCursor, ChatHistoryRepo,
 };
+use forge_types::PlatformId;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, IntoElement, ListAlignment,
     ListScrollEvent, ListSizingBehavior, ListState, Pixels, Rems, Render, Rgba, SharedString,
@@ -120,6 +121,10 @@ fn moderated_ids_by(feed: &ChatFeed, key: &AuthorKey) -> HashSet<SharedString> {
 }
 
 impl ViewerHistory {
+    pub(crate) fn platform(&self) -> PlatformId {
+        self.key.platform
+    }
+
     pub(crate) fn new(
         key: AuthorKey,
         feed: Entity<ChatFeed>,

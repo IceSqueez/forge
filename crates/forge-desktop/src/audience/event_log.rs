@@ -5,7 +5,7 @@ use forge_events::{Event, EventSource};
 use forge_obs::vocabulary::INTEGRATION_ID as OBS_INTEGRATION_ID;
 use forge_registry::TriggerCategory;
 use forge_runtime::timer_every_message;
-use forge_types::{ChatPayload, ChatSegment, IntegrationId};
+use forge_types::{ChatPayload, ChatSegment, DataOrigin, IntegrationId, PlatformId};
 use gpui::SharedString;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -50,6 +50,8 @@ pub(crate) struct EventItem {
     pub categories: Vec<TriggerCategory>,
     #[serde(skip)]
     pub owners: Vec<IntegrationId>,
+    #[serde(skip)]
+    pub data_origin: DataOrigin,
 }
 
 impl EventItem {
@@ -208,6 +210,25 @@ impl EventLog {
         self.causation = EventCausation::default();
     }
 
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
+        let erased = |item: &Arc<EventItem>| item.data_origin.is_erased_with(platform);
+        if !self.items.iter().any(erased) {
+            return false;
+        }
+        let kept: Vec<Arc<EventItem>> = self
+            .items
+            .iter()
+            .filter(|item| !erased(item))
+            .cloned()
+            .collect();
+        self.clear();
+        for item in kept {
+            self.causation.count(&item);
+            self.items.push_back(item);
+        }
+        true
+    }
+
     pub(crate) fn push(&mut self, item: EventItem) {
         if self.paused {
             return;
@@ -262,6 +283,7 @@ impl EventLog {
             typed,
             categories,
             owners,
+            data_origin: event.data_origin,
         }
     }
 

@@ -3,11 +3,12 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use forge_events::{Delivery, Event, EventSubscription};
+use forge_events::{Delivery, Event, EventSubscription, PlatformDataErased};
 use forge_runtime::EventBus;
 use gpui::{AsyncApp, Entity};
 use tokio::sync::Notify;
 
+use crate::app::runtime_event;
 use crate::audience::chat_feed::{ChatFeed, FeedGap};
 use crate::audience::event_loss::EventLoss;
 
@@ -55,9 +56,7 @@ impl FeedInbox {
             event => {
                 self.items.push_back(event);
                 self.queued += 1;
-                while self.queued > self.capacity {
-                    self.evict_oldest();
-                }
+                while self.queued > self.capacity && self.evict_oldest() {}
             }
         }
     }
@@ -77,18 +76,18 @@ impl FeedInbox {
         }
     }
 
-    fn evict_oldest(&mut self) {
+    fn evict_oldest(&mut self) -> bool {
         let victim = self
             .items
             .iter()
             .position(|item| matches!(item, FeedItem::Message(_)))
             .or_else(|| {
-                self.items
-                    .iter()
-                    .position(|item| matches!(item, FeedItem::Annotation(_)))
+                self.items.iter().position(
+                    |item| matches!(item, FeedItem::Annotation(event) if !ChatFeed::is_erasure(event)),
+                )
             });
         let Some(at) = victim else {
-            return;
+            return false;
         };
         let gap = match self.items.remove(at) {
             Some(FeedItem::Message(_)) => FeedGap {
@@ -99,10 +98,11 @@ impl FeedInbox {
                 messages: 0,
                 events: 1,
             },
-            _ => return,
+            _ => return false,
         };
         self.queued -= 1;
         self.place_gap(at, gap);
+        true
     }
 
     fn place_gap(&mut self, at: usize, gap: FeedGap) {
@@ -181,7 +181,14 @@ impl ChatFeedBridge {
                     for item in items {
                         changed |= match item {
                             FeedItem::Message(event) | FeedItem::Annotation(event) => {
-                                feed.apply_event(&event)
+                                match runtime_event::erased_platform(&event) {
+                                    Some(platform_id) => {
+                                        feed.forget_platform(platform_id);
+                                        cx.emit(PlatformDataErased { platform_id });
+                                        true
+                                    }
+                                    None => feed.apply_event(&event),
+                                }
                             }
                             FeedItem::Gap(gap) => feed.record_gap(gap),
                         };

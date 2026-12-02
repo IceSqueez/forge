@@ -1,4 +1,5 @@
 use super::IntegrationDetail;
+use crate::integrations::integration_catalog::chat_platform_of;
 use crate::shared::user_text::resolve_message;
 use forge_components::{
     ActivePresentation, BORDER_THIN, CTA_HOVER_ALPHA, ConfirmTone, Density, FONT_SM, FONT_XS,
@@ -37,9 +38,17 @@ impl IntegrationDetail {
         palette: &ForgePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let hint = if self.sign_out_erases_data() {
+            tr!(
+                "integration_sign_out_erase_hint",
+                name = self.shown.display_name.clone()
+            )
+        } else {
+            tr!("builtin_disconnect_confirm_hint")
+        };
         let card = confirm_modal(
             tr!("integration_disconnect_title"),
-            tr!("builtin_disconnect_confirm_hint"),
+            hint,
             ConfirmTone::Warning,
             palette,
         )
@@ -62,6 +71,11 @@ impl IntegrationDetail {
             .on_dismiss("integration-disconnect-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel_disconnect(cx));
             })
+    }
+
+    fn sign_out_erases_data(&self) -> bool {
+        let id = self.ports.status.id();
+        chat_platform_of(id).is_some() && self.services.sign_out.entry(id).is_some()
     }
 
     pub(super) fn needed_credential_recovery(&self) -> Option<CredentialRecovery> {

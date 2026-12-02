@@ -7,7 +7,7 @@ use forge_types::EventId;
 use time::OffsetDateTime;
 
 use crate::batch::insert_rows;
-use crate::codec::data_origin::event_origin;
+use crate::codec::data_origin::parse_data_origin;
 use crate::codec::epoch::{from_epoch_ms, to_epoch_ms};
 use crate::codec::wire_label::{parse_label, wire_label};
 use crate::error::SqliteStorageError;
@@ -15,7 +15,7 @@ use crate::pool::SqlitePools;
 
 macro_rules! event_log_columns {
     () => {
-        "id, source, kind, timestamp, payload, caused_by, replay"
+        "id, source, kind, timestamp, payload, caused_by, replay, data_origin"
     };
 }
 
@@ -46,7 +46,7 @@ impl EncodedEvent {
             payload: serde_json::to_string(&event.payload).map_err(StorageError::Serialization)?,
             caused_by: event.caused_by.map(|cid| cid.to_string()),
             replay: i64::from(event.replay),
-            data_origin: event_origin(event.source),
+            data_origin: event.data_origin.as_str(),
         })
     }
 }
@@ -60,6 +60,7 @@ struct EventLogRow {
     payload: String,
     caused_by: Option<String>,
     replay: i64,
+    data_origin: String,
 }
 
 fn decode_row(row: EventLogRow) -> Result<Event, SqliteStorageError> {
@@ -84,6 +85,7 @@ fn decode_row(row: EventLogRow) -> Result<Event, SqliteStorageError> {
         caused_by,
         replay: row.replay != 0,
         causation_depth: 0,
+        data_origin: parse_data_origin(&row.data_origin)?,
     })
 }
 

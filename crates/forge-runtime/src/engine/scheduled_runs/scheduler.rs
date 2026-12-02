@@ -21,7 +21,7 @@ use super::request::{ScheduleRequest, ScheduledPlacement};
 use super::waiting::WaitingRuns;
 use crate::services::catalog::Catalog;
 use crate::{EventBus, QueueSchedulerHandle};
-use forge_types::WallClock;
+use forge_types::{DataOrigin, EventId, WallClock};
 
 const COMMAND_CAPACITY: usize = 64;
 
@@ -225,11 +225,13 @@ impl ScheduledRunsTask {
         let Some(target) = self.actions.get(request.target_action_id).await? else {
             return Err(RuntimeError::ScheduleUnknownAction);
         };
-        let replay = [request.cause, request.trigger_event_id]
+        let causes = [request.cause, request.trigger_event_id];
+        let replay = causes
             .into_iter()
             .flatten()
             .any(|event_id| self.path.bus.rehearsal_of(event_id).is_some());
-        let spec = request.into_spec(self.clock.now(), target.name, replay)?;
+        let data_origin = self.data_origin_through(causes);
+        let spec = request.into_spec(self.clock.now(), target.name, replay, data_origin)?;
         self.check_caps(&spec).await?;
         let placement = self.repo.schedule(&spec).await?;
         Ok(ScheduledPlacement {
@@ -237,6 +239,17 @@ impl ScheduledRunsTask {
             due_at: spec.due_at,
             superseded: placement.superseded,
         })
+    }
+
+    fn data_origin_through(&self, causes: [Option<EventId>; 2]) -> DataOrigin {
+        let mut causes = causes.into_iter().flatten().peekable();
+        if causes.peek().is_none() {
+            return DataOrigin::Local;
+        }
+        causes
+            .map(|event_id| self.path.bus.data_origin_of(event_id))
+            .find(|origin| *origin != DataOrigin::Unattributed)
+            .unwrap_or(DataOrigin::Unattributed)
     }
 
     async fn check_caps(&self, spec: &ScheduledRunSpec) -> Result<(), RuntimeError> {

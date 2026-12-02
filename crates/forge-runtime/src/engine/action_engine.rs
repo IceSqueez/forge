@@ -14,9 +14,9 @@ use forge_registry::{
 };
 use forge_storage::{ActionExecution, ActionRepo, ExecutionStatus, HistoryRepo, RunRefusal};
 use forge_types::{
-    Action, ActionId, ArgStack, DEFAULT_QUEUE_ID, EventId, ExecutionContext, ExecutionMetadata,
-    ExecutionOutcome, MessageRef, NamesLanguage, QueueId, RehearsalKind, SubActionOutcome,
-    SubActionStep, UserText, VerbatimText,
+    Action, ActionId, ArgStack, DEFAULT_QUEUE_ID, DataOrigin, EventId, ExecutionContext,
+    ExecutionMetadata, ExecutionOutcome, MessageRef, NamesLanguage, QueueId, RehearsalKind,
+    SubActionOutcome, SubActionStep, UserText, VerbatimText,
 };
 use time::OffsetDateTime;
 use tokio::sync::{mpsc, oneshot};
@@ -315,6 +315,7 @@ impl ActionEngine {
             .into_event(EventSource::Core, Some(req.trigger_event_id)),
         );
         let started_at = OffsetDateTime::now_utc();
+        let data_origin = self.run_data_origin(&req, origin.as_ref());
         let ctx = ExecutionContext {
             action_id: req.action_id,
             metadata: run_metadata(origin, &req, self.rehearsal_of(&req)),
@@ -323,6 +324,7 @@ impl ActionEngine {
             completed_at: Some(started_at),
             telemetry: Vec::new(),
             outcome: ExecutionOutcome::Failed(failure.into()),
+            data_origin,
         };
         self.history.record(ctx, None);
     }
@@ -332,6 +334,7 @@ impl ActionEngine {
         action: &Action,
         trigger_event_id: EventId,
         metadata: ExecutionMetadata,
+        data_origin: DataOrigin,
         arg_stack: ArgStack,
         started_at: OffsetDateTime,
     ) {
@@ -360,6 +363,7 @@ impl ActionEngine {
             outcome: ExecutionOutcome::Failed(
                 core_messages::run_depth_exceeded(MAX_CAUSATION_DEPTH).into(),
             ),
+            data_origin,
         };
         self.history.record(ctx, None);
     }
@@ -392,6 +396,7 @@ impl ActionEngine {
         };
 
         let rehearsal = self.rehearsal_of(&req);
+        let data_origin = self.run_data_origin(&req, origin.as_ref());
         let metadata = run_metadata(origin, &req, rehearsal);
         let arg_stack = req.initial_args;
         let started_at = OffsetDateTime::now_utc();
@@ -403,6 +408,7 @@ impl ActionEngine {
                 &action,
                 req.trigger_event_id,
                 metadata,
+                data_origin,
                 arg_stack,
                 started_at,
             );
@@ -417,6 +423,7 @@ impl ActionEngine {
             completed_at: None,
             telemetry: Vec::new(),
             outcome: ExecutionOutcome::Success,
+            data_origin,
         };
 
         let (start_event_id, _lineage) =
@@ -446,6 +453,17 @@ impl ActionEngine {
         let outcome = ctx.outcome.clone();
         self.finish_run(&action, ctx, manual_test, start_event_id);
         RunEnd::Finished(outcome)
+    }
+
+    fn run_data_origin(
+        &self,
+        req: &ExecutionRequest,
+        scheduled: Option<&ScheduledOrigin>,
+    ) -> DataOrigin {
+        scheduled.map_or_else(
+            || self.bus.data_origin_of(req.trigger_event_id),
+            ScheduledOrigin::data_origin,
+        )
     }
 
     fn rehearsal_of(&self, req: &ExecutionRequest) -> Option<RehearsalKind> {
@@ -625,6 +643,7 @@ async fn run_quick_action(
     .into_event(EventSource::Core, req.caused_by);
     let run_event_id = run_event.id;
     let _step_lineage = bus.publish_held(run_event);
+    let data_origin = bus.data_origin_of(run_event_id);
 
     let stack = ArgStack::new().with_names_language(language);
     let executor = GatedLeafExecutor::new(integrations.clone(), cancel.clone());
@@ -696,6 +715,7 @@ async fn run_quick_action(
         completed_at: Some(completed_at),
         telemetry: vec![telemetry],
         outcome: run_outcome,
+        data_origin,
     };
     history.record(ctx, None);
     #[expect(

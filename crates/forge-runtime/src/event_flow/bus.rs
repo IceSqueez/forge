@@ -17,7 +17,7 @@ use forge_events::{
 };
 use forge_registry::TriggerRegistry;
 use forge_storage::EventLogRepo;
-use forge_types::{EventId, RecoverMutex, RehearsalKind};
+use forge_types::{DataOrigin, EventId, RecoverMutex, RehearsalKind};
 use futures_util::FutureExt;
 use futures_util::future::Shared;
 use std::collections::HashMap;
@@ -52,11 +52,13 @@ pub struct EventBus {
     held_lineages: Mutex<HashMap<EventId, Lineage>>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Lineage {
     depth: u16,
     replay: bool,
     rehearsal: bool,
+    data_origin: DataOrigin,
+    platform_sourced: bool,
 }
 
 impl Lineage {
@@ -65,6 +67,8 @@ impl Lineage {
             depth: event.causation_depth,
             replay: event.replay,
             rehearsal: event.is_rehearsal(),
+            data_origin: event.data_origin,
+            platform_sourced: event.source.to_platform_id().is_some(),
         }
     }
 
@@ -73,11 +77,18 @@ impl Lineage {
             depth: self.depth.max(parent.depth),
             replay: self.replay || parent.replay,
             rehearsal: self.rehearsal || parent.rehearsal,
+            data_origin: if self.platform_sourced {
+                self.data_origin
+            } else {
+                parent.data_origin
+            },
+            platform_sourced: self.platform_sourced,
         }
     }
 
     fn stamp(self, event: &mut Event) {
         event.replay = self.replay;
+        event.data_origin = self.data_origin;
         if self.rehearsal && !event.is_rehearsal() {
             event.mark_test_in_object_payload();
         }
@@ -255,12 +266,20 @@ impl EventBus {
 
     pub(crate) fn causation_depth(&self, event_id: EventId) -> u16 {
         let ring = self.ring.lock_recover();
-        self.lineage_of(event_id, &ring).depth
+        self.lineage_of(event_id, &ring)
+            .map_or(0, |lineage| lineage.depth)
     }
 
     pub(crate) fn rehearsal_of(&self, event_id: EventId) -> Option<RehearsalKind> {
         let ring = self.ring.lock_recover();
-        self.lineage_of(event_id, &ring).rehearsal_kind()
+        self.lineage_of(event_id, &ring)
+            .and_then(Lineage::rehearsal_kind)
+    }
+
+    pub(crate) fn data_origin_of(&self, event_id: EventId) -> DataOrigin {
+        let ring = self.ring.lock_recover();
+        self.lineage_of(event_id, &ring)
+            .map_or(DataOrigin::Unattributed, |lineage| lineage.data_origin)
     }
 
     pub(crate) fn hold_lineage(&self, event: &Event) -> LineageHold<'_> {
@@ -275,16 +294,18 @@ impl EventBus {
 
     fn lineage_with_parent(&self, event: &Event, ring: &EventRing) -> Lineage {
         let own = Lineage::of(event);
-        match event.caused_by {
-            Some(parent) => own.inheriting(self.lineage_of(parent, ring)),
+        match event
+            .caused_by
+            .and_then(|parent| self.lineage_of(parent, ring))
+        {
+            Some(parent) => own.inheriting(parent),
             None => own,
         }
     }
 
-    fn lineage_of(&self, event_id: EventId, ring: &EventRing) -> Lineage {
+    fn lineage_of(&self, event_id: EventId, ring: &EventRing) -> Option<Lineage> {
         let held = self.held_lineages.lock_recover().get(&event_id).copied();
         held.or_else(|| ring.get(event_id).map(|event| Lineage::of(event)))
-            .unwrap_or_default()
     }
 
     pub fn recent(&self, limit: usize) -> Vec<Event> {
@@ -347,6 +368,7 @@ impl EventBus {
             caused_by: original.caused_by,
             replay: true,
             causation_depth: 0,
+            data_origin: original.data_origin,
         };
 
         self.publish(replayed);

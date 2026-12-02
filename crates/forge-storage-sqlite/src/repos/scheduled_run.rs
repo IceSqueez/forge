@@ -9,7 +9,7 @@ use forge_types::{ActionId, EventId, Variant};
 use sqlx::SqliteConnection;
 use time::OffsetDateTime;
 
-use crate::codec::data_origin::origin_through_trigger_event;
+use crate::codec::data_origin::parse_data_origin;
 use crate::codec::epoch::{from_epoch_ms, to_epoch_ms};
 use crate::codec::wire_label::parse_label;
 use crate::error::SqliteStorageError;
@@ -26,7 +26,7 @@ const STATE_FAILED: &str = "failed";
 
 macro_rules! columns {
     () => {
-        "id, target_action_id, due_at, key, missed_policy, skip_late_ms, args, scheduled_by_action, scheduled_by_run, trigger_event_id, replay, scheduled_at, label, state, outcome_reason, resolved_at"
+        "id, target_action_id, due_at, key, missed_policy, skip_late_ms, args, scheduled_by_action, scheduled_by_run, trigger_event_id, replay, scheduled_at, label, state, outcome_reason, resolved_at, data_origin"
     };
 }
 
@@ -117,6 +117,7 @@ struct ScheduledRunRow {
     state: String,
     outcome_reason: Option<String>,
     resolved_at: Option<i64>,
+    data_origin: String,
 }
 
 fn decode_row(row: ScheduledRunRow) -> Result<ScheduledRun, StorageError> {
@@ -146,6 +147,7 @@ fn decode_row(row: ScheduledRunRow) -> Result<ScheduledRun, StorageError> {
             replay: row.replay,
             scheduled_at: from_epoch_ms(row.scheduled_at)?,
             label: row.label,
+            data_origin: parse_data_origin(&row.data_origin)?,
         },
         state: parse_state(&row.state)?,
         outcome_reason: row
@@ -297,7 +299,7 @@ impl ScheduledRunRepo for SqliteScheduledRunRepo {
         .bind(to_epoch_ms(spec.scheduled_at))
         .bind(&spec.label)
         .bind(STATE_PENDING)
-        .bind(origin_through_trigger_event(trigger_event_id.as_deref()))
+        .bind(spec.data_origin.as_str())
         .fetch_one(&mut *tx)
         .await
         .map_err(SqliteStorageError::Sqlx)?;

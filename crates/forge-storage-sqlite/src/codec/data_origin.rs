@@ -1,18 +1,8 @@
-use forge_events::EventSource;
-use forge_types::PlatformId;
+use forge_types::DataOrigin;
 
-pub(crate) const LOCAL_ORIGIN: &str = "local";
-pub(crate) const UNATTRIBUTED_ORIGIN: &str = "unattributed";
+use crate::error::SqliteStorageError;
 
-pub(crate) fn event_origin(source: EventSource) -> &'static str {
-    source
-        .to_platform_id()
-        .map_or(UNATTRIBUTED_ORIGIN, PlatformId::as_str)
-}
-
-pub(crate) fn origin_through_trigger_event(trigger_event_id: Option<&str>) -> &'static str {
-    match trigger_event_id {
-        Some(_) => UNATTRIBUTED_ORIGIN,
-        None => LOCAL_ORIGIN,
-    }
+pub(crate) fn parse_data_origin(raw: &str) -> Result<DataOrigin, SqliteStorageError> {
+    DataOrigin::from_label(raw)
+        .ok_or_else(|| SqliteStorageError::Decode(format!("unknown data origin '{raw}'")))
 }

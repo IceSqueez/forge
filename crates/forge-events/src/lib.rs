@@ -50,7 +50,7 @@ pub use typed::TypedEvent;
 
 use std::fmt;
 
-use forge_types::EventId;
+use forge_types::{DataOrigin, EventId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -69,6 +69,8 @@ pub struct Event {
     pub replay: bool,
     #[serde(default)]
     pub causation_depth: u16,
+    #[serde(default)]
+    pub data_origin: DataOrigin,
 }
 
 impl fmt::Debug for Event {
@@ -81,6 +83,7 @@ impl fmt::Debug for Event {
             .field("caused_by", &self.caused_by)
             .field("replay", &self.replay)
             .field("causation_depth", &self.causation_depth)
+            .field("data_origin", &self.data_origin)
             .finish_non_exhaustive()
     }
 }
@@ -96,6 +99,7 @@ impl Event {
             caused_by: None,
             replay: false,
             causation_depth: 0,
+            data_origin: source.platform_origin_or(DataOrigin::Local),
         }
     }
 
@@ -107,6 +111,7 @@ impl Event {
     ) -> Self {
         Self {
             caused_by: Some(parent),
+            data_origin: source.platform_origin_or(DataOrigin::Unattributed),
             ..Self::new(source, kind, payload)
         }
     }

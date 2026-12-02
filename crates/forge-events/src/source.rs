@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use forge_types::PlatformId;
+use forge_types::{DataOrigin, PlatformId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -86,6 +86,11 @@ impl EventSource {
             | Self::Audio
             | Self::Donation => None,
         }
+    }
+
+    pub fn platform_origin_or(self, otherwise: DataOrigin) -> DataOrigin {
+        self.to_platform_id()
+            .map_or(otherwise, DataOrigin::Platform)
     }
 }
 

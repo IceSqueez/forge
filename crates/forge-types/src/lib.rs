@@ -1,6 +1,7 @@
 mod action;
 mod clock;
 mod data_flow;
+mod data_origin;
 mod date_pattern;
 mod datetime_text;
 mod donation;
@@ -35,6 +36,7 @@ mod variant;
 pub use action::{Action, ExecutionMode};
 pub use clock::{MonotonicClock, SystemMonotonicClock, SystemWallClock, WallClock};
 pub use data_flow::{DeclaredVariable, SynthesisHint, VariableSchema};
+pub use data_origin::DataOrigin;
 pub use date_pattern::{
     DatePattern, NamesLanguage, ParsedPattern, PatternZone, shared_date_pattern,
 };

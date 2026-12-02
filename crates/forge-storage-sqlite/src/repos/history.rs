@@ -6,7 +6,6 @@ use forge_types::{ActionId, ExecutionContext, ExecutionMetadata};
 use time::OffsetDateTime;
 
 use crate::batch::insert_rows;
-use crate::codec::data_origin::origin_through_trigger_event;
 use crate::codec::epoch::{from_epoch_ms, to_epoch_ms};
 use crate::codec::wire_label::{parse_label, wire_label};
 use crate::error::SqliteStorageError;
@@ -55,7 +54,6 @@ impl EncodedRun {
         };
         Ok(Self {
             action_id: ctx.action_id.to_string(),
-            data_origin: origin_through_trigger_event(event_id.as_deref()),
             event_id,
             started_at_ms: to_epoch_ms(ctx.started_at),
             duration_ms: ctx
@@ -68,6 +66,7 @@ impl EncodedRun {
             outcome: wire_label(&ctx.outcome)?,
             rehearsal: ctx.metadata.is_rehearsal(),
             context: serde_json::to_string(ctx).map_err(StorageError::Serialization)?,
+            data_origin: ctx.data_origin.as_str(),
         })
     }
 }

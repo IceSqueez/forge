@@ -1,3 +1,4 @@
+use crate::data_origin::DataOrigin;
 use crate::date_pattern::{NamesLanguage, render_inline_pattern};
 use crate::ids::{ActionId, EventId};
 use crate::integration::IntegrationId;
@@ -271,6 +272,8 @@ pub struct ExecutionContext {
     pub completed_at: Option<OffsetDateTime>,
     pub telemetry: Vec<SubActionTelemetry>,
     pub outcome: ExecutionOutcome,
+    #[serde(default)]
+    pub data_origin: DataOrigin,
 }
 
 #[cfg(test)]

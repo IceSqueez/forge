@@ -2384,13 +2384,26 @@ pub(crate) mod tests {
         let (handle, addr) = make_server(false, MemCreds::with_token(BEARER_TOKEN)).await;
         let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
 
-        futures_util::SinkExt::send(
+        let sent = futures_util::SinkExt::send(
             &mut session,
             ClientMessage::Binary(vec![0_u8; PROTOCOL_LIMIT + 1].into()),
         )
-        .await
-        .expect("send frame");
-        let ending = next_message(&mut session).await;
+        .await;
+        let ending = match sent {
+            Ok(()) => next_message(&mut session).await,
+            Err(refused_mid_write) => {
+                assert!(
+                    matches!(
+                        refused_mid_write,
+                        tokio_tungstenite::tungstenite::Error::Io(_)
+                            | tokio_tungstenite::tungstenite::Error::ConnectionClosed
+                            | tokio_tungstenite::tungstenite::Error::AlreadyClosed
+                    ),
+                    "the oversized frame failed to send for a reason other than the refusal"
+                );
+                None
+            }
+        };
 
         assert!(
             !matches!(ending, Some(ClientMessage::Text(_))),

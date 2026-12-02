@@ -260,3 +260,46 @@ fn failed(error: &TransferError) -> RestoreRollback {
         error: error.to_string(),
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    use forge_paths::BACKUPS_DIR_NAME;
+
+    use super::*;
+    use crate::bundle::category::BackupCategory;
+
+    fn committed_journal(data_dir: &Path, snapshot_name: &OsStr) -> RestoreJournal {
+        RestoreJournal {
+            format: 1,
+            phase: RestorePhase::Committed,
+            staging_dir: restore_staging_root(data_dir).join("staged"),
+            snapshot_dir: data_dir.join(BACKUPS_DIR_NAME).join(snapshot_name),
+            credentials_key: credentials_key_path_in(data_dir),
+            original_key: false,
+            staged_entries: Vec::new(),
+            staged_key: false,
+            categories: BackupCategory::all(),
+        }
+    }
+
+    #[test]
+    fn a_commit_whose_pre_restore_dir_name_is_not_utf8_still_requests_the_live_age_out() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let snapshot_name = OsStr::from_bytes(b"forge-pre-restore-\xff");
+
+        let outcome = commit(
+            data_dir.path(),
+            committed_journal(data_dir.path(), snapshot_name),
+        );
+
+        let marker = std::fs::read(data_dir.path().join(RESTORE_AGE_OUT_MARKER_FILE_NAME));
+        assert!(
+            matches!(outcome, Ok(RestoreOutcome::Applied { .. })),
+            "{outcome:?}"
+        );
+        assert_eq!(marker.unwrap(), b"");
+    }
+}

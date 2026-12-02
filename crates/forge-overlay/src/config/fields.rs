@@ -14,7 +14,7 @@ pub(crate) fn shared_fields() -> Vec<SectionedField> {
             FormField::Text {
                 key: HEADLINE,
                 label: "Headline",
-                placeholder: "Thanks for the sub!",
+                placeholder: "e.g. %user_name% subscribed",
             },
         ),
         delivered_in(
@@ -22,7 +22,7 @@ pub(crate) fn shared_fields() -> Vec<SectionedField> {
             FormField::Text {
                 key: SUBLINE,
                 label: "Subline",
-                placeholder: "Three months subscribed",
+                placeholder: "e.g. Welcome to the crew",
             },
         ),
     ];
@@ -137,7 +137,7 @@ pub(crate) fn author_field() -> SectionedField {
         FormField::Text {
             key: AUTHOR,
             label: "Author",
-            placeholder: "PixelPal",
+            placeholder: "e.g. %user_name%",
         },
     )
 }
@@ -159,7 +159,7 @@ pub(crate) fn badges_field() -> SectionedField {
         FormField::Text {
             key: BADGES,
             label: "Badges",
-            placeholder: "MOD",
+            placeholder: "e.g. MOD",
         },
     )
 }
@@ -170,7 +170,7 @@ pub(crate) fn message_field() -> SectionedField {
         FormField::Text {
             key: MESSAGE,
             label: "Message",
-            placeholder: "hey chat!",
+            placeholder: "e.g. %message_text%",
         },
     )
 }
@@ -214,7 +214,7 @@ pub(crate) fn chat_event_field() -> SectionedField {
         FormField::Text {
             key: EVENT,
             label: "Event",
-            placeholder: "Raid",
+            placeholder: "e.g. Raid",
         },
     )
 }
@@ -370,7 +370,7 @@ pub(crate) fn label_field() -> SectionedField {
         FormField::Text {
             key: LABEL,
             label: "Label",
-            placeholder: "Sub goal",
+            placeholder: "e.g. Sub goal",
         },
     )
 }
@@ -381,7 +381,7 @@ pub(crate) fn value_field() -> SectionedField {
         FormField::Text {
             key: VALUE,
             label: "Current value",
-            placeholder: "42",
+            placeholder: "e.g. 42",
         },
     )
 }
@@ -392,7 +392,7 @@ pub(crate) fn target_field() -> SectionedField {
         FormField::Text {
             key: TARGET,
             label: "Target",
-            placeholder: "100",
+            placeholder: "e.g. 100",
         },
     )
 }

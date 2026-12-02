@@ -1,7 +1,51 @@
-use forge_speak_queue::{SpeakCommand, SpeakQueueHandle};
+use forge_speak_queue::{AliasKey, SpeakCommand, SpeakQueueHandle};
 use forge_speech_types::{AliasId, VoiceAlias};
 use forge_speech_types::{AliasState, EngineId, VoiceId};
-use forge_storage::{StorageError, VoiceAliasRepo};
+use forge_storage::{StorageError, ViewerRepo, VoiceAliasRepo};
+
+pub(crate) struct ListedAlias {
+    pub alias: VoiceAlias,
+    pub known_viewer: bool,
+}
+
+pub(crate) async fn list_aliases(
+    repo: &dyn VoiceAliasRepo,
+    viewers: &dyn ViewerRepo,
+) -> Result<Vec<ListedAlias>, StorageError> {
+    let aliases = repo.list().await?;
+    let mut listed = Vec::with_capacity(aliases.len());
+    for alias in aliases {
+        let key = AliasKey::parse(&alias.alias_key);
+        let known_viewer = match key.platform {
+            Some(platform) => viewers.get(platform, &key.handle).await?.is_some(),
+            None => false,
+        };
+        listed.push(ListedAlias {
+            alias,
+            known_viewer,
+        });
+    }
+    Ok(listed)
+}
+
+pub(crate) async fn viewer_id_key(
+    viewers: &dyn ViewerRepo,
+    typed_key: String,
+) -> Result<String, StorageError> {
+    let typed = AliasKey::parse(&typed_key);
+    let wanted = typed.handle.to_lowercase();
+    let known = viewers.list().await?;
+    let mut named = known.into_iter().filter(|viewer| {
+        typed
+            .platform
+            .is_none_or(|platform| platform == viewer.platform)
+            && viewer.username.to_lowercase() == wanted
+    });
+    Ok(match (named.next(), named.next()) {
+        (Some(viewer), None) => AliasKey::new(Some(viewer.platform), &viewer.viewer_id).to_stored(),
+        _ => typed_key,
+    })
+}
 
 pub(crate) async fn save_alias(
     repo: &dyn VoiceAliasRepo,
@@ -9,7 +53,15 @@ pub(crate) async fn save_alias(
     alias: &VoiceAlias,
     replaces_existing: bool,
 ) -> Result<VoiceAlias, StorageError> {
-    let stored = repo.upsert(alias).await?;
+    let upserted = repo.upsert(alias).await?;
+    let stored = match repo.find_by_alias_key(&upserted.alias_key).await {
+        Ok(Some(stored)) => stored,
+        Ok(None) => upserted,
+        Err(error) => {
+            tracing::warn!(%error, "saved voice alias could not be read back for its viewer name");
+            upserted
+        }
+    };
     if let Some(handle) = speak {
         if replaces_existing
             && let Err(e) = handle

@@ -261,6 +261,10 @@ impl AliasForm {
         self.editing.is_some()
     }
 
+    pub(crate) fn names_the_viewer(&self) -> bool {
+        self.locked_key.is_none()
+    }
+
     pub(crate) fn set_saving(&mut self, saving: bool, cx: &mut Context<Self>) {
         self.saving = saving;
         cx.notify();
@@ -668,7 +672,7 @@ fn form_to_alias(form: &AliasForm, cx: &App) -> VoiceAlias {
             .locked_key
             .clone()
             .unwrap_or_else(|| AliasKey::new(form.platform.kind(), &viewer).to_stored()),
-        viewer_name: viewer,
+        viewer_name: String::new(),
         engine_id: EngineId(engine),
         voice_id: VoiceId(form.voice.clone()),
         pitch_semitones: pitch,

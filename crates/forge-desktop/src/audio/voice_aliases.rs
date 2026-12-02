@@ -35,7 +35,7 @@ use crate::audio::voice_alias_form::{
     AliasForm, AliasFormEvent, AliasIdentity, AliasScope, AliasValues, alias_key_scope,
     format_optional_number,
 };
-use crate::audio::voice_alias_store::save_alias;
+use crate::audio::voice_alias_store::{ListedAlias, list_aliases, save_alias, viewer_id_key};
 use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
@@ -127,6 +127,7 @@ struct AliasRow {
     pitch_semitones: Option<f32>,
     rate_multiplier: Option<f32>,
     blocked: bool,
+    known_viewer: bool,
 }
 
 pub(crate) struct VoiceAliasesView {
@@ -256,7 +257,9 @@ impl VoiceAliasesView {
         async_bridge::run_async(
             &self.rt_handle,
             async move {
-                let aliases = repo.list().await.map_err(RepoFailure::from)?;
+                let aliases = list_aliases(repo.as_ref(), viewer_repo.as_ref())
+                    .await
+                    .map_err(RepoFailure::from)?;
                 let viewers = viewer_repo.count().await.map_err(RepoFailure::from)?;
                 Ok::<_, RepoFailure>((aliases, viewers))
             },
@@ -270,7 +273,7 @@ impl VoiceAliasesView {
 
     fn spawn_write(
         &self,
-        work: impl Future<Output = Result<Vec<VoiceAlias>, RepoFailure>> + Send + 'static,
+        work: impl Future<Output = Result<Vec<ListedAlias>, RepoFailure>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         async_bridge::run_async(
@@ -284,18 +287,18 @@ impl VoiceAliasesView {
         );
     }
 
-    fn apply_loaded(&mut self, aliases: Vec<VoiceAlias>, viewers: u64, cx: &mut Context<Self>) {
+    fn apply_loaded(&mut self, aliases: Vec<ListedAlias>, viewers: u64, cx: &mut Context<Self>) {
         self.viewer_count = usize::try_from(viewers).unwrap_or(usize::MAX);
         self.set_roster(aliases);
         cx.notify();
     }
 
-    fn apply_aliases(&mut self, aliases: Vec<VoiceAlias>, cx: &mut Context<Self>) {
+    fn apply_aliases(&mut self, aliases: Vec<ListedAlias>, cx: &mut Context<Self>) {
         self.set_roster(aliases);
         cx.notify();
     }
 
-    fn set_roster(&mut self, aliases: Vec<VoiceAlias>) {
+    fn set_roster(&mut self, aliases: Vec<ListedAlias>) {
         self.total_count = aliases.len();
         self.aliases = aliases.into_iter().map(row_from_alias).collect();
         self.rebuild_visible();
@@ -469,8 +472,6 @@ impl VoiceAliasesView {
         let Some(row) = self.row_by_id(id) else {
             return;
         };
-        let id_keyed =
-            row.viewer_id != AliasKey::new(row.platform.kind(), &row.viewer_name).to_stored();
         let identity = AliasIdentity {
             key: row.viewer_id.clone(),
             name: row.viewer_name.clone(),
@@ -490,7 +491,7 @@ impl VoiceAliasesView {
             AliasForm::new(
                 Some(id),
                 Some(identity),
-                id_keyed,
+                row.known_viewer,
                 values,
                 roster,
                 voices,
@@ -534,16 +535,25 @@ impl VoiceAliasesView {
         cx.notify();
 
         let repo = Arc::clone(&self.repo);
+        let viewer_repo = Arc::clone(&self.viewer_repo);
         let speak = self.speak.clone();
-        let replaces_existing = self
-            .form
-            .as_ref()
-            .is_some_and(|form| form.read(cx).is_editing());
+        let (replaces_existing, typed_viewer) = self.form.as_ref().map_or((false, false), |form| {
+            let form = form.read(cx);
+            (form.is_editing(), form.names_the_viewer())
+        });
         async_bridge::run_async(
             &self.rt_handle,
             async move {
+                let alias = if typed_viewer {
+                    VoiceAlias {
+                        alias_key: viewer_id_key(viewer_repo.as_ref(), alias.alias_key).await?,
+                        ..alias
+                    }
+                } else {
+                    alias
+                };
                 save_alias(repo.as_ref(), speak.as_ref(), &alias, replaces_existing).await?;
-                repo.list().await
+                list_aliases(repo.as_ref(), viewer_repo.as_ref()).await
             },
             |this, result, cx| match result {
                 Ok(aliases) => {
@@ -622,6 +632,7 @@ impl VoiceAliasesView {
         cx.notify();
 
         let repo = Arc::clone(&self.repo);
+        let viewer_repo = Arc::clone(&self.viewer_repo);
         let speak = self.speak.clone();
         self.spawn_write(
             async move {
@@ -631,7 +642,9 @@ impl VoiceAliasesView {
                 {
                     tracing::warn!(error = %e, "voice alias hot-reload (remove) failed");
                 }
-                repo.list().await.map_err(RepoFailure::from)
+                list_aliases(repo.as_ref(), viewer_repo.as_ref())
+                    .await
+                    .map_err(RepoFailure::from)
             },
             cx,
         );
@@ -645,21 +658,19 @@ impl VoiceAliasesView {
     }
 }
 
-fn row_from_alias(a: VoiceAlias) -> AliasRow {
+fn row_from_alias(listed: ListedAlias) -> AliasRow {
+    let ListedAlias {
+        alias: a,
+        known_viewer,
+    } = listed;
     let engine = a.engine_id.0;
     let engine_label = engine_display_name(&engine).to_owned();
     let voice = a.voice_id.0;
-    let key = AliasKey::parse(&a.alias_key);
-    let platform = alias_key_scope(&key);
-    let named = AliasKey::parse(&a.viewer_name);
-    let viewer_name = match named.platform {
-        Some(_) if named.platform == key.platform => named.handle,
-        _ => a.viewer_name,
-    };
+    let platform = alias_key_scope(&AliasKey::parse(&a.alias_key));
     AliasRow {
         id: a.id,
         viewer_id: a.alias_key,
-        viewer_name,
+        viewer_name: a.viewer_name,
         platform,
         engine_id: engine,
         engine_label,
@@ -667,6 +678,7 @@ fn row_from_alias(a: VoiceAlias) -> AliasRow {
         pitch_semitones: a.pitch_semitones,
         rate_multiplier: a.rate_multiplier,
         blocked: matches!(a.state, AliasState::Blocked),
+        known_viewer,
     }
 }
 

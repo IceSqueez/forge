@@ -12,6 +12,7 @@ mod credential_reseal_v063;
 mod error;
 #[cfg(feature = "settings-test-support")]
 mod foreign_settings;
+mod platform_age_out;
 mod platform_erasure;
 mod pool;
 mod provider;

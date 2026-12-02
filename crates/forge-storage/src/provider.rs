@@ -11,7 +11,7 @@ use crate::{
     UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
 
-pub const EXPECTED_SCHEMA_VERSION: u32 = 83;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 84;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
 const WAL_SUFFIX: &str = "-wal";

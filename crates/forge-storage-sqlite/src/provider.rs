@@ -24,6 +24,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 
 use crate::error::SqliteStorageError;
+use crate::platform_age_out::PlatformAgeOut;
 use crate::pool::SqlitePools;
 use crate::pool::connect_pools;
 use crate::repos::media_orphans::{OrphanedBlob, remove_unreferenced_blobs};
@@ -231,6 +232,7 @@ impl SqliteBackend {
                 script: Arc::new(SqliteScriptRepo::new(pool.clone())),
                 settings: Arc::clone(&settings) as Arc<dyn SettingsRepo>,
                 scheduled_run: Arc::clone(&scheduled_run),
+                platform_data: PlatformAgeOut::new(pool.clone(), scheduled_run_revision.clone()),
             },
             prune_interval,
             RetentionSignals {

@@ -118,8 +118,8 @@ impl BanLedgerRepo for SqliteBanLedgerRepo {
         sqlx::query(concat!(
             "INSERT OR REPLACE INTO ban_ledger (",
             entry_columns!(),
-            ")
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            ", last_reported_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ))
         .bind(merged.key.platform.as_str())
         .bind(&merged.key.channel_id)
@@ -131,6 +131,7 @@ impl BanLedgerRepo for SqliteBanLedgerRepo {
         .bind(merged.expires_at.map(to_epoch_ms))
         .bind(&merged.platform_ban_id)
         .bind(merged.origin.as_str())
+        .bind(now_ms)
         .execute(&mut *tx)
         .await
         .map_err(SqliteStorageError::Sqlx)?;

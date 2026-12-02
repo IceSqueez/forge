@@ -5,13 +5,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_storage::settings::core_settings;
 use forge_storage::{
-    ActionRepo, DEFAULT_EVENT_LOG_RETENTION_DAYS, RowClasses, RowGate, ScheduledRunRepo,
-    ScriptRepo, SettingRow, SettingsRepo, StorageError, action_history_retention_days,
-    clamp_action_history_retention_days, event_log_retention_days,
+    ActionRepo, DEFAULT_EVENT_LOG_RETENTION_DAYS, PLATFORM_DATA_RETENTION_DAYS, RowClasses,
+    RowGate, ScheduledRunRepo, ScriptRepo, SettingRow, SettingsRepo, StorageError,
+    action_history_retention_days, clamp_action_history_retention_days, event_log_retention_days,
 };
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
 
+use crate::platform_age_out::{PlatformAgeOut, PlatformStore};
 use crate::repos::{SqliteEventLogRepo, SqliteHistoryRepo, SqliteSettingsRepo};
 
 const FIRST_SWEEP_DELAY: Duration = Duration::from_secs(30);
@@ -30,6 +31,7 @@ pub(crate) struct RetentionTargets {
     pub(crate) script: Arc<dyn ScriptRepo>,
     pub(crate) settings: Arc<dyn SettingsRepo>,
     pub(crate) scheduled_run: Arc<dyn ScheduledRunRepo>,
+    pub(crate) platform_data: PlatformAgeOut,
 }
 
 #[derive(Clone, Copy)]
@@ -139,7 +141,18 @@ async fn sweep(
             .prune_resolved_before(cutoff, chunk_rows)
             .await
     })
-    .await
+    .await?;
+
+    let platform_cutoff = now - time::Duration::days(i64::from(PLATFORM_DATA_RETENTION_DAYS));
+    for store in PlatformStore::ALL {
+        prune_in_chunks(store.table(), signals, |chunk_rows| {
+            targets
+                .platform_data
+                .prune_chunk_before(store, platform_cutoff, chunk_rows)
+        })
+        .await?;
+    }
+    Ok(())
 }
 
 async fn prune_in_chunks<F, Fut, E>(

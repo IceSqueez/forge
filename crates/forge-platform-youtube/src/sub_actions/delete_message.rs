@@ -1,14 +1,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_events::Event;
 use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
     TextEditor, TextField, TypedField,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionOutcome, SubActionTelemetry};
 
 use super::step_failure;
+use crate::chat::chat_poller::events::tombstone_event;
 use crate::chat::send_chat::YouTubeSendChat;
 use crate::vocabulary::{config_keys, messages, sub_action_ids};
 
@@ -84,6 +86,15 @@ impl SubActionRunner for DeleteMessageRunner {
         }
 
         let outcome = step_failure::outcome(&self.sender.delete(&message_id).await);
+        if matches!(outcome, SubActionOutcome::Success) {
+            let deleted = tombstone_event(message_id);
+            ctx.publisher.publish(Event::child_of(
+                deleted.source,
+                deleted.kind,
+                deleted.payload,
+                ctx.parent_event_id,
+            ));
+        }
         (timer.finish(outcome), None)
     }
 }

@@ -643,4 +643,38 @@ pub(crate) mod tests {
 
         assert_eq!(listed, vec![live_id(PlatformId::Kick)]);
     }
+
+    #[test]
+    fn reach_answers_only_for_a_platform_with_a_wired_revoker() {
+        let creds = Arc::new(MemoryCredentials::default());
+        let revocations = PendingRevocations::new(
+            Arc::clone(&creds) as Arc<dyn CredentialsRepo>,
+            HashMap::from([
+                (
+                    PlatformId::Twitch,
+                    ParkedRevoker {
+                        revoker: ScriptedRevoker::over(&creds, PlatformId::Twitch, 0),
+                        reach: RevocationReach::Token,
+                    },
+                ),
+                (
+                    PlatformId::YouTube,
+                    ParkedRevoker {
+                        revoker: ScriptedRevoker::over(&creds, PlatformId::YouTube, 0),
+                        reach: RevocationReach::WholeGrant,
+                    },
+                ),
+            ]),
+        );
+
+        assert_eq!(
+            [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick]
+                .map(|platform| revocations.reach(platform)),
+            [
+                Some(RevocationReach::Token),
+                Some(RevocationReach::WholeGrant),
+                None
+            ]
+        );
+    }
 }

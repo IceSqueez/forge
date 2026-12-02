@@ -1282,7 +1282,9 @@ mod sign_out {
     }
 
     #[gpui::test]
-    fn sign_out_requests_while_one_is_pending_are_ignored(cx: &mut TestAppContext) {
+    fn sign_out_and_sign_in_again_requests_while_one_is_pending_are_ignored(
+        cx: &mut TestAppContext,
+    ) {
         let rt = runtime();
         let _enter = rt.enter();
         let release = Arc::new(tokio::sync::Notify::new());
@@ -1298,6 +1300,7 @@ mod sign_out {
         settle(cx, &rt);
         confirm_sign_out(cx, &detail);
         detail.view.update(cx, |this, cx| this.sign_out(cx));
+        detail.view.update(cx, |this, cx| this.reauthorize(cx));
         settle(cx, &rt);
         release.notify_one();
         settle(cx, &rt);
@@ -1385,6 +1388,156 @@ mod sign_out {
                 .view
                 .read_with(cx, |this, _| this.needed_credential_recovery()),
             Some(CredentialRecovery::SignInAgain)
+        );
+    }
+
+    #[derive(Default)]
+    struct ErasedPlatforms(std::sync::Mutex<Vec<PlatformId>>);
+
+    impl ErasedPlatforms {
+        fn erased(&self) -> Vec<PlatformId> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl forge_host::integration_sign_out::PlatformDataErasure for ErasedPlatforms {
+        async fn erase(&self, platform: PlatformId) {
+            self.0.lock().unwrap().push(platform);
+        }
+    }
+
+    struct NothingBuffered;
+
+    #[async_trait]
+    impl forge_host::integration_sign_out::PublishedEventsPersistence for NothingBuffered {
+        async fn persist_published(&self) {}
+    }
+
+    struct NoStoredRows;
+
+    #[async_trait]
+    impl forge_host::integration_sign_out::StoredPlatformData for NoStoredRows {
+        async fn erase(
+            &self,
+            _: PlatformId,
+        ) -> Result<forge_storage::PlatformDataErasure, StorageError> {
+            Ok(forge_storage::PlatformDataErasure::default())
+        }
+    }
+
+    struct ErasingDetail {
+        view: Entity<IntegrationDetail>,
+        credentials: Arc<ScriptedCredentials>,
+        erased: Arc<ErasedPlatforms>,
+    }
+
+    fn erasing_detail(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        actions: &Arc<ShiftingActions>,
+    ) -> ErasingDetail {
+        cx.update(|cx| cx.set_global(Toasts::new()));
+        let credentials = ScriptedCredentials::new(false, None);
+        let repo = Arc::clone(&credentials) as Arc<dyn CredentialsRepo>;
+        let erased = Arc::new(ErasedPlatforms::default());
+        let sign_out = sign_out_over(
+            Arc::clone(&repo),
+            PlatformCredentialManagers::default(),
+            Arc::new(NoSlots),
+        )
+        .erasing(forge_host::integration_sign_out::SignOutErasure {
+            intents: Arc::new(forge_storage::test_support::MemorySettings::new()),
+            revocations: forge_host::pending_revocation::PendingRevocations::new(
+                Arc::clone(&repo),
+                std::collections::HashMap::new(),
+            ),
+            published: Arc::new(NothingBuffered),
+            stored: Arc::new(NoStoredRows),
+            in_memory: vec![Arc::clone(&erased) as _],
+        });
+        let mut object = actions.object();
+        object.control = Some(Arc::new(LiveControl));
+        let view = open_detail_over(cx, rt, object, repo, sign_out);
+        ErasingDetail {
+            view,
+            credentials,
+            erased,
+        }
+    }
+
+    #[gpui::test]
+    fn confirming_a_disconnect_erases_the_platforms_data(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = erasing_detail(cx, &rt, &ShiftingActions::for_integration("kick", "x"));
+
+        detail.view.update(cx, |this, cx| {
+            this.request_disconnect(cx);
+            this.confirm_disconnect(cx);
+        });
+        settle(cx, &rt);
+
+        assert_eq!(detail.erased.erased(), vec![PlatformId::Kick]);
+    }
+
+    #[gpui::test]
+    fn signing_in_again_from_the_credential_banner_keeps_the_platforms_data(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let actions = ShiftingActions::for_integration("kick", "x");
+        actions.report_credential(CredentialState::ReauthRequired);
+        let detail = erasing_detail(cx, &rt, &actions);
+        let shown = detail.view.clone();
+        let (_, vcx) = open_under_root(cx, |_| shown.clone());
+
+        click_selector(vcx, CREDENTIAL_RECOVERY_SELECTOR);
+        vcx.run_until_parked();
+        pump(&rt);
+        vcx.run_until_parked();
+
+        assert_eq!(
+            (
+                detail.credentials.deletes.load(Ordering::SeqCst),
+                detail.erased.erased()
+            ),
+            (1, Vec::new())
+        );
+    }
+
+    #[gpui::test]
+    fn a_streamer_sign_in_request_from_the_bot_card_keeps_the_twitch_data(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = erasing_detail(cx, &rt, &ShiftingActions::for_integration("twitch", "x"));
+        let (backend, _writes) = crate::test_support::test_backend();
+        let bot = crate::test_support::default_twitch_bot(
+            backend.credentials_repo(),
+            EventBus::new(Arc::new(crate::test_support::StubEventLog)) as Arc<dyn EventPublisher>,
+        );
+        let presence =
+            cx.new(|_| crate::integrations::twitch_bot_presence::TwitchBotPresence::new());
+        detail
+            .view
+            .update(cx, |this, cx| this.attach_twitch_bot(bot, presence, cx));
+        let section = detail
+            .view
+            .read_with(cx, |this, _| this.sign_in.twitch_bot.clone())
+            .unwrap();
+
+        section.update(cx, |_, cx| {
+            cx.emit(crate::integrations::twitch_bot_section::StreamerSignInRequested)
+        });
+        settle(cx, &rt);
+
+        assert_eq!(
+            (
+                detail.credentials.deletes.load(Ordering::SeqCst),
+                detail.erased.erased()
+            ),
+            (1, Vec::new())
         );
     }
 

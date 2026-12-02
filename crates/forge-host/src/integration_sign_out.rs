@@ -797,21 +797,29 @@ mod tests {
 
     impl Pipeline {
         fn signed_in() -> Self {
+            Self::signed_in_revoking(Some(RevocationReach::Token))
+        }
+
+        fn signed_in_revoking(reach: Option<RevocationReach>) -> Self {
             let creds = Arc::new(MemoryCredentials::holding(
                 credential_key(SIGNED_OUT),
                 GRANT,
             ));
             let revoker = Arc::new(CountingRevoker::default());
-            let revocations = PendingRevocations::new(
-                Arc::clone(&creds) as Arc<dyn CredentialsRepo>,
-                HashMap::from([(
-                    SIGNED_OUT,
-                    ParkedRevoker {
-                        revoker: Arc::clone(&revoker) as Arc<dyn GrantRevoker>,
-                        reach: RevocationReach::Token,
-                    },
-                )]),
-            );
+            let revokers = reach
+                .map(|reach| {
+                    (
+                        SIGNED_OUT,
+                        ParkedRevoker {
+                            revoker: Arc::clone(&revoker) as Arc<dyn GrantRevoker>,
+                            reach,
+                        },
+                    )
+                })
+                .into_iter()
+                .collect();
+            let revocations =
+                PendingRevocations::new(Arc::clone(&creds) as Arc<dyn CredentialsRepo>, revokers);
             Self {
                 steps: Steps::default(),
                 settings: MemorySettings::new(),
@@ -904,6 +912,18 @@ mod tests {
                         Arc::new(PipelineMemory(self.clone(), "erased event")),
                     ],
                 })
+        }
+
+        async fn reauthorize(
+            &self,
+            forget_succeeds: bool,
+        ) -> Result<SignOutOutcome, PlatformError> {
+            self.sign_out(forget_succeeds, true)
+                .entry(&SIGNED_OUT.integration_id())
+                .unwrap()
+                .keeping_platform_data()
+                .run(None)
+                .await
         }
 
         async fn run(
@@ -1162,6 +1182,171 @@ mod tests {
             ),
             (Vec::<String>::new(), true, false)
         );
+    }
+
+    #[tokio::test]
+    async fn signing_in_again_seals_forgets_nudges_and_rebuilds_without_erasing_anything() {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline.reauthorize(true).await;
+
+        assert_eq!(
+            (result.ok(), pipeline.steps()),
+            (
+                Some(SignOutOutcome::Disconnected),
+                vec![
+                    "forget intent=false staged=true parked=false nudged=false".to_owned(),
+                    "rebuild nudged=true".to_owned(),
+                ]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_in_again_records_no_intent_and_queues_the_replaced_grant_for_revocation() {
+        let pipeline = Pipeline::signed_in();
+
+        pipeline.reauthorize(true).await.unwrap();
+
+        assert_eq!(
+            (
+                pipeline.intent_recorded().await,
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.parked()
+            ),
+            (false, false, false, true)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_forget_while_signing_in_again_discards_the_staged_copy_and_rebuilds_nothing()
+    {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline.reauthorize(false).await;
+
+        assert!(
+            matches!(result, Err(PlatformError::Storage { .. })),
+            "{result:?}"
+        );
+        assert_eq!(
+            (
+                pipeline.steps().len(),
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.parked()
+            ),
+            (1, true, false, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_in_again_on_a_whole_grant_platform_forgets_and_rebuilds_without_revoking() {
+        let pipeline = Pipeline::signed_in_revoking(Some(RevocationReach::WholeGrant));
+
+        let result = pipeline.reauthorize(true).await;
+
+        assert_eq!(
+            (
+                result.ok(),
+                pipeline.steps(),
+                pipeline.signed_in_still(),
+                pipeline.parked()
+            ),
+            (
+                Some(SignOutOutcome::Disconnected),
+                vec![
+                    "forget intent=false staged=false parked=false nudged=false".to_owned(),
+                    "rebuild nudged=false".to_owned(),
+                ],
+                false,
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_forget_while_signing_in_again_on_a_whole_grant_platform_stages_and_rebuilds_nothing()
+     {
+        let pipeline = Pipeline::signed_in_revoking(Some(RevocationReach::WholeGrant));
+
+        let result = pipeline.reauthorize(false).await;
+
+        assert!(
+            matches!(result, Err(PlatformError::Storage { .. })),
+            "{result:?}"
+        );
+        assert_eq!(
+            (
+                pipeline.steps().len(),
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.parked()
+            ),
+            (1, true, false, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_in_again_on_a_platform_without_a_revoker_forgets_and_rebuilds_parking_nothing()
+    {
+        let pipeline = Pipeline::signed_in_revoking(None);
+
+        let result = pipeline.reauthorize(true).await;
+
+        assert_eq!(
+            (
+                result.ok(),
+                pipeline.steps().len(),
+                pipeline.intent_recorded().await,
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.parked()
+            ),
+            (
+                Some(SignOutOutcome::Disconnected),
+                2,
+                false,
+                false,
+                false,
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_out_of_a_whole_grant_platform_still_records_parks_nudges_and_erases() {
+        let pipeline = Pipeline::signed_in_revoking(Some(RevocationReach::WholeGrant));
+
+        let result = pipeline.run(true, true).await;
+
+        assert_eq!(
+            (result.ok(), pipeline.steps(), pipeline.parked()),
+            (
+                Some(SignOutOutcome::Disconnected),
+                vec![
+                    "forget intent=true staged=true parked=false nudged=false".to_owned(),
+                    "rebuild nudged=true".to_owned(),
+                    "persist".to_owned(),
+                    "erase stored twitch intent=true".to_owned(),
+                    "memory".to_owned(),
+                    "erased event".to_owned(),
+                ],
+                true
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_after_signing_in_again_erases_nothing() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.reauthorize(true).await.unwrap();
+        pipeline.steps.lock().unwrap().clear();
+
+        pipeline.sign_out(true, true).resume_pending().await;
+
+        assert_eq!(pipeline.steps(), Vec::<String>::new());
     }
 
     struct RefusingDeletes;

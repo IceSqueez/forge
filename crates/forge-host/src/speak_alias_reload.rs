@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use forge_speak_queue::{SpeakCommand, SpeakQueueHandle};
 use forge_storage::VoiceAliasRepo;
 use forge_types::PlatformId;
+use time::OffsetDateTime;
 
 use crate::integration_sign_out::PlatformDataErasure;
 
@@ -20,7 +21,7 @@ impl SpeakAliasReload {
 
 #[async_trait]
 impl PlatformDataErasure for SpeakAliasReload {
-    async fn erase(&self, platform: PlatformId) {
+    async fn erase(&self, platform: PlatformId, _: OffsetDateTime) {
         let aliases = match self.repo.list().await {
             Ok(aliases) => aliases,
             Err(error) => {

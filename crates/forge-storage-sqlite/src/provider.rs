@@ -18,7 +18,6 @@ use forge_storage::{
 #[cfg(any(test, feature = "test-support"))]
 use forge_types::ActionId;
 use forge_types::PlatformId;
-#[cfg(any(test, feature = "test-support"))]
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
@@ -460,8 +459,11 @@ impl DataProvider for SqliteBackend {
     async fn erase_platform_data(
         &self,
         platform: PlatformId,
+        recorded_before: OffsetDateTime,
     ) -> Result<PlatformDataErasure, StorageError> {
-        let erased = crate::platform_erasure::erase_platform_data(&self.pool, platform).await?;
+        let erased =
+            crate::platform_erasure::erase_platform_data(&self.pool, platform, recorded_before)
+                .await?;
         if erased.scheduled_runs > 0 {
             self.scheduled_run_revision.advance();
         }

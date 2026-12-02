@@ -4,13 +4,14 @@ use async_trait::async_trait;
 use forge_events::{EventPublisher, EventSource, PlatformDataErased, TypedEvent};
 use forge_runtime::{ChatAvatars, EventBus, LatestValues, OverlayServiceHandle};
 use forge_types::PlatformId;
+use time::OffsetDateTime;
 
 use crate::integration_sign_out::{PlatformDataErasure, PublishedEventsPersistence};
 
 #[async_trait]
 impl PlatformDataErasure for EventBus {
-    async fn erase(&self, platform: PlatformId) {
-        self.forget_platform(platform);
+    async fn erase(&self, platform: PlatformId, recorded_before: OffsetDateTime) {
+        self.forget_platform(platform, recorded_before);
     }
 }
 
@@ -23,21 +24,21 @@ impl PublishedEventsPersistence for EventBus {
 
 #[async_trait]
 impl PlatformDataErasure for ChatAvatars {
-    async fn erase(&self, platform: PlatformId) {
+    async fn erase(&self, platform: PlatformId, _: OffsetDateTime) {
         self.forget_platform(platform);
     }
 }
 
 #[async_trait]
 impl PlatformDataErasure for LatestValues {
-    async fn erase(&self, platform: PlatformId) {
-        self.forget_platform(platform).await;
+    async fn erase(&self, platform: PlatformId, recorded_before: OffsetDateTime) {
+        self.forget_platform(platform, recorded_before).await;
     }
 }
 
 #[async_trait]
 impl PlatformDataErasure for OverlayServiceHandle {
-    async fn erase(&self, platform: PlatformId) {
+    async fn erase(&self, platform: PlatformId, _: OffsetDateTime) {
         self.clear_platform_chat_rows(platform).await;
     }
 }
@@ -54,7 +55,7 @@ impl PlatformDataErasedNotice {
 
 #[async_trait]
 impl PlatformDataErasure for PlatformDataErasedNotice {
-    async fn erase(&self, platform: PlatformId) {
+    async fn erase(&self, platform: PlatformId, _: OffsetDateTime) {
         PlatformDataErased {
             platform_id: platform,
         }

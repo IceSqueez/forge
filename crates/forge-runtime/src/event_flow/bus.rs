@@ -310,10 +310,10 @@ impl EventBus {
         held.or_else(|| ring.get(event_id).map(|event| Lineage::of(event)))
     }
 
-    pub fn forget_platform(&self, platform: PlatformId) -> usize {
-        self.ring
-            .lock_recover()
-            .discard_where(|event| event.data_origin.is_erased_with(platform))
+    pub fn forget_platform(&self, platform: PlatformId, published_before: OffsetDateTime) -> usize {
+        self.ring.lock_recover().discard_where(|event| {
+            event.data_origin.is_erased_with(platform) && event.timestamp < published_before
+        })
     }
 
     pub fn recent(&self, limit: usize) -> Vec<Event> {

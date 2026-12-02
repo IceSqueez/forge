@@ -24,6 +24,7 @@ pub(super) enum WriteCommand {
     },
     Clear {
         platform: PlatformId,
+        observed_before: OffsetDateTime,
         reply: oneshot::Sender<()>,
     },
 }
@@ -181,8 +182,12 @@ impl FollowWriter {
                 )]
                 let _ = reply.send(winner);
             }
-            WriteCommand::Clear { platform, reply } => {
-                self.clear(platform).await;
+            WriteCommand::Clear {
+                platform,
+                observed_before,
+                reply,
+            } => {
+                self.clear(platform, observed_before).await;
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "the requester may stop waiting for the reply"
@@ -225,8 +230,13 @@ impl FollowWriter {
         entry.follow
     }
 
-    async fn clear(&self, platform: PlatformId) {
-        match tokio::time::timeout(STORE_OP_TIMEOUT, self.repo.clear_platform(platform)).await {
+    async fn clear(&self, platform: PlatformId, observed_before: OffsetDateTime) {
+        match tokio::time::timeout(
+            STORE_OP_TIMEOUT,
+            self.repo.clear_platform(platform, observed_before),
+        )
+        .await
+        {
             Ok(Ok(0)) => {}
             Ok(Ok(_)) => self.advance(),
             Ok(Err(e)) => {

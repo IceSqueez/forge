@@ -105,11 +105,15 @@ impl FollowKnowledgeHandle {
         }
     }
 
-    pub async fn clear_platform(&self, platform: PlatformId) {
+    pub async fn clear_platform(&self, platform: PlatformId, observed_before: OffsetDateTime) {
         let (reply, done) = oneshot::channel();
         if self
             .writes
-            .send(WriteCommand::Clear { platform, reply })
+            .send(WriteCommand::Clear {
+                platform,
+                observed_before,
+                reply,
+            })
             .await
             .is_err()
             || done.await.is_err()

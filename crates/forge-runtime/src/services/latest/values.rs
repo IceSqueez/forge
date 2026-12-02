@@ -91,7 +91,7 @@ impl LatestValues {
         Ok(())
     }
 
-    pub async fn forget_platform(&self, platform: PlatformId) {
+    pub async fn forget_platform(&self, platform: PlatformId, occurred_before: OffsetDateTime) {
         let label = platform.as_str();
         let _store_write = self.store_writes.lock().await;
         let forgotten: Vec<(&'static str, bool)> = {
@@ -100,6 +100,9 @@ impl LatestValues {
                 .iter_mut()
                 .filter_map(|(slot, slot_values)| {
                     let before = merged_identity(slot_values);
+                    slot_values
+                        .get(label)
+                        .filter(|value| value.occurred_at() < occurred_before)?;
                     slot_values.remove(label)?;
                     Some((*slot, before != merged_identity(slot_values)))
                 })

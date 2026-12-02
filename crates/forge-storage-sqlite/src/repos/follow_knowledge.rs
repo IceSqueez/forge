@@ -228,14 +228,30 @@ impl FollowKnowledgeRepo for SqliteFollowKnowledgeRepo {
             .await?)
     }
 
-    async fn clear_platform(&self, platform: PlatformId) -> Result<u64, StorageError> {
-        Ok(self
-            .delete_in_chunks(
+    async fn clear_platform(
+        &self,
+        platform: PlatformId,
+        observed_before: OffsetDateTime,
+    ) -> Result<u64, StorageError> {
+        let mut removed = 0;
+        loop {
+            let chunk = sqlx::query(
                 "DELETE FROM follow_knowledge WHERE rowid IN (
-                     SELECT rowid FROM follow_knowledge WHERE platform = ? LIMIT ?
+                     SELECT rowid FROM follow_knowledge
+                     WHERE platform = ?1 AND observed_at < ?3 LIMIT ?2
                  )",
-                platform.as_str(),
             )
-            .await?)
+            .bind(platform.as_str())
+            .bind(DELETE_CHUNK_ROWS)
+            .bind(to_epoch_ms(observed_before))
+            .execute(self.db.writer())
+            .await
+            .map_err(SqliteStorageError::from)?
+            .rows_affected();
+            removed += chunk;
+            if chunk < DELETE_CHUNK_ROWS.unsigned_abs() {
+                return Ok(removed);
+            }
+        }
     }
 }

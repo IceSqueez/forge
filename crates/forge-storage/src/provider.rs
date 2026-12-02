@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_types::PlatformId;
+use time::OffsetDateTime;
 
 use crate::{
     ActionRepo, BanLedgerRepo, CatalogRevision, ChatHistoryRepo, CredentialsRepo, DonationRepo,
@@ -63,6 +64,7 @@ pub trait DataProvider: Send + Sync {
     async fn erase_platform_data(
         &self,
         _platform: PlatformId,
+        _recorded_before: OffsetDateTime,
     ) -> Result<PlatformDataErasure, StorageError> {
         Err(StorageError::Connection {
             reason: "this backend cannot erase platform data".to_owned(),

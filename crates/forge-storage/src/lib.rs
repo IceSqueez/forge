@@ -100,8 +100,8 @@ pub use settings::portability::SettingPortability;
 pub use settings::row::{RowClasses, RowGate, SettingRow, load_setting_rows};
 pub use settings::spec::{SettingEncoding, SettingKey, SettingSpec};
 pub use settings::typed::{
-    Choice, Count, Flag, JsonDocument, Level, OptionalText, PlainText, Setting, SettingCodec,
-    SettingFamily, Tally, read_family_setting, read_setting, read_setting_or_default,
+    Choice, Count, Flag, JsonDocument, Level, OptionalInstant, OptionalText, PlainText, Setting,
+    SettingCodec, SettingFamily, Tally, read_family_setting, read_setting, read_setting_or_default,
     read_stored_setting, reset_family_setting, reset_setting, setting_row, write_family_setting,
     write_setting,
 };
@@ -120,8 +120,8 @@ pub use settings::{
     take_credentials_key_loss, voice_gate_settings, voice_test_text,
 };
 pub use sign_out_intent::{
-    clear_sign_out_intent, pending_sign_outs, record_sign_out_credentials_forgotten,
-    record_sign_out_intent, sign_out_credentials_forgotten,
+    PendingSignOut, clear_sign_out_intent, move_sign_out_instant, pending_sign_outs,
+    record_sign_out_credentials_forgotten, record_sign_out_intent, sign_out_credentials_forgotten,
 };
 pub use soundboard::{CLIP_SOURCE_SLOT, SoundboardClipsRepo, StoredClip, clip_source_referrer};
 pub use transit::{GlobalTransit, GlobalsExport};

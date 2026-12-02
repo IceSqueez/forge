@@ -1,4 +1,5 @@
 use forge_types::PlatformId;
+use time::OffsetDateTime;
 
 use crate::settings::core_settings::{
     PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN, PLATFORM_SIGN_OUT_PENDING,
@@ -8,9 +9,16 @@ use crate::settings::typed::{
 };
 use crate::{SettingsRepo, StorageError};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingSignOut {
+    pub platform: PlatformId,
+    pub signed_out_at: OffsetDateTime,
+}
+
 pub async fn record_sign_out_intent(
     settings: &dyn SettingsRepo,
     platform: PlatformId,
+    signed_out_at: OffsetDateTime,
 ) -> Result<(), StorageError> {
     reset_family_setting(
         settings,
@@ -18,11 +26,19 @@ pub async fn record_sign_out_intent(
         platform.as_str(),
     )
     .await?;
+    move_sign_out_instant(settings, platform, signed_out_at).await
+}
+
+pub async fn move_sign_out_instant(
+    settings: &dyn SettingsRepo,
+    platform: PlatformId,
+    signed_out_at: OffsetDateTime,
+) -> Result<(), StorageError> {
     write_family_setting(
         settings,
         &PLATFORM_SIGN_OUT_PENDING,
         platform.as_str(),
-        &true,
+        &Some(signed_out_at),
     )
     .await
 }
@@ -68,12 +84,16 @@ pub async fn clear_sign_out_intent(
 
 pub async fn pending_sign_outs(
     settings: &dyn SettingsRepo,
-) -> Result<Vec<PlatformId>, StorageError> {
+) -> Result<Vec<PendingSignOut>, StorageError> {
     Ok(family_members(settings, &PLATFORM_SIGN_OUT_PENDING)
         .await?
         .into_iter()
-        .filter(|(_, pending)| *pending)
-        .filter_map(|(member, _)| PlatformId::from_canonical(&member))
+        .filter_map(|(member, signed_out_at)| {
+            Some(PendingSignOut {
+                platform: PlatformId::from_canonical(&member)?,
+                signed_out_at: signed_out_at?,
+            })
+        })
         .collect())
 }
 

@@ -3,6 +3,8 @@ use std::marker::PhantomData;
 use forge_types::LogLevel;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::decode_bool_setting;
 use super::disclosure::SettingDisclosure;
@@ -219,6 +221,30 @@ impl SettingCodec for OptionalText {
     }
 
     fn is_absent(&self, value: &Option<String>) -> bool {
+        value.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OptionalInstant;
+
+impl SettingCodec for OptionalInstant {
+    type Value = Option<OffsetDateTime>;
+    const ENCODING: SettingEncoding = SettingEncoding::Text;
+
+    fn default_value(&self) -> Option<OffsetDateTime> {
+        None
+    }
+
+    fn decode(&self, raw: &str) -> Option<Option<OffsetDateTime>> {
+        OffsetDateTime::parse(raw.trim(), &Rfc3339).ok().map(Some)
+    }
+
+    fn encode(&self, value: &Option<OffsetDateTime>) -> Option<String> {
+        value.and_then(|instant| instant.format(&Rfc3339).ok())
+    }
+
+    fn is_absent(&self, value: &Option<OffsetDateTime>) -> bool {
         value.is_none()
     }
 }

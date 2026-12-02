@@ -9,10 +9,7 @@ impl ChatSession {
         let user = wire_user(event_data, &USER_KEYS);
         let is_permanent = wire_flag(event_data, "is_permanent");
 
-        debug!(
-            is_permanent,
-            "ban event received"
-        );
+        debug!(is_permanent, "ban event received");
 
         let removal = ChatModerationAction::RemoveUser {
             user_id: (!user.id.is_empty()).then(|| user.id.clone()),

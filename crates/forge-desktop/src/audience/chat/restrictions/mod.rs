@@ -309,3 +309,119 @@ impl ViewerRestrictions {
         self.ticking
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use forge_platform_core::{BanDuration, UnbanAbility};
+    use forge_types::{PlatformId, WallClock};
+    use gpui::{AppContext, Entity, TestAppContext};
+    use time::OffsetDateTime;
+
+    use super::book::Restriction;
+    use super::signals::RestrictionSignal;
+    use super::{COUNTDOWN_TICK, ViewerRestrictions};
+    use crate::audience::chat_feed::ChatFeed;
+    use crate::test_support::runtime;
+
+    struct SteppedClock(Mutex<OffsetDateTime>);
+
+    impl SteppedClock {
+        fn set(&self, now: OffsetDateTime) {
+            *self.0.lock().unwrap() = now;
+        }
+    }
+
+    impl WallClock for SteppedClock {
+        fn now(&self) -> OffsetDateTime {
+            *self.0.lock().unwrap()
+        }
+    }
+
+    fn start() -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("valid instant")
+    }
+
+    fn mount(cx: &mut TestAppContext, clock: &Arc<SteppedClock>) -> Entity<ViewerRestrictions> {
+        let rt = runtime();
+        let feed = cx.new(|_| ChatFeed::new());
+        let clock: Arc<dyn WallClock> = clock.clone();
+        cx.new(|cx| ViewerRestrictions::new(feed, rt.handle().clone(), clock, cx))
+    }
+
+    fn restrict(
+        cx: &mut TestAppContext,
+        restrictions: &Entity<ViewerRestrictions>,
+        duration: BanDuration,
+    ) {
+        restrictions.update(cx, |restrictions, cx| {
+            restrictions.apply_signals(
+                vec![RestrictionSignal::Set {
+                    platform: PlatformId::Twitch,
+                    viewer_id: "42".to_owned(),
+                    restriction: Restriction::Restricted {
+                        duration,
+                        unban: UnbanAbility::Allowed,
+                    },
+                }],
+                cx,
+            )
+        });
+    }
+
+    fn tick(cx: &mut TestAppContext) {
+        cx.executor().advance_clock(COUNTDOWN_TICK);
+        cx.run_until_parked();
+    }
+
+    fn state(
+        cx: &mut TestAppContext,
+        restrictions: &Entity<ViewerRestrictions>,
+    ) -> (Option<Restriction>, bool) {
+        restrictions.read_with(cx, |restrictions, _| {
+            (
+                restrictions.book.restriction_of(PlatformId::Twitch, "42"),
+                restrictions.ticking,
+            )
+        })
+    }
+
+    #[gpui::test]
+    fn a_timeout_turns_clear_on_the_first_countdown_tick_past_its_end_and_the_tick_stops(
+        cx: &mut TestAppContext,
+    ) {
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+        let end = start() + Duration::from_secs(90);
+        restrict(cx, &restrictions, BanDuration::Until(end));
+
+        tick(cx);
+        let before_end = state(cx, &restrictions);
+        clock.set(end);
+        tick(cx);
+
+        assert_eq!(
+            before_end,
+            (
+                Some(Restriction::Restricted {
+                    duration: BanDuration::Until(end),
+                    unban: UnbanAbility::Allowed,
+                }),
+                true,
+            )
+        );
+        assert_eq!(state(cx, &restrictions), (Some(Restriction::Clear), false));
+    }
+
+    #[gpui::test]
+    fn a_permanent_ban_starts_no_countdown(cx: &mut TestAppContext) {
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+
+        restrict(cx, &restrictions, BanDuration::Permanent);
+
+        assert!(!state(cx, &restrictions).1);
+    }
+}

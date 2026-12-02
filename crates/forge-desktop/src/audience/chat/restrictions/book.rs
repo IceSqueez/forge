@@ -252,3 +252,428 @@ impl RestrictionBook {
             .any(|known| known.restriction.counts_down())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forge_platform_core::{
+        BanDuration, BanListUnavailable, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction,
+    };
+    use forge_types::PlatformId;
+    use time::OffsetDateTime;
+
+    use super::{ReadTicket, Restriction, RestrictionBook};
+
+    const TWITCH: PlatformId = PlatformId::Twitch;
+    const KICK: PlatformId = PlatformId::Kick;
+
+    impl RestrictionBook {
+        pub(crate) fn restriction_of(
+            &self,
+            platform: PlatformId,
+            viewer_id: &str,
+        ) -> Option<Restriction> {
+            self.platforms
+                .get(&platform)?
+                .known
+                .get(viewer_id)
+                .map(|known| known.restriction)
+        }
+    }
+
+    fn now() -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("valid instant")
+    }
+
+    fn restricted(duration: BanDuration) -> Restriction {
+        Restriction::Restricted {
+            duration,
+            unban: UnbanAbility::Allowed,
+        }
+    }
+
+    fn entry(viewer_id: &str, duration: BanDuration) -> ViewerRestriction {
+        ViewerRestriction {
+            viewer_id: viewer_id.to_owned(),
+            duration,
+            unban: UnbanAbility::Allowed,
+        }
+    }
+
+    fn answer(entries: Vec<ViewerRestriction>) -> RestrictionStatusOutcome {
+        RestrictionStatusOutcome::Restricted(entries)
+    }
+
+    fn unavailable() -> RestrictionStatusOutcome {
+        RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport)
+    }
+
+    fn batch(book: &mut RestrictionBook, platform: PlatformId) -> Option<Vec<String>> {
+        book.take_batch(platform).map(|ticket| ticket.viewer_ids)
+    }
+
+    fn read(book: &mut RestrictionBook, platform: PlatformId, viewer_ids: &[&str]) -> ReadTicket {
+        book.want(platform, viewer_ids.iter().copied());
+        book.take_batch(platform).expect("a read starts")
+    }
+
+    fn known(book: &mut RestrictionBook, viewer_id: &str, restriction: Restriction) {
+        book.apply_change(TWITCH, viewer_id, restriction, now());
+    }
+
+    #[test]
+    fn a_shown_viewer_stays_unknown_until_a_read_answers_for_them() {
+        let mut book = RestrictionBook::default();
+
+        read(&mut book, TWITCH, &["a"]);
+
+        assert_eq!(book.restriction_of(TWITCH, "a"), None);
+    }
+
+    #[test]
+    fn a_read_restricts_the_viewers_it_lists_and_clears_the_rest_of_its_batch() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a", "b"]);
+
+        let applied = book.apply_read(
+            TWITCH,
+            &ticket,
+            answer(vec![entry("a", BanDuration::Permanent)]),
+            now(),
+        );
+
+        assert!(applied);
+        assert_eq!(
+            (
+                book.restriction_of(TWITCH, "a"),
+                book.restriction_of(TWITCH, "b"),
+            ),
+            (
+                Some(restricted(BanDuration::Permanent)),
+                Some(Restriction::Clear),
+            )
+        );
+    }
+
+    #[test]
+    fn a_viewer_already_known_is_not_read_again_when_shown() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", Restriction::Clear);
+
+        book.want(TWITCH, ["a"]);
+
+        assert_eq!(batch(&mut book, TWITCH), None);
+    }
+
+    #[test]
+    fn a_viewer_in_a_pending_read_is_not_queued_for_another() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+
+        book.want(TWITCH, ["a"]);
+        book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
+
+        assert_eq!(batch(&mut book, TWITCH), None);
+    }
+
+    #[test]
+    fn viewers_shown_during_a_read_wait_for_it_and_then_form_one_batch() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+        book.want(TWITCH, ["c", "b"]);
+        let during = batch(&mut book, TWITCH);
+
+        book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
+
+        assert_eq!(during, None);
+        assert_eq!(
+            batch(&mut book, TWITCH),
+            Some(vec!["b".to_owned(), "c".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_pending_read_on_one_platform_does_not_hold_back_another_platform() {
+        let mut book = RestrictionBook::default();
+        read(&mut book, TWITCH, &["a"]);
+
+        book.want(KICK, ["a"]);
+
+        assert_eq!(batch(&mut book, KICK), Some(vec!["a".to_owned()]));
+    }
+
+    #[test]
+    fn a_read_does_not_overwrite_a_viewer_unbanned_after_it_began() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a", "b"]);
+        known(&mut book, "a", Restriction::Clear);
+
+        book.apply_read(
+            TWITCH,
+            &ticket,
+            answer(vec![
+                entry("a", BanDuration::Permanent),
+                entry("b", BanDuration::Permanent),
+            ]),
+            now(),
+        );
+
+        assert_eq!(
+            (
+                book.restriction_of(TWITCH, "a"),
+                book.restriction_of(TWITCH, "b"),
+            ),
+            (
+                Some(Restriction::Clear),
+                Some(restricted(BanDuration::Permanent)),
+            )
+        );
+    }
+
+    #[test]
+    fn a_read_does_not_overwrite_a_viewer_listed_after_it_began() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+        book.apply_listing(TWITCH, &[entry("a", BanDuration::Permanent)], false, now());
+
+        book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
+
+        assert_eq!(
+            book.restriction_of(TWITCH, "a"),
+            Some(restricted(BanDuration::Permanent))
+        );
+    }
+
+    #[test]
+    fn a_read_begun_after_a_change_replaces_that_change() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", restricted(BanDuration::Permanent));
+        book.reread(TWITCH, "a");
+        let ticket = book.take_batch(TWITCH).expect("a read starts");
+
+        book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
+
+        assert_eq!(book.restriction_of(TWITCH, "a"), Some(Restriction::Clear));
+    }
+
+    #[test]
+    fn a_reread_of_a_viewer_during_their_read_reads_them_again_afterwards() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+        book.reread(TWITCH, "a");
+
+        book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
+
+        assert_eq!(batch(&mut book, TWITCH), Some(vec!["a".to_owned()]));
+    }
+
+    #[test]
+    fn an_unavailable_read_keeps_what_was_already_known() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", restricted(BanDuration::Permanent));
+        book.reread(TWITCH, "a");
+        let ticket = book.take_batch(TWITCH).expect("a read starts");
+
+        book.apply_read(TWITCH, &ticket, unavailable(), now());
+
+        assert_eq!(
+            book.restriction_of(TWITCH, "a"),
+            Some(restricted(BanDuration::Permanent))
+        );
+    }
+
+    #[test]
+    fn an_unavailable_read_stops_asking_for_never_known_viewers() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+        book.apply_read(TWITCH, &ticket, unavailable(), now());
+
+        book.want(TWITCH, ["a"]);
+
+        assert_eq!(
+            (book.restriction_of(TWITCH, "a"), batch(&mut book, TWITCH)),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn unanswered_viewers_are_asked_again_once_their_platform_runs_again() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+        book.apply_read(TWITCH, &ticket, unavailable(), now());
+
+        book.retry_unanswered(KICK);
+        let other_platform = batch(&mut book, TWITCH);
+        book.retry_unanswered(TWITCH);
+
+        assert_eq!(other_platform, None);
+        assert_eq!(batch(&mut book, TWITCH), Some(vec!["a".to_owned()]));
+    }
+
+    #[test]
+    fn a_complete_listing_clears_known_viewers_missing_from_it() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", restricted(BanDuration::Permanent));
+        known(&mut book, "b", restricted(BanDuration::Permanent));
+
+        book.apply_listing(TWITCH, &[entry("a", BanDuration::Permanent)], true, now());
+
+        assert_eq!(
+            (
+                book.restriction_of(TWITCH, "a"),
+                book.restriction_of(TWITCH, "b"),
+            ),
+            (
+                Some(restricted(BanDuration::Permanent)),
+                Some(Restriction::Clear),
+            )
+        );
+    }
+
+    #[test]
+    fn a_listing_with_more_pages_leaves_unlisted_known_viewers_as_they_were() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "b", restricted(BanDuration::Permanent));
+
+        book.apply_listing(TWITCH, &[entry("a", BanDuration::Permanent)], false, now());
+
+        assert_eq!(
+            (
+                book.restriction_of(TWITCH, "a"),
+                book.restriction_of(TWITCH, "b"),
+            ),
+            (
+                Some(restricted(BanDuration::Permanent)),
+                Some(restricted(BanDuration::Permanent)),
+            )
+        );
+    }
+
+    #[test]
+    fn a_complete_listing_leaves_other_platforms_alone() {
+        let mut book = RestrictionBook::default();
+        book.apply_change(KICK, "b", restricted(BanDuration::Permanent), now());
+
+        book.apply_listing(TWITCH, &[], true, now());
+
+        assert_eq!(
+            book.restriction_of(KICK, "b"),
+            Some(restricted(BanDuration::Permanent))
+        );
+    }
+
+    #[test]
+    fn a_restriction_that_already_ended_arrives_clear_through_every_path() {
+        let ended = BanDuration::Until(now() - Duration::from_secs(1));
+        let arrivals: [fn(&mut RestrictionBook, BanDuration); 3] = [
+            |book, duration| {
+                let ticket = read(book, TWITCH, &["a"]);
+                book.apply_read(TWITCH, &ticket, answer(vec![entry("a", duration)]), now());
+            },
+            |book, duration| book.apply_listing(TWITCH, &[entry("a", duration)], false, now()),
+            |book, duration| book.apply_change(TWITCH, "a", restricted(duration), now()),
+        ];
+        for (path, arrive) in arrivals.into_iter().enumerate() {
+            let mut book = RestrictionBook::default();
+
+            arrive(&mut book, ended);
+
+            assert_eq!(
+                book.restriction_of(TWITCH, "a"),
+                Some(Restriction::Clear),
+                "path {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn pruning_clears_a_timeout_exactly_at_its_end_and_not_a_moment_before() {
+        let end = now() + Duration::from_secs(600);
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", restricted(BanDuration::Until(end)));
+
+        book.prune(end - Duration::from_nanos(1));
+        let just_before = book.restriction_of(TWITCH, "a");
+        book.prune(end);
+
+        assert_eq!(just_before, Some(restricted(BanDuration::Until(end))));
+        assert_eq!(book.restriction_of(TWITCH, "a"), Some(Restriction::Clear));
+    }
+
+    #[test]
+    fn pruning_never_lifts_a_permanent_ban() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", restricted(BanDuration::Permanent));
+
+        book.prune(now() + Duration::from_secs(10 * 365 * 24 * 3600));
+
+        assert_eq!(
+            book.restriction_of(TWITCH, "a"),
+            Some(restricted(BanDuration::Permanent))
+        );
+    }
+
+    #[test]
+    fn a_countdown_is_needed_only_while_a_timed_restriction_is_known() {
+        let end = now() + Duration::from_secs(60);
+        let mut book = RestrictionBook::default();
+        let mut needed = vec![book.counts_down()];
+        known(&mut book, "a", restricted(BanDuration::Permanent));
+        needed.push(book.counts_down());
+        book.apply_change(KICK, "b", restricted(BanDuration::Until(end)), now());
+        needed.push(book.counts_down());
+        book.prune(end);
+        needed.push(book.counts_down());
+
+        assert_eq!(needed, [false, false, true, false]);
+    }
+
+    #[test]
+    fn forgetting_a_platform_drops_the_answer_of_a_read_begun_before() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+        book.forget(TWITCH);
+
+        let applied = book.apply_read(
+            TWITCH,
+            &ticket,
+            answer(vec![entry("a", BanDuration::Permanent)]),
+            now(),
+        );
+
+        assert!(!applied);
+        assert_eq!(book.restriction_of(TWITCH, "a"), None);
+    }
+
+    #[test]
+    fn forgetting_a_platform_lets_its_viewers_be_read_afresh() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", restricted(BanDuration::Permanent));
+        read(&mut book, TWITCH, &["b"]);
+        book.forget(TWITCH);
+
+        let ticket = read(&mut book, TWITCH, &["a", "b"]);
+        let applied = book.apply_read(TWITCH, &ticket, answer(Vec::new()), now());
+
+        assert_eq!(ticket.viewer_ids, ["a", "b"]);
+        assert!(applied);
+    }
+
+    #[test]
+    fn forgetting_a_platform_keeps_what_other_platforms_know() {
+        let mut book = RestrictionBook::default();
+        known(&mut book, "a", restricted(BanDuration::Permanent));
+        book.apply_change(KICK, "a", restricted(BanDuration::Permanent), now());
+
+        book.forget(TWITCH);
+
+        assert_eq!(
+            (
+                book.restriction_of(TWITCH, "a"),
+                book.restriction_of(KICK, "a"),
+            ),
+            (None, Some(restricted(BanDuration::Permanent)))
+        );
+    }
+}

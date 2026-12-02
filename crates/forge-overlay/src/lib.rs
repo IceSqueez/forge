@@ -17,6 +17,7 @@ pub use catalog::latest::{
     LatestBinding, SLOT_OPTIONS, latest_binding, latest_content, sample_latest_value,
 };
 pub use catalog::registry::OverlayKindRegistry;
+pub use catalog::send_step::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 pub use catalog::source::{read_overlay_source, write_overlay_source};
 pub use catalog::source_box::{ContentMargins, DesignSize};
 pub use catalog::wiring::{

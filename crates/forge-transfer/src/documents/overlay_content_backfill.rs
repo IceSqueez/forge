@@ -1,15 +1,13 @@
 use std::collections::BTreeMap;
 
 use forge_overlay::{
-    OverlayConfig, OverlayKindDescriptor, OverlayKindRegistry, effective_overlay_config,
+    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayConfig, OverlayKindDescriptor,
+    OverlayKindRegistry, effective_overlay_config,
 };
 use forge_registry::{STEP_CONFIG_KEY, STEP_KIND_KEY};
 use forge_types::{SubActionConfig, SubActionStep, Variant};
 
 pub(crate) const OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION: u32 = 83;
-
-const OVERLAY_SEND_KIND_ID: &str = "overlay.send";
-const OVERLAY_TARGET_KEY: &str = "overlay_id";
 
 pub(crate) type OverlayFallbacks = BTreeMap<String, OverlayConfig>;
 

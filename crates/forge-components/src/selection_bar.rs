@@ -112,6 +112,7 @@ mod tests {
     use crate::icons::Icon;
     use crate::palette::FORGE_DEFAULT;
     use crate::test_support::install_presentation;
+    use crate::tokens::design_px;
 
     const PANE: &str = "selection-bar-test-pane";
     const ACTION: &str = "selection-bar-test-action";
@@ -151,7 +152,7 @@ mod tests {
         vcx.run_until_parked();
 
         let pane = painted(vcx, PANE);
-        let bar_top = pane.bottom() - selection_bar_height(Density::Cozy);
+        let bar_top = pane.bottom() - design_px(selection_bar_height(Density::Cozy));
         for selector in [ACTION, CLEAR] {
             let button = painted(vcx, selector);
             assert!(

@@ -355,9 +355,15 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use forge_platform_core::ControlOutcome;
+    use forge_storage::test_support::{MemoryCredentials, MemorySettings};
 
     use super::*;
     use crate::integrations::BuiltinRegistry;
+    use crate::pending_revocation::tests::nudged;
+    use crate::pending_revocation::{
+        GrantRevoker, ParkedCredentials, ParkedRevoker, RevocationReach,
+    };
+    use crate::platform_credentials::credential_key;
 
     type Journal = Arc<Mutex<Vec<&'static str>>>;
 
@@ -602,6 +608,35 @@ mod tests {
         })
     }
 
+    fn quiet_erasure(in_memory: Vec<Arc<dyn PlatformDataErasure>>) -> SignOutErasure {
+        SignOutErasure {
+            intents: Arc::new(MemorySettings::new()),
+            revocations: PendingRevocations::new(
+                Arc::new(MemoryCredentials::default()),
+                HashMap::new(),
+            ),
+            published: Arc::new(NothingBuffered),
+            stored: Arc::new(NoStoredRows),
+            in_memory,
+        }
+    }
+
+    struct NothingBuffered;
+
+    #[async_trait]
+    impl PublishedEventsPersistence for NothingBuffered {
+        async fn persist_published(&self) {}
+    }
+
+    struct NoStoredRows;
+
+    #[async_trait]
+    impl StoredPlatformData for NoStoredRows {
+        async fn erase(&self, _platform: PlatformId) -> Result<ErasedRows, StorageError> {
+            Ok(ErasedRows::default())
+        }
+    }
+
     async fn sign_out_erasing(
         id: IntegrationId,
         route: SignOutRoute,
@@ -612,7 +647,9 @@ mod tests {
         routes.register(id.clone(), route);
         routes
             .over(Arc::new(JournalSlots(Arc::clone(journal))))
-            .erasing(vec![Arc::clone(erasure) as Arc<dyn PlatformDataErasure>])
+            .erasing(quiet_erasure(vec![
+                Arc::clone(erasure) as Arc<dyn PlatformDataErasure>
+            ]))
             .entry(&id)
             .unwrap()
             .run(None)
@@ -620,7 +657,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chat_platform_sign_out_erases_its_data_once_between_forgetting_and_the_rebuild() {
+    async fn chat_platform_sign_out_erases_its_data_once_after_the_slot_is_rebuilt() {
         for platform in PlatformId::ALL {
             let journal = Journal::default();
             let erasure = RecordingErasure::on(&journal);
@@ -629,13 +666,8 @@ mod tests {
                 teardown: Teardown::RebuildSlot,
             };
 
-            let result = sign_out_erasing(
-                IntegrationId::from_static(platform.as_str()),
-                route,
-                &journal,
-                &erasure,
-            )
-            .await;
+            let result =
+                sign_out_erasing(platform.integration_id(), route, &journal, &erasure).await;
 
             assert_eq!(
                 (
@@ -645,36 +677,12 @@ mod tests {
                 ),
                 (
                     Some(SignOutOutcome::Disconnected),
-                    vec!["forgotten", "erase", "rebuild"],
+                    vec!["forgotten", "rebuild", "erase"],
                     vec![platform]
                 ),
                 "{platform:?}"
             );
         }
-    }
-
-    #[tokio::test]
-    async fn a_failed_credential_forget_erases_no_platform_data() {
-        let journal = Journal::default();
-        let erasure = RecordingErasure::on(&journal);
-        let route = SignOutRoute {
-            forget: completing_forget(&journal, false),
-            teardown: Teardown::RebuildSlot,
-        };
-
-        let result = sign_out_erasing(
-            IntegrationId::from_static(PlatformId::Twitch.as_str()),
-            route,
-            &journal,
-            &erasure,
-        )
-        .await;
-
-        assert!(
-            matches!(result, Err(PlatformError::Storage { .. })),
-            "{result:?}"
-        );
-        assert_eq!(erasure.erased(), Vec::<PlatformId>::new());
     }
 
     #[tokio::test]
@@ -700,6 +708,363 @@ mod tests {
                 "{id:?}"
             );
         }
+    }
+
+    const SIGNED_OUT: PlatformId = PlatformId::Twitch;
+    const GRANT: &str = "{\"access_token\":\"live\"}";
+
+    type Steps = Arc<Mutex<Vec<String>>>;
+
+    #[derive(Default)]
+    struct CountingRevoker {
+        revokes: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl GrantRevoker for CountingRevoker {
+        async fn revoke(&self) -> Result<(), PlatformError> {
+            self.revokes.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+
+        async fn discard(&self) -> Result<(), PlatformError> {
+            Ok(())
+        }
+    }
+
+    #[derive(Clone)]
+    struct Pipeline {
+        steps: Steps,
+        settings: MemorySettings,
+        creds: Arc<MemoryCredentials>,
+        revoker: Arc<CountingRevoker>,
+        revocations: PendingRevocations,
+    }
+
+    impl Pipeline {
+        fn signed_in() -> Self {
+            let creds = Arc::new(MemoryCredentials::holding(
+                credential_key(SIGNED_OUT),
+                GRANT,
+            ));
+            let revoker = Arc::new(CountingRevoker::default());
+            let revocations = PendingRevocations::new(
+                Arc::clone(&creds) as Arc<dyn CredentialsRepo>,
+                HashMap::from([(
+                    SIGNED_OUT,
+                    ParkedRevoker {
+                        revoker: Arc::clone(&revoker) as Arc<dyn GrantRevoker>,
+                        reach: RevocationReach::Token,
+                    },
+                )]),
+            );
+            Self {
+                steps: Steps::default(),
+                settings: MemorySettings::new(),
+                creds,
+                revoker,
+                revocations,
+            }
+        }
+
+        fn note(&self, step: String) {
+            self.steps.lock().unwrap().push(step);
+        }
+
+        fn steps(&self) -> Vec<String> {
+            self.steps.lock().unwrap().clone()
+        }
+
+        async fn intent_recorded(&self) -> bool {
+            pending_sign_outs(&self.settings)
+                .await
+                .unwrap()
+                .contains(&SIGNED_OUT)
+        }
+
+        fn live_id() -> forge_storage::CredentialId {
+            forge_storage::CredentialId::new(credential_key(SIGNED_OUT))
+        }
+
+        fn parked(&self) -> bool {
+            self.creds
+                .stored(ParkedCredentials::parked_id(&Self::live_id()).as_str())
+                .is_some()
+        }
+
+        fn signed_in_still(&self) -> bool {
+            self.creds.stored(credential_key(SIGNED_OUT)).is_some()
+        }
+
+        fn forget(&self, succeeds: bool) -> ForgetCredentials {
+            let pipeline = self.clone();
+            Arc::new(move || {
+                let pipeline = pipeline.clone();
+                Box::pin(async move {
+                    let step = format!(
+                        "forget intent={} parked={} nudged={}",
+                        pipeline.intent_recorded().await,
+                        pipeline.parked(),
+                        nudged(&pipeline.revocations)
+                    );
+                    pipeline.note(step);
+                    if !succeeds {
+                        return Err(io_failure());
+                    }
+                    pipeline.creds.delete(&Self::live_id()).await.unwrap();
+                    Ok(())
+                })
+            })
+        }
+
+        fn sign_out(
+            &self,
+            forget_succeeds: bool,
+            stored_erasure_succeeds: bool,
+        ) -> IntegrationSignOut {
+            let mut routes = SignOutRoutes::default();
+            routes.register(
+                SIGNED_OUT.integration_id(),
+                SignOutRoute {
+                    forget: self.forget(forget_succeeds),
+                    teardown: Teardown::RebuildSlot,
+                },
+            );
+            routes
+                .over(Arc::new(PipelineRebuild(self.clone())))
+                .erasing(SignOutErasure {
+                    intents: Arc::new(self.settings.clone()),
+                    revocations: self.revocations.clone(),
+                    published: Arc::new(PipelinePersist(self.clone())),
+                    stored: Arc::new(PipelineStored {
+                        pipeline: self.clone(),
+                        succeeds: stored_erasure_succeeds,
+                    }),
+                    in_memory: vec![
+                        Arc::new(PipelineMemory(self.clone(), "memory")),
+                        Arc::new(PipelineMemory(self.clone(), "erased event")),
+                    ],
+                })
+        }
+
+        async fn run(
+            &self,
+            forget_succeeds: bool,
+            stored_erasure_succeeds: bool,
+        ) -> Result<SignOutOutcome, PlatformError> {
+            self.sign_out(forget_succeeds, stored_erasure_succeeds)
+                .entry(&SIGNED_OUT.integration_id())
+                .unwrap()
+                .run(None)
+                .await
+        }
+    }
+
+    struct PipelineRebuild(Pipeline);
+
+    #[async_trait]
+    impl SlotRebuild for PipelineRebuild {
+        async fn rebuild(&self, _id: &IntegrationId) {
+            self.0
+                .note(format!("rebuild nudged={}", nudged(&self.0.revocations)));
+        }
+    }
+
+    struct PipelinePersist(Pipeline);
+
+    #[async_trait]
+    impl PublishedEventsPersistence for PipelinePersist {
+        async fn persist_published(&self) {
+            self.0.note("persist".to_owned());
+        }
+    }
+
+    struct PipelineStored {
+        pipeline: Pipeline,
+        succeeds: bool,
+    }
+
+    #[async_trait]
+    impl StoredPlatformData for PipelineStored {
+        async fn erase(&self, platform: PlatformId) -> Result<ErasedRows, StorageError> {
+            self.pipeline.note(format!(
+                "erase stored {} intent={}",
+                platform.as_str(),
+                self.pipeline.intent_recorded().await
+            ));
+            if self.succeeds {
+                Ok(ErasedRows::default())
+            } else {
+                Err(StorageError::Connection {
+                    reason: "database is locked".to_owned(),
+                })
+            }
+        }
+    }
+
+    struct PipelineMemory(Pipeline, &'static str);
+
+    #[async_trait]
+    impl PlatformDataErasure for PipelineMemory {
+        async fn erase(&self, _platform: PlatformId) {
+            self.0.note(self.1.to_owned());
+        }
+    }
+
+    #[tokio::test]
+    async fn sign_out_records_seals_forgets_nudges_rebuilds_persists_then_erases_in_order() {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline.run(true, true).await;
+
+        assert_eq!(
+            (result.ok(), pipeline.steps()),
+            (
+                Some(SignOutOutcome::Disconnected),
+                vec![
+                    "forget intent=true parked=true nudged=false".to_owned(),
+                    "rebuild nudged=true".to_owned(),
+                    "persist".to_owned(),
+                    "erase stored twitch intent=true".to_owned(),
+                    "memory".to_owned(),
+                    "erased event".to_owned(),
+                ]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_completed_sign_out_clears_its_intent_and_keeps_only_the_parked_grant() {
+        let pipeline = Pipeline::signed_in();
+
+        pipeline.run(true, true).await.unwrap();
+
+        assert_eq!(
+            (
+                pipeline.intent_recorded().await,
+                pipeline.signed_in_still(),
+                pipeline.parked()
+            ),
+            (false, false, true)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_stored_erasure_keeps_the_intent_and_still_erases_in_memory() {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline.run(true, false).await;
+
+        assert_eq!(
+            (
+                result.ok(),
+                pipeline.intent_recorded().await,
+                pipeline.steps()[4..].to_vec()
+            ),
+            (
+                Some(SignOutOutcome::Disconnected),
+                true,
+                vec!["memory".to_owned(), "erased event".to_owned()]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unrecordable_intent_aborts_the_sign_out_before_anything_is_sealed_or_forgotten() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.settings.fail_writes(true);
+
+        let result = pipeline.run(true, true).await;
+
+        assert!(
+            matches!(result, Err(PlatformError::Storage { .. })),
+            "{result:?}"
+        );
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.signed_in_still(),
+                pipeline.parked()
+            ),
+            (Vec::<String>::new(), true, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_forget_keeps_the_intent_and_erases_nothing() {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline.run(false, true).await;
+
+        assert!(
+            matches!(result, Err(PlatformError::Storage { .. })),
+            "{result:?}"
+        );
+        assert_eq!(
+            (pipeline.intent_recorded().await, pipeline.steps().len()),
+            (true, 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_completes_an_interrupted_sign_out_locally() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.run(false, true).await.unwrap_err();
+        pipeline.steps.lock().unwrap().clear();
+
+        pipeline.sign_out(true, true).resume_pending().await;
+
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.intent_recorded().await,
+                pipeline.signed_in_still(),
+                pipeline.revoker.revokes.load(Ordering::SeqCst)
+            ),
+            (
+                vec![
+                    "forget intent=true parked=true nudged=false".to_owned(),
+                    "persist".to_owned(),
+                    "erase stored twitch intent=true".to_owned(),
+                    "memory".to_owned(),
+                    "erased event".to_owned(),
+                ],
+                false,
+                false,
+                0
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_keeps_the_intent_while_credentials_still_cannot_be_forgotten() {
+        let pipeline = Pipeline::signed_in();
+        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
+            .await
+            .unwrap();
+
+        pipeline.sign_out(false, true).resume_pending().await;
+
+        assert_eq!(
+            (pipeline.intent_recorded().await, pipeline.steps().len()),
+            (true, 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_without_a_pending_sign_out_changes_nothing() {
+        let pipeline = Pipeline::signed_in();
+
+        pipeline.sign_out(true, true).resume_pending().await;
+
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.signed_in_still(),
+                pipeline.parked()
+            ),
+            (Vec::<String>::new(), true, false)
+        );
     }
 
     struct RefusingDeletes;

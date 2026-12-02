@@ -212,3 +212,372 @@ impl PendingRevocations {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use forge_storage::has_credentials_for;
+    use forge_storage::test_support::MemoryCredentials;
+    use futures_util::FutureExt;
+    use tokio::time::Instant;
+
+    use super::*;
+
+    const BUNDLE: &str = "{\"access_token\":\"live\"}";
+    const NEWER_BUNDLE: &str = "{\"access_token\":\"newer\"}";
+    const HANG_GUARD: Duration = Duration::from_secs(30);
+    const PAUSED_HANG_GUARD: Duration = Duration::from_secs(24 * 60 * 60);
+
+    struct ScriptedRevoker {
+        parked: ParkedCredentials,
+        live: CredentialId,
+        failures_left: AtomicUsize,
+        attempts: Mutex<Vec<Instant>>,
+        attempted: Notify,
+        discards: AtomicUsize,
+        discarded: Notify,
+    }
+
+    impl ScriptedRevoker {
+        fn over(
+            creds: &Arc<MemoryCredentials>,
+            platform: PlatformId,
+            failures: usize,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                parked: ParkedCredentials::over(Arc::clone(creds) as Arc<dyn CredentialsRepo>),
+                live: live_id(platform),
+                failures_left: AtomicUsize::new(failures),
+                attempts: Mutex::new(Vec::new()),
+                attempted: Notify::new(),
+                discards: AtomicUsize::new(0),
+                discarded: Notify::new(),
+            })
+        }
+
+        fn attempts(&self) -> Vec<Instant> {
+            self.attempts.lock().unwrap().clone()
+        }
+
+        async fn until_attempts(&self, count: usize, guard: Duration) {
+            tokio::time::timeout(guard, async {
+                while self.attempts().len() < count {
+                    self.attempted.notified().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        async fn until_discards(&self, count: usize) {
+            tokio::time::timeout(HANG_GUARD, async {
+                while self.discards.load(Ordering::SeqCst) < count {
+                    self.discarded.notified().await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+    }
+
+    #[async_trait]
+    impl GrantRevoker for ScriptedRevoker {
+        async fn revoke(&self) -> Result<(), PlatformError> {
+            self.attempts.lock().unwrap().push(Instant::now());
+            self.attempted.notify_one();
+            let failing = self
+                .failures_left
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok();
+            if failing {
+                Err(PlatformError::Network {
+                    reason: "revocation endpoint unreachable".to_owned(),
+                })
+            } else {
+                Ok(())
+            }
+        }
+
+        async fn discard(&self) -> Result<(), PlatformError> {
+            let deleted = self.parked.delete(&self.live).await.map(drop).map_err(|e| {
+                PlatformError::Storage {
+                    reason: e.to_string(),
+                }
+            });
+            self.discards.fetch_add(1, Ordering::SeqCst);
+            self.discarded.notify_one();
+            deleted
+        }
+    }
+
+    pub(crate) fn nudged(revocations: &PendingRevocations) -> bool {
+        revocations.attempt_now.notified().now_or_never().is_some()
+    }
+
+    fn live_id(platform: PlatformId) -> CredentialId {
+        CredentialId::new(credential_key(platform))
+    }
+
+    fn parked_key(platform: PlatformId) -> String {
+        ParkedCredentials::parked_id(&live_id(platform)).0
+    }
+
+    fn pending(
+        creds: &Arc<MemoryCredentials>,
+        platform: PlatformId,
+        reach: RevocationReach,
+        revoker: &Arc<ScriptedRevoker>,
+    ) -> PendingRevocations {
+        PendingRevocations::new(
+            Arc::clone(creds) as Arc<dyn CredentialsRepo>,
+            HashMap::from([(
+                platform,
+                ParkedRevoker {
+                    revoker: Arc::clone(revoker) as Arc<dyn GrantRevoker>,
+                    reach,
+                },
+            )]),
+        )
+    }
+
+    fn holding_parked(platform: PlatformId) -> Arc<MemoryCredentials> {
+        Arc::new(MemoryCredentials::holding(&parked_key(platform), BUNDLE))
+    }
+
+    #[tokio::test]
+    async fn parking_copies_the_live_grant_under_its_revocation_id_and_keeps_the_live_row() {
+        let live = credential_key(PlatformId::Twitch);
+        let creds = Arc::new(MemoryCredentials::holding(live, BUNDLE));
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, 0);
+
+        pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker)
+            .park(PlatformId::Twitch)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (
+                creds.stored(&format!("revocation:{live}")),
+                creds.stored(live)
+            ),
+            (Some(BUNDLE.to_owned()), Some(BUNDLE.to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn parking_stores_nothing_without_a_live_grant_or_without_a_revoker() {
+        for (signed_in, wired, case) in [
+            (false, PlatformId::Twitch, "no live grant"),
+            (true, PlatformId::YouTube, "no revoker for the platform"),
+        ] {
+            let creds = Arc::new(MemoryCredentials::default());
+            if signed_in {
+                creds.put(credential_key(PlatformId::Twitch), BUNDLE);
+            }
+            let revoker = ScriptedRevoker::over(&creds, wired, 0);
+
+            pending(&creds, wired, RevocationReach::Token, &revoker)
+                .park(PlatformId::Twitch)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                creds.stored(&parked_key(PlatformId::Twitch)),
+                None,
+                "{case}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn parking_reports_an_unreadable_live_grant() {
+        let mut failing = forge_storage::credentials::MockCredentialsRepo::new();
+        failing
+            .expect_load()
+            .returning(|_| Err(StorageError::Decryption));
+        let creds = Arc::new(MemoryCredentials::default());
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Kick, 0);
+        let revocations = PendingRevocations::new(
+            Arc::new(failing),
+            HashMap::from([(
+                PlatformId::Kick,
+                ParkedRevoker {
+                    revoker,
+                    reach: RevocationReach::Token,
+                },
+            )]),
+        );
+
+        let parked = revocations.park(PlatformId::Kick).await;
+
+        assert!(
+            matches!(parked, Err(StorageError::Decryption)),
+            "{parked:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_successful_revocation_deletes_the_parked_grant() {
+        let creds = holding_parked(PlatformId::Kick);
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Kick, 0);
+
+        let settled = pending(&creds, PlatformId::Kick, RevocationReach::Token, &revoker)
+            .settle_parked()
+            .await;
+
+        assert_eq!((settled, creds.ids()), (true, Vec::<String>::new()));
+    }
+
+    #[tokio::test]
+    async fn a_failed_revocation_keeps_the_parked_grant_for_a_retry() {
+        let creds = holding_parked(PlatformId::Kick);
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Kick, 1);
+
+        let settled = pending(&creds, PlatformId::Kick, RevocationReach::Token, &revoker)
+            .settle_parked()
+            .await;
+
+        assert_eq!(
+            (settled, creds.stored(&parked_key(PlatformId::Kick))),
+            (false, Some(BUNDLE.to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_parked_settles_without_a_revocation_call() {
+        let creds = Arc::new(MemoryCredentials::holding(
+            credential_key(PlatformId::Twitch),
+            BUNDLE,
+        ));
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, 0);
+
+        let settled = pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker)
+            .settle_parked()
+            .await;
+
+        assert_eq!((settled, revoker.attempts().len()), (true, 0));
+    }
+
+    #[tokio::test]
+    async fn a_new_sign_in_skips_the_revocation_only_when_revoking_would_end_the_whole_grant() {
+        for (platform, reach, revocations) in [
+            (PlatformId::YouTube, RevocationReach::WholeGrant, 0),
+            (PlatformId::Twitch, RevocationReach::Token, 1),
+        ] {
+            let creds = holding_parked(platform);
+            creds.put(credential_key(platform), NEWER_BUNDLE);
+            let revoker = ScriptedRevoker::over(&creds, platform, 0);
+
+            let settled = pending(&creds, platform, reach, &revoker)
+                .settle_parked()
+                .await;
+
+            assert_eq!(
+                (
+                    settled,
+                    revoker.attempts().len(),
+                    creds.ids(),
+                    creds.stored(credential_key(platform))
+                ),
+                (
+                    true,
+                    revocations,
+                    vec![credential_key(platform).to_owned()],
+                    Some(NEWER_BUNDLE.to_owned())
+                ),
+                "{reach:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_revocations_retry_after_a_delay_that_doubles_from_a_minute_up_to_six_hours() {
+        let creds = holding_parked(PlatformId::Twitch);
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, usize::MAX);
+        pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker).spawn_retries();
+
+        revoker.until_attempts(12, PAUSED_HANG_GUARD).await;
+
+        let attempts = revoker.attempts();
+        let delays: Vec<u64> = attempts
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).as_secs())
+            .take(11)
+            .collect();
+        assert_eq!(
+            delays,
+            [
+                60, 120, 240, 480, 960, 1920, 3840, 7680, 15360, 21600, 21600
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_nudge_retries_a_failed_revocation_before_its_delay_elapses() {
+        let creds = holding_parked(PlatformId::Twitch);
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, 1);
+        let revocations = pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker);
+        revocations.clone().spawn_retries();
+        revoker.until_attempts(1, HANG_GUARD).await;
+
+        revocations.attempt_now();
+        revoker.until_discards(1).await;
+
+        assert_eq!(
+            (
+                revoker.attempts().len(),
+                creds.stored(&parked_key(PlatformId::Twitch))
+            ),
+            (2, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_nudge_wakes_a_settled_worker_to_revoke_a_newly_parked_grant() {
+        let creds = holding_parked(PlatformId::Twitch);
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, 0);
+        let revocations = pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker);
+        revocations.clone().spawn_retries();
+        revoker.until_discards(1).await;
+        creds.put(&parked_key(PlatformId::Twitch), BUNDLE);
+
+        revocations.attempt_now();
+        revoker.until_discards(2).await;
+
+        assert_eq!(
+            (
+                revoker.attempts().len(),
+                creds.stored(&parked_key(PlatformId::Twitch))
+            ),
+            (2, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_parked_grant_alone_does_not_count_as_signed_in() {
+        let creds = holding_parked(PlatformId::Twitch);
+
+        let signed_in = has_credentials_for(creds.as_ref(), &PlatformId::Twitch.integration_id())
+            .await
+            .unwrap();
+
+        assert!(!signed_in);
+    }
+
+    #[tokio::test]
+    async fn the_parked_view_lists_only_parked_grants_under_their_live_ids() {
+        let creds = holding_parked(PlatformId::Kick);
+        creds.put(credential_key(PlatformId::Twitch), BUNDLE);
+
+        let listed = ParkedCredentials::over(creds as Arc<dyn CredentialsRepo>)
+            .list_ids()
+            .await
+            .unwrap();
+
+        assert_eq!(listed, vec![live_id(PlatformId::Kick)]);
+    }
+}

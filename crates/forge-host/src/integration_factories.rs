@@ -1054,6 +1054,7 @@ mod tests {
             bus,
             assembly,
             channel_emotes: None,
+            parked_revoker: None,
         };
 
         let Err(error) = factory.start().await else {

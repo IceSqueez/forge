@@ -36,3 +36,46 @@ pub async fn pending_sign_outs(
         .filter_map(|(member, _)| PlatformId::from_canonical(&member))
         .collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::MemorySettings;
+
+    #[tokio::test]
+    async fn pending_sign_outs_lists_recorded_platforms_until_cleared() {
+        let settings = MemorySettings::new();
+        record_sign_out_intent(&settings, PlatformId::Twitch)
+            .await
+            .unwrap();
+        record_sign_out_intent(&settings, PlatformId::Kick)
+            .await
+            .unwrap();
+
+        clear_sign_out_intent(&settings, PlatformId::Kick)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            pending_sign_outs(&settings).await.unwrap(),
+            vec![PlatformId::Twitch]
+        );
+    }
+
+    #[tokio::test]
+    async fn pending_sign_outs_skip_members_that_name_no_platform_or_are_not_set() {
+        let settings = MemorySettings::new();
+        settings
+            .seed_family(&PLATFORM_SIGN_OUT_PENDING, "retired-platform", &true)
+            .unwrap();
+        settings
+            .seed_family(
+                &PLATFORM_SIGN_OUT_PENDING,
+                PlatformId::YouTube.as_str(),
+                &false,
+            )
+            .unwrap();
+
+        assert_eq!(pending_sign_outs(&settings).await.unwrap(), Vec::new());
+    }
+}

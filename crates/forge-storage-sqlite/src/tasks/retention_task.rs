@@ -146,7 +146,7 @@ async fn sweep(
     prune_platform_data(&targets.platform_data, platform_data_cutoff(now), signals).await
 }
 
-fn platform_data_cutoff(now: OffsetDateTime) -> OffsetDateTime {
+pub(crate) fn platform_data_cutoff(now: OffsetDateTime) -> OffsetDateTime {
     now - time::Duration::days(i64::from(PLATFORM_DATA_RETENTION_DAYS))
 }
 

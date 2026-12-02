@@ -14,6 +14,7 @@ use crate::{
 pub const EXPECTED_SCHEMA_VERSION: u32 = 86;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
+pub const RESTORE_AGE_OUT_MARKER_FILE_NAME: &str = "restore-age-out-pending";
 const WAL_SUFFIX: &str = "-wal";
 const SHARED_MEMORY_SUFFIX: &str = "-shm";
 

@@ -48,6 +48,25 @@ impl PlatformStore {
         }
     }
 
+    pub(crate) fn delete_every_row(self) -> &'static str {
+        match self {
+            Self::ChatHistory => "DELETE FROM chat_history",
+            Self::Viewers => "DELETE FROM viewers",
+            Self::BanLedger => "DELETE FROM ban_ledger",
+            Self::LatestValues => "DELETE FROM latest_values",
+            Self::FollowKnowledge => "DELETE FROM follow_knowledge",
+            Self::EventLog => "DELETE FROM event_log WHERE data_origin <> 'local'",
+            Self::ActionHistory => "DELETE FROM action_history WHERE data_origin <> 'local'",
+            Self::ScheduledRuns => "DELETE FROM scheduled_runs WHERE data_origin <> 'local'",
+            Self::ProvisionalUserGlobals => {
+                "DELETE FROM user_globals WHERE unmapped_since IS NOT NULL"
+            }
+            Self::ProvisionalVoiceAliases => {
+                "DELETE FROM voice_aliases WHERE unmapped_since IS NOT NULL"
+            }
+        }
+    }
+
     fn delete_chunk_older_than(self) -> &'static str {
         match self {
             Self::ChatHistory => {
@@ -135,6 +154,24 @@ impl PlatformAgeOut {
             .rows_affected();
         if store == PlatformStore::ScheduledRuns && removed > 0 {
             self.scheduled_run_revision.advance();
+        }
+        Ok(removed)
+    }
+
+    pub(crate) async fn prune_everything_before(
+        &self,
+        cutoff: OffsetDateTime,
+        chunk_rows: u32,
+    ) -> Result<u64, SqliteStorageError> {
+        let mut removed = 0;
+        for store in PlatformStore::ALL {
+            loop {
+                let chunk = self.prune_chunk_before(store, cutoff, chunk_rows).await?;
+                removed += chunk;
+                if chunk < u64::from(chunk_rows) {
+                    break;
+                }
+            }
         }
         Ok(removed)
     }

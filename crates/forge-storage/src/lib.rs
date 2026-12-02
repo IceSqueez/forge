@@ -80,7 +80,7 @@ pub use overlay::{
 pub use platform_data::{PLATFORM_DATA_RETENTION_DAYS, PlatformDataErasure};
 pub use provider::{
     DATABASE_FILE_NAME, DataProvider, EXPECTED_SCHEMA_VERSION, LAST_PRE_BASELINE_RELEASE,
-    database_unit_file_names,
+    RESTORE_AGE_OUT_MARKER_FILE_NAME, database_unit_file_names,
 };
 pub use queue::QueueRepo;
 pub use scheduled_run::{

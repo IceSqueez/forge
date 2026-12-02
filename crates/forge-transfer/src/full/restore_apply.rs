@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use forge_durable::{sync_dir, sync_parent};
+use forge_durable::{sync_dir, sync_parent, write_atomically};
 use forge_paths::credentials_key_path_in;
-use forge_storage::DATABASE_FILE_NAME;
+use forge_storage::{DATABASE_FILE_NAME, RESTORE_AGE_OUT_MARKER_FILE_NAME};
 use forge_update::update_in_flight;
 
 use crate::bundle::durable_fs::{
@@ -144,6 +144,7 @@ fn commit(data_dir: &Path, mut journal: RestoreJournal) -> Result<RestoreOutcome
     if journal.phase != RestorePhase::Committed {
         journal.advance(data_dir, RestorePhase::Committed)?;
     }
+    request_age_out(data_dir, &journal.snapshot_dir)?;
     RestoreMarker::clear(data_dir)?;
     RestoreJournal::clear(data_dir)?;
     if let Err(error) = remove_dir_all_if_present(&journal.staging_dir) {
@@ -152,6 +153,18 @@ fn commit(data_dir: &Path, mut journal: RestoreJournal) -> Result<RestoreOutcome
     Ok(RestoreOutcome::Applied {
         pre_restore_snapshot: journal.snapshot_dir,
     })
+}
+
+fn request_age_out(data_dir: &Path, pre_restore_snapshot: &Path) -> Result<(), TransferError> {
+    let pre_restore_name = pre_restore_snapshot
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    write_atomically(
+        &data_dir.join(RESTORE_AGE_OUT_MARKER_FILE_NAME),
+        pre_restore_name.as_bytes(),
+    )?;
+    Ok(())
 }
 
 fn start_rollback(

@@ -198,6 +198,21 @@ impl VoiceAliasRepo for SqliteVoiceAliasRepo {
         rows.into_iter().map(decode_alias_row).collect()
     }
 
+    async fn list_portable(&self) -> Result<Vec<VoiceAlias>, StorageError> {
+        let rows: Vec<AliasRow> = sqlx::query_as(
+            "SELECT id, alias_key, '' AS viewer_name, engine_id, voice_id,
+                    pitch_semitones, rate_multiplier, state
+             FROM voice_aliases
+             WHERE unmapped_since IS NULL
+             ORDER BY alias_key",
+        )
+        .fetch_all(self.db.reader())
+        .await
+        .map_err(SqliteStorageError::Sqlx)?;
+
+        rows.into_iter().map(decode_alias_row).collect()
+    }
+
     async fn upsert(&self, alias: &VoiceAlias) -> Result<VoiceAlias, StorageError> {
         let mut tx = self
             .db

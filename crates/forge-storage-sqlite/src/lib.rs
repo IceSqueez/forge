@@ -17,6 +17,7 @@ mod platform_erasure;
 mod pool;
 mod provider;
 mod repos;
+mod restore_age_out;
 mod schema;
 mod snapshot;
 mod tasks;

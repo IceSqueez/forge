@@ -1,0 +1,311 @@
+mod book;
+mod signals;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use forge_host::integrations::BuiltinRegistry;
+use forge_platform_core::{
+    BanListSource, BanListUnavailable, RestrictionStatusOutcome, ViewerRestriction,
+};
+use forge_runtime::EventBus;
+use forge_types::{PlatformId, WallClock};
+use gpui::{App, Context, Entity, Subscription, Task};
+
+use self::book::{ReadTicket, Restriction, RestrictionBook};
+use self::signals::{RestrictionSignal, restriction_signals};
+use super::banned_panel::lists_only_what_forge_saw;
+use super::platform_gate::platform_is_running;
+use super::viewer_actions::ViewerTarget;
+use crate::app::async_bridge::{self, EventBatch};
+use crate::audience::chat_author::AuthorHandle;
+use crate::audience::chat_feed::ChatFeed;
+use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+
+const STATUS_READ_DEADLINE: Duration = Duration::from_secs(30);
+const COUNTDOWN_TICK: Duration = Duration::from_secs(60);
+const PLATFORMS: [PlatformId; 3] = [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick];
+
+struct RestrictionLink {
+    builtins: BuiltinRegistry,
+    lifecycle: Option<Entity<IntegrationLifecycle>>,
+    running: HashSet<PlatformId>,
+}
+
+pub(crate) struct ViewerRestrictions {
+    book: RestrictionBook,
+    feed: Entity<ChatFeed>,
+    rt_handle: tokio::runtime::Handle,
+    clock: Arc<dyn WallClock>,
+    link: Option<RestrictionLink>,
+    ticking: bool,
+    _reads: HashMap<PlatformId, Task<()>>,
+    _tick: Option<Task<()>>,
+    _bus_watch: Option<Task<()>>,
+    _feed_obs: Subscription,
+    _lifecycle_obs: Option<Subscription>,
+}
+
+impl ViewerRestrictions {
+    pub(crate) fn new(
+        feed: Entity<ChatFeed>,
+        rt_handle: tokio::runtime::Handle,
+        clock: Arc<dyn WallClock>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let feed_obs = cx.observe(&feed, |this, _, cx| this.want_shown(cx));
+        Self {
+            book: RestrictionBook::default(),
+            feed,
+            rt_handle,
+            clock,
+            link: None,
+            ticking: false,
+            _reads: HashMap::new(),
+            _tick: None,
+            _bus_watch: None,
+            _feed_obs: feed_obs,
+            _lifecycle_obs: None,
+        }
+    }
+
+    pub(crate) fn connect(
+        &mut self,
+        builtins: BuiltinRegistry,
+        bus: &Arc<EventBus>,
+        lifecycle: Option<Entity<IntegrationLifecycle>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.link.is_some() {
+            return;
+        }
+        self._lifecycle_obs = lifecycle
+            .as_ref()
+            .map(|lifecycle| cx.observe(lifecycle, |this, _, cx| this.sync_running(cx)));
+        self._bus_watch = Some(Self::watch_ban_changes(bus, cx));
+        self.link = Some(RestrictionLink {
+            builtins,
+            lifecycle,
+            running: HashSet::new(),
+        });
+        self.sync_running(cx);
+    }
+
+    fn watch_ban_changes(bus: &Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
+        let mut subscription = bus.subscribe();
+        cx.spawn(async move |this, cx| {
+            while let EventBatch::Ready(batch) =
+                async_bridge::recv_event_batch(&mut subscription).await
+            {
+                let signals = restriction_signals(&batch);
+                if signals.is_empty() {
+                    continue;
+                }
+                let alive = this.update(cx, |this, cx| this.apply_signals(signals, cx));
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn readable_source(&self, platform: PlatformId, cx: &App) -> Option<Arc<dyn BanListSource>> {
+        let link = self.link.as_ref()?;
+        if !platform_is_running(link.lifecycle.as_ref().map(|l| l.read(cx)), platform) {
+            return None;
+        }
+        link.builtins
+            .get(&platform.integration_id())
+            .and_then(|object| object.ban_list)
+    }
+
+    fn sync_running(&mut self, cx: &mut Context<Self>) {
+        let running: HashSet<PlatformId> = PLATFORMS
+            .into_iter()
+            .filter(|platform| self.readable_source(*platform, cx).is_some())
+            .collect();
+        let Some(link) = self.link.as_mut() else {
+            return;
+        };
+        for platform in running.difference(&link.running) {
+            self.book.retry_unanswered(*platform);
+        }
+        link.running = running;
+        self.want_shown(cx);
+    }
+
+    fn want_shown(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.as_ref() else {
+            return;
+        };
+        let readable: Vec<PlatformId> = PLATFORMS
+            .into_iter()
+            .filter(|platform| link.running.contains(platform))
+            .collect();
+        let authors = self.feed.read(cx).authors();
+        for platform in &readable {
+            let shown = authors
+                .newest_first()
+                .filter(|(key, _)| key.platform == *platform)
+                .filter_map(|(key, _)| match &key.handle {
+                    AuthorHandle::ViewerId(viewer_id) => Some(viewer_id.as_ref()),
+                    AuthorHandle::Name(_) => None,
+                });
+            self.book.want(*platform, shown);
+        }
+        for platform in readable {
+            self.pump(platform, cx);
+        }
+    }
+
+    fn pump(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        let Some(source) = self.readable_source(platform, cx) else {
+            return;
+        };
+        let Some(ticket) = self.book.take_batch(platform) else {
+            return;
+        };
+        let viewer_ids = ticket.viewer_ids.clone();
+        let reply = async_bridge::on_runtime(&self.rt_handle, async move {
+            tokio::time::timeout(STATUS_READ_DEADLINE, source.restriction_status(&viewer_ids))
+                .await
+                .unwrap_or(RestrictionStatusOutcome::Unavailable(
+                    BanListUnavailable::Transport,
+                ))
+        });
+        let read = cx.spawn(async move |this, cx| {
+            let outcome = reply.await.unwrap_or(RestrictionStatusOutcome::Unavailable(
+                BanListUnavailable::Transport,
+            ));
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the view may close before the result arrives"
+            )]
+            let _ = this.update(cx, |this, cx| {
+                this.apply_read(platform, &ticket, outcome, cx);
+            });
+        });
+        self._reads.insert(platform, read);
+    }
+
+    pub(crate) fn apply_read(
+        &mut self,
+        platform: PlatformId,
+        ticket: &ReadTicket,
+        outcome: RestrictionStatusOutcome,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.clock.now();
+        if self.book.apply_read(platform, ticket, outcome, now) {
+            self.changed(cx);
+        }
+        self.pump(platform, cx);
+    }
+
+    pub(crate) fn apply_signals(
+        &mut self,
+        signals: Vec<RestrictionSignal>,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.clock.now();
+        let mut reread: Vec<PlatformId> = Vec::new();
+        for signal in signals {
+            match signal {
+                RestrictionSignal::Set {
+                    platform,
+                    viewer_id,
+                    restriction,
+                } => self
+                    .book
+                    .apply_change(platform, &viewer_id, restriction, now),
+                RestrictionSignal::Reread {
+                    platform,
+                    viewer_id,
+                } => {
+                    self.book.reread(platform, &viewer_id);
+                    if !reread.contains(&platform) {
+                        reread.push(platform);
+                    }
+                }
+            }
+        }
+        for platform in reread {
+            self.pump(platform, cx);
+        }
+        self.changed(cx);
+    }
+
+    pub(crate) fn note_moderated(&mut self, target: &ViewerTarget, cx: &mut Context<Self>) {
+        let Some(viewer_id) = target.viewer_id.as_deref() else {
+            return;
+        };
+        if !lists_only_what_forge_saw(target.platform) {
+            return;
+        }
+        self.book.reread(target.platform, viewer_id);
+        self.pump(target.platform, cx);
+    }
+
+    pub(crate) fn apply_listing(
+        &mut self,
+        platform: PlatformId,
+        listed: &[ViewerRestriction],
+        complete: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.clock.now();
+        self.book.apply_listing(platform, listed, complete, now);
+        self.changed(cx);
+    }
+
+    pub(crate) fn apply_unbanned(
+        &mut self,
+        platform: PlatformId,
+        viewer_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.clock.now();
+        self.book
+            .apply_change(platform, viewer_id, Restriction::Clear, now);
+        self.changed(cx);
+    }
+
+    #[expect(
+        dead_code,
+        reason = "called once the platform data erased signal reaches the chat view"
+    )]
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        self.book.forget(platform);
+        self._reads.remove(&platform);
+        cx.notify();
+    }
+
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        self.ensure_tick(cx);
+        cx.notify();
+    }
+
+    fn ensure_tick(&mut self, cx: &mut Context<Self>) {
+        if self.ticking || !self.book.counts_down() {
+            return;
+        }
+        self.ticking = true;
+        self._tick = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(COUNTDOWN_TICK).await;
+                let keeps_ticking = this.update(cx, |this, cx| this.on_tick(cx));
+                if !matches!(keeps_ticking, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    pub(crate) fn on_tick(&mut self, cx: &mut Context<Self>) -> bool {
+        self.book.prune(self.clock.now());
+        self.ticking = self.book.counts_down();
+        cx.notify();
+        self.ticking
+    }
+}

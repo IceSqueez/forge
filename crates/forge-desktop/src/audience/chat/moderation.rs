@@ -6,11 +6,11 @@ use forge_components::{
     overlay, tr,
 };
 use forge_runtime::ActionEngineHandle;
-use forge_types::{PlatformId, SubActionStep};
+use forge_types::SubActionStep;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, prelude::*};
 
 pub(super) enum ChatModerationEvent {
-    Moderated(PlatformId),
+    Moderated(ViewerTarget),
 }
 
 pub(super) struct ChatModeration {
@@ -47,7 +47,7 @@ impl ChatModeration {
             action,
             ViewerAction::Ban | ViewerAction::Unban | ViewerAction::Timeout { .. }
         )
-        .then_some(target.platform);
+        .then(|| target.clone());
         self.dispatch(
             step,
             target.builtin_id(),
@@ -75,7 +75,7 @@ impl ChatModeration {
         builtin_id: String,
         label: String,
         toast: impl FnOnce(Result<(), RepoFailure>) -> (ToastKind, String) + 'static,
-        moderated: Option<PlatformId>,
+        moderated: Option<ViewerTarget>,
         cx: &mut Context<Self>,
     ) {
         let engine = self.action_engine.clone();
@@ -99,8 +99,8 @@ impl ChatModeration {
                 let succeeded = outcome.is_ok();
                 let (kind, message) = toast(outcome);
                 cx.push_toast(kind, message);
-                if let (true, Some(platform)) = (succeeded, moderated) {
-                    cx.emit(ChatModerationEvent::Moderated(platform));
+                if let (true, Some(target)) = (succeeded, moderated) {
+                    cx.emit(ChatModerationEvent::Moderated(target));
                 }
             });
         })

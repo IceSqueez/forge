@@ -84,6 +84,7 @@ impl ChatView {
         }
         self.drawer
             .update(cx, |drawer, cx| drawer.request_selected_follow(cx));
+        self.connect_restrictions(cx);
         cx.notify();
     }
 }

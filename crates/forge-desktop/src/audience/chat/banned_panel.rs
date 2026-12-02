@@ -7,11 +7,11 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, Icon, Radius, Spacing, drive_overlay_focus, empty_state,
     radius, spacing, tr,
 };
-use forge_platform_core::{BanListSource, BanPageToken};
+use forge_platform_core::{BanListSource, BanPageToken, ViewerRestriction};
 use forge_runtime::{ActionEngineHandle, EventBus};
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Pixels, ScrollHandle, Subscription, Task,
-    Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Pixels, ScrollHandle,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 
 use super::ban_labels::changed_platforms;
@@ -26,7 +26,8 @@ mod row_keys;
 mod row_view;
 mod unban;
 
-use ban_group::{BanGroup, GroupStatus, ListResult, list_pages, lists_only_what_forge_saw};
+pub(super) use ban_group::lists_only_what_forge_saw;
+use ban_group::{BanGroup, GroupStatus, ListResult, list_pages};
 #[cfg(test)]
 use ban_group::{BanRow, UnbanState};
 use row_keys::{BanCursor, RowMenu};
@@ -36,6 +37,18 @@ const UNBAN_RELIST_SUPPRESSION: Duration = Duration::from_secs(5);
 const ROWS_ALWAYS_SHOWN: usize = 6;
 const LONG_GROUP_MIN_H: Pixels = px(240.0);
 const PLATFORM_ORDER: [PlatformId; 3] = [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick];
+
+pub(crate) enum BannedPanelEvent {
+    Listed {
+        platform: PlatformId,
+        restricted: Vec<ViewerRestriction>,
+        complete: bool,
+    },
+    Unbanned {
+        platform: PlatformId,
+        viewer_id: String,
+    },
+}
 
 pub(crate) struct BannedPanel {
     builtins: BuiltinRegistry,
@@ -53,6 +66,8 @@ pub(crate) struct BannedPanel {
     _bus_watch: Option<Task<()>>,
     _lifecycle_obs: Option<Subscription>,
 }
+
+impl EventEmitter<BannedPanelEvent> for BannedPanel {}
 
 impl BannedPanel {
     pub(crate) fn new(
@@ -282,6 +297,22 @@ impl BannedPanel {
         }
         let result = group.without_recent_unbans(result, now);
         group.apply(appending, result);
+        let listed = (group.status == GroupStatus::Loaded).then(|| BannedPanelEvent::Listed {
+            platform,
+            restricted: group
+                .rows
+                .iter()
+                .map(|row| ViewerRestriction {
+                    viewer_id: row.entry.viewer_id.clone(),
+                    duration: row.entry.duration,
+                    unban: row.entry.unban,
+                })
+                .collect(),
+            complete: group.next.is_none(),
+        });
+        if let Some(listed) = listed {
+            cx.emit(listed);
+        }
         cx.notify();
     }
 

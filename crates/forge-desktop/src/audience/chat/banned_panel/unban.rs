@@ -3,7 +3,7 @@ use forge_types::PlatformId;
 use gpui::Context;
 
 use super::ban_group::UnbanState;
-use super::{BannedPanel, UNBAN_RELIST_SUPPRESSION};
+use super::{BannedPanel, BannedPanelEvent, UNBAN_RELIST_SUPPRESSION};
 use crate::audience::chat::viewer_actions::ViewerAction;
 use crate::shared::repo_failure::RepoFailure;
 
@@ -73,6 +73,10 @@ impl BannedPanel {
                 group
                     .recently_unbanned
                     .push((viewer_id.to_owned(), now + UNBAN_RELIST_SUPPRESSION));
+                cx.emit(BannedPanelEvent::Unbanned {
+                    platform,
+                    viewer_id: viewer_id.to_owned(),
+                });
             }
             Err(error) => {
                 if let Some(row) = group.row_mut(viewer_id) {

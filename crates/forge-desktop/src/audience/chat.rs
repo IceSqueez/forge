@@ -9,6 +9,7 @@ mod log_export;
 mod moderation;
 mod platform_gate;
 mod reply_whisper;
+mod restrictions;
 mod send_plan;
 mod state;
 #[cfg(test)]
@@ -26,6 +27,7 @@ mod visible_rows;
 mod whisper;
 
 use self::moderation::{ChatModeration, ChatModerationEvent};
+use self::restrictions::ViewerRestrictions;
 pub(crate) use self::state::ChatServices;
 use self::state::{ChatSubscriptions, ReplyMenuState};
 use self::timeline::{ChatTimeline, ChatTimelineEvent};
@@ -41,7 +43,7 @@ use forge_components::{
 };
 use forge_host::integrations::BuiltinRegistry;
 use forge_storage::ViewerRepo;
-use forge_types::PlatformId;
+use forge_types::{PlatformId, SystemWallClock};
 use gpui::{App, Context, Entity, Pixels, Point, Window, div, prelude::*, px};
 use std::sync::Arc;
 use std::time::Duration;
@@ -126,6 +128,17 @@ impl ChatView {
         });
         let drawer_sub = cx.subscribe(&drawer, Self::on_drawer_event);
 
+        let restrictions_feed = feed.clone();
+        let restrictions_rt = services.rt_handle.clone();
+        let restrictions = cx.new(|cx| {
+            ViewerRestrictions::new(
+                restrictions_feed,
+                restrictions_rt,
+                Arc::new(SystemWallClock),
+                cx,
+            )
+        });
+
         let bot_accounts = services.bot_accounts.clone();
         let rt_handle = services.rt_handle.clone();
         let timeline = cx.new(|cx| ChatTimeline::new(feed, bot_accounts, rt_handle, cx));
@@ -135,7 +148,7 @@ impl ChatView {
             viewer_count,
             composer,
             lifecycle: None,
-            banned: BannedHost::default(),
+            banned: BannedHost::new(restrictions),
             services,
             timeline,
             drawer,
@@ -213,7 +226,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            ChatModerationEvent::Moderated(platform) => self.note_moderated(*platform, cx),
+            ChatModerationEvent::Moderated(target) => self.note_moderated(target, cx),
         }
     }
 

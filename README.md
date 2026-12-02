@@ -124,6 +124,8 @@ Chat triggers carry a permission level (everyone, subscriber, VIP, moderator, br
 
 Looks: Alert, Ticker, Frame, Goal, Chat, Blank (sound or speech only). Each overlay is served at `http://<host>:<port>/overlays/<id>/`; renaming it never changes that URL. Markup, style and script are editable per overlay.
 
+A real show carries only what the action's Send to Overlay step sends; an empty step field stays empty. The Content fields on the overlay page are a preview sample (for Frame and Goal, the opening content shown until an action sends). Use Preview with sample or Play full show to test the look, and Run next to an action, or Run linked action in the preview strip, to test what the action really sends.
+
 ### Text-to-speech
 
 - Local: Piper, eSpeak NG (both installed separately and run as their own process), the system voice on Windows (SAPI) and macOS (AVSpeech)

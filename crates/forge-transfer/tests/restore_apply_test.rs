@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use forge_paths::CREDENTIALS_KEY_FILE_NAME;
 use forge_storage::{
-    DATABASE_FILE_NAME, DatabaseFileSchema, EXPECTED_SCHEMA_VERSION, StorageError, StoredDatabase,
-    StoredSchema, database_unit_file_names,
+    DATABASE_FILE_NAME, DatabaseFileSchema, EXPECTED_SCHEMA_VERSION,
+    RESTORE_AGE_OUT_MARKER_FILE_NAME, StorageError, StoredDatabase, StoredSchema,
+    database_unit_file_names,
 };
 use forge_transfer::{
     ARCHIVE_ROOT, INCLUDED_DIRS, RESTORE_JOURNAL_FILE, RESTORE_MARKER_FILE, RestoreDeferral,
@@ -21,6 +22,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const STAGE_NAME: &str = "forge-backup-20261019-120000Z-abcdef";
+const SNAPSHOT_NAME: &str = "forge-pre-restore-20261019-120000Z-abcdef";
 const SNAPSHOT_REL: &str = "backups/forge-pre-restore-20261019-120000Z-abcdef";
 
 const ORIGINAL: &[(&str, &[u8])] = &[
@@ -236,12 +238,20 @@ fn snapshot_of_original() -> Tree {
     under(SNAPSHOT_REL, ORIGINAL)
 }
 
+fn age_out_requested_for(pre_restore_name: &str) -> Tree {
+    Tree::from([(
+        RESTORE_AGE_OUT_MARKER_FILE_NAME.to_owned(),
+        pre_restore_name.as_bytes().to_vec(),
+    )])
+}
+
 fn restored_tree(with_update_state: bool) -> Tree {
     let mut expected = tree(&[RESTORED, UNTOUCHED, update_state()]);
     if !with_update_state {
         expected.remove(APPLY_STATE_FILE);
     }
     expected.extend(snapshot_of_original());
+    expected.extend(age_out_requested_for(SNAPSHOT_NAME));
     expected
 }
 
@@ -466,8 +476,10 @@ fn pending_restore_applies_and_keeps_the_pre_restore_snapshot() {
         .unwrap()
         .to_string_lossy()
         .replace('\\', "/");
+    let snapshot_name = pre_restore_snapshot.file_name().unwrap().to_str().unwrap();
     let mut expected = tree(&[RESTORED, UNTOUCHED]);
     expected.extend(under(&snapshot_rel, ORIGINAL));
+    expected.extend(age_out_requested_for(snapshot_name));
     assert_eq!(data.tree(), expected);
 }
 

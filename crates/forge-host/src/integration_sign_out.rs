@@ -393,7 +393,7 @@ mod tests {
 
     use super::*;
     use crate::integrations::BuiltinRegistry;
-    use crate::pending_revocation::tests::nudged;
+    use crate::pending_revocation::tests::{nudged, staged_key};
     use crate::pending_revocation::{
         GrantRevoker, ParkedCredentials, ParkedRevoker, RevocationReach,
     };
@@ -826,6 +826,10 @@ mod tests {
                 .is_some()
         }
 
+        fn staged(&self) -> bool {
+            self.creds.stored(&staged_key(SIGNED_OUT)).is_some()
+        }
+
         fn signed_in_still(&self) -> bool {
             self.creds.stored(credential_key(SIGNED_OUT)).is_some()
         }
@@ -836,8 +840,9 @@ mod tests {
                 let pipeline = pipeline.clone();
                 Box::pin(async move {
                     let step = format!(
-                        "forget intent={} parked={} nudged={}",
+                        "forget intent={} staged={} parked={} nudged={}",
                         pipeline.intent_recorded().await,
+                        pipeline.staged(),
                         pipeline.parked(),
                         nudged(&pipeline.revocations)
                     );
@@ -956,7 +961,7 @@ mod tests {
             (
                 Some(SignOutOutcome::Disconnected),
                 vec![
-                    "forget intent=true parked=true nudged=false".to_owned(),
+                    "forget intent=true staged=true parked=false nudged=false".to_owned(),
                     "rebuild nudged=true".to_owned(),
                     "persist".to_owned(),
                     "erase stored twitch intent=true".to_owned(),
@@ -977,9 +982,10 @@ mod tests {
             (
                 pipeline.intent_recorded().await,
                 pipeline.signed_in_still(),
+                pipeline.staged(),
                 pipeline.parked()
             ),
-            (false, false, true)
+            (false, false, false, true)
         );
     }
 
@@ -1004,7 +1010,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unrecordable_intent_aborts_the_sign_out_before_anything_is_sealed_or_forgotten() {
+    async fn an_unrecordable_intent_aborts_the_sign_out_before_anything_is_staged_or_forgotten() {
         let pipeline = Pipeline::signed_in();
         pipeline.settings.fail_writes(true);
 
@@ -1018,14 +1024,15 @@ mod tests {
             (
                 pipeline.steps(),
                 pipeline.signed_in_still(),
+                pipeline.staged(),
                 pipeline.parked()
             ),
-            (Vec::<String>::new(), true, false)
+            (Vec::<String>::new(), true, false, false)
         );
     }
 
     #[tokio::test]
-    async fn a_failed_forget_keeps_the_intent_and_erases_nothing() {
+    async fn a_failed_forget_keeps_the_intent_and_the_live_grant_and_queues_nothing() {
         let pipeline = Pipeline::signed_in();
 
         let result = pipeline.run(false, true).await;
@@ -1035,8 +1042,14 @@ mod tests {
             "{result:?}"
         );
         assert_eq!(
-            (pipeline.intent_recorded().await, pipeline.steps().len()),
-            (true, 1)
+            (
+                pipeline.intent_recorded().await,
+                pipeline.steps().len(),
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.parked()
+            ),
+            (true, 1, true, false, false)
         );
     }
 
@@ -1057,7 +1070,7 @@ mod tests {
             ),
             (
                 vec![
-                    "forget intent=true parked=true nudged=false".to_owned(),
+                    "forget intent=true staged=true parked=false nudged=false".to_owned(),
                     "persist".to_owned(),
                     "erase stored twitch intent=true".to_owned(),
                     "memory".to_owned(),
@@ -1080,8 +1093,38 @@ mod tests {
         pipeline.sign_out(false, true).resume_pending().await;
 
         assert_eq!(
-            (pipeline.intent_recorded().await, pipeline.steps().len()),
-            (true, 1)
+            (
+                pipeline.intent_recorded().await,
+                pipeline.steps().len(),
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.parked()
+            ),
+            (true, 1, true, false, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_after_a_crash_past_the_forget_queues_the_staged_grant_once() {
+        let pipeline = Pipeline::signed_in();
+        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
+            .await
+            .unwrap();
+        pipeline.creds.put(&staged_key(SIGNED_OUT), GRANT);
+        pipeline.creds.delete(&Pipeline::live_id()).await.unwrap();
+
+        pipeline.sign_out(true, true).resume_pending().await;
+
+        assert_eq!(
+            (pipeline.creds.ids(), pipeline.intent_recorded().await),
+            (
+                vec![
+                    ParkedCredentials::parked_id(&Pipeline::live_id())
+                        .as_str()
+                        .to_owned()
+                ],
+                false
+            )
         );
     }
 

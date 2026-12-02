@@ -364,32 +364,53 @@ pub(crate) mod tests {
         )
     }
 
+    pub(crate) fn staged_key(platform: PlatformId) -> String {
+        staged_id(&live_id(platform)).0
+    }
+
     fn holding_parked(platform: PlatformId) -> Arc<MemoryCredentials> {
         Arc::new(MemoryCredentials::holding(&parked_key(platform), BUNDLE))
     }
 
     #[tokio::test]
-    async fn parking_copies_the_live_grant_under_its_revocation_id_and_keeps_the_live_row() {
+    async fn staging_copies_the_live_grant_under_its_staged_id_and_queues_nothing() {
         let live = credential_key(PlatformId::Twitch);
         let creds = Arc::new(MemoryCredentials::holding(live, BUNDLE));
         let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, 0);
 
         pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker)
-            .park(PlatformId::Twitch)
+            .stage(PlatformId::Twitch)
             .await
             .unwrap();
 
         assert_eq!(
-            (
-                creds.stored(&format!("revocation:{live}")),
-                creds.stored(live)
-            ),
-            (Some(BUNDLE.to_owned()), Some(BUNDLE.to_owned()))
+            creds.ids(),
+            vec![format!("revocation-staged:{live}"), live.to_owned()]
         );
     }
 
     #[tokio::test]
-    async fn parking_stores_nothing_without_a_live_grant_or_without_a_revoker() {
+    async fn promoting_moves_the_staged_grant_to_its_revocation_id() {
+        let live = credential_key(PlatformId::Twitch);
+        let creds = Arc::new(MemoryCredentials::holding(
+            &format!("revocation-staged:{live}"),
+            BUNDLE,
+        ));
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, 0);
+
+        pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker)
+            .promote(PlatformId::Twitch)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (creds.ids(), creds.stored(&format!("revocation:{live}"))),
+            (vec![format!("revocation:{live}")], Some(BUNDLE.to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn staging_stores_nothing_without_a_live_grant_or_without_a_revoker() {
         for (signed_in, wired, case) in [
             (false, PlatformId::Twitch, "no live grant"),
             (true, PlatformId::YouTube, "no revoker for the platform"),
@@ -401,12 +422,12 @@ pub(crate) mod tests {
             let revoker = ScriptedRevoker::over(&creds, wired, 0);
 
             pending(&creds, wired, RevocationReach::Token, &revoker)
-                .park(PlatformId::Twitch)
+                .stage(PlatformId::Twitch)
                 .await
                 .unwrap();
 
             assert_eq!(
-                creds.stored(&parked_key(PlatformId::Twitch)),
+                creds.stored(&staged_key(PlatformId::Twitch)),
                 None,
                 "{case}"
             );
@@ -414,7 +435,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn parking_reports_an_unreadable_live_grant() {
+    async fn staging_reports_an_unreadable_live_grant() {
         let mut failing = forge_storage::credentials::MockCredentialsRepo::new();
         failing
             .expect_load()
@@ -432,11 +453,11 @@ pub(crate) mod tests {
             )]),
         );
 
-        let parked = revocations.park(PlatformId::Kick).await;
+        let staged = revocations.stage(PlatformId::Kick).await;
 
         assert!(
-            matches!(parked, Err(StorageError::Decryption)),
-            "{parked:?}"
+            matches!(staged, Err(StorageError::Decryption)),
+            "{staged:?}"
         );
     }
 
@@ -480,6 +501,24 @@ pub(crate) mod tests {
             .await;
 
         assert_eq!((settled, revoker.attempts().len()), (true, 0));
+    }
+
+    #[tokio::test]
+    async fn the_worker_never_revokes_a_grant_that_is_only_staged() {
+        let creds = Arc::new(MemoryCredentials::holding(
+            &staged_key(PlatformId::Twitch),
+            BUNDLE,
+        ));
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::Twitch, 0);
+
+        let settled = pending(&creds, PlatformId::Twitch, RevocationReach::Token, &revoker)
+            .settle_parked()
+            .await;
+
+        assert_eq!(
+            (settled, revoker.attempts().len(), creds.ids()),
+            (true, 0, vec![staged_key(PlatformId::Twitch)])
+        );
     }
 
     #[tokio::test]

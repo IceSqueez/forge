@@ -873,6 +873,7 @@ mod tests {
     fn run(outcomes: Vec<SubActionOutcome>) -> ExecutionContext {
         ExecutionContext {
             action_id: ActionId::new(),
+            data_origin: Default::default(),
             metadata: ExecutionMetadata::Trigger {
                 event_id: EventId::new(),
                 trigger_kind: None,

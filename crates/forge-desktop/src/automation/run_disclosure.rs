@@ -411,6 +411,7 @@ mod tests {
     fn context_with_sentinels(action_id: ActionId, event_id: EventId) -> ExecutionContext {
         ExecutionContext {
             action_id,
+            data_origin: Default::default(),
             metadata: ExecutionMetadata::Trigger {
                 event_id,
                 trigger_kind: Some("twitch.chat".to_owned()),

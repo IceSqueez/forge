@@ -320,6 +320,7 @@ async fn seed_history(store: &Store, marker: &str) {
             caused_by: None,
             replay: false,
             causation_depth: 0,
+            data_origin: Default::default(),
         })
         .await
         .unwrap();

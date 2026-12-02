@@ -265,7 +265,7 @@ pub(super) fn active_row_wrapper(
     let padded = div()
         .flex_1()
         .min_w(px(0.0))
-        .py(px(pad_y))
+        .py(design_rems(pad_y))
         .px(scaled(ROW_PAD_X, density))
         .child(content);
     div()
@@ -280,7 +280,7 @@ pub(super) fn active_row_wrapper(
 pub(super) fn row_surface(pad_y: f32, palette: &ForgePalette, density: Density) -> Div {
     div()
         .w_full()
-        .py(px(pad_y))
+        .py(design_rems(pad_y))
         .px(scaled(ROW_PAD_X, density))
         .bg(palette.elevated)
 }

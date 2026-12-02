@@ -6,19 +6,21 @@ use crate::integrations::integration_catalog::{identity_of, tint_color};
 use crate::integrations::integration_quick_actions::outline_icon_button;
 use crate::integrations::youtube_consent::{PolicyLink, youtube_consent_line};
 use crate::shared::user_text::user_text_string;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, Radius, Spacing, badge,
     platform_hero, radius, scaled, spacing, status_dot, tr,
 };
 use forge_platform_core::{ConnectionState, HeaderAction, HeroBadge, HeroBadgeTone};
 use forge_types::{IntegrationId, PlatformId};
+use gpui::Rems;
 use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rgba, div, prelude::*, px};
 
-const BADGE_PAD_X: Pixels = px(2.0);
-const BADGE_PAD_Y: Pixels = px(6.0);
+const BADGE_PAD_X: Rems = design_rems(2.0);
+const BADGE_PAD_Y: Rems = design_rems(6.0);
 const STATUS_ROW_GAP: Pixels = px(8.0);
 const STATUS_DOT_GAP: Pixels = px(5.0);
-const STATUS_DOT: Pixels = px(7.0);
+const STATUS_DOT: Rems = design_rems(7.0);
 
 fn hero_identity(id: &IntegrationId, display_name: &str, palette: &ForgePalette) -> (String, Rgba) {
     if let Some(identity) = identity_of(id) {

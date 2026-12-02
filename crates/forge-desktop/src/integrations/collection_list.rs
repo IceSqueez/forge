@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::collections::HashSet;
 
 use forge_components::{
@@ -14,14 +16,14 @@ use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::user_text_string;
 use forge_components::{FONT_FIELD, failure_note, failure_with_retry, field_frame};
 
-const LIST_GAP: gpui::Pixels = px(6.0);
-const ROW_GAP: gpui::Pixels = px(10.0);
-const CONTROL_GAP: gpui::Pixels = px(8.0);
-const TOGGLE_LABEL_GAP: gpui::Pixels = px(6.0);
-const TITLE_GAP: gpui::Pixels = px(2.0);
-const REASON_GAP: gpui::Pixels = px(5.0);
-const REASON_FONT: gpui::Pixels = px(11.0);
-const EMPTY_FONT: gpui::Pixels = px(12.5);
+const LIST_GAP: Rems = design_rems(6.0);
+const ROW_GAP: Rems = design_rems(10.0);
+const CONTROL_GAP: Rems = design_rems(8.0);
+const TOGGLE_LABEL_GAP: Rems = design_rems(6.0);
+const TITLE_GAP: Rems = design_rems(2.0);
+const REASON_GAP: Rems = design_rems(5.0);
+const REASON_FONT: Rems = design_rems(11.0);
+const EMPTY_FONT: Rems = design_rems(12.5);
 
 pub(crate) enum CollectionListEvent {
     Edit(CollectionItemId),

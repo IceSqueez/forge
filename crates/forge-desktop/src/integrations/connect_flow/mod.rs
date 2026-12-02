@@ -1,4 +1,6 @@
 use crate::integrations::platform_visuals::{platform_color, platform_letter};
+use forge_components::design_rems;
+use gpui::Rems;
 mod device_code;
 mod local_callback;
 
@@ -9,7 +11,7 @@ use forge_components::{
 };
 use forge_storage::CredentialsRepo;
 use forge_types::PlatformId;
-use gpui::{AnyElement, App, Context, EventEmitter, Rgba, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, EventEmitter, Rgba, Window, div, prelude::*};
 
 use crate::app::async_bridge::{self, ErrorSink};
 use forge_host::integrations::BuiltinObject;
@@ -19,8 +21,8 @@ use device_code::DeviceCodeState;
 use forge_platform_core::LoopbackSignIn;
 use local_callback::LocalCallbackState;
 
-const DOT_RADIUS: gpui::Pixels = px(4.0);
-const STATUS_DOT: gpui::Pixels = px(8.0);
+const DOT_RADIUS: Rems = design_rems(4.0);
+const STATUS_DOT: Rems = design_rems(8.0);
 
 pub(crate) enum ConnectFlowEvent {
     Connected(BuiltinObject),

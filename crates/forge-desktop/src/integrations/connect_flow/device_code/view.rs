@@ -1,14 +1,17 @@
 use super::*;
+use forge_components::design_rems;
+use gpui::Rems;
 
-const ICON_SMALL: Pixels = px(12.0);
-const ICON_INLINE: Pixels = px(13.0);
-const ICON_NOTICE: Pixels = px(16.0);
-const SPINNER_SIZE: Pixels = px(11.0);
-const PULSE_DOT: Pixels = px(8.0);
-const BUTTON_RADIUS: Pixels = px(7.0);
-const BODY_LINE_H: Pixels = px(20.0);
-const PAGE_MAX_W: Pixels = px(640.0);
-const STEP_BADGE: Pixels = px(24.0);
+const ICON_SMALL: Rems = design_rems(12.0);
+const ICON_INLINE: Rems = design_rems(13.0);
+const ICON_NOTICE: Rems = design_rems(16.0);
+const SPINNER_SIZE: Rems = design_rems(11.0);
+const PULSE_DOT: Rems = design_rems(8.0);
+const BUTTON_RADIUS: Rems = design_rems(7.0);
+const BODY_LINE_H: Rems = design_rems(20.0);
+const PAGE_MAX_W: Rems = design_rems(640.0);
+const STEP_BADGE: Rems = design_rems(24.0);
+const COPY_GLYPH: Rems = design_rems(18.0);
 const OPEN_TITLE_MB: Pixels = px(8.0);
 const CARD_STACK_MB: Pixels = px(14.0);
 const INTRO_TEXT_MB: Pixels = px(22.0);
@@ -28,7 +31,7 @@ const CODE_GLYPH_GAP: Pixels = px(8.0);
 const META_ROW_GAP: Pixels = px(14.0);
 const STEP_CARD_GAP: Pixels = px(14.0);
 const COPY_BUTTON_PAD: Pixels = px(14.0);
-const USER_CODE_FONT: Pixels = px(28.0);
+const USER_CODE_FONT: Rems = design_rems(28.0);
 
 impl ConnectFlow {
     pub(in super::super) fn twitch_device_status(
@@ -356,7 +359,7 @@ impl ConnectFlow {
             .on_click(cx.listener(|this, _, _, cx| this.on_twitch_copy(cx)))
             .child(icon(
                 if copied { Icon::Check } else { Icon::Copy },
-                px(18.0),
+                COPY_GLYPH,
                 copy_color,
             ))
             .child(

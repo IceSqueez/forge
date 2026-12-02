@@ -6,6 +6,7 @@ use forge_components::FONT_ROW;
 use forge_components::FONT_XL;
 use forge_components::OverflowRevealingFocus;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, ForgePalette, Icon, KeyActivated, Radius, icon,
@@ -21,31 +22,31 @@ use super::IntegrationsHubView;
 use crate::app::navigation::Screen;
 use crate::app::titlebar::brand_mark;
 
-const COLUMN_WIDTH: Pixels = px(1040.0);
+const COLUMN_WIDTH: Rems = design_rems(1040.0);
 const COLUMN_MAX_FRACTION: f32 = 0.94;
 const COLUMN_PAD_TOP: Pixels = px(36.0);
 const COLUMN_PAD_BOTTOM: Pixels = px(28.0);
 
-const HERO_MB: Pixels = px(22.0);
-const MARK_SIZE: Pixels = px(52.0);
-const MARK_CORNER: Pixels = px(13.0);
-const MARK_GLYPH: Pixels = px(26.0);
-const MARK_MB: Pixels = px(14.0);
+const HERO_MB: Rems = design_rems(22.0);
+const MARK_SIZE: Rems = design_rems(52.0);
+const MARK_CORNER: Rems = design_rems(13.0);
+const MARK_GLYPH: Rems = design_rems(26.0);
+const MARK_MB: Rems = design_rems(14.0);
 const TITLE_SIZE: Rems = FONT_XL;
 const LEAD_SIZE: Rems = FONT_FIELD;
 const LEAD_LINE_HEIGHT: f32 = 1.5;
 
-const PROGRESS_MAX_W: Pixels = px(560.0);
-const PROGRESS_MB: Pixels = px(22.0);
+const PROGRESS_MAX_W: Rems = design_rems(560.0);
+const PROGRESS_MB: Rems = design_rems(22.0);
 const PROGRESS_PAD_V: Pixels = px(9.0);
 const PROGRESS_PAD_H: Pixels = px(13.0);
-const PROGRESS_CORNER: Pixels = px(9.0);
-const PROGRESS_ICON: Pixels = px(16.0);
+const PROGRESS_CORNER: Rems = design_rems(9.0);
+const PROGRESS_ICON: Rems = design_rems(16.0);
 const PROGRESS_TEXT: Rems = FONT_ROW;
 const PROGRESS_COUNT: Rems = FONT_META;
 
 const BUILT_IN_GAP: Pixels = px(8.0);
-const BUILT_IN_ICON: Pixels = px(13.0);
+const BUILT_IN_ICON: Rems = design_rems(13.0);
 const BUILT_IN_TEXT: Rems = FONT_LABEL;
 
 const BAR_PAD_V: Pixels = px(12.0);
@@ -53,7 +54,7 @@ const BAR_PAD_H: Pixels = px(28.0);
 const CTA_PAD_V: Pixels = px(8.0);
 const CTA_PAD_H: Pixels = px(18.0);
 const CTA_GAP: Pixels = px(5.0);
-const CTA_ICON: Pixels = px(14.0);
+const CTA_ICON: Rems = design_rems(14.0);
 const CTA_IDLE_OPACITY: f32 = 0.5;
 
 impl IntegrationsHubView {

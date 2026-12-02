@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::sync::Arc;
 
 use forge_components::{ActivePresentation, Icon, KeyActivated, TextInput, icon, scaled, tr};
@@ -5,8 +7,8 @@ use forge_events::EventPublisher;
 use forge_storage::{CredentialsRepo, SettingsRepo, write_setting};
 use forge_types::Secret;
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, EventEmitter, Focusable, Pixels, Subscription, Window,
-    div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Entity, EventEmitter, Focusable, Subscription, Window, div,
+    prelude::*,
 };
 
 use crate::app::async_bridge;
@@ -22,12 +24,12 @@ use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
 pub(crate) const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 4455;
 
-const EYE_GLYPH: Pixels = px(13.0);
+const EYE_GLYPH: Rems = design_rems(13.0);
 
 const BANNER_LOOK: StripLook = StripLook {
-    gap: px(9.0),
-    pad_v: px(8.0),
-    pad_h: px(11.0),
+    gap: design_rems(9.0),
+    pad_v: design_rems(8.0),
+    pad_h: design_rems(11.0),
 };
 
 const FLAGS: ConnectFlagSpec = ConnectFlagSpec {

@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::time::Duration;
 
 use forge_components::{
@@ -8,16 +10,16 @@ use forge_components::{
 };
 use forge_platform_core::AccountTarget;
 use gpui::{
-    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Pixels, Rgba,
+    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Rgba,
     SharedString, Window, div, prelude::*, px,
 };
 
 use super::{Busy, DonationSettingsView, JarSource, Outcome, jar_title};
 use forge_components::{card_shell, divider};
 
-const STATUS_DOT: Pixels = px(6.0);
-const EYE_GLYPH: Pixels = px(12.0);
-const LINK_GLYPH: Pixels = px(11.0);
+const STATUS_DOT: Rems = design_rems(6.0);
+const EYE_GLYPH: Rems = design_rems(12.0);
+const LINK_GLYPH: Rems = design_rems(11.0);
 const POLL_PRESETS_SECS: [u64; 6] = [10, 15, 30, 60, 120, 300];
 const SECONDS_PER_MINUTE: u64 = 60;
 

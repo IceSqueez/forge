@@ -1,16 +1,18 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::collections::BTreeMap;
 
 use forge_components::{ActivePresentation, InputEvent, PickerEvent, tr};
 use forge_platform_core::{
     CollectionField, CollectionItem, CollectionItemId, QuickActionFieldValue,
 };
-use gpui::{App, Context, EventEmitter, Window, div, prelude::*, px};
+use gpui::{App, Context, EventEmitter, Window, div, prelude::*};
 
 use crate::integrations::quick_action_controls::{
     OptionListSupport, QuickFieldControls, QuickFieldHandlers, QuickFieldIds, QuickFieldSeed,
 };
 
-const FORM_GAP: gpui::Pixels = px(12.0);
+const FORM_GAP: Rems = design_rems(12.0);
 const FIELD_IDS: QuickFieldIds = QuickFieldIds {
     toggle: "collection-form-toggle",
     choice: "collection-form-choice",

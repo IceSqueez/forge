@@ -3,6 +3,7 @@ use forge_components::FONT_MD;
 use forge_components::FONT_META;
 use forge_components::FONT_ROW;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::sync::Arc;
 
@@ -41,29 +42,29 @@ use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);
 const HERO_PAD_H: Pixels = px(18.0);
-const HERO_MB: Pixels = px(14.0);
-const HERO_TILE: Pixels = px(48.0);
+const HERO_MB: Rems = design_rems(14.0);
+const HERO_TILE: Rems = design_rems(48.0);
 const HERO_TITLE: Rems = FONT_MD;
-const HERO_TITLE_MB: Pixels = px(2.0);
-const DISCLAIMER_ICON: Pixels = px(11.0);
-const DISCLAIMER_ICON_MT: Pixels = px(2.0);
+const HERO_TITLE_MB: Rems = design_rems(2.0);
+const DISCLAIMER_ICON: Rems = design_rems(11.0);
+const DISCLAIMER_ICON_MT: Rems = design_rems(2.0);
 const DISCLAIMER_LINE_HEIGHT: f32 = 1.45;
-const DISCLAIMER_MB: Pixels = px(14.0);
+const DISCLAIMER_MB: Rems = design_rems(14.0);
 const PANEL_GAP: Pixels = px(12.0);
 const AFFECTED_WEIGHT: f32 = 1.4;
 const KEPT_WEIGHT: f32 = 1.0;
 const PANEL_HEAD_PAD_H: Pixels = px(14.0);
 const PANEL_TITLE: Rems = FONT_ROW;
 const PANEL_TITLE_GAP: Pixels = px(7.0);
-const PANEL_TITLE_ICON: Pixels = px(14.0);
+const PANEL_TITLE_ICON: Rems = design_rems(14.0);
 const EMPTY_PAD_V: Pixels = px(18.0);
 const ROW_PAD_V: Pixels = px(7.0);
 const ROW_HINT: Rems = FONT_META;
-const ROW_CHEVRON: Pixels = px(13.0);
+const ROW_CHEVRON: Rems = design_rems(13.0);
 const KEPT_PAD_TOP: Pixels = px(8.0);
 const KEPT_PAD_BOTTOM: Pixels = px(12.0);
 const KEPT_ROW_GAP: Pixels = px(8.0);
-const KEPT_ICON: Pixels = px(12.0);
+const KEPT_ICON: Rems = design_rems(12.0);
 
 pub(crate) struct DisabledLaunch {
     pub slot: Option<IntegrationSlot<BuiltinObject>>,

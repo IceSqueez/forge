@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -21,9 +23,9 @@ use crate::shared::repo_failure::RepoFailure;
 
 const SECTION_ICON: &str = "user-check";
 const ROW_PAD_X: Pixels = px(14.0);
-const STATUS_DOT: Pixels = px(7.0);
-const INLINE_GLYPH: Pixels = px(13.0);
-const VALUE_LABEL_W: Pixels = px(110.0);
+const STATUS_DOT: Rems = design_rems(7.0);
+const INLINE_GLYPH: Rems = design_rems(13.0);
+const VALUE_LABEL_W: Rems = design_rems(110.0);
 const NOTE_WASH: f32 = 0.08;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -3,6 +3,7 @@ use forge_components::FONT_MD;
 use forge_components::FONT_META;
 use forge_components::FONT_ROW;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -69,17 +70,17 @@ impl ConnectFollowUp {
 
 const BODY_PAD_V: Pixels = px(22.0);
 const BODY_PAD_H: Pixels = px(28.0);
-const INTRO_MB: Pixels = px(20.0);
+const INTRO_MB: Rems = design_rems(20.0);
 const INTRO_TITLE: Rems = FONT_MD;
 const INTRO_TEXT: Rems = FONT_ROW;
 const HEADER_COUNT: Rems = FONT_META;
-const SECTION_MB: Pixels = px(22.0);
+const SECTION_MB: Rems = design_rems(22.0);
 const GRID_COLUMNS: usize = 3;
 const FOOTER_TEXT: Rems = FONT_META;
-const FOOTER_ICON: Pixels = px(11.0);
+const FOOTER_ICON: Rems = design_rems(11.0);
 const FOOTER_GAP: Pixels = px(5.0);
 const OPEN_GAP: Pixels = px(3.0);
-const OPEN_CHEVRON: Pixels = px(12.0);
+const OPEN_CHEVRON: Rems = design_rems(12.0);
 
 pub(crate) struct HubLaunch {
     pub supervisor: IntegrationSupervisor<BuiltinObject>,

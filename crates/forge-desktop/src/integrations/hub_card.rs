@@ -3,6 +3,7 @@ use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::FONT_SM;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::sync::Arc;
 
@@ -23,45 +24,45 @@ use forge_components::{
     Button, Icon, ghost_button_with_icon, icon, primary_button_with_icon, spinner,
 };
 
-pub(crate) const HUB_CARD_HEIGHT: Pixels = px(158.0);
+pub(crate) const HUB_CARD_HEIGHT: Rems = design_rems(158.0);
 const CARD_PAD_TOP: Pixels = px(14.0);
 const CARD_PAD_BOTTOM: Pixels = px(12.0);
 
 const HEADER_GAP: Pixels = px(12.0);
 const TITLE_GAP: Pixels = px(8.0);
-const TITLE_MB: Pixels = px(3.0);
+const TITLE_MB: Rems = design_rems(3.0);
 const TITLE_SIZE: Rems = FONT_SM;
 const DESC_SIZE: Rems = FONT_LABEL;
-const DESC_LINE: Pixels = px(16.0);
+const DESC_LINE: Rems = design_rems(16.0);
 const DESC_LINES: usize = 2;
 
-pub(crate) const HUB_TILE_SIZE: Pixels = px(40.0);
+pub(crate) const HUB_TILE_SIZE: Rems = design_rems(40.0);
 const TILE_CORNER_DIVISOR: f32 = 4.0;
 const TILE_GLYPH_DIVISOR: f32 = 2.0;
 
-const NOTE_HEIGHT: Pixels = px(20.0);
-const NOTE_MT: Pixels = px(8.0);
-const NOTE_ICON: Pixels = px(11.0);
+const NOTE_HEIGHT: Rems = design_rems(20.0);
+const NOTE_MT: Rems = design_rems(8.0);
+const NOTE_ICON: Rems = design_rems(11.0);
 const NOTE_SIZE: Rems = FONT_META;
 
-const FOOTER_HEIGHT: Pixels = px(36.0);
+const FOOTER_HEIGHT: Rems = design_rems(36.0);
 const FOOTER_PAD_TOP: Pixels = px(9.0);
 const FOOTER_GAP: Pixels = px(8.0);
 
 const BADGE_SIZE: Rems = FONT_SECTION_LABEL;
 const BADGE_PAD_V: Pixels = px(1.0);
-const BADGE_RADIUS: Pixels = px(8.0);
-const BADGE_GLYPH: Pixels = px(10.0);
-const BADGE_DOT: Pixels = px(5.0);
+const BADGE_RADIUS: Rems = design_rems(8.0);
+const BADGE_GLYPH: Rems = design_rems(10.0);
+const BADGE_DOT: Rems = design_rems(5.0);
 
 const COMPACT_SIZE: Rems = FONT_META;
-const COMPACT_ICON: Pixels = px(11.0);
-const COMPACT_ICON_ONLY: Pixels = px(12.0);
+const COMPACT_ICON: Rems = design_rems(11.0);
+const COMPACT_ICON_ONLY: Rems = design_rems(12.0);
 const COMPACT_GAP: Pixels = px(5.0);
 const COMPACT_PAD_V: Pixels = px(3.0);
 const GHOST_PAD_H: Pixels = px(9.0);
-const ICON_ONLY_PAD_V: Pixels = px(4.0);
-const ICON_ONLY_PAD_H: Pixels = px(6.0);
+const ICON_ONLY_PAD_V: Rems = design_rems(4.0);
+const ICON_ONLY_PAD_H: Rems = design_rems(6.0);
 
 const SECTION_BLURB_SIZE: Rems = FONT_META;
 
@@ -76,7 +77,7 @@ pub(crate) fn hub_tile(
     glyph: HubTileGlyph,
     color: Rgba,
     muted: bool,
-    size: Pixels,
+    size: Rems,
     palette: &ForgePalette,
     cx: &App,
 ) -> impl IntoElement {
@@ -439,7 +440,7 @@ pub(crate) fn compact_button(
     density: Density,
 ) -> Button {
     let text = label.clone().unwrap_or_default();
-    let (button, glyph_size, pad_v, pad_h): (Button, Pixels, AbsoluteLength, AbsoluteLength) =
+    let (button, glyph_size, pad_v, pad_h): (Button, Rems, AbsoluteLength, AbsoluteLength) =
         match (tone, label.is_some()) {
             (CompactTone::Primary, _) => (
                 primary_button_with_icon(glyph, text, palette).weight(FontWeight::MEDIUM),

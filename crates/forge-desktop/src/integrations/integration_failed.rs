@@ -1,5 +1,6 @@
 use forge_components::OverflowRevealingFocus;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, FONT_XS, ForgePalette, Icon, ToastKind,
@@ -7,6 +8,7 @@ use forge_components::{
 };
 use forge_platform_core::{ConnectionAffordance, IntegrationDeclaration};
 use forge_types::IntegrationId;
+use gpui::Rems;
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
     Window, div, prelude::*, px, relative,
@@ -28,8 +30,8 @@ use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
 
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);
-const REASON_ICON: Pixels = px(12.0);
-const REASON_ICON_MT: Pixels = px(2.0);
+const REASON_ICON: Rems = design_rems(12.0);
+const REASON_ICON_MT: Rems = design_rems(2.0);
 const REASON_LINE_HEIGHT: f32 = 1.45;
 
 pub(crate) struct IntegrationFailedView {

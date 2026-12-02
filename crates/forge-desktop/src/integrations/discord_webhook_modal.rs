@@ -1,5 +1,6 @@
 use forge_components::Density;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use forge_components::{
@@ -17,15 +18,15 @@ use crate::app::clipboard::copy_to_clipboard;
 
 const BODY_PAD_H: Pixels = px(18.0);
 
-const FIELD_MB: Pixels = px(14.0);
+const FIELD_MB: Rems = design_rems(14.0);
 const BOX_PAD_V: Pixels = px(7.0);
 const BOX_PAD_H: Pixels = px(11.0);
 const BOX_GAP: Pixels = px(8.0);
-const CONTROL_GLYPH: Pixels = px(12.0);
+const CONTROL_GLYPH: Rems = design_rems(12.0);
 const NAME_LOCK_FS: Rems = FONT_XS;
 
 const FOOTER_GAP: Pixels = px(8.0);
-const TEST_HEIGHT: Pixels = px(32.0);
+const TEST_HEIGHT: Rems = design_rems(32.0);
 
 pub(crate) struct WebhookModalLaunch {
     pub original_name: Option<String>,

@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::sync::Arc;
 
 use forge_components::OverflowRevealingFocus;
@@ -11,7 +13,7 @@ use forge_platform_core::{
 };
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, EventEmitter, Rgba, Subscription, Task, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 use tokio::runtime::Handle;
 
@@ -24,11 +26,11 @@ use crate::shared::user_text::resolve_message;
 use crate::shared::user_text::user_text_string;
 use forge_components::PushToast;
 
-const MANAGER_WIDTH: gpui::Pixels = px(560.0);
-const BODY_MAX_HEIGHT: gpui::Pixels = px(440.0);
-const FOOTER_GAP: gpui::Pixels = px(12.0);
-const BUTTON_GAP: gpui::Pixels = px(8.0);
-const FOOTER_FONT: gpui::Pixels = px(11.0);
+const MANAGER_WIDTH: Rems = design_rems(560.0);
+const BODY_MAX_HEIGHT: Rems = design_rems(440.0);
+const FOOTER_GAP: Rems = design_rems(12.0);
+const BUTTON_GAP: Rems = design_rems(8.0);
+const FOOTER_FONT: Rems = design_rems(11.0);
 
 pub(crate) enum CollectionManagerEvent {
     Closed,

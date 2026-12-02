@@ -491,6 +491,111 @@ mod tests {
         assert_eq!(effective_chord(&overrides, entry), Some("ctrl-9"));
     }
 
+    #[test]
+    fn the_minus_key_is_bindable_with_a_modifier_and_a_dangling_dash_is_not() {
+        for chord in ["ctrl--", "ctrl-shift--", "cmd--"] {
+            assert!(chord_is_bindable(chord), "expected bindable: {chord:?}");
+            assert_eq!(chord_key(chord), MINUS_KEY, "{chord:?}");
+        }
+        for chord in ["ctrl-", "-", "shift--"] {
+            assert!(!chord_is_bindable(chord), "expected rejected: {chord:?}");
+        }
+        assert_eq!(chord_key("ctrl-s"), "s");
+    }
+
+    #[test]
+    fn every_default_alias_is_bindable_and_resolves_to_its_own_action() {
+        for entry in SHORTCUTS {
+            for alias in entry.default_aliases {
+                assert!(chord_is_bindable(alias), "{}: {alias:?}", entry.id);
+                assert!(
+                    make_binding(entry.id, alias).is_some(),
+                    "{}: alias {alias:?} has no binding arm",
+                    entry.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_alias_chord_binds_only_while_its_shortcut_is_not_overridden() {
+        let zoom_in = shortcut_entry("app.zoom_in").expect("the zoom-in shortcut exists");
+        let untouched = HashMap::new();
+        let rebound = HashMap::from([(zoom_in.id.to_owned(), "ctrl-9".to_owned())]);
+        let cleared = HashMap::from([(zoom_in.id.to_owned(), String::new())]);
+
+        let aliases = |overrides: &HashMap<String, String>| {
+            keymap_aliases(overrides, zoom_in).collect::<Vec<_>>()
+        };
+
+        assert_eq!(aliases(&untouched), ["secondary-+"]);
+        assert!(aliases(&rebound).is_empty());
+        assert!(aliases(&cleared).is_empty());
+    }
+
+    struct ZoomHost {
+        focus: gpui::FocusHandle,
+        fired: Vec<&'static str>,
+    }
+
+    impl gpui::Render for ZoomHost {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            use gpui::prelude::*;
+            gpui::div()
+                .key_context(SHELL_CONTEXT)
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, _: &ZoomIn, _, _| this.fired.push("in")))
+                .on_action(cx.listener(|this, _: &ZoomOut, _, _| this.fired.push("out")))
+                .on_action(cx.listener(|this, _: &ResetZoom, _, _| this.fired.push("reset")))
+                .size_full()
+        }
+    }
+
+    fn zoom_actions_after(cx: &mut gpui::TestAppContext, keystrokes: &str) -> Vec<&'static str> {
+        let (host, vcx) = cx.add_window_view(|_, cx| ZoomHost {
+            focus: cx.focus_handle(),
+            fired: Vec::new(),
+        });
+        vcx.update(|window, cx| window.focus(&host.read(cx).focus.clone(), cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes(keystrokes);
+        vcx.update(|_, cx| host.read(cx).fired.clone())
+    }
+
+    #[gpui::test]
+    fn the_default_zoom_chords_fire_their_actions_including_the_plus_alias(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(register_key_bindings);
+
+        let fired = [
+            zoom_actions_after(cx, "secondary-="),
+            zoom_actions_after(cx, "secondary-+"),
+            zoom_actions_after(cx, "secondary--"),
+            zoom_actions_after(cx, "secondary-0"),
+        ];
+
+        assert_eq!(fired, [vec!["in"], vec!["in"], vec!["out"], vec!["reset"]]);
+    }
+
+    #[gpui::test]
+    fn rebinding_zoom_in_drops_the_plus_alias(cx: &mut gpui::TestAppContext) {
+        let overrides = HashMap::from([("app.zoom_in".to_owned(), "ctrl-9".to_owned())]);
+        cx.update(|cx| reapply_key_bindings(cx, &overrides));
+
+        let fired = [
+            zoom_actions_after(cx, "ctrl-9"),
+            zoom_actions_after(cx, "secondary-+"),
+            zoom_actions_after(cx, "secondary-="),
+        ];
+
+        assert_eq!(fired, [vec!["in"], vec![], vec![]]);
+    }
+
     struct ShellSaveHost {
         focus: gpui::FocusHandle,
         saves: usize,

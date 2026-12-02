@@ -84,10 +84,12 @@ mod tests {
             (100, 100),
             (104, 100),
             (106, 110),
-            (163, 175),
-            (200, 200),
-            (201, 200),
-            (u32::MAX, 200),
+            (137, 125),
+            (138, 150),
+            (150, 150),
+            (151, 150),
+            (200, 150),
+            (u32::MAX, 150),
         ] {
             assert_eq!(
                 InterfaceZoom::nearest(requested).percent(),
@@ -104,7 +106,7 @@ mod tests {
             (100, 16.0),
             (125, 20.0),
             (150, 24.0),
-            (200, 32.0),
+            (200, 24.0),
         ] {
             assert_eq!(
                 InterfaceZoom::nearest(percent).rem_size(),
@@ -112,6 +114,23 @@ mod tests {
                 "{percent}%"
             );
         }
+    }
+
+    #[test]
+    fn zooming_in_and_out_walks_the_ladder_one_step_at_a_time() {
+        let walked_in: Vec<u16> =
+            std::iter::successors(Some(InterfaceZoom::nearest(75)), |z| Some(z.zoomed_in()))
+                .take(8)
+                .map(InterfaceZoom::percent)
+                .collect();
+        let walked_out: Vec<u16> =
+            std::iter::successors(Some(InterfaceZoom::nearest(150)), |z| Some(z.zoomed_out()))
+                .take(8)
+                .map(InterfaceZoom::percent)
+                .collect();
+
+        assert_eq!(walked_in, [75, 80, 90, 100, 110, 125, 150, 150]);
+        assert_eq!(walked_out, [150, 125, 110, 100, 90, 80, 75, 75]);
     }
 
     #[gpui::test]

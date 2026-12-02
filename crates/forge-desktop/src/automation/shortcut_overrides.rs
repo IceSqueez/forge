@@ -386,6 +386,24 @@ mod tests {
     }
 
     #[test]
+    fn owner_of_reports_a_default_alias_only_while_its_shortcut_is_not_overridden() {
+        let mut overrides = ShortcutOverrides::default();
+        let alias = platform_default_aliases(entry("app.zoom_in"))
+            .next()
+            .expect("zoom in ships an alias");
+
+        let untouched = overrides.owner_of(&alias, "app.zoom_out");
+        overrides.bind("app.zoom_in", "ctrl-9".to_owned());
+        let rebound = overrides.owner_of(&alias, "app.zoom_out");
+        let excluded = ShortcutOverrides::default().owner_of(&alias, "app.zoom_in");
+
+        assert_eq!(
+            (untouched, rebound, excluded),
+            (Some("app.zoom_in"), None, None)
+        );
+    }
+
+    #[test]
     fn a_recorded_chord_conflicts_with_the_default_it_resolves_to() {
         let overrides = ShortcutOverrides::default();
         let home = shortcut_entry(HOME).unwrap();

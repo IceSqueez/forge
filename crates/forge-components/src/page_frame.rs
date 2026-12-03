@@ -47,6 +47,8 @@ pub fn header_stats(
 
     let mut row = div()
         .flex()
+        .flex_wrap()
+        .justify_end()
         .items_center()
         .gap(spacing(Spacing::Sm, density));
 

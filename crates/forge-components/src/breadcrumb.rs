@@ -19,6 +19,8 @@ const TRAIL_GAP: Pixels = px(8.0);
 
 const MIN_HEIGHT: Rems = design_rems(40.0);
 
+const TRAIL_MIN_WIDTH: Rems = design_rems(140.0);
+
 pub struct BreadcrumbCrumb {
     label: SharedString,
     id: Option<ElementId>,
@@ -100,17 +102,30 @@ impl RenderOnce for Breadcrumb {
         let last = crumbs.len().saturating_sub(1);
 
         let mut trail = div()
+            .flex_1()
+            .min_w(TRAIL_MIN_WIDTH)
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(scaled(TRAIL_GAP, d))
-            .child(icon(Icon::Home, HOME_ICON_SIZE, faint));
+            .child(
+                div()
+                    .flex_none()
+                    .child(icon(Icon::Home, HOME_ICON_SIZE, faint)),
+            );
 
         for (i, crumb) in crumbs.into_iter().enumerate() {
             let ink = if i == last { current } else { ancestor };
 
-            trail = trail.child(icon(Icon::ChevronRight, SEPARATOR_ICON_SIZE, faint));
+            trail = trail.child(div().flex_none().child(icon(
+                Icon::ChevronRight,
+                SEPARATOR_ICON_SIZE,
+                faint,
+            )));
 
             let label = div()
+                .min_w_0()
+                .truncate()
                 .font_family(cx.body_family())
                 .text_size(FONT_XS)
                 .text_color(ink);
@@ -131,9 +146,16 @@ impl RenderOnce for Breadcrumb {
             trail = trail.child(label_el);
         }
 
-        let mut inner = div().w_full().flex().items_center().child(trail);
+        let mut inner = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(spacing(Spacing::Md, d))
+            .gap_y(spacing(Spacing::Xs, d))
+            .child(trail);
         if let Some(right) = right {
-            inner = inner.justify_between().child(right);
+            inner = inner.child(div().flex_none().max_w_full().ml_auto().child(right));
         }
 
         div()

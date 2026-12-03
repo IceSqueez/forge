@@ -67,6 +67,8 @@ impl Spacing {
 
 pub const BASE_REM_PX: f32 = 16.0;
 
+pub const SIDE_PANEL_MAX_SHARE: f32 = 0.45;
+
 pub const fn design_rems(design_px: f32) -> Rems {
     Rems(design_px / BASE_REM_PX)
 }
@@ -85,6 +87,10 @@ pub fn rems_from_design_px(length: Pixels) -> Rems {
 
 pub fn to_design_px(on_screen: Pixels, window: &Window) -> Pixels {
     px(on_screen / window.rem_size() * BASE_REM_PX)
+}
+
+pub fn viewport_design_width(window: &Window) -> Pixels {
+    to_design_px(window.viewport_size().width, window)
 }
 
 pub fn spacing(s: Spacing, d: Density) -> Rems {

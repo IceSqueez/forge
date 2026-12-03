@@ -34,6 +34,7 @@ mod locale;
 mod menu;
 mod modal;
 mod multi_selection;
+mod nav_rail;
 mod overlay;
 mod page_frame;
 mod palette;
@@ -73,6 +74,7 @@ mod variable_picker;
 mod warning_banner;
 mod window_controls;
 mod window_frame;
+mod wrap_grid;
 mod zoom_indicator;
 
 pub use avatar::{avatar_tile, hash_accent};
@@ -144,6 +146,7 @@ pub use menu::{
 };
 pub use modal::{Modal, busy_modal, modal};
 pub use multi_selection::{MultiSelection, SelectGesture};
+pub use nav_rail::{NAV_RAIL_WIDTH, NavRailItem, nav_rail_divider, nav_rail_item};
 pub use overlay::{
     Overlay, OverlayPosition, anchored_popover, drive_overlay_focus, focus_inside_modal, overlay,
 };
@@ -184,9 +187,10 @@ pub use tokens::{
     BASE_REM_PX, BORDER_THIN, CTA_HOVER_ALPHA, DISABLED_OPACITY, DRAG_SOURCE_OPACITY, Density,
     ESCAPE_KEY, FONT_BADGE, FONT_FIELD, FONT_HERO, FONT_LABEL, FONT_LG, FONT_MD, FONT_META,
     FONT_MICRO, FONT_ROLE_BADGE, FONT_ROW, FONT_SECTION_LABEL, FONT_SM, FONT_XL, FONT_XS, FONT_XXL,
-    FONT_XXS, HOVER_FILL_ALPHA, ModalSize, ROW_HOVER_WASH_ALPHA, ROW_OFF_OPACITY, Radius, Spacing,
-    TINT_BORDER_ALPHA, TINT_FILL_ALPHA, TINT_STRONG_FILL_ALPHA, at_window_rem, design_px,
-    design_rems, modal_width, radius, rems_from_design_px, scaled, spacing, to_design_px,
+    FONT_XXS, HOVER_FILL_ALPHA, ModalSize, ROW_HOVER_WASH_ALPHA, ROW_OFF_OPACITY, Radius,
+    SIDE_PANEL_MAX_SHARE, Spacing, TINT_BORDER_ALPHA, TINT_FILL_ALPHA, TINT_STRONG_FILL_ALPHA,
+    at_window_rem, design_px, design_rems, modal_width, radius, rems_from_design_px, scaled,
+    spacing, to_design_px, viewport_design_width,
 };
 pub(crate) use tokens::{Elevation, elevation_shadow};
 pub use tooltip::{tooltip, tooltip_builder, tooltip_lines_builder};
@@ -202,6 +206,7 @@ pub use window_controls::{WindowControls, WindowControlsLayout, window_controls}
 pub use window_frame::{
     CLIENT_SHADOW, client_corners, client_frame_tiling, resize_edge, rounded_corners, window_frame,
 };
+pub use wrap_grid::wrap_grid;
 pub use zoom_indicator::{ZoomIndicator, zoom_indicator};
 
 pub use avatar::AvatarTile;

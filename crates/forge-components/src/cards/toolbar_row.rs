@@ -98,8 +98,10 @@ impl RenderOnce for ToolbarRow {
         let mut root = div()
             .w_full()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
+            .gap_y(spacing(Spacing::Xs, d))
             .pt(self.pad_top.unwrap_or(default_v.into()))
             .pb(self.pad_bottom.unwrap_or(default_v.into()))
             .px(self.pad_x.unwrap_or(default_x.into()));
@@ -114,6 +116,7 @@ impl RenderOnce for ToolbarRow {
             root = root.bg(bg).border_b(BORDER_THIN).border_color(border);
         }
 
-        root.child(self.left).child(self.right)
+        root.child(div().flex_grow_1().min_w_0().child(self.left))
+            .child(div().flex_none().max_w_full().ml_auto().child(self.right))
     }
 }

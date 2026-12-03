@@ -63,6 +63,7 @@ impl ChatTimeline {
 
         let mut chips = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Xxs, density));
         for (id, label, filter, dot) in platform_chips {
@@ -108,6 +109,7 @@ impl ChatTimeline {
 
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
             .child(

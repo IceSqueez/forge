@@ -11,7 +11,7 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Density, FONT_LG, FONT_MD, FONT_SM, FONT_XS,
     FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, Spacing, card, dropdown, dropdown_row,
     dropdown_surface, empty_state, ghost_button_with_icon, grow_cell, icon, page_frame, pulse_dot,
-    radius, scaled, spacing, sparkline, status_dot, tr,
+    radius, scaled, spacing, sparkline, status_dot, tr, wrap_grid,
 };
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Pixels, Rems, Rgba,
@@ -79,7 +79,11 @@ const HERO_BRAND_BOX: Rems = design_rems(54.0);
 const HERO_BRAND_FONT: Rems = design_rems(26.0);
 const HERO_TITLE_FONT: Rems = FONT_XL;
 
+const HERO_TITLE_MIN_W: Rems = design_rems(200.0);
+
 const JUMP_PAD_H: Pixels = px(18.0);
+const JUMP_CARD_MIN_W: Rems = design_rems(200.0);
+const JUMP_CARD_COLUMNS: usize = 3;
 const JUMP_ICON_BOX: Rems = design_rems(34.0);
 const JUMP_ICON_RADIUS: Rems = design_rems(8.0);
 const JUMP_ICON_GLYPH: Rems = FONT_LG;
@@ -113,6 +117,7 @@ const DIVIDER_H: Pixels = BORDER_THIN;
 const GLANCE_HEADER_ICON: Rems = design_rems(14.0);
 const RECENT_GROW: f32 = 1.4;
 const GLANCE_GROW: f32 = 1.0;
+const BOTTOM_CARD_MIN_W: Rems = design_rems(240.0);
 
 const EXPORT_MENU_W: Rems = design_rems(180.0);
 
@@ -364,9 +369,10 @@ impl Render for HomeView {
         let bottom = div()
             .w_full()
             .flex()
+            .flex_wrap()
             .gap(spacing(Spacing::Sm, density))
-            .child(grow_cell(recent_card, RECENT_GROW))
-            .child(grow_cell(glance_card, GLANCE_GROW));
+            .child(grow_cell(recent_card, RECENT_GROW).min_w(BOTTOM_CARD_MIN_W))
+            .child(grow_cell(glance_card, GLANCE_GROW).min_w(BOTTOM_CARD_MIN_W));
 
         let content = div()
             .w_full()

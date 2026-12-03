@@ -73,6 +73,7 @@ impl GlobalsView {
         ];
         let mut chip_row = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Xxs, density));
         for (id, label, filter, dot) in chips {
@@ -87,6 +88,7 @@ impl GlobalsView {
 
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
             .child(search)

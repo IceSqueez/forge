@@ -5,6 +5,7 @@ use forge_components::FONT_ROW;
 use forge_components::Spacing;
 use forge_components::design_rems;
 use forge_components::spacing;
+use forge_components::wrap_grid;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -76,6 +77,7 @@ const INTRO_TEXT: Rems = FONT_ROW;
 const HEADER_COUNT: Rems = FONT_META;
 const SECTION_MB: Rems = design_rems(22.0);
 const GRID_COLUMNS: usize = 3;
+const GRID_CELL_MIN_WIDTH: Rems = design_rems(250.0);
 const FOOTER_TEXT: Rems = FONT_META;
 const FOOTER_ICON: Rems = design_rems(11.0);
 const FOOTER_GAP: Pixels = px(5.0);
@@ -769,28 +771,12 @@ fn reference_summary(references: &IntegrationReferences) -> String {
 }
 
 fn card_grid(cards: Vec<AnyElement>, density: Density) -> impl IntoElement {
-    let mut grid = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(spacing(Spacing::Sm, density));
-    let mut cards = cards.into_iter().peekable();
-    while cards.peek().is_some() {
-        let mut row = div()
-            .w_full()
-            .flex()
-            .flex_row()
-            .gap(spacing(Spacing::Sm, density));
-        for _ in 0..GRID_COLUMNS {
-            let cell = div().flex_1().min_w_0();
-            row = row.child(match cards.next() {
-                Some(card) => cell.child(card),
-                None => cell,
-            });
-        }
-        grid = grid.child(row);
-    }
-    grid
+    wrap_grid(
+        cards,
+        GRID_CELL_MIN_WIDTH,
+        GRID_COLUMNS,
+        spacing(Spacing::Sm, density),
+    )
 }
 
 impl Render for IntegrationsHubView {

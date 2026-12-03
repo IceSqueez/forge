@@ -168,6 +168,7 @@ impl ScriptDocument {
 
         let left = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .child(run)
             .child(save)
@@ -182,15 +183,16 @@ impl ScriptDocument {
         div()
             .w_full()
             .flex()
+            .flex_wrap()
             .items_center()
-            .justify_between()
+            .gap_y(spacing(Spacing::Xs, density))
             .py(spacing(Spacing::Xs, density))
             .px(spacing(Spacing::Md, density))
             .bg(palette.elevated)
             .border_b(BORDER_THIN)
             .border_color(palette.surface_overlay)
-            .child(left)
-            .child(right)
+            .child(div().flex_grow_1().min_w_0().child(left))
+            .child(div().flex_none().ml_auto().child(right))
             .into_any_element()
     }
 

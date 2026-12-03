@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use forge_components::InterfaceZoom;
 use forge_components::OverflowRevealingFocus;
+use forge_components::viewport_design_width;
 use forge_components::{
     AccentColor, BORDER_THIN, BreadcrumbCrumb, Density, FONT_MD, FONT_SM, FONT_XS, FONT_XXS,
     ForgePalette, Icon, KeyActivated, Picker, PickerEvent, PickerItem, PickerLabels, Radius,
@@ -61,6 +62,11 @@ const RELEASES_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
 pub(crate) const NAV_WIDTH: Pixels = px(210.0);
 pub(crate) const PANE_MIN_WIDTH: Pixels = px(360.0);
+const NAV_RAIL_BELOW: Pixels = px(720.0);
+
+pub(crate) fn settings_nav_uses_rail(viewport_design_width: Pixels) -> bool {
+    viewport_design_width < NAV_RAIL_BELOW
+}
 
 const NAV_PAD_V: Pixels = px(12.0);
 const NAV_PAD_H: Pixels = px(8.0);
@@ -748,11 +754,12 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
         let density = cx.density();
 
-        let nav = self.render_nav(&palette, cx);
+        let rail = settings_nav_uses_rail(viewport_design_width(window));
+        let nav = self.render_nav(rail, &palette, cx);
         let pane = self.render_pane(&palette, density, cx);
 
         let body = div()

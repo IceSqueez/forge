@@ -7,6 +7,7 @@ use super::viewer_drawer::{ViewerDrawer, ViewerDrawerEvent};
 use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_drawer::{ViewerSummary, author_summary, current_name, selected_summary};
+use forge_components::SIDE_PANEL_MAX_SHARE;
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
 use forge_components::{
@@ -16,7 +17,7 @@ use forge_components::{
 };
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rems, ScrollStrategy, SharedString,
-    Window, div, prelude::*, px, uniform_list,
+    Window, div, prelude::*, px, relative, uniform_list,
 };
 
 const DRAWER_MIN: Pixels = px(260.0);
@@ -93,6 +94,7 @@ impl ViewerDrawer {
 
         let panel = div()
             .w(rems_from_design_px(self.drawer_width))
+            .max_w(relative(SIDE_PANEL_MAX_SHARE))
             .flex_none()
             .h_full()
             .flex()

@@ -129,7 +129,8 @@ pub(crate) fn lifecycle_badge(
     cx: &App,
 ) -> impl IntoElement {
     let mut row = div()
-        .flex_none()
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .items_center()
         .gap(spacing(Spacing::Xxs, density))
@@ -147,7 +148,7 @@ pub(crate) fn lifecycle_badge(
         BadgeMarker::Glyph(glyph) => row.child(icon(glyph, BADGE_GLYPH, color)),
         BadgeMarker::Spinner(id) => row.child(spinner(id, Icon::Loader2, BADGE_GLYPH, color)),
     };
-    row.child(label.into())
+    row.child(div().min_w_0().truncate().child(label.into()))
 }
 
 pub(crate) struct HubNote {
@@ -295,7 +296,8 @@ impl HubCard {
             .overflow_hidden()
             .child(
                 div()
-                    .min_w_0()
+                    .flex_shrink_0()
+                    .max_w_full()
                     .truncate()
                     .font_family(cx.body_family())
                     .font_weight(FontWeight::MEDIUM)

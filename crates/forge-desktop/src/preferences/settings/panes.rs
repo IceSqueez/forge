@@ -2,7 +2,10 @@ use super::*;
 use forge_components::ActivePresentation;
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
-use forge_components::{InterfaceZoom, SettingRow, ghost_button, segment, segmented};
+use forge_components::{
+    InterfaceZoom, NAV_RAIL_WIDTH, SettingRow, ghost_button, nav_rail_divider, nav_rail_item,
+    segment, segmented,
+};
 use gpui::Div;
 
 use crate::app::zoom_control::current_zoom;
@@ -134,9 +137,13 @@ fn about_tile(palette: &ForgePalette, cx: &App) -> Div {
 impl SettingsView {
     pub(super) fn render_nav(
         &self,
+        rail: bool,
         palette: &ForgePalette,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> AnyElement {
+        if rail {
+            return self.render_nav_rail(palette, cx);
+        }
         let density = cx.density();
         let mut list = div().flex().flex_col().gap(spacing(Spacing::Sm, density));
         for (group, sections) in NAV_GROUPS {
@@ -170,6 +177,53 @@ impl SettingsView {
             .py(scaled(NAV_PAD_V, density))
             .px(scaled(NAV_PAD_H, density))
             .child(list)
+            .into_any_element()
+    }
+
+    fn render_nav_rail(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let density = cx.density();
+        let mut list = div().flex().flex_col();
+        for (index, (_, sections)) in NAV_GROUPS.into_iter().enumerate() {
+            if index > 0 {
+                list = list.child(nav_rail_divider(palette, density));
+            }
+            for &section in sections {
+                let active = self.section == section;
+                let tint = if active {
+                    palette.brand
+                } else {
+                    palette.text_secondary
+                };
+                list = list.child(
+                    nav_rail_item(
+                        SharedString::from(format!("settings-nav-{}", section.key())),
+                        icon(section.icon(), NAV_ROW_ICON, tint),
+                        section.label(),
+                        active,
+                        palette,
+                    )
+                    .on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| this.select_section(section, cx),
+                    )),
+                );
+            }
+        }
+        let width = rems_from_design_px(NAV_RAIL_WIDTH);
+        div()
+            .id("settings-nav")
+            .w(width)
+            .min_w(width)
+            .max_w(width)
+            .h_full()
+            .flex_shrink_0()
+            .overflow_y_revealing_focus()
+            .bg(palette.shell)
+            .border_r(BORDER_THIN)
+            .border_color(palette.border_regular)
+            .py(scaled(NAV_PAD_V, density))
+            .px(spacing(Spacing::Xs, density))
+            .child(list)
+            .into_any_element()
     }
 
     pub(super) fn nav_row(

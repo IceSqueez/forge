@@ -113,6 +113,7 @@ impl TriggerList {
         let density = cx.density();
         let mut platform_chips = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Xxs, density));
         for (platform, count) in self.platform_counts() {
@@ -150,6 +151,7 @@ impl TriggerList {
 
         let usage_chips = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Xxs, density))
             .child(
@@ -183,6 +185,7 @@ impl TriggerList {
 
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
             .child(

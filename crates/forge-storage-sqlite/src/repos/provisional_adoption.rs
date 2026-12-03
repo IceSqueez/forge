@@ -183,6 +183,9 @@ async fn adopt_voice_aliases(
         .execute(&mut *conn)
         .await
         .map_err(SqliteStorageError::Sqlx)?;
+    if !platform.issues_unique_logins() {
+        return Ok(());
+    }
     sqlx::query(REKEY_HANDLE_ALIAS)
         .bind(&viewer_key)
         .bind(scoped_key(platform, username))

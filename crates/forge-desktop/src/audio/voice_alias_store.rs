@@ -2,6 +2,7 @@ use forge_speak_queue::{AliasKey, SpeakCommand, SpeakQueueHandle};
 use forge_speech_types::{AliasId, VoiceAlias};
 use forge_speech_types::{AliasState, EngineId, VoiceId};
 use forge_storage::{StorageError, ViewerRepo, VoiceAliasRepo};
+use forge_types::PlatformId;
 
 pub(crate) struct ListedAlias {
     pub alias: VoiceAlias,
@@ -45,6 +46,20 @@ pub(crate) async fn viewer_id_key(
         (Some(viewer), None) => AliasKey::new(Some(viewer.platform), &viewer.viewer_id).to_stored(),
         _ => typed_key,
     })
+}
+
+pub(crate) async fn names_unknown_youtube_viewer(
+    viewers: &dyn ViewerRepo,
+    key: &str,
+) -> Result<bool, StorageError> {
+    let parsed = AliasKey::parse(key);
+    match parsed.platform {
+        Some(PlatformId::YouTube) => Ok(viewers
+            .get(PlatformId::YouTube, &parsed.handle)
+            .await?
+            .is_none()),
+        _ => Ok(false),
+    }
 }
 
 pub(crate) async fn save_alias(

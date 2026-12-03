@@ -35,7 +35,9 @@ use crate::audio::voice_alias_form::{
     AliasForm, AliasFormEvent, AliasIdentity, AliasScope, AliasValues, alias_key_scope,
     format_optional_number,
 };
-use crate::audio::voice_alias_store::{ListedAlias, list_aliases, save_alias, viewer_id_key};
+use crate::audio::voice_alias_store::{
+    ListedAlias, list_aliases, names_unknown_youtube_viewer, save_alias, viewer_id_key,
+};
 use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
@@ -552,13 +554,27 @@ impl VoiceAliasesView {
                 } else {
                     alias
                 };
+                if typed_viewer
+                    && names_unknown_youtube_viewer(viewer_repo.as_ref(), &alias.alias_key).await?
+                {
+                    return Ok(None);
+                }
                 save_alias(repo.as_ref(), speak.as_ref(), &alias, replaces_existing).await?;
-                list_aliases(repo.as_ref(), viewer_repo.as_ref()).await
+                list_aliases(repo.as_ref(), viewer_repo.as_ref())
+                    .await
+                    .map(Some)
             },
             |this, result, cx| match result {
-                Ok(aliases) => {
+                Ok(Some(aliases)) => {
                     this.apply_aliases(aliases, cx);
                     this.close_form(cx);
+                }
+                Ok(None) => {
+                    if let Some(form) = this.form.as_ref() {
+                        form.update(cx, |f, cx| f.set_saving(false, cx));
+                    }
+                    cx.push_toast(ToastKind::Error, tr!("tts_aliases_youtube_viewer_unknown"));
+                    cx.notify();
                 }
                 Err(error) => {
                     if let Some(form) = this.form.as_ref() {

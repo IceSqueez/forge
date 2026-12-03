@@ -501,6 +501,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn renew_prompt_confirms_on_the_current_passphrase_alone(cx: &mut TestAppContext) {
+        let modal = prompt(cx, PassphrasePurpose::ScheduleRenew);
+        let confirmed = confirmations(cx, &modal);
+
+        modal.update(cx, |modal, cx| {
+            modal.fill(Some(""), "", "", cx);
+            modal.submit(cx);
+        });
+        cx.run_until_parked();
+        let without_current = confirmed.get();
+        modal.update(cx, |modal, cx| {
+            modal.fill(Some("old passphrase"), "", "", cx);
+            modal.submit(cx);
+        });
+        cx.run_until_parked();
+
+        assert_eq!((without_current, confirmed.get()), (0, 1));
+    }
+
+    #[gpui::test]
     fn setup_prompt_confirms_on_a_matching_passphrase_without_asking_a_current_one(
         cx: &mut TestAppContext,
     ) {

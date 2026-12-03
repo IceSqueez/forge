@@ -586,11 +586,15 @@ pub(crate) mod tests {
     use time::format_description::well_known::Rfc3339;
 
     use super::{
-        BackupScheduleView, OPTIONAL_CATEGORIES, ScheduleNumber, ScheduleSettings,
-        ScheduleSnapshot, StatusLine, failure_reason, load_schedule,
+        BackupScheduleView, KeyFailure, KeyWork, OPTIONAL_CATEGORIES, ScheduleNumber,
+        ScheduleSettings, ScheduleSnapshot, StatusLine, failure_reason, load_schedule,
+        outdated_schedule_key,
     };
     use crate::app::i18n::install_language;
     use crate::data_flows::backup_passphrase_modal::PassphrasePurpose;
+    use crate::data_flows::schedule_key_renewal::{
+        ScheduleKeyRenewal, ScheduleKeyRenewed, install_schedule_key_renewal, schedule_key_renewal,
+    };
     use crate::test_support::pack_flow::{PackWorld, pack_world};
     use crate::test_support::{install_presentation, settle_until};
     use crate::test_support::{pump, runtime};
@@ -605,6 +609,17 @@ pub(crate) mod tests {
         pub(crate) destination: TempDir,
         pub(crate) view: Entity<BackupScheduleView>,
         _service: ScheduledBackupHandle,
+    }
+
+    const CLASSIC_KEY_JSON: &str = include_str!(
+        "../../../forge-transfer/tests/fixtures/classic_scheduled_backup/schedule_key.json"
+    );
+    pub(crate) const CLASSIC_PASSPHRASE: &str = "correct horse battery staple";
+    const RENEW_BUTTON: &str = "backup-schedule-renew-key";
+    const CHANGE_BUTTON: &str = "backup-schedule-change-passphrase";
+
+    pub(crate) fn classic_key() -> ScheduleKey {
+        ScheduleKey::decode(CLASSIC_KEY_JSON).unwrap()
     }
 
     pub(crate) fn key_for(passphrase: &str) -> ScheduleKey {
@@ -744,7 +759,7 @@ pub(crate) mod tests {
                 .map(|row| row.classes().portability)
         }
 
-        fn stored_key(&self) -> Option<ScheduleKey> {
+        pub(crate) fn stored_key(&self) -> Option<ScheduleKey> {
             self.stored(&BACKUP_SCHEDULE_KEY)
                 .flatten()
                 .map(|stored| ScheduleKey::decode(&stored).unwrap())
@@ -757,6 +772,45 @@ pub(crate) mod tests {
         fn prompt_purpose(&self, cx: &mut TestAppContext) -> Option<PassphrasePurpose> {
             self.view
                 .read_with(cx, |view, _| view.prompt.as_ref().map(|p| p.purpose))
+        }
+
+        pub(crate) fn install_renewal(
+            &self,
+            cx: &mut TestAppContext,
+        ) -> Entity<ScheduleKeyRenewal> {
+            let settings = self.world.provider().settings_repo();
+            let handle = self.rt.handle().clone();
+            let service = self._service.clone();
+            cx.update(|cx| {
+                install_schedule_key_renewal(settings, handle, service, cx);
+                schedule_key_renewal(cx).unwrap()
+            })
+        }
+
+        fn view_after_renewal_install(
+            &self,
+            cx: &mut TestAppContext,
+        ) -> Entity<BackupScheduleView> {
+            let provider = Arc::clone(self.world.provider());
+            let handle = self.rt.handle().clone();
+            let service = self._service.clone();
+            let data_dir = self.world.data_dir();
+            let view = cx.update(|cx| {
+                cx.new(|cx| {
+                    BackupScheduleView::new(
+                        provider,
+                        handle,
+                        service,
+                        TransferExclusivity::new(),
+                        data_dir,
+                        cx,
+                    )
+                })
+            });
+            settle_until(cx, &self.rt, |cx| {
+                view.read_with(cx, |view, _| view.settings.loaded().is_some())
+            });
+            view
         }
 
         fn view_key(&self, cx: &mut TestAppContext) -> Option<ScheduleKey> {
@@ -1988,5 +2042,140 @@ pub(crate) mod tests {
                 ))
             )
         );
+    }
+
+    fn warn_toasts(cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .filter(|toast| toast.kind == forge_components::ToastKind::Warn)
+                .count()
+        })
+    }
+
+    #[test]
+    fn the_stored_schedule_key_is_reported_only_when_it_is_outdated() {
+        let rt = runtime();
+        let pq = key_for(CLASSIC_PASSPHRASE);
+        let cases: [(&str, Option<String>, Option<ScheduleKey>); 4] = [
+            (
+                "classic",
+                Some(classic_key().encode().unwrap()),
+                Some(classic_key()),
+            ),
+            ("post-quantum", Some(pq.encode().unwrap()), None),
+            ("undecodable", Some("{\"recipient\":".to_owned()), None),
+            ("missing", None, None),
+        ];
+
+        for (label, stored, expected) in cases {
+            let (backend, _writes) = crate::test_support::test_backend();
+            backend.seed(&BACKUP_SCHEDULE_KEY, &stored);
+            let found = rt
+                .block_on(outdated_schedule_key(backend.settings_repo()))
+                .unwrap();
+            assert_eq!(found, expected, "{label}");
+        }
+    }
+
+    #[test]
+    fn renewing_with_the_wrong_passphrase_is_reported_as_a_wrong_current_one() {
+        let work = KeyWork::Renew {
+            key: classic_key(),
+            current: Passphrase::new("incorrect donkey battery clip".to_owned()),
+        };
+
+        assert!(matches!(work.run(), Err(KeyFailure::WrongCurrent)));
+    }
+
+    fn classic_view_with_renewal(
+        cx: &mut TestAppContext,
+    ) -> (
+        ScheduleRig,
+        Entity<ScheduleKeyRenewal>,
+        Entity<BackupScheduleView>,
+    ) {
+        let rig = schedule_rig(cx, &[ScheduleSeed::Key(classic_key().encode().unwrap())]);
+        let renewal = rig.install_renewal(cx);
+        let view = rig.view_after_renewal_install(cx);
+        (rig, renewal, view)
+    }
+
+    #[gpui::test]
+    fn an_outdated_key_shows_the_renew_button_in_place_of_the_change_button(
+        cx: &mut TestAppContext,
+    ) {
+        let (_rig, _renewal, view) = classic_view_with_renewal(cx);
+        let (screen, vcx) = crate::test_support::open_under_root(cx, |_| view.clone());
+
+        let shown = (
+            screen.read_with(vcx, |view, _| view.key_outdated()),
+            vcx.debug_bounds(RENEW_BUTTON).is_some(),
+            vcx.debug_bounds(CHANGE_BUTTON).is_some(),
+        );
+
+        assert_eq!(shown, (true, true, false));
+    }
+
+    #[gpui::test]
+    fn a_renewed_key_announced_by_the_renewal_replaces_the_shown_key_and_restores_the_change_button(
+        cx: &mut TestAppContext,
+    ) {
+        let (_rig, renewal, view) = classic_view_with_renewal(cx);
+        let renewed = key_for(CLASSIC_PASSPHRASE);
+        let (screen, vcx) = crate::test_support::open_under_root(cx, |_| view.clone());
+
+        renewal.update(vcx, |_, cx| cx.emit(ScheduleKeyRenewed(renewed.clone())));
+        vcx.run_until_parked();
+
+        let shown = (
+            screen.read_with(vcx, |view, _| {
+                (
+                    view.key_outdated(),
+                    view.settings.loaded().and_then(|s| s.key.clone()),
+                )
+            }),
+            vcx.debug_bounds(RENEW_BUTTON).is_some(),
+            vcx.debug_bounds(CHANGE_BUTTON).is_some(),
+        );
+        assert_eq!(shown, ((false, Some(renewed)), false, true));
+    }
+
+    #[gpui::test]
+    fn the_renew_button_opens_the_renewal_dialog(cx: &mut TestAppContext) {
+        let (_rig, renewal, view) = classic_view_with_renewal(cx);
+        renewal.update(cx, |renewal, cx| {
+            renewal.outdated_key_found(Some(classic_key()), cx)
+        });
+        let (_screen, vcx) = crate::test_support::open_under_root(cx, |_| view.clone());
+
+        crate::test_support::click_selector(vcx, RENEW_BUTTON);
+        vcx.run_until_parked();
+
+        assert!(renewal.read_with(vcx, |renewal, _| renewal.dialog().is_some()));
+    }
+
+    #[gpui::test]
+    fn a_successful_passphrase_change_while_the_key_is_outdated_clears_the_renewal_notice(
+        cx: &mut TestAppContext,
+    ) {
+        let (rig, renewal, view) = classic_view_with_renewal(cx);
+        renewal.update(cx, |renewal, cx| {
+            renewal.outdated_key_found(Some(classic_key()), cx)
+        });
+        let noticed = warn_toasts(cx);
+        view.update(cx, |view, cx| view.change_passphrase(cx));
+        cx.run_until_parked();
+        let modal = view.read_with(cx, |view, _| view.prompt.as_ref().unwrap().modal.clone());
+        modal.update(cx, |modal, cx| {
+            modal.fill(Some(CLASSIC_PASSPHRASE), NEW_PASSPHRASE, NEW_PASSPHRASE, cx);
+            modal.submit(cx);
+        });
+        settle_until(cx, &rig.rt, |cx| {
+            view.read_with(cx, |view, _| view.prompt.is_none())
+        });
+
+        assert_eq!((noticed, warn_toasts(cx)), (1, 0));
     }
 }

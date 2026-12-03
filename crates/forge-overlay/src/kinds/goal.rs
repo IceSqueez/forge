@@ -89,8 +89,8 @@ impl OverlayKindDescriptor for GoalOverlayKind {
             config::FONT_INTER,
             metrics::GOAL_SIZING,
         );
-        defaults.insert(config::LABEL.to_owned(), config::text("Sub goal"));
-        defaults.insert(config::VALUE.to_owned(), config::text("42"));
+        defaults.insert(config::LABEL.to_owned(), config::text(""));
+        defaults.insert(config::VALUE.to_owned(), config::text("0"));
         defaults.insert(config::TARGET.to_owned(), config::text("100"));
         defaults
     }

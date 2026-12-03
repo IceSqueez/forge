@@ -25,6 +25,7 @@ pub(crate) mod integration_quick_action_modal;
 pub(crate) mod integration_quick_actions;
 pub(crate) mod integration_switch;
 pub(crate) mod integrations_hub;
+pub(crate) mod limitation_banners;
 pub(crate) mod obs_connect;
 pub(crate) mod obs_credentials_form;
 pub(crate) mod obs_settings_modal;

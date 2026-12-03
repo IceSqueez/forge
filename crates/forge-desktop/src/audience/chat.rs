@@ -37,6 +37,7 @@ use self::{banned_tab::BannedHost, viewer_actions::ViewerTarget, viewer_count::C
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::home_stats::HomeStats;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integrations::limitation_banners::LimitationBanners;
 pub(crate) use composer::ChatComposer;
 use forge_components::drive_overlay_focus;
 use forge_components::{
@@ -83,6 +84,7 @@ pub(crate) struct ChatView {
     timeline: Entity<ChatTimeline>,
     drawer: Entity<ViewerDrawer>,
     moderation: Entity<ChatModeration>,
+    limitations: Option<Entity<LimitationBanners>>,
     reply_menu: ReplyMenuState,
     subscriptions: ChatSubscriptions,
 }
@@ -157,6 +159,7 @@ impl ChatView {
             timeline,
             drawer,
             moderation,
+            limitations: None,
             reply_menu: ReplyMenuState {
                 reply_target: None,
                 reply_input,
@@ -184,6 +187,16 @@ impl ChatView {
         self.drawer.update(cx, |drawer, cx| {
             drawer.set_follow_knowledge(builtins, knowledge, cx)
         });
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn with_integration_limitations(
+        mut self,
+        builtins: BuiltinRegistry,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.limitations = Some(cx.new(|cx| LimitationBanners::of_chat_platforms(builtins, cx)));
         self
     }
 }
@@ -289,6 +302,17 @@ impl Render for ChatView {
             .reply_target
             .clone()
             .map(|target| self.render_reply_compose(target.username, &palette, density, cx));
+        let limitations = self
+            .limitations
+            .clone()
+            .filter(|limitations| !limitations.read(cx).is_empty())
+            .map(|limitations| {
+                div()
+                    .flex_none()
+                    .px(spacing(Spacing::Md, density))
+                    .pt(spacing(Spacing::Sm, density))
+                    .child(limitations)
+            });
 
         let main_column = match banned_panel {
             Some(panel) => div()
@@ -304,6 +328,7 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 .overflow_hidden()
+                .children(limitations)
                 .child(self.timeline.clone())
                 .children(reply_compose)
                 .child(self.composer.clone()),

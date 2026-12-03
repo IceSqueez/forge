@@ -70,6 +70,7 @@ mod tokens;
 mod tooltip;
 mod type_to_confirm;
 mod variable_picker;
+mod warning_banner;
 mod window_controls;
 mod window_frame;
 mod zoom_indicator;
@@ -196,6 +197,7 @@ pub use variable_picker::{
     VariableEntry, VariableFormat, VariableGroup, VariablePicker, VariablePickerEvent,
     VariablePickerLabels,
 };
+pub use warning_banner::warning_banner;
 pub use window_controls::{WindowControls, WindowControlsLayout, window_controls};
 pub use window_frame::{
     CLIENT_SHADOW, client_corners, client_frame_tiling, resize_edge, rounded_corners, window_frame,

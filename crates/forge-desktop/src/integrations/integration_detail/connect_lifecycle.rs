@@ -98,6 +98,9 @@ impl IntegrationDetail {
 
     pub(super) fn adopt_builtin(&mut self, object: BuiltinObject, cx: &mut Context<Self>) {
         self.ports = BuiltinPorts::from_object(object);
+        let status = Arc::clone(&self.ports.status);
+        self.limitations
+            .update(cx, |limitations, cx| limitations.set_status(status, cx));
         self.sign_in.connect = None;
         let source = self.ports.quick_action_source();
         self.quick.update(cx, |panel, cx| panel.rebind(source, cx));

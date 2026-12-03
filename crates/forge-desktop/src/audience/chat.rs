@@ -230,7 +230,9 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            ChatModerationEvent::Moderated(target) => self.note_moderated(target, cx),
+            ChatModerationEvent::Moderated(target, issued) => {
+                self.note_moderated(target, *issued, cx)
+            }
             ChatModerationEvent::Lifted(target) => self.note_lifted(target, cx),
         }
     }

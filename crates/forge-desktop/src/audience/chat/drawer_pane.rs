@@ -300,6 +300,12 @@ impl ViewerDrawer {
                 "chat-drawer-list",
                 shown,
                 cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                    let window = this
+                        .drawer_keys
+                        .get(range.clone())
+                        .map(<[AuthorKey]>::to_vec)
+                        .unwrap_or_default();
+                    this.note_list_window(window, cx);
                     let mut rows = Vec::with_capacity(range.len());
                     for ix in range {
                         let Some(summary) = this.drawer_keys.get(ix).and_then(|key| {

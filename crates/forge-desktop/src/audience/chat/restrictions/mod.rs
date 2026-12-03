@@ -18,7 +18,7 @@ use forge_types::{PlatformId, WallClock};
 use gpui::{App, Context, Entity, Subscription, Task};
 
 pub(crate) use self::badge::RestrictionBadge;
-pub(crate) use self::book::ListingTicket;
+pub(crate) use self::book::{IssuedRestriction, ListingTicket};
 use self::book::{ReadTicket, Restriction, RestrictionBook};
 pub(crate) use self::lift::RestrictionLift;
 use self::signals::{RestrictionSignal, restriction_signals};
@@ -34,6 +34,45 @@ const STATUS_READ_DEADLINE: Duration = Duration::from_secs(30);
 const COUNTDOWN_TICK: Duration = Duration::from_secs(60);
 const PLATFORMS: [PlatformId; 3] = [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick];
 
+#[derive(Default)]
+struct Attention {
+    rows: HashMap<PlatformId, HashSet<String>>,
+    card: Option<AuthorKey>,
+}
+
+impl Attention {
+    fn wants(&self, platform: PlatformId, viewer_id: &str) -> bool {
+        self.rows
+            .get(&platform)
+            .is_some_and(|rows| rows.contains(viewer_id))
+            || self.card.as_ref().is_some_and(|card| {
+                card.platform == platform && viewer_id_of(card) == Some(viewer_id)
+            })
+    }
+
+    fn wanted(&self, platform: PlatformId) -> impl Iterator<Item = &str> {
+        let rows = self
+            .rows
+            .get(&platform)
+            .into_iter()
+            .flatten()
+            .map(String::as_str);
+        let card = self
+            .card
+            .as_ref()
+            .filter(|card| card.platform == platform)
+            .and_then(viewer_id_of);
+        rows.chain(card)
+    }
+}
+
+fn viewer_id_of(key: &AuthorKey) -> Option<&str> {
+    match &key.handle {
+        AuthorHandle::ViewerId(viewer_id) => Some(viewer_id.as_ref()),
+        AuthorHandle::Name(_) => None,
+    }
+}
+
 struct RestrictionLink {
     builtins: BuiltinRegistry,
     lifecycle: Option<Entity<IntegrationLifecycle>>,
@@ -42,7 +81,7 @@ struct RestrictionLink {
 
 pub(crate) struct ViewerRestrictions {
     book: RestrictionBook,
-    feed: Entity<ChatFeed>,
+    attention: Attention,
     rt_handle: tokio::runtime::Handle,
     clock: Arc<dyn WallClock>,
     link: Option<RestrictionLink>,
@@ -51,7 +90,6 @@ pub(crate) struct ViewerRestrictions {
     _retries: HashMap<PlatformId, Task<()>>,
     _tick: Option<Task<()>>,
     _bus_watch: Option<Task<()>>,
-    _feed_obs: Subscription,
     _feed_erased: Subscription,
     _lifecycle_obs: Option<Subscription>,
 }
@@ -63,13 +101,12 @@ impl ViewerRestrictions {
         clock: Arc<dyn WallClock>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let feed_obs = cx.observe(&feed, |this, _, cx| this.want_shown(cx));
         let feed_erased = cx.subscribe(&feed, |this, _, erased: &PlatformDataErased, cx| {
             this.forget_platform(erased.platform_id, cx)
         });
         Self {
             book: RestrictionBook::default(),
-            feed,
+            attention: Attention::default(),
             rt_handle,
             clock,
             link: None,
@@ -78,7 +115,6 @@ impl ViewerRestrictions {
             _retries: HashMap::new(),
             _tick: None,
             _bus_watch: None,
-            _feed_obs: feed_obs,
             _feed_erased: feed_erased,
             _lifecycle_obs: None,
         }
@@ -142,15 +178,39 @@ impl ViewerRestrictions {
         let Some(link) = self.link.as_mut() else {
             return;
         };
-        for platform in running.difference(&link.running) {
-            self.book.retry_unanswered(*platform);
-            self._retries.remove(platform);
-        }
+        let reconnected: Vec<PlatformId> = running.difference(&link.running).copied().collect();
         link.running = running;
-        self.want_shown(cx);
+        for platform in reconnected {
+            self.forget_platform(platform, cx);
+        }
+        self.want_attended(cx);
     }
 
-    fn want_shown(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn show_rows(&mut self, rows: &[AuthorKey], cx: &mut Context<Self>) {
+        let mut shown: HashMap<PlatformId, HashSet<String>> = HashMap::new();
+        for key in rows {
+            if let Some(viewer_id) = viewer_id_of(key) {
+                shown
+                    .entry(key.platform)
+                    .or_default()
+                    .insert(viewer_id.to_owned());
+            }
+        }
+        self.attention.rows = shown;
+        self.want_attended(cx);
+    }
+
+    pub(crate) fn open_card(&mut self, key: &AuthorKey, cx: &mut Context<Self>) {
+        let Some(viewer_id) = viewer_id_of(key) else {
+            self.attention.card = None;
+            return;
+        };
+        self.book.reread(key.platform, viewer_id);
+        self.attention.card = Some(key.clone());
+        self.pump(key.platform, cx);
+    }
+
+    fn want_attended(&mut self, cx: &mut Context<Self>) {
         let Some(link) = self.link.as_ref() else {
             return;
         };
@@ -158,16 +218,8 @@ impl ViewerRestrictions {
             .into_iter()
             .filter(|platform| link.running.contains(platform))
             .collect();
-        let authors = self.feed.read(cx).authors();
         for platform in &readable {
-            let shown = authors
-                .newest_first()
-                .filter(|(key, _)| key.platform == *platform)
-                .filter_map(|(key, _)| match &key.handle {
-                    AuthorHandle::ViewerId(viewer_id) => Some(viewer_id.as_ref()),
-                    AuthorHandle::Name(_) => None,
-                });
-            self.book.want(*platform, shown);
+            self.book.want(*platform, self.attention.wanted(*platform));
         }
         for platform in readable {
             self.pump(platform, cx);
@@ -257,6 +309,9 @@ impl ViewerRestrictions {
     }
 
     pub(crate) fn on_retry_due(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        self.book.keep_unanswered(platform, |viewer_id| {
+            self.attention.wants(platform, viewer_id)
+        });
         if self.book.retry_if_due(platform, self.clock.now()) {
             self._retries.remove(&platform);
             self.pump(platform, cx);
@@ -298,12 +353,23 @@ impl ViewerRestrictions {
         self.changed(cx);
     }
 
-    pub(crate) fn note_moderated(&mut self, target: &ViewerTarget, cx: &mut Context<Self>) {
+    pub(crate) fn record_issued(
+        &mut self,
+        target: &ViewerTarget,
+        issued: IssuedRestriction,
+        cx: &mut Context<Self>,
+    ) {
         let Some(viewer_id) = target.viewer_id.as_deref() else {
             return;
         };
-        self.book.reread(target.platform, viewer_id);
-        self.pump(target.platform, cx);
+        let now = self.clock.now();
+        self.book.apply_change(
+            target.platform,
+            viewer_id,
+            Restriction::issued(issued, now),
+            now,
+        );
+        self.changed(cx);
     }
 
     pub(crate) fn listing_ticket(&mut self, platform: PlatformId) -> ListingTicket {

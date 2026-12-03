@@ -1,5 +1,5 @@
 use super::duration_choice::DurationChoice;
-use super::restrictions::RestrictionLift;
+use super::restrictions::{IssuedRestriction, RestrictionLift};
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::{
@@ -11,7 +11,7 @@ use forge_types::SubActionStep;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, prelude::*};
 
 pub(super) enum ChatModerationEvent {
-    Moderated(ViewerTarget),
+    Moderated(ViewerTarget, IssuedRestriction),
     Lifted(ViewerTarget),
 }
 
@@ -48,12 +48,10 @@ impl ChatModeration {
         let Some(step) = target.step(&action) else {
             return;
         };
-        let settled = match action {
-            ViewerAction::Unban => Some(ChatModerationEvent::Lifted(target.clone())),
-            ViewerAction::Ban | ViewerAction::Timeout { .. } => {
-                Some(ChatModerationEvent::Moderated(target.clone()))
-            }
-            ViewerAction::Shoutout | ViewerAction::Whisper(_) => None,
+        let settled = match IssuedRestriction::of(&action) {
+            Some(issued) => Some(ChatModerationEvent::Moderated(target.clone(), issued)),
+            None => matches!(action, ViewerAction::Unban)
+                .then(|| ChatModerationEvent::Lifted(target.clone())),
         };
         self.dispatch(
             step,

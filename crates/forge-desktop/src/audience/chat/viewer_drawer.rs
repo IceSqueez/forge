@@ -39,6 +39,29 @@ pub(super) enum ViewerDrawerEvent {
     },
 }
 
+#[derive(Default)]
+pub(super) struct ListWindow {
+    latest: Vec<AuthorKey>,
+    reported: Vec<AuthorKey>,
+    report_pending: bool,
+}
+
+impl ListWindow {
+    pub(super) fn note(&mut self, rows: Vec<AuthorKey>) -> bool {
+        self.latest = rows;
+        !std::mem::replace(&mut self.report_pending, true)
+    }
+
+    pub(super) fn take_changed(&mut self) -> Option<&[AuthorKey]> {
+        self.report_pending = false;
+        if self.latest == self.reported {
+            return None;
+        }
+        self.reported.clone_from(&self.latest);
+        Some(&self.reported)
+    }
+}
+
 pub(super) struct ViewerHistoryHost {
     pub(super) view: Entity<ViewerHistory>,
     _dismissed: Subscription,
@@ -62,6 +85,7 @@ pub(super) struct ViewerDrawer {
     pub(super) drawer_keys: Vec<AuthorKey>,
     pub(super) drawer_list_keys: ListCursor<AuthorKey>,
     pub(super) drawer_list_scroll: UniformListScrollHandle,
+    pub(super) list_window: ListWindow,
     pub(super) whisper_open: bool,
     pub(super) whisper_input: Entity<TextInput>,
     pub(super) feed_changed: tokio::sync::watch::Sender<()>,
@@ -122,6 +146,7 @@ impl ViewerDrawer {
             drawer_keys: Vec::new(),
             drawer_list_keys: ListCursor::new(cx),
             drawer_list_scroll: UniformListScrollHandle::new(),
+            list_window: ListWindow::default(),
             whisper_open: false,
             whisper_input,
             feed_changed,
@@ -271,6 +296,8 @@ impl ViewerDrawer {
     }
 
     pub(super) fn point_at_viewer(&mut self, key: AuthorKey, cx: &mut Context<Self>) {
+        self.restrictions
+            .update(cx, |restrictions, cx| restrictions.open_card(&key, cx));
         self.drawer_list_keys.move_to(key.clone());
         if selection_changes(self.selected_viewer.as_ref(), &key) {
             self.reset_whisper(cx);
@@ -321,8 +348,36 @@ impl ViewerDrawer {
     }
 }
 
+impl ViewerDrawer {
+    pub(super) fn note_list_window(&mut self, rows: Vec<AuthorKey>, cx: &mut Context<Self>) {
+        if !self.list_window.note(rows) {
+            return;
+        }
+        let drawer = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the drawer may close before the frame ends"
+            )]
+            let _ = drawer.update(cx, |drawer, cx| drawer.report_list_window(cx));
+        });
+    }
+
+    pub(super) fn report_list_window(&mut self, cx: &mut Context<Self>) {
+        let Some(rows) = self.list_window.take_changed() else {
+            return;
+        };
+        let rows = rows.to_vec();
+        self.restrictions
+            .update(cx, |restrictions, cx| restrictions.show_rows(&rows, cx));
+    }
+}
+
 impl Render for ViewerDrawer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.drawer_keys.is_empty() {
+            self.note_list_window(Vec::new(), cx);
+        }
         let palette = cx.palette();
         let density = cx.density();
         self.render_drawer(&palette, density, cx)

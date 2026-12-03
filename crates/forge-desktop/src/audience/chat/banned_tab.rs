@@ -6,7 +6,7 @@ use gpui::{AnyElement, App, AppContext, ClickEvent, Context, Entity, IntoElement
 
 use super::ChatView;
 use super::banned_panel::{BannedPanel, BannedPanelEvent};
-use super::restrictions::{RestrictionLift, ViewerRestrictions};
+use super::restrictions::{IssuedRestriction, RestrictionLift, ViewerRestrictions};
 use super::viewer_actions::ViewerTarget;
 use forge_host::integrations::BuiltinRegistry;
 
@@ -67,9 +67,14 @@ impl ChatView {
         });
     }
 
-    pub(crate) fn note_moderated(&mut self, target: &ViewerTarget, cx: &mut Context<Self>) {
+    pub(crate) fn note_moderated(
+        &mut self,
+        target: &ViewerTarget,
+        issued: IssuedRestriction,
+        cx: &mut Context<Self>,
+    ) {
         self.banned.restrictions.update(cx, |restrictions, cx| {
-            restrictions.note_moderated(target, cx)
+            restrictions.record_issued(target, issued, cx)
         });
         if let Some(panel) = &self.banned.panel {
             panel.update(cx, |panel, cx| panel.note_moderated(target.platform, cx));

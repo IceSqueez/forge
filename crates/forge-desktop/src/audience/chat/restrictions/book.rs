@@ -2,7 +2,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use forge_platform_core::{
-    BanDuration, BanListUnavailable, RestrictionStatusOutcome, UnbanAbility, ViewerRestriction,
+    BanDuration, BanListUnavailable, RestrictionStatusOutcome, UnbanAbility, ViewerAction,
+    ViewerRestriction,
 };
 use forge_types::PlatformId;
 use time::OffsetDateTime;
@@ -20,7 +21,38 @@ pub(crate) enum Restriction {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IssuedRestriction {
+    Timeout(Duration),
+    Ban,
+}
+
+impl IssuedRestriction {
+    pub(crate) fn of(action: &ViewerAction) -> Option<Self> {
+        match action {
+            ViewerAction::Ban => Some(Self::Ban),
+            ViewerAction::Timeout { seconds } => Some(Self::Timeout(
+                u64::try_from(*seconds)
+                    .map(Duration::from_secs)
+                    .unwrap_or_default(),
+            )),
+            ViewerAction::Shoutout | ViewerAction::Whisper(_) | ViewerAction::Unban => None,
+        }
+    }
+}
+
 impl Restriction {
+    pub(crate) fn issued(issued: IssuedRestriction, now: OffsetDateTime) -> Self {
+        let duration = match issued {
+            IssuedRestriction::Ban => BanDuration::Permanent,
+            IssuedRestriction::Timeout(length) => BanDuration::Until(now + length),
+        };
+        Self::Restricted {
+            duration,
+            unban: UnbanAbility::Allowed,
+        }
+    }
+
     pub(crate) fn of(restriction: &ViewerRestriction) -> Self {
         Self::Restricted {
             duration: restriction.duration,
@@ -160,12 +192,9 @@ impl RestrictionBook {
         book.queued.insert(viewer_id.to_owned());
     }
 
-    pub(crate) fn retry_unanswered(&mut self, platform: PlatformId) {
+    pub(crate) fn keep_unanswered(&mut self, platform: PlatformId, wanted: impl Fn(&str) -> bool) {
         if let Some(book) = self.platforms.get_mut(&platform) {
-            let unanswered = std::mem::take(&mut book.unanswered);
-            book.queued.extend(unanswered);
-            book.retry = RetryPlan::default();
-            book.reported.clear();
+            book.unanswered.retain(|viewer_id| wanted(viewer_id));
         }
     }
 

@@ -192,8 +192,9 @@ impl RestrictionBook {
         book.queued.insert(viewer_id.to_owned());
     }
 
-    pub(crate) fn keep_unanswered(&mut self, platform: PlatformId, wanted: impl Fn(&str) -> bool) {
+    pub(crate) fn keep_wanted(&mut self, platform: PlatformId, wanted: impl Fn(&str) -> bool) {
         if let Some(book) = self.platforms.get_mut(&platform) {
+            book.queued.retain(|viewer_id| wanted(viewer_id));
             book.unanswered.retain(|viewer_id| wanted(viewer_id));
         }
     }

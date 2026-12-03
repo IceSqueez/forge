@@ -203,14 +203,25 @@ impl ViewerRestrictions {
     pub(crate) fn open_card(&mut self, key: &AuthorKey, cx: &mut Context<Self>) {
         let Some(viewer_id) = viewer_id_of(key) else {
             self.attention.card = None;
+            self.keep_attended();
             return;
         };
-        self.book.reread(key.platform, viewer_id);
         self.attention.card = Some(key.clone());
+        self.book.reread(key.platform, viewer_id);
+        self.keep_attended();
         self.pump(key.platform, cx);
     }
 
+    fn keep_attended(&mut self) {
+        for platform in PLATFORMS {
+            self.book.keep_wanted(platform, |viewer_id| {
+                self.attention.wants(platform, viewer_id)
+            });
+        }
+    }
+
     fn want_attended(&mut self, cx: &mut Context<Self>) {
+        self.keep_attended();
         let Some(link) = self.link.as_ref() else {
             return;
         };
@@ -309,7 +320,7 @@ impl ViewerRestrictions {
     }
 
     pub(crate) fn on_retry_due(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
-        self.book.keep_unanswered(platform, |viewer_id| {
+        self.book.keep_wanted(platform, |viewer_id| {
             self.attention.wants(platform, viewer_id)
         });
         if self.book.retry_if_due(platform, self.clock.now()) {

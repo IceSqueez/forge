@@ -712,4 +712,215 @@ pub(crate) mod tests {
             ]
         );
     }
+
+    fn holding_staged(platform: PlatformId, live: Option<&str>) -> Arc<MemoryCredentials> {
+        let creds = Arc::new(MemoryCredentials::holding(&staged_key(platform), BUNDLE));
+        if let Some(live) = live {
+            creds.put(credential_key(platform), live);
+        }
+        creds
+    }
+
+    #[tokio::test]
+    async fn recovering_a_staged_grant_with_no_live_row_queues_it_and_nudges_the_worker() {
+        let creds = holding_staged(PlatformId::YouTube, None);
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::YouTube, 0);
+        let revocations = pending(
+            &creds,
+            PlatformId::YouTube,
+            RevocationReach::Token,
+            &revoker,
+        );
+
+        revocations.recover_staged().await;
+
+        assert_eq!(
+            (
+                creds.ids(),
+                creds.stored(&parked_key(PlatformId::YouTube)),
+                nudged(&revocations)
+            ),
+            (
+                vec![parked_key(PlatformId::YouTube)],
+                Some(BUNDLE.to_owned()),
+                true
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn recovering_a_staged_copy_of_the_live_grant_drops_the_copy_and_queues_nothing() {
+        let creds = holding_staged(PlatformId::YouTube, Some(BUNDLE));
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::YouTube, 0);
+        let revocations = pending(
+            &creds,
+            PlatformId::YouTube,
+            RevocationReach::Token,
+            &revoker,
+        );
+
+        revocations.recover_staged().await;
+
+        assert_eq!(
+            (
+                creds.ids(),
+                creds.stored(credential_key(PlatformId::YouTube)),
+                nudged(&revocations)
+            ),
+            (
+                vec![credential_key(PlatformId::YouTube).to_owned()],
+                Some(BUNDLE.to_owned()),
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_recovered_grant_replaced_by_a_new_sign_in_is_revoked_only_where_that_spares_the_new_one()
+     {
+        for (reach, revokes) in [
+            (RevocationReach::Token, 1),
+            (RevocationReach::WholeGrant, 0),
+        ] {
+            let creds = holding_staged(PlatformId::YouTube, Some(NEWER_BUNDLE));
+            let revoker = ScriptedRevoker::over(&creds, PlatformId::YouTube, 0);
+            let revocations = pending(&creds, PlatformId::YouTube, reach, &revoker);
+            revocations.recover_staged().await;
+            let queued = creds.stored(&parked_key(PlatformId::YouTube));
+
+            let settled = revocations.settle_parked().await;
+
+            assert_eq!(
+                (
+                    queued,
+                    settled,
+                    revoker.attempts().len(),
+                    creds.ids(),
+                    creds.stored(credential_key(PlatformId::YouTube))
+                ),
+                (
+                    Some(BUNDLE.to_owned()),
+                    true,
+                    revokes,
+                    vec![credential_key(PlatformId::YouTube).to_owned()],
+                    Some(NEWER_BUNDLE.to_owned())
+                ),
+                "{reach:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn recovery_leaves_a_staged_copy_of_a_platform_without_a_revoker_alone() {
+        let creds = holding_staged(PlatformId::Kick, None);
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::YouTube, 0);
+        let revocations = pending(
+            &creds,
+            PlatformId::YouTube,
+            RevocationReach::Token,
+            &revoker,
+        );
+
+        revocations.recover_staged().await;
+
+        assert_eq!(
+            (creds.ids(), nudged(&revocations)),
+            (vec![staged_key(PlatformId::Kick)], false)
+        );
+    }
+
+    #[tokio::test]
+    async fn recovery_with_no_staged_copies_does_not_nudge_the_worker() {
+        let creds = Arc::new(MemoryCredentials::holding(
+            credential_key(PlatformId::YouTube),
+            BUNDLE,
+        ));
+        let revoker = ScriptedRevoker::over(&creds, PlatformId::YouTube, 0);
+        let revocations = pending(
+            &creds,
+            PlatformId::YouTube,
+            RevocationReach::Token,
+            &revoker,
+        );
+
+        revocations.recover_staged().await;
+
+        assert_eq!(
+            (creds.ids(), nudged(&revocations)),
+            (vec![credential_key(PlatformId::YouTube).to_owned()], false)
+        );
+    }
+
+    struct UnreadableFor {
+        inner: Arc<MemoryCredentials>,
+        unreadable: String,
+    }
+
+    #[async_trait]
+    impl CredentialsRepo for UnreadableFor {
+        async fn store(&self, id: &CredentialId, plaintext: &str) -> Result<(), StorageError> {
+            self.inner.store(id, plaintext).await
+        }
+        async fn load(&self, id: &CredentialId) -> Result<Option<String>, StorageError> {
+            if id.as_str() == self.unreadable {
+                return Err(StorageError::Decryption);
+            }
+            self.inner.load(id).await
+        }
+        async fn delete(&self, id: &CredentialId) -> Result<bool, StorageError> {
+            self.inner.delete(id).await
+        }
+        async fn list_ids(&self) -> Result<Vec<CredentialId>, StorageError> {
+            self.inner.list_ids().await
+        }
+        async fn last_refresh(
+            &self,
+            id: &CredentialId,
+        ) -> Result<Option<OffsetDateTime>, StorageError> {
+            self.inner.last_refresh(id).await
+        }
+        async fn mark_refreshed(&self, id: &CredentialId) -> Result<(), StorageError> {
+            self.inner.mark_refreshed(id).await
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_staged_copy_on_one_platform_does_not_stop_the_others() {
+        for (others_staged, nudge) in [(true, true), (false, false)] {
+            let creds = holding_staged(PlatformId::Twitch, None);
+            if others_staged {
+                creds.put(&staged_key(PlatformId::YouTube), BUNDLE);
+            }
+            let revoker = ScriptedRevoker::over(&creds, PlatformId::YouTube, 0);
+            let parked = |platform| {
+                (
+                    platform,
+                    ParkedRevoker {
+                        revoker: Arc::clone(&revoker) as Arc<dyn GrantRevoker>,
+                        reach: RevocationReach::Token,
+                    },
+                )
+            };
+            let revocations = PendingRevocations::new(
+                Arc::new(UnreadableFor {
+                    inner: Arc::clone(&creds),
+                    unreadable: staged_key(PlatformId::Twitch),
+                }),
+                HashMap::from([parked(PlatformId::Twitch), parked(PlatformId::YouTube)]),
+            );
+
+            revocations.recover_staged().await;
+
+            let mut expected = vec![staged_key(PlatformId::Twitch)];
+            if others_staged {
+                expected.insert(0, parked_key(PlatformId::YouTube));
+            }
+            expected.sort();
+            assert_eq!(
+                (creds.ids(), nudged(&revocations)),
+                (expected, nudge),
+                "others staged: {others_staged}"
+            );
+        }
+    }
 }

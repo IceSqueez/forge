@@ -1492,6 +1492,44 @@ mod sign_out {
     }
 
     #[gpui::test]
+    fn the_disconnect_hint_names_what_happens_to_each_integrations_data(cx: &mut TestAppContext) {
+        crate::app::i18n::install_language(forge_storage::Language::En);
+        let rt = runtime();
+        let _enter = rt.enter();
+        for (id, hint) in [
+            ("youtube", "integration_sign_out_erase_hint"),
+            ("twitch", "integration_sign_out_age_out_hint"),
+            ("kick", "integration_sign_out_age_out_hint"),
+            ("obs", "builtin_disconnect_confirm_hint"),
+            ("vtube", "builtin_disconnect_confirm_hint"),
+        ] {
+            let view = open_detail_with(
+                cx,
+                &rt,
+                ShiftingActions::for_integration(id, "x").object(),
+                ScriptedCredentials::new(false, None) as Arc<dyn CredentialsRepo>,
+            );
+
+            let (shown, name) = view.read_with(cx, |this, _| {
+                (this.disconnect_hint(), this.shown.display_name.clone())
+            });
+
+            let expected = match hint {
+                "integration_sign_out_erase_hint" => {
+                    forge_components::tr!("integration_sign_out_erase_hint", name = name)
+                }
+                "integration_sign_out_age_out_hint" => forge_components::tr!(
+                    "integration_sign_out_age_out_hint",
+                    name = name,
+                    days = forge_storage::PLATFORM_DATA_RETENTION_DAYS
+                ),
+                _ => forge_components::tr!("builtin_disconnect_confirm_hint"),
+            };
+            assert_eq!(shown, expected, "{id}");
+        }
+    }
+
+    #[gpui::test]
     fn confirming_a_disconnect_erases_only_youtube_data(cx: &mut TestAppContext) {
         let rt = runtime();
         let _enter = rt.enter();

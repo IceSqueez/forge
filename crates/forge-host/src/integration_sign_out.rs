@@ -2265,6 +2265,65 @@ mod tests {
         assert_eq!(pipeline.steps(), Vec::<String>::new());
     }
 
+    #[tokio::test]
+    async fn boot_resume_queues_a_grant_left_staged_by_an_interrupted_twitch_or_kick_sign_in_again()
+    {
+        for platform in [PlatformId::Twitch, PlatformId::Kick] {
+            let pipeline = Pipeline::signed_in_on(platform, Some(RevocationReach::Token));
+            pipeline.creds.put(&staged_key(platform), GRANT);
+            pipeline.creds.delete(&pipeline.live_id()).await.unwrap();
+
+            pipeline.resume(true, true).await;
+
+            assert_eq!(
+                (
+                    pipeline.creds.ids(),
+                    pipeline.parked_grant(),
+                    pipeline.steps()
+                ),
+                (
+                    vec![
+                        ParkedCredentials::parked_id(&pipeline.live_id())
+                            .as_str()
+                            .to_owned()
+                    ],
+                    Some(GRANT.to_owned()),
+                    Vec::<String>::new()
+                ),
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn boot_resume_after_a_sign_in_replaced_a_staged_grant_queues_it_and_erases_only_older_data()
+     {
+        let pipeline = Pipeline::signed_in();
+        pipeline.interrupted_at(signed_out_at()).await;
+        pipeline.creds.put(&staged_key(SIGNED_OUT), GRANT);
+        pipeline.creds.put(credential_key(SIGNED_OUT), NEW_GRANT);
+        pipeline.grant_aged(GrantAge::StoredAt(
+            signed_out_at() + time::Duration::seconds(1),
+        ));
+
+        pipeline.resume(true, true).await;
+
+        assert_eq!(
+            (
+                pipeline.bounds(),
+                pipeline.stored_grant(),
+                pipeline.parked_grant(),
+                pipeline.staged()
+            ),
+            (
+                every_erasure_bounded_by(signed_out_at()),
+                Some(NEW_GRANT.to_owned()),
+                Some(GRANT.to_owned()),
+                false
+            )
+        );
+    }
+
     struct BoundsOnly(Mutex<Vec<OffsetDateTime>>);
 
     #[async_trait]

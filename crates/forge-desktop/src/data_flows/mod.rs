@@ -18,6 +18,7 @@ pub(crate) mod restore_passphrase_modal;
 pub(crate) mod restore_problem;
 pub(crate) mod restore_relaunch;
 pub(crate) mod safety_copies;
+pub(crate) mod schedule_key_renewal;
 pub(crate) mod scheduled_backup_notices;
 pub(crate) mod setup_confirm;
 pub(crate) mod setup_export;

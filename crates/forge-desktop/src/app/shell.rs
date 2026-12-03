@@ -45,6 +45,7 @@ use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::data_flows::pack_import_live::SetupLiveHandles;
 use crate::data_flows::pack_services::PackServices;
 use crate::data_flows::restore_close::{RestoreClose, RestoreCloseEvent, RestoreRoute};
+use crate::data_flows::schedule_key_renewal::schedule_key_renewal_view;
 use crate::data_flows::transfer_flows::{TransferFlows, TransferRoute};
 use crate::data_flows::update_flow::{CloseDecision, UpdateFlowEvent};
 use crate::integrations::detail_route::{DetailRoute, is_detail_of};
@@ -821,6 +822,7 @@ impl Render for AppShell {
 
         root.child(self.topics.problem_report.clone())
             .children(self.leave_confirm(cx))
+            .children(schedule_key_renewal_view(cx))
             .children(toast_layer(&cx.palette(), cx))
             .children(zoom_indicator_view(cx))
     }

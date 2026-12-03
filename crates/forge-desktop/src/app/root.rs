@@ -388,6 +388,12 @@ fn seed_shell_globals(
         handles.rt_handle.clone(),
         cx,
     );
+    crate::data_flows::schedule_key_renewal::install_schedule_key_renewal(
+        handles.backend.settings_repo(),
+        handles.rt_handle.clone(),
+        handles.core.scheduled_backups.clone(),
+        cx,
+    );
     if let Some(reason) = handles.server_unavailable.clone() {
         cx.set_global(crate::tools::server_unavailable::ServerUnavailable(reason));
     }
@@ -527,6 +533,7 @@ fn start_boot_notices(handles: &Arc<RuntimeHandles>, navigator: Navigator, cx: &
         handles.rt_handle.clone(),
         navigator,
     );
+    cx.update(crate::data_flows::schedule_key_renewal::look_for_outdated_schedule_key);
 }
 
 fn start_update_services(

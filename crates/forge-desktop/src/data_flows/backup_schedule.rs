@@ -31,6 +31,7 @@ use crate::app::async_bridge::{
 use crate::data_flows::backup_passphrase_modal::{
     BackupPassphraseEvent, BackupPassphraseModal, PassphrasePurpose,
 };
+use crate::data_flows::schedule_key_renewal::{ScheduleKeyRenewed, schedule_key_renewal};
 use crate::shared::repo_failure::RepoFailure;
 
 pub(crate) use model::*;
@@ -100,6 +101,14 @@ impl BackupScheduleView {
                 value,
                 invalid: false,
             });
+        }
+        if let Some(renewal) = schedule_key_renewal(cx) {
+            subs.push(cx.subscribe(
+                &renewal,
+                |this, _renewal, renewed: &ScheduleKeyRenewed, cx| {
+                    this.key_renewed(renewed.0.clone(), cx);
+                },
+            ));
         }
         let status = service.status().current();
         let mut view = Self {
@@ -436,6 +445,29 @@ impl BackupScheduleView {
         }
     }
 
+    pub(crate) fn key_outdated(&self) -> bool {
+        self.settings
+            .loaded()
+            .and_then(|settings| settings.key.as_ref())
+            .is_some_and(ScheduleKey::is_outdated)
+    }
+
+    fn renew_key(&mut self, cx: &mut Context<Self>) {
+        if !self.key_outdated() {
+            return;
+        }
+        if let Some(renewal) = schedule_key_renewal(cx) {
+            renewal.update(cx, |renewal, cx| renewal.open(cx));
+        }
+    }
+
+    pub(crate) fn key_renewed(&mut self, key: ScheduleKey, cx: &mut Context<Self>) {
+        if let Some(settings) = self.settings.loaded_mut() {
+            settings.key = Some(key);
+        }
+        cx.notify();
+    }
+
     fn prompt_confirmed(&mut self, cx: &mut Context<Self>) {
         let Some(prompt) = &self.prompt else {
             return;
@@ -498,6 +530,9 @@ impl BackupScheduleView {
                     }
                 }
                 self.prompt = None;
+                if let Some(renewal) = schedule_key_renewal(cx) {
+                    renewal.update(cx, |renewal, cx| renewal.key_replaced(cx));
+                }
                 if purpose == PassphrasePurpose::ScheduleChange {
                     cx.push_toast(ToastKind::Success, tr!("backup_schedule_change_done"));
                 }

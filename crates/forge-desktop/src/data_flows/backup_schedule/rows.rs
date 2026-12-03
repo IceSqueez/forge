@@ -11,11 +11,19 @@ impl BackupScheduleView {
     ) -> SettingRow {
         let line = StatusLine::of(&self.status);
         let settings = self.settings.loaded();
-        let change = settings.and_then(|s| s.key.as_ref()).map(|_| {
-            ghost_button(tr!("backup_schedule_change_btn"), palette).on_click(
-                "backup-schedule-change-passphrase",
-                cx.listener(|this, _: &ClickEvent, _, cx| this.change_passphrase(cx)),
-            )
+        let change = settings.and_then(|s| s.key.as_ref()).map(|key| {
+            if key.is_outdated() {
+                ghost_button_with_icon(Icon::Key, tr!("backup_schedule_renew_btn"), palette)
+                    .on_click(
+                        "backup-schedule-renew-key",
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.renew_key(cx)),
+                    )
+            } else {
+                ghost_button(tr!("backup_schedule_change_btn"), palette).on_click(
+                    "backup-schedule-change-passphrase",
+                    cx.listener(|this, _: &ClickEvent, _, cx| this.change_passphrase(cx)),
+                )
+            }
         });
         let enabled = settings.is_some_and(|s| s.enabled);
         let switch = toggle(enabled, palette);

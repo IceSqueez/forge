@@ -46,6 +46,7 @@ pub(crate) enum PassphrasePurpose {
     FullBackup,
     ScheduleSetup,
     ScheduleChange,
+    ScheduleRenew,
 }
 
 impl PassphrasePurpose {
@@ -54,6 +55,7 @@ impl PassphrasePurpose {
             Self::FullBackup => tr!("settings_storage_passphrase_title"),
             Self::ScheduleSetup => tr!("backup_schedule_setup_title"),
             Self::ScheduleChange => tr!("backup_schedule_change_title"),
+            Self::ScheduleRenew => tr!("backup_schedule_renew_title"),
         }
     }
 
@@ -62,6 +64,7 @@ impl PassphrasePurpose {
             Self::FullBackup => tr!("settings_storage_passphrase_subtitle"),
             Self::ScheduleSetup => tr!("backup_schedule_setup_subtitle"),
             Self::ScheduleChange => tr!("backup_schedule_change_subtitle"),
+            Self::ScheduleRenew => tr!("backup_schedule_renew_subtitle"),
         }
     }
 
@@ -70,6 +73,7 @@ impl PassphrasePurpose {
             Self::FullBackup => tr!("settings_storage_passphrase_warning"),
             Self::ScheduleSetup => tr!("backup_schedule_setup_warning"),
             Self::ScheduleChange => tr!("backup_schedule_change_warning"),
+            Self::ScheduleRenew => tr!("backup_schedule_renew_warning"),
         }
     }
 
@@ -78,18 +82,25 @@ impl PassphrasePurpose {
             Self::FullBackup => tr!("settings_storage_passphrase_confirm_btn"),
             Self::ScheduleSetup => tr!("backup_schedule_setup_confirm_btn"),
             Self::ScheduleChange => tr!("backup_schedule_change_confirm_btn"),
+            Self::ScheduleRenew => tr!("backup_schedule_renew_confirm_btn"),
         }
     }
 
     fn new_passphrase_label(self) -> String {
         match self {
             Self::ScheduleChange => tr!("backup_schedule_change_new_label"),
-            Self::FullBackup | Self::ScheduleSetup => tr!("settings_storage_passphrase_label"),
+            Self::FullBackup | Self::ScheduleSetup | Self::ScheduleRenew => {
+                tr!("settings_storage_passphrase_label")
+            }
         }
     }
 
     pub(crate) fn asks_current(self) -> bool {
-        self == Self::ScheduleChange
+        matches!(self, Self::ScheduleChange | Self::ScheduleRenew)
+    }
+
+    pub(crate) fn asks_new(self) -> bool {
+        self != Self::ScheduleRenew
     }
 }
 
@@ -170,7 +181,9 @@ impl BackupPassphraseModal {
     }
 
     pub(crate) fn ready(&self, cx: &Context<Self>) -> bool {
-        !self.working && self.check(cx).is_valid() && self.current_entered(cx)
+        !self.working
+            && self.current_entered(cx)
+            && (!self.purpose.asks_new() || self.check(cx).is_valid())
     }
 
     pub(crate) fn entered_passphrase(&self, cx: &Context<Self>) -> Option<Passphrase> {
@@ -334,6 +347,32 @@ impl Render for BackupPassphraseModal {
                 cx,
             )
         });
+        let new_fields = self.purpose.asks_new().then(|| {
+            [
+                field_column(
+                    &palette,
+                    &self.purpose.new_passphrase_label(),
+                    Some(hint.as_str()),
+                    check.shows_too_short().then_some(too_short.as_str()),
+                    field_frame(&palette, density)
+                        .child(self.passphrase.clone())
+                        .into_any_element(),
+                    density,
+                    cx,
+                ),
+                field_column(
+                    &palette,
+                    &tr!("settings_storage_passphrase_confirm_label"),
+                    None,
+                    check.shows_mismatch().then_some(mismatch.as_str()),
+                    field_frame(&palette, density)
+                        .child(self.confirmation.clone())
+                        .into_any_element(),
+                    density,
+                    cx,
+                ),
+            ]
+        });
         let body = div()
             .w_full()
             .flex()
@@ -341,28 +380,7 @@ impl Render for BackupPassphraseModal {
             .gap(spacing(Spacing::Md, density))
             .child(self.warning(&palette, density, cx))
             .children(current_field)
-            .child(field_column(
-                &palette,
-                &self.purpose.new_passphrase_label(),
-                Some(hint.as_str()),
-                check.shows_too_short().then_some(too_short.as_str()),
-                field_frame(&palette, density)
-                    .child(self.passphrase.clone())
-                    .into_any_element(),
-                density,
-                cx,
-            ))
-            .child(field_column(
-                &palette,
-                &tr!("settings_storage_passphrase_confirm_label"),
-                None,
-                check.shows_mismatch().then_some(mismatch.as_str()),
-                field_frame(&palette, density)
-                    .child(self.confirmation.clone())
-                    .into_any_element(),
-                density,
-                cx,
-            ));
+            .children(new_fields.into_iter().flatten());
 
         let card = modal(self.purpose.title(), body, &palette)
             .header_icon(Icon::Lock, palette.brand)

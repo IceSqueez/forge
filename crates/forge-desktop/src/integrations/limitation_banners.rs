@@ -253,3 +253,209 @@ impl Render for LimitationBanners {
             }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, SystemTime};
+
+    use forge_platform_core::{
+        BuiltinStatus, CapabilityFlags, CollectionRevisionSignal, CollectionRevisions,
+        ConnectionState, CredentialState, HeaderAction,
+    };
+    use forge_storage::Language;
+    use forge_types::{IntegrationId, PlatformId, UserText, VerbatimText};
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::{
+        Limitation, LimitationBanners, ResetClock, declared_limitation, next_clock_change,
+        reset_clock,
+    };
+    use crate::app::i18n::install_language;
+
+    const QUOTA_LABEL: &str = "Daily quota used up";
+
+    struct Limiting {
+        id: IntegrationId,
+        limited: Mutex<bool>,
+        label: Option<UserText>,
+        ends_at: Mutex<Option<SystemTime>>,
+        revisions: CollectionRevisionSignal,
+    }
+
+    impl Limiting {
+        fn new(limited: bool, label: Option<&str>, ends_at: Option<SystemTime>) -> Self {
+            Self {
+                id: PlatformId::YouTube.integration_id(),
+                limited: Mutex::new(limited),
+                label: label.map(|text| VerbatimText::new(text).into()),
+                ends_at: Mutex::new(ends_at),
+                revisions: CollectionRevisionSignal::new(),
+            }
+        }
+
+        fn declare(&self, ends_at: Option<SystemTime>) {
+            *self.limited.lock().unwrap() = ends_at.is_some();
+            *self.ends_at.lock().unwrap() = ends_at;
+            self.revisions.bump();
+        }
+    }
+
+    impl BuiltinStatus for Limiting {
+        fn id(&self) -> &IntegrationId {
+            &self.id
+        }
+        fn display_name(&self) -> &str {
+            "YouTube"
+        }
+        fn version(&self) -> Option<String> {
+            None
+        }
+        fn connection(&self) -> ConnectionState {
+            ConnectionState::Connected
+        }
+        fn uptime(&self) -> Option<Duration> {
+            None
+        }
+        fn endpoint(&self) -> Option<UserText> {
+            None
+        }
+        fn capability_flags(&self) -> CapabilityFlags {
+            CapabilityFlags {
+                limited: *self.limited.lock().unwrap(),
+                label: self.label.clone(),
+            }
+        }
+        fn header_actions(&self) -> Vec<HeaderAction> {
+            Vec::new()
+        }
+        fn limitation_ends_at(&self) -> Option<SystemTime> {
+            *self.ends_at.lock().unwrap()
+        }
+        fn credential_state(&self) -> CredentialState {
+            CredentialState::Valid
+        }
+        fn status_revisions(&self) -> Option<CollectionRevisions> {
+            Some(self.revisions.subscribe())
+        }
+    }
+
+    fn reset_at() -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000)
+    }
+
+    #[test]
+    fn a_limitation_is_declared_only_when_limited_with_a_known_end() {
+        install_language(Language::En);
+        for (limited, ends_at) in [(false, Some(reset_at())), (true, None), (false, None)] {
+            let status = Limiting::new(limited, Some(QUOTA_LABEL), ends_at);
+
+            assert_eq!(declared_limitation(&status), None, "{limited} {ends_at:?}");
+        }
+    }
+
+    #[test]
+    fn a_declared_limitation_names_the_integration_its_reason_and_its_end() {
+        install_language(Language::En);
+        let status = Limiting::new(true, Some(QUOTA_LABEL), Some(reset_at()));
+
+        assert_eq!(
+            declared_limitation(&status),
+            Some(Limitation {
+                integration: "YouTube".to_owned(),
+                reason: QUOTA_LABEL.to_owned(),
+                ends_at: reset_at(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_limitation_without_a_label_falls_back_to_the_generic_reason() {
+        install_language(Language::En);
+        let status = Limiting::new(true, None, Some(reset_at()));
+
+        let reason = declared_limitation(&status).map(|limitation| limitation.reason);
+
+        assert_eq!(reason.as_deref(), Some("Limited"));
+    }
+
+    #[test]
+    fn the_reset_clock_rounds_the_time_left_up_to_whole_minutes() {
+        let secs = Duration::from_secs;
+        let nano = Duration::from_nanos(1);
+        for (left, hours, minutes) in [
+            (nano, 0, 1),
+            (secs(60), 0, 1),
+            (secs(60) + nano, 0, 2),
+            (secs(3_599), 1, 0),
+            (secs(3_600), 1, 0),
+            (secs(3_600) + nano, 1, 1),
+            (secs(9_000), 2, 30),
+        ] {
+            assert_eq!(
+                reset_clock(reset_at(), reset_at() - left),
+                ResetClock::In { hours, minutes },
+                "{left:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_reset_clock_reads_resetting_from_the_end_onwards() {
+        for now in [reset_at(), reset_at() + Duration::from_secs(1)] {
+            assert_eq!(reset_clock(reset_at(), now), ResetClock::Resetting);
+        }
+    }
+
+    #[test]
+    fn the_next_clock_change_lands_exactly_where_the_shown_minute_turns() {
+        let nano = Duration::from_nanos(1);
+        for left in [
+            nano,
+            Duration::from_secs(1),
+            Duration::from_secs(60),
+            Duration::from_secs(90),
+            Duration::from_millis(3_600_500),
+        ] {
+            let now = reset_at() - left;
+            let wait = next_clock_change(reset_at(), now).expect("time is left");
+
+            assert_eq!(
+                reset_clock(reset_at(), now + wait - nano),
+                reset_clock(reset_at(), now),
+                "{left:?}"
+            );
+            assert_ne!(
+                reset_clock(reset_at(), now + wait),
+                reset_clock(reset_at(), now),
+                "{left:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_clock_change_is_due_once_the_limitation_has_ended() {
+        assert_eq!(next_clock_change(reset_at(), reset_at()), None);
+    }
+
+    #[gpui::test]
+    fn the_banner_appears_and_goes_as_the_status_revision_reports_the_limitation(
+        cx: &mut TestAppContext,
+    ) {
+        install_language(Language::En);
+        let status = Arc::new(Limiting::new(false, Some(QUOTA_LABEL), None));
+        let watched: Arc<dyn BuiltinStatus> = status.clone();
+        let banners = cx.new(|cx| LimitationBanners::of_status(watched, cx));
+        let shown =
+            |cx: &mut TestAppContext| banners.read_with(cx, |banners, _| !banners.is_empty());
+        let before = shown(cx);
+
+        status.declare(Some(SystemTime::now() + Duration::from_secs(3_600)));
+        cx.run_until_parked();
+        let while_limited = shown(cx);
+        status.declare(None);
+        cx.run_until_parked();
+
+        assert_eq!((before, while_limited, shown(cx)), (false, true, false));
+    }
+}

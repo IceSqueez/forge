@@ -1,15 +1,15 @@
 use std::time::Duration;
 
-use forge_net::{
-    DEFAULT_RETRY_AFTER, ExpectedRefusal, GatewayFailure, GrpcItem, GrpcRequest, GrpcStream,
-};
+use forge_net::{DEFAULT_RETRY_AFTER, ExpectedRefusal, GatewayFailure, GrpcItem, GrpcRequest};
 use forge_platform_core::{PlatformError, TokenSource};
 use forge_types::Secret;
 use prost::Message;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::api::data_api::{DataApiError, YouTubeDataApi, malformed};
+use crate::api::data_api::{
+    ChargedStream, DataApiError, YouTubeDataApi, malformed, names_reason, reports_quota_exhausted,
+};
 use crate::api::quota_state::STREAM_OPEN_COST;
 use crate::chat::chat_poller::{
     ChatMessagesResponse, MISSING_SCOPE, page_from_body, transcode_response,
@@ -23,9 +23,6 @@ const REQUESTED_PARTS: [&str; 3] = ["id", "snippet", "authorDetails"];
 const CHAT_ENDED_EVENT_TYPE: &str = "chatEndedEvent";
 const LIVE_CHAT_ENDED_REASON: &str = "liveChatEnded";
 const LIVE_CHAT_ENDED_STATUS: u16 = forge_net::status::FORBIDDEN;
-const QUOTA_REASON: &str = "quotaexceeded";
-const RATE_REASON: &str = "ratelimitexceeded";
-const LIVE_CHAT_ENDED_NORMALIZED: &str = "livechatended";
 
 #[derive(Debug)]
 pub(crate) enum StreamOutcome {
@@ -94,7 +91,7 @@ impl ChatStreamTransport {
 }
 
 pub(crate) struct ChatStream {
-    stream: GrpcStream,
+    stream: ChargedStream,
     resume_token: Option<String>,
     pending_end: Option<StreamOutcome>,
     finished: bool,
@@ -176,45 +173,21 @@ fn chat_has_ended(body: &Value, page: &ChatMessagesResponse) -> bool {
     offline || ended_item || empty_token
 }
 
-fn normalized(text: &str) -> String {
-    text.chars()
-        .filter(|c| *c != '_' && *c != ' ' && *c != '-')
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-fn names(excerpt: &forge_net::BodyExcerpt, marker: &str) -> bool {
-    excerpt
-        .reason()
-        .is_some_and(|reason| normalized(reason) == marker)
-        || normalized(excerpt.as_str()).contains(marker)
-}
-
 fn classify(failure: GatewayFailure) -> StreamOutcome {
     match failure {
         GatewayFailure::Cancelled => StreamOutcome::Cancelled,
         GatewayFailure::Unauthorized { .. } => StreamOutcome::Unauthorized,
         GatewayFailure::ProtocolNotOffered { .. } => StreamOutcome::ProtocolNotOffered,
-        GatewayFailure::RateLimited {
-            retry_after,
-            excerpt,
-            ..
-        } => {
-            if names(&excerpt, QUOTA_REASON) && !names(&excerpt, RATE_REASON) {
-                StreamOutcome::QuotaExhausted
-            } else {
-                StreamOutcome::RateLimited { retry_after }
-            }
+        GatewayFailure::Forbidden { excerpt } if names_reason(&excerpt, LIVE_CHAT_ENDED_REASON) => {
+            StreamOutcome::ChatEnded
+        }
+        _ if reports_quota_exhausted(&failure) => StreamOutcome::QuotaExhausted,
+        GatewayFailure::RateLimited { retry_after, .. } => {
+            StreamOutcome::RateLimited { retry_after }
         }
         GatewayFailure::BudgetExhausted { retry_after } => StreamOutcome::RateLimited {
             retry_after: retry_after.unwrap_or(DEFAULT_RETRY_AFTER),
         },
-        GatewayFailure::Forbidden { excerpt } if names(&excerpt, LIVE_CHAT_ENDED_NORMALIZED) => {
-            StreamOutcome::ChatEnded
-        }
-        GatewayFailure::Forbidden { excerpt } if names(&excerpt, QUOTA_REASON) => {
-            StreamOutcome::QuotaExhausted
-        }
         other => StreamOutcome::Transport(
             DataApiError::Gateway(other).into_platform_error(MISSING_SCOPE),
         ),

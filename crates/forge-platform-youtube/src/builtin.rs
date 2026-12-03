@@ -1,5 +1,5 @@
 use forge_types::{IntegrationId, MessageRef, RecoverRwLock, UserText};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -16,9 +16,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_util::sync::CancellationToken;
 
 use crate::account::credentials_manager::YouTubeCredentialsManager;
-use crate::api::quota_state::{
-    QUOTA_DAILY_LIMIT, QUOTA_RESET_WAKE_MARGIN, SharedQuota, today_pacific, until_next_reset,
-};
+use crate::api::quota_state::SharedQuota;
 use crate::broadcast::follow_lookup::YouTubeFollowLookup;
 use crate::broadcast::viewer_source::YouTubeViewerSource;
 use crate::chat::chat_platform::YouTubePlatform;
@@ -32,10 +30,8 @@ const API_CALLS_METRIC: HealthMetricId = HealthMetricId::new(messages::HEALTH_AP
 pub struct YouTubeIntegrationBundle {
     id: IntegrationId,
     hero_name: RwLock<Option<String>>,
-    identity_blocked_on_quota: AtomicBool,
     quota_wake_scheduled: AtomicBool,
     this: Weak<Self>,
-    last_quota_used: AtomicU32,
     token_expires_at: RwLock<Option<SystemTime>>,
     health_tx: broadcast::Sender<HealthDelta>,
     platform: Arc<YouTubePlatform>,
@@ -70,10 +66,8 @@ impl YouTubeIntegrationBundle {
         Arc::new_cyclic(|this| Self {
             id: crate::YOUTUBE_INTEGRATION.id,
             hero_name: RwLock::new(None),
-            identity_blocked_on_quota: AtomicBool::new(false),
             quota_wake_scheduled: AtomicBool::new(false),
             this: this.clone(),
-            last_quota_used: AtomicU32::new(0),
             token_expires_at: RwLock::new(None),
             health_tx,
             platform,
@@ -100,6 +94,7 @@ impl YouTubeIntegrationBundle {
         Self::spawn_viewer_health_bridge(bundle);
         Self::spawn_transport_health_bridge(bundle);
         Self::spawn_quota_health_bridge(bundle);
+        Self::spawn_quota_exhaustion_bridge(bundle);
         Self::spawn_identity_refresh(bundle);
         Self::spawn_token_expiry_bridge(bundle);
     }
@@ -212,6 +207,32 @@ impl YouTubeIntegrationBundle {
         });
     }
 
+    fn spawn_quota_exhaustion_bridge(bundle: &Arc<Self>) {
+        let bundle = Arc::clone(bundle);
+        let exhaustion = bundle.quota.exhaustion().clone();
+        let status_changes = bundle
+            .credentials_manager
+            .credential_state()
+            .status_signal();
+        let mut exhausted_rx = exhaustion.subscribe();
+        tokio::spawn(async move {
+            loop {
+                let latched = exhausted_rx.borrow_and_update().is_some();
+                tokio::select! {
+                    biased;
+                    () = bundle.retired.cancelled() => break,
+                    changed = exhausted_rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        status_changes.bump();
+                    }
+                    () = exhaustion.release_at_reset(), if latched => {}
+                }
+            }
+        });
+    }
+
     fn spawn_viewer_health_bridge(bundle: &Arc<Self>) {
         let bundle = Arc::clone(bundle);
         let mut reports_rx = bundle.viewer_report_rx.clone();
@@ -269,8 +290,6 @@ impl YouTubeIntegrationBundle {
             match self.credentials_manager.resolve_identity().await {
                 Ok(resolved) => resolved,
                 Err(PlatformError::QuotaExhausted) => {
-                    self.identity_blocked_on_quota
-                        .store(true, Ordering::Relaxed);
                     self.schedule_wake_at_quota_reset();
                     return;
                 }
@@ -282,8 +301,6 @@ impl YouTubeIntegrationBundle {
         } else {
             stored
         };
-        self.identity_blocked_on_quota
-            .store(false, Ordering::Relaxed);
         if self.platform.channel_handle().is_pending() {
             self.platform.channel_handle().adopt(&stored.channel_id);
         }
@@ -308,12 +325,12 @@ impl YouTubeIntegrationBundle {
         if bundle.quota_wake_scheduled.swap(true, Ordering::AcqRel) {
             return;
         }
-        let delay = until_next_reset(time::OffsetDateTime::now_utc()) + QUOTA_RESET_WAKE_MARGIN;
+        let exhaustion = bundle.quota.exhaustion().clone();
         tokio::spawn(async move {
             tokio::select! {
                 biased;
                 () = bundle.retired.cancelled() => return,
-                () = tokio::time::sleep(delay) => {}
+                () = exhaustion.release_at_reset() => {}
             }
             bundle.quota_wake_scheduled.store(false, Ordering::Release);
             if let Err(error) = BuiltinControl::reconnect(bundle.as_ref()).await {
@@ -338,21 +355,6 @@ impl YouTubeIntegrationBundle {
 
     pub(crate) fn follow_lookup(&self) -> &YouTubeFollowLookup {
         &self.follow_lookup
-    }
-
-    fn quota_used_today(&self) -> u32 {
-        match self.quota.try_lock() {
-            Ok(guard) => {
-                let used = guard.used_on(today_pacific());
-                self.last_quota_used.store(used, Ordering::Relaxed);
-                used
-            }
-            Err(_) => self.last_quota_used.load(Ordering::Relaxed),
-        }
-    }
-
-    fn quota_used_up(&self, used: u32) -> bool {
-        used >= QUOTA_DAILY_LIMIT || self.identity_blocked_on_quota.load(Ordering::Relaxed)
     }
 
     fn quota_metric(&self) -> HealthMetric {
@@ -435,7 +437,7 @@ impl BuiltinStatus for YouTubeIntegrationBundle {
     }
 
     fn capability_flags(&self) -> CapabilityFlags {
-        if self.quota_used_up(self.quota_used_today()) {
+        if self.quota.exhaustion().exhausted_until().is_some() {
             return CapabilityFlags {
                 limited: true,
                 label: Some(messages::quota_exhausted().into()),
@@ -453,6 +455,10 @@ impl BuiltinStatus for YouTubeIntegrationBundle {
 
     fn token_expiry(&self) -> Option<SystemTime> {
         *self.token_expires_at.read_recover()
+    }
+
+    fn limitation_ends_at(&self) -> Option<SystemTime> {
+        self.quota.exhaustion().exhausted_until()
     }
 
     fn hero_name(&self) -> Option<String> {

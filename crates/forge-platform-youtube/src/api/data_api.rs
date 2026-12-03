@@ -4,15 +4,17 @@ use std::time::Duration;
 
 use forge_events::{EventPublisher, EventSource, RequestFailed, TypedEvent};
 use forge_net::{
-    CallClass, DEFAULT_RETRY_AFTER, FailureContext, FailureObserver, Gateway, GatewayBuildError,
-    GatewayFailure, GatewayProfile, GatewayRequest, GatewayResponse, GrpcRequest, GrpcStream,
-    RateLimiter, RequestBody, ThrottleHintFamily, TokenBucketRateLimiter,
+    BodyExcerpt, CallClass, DEFAULT_RETRY_AFTER, FailureContext, FailureObserver, Gateway,
+    GatewayBuildError, GatewayFailure, GatewayProfile, GatewayRequest, GatewayResponse, GrpcItem,
+    GrpcRequest, GrpcStream, RateLimiter, RequestBody, ThrottleHintFamily, TokenBucketRateLimiter,
 };
 use forge_platform_core::{PlatformEndpoints, PlatformError};
+use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::google_error;
-use crate::api::quota_state::{SharedQuota, today_pacific};
+use crate::api::quota_latch::QuotaLatch;
+use crate::api::quota_state::{SharedQuota, pacific_date};
 
 const YOUTUBE_CALL_BUDGET_CAPACITY: u32 = 10;
 const YOUTUBE_CALL_BUDGET_WINDOW: Duration = Duration::from_secs(10);
@@ -21,6 +23,7 @@ const NO_RETRY_AFTER_WAIT: Duration = DEFAULT_RETRY_AFTER;
 const BODY_SNIPPET_MAX_CHARS: usize = 200;
 const JSON_CONTENT_TYPE: &str = "application/json";
 const QUOTA_EXCEEDED_REASON: &str = "quotaExceeded";
+const RATE_LIMIT_EXCEEDED_REASON: &str = "rateLimitExceeded";
 const SCOPE_MISSING_REASONS: [&str; 2] = ["insufficientPermissions", "operationNotSupported"];
 
 const YOUTUBE_DATA_API_PROFILE: GatewayProfile = GatewayProfile::platform_api(
@@ -105,19 +108,16 @@ impl YouTubeDataApi {
         cost: u32,
         request: GrpcRequest,
         cancel: CancellationToken,
-    ) -> Result<GrpcStream, DataApiError> {
-        let day = today_pacific();
-        self.quota
-            .charge(cost, day)
-            .await
-            .map_err(|_| DataApiError::QuotaExhausted)?;
+    ) -> Result<ChargedStream, DataApiError> {
+        let day = self.charge_unless_exhausted(cost).await?;
         let outcome = self.grpc.open_grpc_stream(request, cancel).await;
-        if let Err(failure) = &outcome
-            && never_reached_upstream(failure)
-        {
-            self.quota.refund(cost, day).await;
-        }
-        outcome.map_err(DataApiError::Gateway)
+        self.settle(&outcome, cost, day).await;
+        outcome
+            .map(|inner| ChargedStream {
+                inner,
+                exhaustion: self.quota.exhaustion().clone(),
+            })
+            .map_err(DataApiError::Gateway)
     }
 
     async fn charged_send(
@@ -126,18 +126,52 @@ impl YouTubeDataApi {
         cost: u32,
         request: GatewayRequest,
     ) -> Result<GatewayResponse, DataApiError> {
-        let day = today_pacific();
-        self.quota
-            .charge(cost, day)
-            .await
-            .map_err(|_| DataApiError::QuotaExhausted)?;
+        let day = self.charge_unless_exhausted(cost).await?;
         let outcome = gateway.send(request).await;
-        if let Err(failure) = &outcome
-            && never_reached_upstream(failure)
-        {
-            self.quota.refund(cost, day).await;
-        }
+        self.settle(&outcome, cost, day).await;
         outcome.map_err(DataApiError::Gateway)
+    }
+
+    async fn charge_unless_exhausted(&self, cost: u32) -> Result<time::Date, DataApiError> {
+        let now = OffsetDateTime::now_utc();
+        let exhaustion = self.quota.exhaustion();
+        if exhaustion.holds_at(now) {
+            return Err(DataApiError::QuotaExhausted);
+        }
+        let day = pacific_date(now);
+        if self.quota.charge(cost, day).await.is_err() {
+            exhaustion.latch(now);
+            return Err(DataApiError::QuotaExhausted);
+        }
+        Ok(day)
+    }
+
+    async fn settle<T>(&self, outcome: &Result<T, GatewayFailure>, cost: u32, day: time::Date) {
+        let Err(failure) = outcome else {
+            return;
+        };
+        if never_reached_upstream(failure) {
+            self.quota.refund(cost, day).await;
+        } else if reports_quota_exhausted(failure) {
+            self.quota.exhaustion().latch(OffsetDateTime::now_utc());
+        }
+    }
+}
+
+pub(crate) struct ChargedStream {
+    inner: GrpcStream,
+    exhaustion: QuotaLatch,
+}
+
+impl ChargedStream {
+    pub(crate) async fn next(&mut self) -> Option<GrpcItem> {
+        let item = self.inner.next().await;
+        if let Some(GrpcItem::End(Err(failure))) = &item
+            && reports_quota_exhausted(failure)
+        {
+            self.exhaustion.latch(OffsetDateTime::now_utc());
+        }
+        item
     }
 }
 
@@ -177,6 +211,32 @@ impl FailureObserver for RequestFailPublisher {
     }
 }
 
+pub(crate) fn reports_quota_exhausted(failure: &GatewayFailure) -> bool {
+    match failure {
+        GatewayFailure::Forbidden { excerpt } => names_reason(excerpt, QUOTA_EXCEEDED_REASON),
+        GatewayFailure::RateLimited { excerpt, .. } => {
+            names_reason(excerpt, QUOTA_EXCEEDED_REASON)
+                && !names_reason(excerpt, RATE_LIMIT_EXCEEDED_REASON)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn names_reason(excerpt: &BodyExcerpt, reason: &str) -> bool {
+    let wanted = normalized(reason);
+    excerpt
+        .reason()
+        .is_some_and(|stated| normalized(stated) == wanted)
+        || normalized(excerpt.as_str()).contains(&wanted)
+}
+
+fn normalized(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c != '_' && *c != ' ' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 fn never_reached_upstream(failure: &GatewayFailure) -> bool {
     matches!(
         failure,
@@ -212,15 +272,11 @@ impl DataApiError {
             Self::Gateway(failure) => failure,
         };
         match failure {
+            _ if reports_quota_exhausted(&failure) => PlatformError::QuotaExhausted,
             GatewayFailure::RateLimited { retry_after, .. } => {
                 PlatformError::RateLimited { retry_after }
             }
             GatewayFailure::BudgetExhausted { .. } => PlatformError::RateLimitExhausted,
-            GatewayFailure::Forbidden { excerpt }
-                if excerpt.as_str().contains(QUOTA_EXCEEDED_REASON) =>
-            {
-                PlatformError::QuotaExhausted
-            }
             GatewayFailure::Forbidden { excerpt }
                 if SCOPE_MISSING_REASONS
                     .iter()

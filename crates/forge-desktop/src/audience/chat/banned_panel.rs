@@ -29,7 +29,6 @@ mod row_keys;
 mod row_view;
 mod unban;
 
-use ban_group::lists_only_what_forge_saw;
 use ban_group::{BanGroup, GroupStatus, ListResult, list_pages};
 #[cfg(test)]
 use ban_group::{BanRow, UnbanState};
@@ -206,13 +205,9 @@ impl BannedPanel {
         self.visible = visible;
         if visible {
             self.row_keys.reclaim_focus();
-            let stale: Vec<PlatformId> = self
-                .groups
-                .iter()
-                .filter(|group| group.stale || lists_only_what_forge_saw(group.platform))
-                .map(|group| group.platform)
-                .collect();
-            for platform in stale {
+            let platforms: Vec<PlatformId> =
+                self.groups.iter().map(|group| group.platform).collect();
+            for platform in platforms {
                 self.list_group(platform, None, cx);
             }
         } else {
@@ -221,23 +216,16 @@ impl BannedPanel {
         cx.notify();
     }
 
-    pub(crate) fn note_moderated(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
-        if lists_only_what_forge_saw(platform) {
-            self.schedule_relist(platform, cx);
-        }
-    }
-
     fn relist(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         if self.visible {
             self.list_group(platform, None, cx);
         } else if self.platform_running(platform, cx) && self.source_for(platform).is_some() {
-            self.ensure_group(platform).stale = true;
+            self.ensure_group(platform);
         }
     }
 
     fn schedule_relist(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         if !self.visible {
-            self.relist(platform, cx);
             return;
         }
         let task = cx.spawn(async move |this, cx| {
@@ -323,7 +311,6 @@ impl BannedPanel {
         group.loading_more = appending;
         if !appending {
             group.request_since = since;
-            group.stale = false;
             if group.status != GroupStatus::Loaded {
                 group.status = GroupStatus::Loading;
             }

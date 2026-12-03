@@ -76,9 +76,6 @@ impl ChatView {
         self.banned.restrictions.update(cx, |restrictions, cx| {
             restrictions.record_issued(target, issued, cx)
         });
-        if let Some(panel) = &self.banned.panel {
-            panel.update(cx, |panel, cx| panel.note_moderated(target.platform, cx));
-        }
     }
 
     pub(crate) fn note_lifted(&mut self, target: &ViewerTarget, cx: &mut Context<Self>) {

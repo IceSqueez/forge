@@ -23,6 +23,7 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 
 const PASSPHRASE: &str = "correct horse battery staple";
 const INTERVAL_MINUTES: i64 = 60;
+const CLASSIC_KEY: &str = include_str!("fixtures/classic_scheduled_backup/schedule_key.json");
 
 struct FakeClock {
     now: Mutex<OffsetDateTime>,
@@ -361,6 +362,24 @@ async fn a_corrupted_stored_key_fails_as_key_unreadable_and_writes_no_bundle() {
     assert_eq!(
         (streak.category, bundles_in(&fixture.folder())),
         (FailureCategory::KeyUnreadable, Vec::<String>::new())
+    );
+    fixture.finish(handle).await;
+}
+
+#[tokio::test]
+async fn a_stored_classic_key_fails_as_key_outdated_and_writes_no_bundle() {
+    let fixture = Fixture::new().await;
+    fixture.enable_into(&fixture.folder()).await;
+    fixture
+        .store_key(&ScheduleKey::decode(CLASSIC_KEY).unwrap())
+        .await;
+    let handle = fixture.spawn();
+
+    let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+
+    assert_eq!(
+        (streak.category, bundles_in(&fixture.folder())),
+        (FailureCategory::KeyOutdated, Vec::<String>::new())
     );
     fixture.finish(handle).await;
 }

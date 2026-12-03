@@ -525,7 +525,7 @@ async fn work_factor_above_the_cap_is_refused() {
 #[tokio::test]
 async fn payload_sealed_to_a_key_instead_of_a_passphrase_is_damaged() {
     let fx = Fixture::new();
-    let identity = age::x25519::Identity::generate();
+    let identity = age::pq::Identity::generate();
     let recipient = identity.to_public();
     let encryptor =
         age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))

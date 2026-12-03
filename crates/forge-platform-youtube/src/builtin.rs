@@ -217,7 +217,7 @@ impl YouTubeIntegrationBundle {
         let mut exhausted_rx = exhaustion.subscribe();
         tokio::spawn(async move {
             loop {
-                let latched = exhausted_rx.borrow_and_update().is_some();
+                let latched = exhausted_rx.borrow().is_some();
                 tokio::select! {
                     biased;
                     () = bundle.retired.cancelled() => break,

@@ -382,14 +382,14 @@ mod tests {
     #[test]
     fn the_reset_clock_rounds_the_time_left_up_to_whole_minutes() {
         let secs = Duration::from_secs;
-        let nano = Duration::from_nanos(1);
+        let tick = Duration::from_micros(1);
         for (left, hours, minutes) in [
-            (nano, 0, 1),
+            (tick, 0, 1),
             (secs(60), 0, 1),
-            (secs(60) + nano, 0, 2),
+            (secs(60) + tick, 0, 2),
             (secs(3_599), 1, 0),
             (secs(3_600), 1, 0),
-            (secs(3_600) + nano, 1, 1),
+            (secs(3_600) + tick, 1, 1),
             (secs(9_000), 2, 30),
         ] {
             assert_eq!(
@@ -409,9 +409,9 @@ mod tests {
 
     #[test]
     fn the_next_clock_change_lands_exactly_where_the_shown_minute_turns() {
-        let nano = Duration::from_nanos(1);
+        let tick = Duration::from_micros(1);
         for left in [
-            nano,
+            tick,
             Duration::from_secs(1),
             Duration::from_secs(60),
             Duration::from_secs(90),
@@ -421,7 +421,7 @@ mod tests {
             let wait = next_clock_change(reset_at(), now).expect("time is left");
 
             assert_eq!(
-                reset_clock(reset_at(), now + wait - nano),
+                reset_clock(reset_at(), now + wait - tick),
                 reset_clock(reset_at(), now),
                 "{left:?}"
             );

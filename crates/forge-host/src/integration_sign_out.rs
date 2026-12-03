@@ -700,10 +700,17 @@ mod tests {
         }
     }
 
+    fn no_live_grant() -> GrantStoredAt {
+        Arc::new(|| Box::pin(async { Ok(None) }))
+    }
+
     fn rebuilding_route(journal: &Journal, deleted: bool) -> SignOutRoute {
         SignOutRoute {
             forget: scripted_forget(journal, deleted),
-            teardown: Teardown::RebuildSlot,
+            teardown: Teardown::RebuildSlot {
+                grant_stored_at: no_live_grant(),
+                data: DataOnSignOut::Erased,
+            },
         }
     }
 
@@ -832,7 +839,7 @@ mod tests {
 
     #[async_trait]
     impl PlatformDataErasure for RecordingErasure {
-        async fn erase(&self, platform: PlatformId) {
+        async fn erase(&self, platform: PlatformId, _: OffsetDateTime) {
             self.journal.lock().unwrap().push("erase");
             self.erased.lock().unwrap().push(platform);
         }
@@ -887,7 +894,11 @@ mod tests {
 
     #[async_trait]
     impl StoredPlatformData for NoStoredRows {
-        async fn erase(&self, _platform: PlatformId) -> Result<ErasedRows, StorageError> {
+        async fn erase(
+            &self,
+            _platform: PlatformId,
+            _: OffsetDateTime,
+        ) -> Result<ErasedRows, StorageError> {
             Ok(ErasedRows::default())
         }
     }
@@ -912,13 +923,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chat_platform_sign_out_erases_its_data_once_after_the_slot_is_rebuilt() {
-        for platform in PlatformId::ALL {
+    async fn only_a_youtube_sign_out_erases_its_data_once_after_the_slot_is_rebuilt() {
+        for (platform, steps, erased) in [
+            (
+                PlatformId::YouTube,
+                vec!["forgotten", "rebuild", "erase"],
+                vec![PlatformId::YouTube],
+            ),
+            (PlatformId::Twitch, vec!["forgotten", "rebuild"], Vec::new()),
+            (PlatformId::Kick, vec!["forgotten", "rebuild"], Vec::new()),
+        ] {
             let journal = Journal::default();
             let erasure = RecordingErasure::on(&journal);
             let route = SignOutRoute {
                 forget: completing_forget(&journal, true),
-                teardown: Teardown::RebuildSlot,
+                teardown: Teardown::RebuildSlot {
+                    grant_stored_at: no_live_grant(),
+                    data: DataOnSignOut::of(platform),
+                },
             };
 
             let result =
@@ -930,14 +952,47 @@ mod tests {
                     journal.lock().unwrap().clone(),
                     erasure.erased()
                 ),
-                (
-                    Some(SignOutOutcome::Disconnected),
-                    vec!["forgotten", "rebuild", "erase"],
-                    vec![platform]
-                ),
+                (Some(SignOutOutcome::Disconnected), steps, erased),
                 "{platform:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_platform_entry_announces_erasure_only_for_youtube_and_never_when_keeping_data() {
+        let mut routes = SignOutRoutes::default();
+        for platform in PlatformId::ALL {
+            routes.register(
+                platform.integration_id(),
+                SignOutRoute::platform(
+                    platform,
+                    PlatformCredentialManagers::default(),
+                    Arc::new(MemoryCredentials::default()),
+                ),
+            );
+        }
+        let sign_out = routes.over(Arc::new(JournalSlots(Journal::default())));
+
+        let announced: Vec<(PlatformId, bool, bool)> = PlatformId::ALL
+            .into_iter()
+            .map(|platform| {
+                let entry = sign_out.entry(&platform.integration_id()).unwrap();
+                let erases = entry.erases_platform_data();
+                (
+                    platform,
+                    erases,
+                    entry.keeping_platform_data().erases_platform_data(),
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            announced,
+            PlatformId::ALL
+                .into_iter()
+                .map(|platform| (platform, platform == PlatformId::YouTube, false))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[tokio::test]
@@ -965,10 +1020,21 @@ mod tests {
         }
     }
 
-    const SIGNED_OUT: PlatformId = PlatformId::Twitch;
+    const SIGNED_OUT: PlatformId = PlatformId::YouTube;
     const GRANT: &str = "{\"access_token\":\"live\"}";
+    const GRANT_STORED_UNIX_SECS: i64 = 1_000_000_000;
+    const SIGNED_OUT_UNIX_SECS: i64 = 1_100_000_000;
+
+    fn grant_stored_at_instant() -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(GRANT_STORED_UNIX_SECS).unwrap()
+    }
+
+    fn signed_out_at() -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(SIGNED_OUT_UNIX_SECS).unwrap()
+    }
 
     type Steps = Arc<Mutex<Vec<String>>>;
+    type Instants = Arc<Mutex<Vec<(&'static str, Option<OffsetDateTime>)>>>;
 
     #[derive(Default)]
     struct CountingRevoker {
@@ -987,30 +1053,41 @@ mod tests {
         }
     }
 
+    #[derive(Debug, Clone, Copy)]
+    enum GrantAge {
+        StoredAt(OffsetDateTime),
+        Unreadable,
+    }
+
     #[derive(Clone)]
     struct Pipeline {
+        platform: PlatformId,
         steps: Steps,
         settings: MemorySettings,
         creds: Arc<MemoryCredentials>,
         revoker: Arc<CountingRevoker>,
         revocations: PendingRevocations,
+        grant_age: Arc<Mutex<GrantAge>>,
+        bounds: Instants,
+        intents_seen: Instants,
     }
 
     impl Pipeline {
         fn signed_in() -> Self {
-            Self::signed_in_revoking(Some(RevocationReach::Token))
+            Self::signed_in_on(SIGNED_OUT, Some(RevocationReach::Token))
         }
 
         fn signed_in_revoking(reach: Option<RevocationReach>) -> Self {
-            let creds = Arc::new(MemoryCredentials::holding(
-                credential_key(SIGNED_OUT),
-                GRANT,
-            ));
+            Self::signed_in_on(SIGNED_OUT, reach)
+        }
+
+        fn signed_in_on(platform: PlatformId, reach: Option<RevocationReach>) -> Self {
+            let creds = Arc::new(MemoryCredentials::holding(credential_key(platform), GRANT));
             let revoker = Arc::new(CountingRevoker::default());
             let revokers = reach
                 .map(|reach| {
                     (
-                        SIGNED_OUT,
+                        platform,
                         ParkedRevoker {
                             revoker: Arc::clone(&revoker) as Arc<dyn GrantRevoker>,
                             reach,
@@ -1022,11 +1099,15 @@ mod tests {
             let revocations =
                 PendingRevocations::new(Arc::clone(&creds) as Arc<dyn CredentialsRepo>, revokers);
             Self {
+                platform,
                 steps: Steps::default(),
                 settings: MemorySettings::new(),
                 creds,
                 revoker,
                 revocations,
+                grant_age: Arc::new(Mutex::new(GrantAge::StoredAt(grant_stored_at_instant()))),
+                bounds: Instants::default(),
+                intents_seen: Instants::default(),
             }
         }
 
@@ -1038,44 +1119,71 @@ mod tests {
             self.steps.lock().unwrap().clone()
         }
 
-        async fn intent_recorded(&self) -> bool {
+        fn bounds(&self) -> Vec<(&'static str, Option<OffsetDateTime>)> {
+            self.bounds.lock().unwrap().clone()
+        }
+
+        fn intents_seen(&self) -> Vec<(&'static str, Option<OffsetDateTime>)> {
+            self.intents_seen.lock().unwrap().clone()
+        }
+
+        fn grant_aged(&self, age: GrantAge) {
+            *self.grant_age.lock().unwrap() = age;
+        }
+
+        async fn pending_instant(&self) -> Option<OffsetDateTime> {
             pending_sign_outs(&self.settings)
                 .await
                 .unwrap()
-                .contains(&SIGNED_OUT)
+                .into_iter()
+                .find(|pending| pending.platform == self.platform)
+                .map(|pending| pending.signed_out_at)
+        }
+
+        async fn see_intent(&self, label: &'static str) {
+            let instant = self.pending_instant().await;
+            self.intents_seen.lock().unwrap().push((label, instant));
+        }
+
+        async fn intent_recorded(&self) -> bool {
+            self.pending_instant().await.is_some()
+        }
+
+        async fn interrupted_at(&self, signed_out_at: OffsetDateTime) {
+            record_sign_out_intent(&self.settings, self.platform, signed_out_at)
+                .await
+                .unwrap();
         }
 
         async fn credentials_marked_forgotten(&self) -> bool {
-            sign_out_credentials_forgotten(&self.settings, SIGNED_OUT)
+            sign_out_credentials_forgotten(&self.settings, self.platform)
                 .await
                 .unwrap()
         }
 
         fn stored_grant(&self) -> Option<String> {
-            self.creds.stored(credential_key(SIGNED_OUT))
+            self.creds.stored(credential_key(self.platform))
         }
 
         fn parked_grant(&self) -> Option<String> {
             self.creds
-                .stored(ParkedCredentials::parked_id(&Self::live_id()).as_str())
+                .stored(ParkedCredentials::parked_id(&self.live_id()).as_str())
         }
 
-        fn live_id() -> forge_storage::CredentialId {
-            forge_storage::CredentialId::new(credential_key(SIGNED_OUT))
+        fn live_id(&self) -> forge_storage::CredentialId {
+            forge_storage::CredentialId::new(credential_key(self.platform))
         }
 
         fn parked(&self) -> bool {
-            self.creds
-                .stored(ParkedCredentials::parked_id(&Self::live_id()).as_str())
-                .is_some()
+            self.parked_grant().is_some()
         }
 
         fn staged(&self) -> bool {
-            self.creds.stored(&staged_key(SIGNED_OUT)).is_some()
+            self.creds.stored(&staged_key(self.platform)).is_some()
         }
 
         fn signed_in_still(&self) -> bool {
-            self.creds.stored(credential_key(SIGNED_OUT)).is_some()
+            self.stored_grant().is_some()
         }
 
         fn forget(&self, succeeds: bool) -> ForgetCredentials {
@@ -1083,6 +1191,7 @@ mod tests {
             Arc::new(move || {
                 let pipeline = pipeline.clone();
                 Box::pin(async move {
+                    pipeline.see_intent("forget").await;
                     let step = format!(
                         "forget intent={} staged={} parked={} nudged={}",
                         pipeline.intent_recorded().await,
@@ -1094,8 +1203,24 @@ mod tests {
                     if !succeeds {
                         return Err(io_failure());
                     }
-                    pipeline.creds.delete(&Self::live_id()).await.unwrap();
+                    pipeline.creds.delete(&pipeline.live_id()).await.unwrap();
                     Ok(())
+                })
+            })
+        }
+
+        fn grant_stored_at(&self) -> GrantStoredAt {
+            let pipeline = self.clone();
+            Arc::new(move || {
+                let pipeline = pipeline.clone();
+                Box::pin(async move {
+                    let age = *pipeline.grant_age.lock().unwrap();
+                    match age {
+                        GrantAge::StoredAt(at) => Ok(pipeline.signed_in_still().then_some(at)),
+                        GrantAge::Unreadable => Err(StorageError::Connection {
+                            reason: "credentials store is locked".to_owned(),
+                        }),
+                    }
                 })
             })
         }
@@ -1120,10 +1245,13 @@ mod tests {
         ) -> IntegrationSignOut {
             let mut routes = SignOutRoutes::default();
             routes.register(
-                SIGNED_OUT.integration_id(),
+                self.platform.integration_id(),
                 SignOutRoute {
                     forget: self.forget(forget_succeeds),
-                    teardown: Teardown::RebuildSlot,
+                    teardown: Teardown::RebuildSlot {
+                        grant_stored_at: self.grant_stored_at(),
+                        data: DataOnSignOut::of(self.platform),
+                    },
                 },
             );
             routes
@@ -1143,12 +1271,18 @@ mod tests {
                 })
         }
 
+        async fn resume(&self, forget_succeeds: bool, stored_erasure_succeeds: bool) {
+            self.sign_out(forget_succeeds, stored_erasure_succeeds)
+                .resume_pending()
+                .await;
+        }
+
         async fn reauthorize(
             &self,
             forget_succeeds: bool,
         ) -> Result<SignOutOutcome, PlatformError> {
             self.sign_out(forget_succeeds, true)
-                .entry(&SIGNED_OUT.integration_id())
+                .entry(&self.platform.integration_id())
                 .unwrap()
                 .keeping_platform_data()
                 .run(None)
@@ -1160,8 +1294,22 @@ mod tests {
             forget_succeeds: bool,
             stored_erasure_succeeds: bool,
         ) -> Result<SignOutOutcome, PlatformError> {
-            self.sign_out(forget_succeeds, stored_erasure_succeeds)
-                .entry(&SIGNED_OUT.integration_id())
+            self.run_over(
+                Arc::new(self.settings.clone()),
+                forget_succeeds,
+                stored_erasure_succeeds,
+            )
+            .await
+        }
+
+        async fn run_over(
+            &self,
+            intents: Arc<dyn SettingsRepo>,
+            forget_succeeds: bool,
+            stored_erasure_succeeds: bool,
+        ) -> Result<SignOutOutcome, PlatformError> {
+            self.sign_out_over(intents, forget_succeeds, stored_erasure_succeeds)
+                .entry(&self.platform.integration_id())
                 .unwrap()
                 .run(None)
                 .await
@@ -1183,6 +1331,7 @@ mod tests {
     #[async_trait]
     impl PublishedEventsPersistence for PipelinePersist {
         async fn persist_published(&self) {
+            self.0.see_intent("persist").await;
             self.0.note("persist".to_owned());
         }
     }
@@ -1194,7 +1343,17 @@ mod tests {
 
     #[async_trait]
     impl StoredPlatformData for PipelineStored {
-        async fn erase(&self, platform: PlatformId) -> Result<ErasedRows, StorageError> {
+        async fn erase(
+            &self,
+            platform: PlatformId,
+            recorded_before: OffsetDateTime,
+        ) -> Result<ErasedRows, StorageError> {
+            self.pipeline.see_intent("erase stored").await;
+            self.pipeline
+                .bounds
+                .lock()
+                .unwrap()
+                .push(("erase stored", Some(recorded_before)));
             self.pipeline.note(format!(
                 "erase stored {} intent={}",
                 platform.as_str(),
@@ -1214,9 +1373,39 @@ mod tests {
 
     #[async_trait]
     impl PlatformDataErasure for PipelineMemory {
-        async fn erase(&self, _platform: PlatformId) {
+        async fn erase(&self, _platform: PlatformId, recorded_before: OffsetDateTime) {
+            self.0
+                .bounds
+                .lock()
+                .unwrap()
+                .push((self.1, Some(recorded_before)));
             self.0.note(self.1.to_owned());
         }
+    }
+
+    fn every_erasure_bounded_by(
+        bound: OffsetDateTime,
+    ) -> Vec<(&'static str, Option<OffsetDateTime>)> {
+        vec![
+            ("erase stored", Some(bound)),
+            ("memory", Some(bound)),
+            ("erased event", Some(bound)),
+        ]
+    }
+
+    const ERASED_IN_ORDER: [&str; 4] = [
+        "persist",
+        "erase stored youtube intent=true",
+        "memory",
+        "erased event",
+    ];
+
+    fn erased_in_order() -> Vec<String> {
+        ERASED_IN_ORDER.map(str::to_owned).to_vec()
+    }
+
+    fn erased_without_a_persist_barrier() -> Vec<String> {
+        erased_in_order().split_off(1)
     }
 
     #[tokio::test]
@@ -1225,18 +1414,153 @@ mod tests {
 
         let result = pipeline.run(true, true).await;
 
+        let mut expected = vec![
+            "forget intent=true staged=true parked=false nudged=false".to_owned(),
+            "rebuild nudged=true".to_owned(),
+        ];
+        expected.extend(erased_in_order());
         assert_eq!(
             (result.ok(), pipeline.steps()),
+            (Some(SignOutOutcome::Disconnected), expected)
+        );
+    }
+
+    #[tokio::test]
+    async fn sign_out_moves_the_intent_past_the_persist_barrier_and_bounds_every_erasure_by_it() {
+        let pipeline = Pipeline::signed_in();
+        let rewound = pipeline.clone();
+        let forget = pipeline.forget(true);
+        let mut routes = SignOutRoutes::default();
+        routes.register(
+            SIGNED_OUT.integration_id(),
+            SignOutRoute {
+                forget: Arc::new(move || {
+                    let rewound = rewound.clone();
+                    let forgetting = forget();
+                    Box::pin(async move {
+                        rewound.interrupted_at(signed_out_at()).await;
+                        forgetting.await
+                    })
+                }),
+                teardown: Teardown::RebuildSlot {
+                    grant_stored_at: pipeline.grant_stored_at(),
+                    data: DataOnSignOut::Erased,
+                },
+            },
+        );
+        let erasure = pipeline.sign_out(true, true).erasure.clone().unwrap();
+        let sign_out = routes
+            .over(Arc::new(PipelineRebuild(pipeline.clone())))
+            .erasing(Arc::into_inner(erasure).unwrap());
+
+        sign_out
+            .entry(&SIGNED_OUT.integration_id())
+            .unwrap()
+            .run(None)
+            .await
+            .unwrap();
+
+        let seen = pipeline.intents_seen();
+        let moved_to = seen[2].1.unwrap();
+        assert_eq!(
+            (
+                seen[1],
+                seen[2].0,
+                moved_to > signed_out_at(),
+                pipeline.bounds()
+            ),
+            (
+                ("persist", Some(signed_out_at())),
+                "erase stored",
+                true,
+                every_erasure_bounded_by(moved_to)
+            )
+        );
+    }
+
+    struct RefusingIntentMoves {
+        settings: MemorySettings,
+        intent_writes: AtomicUsize,
+    }
+
+    fn intent_key(platform: PlatformId) -> String {
+        forge_storage::settings::core_settings::PLATFORM_SIGN_OUT_PENDING
+            .member_key(platform.as_str())
+            .unwrap()
+    }
+
+    #[async_trait]
+    impl SettingsRepo for RefusingIntentMoves {
+        async fn get_raw(
+            &self,
+            gate: forge_storage::RowGate,
+            key: &str,
+        ) -> Result<Option<String>, StorageError> {
+            self.settings.get_raw(gate, key).await
+        }
+        async fn delete_raw(
+            &self,
+            gate: forge_storage::RowGate,
+            key: &str,
+        ) -> Result<bool, StorageError> {
+            self.settings.delete_raw(gate, key).await
+        }
+        async fn load_rows(
+            &self,
+            gate: forge_storage::RowGate,
+        ) -> Result<Vec<forge_storage::SettingRow>, StorageError> {
+            self.settings.load_rows(gate).await
+        }
+        async fn put_row(
+            &self,
+            gate: forge_storage::RowGate,
+            key: &str,
+            value: &str,
+            classes: forge_storage::RowClasses,
+        ) -> Result<(), StorageError> {
+            if key == intent_key(SIGNED_OUT)
+                && self.intent_writes.fetch_add(1, Ordering::SeqCst) > 0
+            {
+                return Err(StorageError::Connection {
+                    reason: "database is locked".to_owned(),
+                });
+            }
+            self.settings.put_row(gate, key, value, classes).await
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unmovable_intent_still_erases_bounded_by_the_erasure_instant_and_clears_it() {
+        let pipeline = Pipeline::signed_in();
+
+        let result = pipeline
+            .run_over(
+                Arc::new(RefusingIntentMoves {
+                    settings: pipeline.settings.clone(),
+                    intent_writes: AtomicUsize::new(0),
+                }),
+                true,
+                true,
+            )
+            .await;
+
+        let seen = pipeline.intents_seen();
+        let recorded = seen[0].1.unwrap();
+        let bound = pipeline.bounds()[0].1.unwrap();
+        assert_eq!(
+            (
+                result.ok(),
+                seen[2],
+                bound >= recorded,
+                pipeline.bounds(),
+                pipeline.intent_recorded().await
+            ),
             (
                 Some(SignOutOutcome::Disconnected),
-                vec![
-                    "forget intent=true staged=true parked=false nudged=false".to_owned(),
-                    "rebuild nudged=true".to_owned(),
-                    "persist".to_owned(),
-                    "erase stored twitch intent=true".to_owned(),
-                    "memory".to_owned(),
-                    "erased event".to_owned(),
-                ]
+                ("erase stored", Some(recorded)),
+                true,
+                every_erasure_bounded_by(bound),
+                false
             )
         );
     }
@@ -1324,44 +1648,219 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn boot_resume_completes_an_interrupted_sign_out_locally() {
-        let pipeline = Pipeline::signed_in();
-        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
-            .await
-            .unwrap();
+    async fn signing_out_of_twitch_or_kick_only_revokes_and_rebuilds() {
+        for platform in [PlatformId::Twitch, PlatformId::Kick] {
+            let pipeline = Pipeline::signed_in_on(platform, Some(RevocationReach::Token));
 
-        pipeline.sign_out(true, true).resume_pending().await;
+            let result = pipeline.run(true, true).await;
+
+            assert_eq!(
+                (
+                    result.ok(),
+                    pipeline.steps(),
+                    pipeline.settings.write_log().len(),
+                    pipeline.signed_in_still(),
+                    pipeline.parked()
+                ),
+                (
+                    Some(SignOutOutcome::Disconnected),
+                    vec![
+                        "forget intent=false staged=true parked=false nudged=false".to_owned(),
+                        "rebuild nudged=true".to_owned(),
+                    ],
+                    0,
+                    false,
+                    true
+                ),
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn boot_resume_ignores_a_leftover_intent_of_a_platform_that_does_not_erase() {
+        for platform in [PlatformId::Twitch, PlatformId::Kick] {
+            let pipeline = Pipeline::signed_in_on(platform, Some(RevocationReach::Token));
+            pipeline.interrupted_at(signed_out_at()).await;
+
+            pipeline.resume(true, true).await;
+
+            assert_eq!(
+                (
+                    pipeline.steps(),
+                    pipeline.signed_in_still(),
+                    pipeline.parked()
+                ),
+                (Vec::<String>::new(), true, false),
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn boot_resume_forgets_a_grant_stored_at_or_before_the_sign_out_then_erases() {
+        for stored_at in [grant_stored_at_instant(), signed_out_at()] {
+            let pipeline = Pipeline::signed_in();
+            pipeline.grant_aged(GrantAge::StoredAt(stored_at));
+            pipeline.interrupted_at(signed_out_at()).await;
+
+            pipeline.resume(true, true).await;
+
+            let mut expected =
+                vec!["forget intent=true staged=true parked=false nudged=false".to_owned()];
+            expected.extend(erased_in_order());
+            assert_eq!(
+                (
+                    pipeline.steps(),
+                    pipeline.intent_recorded().await,
+                    pipeline.signed_in_still(),
+                    pipeline.revoker.revokes.load(Ordering::SeqCst)
+                ),
+                (expected, false, false, 0),
+                "{stored_at}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn boot_resume_bounds_the_erasure_of_a_still_stored_grant_by_the_moved_instant() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.interrupted_at(signed_out_at()).await;
+
+        pipeline.resume(true, true).await;
+
+        let moved_to = pipeline.intents_seen()[2].1.unwrap();
+        assert_eq!(
+            (moved_to > signed_out_at(), pipeline.bounds()),
+            (true, every_erasure_bounded_by(moved_to))
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_keeps_a_grant_stored_after_the_sign_out_and_erases_only_older_data() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.grant_aged(GrantAge::StoredAt(
+            signed_out_at() + time::Duration::nanoseconds(1),
+        ));
+        pipeline.interrupted_at(signed_out_at()).await;
+
+        pipeline.resume(true, true).await;
 
         assert_eq!(
             (
                 pipeline.steps(),
-                pipeline.intent_recorded().await,
-                pipeline.signed_in_still(),
-                pipeline.revoker.revokes.load(Ordering::SeqCst)
+                pipeline.bounds(),
+                pipeline.stored_grant(),
+                pipeline.staged(),
+                pipeline.parked(),
+                pipeline.intent_recorded().await
             ),
             (
-                vec![
-                    "forget intent=true staged=true parked=false nudged=false".to_owned(),
-                    "persist".to_owned(),
-                    "erase stored twitch intent=true".to_owned(),
-                    "memory".to_owned(),
-                    "erased event".to_owned(),
-                ],
+                erased_without_a_persist_barrier(),
+                every_erasure_bounded_by(signed_out_at()),
+                Some(GRANT.to_owned()),
                 false,
                 false,
-                0
+                false
             )
         );
     }
 
     #[tokio::test]
-    async fn boot_resume_keeps_the_intent_while_credentials_still_cannot_be_forgotten() {
+    async fn boot_resume_with_no_stored_grant_only_erases_up_to_the_sign_out() {
         let pipeline = Pipeline::signed_in();
-        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
+        pipeline.creds.delete(&pipeline.live_id()).await.unwrap();
+        pipeline.interrupted_at(signed_out_at()).await;
+
+        pipeline.resume(true, true).await;
+
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.bounds(),
+                pipeline.intent_recorded().await
+            ),
+            (
+                erased_without_a_persist_barrier(),
+                every_erasure_bounded_by(signed_out_at()),
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_with_unreadable_stored_credentials_leaves_everything_for_the_next_start() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.grant_aged(GrantAge::Unreadable);
+        pipeline.interrupted_at(signed_out_at()).await;
+
+        pipeline.resume(true, true).await;
+
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.signed_in_still(),
+                pipeline.staged(),
+                pipeline.pending_instant().await
+            ),
+            (Vec::<String>::new(), true, false, Some(signed_out_at()))
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_trusts_the_progress_mark_over_a_grant_that_looks_older_than_the_sign_out()
+    {
+        let pipeline = Pipeline::signed_in();
+        pipeline.interrupted_at(signed_out_at()).await;
+        record_sign_out_credentials_forgotten(&pipeline.settings, SIGNED_OUT)
             .await
             .unwrap();
 
-        pipeline.sign_out(false, true).resume_pending().await;
+        pipeline.resume(true, true).await;
+
+        assert_eq!(
+            (
+                pipeline.steps(),
+                pipeline.bounds(),
+                pipeline.stored_grant(),
+                pipeline.parked()
+            ),
+            (
+                erased_without_a_persist_barrier(),
+                every_erasure_bounded_by(signed_out_at()),
+                Some(GRANT.to_owned()),
+                false
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_resume_judges_the_grant_by_age_when_the_progress_mark_is_unreadable() {
+        for (stored_at, forgotten) in [
+            (grant_stored_at_instant(), true),
+            (signed_out_at() + time::Duration::seconds(1), false),
+        ] {
+            let pipeline = Pipeline::signed_in();
+            pipeline.grant_aged(GrantAge::StoredAt(stored_at));
+            pipeline.interrupted_at(signed_out_at()).await;
+            pipeline.settings.fail_reads_for(&progress_mark_key());
+
+            pipeline.resume(true, true).await;
+
+            assert_eq!(
+                (!pipeline.signed_in_still(), pipeline.bounds().len()),
+                (forgotten, 3),
+                "{stored_at}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn boot_resume_keeps_the_intent_while_credentials_still_cannot_be_forgotten() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.interrupted_at(signed_out_at()).await;
+
+        pipeline.resume(false, true).await;
 
         assert_eq!(
             (
@@ -1378,19 +1877,17 @@ mod tests {
     #[tokio::test]
     async fn boot_resume_after_a_crash_past_the_forget_queues_the_staged_grant_once() {
         let pipeline = Pipeline::signed_in();
-        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
-            .await
-            .unwrap();
+        pipeline.interrupted_at(signed_out_at()).await;
         pipeline.creds.put(&staged_key(SIGNED_OUT), GRANT);
-        pipeline.creds.delete(&Pipeline::live_id()).await.unwrap();
+        pipeline.creds.delete(&pipeline.live_id()).await.unwrap();
 
-        pipeline.sign_out(true, true).resume_pending().await;
+        pipeline.resume(true, true).await;
 
         assert_eq!(
             (pipeline.creds.ids(), pipeline.intent_recorded().await),
             (
                 vec![
-                    ParkedCredentials::parked_id(&Pipeline::live_id())
+                    ParkedCredentials::parked_id(&pipeline.live_id())
                         .as_str()
                         .to_owned()
                 ],
@@ -1403,7 +1900,7 @@ mod tests {
     async fn boot_resume_without_a_pending_sign_out_changes_nothing() {
         let pipeline = Pipeline::signed_in();
 
-        pipeline.sign_out(true, true).resume_pending().await;
+        pipeline.resume(true, true).await;
 
         assert_eq!(
             (
@@ -1552,39 +2049,37 @@ mod tests {
 
         let result = pipeline.run(true, true).await;
 
+        let mut expected = vec![
+            "forget intent=true staged=true parked=false nudged=false".to_owned(),
+            "rebuild nudged=true".to_owned(),
+        ];
+        expected.extend(erased_in_order());
         assert_eq!(
             (result.ok(), pipeline.steps(), pipeline.parked()),
-            (
-                Some(SignOutOutcome::Disconnected),
-                vec![
-                    "forget intent=true staged=true parked=false nudged=false".to_owned(),
-                    "rebuild nudged=true".to_owned(),
-                    "persist".to_owned(),
-                    "erase stored twitch intent=true".to_owned(),
-                    "memory".to_owned(),
-                    "erased event".to_owned(),
-                ],
-                true
-            )
+            (Some(SignOutOutcome::Disconnected), expected, true)
         );
     }
 
     const NEW_GRANT: &str = "{\"access_token\":\"signed in again\"}";
 
-    async fn signed_in_again_after_a_failed_erasure() -> (Pipeline, Option<String>) {
+    async fn signed_in_again_after_a_failed_erasure() -> (Pipeline, Option<String>, OffsetDateTime)
+    {
         let pipeline = Pipeline::signed_in();
         pipeline.run(true, false).await.unwrap();
         let parked = pipeline.parked_grant();
+        let owed_before = pipeline.pending_instant().await.unwrap();
         pipeline.creds.put(credential_key(SIGNED_OUT), NEW_GRANT);
+        pipeline.grant_aged(GrantAge::StoredAt(owed_before + time::Duration::seconds(1)));
         pipeline.steps.lock().unwrap().clear();
-        (pipeline, parked)
+        pipeline.bounds.lock().unwrap().clear();
+        (pipeline, parked, owed_before)
     }
 
     #[tokio::test]
     async fn boot_resume_after_signing_in_again_past_a_failed_erasure_retries_only_the_erasure() {
-        let (pipeline, parked) = signed_in_again_after_a_failed_erasure().await;
+        let (pipeline, parked, _) = signed_in_again_after_a_failed_erasure().await;
 
-        pipeline.sign_out(true, true).resume_pending().await;
+        pipeline.resume(true, true).await;
 
         assert_eq!(
             (
@@ -1595,12 +2090,7 @@ mod tests {
                 pipeline.intent_recorded().await
             ),
             (
-                vec![
-                    "persist".to_owned(),
-                    "erase stored twitch intent=true".to_owned(),
-                    "memory".to_owned(),
-                    "erased event".to_owned(),
-                ],
+                erased_without_a_persist_barrier(),
                 Some(NEW_GRANT.to_owned()),
                 false,
                 parked,
@@ -1610,10 +2100,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn boot_resume_after_signing_in_again_keeps_the_owed_erasure_while_it_still_fails() {
-        let (pipeline, _) = signed_in_again_after_a_failed_erasure().await;
+    async fn boot_resume_after_signing_in_again_erases_only_what_the_old_session_recorded() {
+        let (pipeline, _, owed_before) = signed_in_again_after_a_failed_erasure().await;
 
-        pipeline.sign_out(true, false).resume_pending().await;
+        pipeline.resume(true, true).await;
+
+        assert_eq!(pipeline.bounds(), every_erasure_bounded_by(owed_before));
+    }
+
+    #[tokio::test]
+    async fn boot_resume_after_signing_in_again_keeps_the_owed_erasure_while_it_still_fails() {
+        let (pipeline, _, _) = signed_in_again_after_a_failed_erasure().await;
+
+        pipeline.resume(true, false).await;
 
         assert_eq!(
             (
@@ -1629,11 +2128,9 @@ mod tests {
     async fn boot_resume_of_a_sign_out_interrupted_before_the_forget_marks_the_credentials_forgotten()
      {
         let pipeline = Pipeline::signed_in();
-        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
-            .await
-            .unwrap();
+        pipeline.interrupted_at(signed_out_at()).await;
 
-        pipeline.sign_out(true, false).resume_pending().await;
+        pipeline.resume(true, false).await;
 
         assert_eq!(
             (
@@ -1643,27 +2140,6 @@ mod tests {
                 pipeline.parked()
             ),
             (true, true, false, true)
-        );
-    }
-
-    #[tokio::test]
-    async fn boot_resume_with_an_unreadable_progress_mark_forgets_and_erases_nothing() {
-        let pipeline = Pipeline::signed_in();
-        record_sign_out_intent(&pipeline.settings, SIGNED_OUT)
-            .await
-            .unwrap();
-        pipeline.settings.fail_reads_for(&progress_mark_key());
-
-        pipeline.sign_out(true, true).resume_pending().await;
-
-        assert_eq!(
-            (
-                pipeline.steps(),
-                pipeline.signed_in_still(),
-                pipeline.staged(),
-                pipeline.intent_recorded().await
-            ),
-            (Vec::<String>::new(), true, false, true)
         );
     }
 
@@ -1718,14 +2194,11 @@ mod tests {
         let pipeline = Pipeline::signed_in();
 
         let result = pipeline
-            .sign_out_over(
+            .run_over(
                 Arc::new(RefusingProgressMarks(pipeline.settings.clone())),
                 true,
                 true,
             )
-            .entry(&SIGNED_OUT.integration_id())
-            .unwrap()
-            .run(None)
             .await;
 
         assert_eq!(
@@ -1735,6 +2208,30 @@ mod tests {
                 pipeline.intent_recorded().await
             ),
             (Some(SignOutOutcome::Disconnected), false, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unrecordable_progress_mark_still_completes_a_resumed_sign_out() {
+        let pipeline = Pipeline::signed_in();
+        pipeline.interrupted_at(signed_out_at()).await;
+
+        pipeline
+            .sign_out_over(
+                Arc::new(RefusingProgressMarks(pipeline.settings.clone())),
+                true,
+                true,
+            )
+            .resume_pending()
+            .await;
+
+        assert_eq!(
+            (
+                pipeline.signed_in_still(),
+                pipeline.bounds().len(),
+                pipeline.intent_recorded().await
+            ),
+            (false, 3, false)
         );
     }
 
@@ -1762,10 +2259,79 @@ mod tests {
         pipeline.reauthorize(true).await.unwrap();
         pipeline.steps.lock().unwrap().clear();
 
-        pipeline.sign_out(true, true).resume_pending().await;
+        pipeline.resume(true, true).await;
 
         assert_eq!(pipeline.steps(), Vec::<String>::new());
     }
+
+    struct BoundsOnly(Mutex<Vec<OffsetDateTime>>);
+
+    #[async_trait]
+    impl StoredPlatformData for BoundsOnly {
+        async fn erase(
+            &self,
+            _platform: PlatformId,
+            recorded_before: OffsetDateTime,
+        ) -> Result<ErasedRows, StorageError> {
+            self.0.lock().unwrap().push(recorded_before);
+            Ok(ErasedRows::default())
+        }
+    }
+
+    #[tokio::test]
+    async fn boot_resume_of_the_platform_route_judges_the_live_youtube_grant_by_its_stored_age() {
+        for (signed_out_at, kept) in [
+            (OffsetDateTime::UNIX_EPOCH, true),
+            (
+                OffsetDateTime::from_unix_timestamp(AFTER_ANY_STORED_GRANT_UNIX_SECS).unwrap(),
+                false,
+            ),
+        ] {
+            let creds = Arc::new(MemoryCredentials::holding(
+                credential_key(PlatformId::YouTube),
+                GRANT,
+            ));
+            let settings = MemorySettings::new();
+            record_sign_out_intent(&settings, PlatformId::YouTube, signed_out_at)
+                .await
+                .unwrap();
+            let mut routes = SignOutRoutes::default();
+            routes.register(
+                PlatformId::YouTube.integration_id(),
+                SignOutRoute::platform(
+                    PlatformId::YouTube,
+                    PlatformCredentialManagers::default(),
+                    Arc::clone(&creds) as Arc<dyn CredentialsRepo>,
+                ),
+            );
+            let stored = Arc::new(BoundsOnly(Mutex::new(Vec::new())));
+            let sign_out = routes
+                .over(Arc::new(JournalSlots(Journal::default())))
+                .erasing(SignOutErasure {
+                    intents: Arc::new(settings),
+                    revocations: PendingRevocations::new(
+                        Arc::clone(&creds) as Arc<dyn CredentialsRepo>,
+                        HashMap::new(),
+                    ),
+                    published: Arc::new(NothingBuffered),
+                    stored: Arc::clone(&stored) as Arc<dyn StoredPlatformData>,
+                    in_memory: Vec::new(),
+                });
+
+            sign_out.resume_pending().await;
+
+            assert_eq!(
+                (
+                    creds.stored(credential_key(PlatformId::YouTube)).is_some(),
+                    stored.0.lock().unwrap().len()
+                ),
+                (kept, 1),
+                "{signed_out_at}"
+            );
+        }
+    }
+
+    const AFTER_ANY_STORED_GRANT_UNIX_SECS: i64 = 4_102_444_800;
 
     struct RefusingDeletes;
 

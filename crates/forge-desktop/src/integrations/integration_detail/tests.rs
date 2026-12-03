@@ -1402,7 +1402,7 @@ mod sign_out {
 
     #[async_trait]
     impl forge_host::integration_sign_out::PlatformDataErasure for ErasedPlatforms {
-        async fn erase(&self, platform: PlatformId) {
+        async fn erase(&self, platform: PlatformId, _: time::OffsetDateTime) {
             self.0.lock().unwrap().push(platform);
         }
     }
@@ -1421,6 +1421,7 @@ mod sign_out {
         async fn erase(
             &self,
             _: PlatformId,
+            _: time::OffsetDateTime,
         ) -> Result<forge_storage::PlatformDataErasure, StorageError> {
             Ok(forge_storage::PlatformDataErasure::default())
         }
@@ -1433,6 +1434,7 @@ mod sign_out {
         async fn erase(
             &self,
             _: PlatformId,
+            _: time::OffsetDateTime,
         ) -> Result<forge_storage::PlatformDataErasure, StorageError> {
             Err(StorageError::Connection {
                 reason: "database is locked".to_owned(),
@@ -1490,18 +1492,31 @@ mod sign_out {
     }
 
     #[gpui::test]
-    fn confirming_a_disconnect_erases_the_platforms_data(cx: &mut TestAppContext) {
+    fn confirming_a_disconnect_erases_only_youtube_data(cx: &mut TestAppContext) {
         let rt = runtime();
         let _enter = rt.enter();
-        let detail = erasing_detail(cx, &rt, &ShiftingActions::for_integration("kick", "x"));
+        for (id, erased) in [
+            ("youtube", vec![PlatformId::YouTube]),
+            ("twitch", Vec::new()),
+            ("kick", Vec::new()),
+        ] {
+            let detail = erasing_detail(cx, &rt, &ShiftingActions::for_integration(id, "x"));
 
-        detail.view.update(cx, |this, cx| {
-            this.request_disconnect(cx);
-            this.confirm_disconnect(cx);
-        });
-        settle(cx, &rt);
+            detail.view.update(cx, |this, cx| {
+                this.request_disconnect(cx);
+                this.confirm_disconnect(cx);
+            });
+            settle(cx, &rt);
 
-        assert_eq!(detail.erased.erased(), vec![PlatformId::Kick]);
+            assert_eq!(
+                (
+                    detail.credentials.deletes.load(Ordering::SeqCst),
+                    detail.erased.erased()
+                ),
+                (1, erased),
+                "{id}"
+            );
+        }
     }
 
     #[gpui::test]
@@ -1514,7 +1529,7 @@ mod sign_out {
         let detail = erasing_detail_over(
             cx,
             &rt,
-            &ShiftingActions::for_integration("kick", "x"),
+            &ShiftingActions::for_integration("youtube", "x"),
             Arc::new(LockedStoredRows),
         );
 

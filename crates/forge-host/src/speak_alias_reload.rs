@@ -110,7 +110,9 @@ mod tests {
         let (speak, _events) = speak_queue(vec![alias("twitch:1"), alias("twitch:2")]);
         let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
 
-        reload.erase(PlatformId::Twitch).await;
+        reload
+            .erase(PlatformId::Twitch, OffsetDateTime::UNIX_EPOCH)
+            .await;
 
         wait_for_live_keys(&speak, &["kick:7", "twitch:2"]).await;
     }
@@ -126,7 +128,9 @@ mod tests {
         let (speak, _events) = speak_queue(vec![alias("twitch:1")]);
         let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
 
-        reload.erase(PlatformId::Twitch).await;
+        reload
+            .erase(PlatformId::Twitch, OffsetDateTime::UNIX_EPOCH)
+            .await;
         speak
             .send(SpeakCommand::SetAlias(alias("barrier")))
             .await

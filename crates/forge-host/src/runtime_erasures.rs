@@ -75,7 +75,9 @@ mod tests {
         let capture = CapturingPublisher::shared();
         let notice = PlatformDataErasedNotice::new(Arc::clone(&capture) as Arc<dyn EventPublisher>);
 
-        notice.erase(PlatformId::YouTube).await;
+        notice
+            .erase(PlatformId::YouTube, OffsetDateTime::UNIX_EPOCH)
+            .await;
 
         let events = capture.events();
         assert_eq!(events.len(), 1);

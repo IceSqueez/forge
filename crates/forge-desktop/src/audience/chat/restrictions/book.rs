@@ -416,9 +416,11 @@ mod tests {
     use forge_types::PlatformId;
     use time::OffsetDateTime;
 
+    use forge_platform_core::ViewerAction;
+
     use super::{
-        RETRY_ATTEMPTS, RETRY_FIRST_WAIT, RETRY_LONGEST_WAIT, ReadTicket, Restriction,
-        RestrictionBook, retry_wait,
+        IssuedRestriction, RETRY_ATTEMPTS, RETRY_FIRST_WAIT, RETRY_LONGEST_WAIT, ReadTicket,
+        Restriction, RestrictionBook, retry_wait,
     };
 
     const TWITCH: PlatformId = PlatformId::Twitch;
@@ -781,20 +783,6 @@ mod tests {
     }
 
     #[test]
-    fn unanswered_viewers_are_asked_again_once_their_platform_runs_again() {
-        let mut book = RestrictionBook::default();
-        let ticket = read(&mut book, TWITCH, &["a"]);
-        book.apply_read(TWITCH, &ticket, unavailable(), now());
-
-        book.retry_unanswered(KICK);
-        let other_platform = batch(&mut book, TWITCH);
-        book.retry_unanswered(TWITCH);
-
-        assert_eq!(other_platform, None);
-        assert_eq!(batch(&mut book, TWITCH), Some(vec!["a".to_owned()]));
-    }
-
-    #[test]
     fn a_complete_listing_clears_known_viewers_missing_from_it() {
         let mut book = RestrictionBook::default();
         known(&mut book, "a", restricted(BanDuration::Permanent));
@@ -1021,13 +1009,13 @@ mod tests {
     }
 
     #[test]
-    fn a_platform_running_again_restarts_the_backoff_from_the_first_wait() {
+    fn forgetting_a_platform_restarts_the_backoff_from_the_first_wait() {
         let mut book = RestrictionBook::default();
         for _ in 0..=RETRY_ATTEMPTS {
             fail_transport(&mut book, "a");
         }
 
-        book.retry_unanswered(TWITCH);
+        book.forget(TWITCH);
         fail_transport(&mut book, "a");
 
         assert_eq!(book.retry_wait(TWITCH, now()), Some(RETRY_FIRST_WAIT));
@@ -1052,7 +1040,6 @@ mod tests {
         for reason in [
             BanListUnavailable::MissingScope,
             BanListUnavailable::NotConnected,
-            BanListUnavailable::QuotaExhausted,
         ] {
             let mut book = RestrictionBook::default();
 
@@ -1134,15 +1121,15 @@ mod tests {
     }
 
     #[test]
-    fn an_unavailable_reason_is_reported_once_per_platform_until_it_runs_again() {
+    fn an_unavailable_reason_is_reported_once_per_platform_until_it_is_forgotten() {
         let mut book = RestrictionBook::default();
         let scope = BanListUnavailable::MissingScope;
 
         let first = book.first_report_of(TWITCH, scope);
         let repeat = book.first_report_of(TWITCH, scope);
-        let other_reason = book.first_report_of(TWITCH, BanListUnavailable::QuotaExhausted);
+        let other_reason = book.first_report_of(TWITCH, BanListUnavailable::NotConnected);
         let other_platform = book.first_report_of(KICK, scope);
-        book.retry_unanswered(TWITCH);
+        book.forget(TWITCH);
         let after_rerun = book.first_report_of(TWITCH, scope);
         let kick_untouched = book.first_report_of(KICK, scope);
 
@@ -1157,5 +1144,107 @@ mod tests {
             ],
             [true, false, true, true, true, false]
         );
+    }
+
+    #[test]
+    fn only_a_ban_or_a_timeout_issues_a_restriction() {
+        for (action, expected) in [
+            (ViewerAction::Ban, Some(IssuedRestriction::Ban)),
+            (
+                ViewerAction::Timeout { seconds: 600 },
+                Some(IssuedRestriction::Timeout(Duration::from_secs(600))),
+            ),
+            (
+                ViewerAction::Timeout { seconds: -5 },
+                Some(IssuedRestriction::Timeout(Duration::ZERO)),
+            ),
+            (ViewerAction::Unban, None),
+            (ViewerAction::Shoutout, None),
+            (ViewerAction::Whisper("hi".to_owned()), None),
+        ] {
+            assert_eq!(IssuedRestriction::of(&action), expected, "{action:?}");
+        }
+    }
+
+    #[test]
+    fn an_issued_ban_is_permanent_and_an_issued_timeout_ends_after_its_length() {
+        let length = Duration::from_secs(600);
+
+        assert_eq!(
+            [
+                Restriction::issued(IssuedRestriction::Ban, now()),
+                Restriction::issued(IssuedRestriction::Timeout(length), now()),
+            ],
+            [
+                restricted(BanDuration::Permanent),
+                restricted(BanDuration::Until(now() + length)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_queued_viewer_no_longer_wanted_is_left_out_of_the_next_read() {
+        let mut book = RestrictionBook::default();
+        book.want(TWITCH, ["a", "b"]);
+
+        book.keep_wanted(TWITCH, |viewer_id| viewer_id == "b");
+
+        assert_eq!(batch(&mut book, TWITCH), Some(vec!["b".to_owned()]));
+    }
+
+    #[test]
+    fn dropping_unwanted_viewers_leaves_a_read_in_flight_to_land() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a"]);
+
+        book.keep_wanted(TWITCH, |_| false);
+        book.apply_read(
+            TWITCH,
+            &ticket,
+            answer(vec![entry("a", BanDuration::Permanent)]),
+            now(),
+        );
+
+        assert_eq!(
+            book.restriction(TWITCH, "a"),
+            Some(restricted(BanDuration::Permanent))
+        );
+    }
+
+    #[test]
+    fn dropping_unwanted_viewers_on_one_platform_keeps_another_platforms_queue() {
+        let mut book = RestrictionBook::default();
+        book.want(TWITCH, ["a"]);
+        book.want(KICK, ["a"]);
+
+        book.keep_wanted(TWITCH, |_| false);
+
+        assert_eq!(
+            (batch(&mut book, TWITCH), batch(&mut book, KICK)),
+            (None, Some(vec!["a".to_owned()]))
+        );
+    }
+
+    #[test]
+    fn a_dropped_viewer_wanted_again_is_queued_again() {
+        let mut book = RestrictionBook::default();
+        book.want(TWITCH, ["a"]);
+        book.keep_wanted(TWITCH, |_| false);
+
+        book.want(TWITCH, ["a"]);
+
+        assert_eq!(batch(&mut book, TWITCH), Some(vec!["a".to_owned()]));
+    }
+
+    #[test]
+    fn an_unanswered_viewer_no_longer_wanted_is_not_retried() {
+        let mut book = RestrictionBook::default();
+        let ticket = read(&mut book, TWITCH, &["a", "b"]);
+        book.apply_read(TWITCH, &ticket, unavailable(), now());
+
+        book.keep_wanted(TWITCH, |viewer_id| viewer_id == "b");
+        book.retry_if_due(TWITCH, now() + RETRY_FIRST_WAIT);
+
+        assert_eq!(batch(&mut book, TWITCH), Some(vec!["b".to_owned()]));
     }
 }

@@ -246,9 +246,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn opening_the_banned_tab_lists_once_and_reopening_it_reuses_the_panel(
-        cx: &mut TestAppContext,
-    ) {
+    fn reopening_the_banned_tab_reuses_the_panel_and_lists_again(cx: &mut TestAppContext) {
         let rt = runtime();
         let source = FakeBans::answering(Vec::new());
         let view = mount_with_bans(cx, &rt, &source);
@@ -263,13 +261,11 @@ mod tests {
         settle(cx, &rt);
 
         assert!(panel_shown(cx, &view));
-        assert_eq!(source.calls(), 1);
+        assert_eq!(source.calls(), 2);
     }
 
     #[gpui::test]
-    fn ban_changes_while_the_feed_tab_is_shown_are_fetched_only_when_banned_is_reopened(
-        cx: &mut TestAppContext,
-    ) {
+    fn ban_changes_while_the_feed_tab_is_shown_fetch_nothing(cx: &mut TestAppContext) {
         let rt = runtime();
         let source = FakeBans::answering(Vec::new());
         let bus = EventBus::new(Arc::new(StubEventLog));
@@ -286,12 +282,8 @@ mod tests {
         settle(cx, &rt);
         cx.executor().advance_clock(PAST_ANY_RELIST_DEBOUNCE);
         settle(cx, &rt);
+
         assert_eq!(source.calls(), 1);
-
-        show(cx, &view, ChatTab::Banned);
-        settle(cx, &rt);
-
-        assert_eq!(source.calls(), 2);
     }
 
     const TWITCH_BAN: &str = "twitch.moderation.ban_user";
@@ -377,33 +369,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_successful_card_ban_relists_that_ledger_backed_platform_once_after_the_debounce(
-        cx: &mut TestAppContext,
-    ) {
+    fn a_successful_card_ban_or_timeout_never_relists_the_open_ban_list(cx: &mut TestAppContext) {
         let rt = runtime();
         let m = moderated_view(cx, &rt, SubActionOutcome::Success);
         show(cx, &m.view, ChatTab::Banned);
         settle(cx, &rt);
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (1, 1));
 
         ban(cx, &m.view, PlatformId::YouTube);
-        settle(cx, &rt);
-        assert_eq!(m.youtube.calls(), 1);
-        settle_past_debounce(cx, &rt);
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (2, 1));
-
-        ban(cx, &m.view, PlatformId::Kick);
-        settle_past_debounce(cx, &rt);
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (2, 2));
-    }
-
-    #[gpui::test]
-    fn a_successful_card_timeout_relists_the_platform(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
-
+        ban(cx, &m.view, PlatformId::Twitch);
         m.view.update(cx, |view, cx| {
             view.drawer.update(cx, |drawer, cx| {
                 drawer.choose_duration(target(PlatformId::Kick), gpui::Point::default(), cx)
@@ -414,60 +387,44 @@ mod tests {
         });
         settle_past_debounce(cx, &rt);
 
-        assert_eq!(m.kick.calls(), 2);
+        assert_eq!(
+            (m.twitch.calls(), m.youtube.calls(), m.kick.calls()),
+            (1, 1, 1)
+        );
     }
 
     #[gpui::test]
-    fn a_failed_card_ban_does_not_relist(cx: &mut TestAppContext) {
+    fn a_successful_card_ban_marks_the_viewer_banned_at_once(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
+        let viewer = target(PlatformId::YouTube);
+
+        ban(cx, &m.view, PlatformId::YouTube);
+        settle(cx, &rt);
+
+        assert!(
+            m.view
+                .read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some())
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_card_ban_marks_nothing(cx: &mut TestAppContext) {
         let rt = runtime();
         let m = moderated_view(
             cx,
             &rt,
             SubActionOutcome::Failed(forge_types::VerbatimText::new("denied").into()),
         );
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
+        let viewer = target(PlatformId::YouTube);
 
         ban(cx, &m.view, PlatformId::YouTube);
-        ban(cx, &m.view, PlatformId::Kick);
-        settle_past_debounce(cx, &rt);
-
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (1, 1));
-    }
-
-    #[gpui::test]
-    fn a_successful_twitch_card_ban_never_relists_through_the_moderation_hook(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
-        show(cx, &m.view, ChatTab::Banned);
         settle(cx, &rt);
 
-        ban(cx, &m.view, PlatformId::Twitch);
-        settle_past_debounce(cx, &rt);
-
-        assert_eq!(m.twitch.calls(), 1);
-    }
-
-    #[gpui::test]
-    fn a_card_ban_while_banned_is_hidden_fetches_nothing_until_the_tab_is_shown(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
-        show(cx, &m.view, ChatTab::Feed);
-
-        ban(cx, &m.view, PlatformId::YouTube);
-        settle_past_debounce(cx, &rt);
-        assert_eq!(m.youtube.calls(), 1);
-
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
-
-        assert_eq!(m.youtube.calls(), 2);
+        assert!(
+            !m.view
+                .read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some())
+        );
     }
 
     #[gpui::test]
@@ -507,7 +464,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let rt = runtime();
-        let source = FakeBans::answering(vec![outcome(&["1", "2"], None)]);
+        let source = FakeBans::answering(vec![outcome(&["1", "2"], None); 2]);
         let builtins = registry_with(&[(
             PlatformId::Twitch.integration_id(),
             Some(Arc::clone(&source)),

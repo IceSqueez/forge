@@ -387,3 +387,55 @@ impl Render for ViewerDrawer {
 pub(super) fn selection_changes(current: Option<&AuthorKey>, next: &AuthorKey) -> bool {
     current != Some(next)
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_types::PlatformId;
+
+    use super::ListWindow;
+    use crate::audience::chat_author::AuthorKey;
+
+    fn rows(viewer_ids: &[&str]) -> Vec<AuthorKey> {
+        viewer_ids
+            .iter()
+            .map(|viewer_id| AuthorKey::by_viewer_id(PlatformId::Twitch, viewer_id))
+            .collect()
+    }
+
+    #[test]
+    fn windows_noted_within_one_frame_ask_for_one_report_of_the_latest() {
+        let mut window = ListWindow::default();
+
+        let first = window.note(rows(&["a"]));
+        let second = window.note(rows(&["b"]));
+
+        assert_eq!((first, second), (true, false));
+        assert_eq!(window.take_changed(), Some(rows(&["b"]).as_slice()));
+    }
+
+    #[test]
+    fn a_window_equal_to_the_last_report_is_not_reported_again() {
+        let mut window = ListWindow::default();
+        window.note(rows(&["a"]));
+        window.take_changed();
+
+        let asks = window.note(rows(&["a"]));
+
+        assert!(asks);
+        assert_eq!(window.take_changed(), None);
+    }
+
+    #[test]
+    fn an_emptied_list_is_reported_once() {
+        let mut window = ListWindow::default();
+        window.note(rows(&["a"]));
+        window.take_changed();
+
+        window.note(Vec::new());
+        let emptied = window.take_changed().map(<[AuthorKey]>::to_vec);
+        window.note(Vec::new());
+
+        assert_eq!(emptied, Some(Vec::new()));
+        assert_eq!(window.take_changed(), None);
+    }
+}

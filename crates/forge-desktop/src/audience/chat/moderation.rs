@@ -250,12 +250,15 @@ mod tests {
 
     use super::{ChatModeration, ChatModerationEvent};
     use crate::audience::chat::banned_panel::tests::{ModerationRunner, engine_with, settle};
-    use crate::audience::chat::restrictions::{RestrictionLift, ViewerRestrictions};
+    use crate::audience::chat::restrictions::{
+        IssuedRestriction, RestrictionLift, ViewerRestrictions,
+    };
     use crate::audience::chat::viewer_actions::{ViewerAction, ViewerTarget};
     use crate::audience::chat_feed::ChatFeed;
     use crate::test_support::runtime;
 
     const UNBAN_KIND: &str = "twitch.moderation.unban_user";
+    const TIMEOUT_KIND: &str = "twitch.moderation.timeout_user";
 
     struct FixedClock;
 
@@ -267,7 +270,7 @@ mod tests {
 
     #[derive(Debug, PartialEq, Eq)]
     enum Settled {
-        Moderated(ViewerTarget),
+        Moderated(ViewerTarget, IssuedRestriction),
         Lifted(ViewerTarget),
     }
 
@@ -291,6 +294,13 @@ mod tests {
                     outcome: SubActionOutcome::Success,
                 }))
                 .expect("one unban runner");
+            registry
+                .register(Box::new(ModerationRunner {
+                    kind: TIMEOUT_KIND,
+                    seen: Arc::default(),
+                    outcome: SubActionOutcome::Success,
+                }))
+                .expect("one timeout runner");
             let engine = engine_with(registry);
             let handle = rt.handle().clone();
             let moderation = cx.new(|cx| ChatModeration::new(engine, handle, cx));
@@ -299,8 +309,8 @@ mod tests {
             let events = cx.update(|cx| {
                 cx.subscribe(&moderation, move |_, event: &ChatModerationEvent, _| {
                     seen.borrow_mut().push(match event {
-                        ChatModerationEvent::Moderated(target) => {
-                            Settled::Moderated(target.clone())
+                        ChatModerationEvent::Moderated(target, issued) => {
+                            Settled::Moderated(target.clone(), *issued)
                         }
                         ChatModerationEvent::Lifted(target) => Settled::Lifted(target.clone()),
                     });
@@ -367,6 +377,30 @@ mod tests {
         settle(cx, &rt);
 
         assert_eq!(*rig.settled.borrow(), [Settled::Lifted(viewer())]);
+    }
+
+    #[gpui::test]
+    fn a_successful_timeout_reports_the_viewer_moderated_for_its_length(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+
+        rig.moderation.update(cx, |moderation, cx| {
+            moderation.run_viewer_action(
+                &viewer(),
+                ViewerAction::Timeout { seconds: 600 },
+                |_| (ToastKind::Success, String::new()),
+                cx,
+            )
+        });
+        settle(cx, &rt);
+
+        assert_eq!(
+            *rig.settled.borrow(),
+            [Settled::Moderated(
+                viewer(),
+                IssuedRestriction::Timeout(std::time::Duration::from_secs(600))
+            )]
+        );
     }
 
     #[gpui::test]

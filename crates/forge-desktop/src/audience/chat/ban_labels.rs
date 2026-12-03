@@ -131,10 +131,6 @@ mod tests {
                 "Missing permission - reconnect to grant it",
             ),
             (
-                BanListUnavailable::QuotaExhausted,
-                "Could not load bans - try again later",
-            ),
-            (
                 BanListUnavailable::Transport,
                 "Could not load bans - try again later",
             ),
@@ -195,13 +191,12 @@ mod tests {
         let notices: Vec<Option<String>> = [
             BanListUnavailable::NotConnected,
             BanListUnavailable::MissingScope,
-            BanListUnavailable::QuotaExhausted,
         ]
         .map(|reason| status_unavailable_notice(PlatformId::Kick, reason))
         .into();
 
         let unique: std::collections::HashSet<_> = notices.iter().collect();
-        assert_eq!(unique.len(), 3);
+        assert_eq!(unique.len(), 2);
         for notice in notices {
             let notice = notice.expect("a persistent failure is announced");
             assert!(notice.contains("Kick"), "{notice:?}");

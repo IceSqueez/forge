@@ -21,10 +21,11 @@ use forge_types::PlatformId;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
+use super::ban_group::lists_only_what_forge_saw;
 use super::row_keys::BanCursor;
 use super::{
     BAN_RELIST_DEBOUNCE, BanGroup, BanRow, BannedPanel, BannedPanelEvent, GroupStatus, ListResult,
-    UNBAN_RELIST_SUPPRESSION, UnbanState, list_pages, lists_only_what_forge_saw,
+    UNBAN_RELIST_SUPPRESSION, UnbanState, list_pages,
 };
 use crate::app::i18n::{install_language, message_in};
 use crate::audience::chat::restrictions::{ListingTicket, ViewerRestrictions};
@@ -376,7 +377,7 @@ fn a_successful_load_more_clears_the_previous_load_more_error() {
     let mut group = loaded(&["1"], Some("p2"));
     group.apply(
         true,
-        ListResult::Unavailable(BanListUnavailable::QuotaExhausted),
+        ListResult::Unavailable(BanListUnavailable::MissingScope),
     );
 
     group.apply(true, page(&["2"], None));
@@ -1187,7 +1188,7 @@ fn a_full_page_from_a_complete_ban_list_adds_no_cap_note(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn while_hidden_a_ban_event_fetches_nothing_and_marks_the_group_stale(cx: &mut TestAppContext) {
+fn while_hidden_a_ban_event_fetches_nothing(cx: &mut TestAppContext) {
     let rt = runtime();
     let twitch = FakeBans::answering(Vec::new());
     let (panel, bus) = with_bus(
@@ -1204,7 +1205,6 @@ fn while_hidden_a_ban_event_fetches_nothing_and_marks_the_group_stale(cx: &mut T
     quiet_past_debounce(cx, &rt);
 
     assert_eq!(twitch.calls(), 1);
-    assert!(group_of(cx, &panel, PlatformId::Twitch, |group| group.stale));
 }
 
 #[gpui::test]
@@ -1234,11 +1234,15 @@ fn while_hidden_a_ban_event_for_a_stopped_platform_adds_no_group(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn showing_again_relists_the_stale_groups_and_the_ledger_backed_ones(cx: &mut TestAppContext) {
+fn each_showing_of_the_tab_relists_every_group(cx: &mut TestAppContext) {
     let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["1"], None), outcome(&["2"], None)]);
+    let twitch = FakeBans::answering(vec![
+        outcome(&["1"], None),
+        outcome(&["2"], None),
+        outcome(&["3"], None),
+    ]);
     let kick = FakeBans::answering(Vec::new());
-    let (panel, bus) = with_bus(
+    let (panel, _bus) = with_bus(
         cx,
         &rt,
         &[
@@ -1249,20 +1253,19 @@ fn showing_again_relists_the_stale_groups_and_the_ledger_backed_ones(cx: &mut Te
             (PlatformId::Kick.integration_id(), Some(Arc::clone(&kick))),
         ],
     );
-    set_visible(cx, &panel, false);
-    bus.publish(ban_event("twitch.channel.ban"));
-    quiet_past_debounce(cx, &rt);
 
-    set_visible(cx, &panel, true);
-    settle(cx, &rt);
+    for _ in 0..2 {
+        set_visible(cx, &panel, false);
+        set_visible(cx, &panel, true);
+        settle(cx, &rt);
+    }
 
-    assert_eq!((twitch.calls(), kick.calls()), (2, 2));
-    assert_eq!(twitch_ids(cx, &panel), ["2"]);
-    assert!(!group_of(cx, &panel, PlatformId::Twitch, |group| group.stale));
+    assert_eq!((twitch.calls(), kick.calls()), (3, 3));
+    assert_eq!(twitch_ids(cx, &panel), ["3"]);
 }
 
 #[gpui::test]
-fn a_debounced_relist_that_comes_due_after_hiding_waits_for_the_tab(cx: &mut TestAppContext) {
+fn a_debounced_relist_that_comes_due_after_hiding_fetches_nothing(cx: &mut TestAppContext) {
     let rt = runtime();
     let twitch = FakeBans::answering(Vec::new());
     let (panel, bus) = with_bus(
@@ -1280,7 +1283,6 @@ fn a_debounced_relist_that_comes_due_after_hiding_waits_for_the_tab(cx: &mut Tes
     quiet_past_debounce(cx, &rt);
 
     assert_eq!(twitch.calls(), 1);
-    assert!(group_of(cx, &panel, PlatformId::Twitch, |group| group.stale));
 }
 
 #[gpui::test]

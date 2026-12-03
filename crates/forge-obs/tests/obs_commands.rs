@@ -9,16 +9,19 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::{
     FakeObs, Recorder, Reply, SCENE, SCENE_UUID, SNAPSHOT_ITEM_ID, SOURCE, Seen,
-    completes_every_handshake, connect_to, connected, page_source_audio_db, spawn_fake_obs,
-    standard_reply,
+    completes_every_handshake, connect_to, connect_with_timing, connected, fast_retries,
+    page_source_audio_db, spawn_fake_obs, standard_reply,
 };
-use forge_obs::{ObsClient, ObsError, ObsSink};
+use forge_obs::{ObsClient, ObsError, ObsSink, ObsTiming};
+use forge_test_support::settle_until;
 use forge_types::{MessageArg, Variant, VerbatimText};
 use serde_json::{Map, Value, json};
 
+const ONE_POLL_PER_CONNECTION: Duration = Duration::from_secs(3600);
 const INPUT: &str = "Mic";
 const FILTER: &str = "Color";
 const TRANSITION: &str = "Fade";
@@ -106,7 +109,27 @@ async fn session_answering(script: fn(Seen<'_>) -> Reply) -> (FakeObs, Arc<ObsCl
 }
 
 async fn answering_session() -> (FakeObs, Arc<ObsClient>) {
-    session_answering(|seen| answers(seen.request_type)).await
+    let fake = spawn_fake_obs(
+        completes_every_handshake,
+        Arc::new(|seen: Seen<'_>| answers(seen.request_type)),
+    )
+    .await;
+    let timing = ObsTiming {
+        stats_poll_interval: ONE_POLL_PER_CONNECTION,
+        ..fast_retries()
+    };
+    let client = connect_with_timing(&fake, &Recorder::default(), timing).await;
+    connected(&client).await;
+    settle_until(
+        "the connect-time catalog load and first stats poll finished",
+        || {
+            fake.log.count(0, "GetStats") >= 1
+                && fake.log.count(0, "GetStreamStatus") >= 2
+                && fake.log.count(0, "GetRecordStatus") >= 2
+        },
+    )
+    .await;
+    (fake, client)
 }
 
 async fn sole_request_data<T>(

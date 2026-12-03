@@ -13,6 +13,7 @@ pub enum FailureCategory {
     DestinationInsideBackupScope,
     KeyMissing,
     KeyUnreadable,
+    KeyOutdated,
     SnapshotFailed,
     StateNotSaved,
     Interrupted,
@@ -30,6 +31,7 @@ impl FailureCategory {
                 _ => Self::SnapshotFailed,
             },
             TransferError::ScheduleKeyUnreadable { .. } => Self::KeyUnreadable,
+            TransferError::ScheduleKeyOutdated => Self::KeyOutdated,
             TransferError::Interrupted { .. } => Self::Interrupted,
             _ => Self::SnapshotFailed,
         }

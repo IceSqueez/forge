@@ -21,7 +21,7 @@ pub use bundle::{
     EncryptionScheme, FullManifest, MANIFEST_ENTRY_NAME, MIN_PASSPHRASE_CHARS,
     PRE_UPDATE_SNAPSHOT_EXTENSION, Passphrase, PublicManifest, ScheduleKey, TransferExclusivity,
     TransferGuard, backup_file_stem, backups_dir, change_schedule_passphrase, create_schedule_key,
-    read_bundle_kind, read_bundle_summary, unique_suffix,
+    read_bundle_kind, read_bundle_summary, renew_schedule_key, unique_suffix,
 };
 pub use documents::GlobalDocument;
 pub use documents::ScriptDocument;

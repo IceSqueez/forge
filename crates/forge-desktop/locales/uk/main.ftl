@@ -558,6 +558,7 @@ backup_schedule_failure_disk_full = диск заповнено
 backup_schedule_failure_inside_scope = тека резервних копій лежить у теці даних
 backup_schedule_failure_key_missing = немає ключа пароля розкладу
 backup_schedule_failure_key_unreadable = збережений ключ пароля розкладу пошкоджено, задайте пароль знову
+backup_schedule_failure_key_outdated = ключ пароля розкладу має застарілий тип, змініть пароль, щоб оновити його
 backup_schedule_failure_snapshot_failed = не вдалося записати копію
 backup_schedule_failure_state_not_saved = копію записано, але не вдалося зберегти її стан
 backup_schedule_failure_interrupted = створення копії перервано

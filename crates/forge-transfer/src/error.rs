@@ -147,6 +147,11 @@ pub enum TransferError {
     #[error("the stored backup key cannot be read: {reason}")]
     ScheduleKeyUnreadable { reason: String },
 
+    #[error(
+        "the stored backup key uses a retired key type; change the schedule passphrase to renew it"
+    )]
+    ScheduleKeyOutdated,
+
     #[error("an update is ready or being installed; finish or dismiss it before restoring")]
     UpdateInProgress,
 

@@ -545,6 +545,7 @@ backup_schedule_failure_disk_full = the disk is full
 backup_schedule_failure_inside_scope = the backup folder is inside the data folder
 backup_schedule_failure_key_missing = the schedule passphrase key is missing
 backup_schedule_failure_key_unreadable = the stored schedule passphrase key is damaged, set the passphrase again
+backup_schedule_failure_key_outdated = the schedule passphrase key uses a retired key type, change the passphrase to renew it
 backup_schedule_failure_snapshot_failed = the backup could not be written
 backup_schedule_failure_state_not_saved = the backup was written but its state could not be saved
 backup_schedule_failure_interrupted = the backup was interrupted

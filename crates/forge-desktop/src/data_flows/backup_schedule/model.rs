@@ -153,6 +153,7 @@ pub(crate) fn failure_reason(category: FailureCategory) -> String {
         }
         FailureCategory::KeyMissing => tr!("backup_schedule_failure_key_missing"),
         FailureCategory::KeyUnreadable => tr!("backup_schedule_failure_key_unreadable"),
+        FailureCategory::KeyOutdated => tr!("backup_schedule_failure_key_outdated"),
         FailureCategory::SnapshotFailed => tr!("backup_schedule_failure_snapshot_failed"),
         FailureCategory::StateNotSaved => tr!("backup_schedule_failure_state_not_saved"),
         FailureCategory::Interrupted => tr!("backup_schedule_failure_interrupted"),

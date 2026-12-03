@@ -22,7 +22,7 @@ pub(crate) fn encrypt_into<W: Write>(
 }
 
 pub(crate) fn encrypt_to_recipient<W: Write>(
-    recipient: &age::x25519::Recipient,
+    recipient: &age::pq::Recipient,
     output: W,
 ) -> Result<StreamWriter<W>, TransferError> {
     let encryptor =
@@ -34,7 +34,7 @@ pub(crate) fn encrypt_to_recipient<W: Write>(
 }
 
 pub(crate) fn decrypt_with_identity<R: Read>(
-    identity: &age::x25519::Identity,
+    identity: &dyn age::Identity,
     input: R,
 ) -> Result<StreamReader<R>, TransferError> {
     let decryptor = age::Decryptor::new(input).map_err(classify)?;
@@ -44,7 +44,7 @@ pub(crate) fn decrypt_with_identity<R: Read>(
         ));
     }
     decryptor
-        .decrypt(std::iter::once(identity as &dyn age::Identity))
+        .decrypt(std::iter::once(identity))
         .map_err(classify)
 }
 

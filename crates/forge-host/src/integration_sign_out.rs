@@ -498,6 +498,7 @@ impl IntegrationSignOut {
         let Some(erasure) = &self.erasure else {
             return;
         };
+        erasure.revocations.recover_staged().await;
         let pending = match pending_sign_outs(erasure.intents.as_ref()).await {
             Ok(pending) => pending,
             Err(error) => {

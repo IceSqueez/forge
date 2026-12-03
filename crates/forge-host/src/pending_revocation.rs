@@ -151,6 +151,41 @@ impl PendingRevocations {
         self.creds.delete(&staged_id(&live)).await.map(drop)
     }
 
+    pub async fn recover_staged(&self) {
+        let mut queued = false;
+        for platform in self.revokers.keys() {
+            match self.recover_staged_for(*platform).await {
+                Ok(promoted) => queued |= promoted,
+                Err(error) => tracing::error!(
+                    platform = platform.as_str(),
+                    %error,
+                    "grant left staged by an interrupted sign-out not recovered"
+                ),
+            }
+        }
+        if queued {
+            self.attempt_now();
+        }
+    }
+
+    async fn recover_staged_for(&self, platform: PlatformId) -> Result<bool, StorageError> {
+        let live = CredentialId::new(credential_key(platform));
+        let staged = staged_id(&live);
+        let Some(bundle) = self.creds.load(&staged).await? else {
+            return Ok(false);
+        };
+        if self.creds.load(&live).await?.as_deref() == Some(bundle.as_str()) {
+            self.creds.delete(&staged).await?;
+            return Ok(false);
+        }
+        tracing::info!(
+            platform = platform.as_str(),
+            "grant of an interrupted sign-out queued for revocation"
+        );
+        self.promote(platform).await?;
+        Ok(true)
+    }
+
     pub fn attempt_now(&self) {
         self.attempt_now.notify_one();
     }

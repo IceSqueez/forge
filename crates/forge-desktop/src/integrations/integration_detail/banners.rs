@@ -66,7 +66,7 @@ impl IntegrationDetail {
             })
     }
 
-    fn disconnect_hint(&self) -> String {
+    pub(super) fn disconnect_hint(&self) -> String {
         let id = self.ports.status.id();
         let name = self.shown.display_name.clone();
         let signs_out_of_platform = chat_platform_of(id).is_some();

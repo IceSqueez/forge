@@ -2370,7 +2370,6 @@ chat_restriction_banned_permanently_as_recorded = Banned permanently - as record
 chat_restriction_timed_out_until = Timed out until { $time }
 chat_restriction_status_not_connected = { $platform } is not connected - ban and timeout badges stay hidden until it is
 chat_restriction_status_missing_permission = { $platform } did not grant permission to read bans - reconnect it to show ban and timeout badges
-chat_restriction_status_quota_exhausted = { $platform } request quota is used up - ban and timeout badges stay hidden until it resets
 chat_banned_unban = Unban
 chat_banned_unban_failed = Unban failed: { $error }
 chat_banned_outside_forge = Banned outside forge - lift it in YouTube Studio

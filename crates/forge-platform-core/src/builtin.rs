@@ -580,6 +580,9 @@ pub trait BuiltinStatus: Send + Sync {
     fn token_expiry(&self) -> Option<SystemTime> {
         None
     }
+    fn limitation_ends_at(&self) -> Option<SystemTime> {
+        None
+    }
     fn name_badges(&self) -> Vec<HeroBadge> {
         Vec::new()
     }

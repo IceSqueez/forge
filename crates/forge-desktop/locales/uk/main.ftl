@@ -2431,7 +2431,6 @@ chat_restriction_banned_permanently_as_recorded = Заблоковано наз�
 chat_restriction_timed_out_until = Тайм-аут до { $time }
 chat_restriction_status_not_connected = { $platform } не підключено - значки бану й тайм-ауту з'являться після підключення
 chat_restriction_status_missing_permission = { $platform } не надав дозволу читати бани - підключіться знову, щоб бачити значки бану й тайм-ауту
-chat_restriction_status_quota_exhausted = Квоту запитів { $platform } вичерпано - значки бану й тайм-ауту з'являться після її оновлення
 chat_banned_unban = Розбанити
 chat_banned_unban_failed = Не вдалося розбанити: { $error }
 chat_banned_outside_forge = Забанено поза forge - зніміть бан у YouTube Studio

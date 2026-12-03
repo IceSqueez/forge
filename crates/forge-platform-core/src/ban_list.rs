@@ -52,7 +52,6 @@ pub struct BanPage {
 pub enum BanListUnavailable {
     NotConnected,
     MissingScope,
-    QuotaExhausted,
     Transport,
 }
 

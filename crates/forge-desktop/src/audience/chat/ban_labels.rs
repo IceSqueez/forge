@@ -22,9 +22,7 @@ pub(crate) fn unavailable_label(reason: BanListUnavailable) -> String {
     match reason {
         BanListUnavailable::NotConnected => tr!("chat_banned_not_connected"),
         BanListUnavailable::MissingScope => tr!("chat_banned_missing_permission"),
-        BanListUnavailable::QuotaExhausted | BanListUnavailable::Transport => {
-            tr!("chat_banned_try_later")
-        }
+        BanListUnavailable::Transport => tr!("chat_banned_try_later"),
     }
 }
 
@@ -40,10 +38,6 @@ pub(crate) fn status_unavailable_notice(
         )),
         BanListUnavailable::MissingScope => Some(tr!(
             "chat_restriction_status_missing_permission",
-            platform = platform
-        )),
-        BanListUnavailable::QuotaExhausted => Some(tr!(
-            "chat_restriction_status_quota_exhausted",
             platform = platform
         )),
         BanListUnavailable::Transport => None,

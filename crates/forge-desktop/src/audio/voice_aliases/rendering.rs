@@ -8,14 +8,22 @@ impl VoiceAliasesView {
         let strategy_segments = self.strategy_segments(current, palette, cx);
         let heading = self.strategy_heading(current, palette, cx);
 
-        let row = div()
-            .w_full()
+        let identity = div()
+            .flex_1()
+            .min_w(BANNER_HEADING_MIN_W)
             .flex()
             .items_center()
             .gap(scaled(BANNER_GAP, density))
             .child(icon(Icon::Wand, BANNER_ICON, palette.brand))
-            .child(heading)
-            .child(strategy_segments);
+            .child(heading);
+        let row = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(scaled(BANNER_GAP, density))
+            .child(identity)
+            .child(div().ml_auto().max_w_full().child(strategy_segments));
         let notice = self.strategy_notice(palette, density, cx);
         let body = div()
             .w_full()
@@ -86,6 +94,7 @@ impl VoiceAliasesView {
 
         div()
             .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
             .child(

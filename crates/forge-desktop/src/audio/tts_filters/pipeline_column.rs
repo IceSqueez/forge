@@ -132,6 +132,8 @@ impl TtsFiltersView {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .font_family(cx.body_family())
                     .text_size(FONT_SM)
                     .text_color(palette.text_primary)

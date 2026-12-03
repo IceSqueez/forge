@@ -49,6 +49,7 @@ impl SoundboardPads {
     ) -> AnyElement {
         let mut chips = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Xxs, density))
             .child(
@@ -82,6 +83,7 @@ impl SoundboardPads {
 
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(GRID_GAP)
             .child(div().w(SEARCH_WIDTH).child(self.search.field().clone()))

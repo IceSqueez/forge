@@ -470,14 +470,22 @@ impl SettingsView {
 
         let preview = theme_sketch(&pal);
 
-        let mut footer = div().flex().items_center().justify_between().child(
-            div()
-                .font_family(cx.body_family())
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(FONT_SM)
-                .text_color(palette.text_primary)
-                .child(title),
-        );
+        let mut footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(spacing(Spacing::Xxs, density))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(cx.body_family())
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(FONT_SM)
+                    .text_color(palette.text_primary)
+                    .child(title),
+            );
         if active {
             footer = footer.child(badge(
                 palette.surface_overlay,
@@ -660,8 +668,16 @@ impl SettingsView {
                     .text_color(palette.text_muted)
                     .child(format!("v{version}")),
             );
+        let release_actions = div()
+            .ml_auto()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
+            .gap(spacing(Spacing::Xs, density));
         let identity = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Md, density))
             .child(about_tile(palette, cx))
@@ -680,29 +696,31 @@ impl SettingsView {
                     )
                     .children(status_line(&self.update_check, palette, cx)),
             )
-            .child(div().flex_1())
-            .children(self.update_check.offers_release_page().then(|| {
-                ghost_button_with_icon(
-                    Icon::ExternalLink,
-                    tr!("settings_version_open_releases"),
-                    palette,
-                )
-                .on_click(
-                    "settings-open-releases",
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_releases_page(cx)),
-                )
-            }))
             .child(
-                ghost_button_with_icon(
-                    Icon::Refresh,
-                    tr!("settings_version_check_updates"),
-                    palette,
-                )
-                .busy(self.update_check.is_checking())
-                .on_click(
-                    "settings-check-updates",
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(cx)),
-                ),
+                release_actions
+                    .children(self.update_check.offers_release_page().then(|| {
+                        ghost_button_with_icon(
+                            Icon::ExternalLink,
+                            tr!("settings_version_open_releases"),
+                            palette,
+                        )
+                        .on_click(
+                            "settings-open-releases",
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.open_releases_page(cx)),
+                        )
+                    }))
+                    .child(
+                        ghost_button_with_icon(
+                            Icon::Refresh,
+                            tr!("settings_version_check_updates"),
+                            palette,
+                        )
+                        .busy(self.update_check.is_checking())
+                        .on_click(
+                            "settings-check-updates",
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(cx)),
+                        ),
+                    ),
             );
 
         div()

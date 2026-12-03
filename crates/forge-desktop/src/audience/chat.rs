@@ -344,6 +344,7 @@ impl Render for ChatView {
 
         let subheader_left = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
             .child(tabs)

@@ -240,14 +240,21 @@ pub fn setting_choice_trigger(
         .cursor_pointer()
         .key_activated(palette.text_primary)
         .on_click(on_click)
+        .gap(spacing(Spacing::Xs, density))
         .child(
             div()
+                .min_w_0()
+                .truncate()
                 .font_family(cx.body_family())
                 .text_size(FONT_SM)
                 .text_color(palette.text_primary)
                 .child(selected.into()),
         )
-        .child(icon(Icon::ChevronDown, FONT_XS, palette.text_faint))
+        .child(
+            div()
+                .flex_none()
+                .child(icon(Icon::ChevronDown, FONT_XS, palette.text_faint)),
+        )
 }
 
 pub fn readonly_mono_field(

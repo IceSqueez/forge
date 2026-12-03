@@ -130,6 +130,7 @@ impl RenderOnce for SegmentedControl {
             div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .p(scaled(GROUP_PAD, density))
                 .rounded(self.group_radius)
                 .border(BORDER_THIN)

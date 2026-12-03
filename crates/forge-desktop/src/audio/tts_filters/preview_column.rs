@@ -2,6 +2,7 @@ use super::preview::SPOKEN_QUOTE;
 use super::preview::{MarkTint, PreviewMark};
 use super::{TtsFiltersView, mono_caption};
 use forge_components::OverflowRevealingFocus;
+use forge_components::SIDE_PANEL_MAX_SHARE;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
@@ -11,7 +12,7 @@ use forge_tts_pipeline::{PipelineResult, SkipReason, StageAction, StageName, Sta
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, HighlightStyle, Hsla, Rgba, SharedString, StyledText,
-    div, px,
+    div, px, relative,
 };
 
 const PREVIEW_W: gpui::Rems = design_rems(320.0);
@@ -63,6 +64,7 @@ impl TtsFiltersView {
 
         div()
             .w(PREVIEW_W)
+            .max_w(relative(SIDE_PANEL_MAX_SHARE))
             .flex_none()
             .h_full()
             .bg(palette.shell)

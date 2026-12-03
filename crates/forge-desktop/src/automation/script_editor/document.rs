@@ -30,6 +30,7 @@ use gpui::{
 };
 
 const CODE_LINE_HEIGHT: Rems = design_rems(19.8);
+const CODE_AREA_MIN_H: Rems = design_rems(100.0);
 const DETAILS_PANE_W: Pixels = px(232.0);
 
 struct OpenScript {
@@ -181,7 +182,7 @@ impl ScriptDocument {
         div()
             .on_action(cx.listener(|this, _: &SaveCode, _, cx| this.save(cx)))
             .flex_1()
-            .min_h_0()
+            .min_h(CODE_AREA_MIN_H)
             .flex()
             .flex_col()
             .bg(palette.base)

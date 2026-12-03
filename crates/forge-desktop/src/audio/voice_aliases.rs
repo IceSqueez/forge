@@ -65,6 +65,7 @@ const PAGE_PAD_H: gpui::Pixels = px(18.0);
 const PAGE_GAP_V: gpui::Pixels = px(12.0);
 const BANNER_PAD_V: gpui::Pixels = px(12.0);
 const BANNER_PAD_H: gpui::Pixels = px(14.0);
+const BANNER_HEADING_MIN_W: gpui::Rems = design_rems(220.0);
 const BANNER_GAP: gpui::Pixels = px(14.0);
 const BANNER_TITLE_FS: Rems = FONT_ROW;
 const BANNER_TITLE_MB: gpui::Rems = design_rems(1.0);

@@ -5,7 +5,9 @@ use gpui::{
 
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{BORDER_THIN, Density, Spacing, spacing};
+use crate::tokens::{BORDER_THIN, Density, Spacing, design_rems, spacing};
+
+const LEFT_SLOT_MIN_W: Rems = design_rems(280.0);
 
 #[derive(IntoElement)]
 pub struct ToolbarRow {
@@ -101,6 +103,7 @@ impl RenderOnce for ToolbarRow {
             .flex_wrap()
             .items_center()
             .justify_between()
+            .gap_x(spacing(Spacing::Sm, d))
             .gap_y(spacing(Spacing::Xs, d))
             .pt(self.pad_top.unwrap_or(default_v.into()))
             .pb(self.pad_bottom.unwrap_or(default_v.into()))
@@ -116,7 +119,13 @@ impl RenderOnce for ToolbarRow {
             root = root.bg(bg).border_b(BORDER_THIN).border_color(border);
         }
 
-        root.child(div().flex_grow_1().min_w_0().child(self.left))
-            .child(div().flex_none().max_w_full().ml_auto().child(self.right))
+        root.child(
+            div()
+                .flex_1()
+                .min_w(LEFT_SLOT_MIN_W)
+                .overflow_hidden()
+                .child(self.left),
+        )
+        .child(div().flex_none().max_w_full().ml_auto().child(self.right))
     }
 }

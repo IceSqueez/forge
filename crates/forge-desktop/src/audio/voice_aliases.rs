@@ -1038,6 +1038,95 @@ mod tests {
     }
 
     #[gpui::test]
+    fn saving_a_typed_youtube_name_no_known_viewer_has_stores_nothing_and_shows_an_error_toast(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let seeded = VoiceAlias {
+            id: AliasId::from_string("a1".to_owned()),
+            ..stored_alias("youtube:alice", "")
+        };
+        let (fixture, vcx) = mount_in_window(cx, &rt, vec![seeded]);
+        let view = fixture.view.clone();
+        settle_until(vcx, &rt, |cx| {
+            view.read_with(cx, |view, _| !view.aliases.is_empty())
+        });
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        vcx.simulate_input("x");
+        vcx.simulate_keystrokes("enter");
+        settle_until(vcx, &rt, |cx| cx.update(|cx| error_toasts(cx)) > 0);
+
+        let messages: Vec<String> = vcx.update(|_, cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| toast.message.to_string())
+                .collect()
+        });
+        let stored: Vec<String> = rt
+            .block_on(fixture.backend.voice_alias_repo().list())
+            .expect("list")
+            .into_iter()
+            .map(|alias| alias.alias_key)
+            .collect();
+        assert_eq!(
+            (
+                messages,
+                stored,
+                view.read_with(vcx, |view, _| view.form.is_some())
+            ),
+            (
+                vec![tr!("tts_aliases_youtube_viewer_unknown")],
+                vec!["youtube:alice".to_owned()],
+                true
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn saving_a_typed_youtube_name_of_exactly_one_known_viewer_stores_the_channel_id_key(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let seeded = VoiceAlias {
+            id: AliasId::from_string("a1".to_owned()),
+            ..stored_alias("youtube:alice", "")
+        };
+        let known = [(forge_types::PlatformId::YouTube, "UCz", "alicex")];
+        let (fixture, vcx) = mount_in_window_seeing(cx, &rt, vec![seeded], &known);
+        let view = fixture.view.clone();
+        settle_until(vcx, &rt, |cx| {
+            view.read_with(cx, |view, _| !view.aliases.is_empty())
+        });
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        vcx.simulate_input("x");
+        vcx.simulate_keystrokes("enter");
+        settle_until(vcx, &rt, |cx| {
+            view.read_with(cx, |view, _| view.form.is_none())
+        });
+
+        let stored: Vec<String> = rt
+            .block_on(fixture.backend.voice_alias_repo().list())
+            .expect("list")
+            .into_iter()
+            .map(|alias| alias.alias_key)
+            .collect();
+        assert_eq!(stored, ["youtube:UCz"]);
+    }
+
+    #[gpui::test]
     fn editing_a_blocked_row_saves_it_still_blocked_with_its_engine_voice_pitch_and_rate(
         cx: &mut TestAppContext,
     ) {

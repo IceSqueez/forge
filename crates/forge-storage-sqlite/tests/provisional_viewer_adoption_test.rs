@@ -390,17 +390,28 @@ async fn a_youtube_sighting_adopts_neither_provisional_settings_nor_a_bare_name_
 }
 
 #[tokio::test]
-async fn a_youtube_sighting_rekeys_an_alias_scoped_to_youtube() {
+async fn a_youtube_sighting_maps_only_the_alias_keyed_by_the_channel_id() {
     let fx = setup().await;
+    fx.alias("bare", "alice", Some(UNMAPPED_SINCE_MS)).await;
     fx.alias("scoped", "youtube:Alice", Some(UNMAPPED_SINCE_MS))
+        .await;
+    fx.alias("by-id", "youtube:y-1", Some(UNMAPPED_SINCE_MS))
         .await;
 
     fx.see(&[sighting(PlatformId::YouTube, "y-1", "alice")])
         .await;
 
     assert_eq!(
-        fx.alias_row("scoped").await,
-        ("youtube:y-1".to_owned(), false)
+        (
+            fx.alias_row("bare").await,
+            fx.alias_row("scoped").await,
+            fx.alias_row("by-id").await,
+        ),
+        (
+            ("alice".to_owned(), true),
+            ("youtube:Alice".to_owned(), true),
+            ("youtube:y-1".to_owned(), false),
+        )
     );
 }
 

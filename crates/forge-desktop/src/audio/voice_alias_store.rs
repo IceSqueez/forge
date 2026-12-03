@@ -128,7 +128,9 @@ mod tests {
     use forge_storage::{MockViewerRepo, MockVoiceAliasRepo};
     use forge_types::PlatformId;
 
-    use super::{block_viewer, list_aliases, save_alias, viewer_id_key};
+    use super::{
+        block_viewer, list_aliases, names_unknown_youtube_viewer, save_alias, viewer_id_key,
+    };
     use crate::test_support::{
         AliasShape, LiveAliases, alias_shape, live_alias, sandboxed_backend_at, spawn_speak_queue,
         yield_until,
@@ -428,6 +430,35 @@ mod tests {
                 .expect("resolve");
 
             assert_eq!(key, expected, "{typed:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_youtube_key_naming_nobody_known_is_an_unknown_youtube_viewer() {
+        let backend = sandboxed_backend_at("sqlite::memory:", TEST_KEY).await;
+        let viewers = backend.viewer_repo();
+        seen(
+            viewers.as_ref(),
+            &[
+                (PlatformId::YouTube, "UCz", "Zirka"),
+                (PlatformId::Twitch, "1", "alice"),
+            ],
+        )
+        .await;
+
+        for (key, expected) in [
+            ("youtube:UCz", false),
+            ("youtube:UCmissing", true),
+            ("youtube:Zirka", true),
+            ("twitch:nobody", false),
+            ("kick:nobody", false),
+            ("nobody", false),
+        ] {
+            let unknown = names_unknown_youtube_viewer(viewers.as_ref(), key)
+                .await
+                .expect("lookup");
+
+            assert_eq!(unknown, expected, "{key:?}");
         }
     }
 

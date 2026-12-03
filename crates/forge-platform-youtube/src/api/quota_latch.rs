@@ -72,3 +72,109 @@ impl QuotaLatch {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, SystemTime};
+
+    use time::OffsetDateTime;
+
+    use super::QuotaLatch;
+
+    const PACIFIC_FORENOON: OffsetDateTime = at(1_796_299_200);
+    const NEXT_PACIFIC_MIDNIGHT: OffsetDateTime = at(1_796_371_200);
+    const NANO: Duration = Duration::from_nanos(1);
+
+    const fn at(unix: i64) -> OffsetDateTime {
+        match OffsetDateTime::from_unix_timestamp(unix) {
+            Ok(instant) => instant,
+            Err(_) => panic!("invalid fixture instant"),
+        }
+    }
+
+    fn latched_at(now: OffsetDateTime) -> QuotaLatch {
+        let latch = QuotaLatch::default();
+        latch.latch(now);
+        latch
+    }
+
+    #[test]
+    fn a_latch_holds_until_the_next_pacific_midnight() {
+        let latch = latched_at(PACIFIC_FORENOON);
+
+        assert_eq!(
+            latch.exhausted_until(),
+            Some(SystemTime::from(NEXT_PACIFIC_MIDNIGHT))
+        );
+        assert!(latch.holds_at(NEXT_PACIFIC_MIDNIGHT - NANO));
+    }
+
+    #[test]
+    fn a_latch_checked_at_the_reset_instant_releases_itself() {
+        let latch = latched_at(PACIFIC_FORENOON);
+
+        let held = latch.holds_at(NEXT_PACIFIC_MIDNIGHT);
+
+        assert_eq!((held, latch.exhausted_until()), (false, None));
+    }
+
+    #[test]
+    fn an_unlatched_quota_never_holds() {
+        assert!(!QuotaLatch::default().holds_at(PACIFIC_FORENOON));
+    }
+
+    #[test]
+    fn latching_again_never_moves_the_reset_earlier() {
+        let latch = latched_at(PACIFIC_FORENOON + time::Duration::days(1));
+
+        latch.latch(PACIFIC_FORENOON);
+
+        assert_eq!(
+            latch.exhausted_until(),
+            Some(SystemTime::from(
+                NEXT_PACIFIC_MIDNIGHT + time::Duration::days(1)
+            ))
+        );
+    }
+
+    #[test]
+    fn latching_on_a_later_day_extends_the_hold() {
+        let latch = latched_at(PACIFIC_FORENOON);
+
+        latch.latch(PACIFIC_FORENOON + time::Duration::days(1));
+
+        assert!(latch.holds_at(NEXT_PACIFIC_MIDNIGHT + time::Duration::hours(1)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_for_the_reset_releases_the_latch() {
+        let latch = latched_at(OffsetDateTime::now_utc());
+
+        latch.release_at_reset().await;
+
+        assert_eq!(latch.exhausted_until(), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reset_wait_leaves_a_latch_set_again_for_a_later_day() {
+        let now = OffsetDateTime::now_utc();
+        let latch = latched_at(now);
+        let mut release = std::pin::pin!(latch.release_at_reset());
+        assert!(futures::poll!(&mut release).is_pending());
+
+        latch.latch(now + time::Duration::days(1));
+        let relatched = latch.exhausted_until();
+        release.await;
+
+        assert!(relatched.is_some());
+        assert_eq!(latch.exhausted_until(), relatched);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_without_a_latch_returns_at_once() {
+        let latch = QuotaLatch::default();
+        let mut release = std::pin::pin!(latch.release_at_reset());
+
+        assert!(futures::poll!(&mut release).is_ready());
+    }
+}

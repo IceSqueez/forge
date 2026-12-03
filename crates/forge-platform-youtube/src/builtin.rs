@@ -554,6 +554,7 @@ mod tests {
     use super::*;
     use crate::account::credentials::YouTubeCredentials;
     use crate::api::poll_health::PollLinkHealth;
+    use crate::api::quota_state::{QUOTA_RESET_WAKE_MARGIN, today_pacific};
     use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
     use crate::broadcast::live_chat_id::LiveChatIdHandle;
     use crate::broadcast::stream_metadata::YouTubeStreamMetadata;
@@ -1519,7 +1520,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_successful_identity_resolve_lifts_the_quota_limit() {
+    async fn an_identity_refresh_after_a_quota_refusal_asks_nothing_and_stays_limited() {
         let rig = pending_rig().await;
         rig.server
             .reply_times(CHANNELS_PATH, quota_refusal_reply(), 1);
@@ -1530,32 +1531,109 @@ mod tests {
         rig.bundle.refresh_identity().await;
 
         assert_eq!(
-            BuiltinStatus::capability_flags(rig.bundle.as_ref()),
-            not_limited()
+            (
+                rig.server.request_count(CHANNELS_PATH),
+                BuiltinStatus::capability_flags(rig.bundle.as_ref())
+            ),
+            (1, quota_limited())
         );
     }
 
     #[tokio::test]
-    async fn an_identity_resolved_by_a_moderation_lookup_lifts_the_quota_limit_on_the_next_refresh()
-    {
-        let rig = pending_rig().await;
-        rig.server
-            .reply_times(CHANNELS_PATH, quota_refusal_reply(), 1);
-        rig.server
-            .reply_always(CHANNELS_PATH, resolved_channel_reply());
-        rig.bundle.refresh_identity().await;
-        rig.bundle
-            .credentials_manager()
-            .broadcaster()
-            .await
-            .unwrap();
+    async fn the_limitation_end_is_declared_exactly_while_the_bundle_is_limited() {
+        let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+        let declared = || {
+            (
+                BuiltinStatus::capability_flags(bundle.as_ref()).limited,
+                BuiltinStatus::limitation_ends_at(bundle.as_ref()),
+            )
+        };
+        let before = declared();
 
-        rig.bundle.refresh_identity().await;
+        platform
+            .api()
+            .quota()
+            .exhaustion()
+            .latch(OffsetDateTime::now_utc());
 
+        assert_eq!(before, (false, None));
         assert_eq!(
-            BuiltinStatus::capability_flags(rig.bundle.as_ref()),
-            not_limited()
+            declared(),
+            (true, platform.api().quota().exhaustion().exhausted_until())
         );
+        assert!(declared().1.is_some());
+    }
+
+    fn revision_moved(revisions: &mut forge_platform_core::CollectionRevisions) -> bool {
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let changed = std::pin::pin!(revisions.changed());
+        changed.poll(&mut context).is_ready()
+    }
+
+    async fn idle(span: Duration) {
+        tokio::time::sleep(span).await;
+    }
+
+    async fn quiet_bundle() -> (
+        Arc<YouTubeIntegrationBundle>,
+        Arc<YouTubePlatform>,
+        forge_platform_core::CollectionRevisions,
+    ) {
+        let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+        idle(Duration::from_secs(1)).await;
+        let revisions = BuiltinStatus::status_revisions(bundle.as_ref()).unwrap();
+        (bundle, platform, revisions)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn latching_the_quota_bumps_the_status_revision_once() {
+        let (_bundle, platform, mut revisions) = quiet_bundle().await;
+
+        platform
+            .api()
+            .quota()
+            .exhaustion()
+            .latch(OffsetDateTime::now_utc());
+        idle(Duration::from_secs(1)).await;
+
+        assert!(revision_moved(&mut revisions));
+        assert!(!revision_moved(&mut revisions));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_quota_reset_clears_the_limitation_and_bumps_the_status_revision() {
+        let (bundle, platform, mut revisions) = quiet_bundle().await;
+        platform
+            .api()
+            .quota()
+            .exhaustion()
+            .latch(OffsetDateTime::now_utc());
+        idle(Duration::from_secs(1)).await;
+        assert!(revision_moved(&mut revisions));
+
+        idle(LONGEST_WAIT_FOR_RESET + QUOTA_RESET_WAKE_MARGIN).await;
+
+        assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
+        assert!(revision_moved(&mut revisions));
+        idle(LONGEST_WAIT_FOR_RESET).await;
+        assert!(!revision_moved(&mut revisions));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lapsed_latch_released_by_a_call_bumps_the_status_revision_once() {
+        let (bundle, platform, mut revisions) = quiet_bundle().await;
+        let exhaustion = platform.api().quota().exhaustion().clone();
+        let two_days_ago = OffsetDateTime::now_utc() - time::Duration::days(2);
+        exhaustion.latch(two_days_ago);
+
+        let held = exhaustion.holds_at(OffsetDateTime::now_utc());
+        idle(Duration::from_secs(1)).await;
+
+        assert!(!held);
+        assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
+        assert!(revision_moved(&mut revisions));
+        idle(LONGEST_WAIT_FOR_RESET).await;
+        assert!(!revision_moved(&mut revisions));
     }
 
     #[tokio::test]

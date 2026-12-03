@@ -337,8 +337,8 @@ mod tests {
     use crate::chat::moderation::YouTubeModeration;
     use crate::chat::send_chat::YouTubeSendChat;
     use crate::endpoints_test_support::{
-        CapturingPublisher, StubReply, StubServer, data_api_charging, data_api_with, exhaust_quota,
-        used_today,
+        CapturingPublisher, StubReply, StubServer, UNREACHABLE_HTTP, data_api_charging,
+        data_api_with, exhaust_quota, used_today,
     };
     use forge_events::Event;
 
@@ -494,6 +494,101 @@ mod tests {
                 bus.of_kind(RequestFailed::KIND).len()
             ),
             (0, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_latched_quota_refuses_without_a_request_or_a_charge() {
+        let server = StubServer::start().await;
+        server.reply_always(PATH, StubReply::ok(&json!({})));
+        let quota = SharedQuota::default();
+        quota.exhaustion().latch(OffsetDateTime::now_utc());
+        let api = data_api_charging(&server.uri(), quota.clone());
+
+        let outcome = api.send(COST, request()).await;
+
+        assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
+        assert_eq!(
+            (server.request_count(PATH), used_today(&quota).await),
+            (0, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_charge_refused_by_the_spent_daily_quota_latches_the_quota() {
+        let quota = SharedQuota::default();
+        exhaust_quota(&quota).await;
+        let api = data_api_charging(UNREACHABLE_HTTP, quota.clone());
+
+        api.send(COST, request()).await.ok();
+
+        assert!(quota.exhaustion().exhausted_until().is_some());
+    }
+
+    #[tokio::test]
+    async fn only_a_quota_refusal_from_google_latches_the_quota() {
+        for (label, reply, latches) in [
+            (
+                "403 quotaExceeded",
+                refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
+                true,
+            ),
+            (
+                "429 quotaExceeded",
+                refusal(StatusCode::TOO_MANY_REQUESTS, QUOTA_EXCEEDED_REASON),
+                true,
+            ),
+            (
+                "429 rateLimitExceeded",
+                refusal(StatusCode::TOO_MANY_REQUESTS, RATE_LIMIT_EXCEEDED_REASON),
+                false,
+            ),
+            (
+                "403 rateLimitExceeded",
+                refusal(StatusCode::FORBIDDEN, RATE_LIMIT_EXCEEDED_REASON),
+                false,
+            ),
+            (
+                "403 insufficientPermissions",
+                refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
+                false,
+            ),
+            ("429 without a body", throttled(Some("5")), false),
+            (
+                "500",
+                StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+                false,
+            ),
+        ] {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, reply);
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+
+            api.send(COST, request()).await.ok();
+
+            assert_eq!(
+                quota.exhaustion().exhausted_until().is_some(),
+                latches,
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn after_google_refuses_for_quota_the_next_call_sends_nothing() {
+        let server = StubServer::start().await;
+        server.reply_always(PATH, refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON));
+        let quota = SharedQuota::default();
+        let api = data_api_charging(&server.uri(), quota.clone());
+        api.send(COST, request()).await.ok();
+
+        let outcome = api.send(COST, request()).await;
+
+        assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
+        assert_eq!(
+            (server.request_count(PATH), used_today(&quota).await),
+            (1, COST)
         );
     }
 

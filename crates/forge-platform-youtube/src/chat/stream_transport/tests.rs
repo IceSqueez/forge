@@ -366,6 +366,62 @@ async fn a_spent_daily_quota_opens_nothing() {
 }
 
 #[tokio::test]
+async fn a_latched_quota_opens_nothing_and_charges_nothing() {
+    let rig = rig(vec![grpc_head(), GrpcStep::Hold]).await;
+    rig.quota
+        .exhaustion()
+        .latch(time::OffsetDateTime::now_utc());
+
+    let outcome = rig.open(None).await;
+
+    assert!(
+        matches!(outcome, Err(StreamOutcome::QuotaExhausted)),
+        "{:?}",
+        outcome.err()
+    );
+    assert_eq!(
+        (used_today(&rig.quota).await, rig.grpc.seen().len()),
+        (0, 0)
+    );
+}
+
+#[tokio::test]
+async fn only_a_stream_ended_for_quota_latches_the_quota() {
+    for (label, code, reason, latches) in [
+        (
+            "exhausted quotaExceeded",
+            RESOURCE_EXHAUSTED,
+            "quotaExceeded",
+            true,
+        ),
+        (
+            "denied quotaExceeded",
+            PERMISSION_DENIED,
+            "quotaExceeded",
+            true,
+        ),
+        (
+            "exhausted rateLimitExceeded",
+            RESOURCE_EXHAUSTED,
+            "rateLimitExceeded",
+            false,
+        ),
+    ] {
+        let trailers = GrpcStep::Trailers(grpc_status_with_reason(code, reason));
+        let rig = rig(vec![grpc_head(), trailers]).await;
+        if let Ok(mut stream) = rig.open(None).await {
+            drain(&mut stream).await;
+        }
+
+        assert_eq!(
+            rig.quota.exhaustion().exhausted_until().is_some(),
+            latches,
+            "{label}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_token_source_failure_opens_nothing_and_charges_nothing() {
     let rig = rig_with(
         GrpcStub::serving(vec![grpc_head(), GrpcStep::Hold]).await,

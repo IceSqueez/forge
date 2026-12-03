@@ -314,7 +314,7 @@ fn name_of(variable: &TriggerVariable) -> &str {
 }
 
 #[test]
-fn a_goal_takes_its_own_defaults_for_content_the_event_cannot_supply() {
+fn a_goal_takes_its_own_non_empty_defaults_for_content_the_event_cannot_supply() {
     let kinds = builtin_kinds();
     let goal = kinds.get(GOAL_KIND).expect("the goal kind ships");
     let defaults = goal.look_defaults();
@@ -329,8 +329,12 @@ fn a_goal_takes_its_own_defaults_for_content_the_event_cannot_supply() {
     );
 
     assert_eq!(
-        [LABEL, VALUE, TARGET].map(|key| content.get(key)),
-        [LABEL, VALUE, TARGET].map(|key| defaults.get(key)),
+        [VALUE, TARGET].map(|key| content.get(key)),
+        [VALUE, TARGET].map(|key| defaults.get(key)),
+    );
+    assert!(
+        !content.contains_key(LABEL),
+        "an empty default label is left unset"
     );
     assert!(!content.contains_key(HEADLINE) && !content.contains_key(SUBLINE));
 }

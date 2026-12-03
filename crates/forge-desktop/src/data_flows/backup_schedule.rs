@@ -1025,6 +1025,7 @@ pub(crate) mod tests {
             FailureCategory::DestinationInsideBackupScope,
             FailureCategory::KeyMissing,
             FailureCategory::KeyUnreadable,
+            FailureCategory::KeyOutdated,
             FailureCategory::SnapshotFailed,
             FailureCategory::StateNotSaved,
             FailureCategory::Interrupted,

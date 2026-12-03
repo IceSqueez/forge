@@ -1,6 +1,191 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [0.7.9] - 2026-12-03
+### ⚠️ BREAKING CHANGES
+- **overlays**: custom overlay pages no longer find content keys in the config object at load
+
+### 🎨 Styling
+- *(storage)* Format the event log batch insert
+- *(twitch)* Format EventSub publish log calls
+
+### 🐛 Bug Fixes
+- *(overlays)* Match chat platform icons whatever case the step sends
+- *(youtube)* Mark bans and deletes in chat (closes #198, closes #199)
+- *(storage)* Drop phantom YouTube viewers left by moderation events (closes #201)
+- *(overlays)* Stop filling blank step fields from stored overlay content
+- *(overlays)* Carry stored overlay content into blank send steps
+- *(overlays)* Play the panel sample in preview and label it as sample
+- *(moderation)* Dedup restriction ids and derive timeout bounds
+- *(chat)* Connect viewer restrictions whichever builder runs first
+- *(chat)* Clear viewers left off a complete ban list over an older read
+- *(overlays)* Seed every content field when wiring an overlay to an event
+- *(overlays)* Show content field placeholders as examples, not sent text
+- *(overlays)* Let frame and goal panel edits replace the content they show
+- *(overlays)* Show every delivered chat and latest placeholder as an example
+- *(chat)* Retry failed ban status reads and re-read after Twitch moderation
+- *(twitch)* Keep viewer ids out of EventSub log lines
+- *(youtube)* Keep channel ids out of chat receive log lines
+- *(storage)* Name the event log origin column once in inserts
+- *(twitch)* Keep gifter and shared chat host ids out of logs
+- *(users)* Adopt viewer settings only on an unambiguous login match
+- *(users)* Never resolve a YouTube viewer to another platform's settings
+- *(storage)* Match provisional alias keys regardless of case
+- *(users)* Refuse a same-platform name shared by two different actors
+- *(youtube)* Forget remembered avatars on sign-out
+- *(auth)* Queue a grant for revocation only after sign-out forgets it
+- *(auth)* Keep platform data when signing in again
+- *(storage)* Keep imported id-keyed voice aliases out of the age-out
+- *(transfer)* Warn when a pre-restore copy cannot be scrubbed
+- *(auth)* Revoke the replaced grant when signing in again
+- *(auth)* Never revoke a whole Google grant when signing in again
+- *(auth)* Keep a later sign-in through an interrupted sign-out erase
+- *(emulator)* Attribute decoded push events to their data origin
+- *(auth)* Never erase data or credentials a later sign-in stored
+- *(auth)* Revoke a grant left staged by a sign-out interrupted at boot
+- *(overlay)* Start the goal overlay with an empty label and a zero value (closes #208)
+- *(voice)* Never adopt a name-keyed alias onto a YouTube viewer (closes #210)
+- *(chat)* Read moderation status only for viewers the streamer sees
+- *(chat)* Relist every banned group each time the banned view opens
+- *(chat)* Drop queued restriction reads for viewers no longer on screen
+- *(youtube)* Clear the quota limitation when the daily quota resets
+- *(ui)* Keep screen actions and titles visible in small or zoomed windows (closes #209)
+- *(ui)* Keep every screen body readable in small or zoomed windows
+- *(storage)* Move bundled SQLite to 3.54 and repair run history (closes #206)
+
+### 📚 Documentation
+- *(overlays)* Explain sample content and running the linked action
+
+### 🚀 Features
+- *(youtube)* Show Google error message and reason in step failures
+- *(storage)* Cap platform data at 30 days and erase it by platform
+- *(moderation)* Look up viewer timeout and ban status per platform
+- *(ui)* Apply persisted interface zoom to the window rem at boot
+- *(chat)* Track viewer timeout and ban status per platform
+- *(chat)* Show timeout and ban badges on viewers
+- *(overlays)* Run the linked action from the feeds list and preview strip
+- *(chat)* Choose timeout or ban duration from the menu and viewer card
+- *(overlays)* [**breaking**] Deliver overlay content to pages only through content frames
+- *(chat)* Lift a timeout or ban from the viewer card and chat menu
+- *(actions)* Explain that empty Send to Overlay content stays empty
+- *(storage)* Age out platform data after 30 days in the retention sweep
+- *(storage)* Key per-viewer settings by platform id, expire unmapped logins
+- *(twitch)* Revoke main-account access and refresh tokens on demand
+- *(youtube)* Revoke Google grant on demand at sign-out
+- *(runtime)* Attribute history and event rows to their causing platform
+- *(kick)* Revoke access and refresh tokens on demand at sign-out
+- *(speak)* Reload voice aliases after platform data erasure
+- *(tts)* Key voice aliases by viewer id and name them from the viewer row
+- *(storage)* Re-key provisional viewer settings when the viewer is seen
+- *(users)* Key per-viewer variables by platform and viewer id
+- *(ui)* Zoom the interface with keyboard shortcuts and a settings control
+- *(runtime)* Clear in-memory platform data and announce it on sign-out
+- *(runtime)* Wait for buffered events to persist on demand
+- *(auth)* Revoke platform grants durably and erase data on sign-out
+- *(storage)* Keep platform data out of backups and age it out on restore
+- *(privacy)* Clear erased platform data and show the 30-day cap
+- *(auth)* Erase platform data on sign-out only where the platform requires it
+- *(youtube)* Stop Data API calls while the daily quota is exhausted
+- *(integrations)* Show a limitation banner with a reset countdown
+- *(ui)* Add a nav rail, wrap grid and wrapping page header to the kit
+- *(backup)* Seal scheduled backups to post-quantum keys
+- *(backup)* Renew outdated schedule keys once (closes #205)
+
+### 🚜 Refactor
+- *(ui)* Express kit size tokens as rem-relative lengths
+- *(ui)* Size kit components in rem-relative lengths
+- *(overlays)* Share overlay send literals from one place
+- *(actions)* Move the action test-run modal to a shared automation module
+- *(overlays)* Remove the unused test fire without a sample
+- *(storage)* Take the platform age-out cutoff from the sweep's clock
+- *(ui)* Size automation screens in rem-relative lengths
+- *(ui)* Size integration screens in rem-relative lengths
+- *(ui)* Size tool screens in rem-relative lengths
+- *(ui)* Size audio screens in rem-relative lengths
+- *(ui)* Size audience screens in rem-relative lengths
+- *(ui)* Size preference, data and shared views in rem-relative lengths
+- *(moderation)* Drop the unused ban-list quota reason and add a limitation end
+
+### 🛠️ Build
+- *(deps)* Bump taiki-e/install-action from 2.90.2 to 2.90.11 (#196)
+- *(deps)* Bump prost from 0.14.4 to 0.14.6 (#188)
+- *(deps)* Bump sysinfo from 0.40.1 to 0.40.3 (#190)
+- *(deps)* Bump rubato from 5.0.1 to 5.1.0 (#191)
+- *(deps)* Bump rfd from 0.17.2 to 0.18.0 (#187)
+- *(deps)* Bump global-hotkey from 0.9.0 to 0.10.0 (#189)
+- *(deps)* Update url, quinn and sqlx to patched releases
+- *(deps)* Bump ws (#200)
+- *(build)* Give platform test jobs time to rebuild a cold cache
+
+### 🧪 Testing
+- *(overlays)* Cover chat platform case settling for the page
+- *(youtube)* Cover Google error summaries in step failures and request.fail
+- *(youtube)* Cover moderation-only ban and delete events and the delete step
+- *(storage)* Cover the YouTube moderation phantom chat row purge
+- *(ui)* Pin rem kit tokens to design px and zoom-after-density order
+- *(storage)* Cover the 30-day data window and platform data erasure
+- *(ui)* Resolve kit test lengths through design px after the rem sweep
+- *(overlays)* Pin step-only delivery and frame and goal opening content
+- *(settings)* Bound retention inputs at the 30-day cap
+- *(ui)* Cover interface zoom snapping and design px round trip
+- *(moderation)* Cover viewer restriction status and timeout bounds
+- *(overlays)* Pin content backfill migration and import parity
+- *(moderation)* Pin restriction id dedup and timeout range bounds
+- *(chat)* Cover viewer restriction book, ban signals and countdown
+- *(actions)* Restore test-run modal and ban-list test helpers after module move
+- *(overlays)* Cover sample play, content headings and moved content fields
+- *(overlays)* Fire runtime test shows through an explicit sample
+- *(overlays)* Cover linked action run host and trigger pick
+- *(overlays)* Pin that delivered content keys stay out of the page config
+- *(chat)* Cover restriction badges, listing tickets and time-left format
+- *(chat)* Cover duration picker choices and timeout clamping
+- *(chat)* Cover lifting a timeout or ban
+- *(actions)* Cover blank overlay content detection in the step editor
+- *(overlays)* Pin which looks replace content from panel edits and how events seed content
+- *(chat)* Cover ban status retry backoff, one-time notices and Twitch re-read
+- *(storage)* Cover the 30-day platform data age-out per store
+- *(storage)* Pin the platform age-out cutoff and sweep across every store
+- *(ui)* Convert automation tree click target to design px
+- *(ui)* Adapt overlay panel and tts filter tests to rem-sized layout
+- *(ui)* Carry data origin in event and run context fixtures
+- *(twitch)* Cover grant revocation and keep identities out of event logs
+- *(youtube)* Cover grant revocation and drop channel id from started line test
+- *(storage)* Pin per-viewer id keys and write-time data origin
+- *(tts)* Pin viewer-id alias keys, read-back names and erasure reload
+- *(kick)* Pin sign-out token revocation
+- *(ui)* Pin interface zoom ladder, shortcuts and persistence
+- *(storage)* Pin provisional login adoption and lowercase migration
+- *(users)* Pin per-viewer key resolution and adoption before writes
+- *(users)* Pin YouTube viewer keying and ambiguous-name refusal
+- *(runtime)* Pin in-memory platform erasure and its erased event
+- *(server)* Accept a mid-write reset when an oversized frame is refused
+- *(auth)* Cover sign-out order, resume and grant revocation retries
+- *(runtime)* Cover the persist barrier and forgetting remembered avatars
+- *(auth)* Cover staged grants across failed and resumed sign-outs
+- *(transfer)* Expect the age-out marker after a committed restore
+- *(storage)* Cover platform-free exports and restore-time age-out
+- *(setup)* Carry only id-keyed voice aliases in a setup
+- *(privacy)* Cover clearing erased platform data across the desktop
+- *(auth)* Cover signing in again without erasing platform data
+- *(storage)* Cover id-keyed alias import across setup versions
+- *(transfer)* Cover the age-out request for a non-UTF-8 pre-restore name
+- *(auth)* Cover sign-out resume keeping a later sign-in
+- *(storage)* Bound platform erasure tests by the sign-out instant
+- *(auth)* Cover sign-out resume decisions and per-platform erasure
+- *(auth)* Cover recovery of grants left staged by interrupted sign-outs
+- *(overlay)* Cover the empty-label zero-value goal defaults
+- *(voice)* Cover YouTube alias adoption and unknown-viewer saves
+- *(chat)* Cover on-demand restriction reads and relisting on each open
+- *(youtube)* Cover the quota latch and its status-revision bumps
+- *(integrations)* Cover limitation banners and the reset countdown
+- *(overlay)* Pin the content backfill defaults to the migration's own roster
+- *(storage)* Pin the run-history telemetry repair to array rows only
+- *(backup)* Cover post-quantum scheduled keys and classic-key restore
+- *(backup)* Require a translated reason for an outdated schedule key
+- *(backup)* Cover one-time renewal of outdated schedule keys
+- *(integrations)* Step reset countdown tests by a Windows clock tick
+- *(obs)* Wait out connect-time status queries before counting
+
 ## [0.7.8] - 2026-11-10
 ### 🐛 Bug Fixes
 - *(emulator)* Open overlay pages at their tokenized address (closes #168)
@@ -14,6 +199,9 @@ All notable changes to this project will be documented in this file.
 - *(overlays)* Keep the action mode switch only as wide as its options (closes #181)
 - *(ui)* Match picker searches against each entry's keywords
 - *(triggers)* Show which platform each trigger belongs to
+
+### 📚 Documentation
+- *(release)* Release v0.7.8
 
 ### 🚀 Features
 - *(automation)* Name the target overlay on a Send to Overlay step card

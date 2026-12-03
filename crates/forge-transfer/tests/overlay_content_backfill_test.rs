@@ -167,6 +167,54 @@ fn rust_backfilled(overlays: &[StoredOverlay], steps: &[SubActionStep]) -> Vec<S
     backfilled
 }
 
+fn delivered_defaults_as_migrated(kind_id: &str) -> BTreeMap<&'static str, &'static str> {
+    let roster: &[(&str, &str)] = match kind_id {
+        "overlay.alert" => &[
+            ("headline", "Thanks for the sub!"),
+            ("subline", "%sub_cumulative_months% months subscribed"),
+            ("speech", ""),
+        ],
+        "overlay.blank" => &[("speech", "")],
+        "overlay.card" => &[
+            ("headline", "Welcome to the stream"),
+            ("subline", "Say hi in chat"),
+            ("speech", ""),
+        ],
+        "overlay.chat" => &[
+            ("author", "%user_login%"),
+            ("author_color", "#89dceb"),
+            ("badges", ""),
+            ("message", "%message_text%"),
+            ("platform", ""),
+            ("message_id", ""),
+            ("user_id", ""),
+            ("event", ""),
+            ("avatar", ""),
+            ("speech", ""),
+        ],
+        "overlay.frame" => &[("headline", ""), ("subline", "LIVE"), ("speech", "")],
+        "overlay.goal" => &[
+            ("label", "Sub goal"),
+            ("value", "42"),
+            ("target", "100"),
+            ("speech", ""),
+        ],
+        "overlay.latest" => &[
+            ("label", "Last donation"),
+            ("headline", "%user_name%"),
+            ("subline", "%amount_formatted%"),
+            ("placeholder", "No donations yet"),
+        ],
+        "overlay.ticker" => &[
+            ("headline", "Latest cheer: %bits_amount% bits"),
+            ("subline", "\"%message_text%\""),
+            ("speech", ""),
+        ],
+        _ => &[],
+    };
+    roster.iter().copied().collect()
+}
+
 #[tokio::test]
 async fn the_migration_roster_needs_an_entry_for_every_delivered_field_and_default_of_every_kind() {
     let kinds = kinds();
@@ -174,7 +222,7 @@ async fn the_migration_roster_needs_an_entry_for_every_delivered_field_and_defau
     for descriptor in kinds.all() {
         let kind_id = descriptor.id();
         let delivered = delivered_content_keys(descriptor);
-        let defaults = effective_overlay_config(descriptor, &OverlayConfig::new());
+        let defaults = delivered_defaults_as_migrated(kind_id);
         let overlays = [
             stored("defaults", kind_id, OverlayConfig::new()),
             stored("marked", kind_id, marked_everywhere(descriptor)),
@@ -188,7 +236,7 @@ async fn the_migration_roster_needs_an_entry_for_every_delivered_field_and_defau
                 "defaults",
                 delivered
                     .iter()
-                    .filter_map(|key| Some((key.clone(), defaults.get(key)?.clone())))
+                    .filter_map(|key| Some((key.clone(), text(defaults.get(key.as_str())?))))
                     .filter(|(_, value)| *value != text(""))
                     .collect(),
             ),

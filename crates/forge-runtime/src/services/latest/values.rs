@@ -1014,7 +1014,7 @@ mod tests {
                 .await;
             let announced_before = recorder.events().len();
 
-            values.forget_platform(PlatformId::Twitch).await;
+            values.forget_platform(PlatformId::Twitch, at(60)).await;
 
             let announced: Vec<LatestChanged> = changes(&recorder).split_off(announced_before);
             assert_eq!(
@@ -1046,9 +1046,33 @@ mod tests {
             .await;
         let announced_before = recorder.events().len();
 
-        values.forget_platform(PlatformId::Kick).await;
+        values.forget_platform(PlatformId::Kick, at(60)).await;
 
         assert_eq!(recorder.events().len(), announced_before);
         assert_eq!(merged_donor(&values).as_deref(), Some("Olena"));
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_platform_keeps_a_value_that_occurred_at_or_after_the_bound() {
+        for (bound_offset, kept) in [(29, true), (30, true), (31, false)] {
+            let (values, _store, recorder) = rig(Store::default()).await;
+            values.project(&cheer("generous_one", 30)).await;
+            let announced_before = recorder.events().len();
+
+            values
+                .forget_platform(PlatformId::Twitch, at(bound_offset))
+                .await;
+
+            assert_eq!(
+                (
+                    values
+                        .latest(LATEST_DONATION_SLOT, LatestScope::Platform("twitch"))
+                        .is_some(),
+                    recorder.events().len() == announced_before
+                ),
+                (kept, kept),
+                "bound offset {bound_offset}"
+            );
+        }
     }
 }

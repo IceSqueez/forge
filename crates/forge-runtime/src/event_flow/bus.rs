@@ -1475,14 +1475,26 @@ mod tests {
         assert_eq!(replayed.data_origin, DataOrigin::Platform(PlatformId::Kick));
     }
 
+    fn at(unix_nanos: i128) -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp_nanos(unix_nanos).unwrap()
+    }
+
+    fn stamped(mut event: Event, timestamp: OffsetDateTime) -> Event {
+        event.timestamp = timestamp;
+        event
+    }
+
+    const PUBLISHED_BEFORE: i128 = 1_000_000_000_000_000;
+
     #[test]
     fn forgetting_a_platform_drops_its_events_chains_and_unattributed_ones_only() {
         let bus = null_bus();
-        let twitch_root = platform_event(EventSource::Twitch);
-        let twitch_step = child_of(&twitch_root, "action.start", 1);
-        let kick_root = platform_event(EventSource::Kick);
-        let local = core_event("timer.tick");
-        let orphan = child_of(&core_event("lost.parent"), "action.start", 1);
+        let old = at(PUBLISHED_BEFORE - 1_000_000_000);
+        let twitch_root = stamped(platform_event(EventSource::Twitch), old);
+        let twitch_step = stamped(child_of(&twitch_root, "action.start", 1), old);
+        let kick_root = stamped(platform_event(EventSource::Kick), old);
+        let local = stamped(core_event("timer.tick"), old);
+        let orphan = stamped(child_of(&core_event("lost.parent"), "action.start", 1), old);
         let ids = (
             twitch_root.id,
             twitch_step.id,
@@ -1496,7 +1508,7 @@ mod tests {
         bus.publish(local);
         bus.publish(orphan);
 
-        let removed = bus.forget_platform(PlatformId::Twitch);
+        let removed = bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
 
         assert_eq!(
             (
@@ -1513,6 +1525,28 @@ mod tests {
             bus.recent(RING_CAP)
                 .iter()
                 .all(|event| !event.data_origin.is_erased_with(PlatformId::Twitch))
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_keeps_its_events_published_at_or_after_the_bound() {
+        let bus = null_bus();
+        let mut kept = Vec::new();
+        for (offset, survives) in [(-1, false), (0, true), (1, true)] {
+            let event = stamped(
+                platform_event(EventSource::Twitch),
+                at(PUBLISHED_BEFORE + offset),
+            );
+            kept.push((event.id, survives));
+            bus.publish(event);
+        }
+
+        bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
+
+        assert!(
+            kept.iter()
+                .all(|(id, survives)| bus.lookup(*id).is_some() == *survives),
+            "{kept:?}"
         );
     }
 }

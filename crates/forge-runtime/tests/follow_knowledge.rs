@@ -42,6 +42,7 @@ const FOLLOWED_AT_UNIX_SECS: i64 = 1_700_000_000;
 const LATER_FOLLOWED_AT_UNIX_SECS: i64 = 1_750_000_000;
 const CONCURRENT_RESOLVES: usize = 8;
 const HANG_GUARD: Duration = Duration::from_secs(60);
+const AFTER_EVERY_OBSERVATION_UNIX_SECS: i64 = 4_102_444_800;
 
 struct FollowTrigger;
 
@@ -175,6 +176,10 @@ fn unix(secs: i64) -> OffsetDateTime {
     OffsetDateTime::from_unix_timestamp(secs).unwrap()
 }
 
+fn after_every_observation() -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp(AFTER_EVERY_OBSERVATION_UNIX_SECS).unwrap()
+}
+
 fn whole_second_now() -> OffsetDateTime {
     OffsetDateTime::now_utc().replace_nanosecond(0).unwrap()
 }
@@ -221,7 +226,7 @@ async fn guarded<F: Future>(future: F) -> F::Output {
 }
 
 async fn writer_idle(handle: &FollowKnowledgeHandle) {
-    guarded(handle.clear_platform(PlatformId::YouTube)).await;
+    guarded(handle.clear_platform(PlatformId::YouTube, after_every_observation())).await;
 }
 
 async fn next_change(changes: &mut FollowKnowledgeChanges) {
@@ -325,10 +330,15 @@ impl FollowKnowledgeRepo for MemoryFollows {
         Ok(u64::try_from(before - entries.len()).unwrap())
     }
 
-    async fn clear_platform(&self, platform: PlatformId) -> Result<u64, StorageError> {
+    async fn clear_platform(
+        &self,
+        platform: PlatformId,
+        observed_before: OffsetDateTime,
+    ) -> Result<u64, StorageError> {
         let mut entries = self.entries.lock().unwrap();
         let before = entries.len();
-        entries.retain(|key, _| key.platform != platform);
+        entries
+            .retain(|key, entry| key.platform != platform || entry.observed_at >= observed_before);
         Ok(u64::try_from(before - entries.len()).unwrap())
     }
 }
@@ -814,7 +824,7 @@ async fn startup_prunes_expired_entries_before_checking_the_seed() {
         checked.lock().unwrap().push("seed check");
         Ok(true)
     });
-    repo.expect_clear_platform().returning(|_| Ok(0));
+    repo.expect_clear_platform().returning(|_, _| Ok(0));
     let rig = spawn_rig(Arc::new(repo), Arc::new(NullEventLogRepo));
 
     writer_idle(&rig.handle).await;
@@ -942,12 +952,47 @@ async fn clearing_a_platform_forgets_only_that_platform() {
     }
     let rig = store.spawn();
 
-    rig.handle.clear_platform(PlatformId::Twitch).await;
+    rig.handle
+        .clear_platform(PlatformId::Twitch, after_every_observation())
+        .await;
 
     assert_eq!(
         (
             rig.handle.peek(PlatformId::Twitch, VIEWER).await,
             rig.handle.peek(PlatformId::Kick, VIEWER).await,
+        ),
+        (None, Some(FollowStatus::Hidden))
+    );
+}
+
+#[tokio::test]
+async fn clearing_a_platform_keeps_what_was_observed_at_or_after_the_bound() {
+    let store = Sqlite::open().await;
+    let bound = whole_second_now();
+    for (viewer, observed_at) in [
+        (VIEWER, bound - time::Duration::seconds(1)),
+        (OTHER_VIEWER, bound),
+    ] {
+        store
+            .repo()
+            .upsert(&entry(
+                PlatformId::Twitch,
+                viewer,
+                KnownFollow::Hidden,
+                observed_at,
+                time::Duration::days(7),
+            ))
+            .await
+            .unwrap();
+    }
+    let rig = store.spawn();
+
+    rig.handle.clear_platform(PlatformId::Twitch, bound).await;
+
+    assert_eq!(
+        (
+            rig.handle.peek(PlatformId::Twitch, VIEWER).await,
+            rig.handle.peek(PlatformId::Twitch, OTHER_VIEWER).await,
         ),
         (None, Some(FollowStatus::Hidden))
     );
@@ -1014,10 +1059,14 @@ impl FollowKnowledgeRepo for HeldFollows {
         self.inner.prune_expired(now).await
     }
 
-    async fn clear_platform(&self, platform: PlatformId) -> Result<u64, StorageError> {
+    async fn clear_platform(
+        &self,
+        platform: PlatformId,
+        observed_before: OffsetDateTime,
+    ) -> Result<u64, StorageError> {
         self.clear_entered.notify_one();
         self.clear_release.notified().await;
-        self.inner.clear_platform(platform).await
+        self.inner.clear_platform(platform, observed_before).await
     }
 }
 
@@ -1060,7 +1109,11 @@ impl EventLogRepo for StuckSeedRead {
 
 fn spawn_clear(handle: &FollowKnowledgeHandle) -> JoinHandle<()> {
     let handle = handle.clone();
-    tokio::spawn(async move { handle.clear_platform(PlatformId::Twitch).await })
+    tokio::spawn(async move {
+        handle
+            .clear_platform(PlatformId::Twitch, after_every_observation())
+            .await
+    })
 }
 
 async fn flush_completes(bus: &EventBus) -> bool {
@@ -1143,8 +1196,12 @@ async fn a_persist_barrier_leaves_the_follow_writer_serving() {
     writer_idle(&rig.handle).await;
     guarded(rig.bus.persist_published()).await;
 
-    let cleared =
-        tokio::time::timeout(HANG_GUARD, rig.handle.clear_platform(PlatformId::Twitch)).await;
+    let cleared = tokio::time::timeout(
+        HANG_GUARD,
+        rig.handle
+            .clear_platform(PlatformId::Twitch, after_every_observation()),
+    )
+    .await;
 
     assert!(cleared.is_ok());
 }
@@ -1176,8 +1233,12 @@ async fn clearing_after_the_writer_has_flushed_returns() {
     rig.bus.shutdown();
     guarded(rig.bus.await_flush()).await;
 
-    let cleared =
-        tokio::time::timeout(HANG_GUARD, rig.handle.clear_platform(PlatformId::Twitch)).await;
+    let cleared = tokio::time::timeout(
+        HANG_GUARD,
+        rig.handle
+            .clear_platform(PlatformId::Twitch, after_every_observation()),
+    )
+    .await;
 
     assert!(cleared.is_ok());
 }

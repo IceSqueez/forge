@@ -2,6 +2,7 @@ use forge_components::Density;
 use forge_components::FONT_BADGE;
 use forge_components::FONT_XXS;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::path::Path;
 use std::sync::Arc;
@@ -19,33 +20,33 @@ use forge_runtime::{OverlayDelivery, TestFire};
 use forge_storage::{OverlayDefinition, OverlayId};
 use forge_types::NamesLanguage;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Pixels, Rgba, Size, Window, canvas, div, fill,
-    point, prelude::*, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Pixels, Rems, Rgba, Size, Window, canvas, div,
+    fill, point, prelude::*, px, size,
 };
 
 use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
 
 use super::OverlaysView;
-use super::event_wiring;
+use super::event_wiring::{self, LinkedActions};
 use super::preview_shapes::{
     ElementPlan, Scale, StageGlyphs, centers_horizontally, fills_canvas, render_composition,
 };
 
 const REGION_PAD: Pixels = px(20.0);
 
-const STAGE_MIN_H: Pixels = px(300.0);
-const STAGE_RADIUS: Pixels = px(10.0);
-const CANVAS_NOTE_TOP: Pixels = px(8.0);
-const CANVAS_NOTE_LEFT: Pixels = px(10.0);
-const CANVAS_NOTE_FS: Pixels = FONT_BADGE;
+const STAGE_MIN_H: Rems = design_rems(300.0);
+const STAGE_RADIUS: Rems = design_rems(10.0);
+const CANVAS_NOTE_TOP: Rems = design_rems(8.0);
+const CANVAS_NOTE_LEFT: Rems = design_rems(10.0);
+const CANVAS_NOTE_FS: Rems = FONT_BADGE;
 const CANVAS_NOTE_OPACITY: f32 = 0.6;
 const CHECKER_CELL: Pixels = px(11.0);
 
-const HINT_TOP: Pixels = px(8.0);
-pub(super) const HINT_GAP: Pixels = px(6.0);
-pub(super) const HINT_FS: Pixels = FONT_XXS;
-pub(super) const HINT_GLYPH: Pixels = px(12.0);
+const HINT_TOP: Rems = design_rems(8.0);
+pub(super) const HINT_GAP: Rems = design_rems(6.0);
+pub(super) const HINT_FS: Rems = FONT_XXS;
+pub(super) const HINT_GLYPH: Rems = design_rems(12.0);
 
 const ZOOM_FACTOR: f32 = 1.0;
 const PERCENT: f32 = 100.0;
@@ -172,13 +173,27 @@ impl OverlaysView {
         self.stage.preview = next;
     }
 
+    fn panel_sample(&self, definition: &OverlayDefinition, cx: &App) -> Option<OverlayConfig> {
+        let open_panel = self
+            .panel_view()
+            .filter(|panel| panel.read(cx).overlay_id() == &definition.id);
+        match open_panel {
+            Some(panel) => Some(panel.read(cx).edited_config(cx)),
+            None => self.effective_config(definition),
+        }
+    }
+
     fn send_test(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.registry.selected.clone() else {
-            return;
-        };
         if self.is_sending() {
             return;
         }
+        let Some(definition) = self.selected_definition() else {
+            return;
+        };
+        let id = definition.id.clone();
+        let Some(sample) = self.panel_sample(definition, cx) else {
+            return;
+        };
 
         self.stage.fire_epoch = self.stage.fire_epoch.wrapping_add(1);
         let epoch = self.stage.fire_epoch;
@@ -194,7 +209,7 @@ impl OverlaysView {
             &self.handles.rt_handle,
             async move {
                 service
-                    .test_fire(&target, samples.as_ref())
+                    .test_fire_sample(&target, &sample, samples.as_ref())
                     .await
                     .map_err(RepoFailure::from)
             },
@@ -387,7 +402,12 @@ impl OverlaysView {
             .children(self.render_motion_timing(definition, served, palette, cx))
             .child(self.render_obs_card(definition, preview.composition.canvas, palette, cx))
             .child(self.render_hints(definition, served, palette, cx))
-            .children(event_wiring::render_readout(&self.wiring.view, palette, cx))
+            .children(event_wiring::render_readout(
+                &self.wiring.view,
+                &self.wiring.runs,
+                palette,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -403,14 +423,11 @@ impl OverlaysView {
         let descriptor = self.handles.kinds.get(&definition.kind_id);
         let page = descriptor.is_some_and(|d| d.has_visual_page());
         let test_fire_ok = descriptor.is_some();
-        let wire_button = self
-            .wiring
-            .view
-            .read(cx)
-            .accepts(&definition.kind_id)
-            .then(|| {
-                event_wiring::entry_button(&self.wiring.view, "overlays-wire-entry-head", palette)
-            });
+        let wireable = self.wiring.view.read(cx).accepts(&definition.kind_id);
+        let wire_button = wireable.then(|| {
+            event_wiring::entry_button(&self.wiring.view, "overlays-wire-entry-head", palette)
+        });
+        let run_button = wireable.then(|| self.render_run_linked(palette, cx));
 
         let size_label = page.then(|| {
             let width = canvas.width.to_string();
@@ -445,6 +462,7 @@ impl OverlaysView {
             .children(scale_switch)
             .child(div().flex_1().min_w(px(0.0)))
             .children(wire_button)
+            .children(run_button)
             .children(open_button)
             .child(
                 div()
@@ -458,6 +476,31 @@ impl OverlaysView {
                                 "overlays-send-test",
                                 cx.listener(|this, _: &ClickEvent, _, cx| this.send_test(cx)),
                             ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_run_linked(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let linked = self.wiring.view.read(cx).linked_actions();
+        let hint = match linked {
+            LinkedActions::Unlinked => tr!("overlays_run_linked_hint_none"),
+            LinkedActions::One(_) => tr!("overlays_run_linked_hint_one"),
+            LinkedActions::Several => tr!("overlays_run_linked_hint_several"),
+        };
+        let runs = self.wiring.runs.clone();
+        div()
+            .id("overlays-run-linked-hint")
+            .flex_none()
+            .tooltip(tooltip_builder(hint))
+            .child(
+                ghost_button_with_icon(Icon::PlayerPlay, tr!("overlays_run_linked"), palette)
+                    .disabled(linked == LinkedActions::Unlinked)
+                    .on_click(
+                        "overlays-run-linked",
+                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                            runs.update(cx, |host, cx| host.run_linked(linked, window, cx));
+                        },
                     ),
             )
             .into_any_element()

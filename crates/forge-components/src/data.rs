@@ -1,8 +1,8 @@
 use crate::focus_reveal::OverflowRevealingFocus;
 use gpui::{
-    AnyElement, App, Context, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, Rgba, SharedString, Styled, UniformListScrollHandle, Window, div, px,
-    relative, uniform_list,
+    AbsoluteLength, AnyElement, App, Context, Div, ElementId, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, Rgba, SharedString, Styled, UniformListScrollHandle, Window, div,
+    px, relative, uniform_list,
 };
 
 use crate::palette::ForgePalette;
@@ -11,7 +11,7 @@ use crate::tokens::{BORDER_THIN, Density, FONT_XXS, Spacing, spacing};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ColumnWidth {
-    Fixed(Pixels),
+    Fixed(AbsoluteLength),
     Flex(f32),
 }
 
@@ -24,7 +24,7 @@ pub(crate) enum HeaderAlign {
 pub(crate) struct FlexSpec {
     pub grow: f32,
     pub shrink: f32,
-    pub fixed: Option<Pixels>,
+    pub fixed: Option<AbsoluteLength>,
 }
 
 pub(crate) fn column_flex(width: ColumnWidth) -> FlexSpec {
@@ -103,8 +103,8 @@ pub fn hover_reveal(content: impl IntoElement, group: impl Into<SharedString>) -
 
 #[derive(Clone, Copy)]
 struct TablePadding {
-    vertical: Pixels,
-    horizontal: Pixels,
+    vertical: AbsoluteLength,
+    horizontal: AbsoluteLength,
 }
 
 #[derive(Clone, Copy)]
@@ -114,9 +114,9 @@ struct TableStyle {
     separator: Rgba,
     header_rule: Option<Rgba>,
     hover: Rgba,
-    header_pad: Option<(Pixels, Pixels)>,
-    row_pad: Option<(Pixels, Pixels)>,
-    cell_gap: Pixels,
+    header_pad: Option<(AbsoluteLength, AbsoluteLength)>,
+    row_pad: Option<(AbsoluteLength, AbsoluteLength)>,
+    cell_gap: AbsoluteLength,
     trailing_rule: bool,
 }
 
@@ -130,14 +130,16 @@ impl TableStyle {
             hover: palette.base,
             header_pad: None,
             row_pad: None,
-            cell_gap: px(0.0),
+            cell_gap: px(0.0).into(),
             trailing_rule: true,
         }
     }
 
-    fn padding(custom: Option<(Pixels, Pixels)>, density: Density) -> TablePadding {
-        let (vertical, horizontal) =
-            custom.unwrap_or((spacing(Spacing::Xs, density), spacing(Spacing::Md, density)));
+    fn padding(custom: Option<(AbsoluteLength, AbsoluteLength)>, density: Density) -> TablePadding {
+        let (vertical, horizontal) = custom.unwrap_or((
+            spacing(Spacing::Xs, density).into(),
+            spacing(Spacing::Md, density).into(),
+        ));
         TablePadding {
             vertical,
             horizontal,
@@ -241,20 +243,28 @@ macro_rules! table_style_setters {
         }
 
         #[must_use]
-        pub fn header_padding(mut self, vertical: Pixels, horizontal: Pixels) -> Self {
-            self.style.header_pad = Some((vertical, horizontal));
+        pub fn header_padding(
+            mut self,
+            vertical: impl Into<AbsoluteLength>,
+            horizontal: impl Into<AbsoluteLength>,
+        ) -> Self {
+            self.style.header_pad = Some((vertical.into(), horizontal.into()));
             self
         }
 
         #[must_use]
-        pub fn row_padding(mut self, vertical: Pixels, horizontal: Pixels) -> Self {
-            self.style.row_pad = Some((vertical, horizontal));
+        pub fn row_padding(
+            mut self,
+            vertical: impl Into<AbsoluteLength>,
+            horizontal: impl Into<AbsoluteLength>,
+        ) -> Self {
+            self.style.row_pad = Some((vertical.into(), horizontal.into()));
             self
         }
 
         #[must_use]
-        pub fn cell_gap(mut self, gap: Pixels) -> Self {
-            self.style.cell_gap = gap;
+        pub fn cell_gap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
+            self.style.cell_gap = gap.into();
             self
         }
 
@@ -444,10 +454,10 @@ mod tests {
     fn column_flex_maps_each_width_to_its_flexbox_spec() {
         let cases = [
             (
-                ColumnWidth::Fixed(px(120.0)),
+                ColumnWidth::Fixed(px(120.0).into()),
                 0.0_f32,
                 0.0_f32,
-                Some(px(120.0)),
+                Some(px(120.0).into()),
             ),
             (ColumnWidth::Flex(1.0), 1.0, 1.0, None),
             (ColumnWidth::Flex(2.0), 2.0, 1.0, None),

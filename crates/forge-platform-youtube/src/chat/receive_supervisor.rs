@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use forge_net::{Backoff, DEFAULT_RETRY_AFTER};
 use forge_platform_core::{PlatformError, TokenSource};
@@ -19,6 +19,8 @@ use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
 const RECONNECT_PAUSE_SECS: u64 = 5;
 const QUIET_CHAT_AFTER_SECS: u64 = 120;
 const QUIET_RECONNECT_PAUSE_SECS: u64 = 20;
+const SILENT_CHAT_AFTER_SECS: u64 = 1_800;
+const SILENT_RECONNECT_PAUSE_SECS: u64 = 60;
 const STREAM_REPROBE_INTERVAL_SECS: u64 = 600;
 const STREAM_FAILURES_BEFORE_FALLBACK: u32 = 3;
 const RATE_LIMITED_REPEATS_BEFORE_QUOTA_PATH: u32 = 5;
@@ -29,6 +31,8 @@ pub(crate) struct ReceiveTimings {
     pub(crate) reconnect_pause: Duration,
     pub(crate) quiet_chat_after: Duration,
     pub(crate) quiet_reconnect_pause: Duration,
+    pub(crate) silent_chat_after: Duration,
+    pub(crate) silent_reconnect_pause: Duration,
     pub(crate) reprobe_interval: Duration,
 }
 
@@ -37,6 +41,8 @@ impl ReceiveTimings {
         reconnect_pause: Duration::from_secs(RECONNECT_PAUSE_SECS),
         quiet_chat_after: Duration::from_secs(QUIET_CHAT_AFTER_SECS),
         quiet_reconnect_pause: Duration::from_secs(QUIET_RECONNECT_PAUSE_SECS),
+        silent_chat_after: Duration::from_secs(SILENT_CHAT_AFTER_SECS),
+        silent_reconnect_pause: Duration::from_secs(SILENT_RECONNECT_PAUSE_SECS),
         reprobe_interval: Duration::from_secs(STREAM_REPROBE_INTERVAL_SECS),
     };
 }
@@ -151,7 +157,13 @@ impl ChatTransports for LiveTransports {
     }
 
     fn until_quota_reset(&self) -> Duration {
-        until_next_reset(OffsetDateTime::now_utc())
+        let now = OffsetDateTime::now_utc();
+        self.api
+            .quota()
+            .exhaustion()
+            .exhausted_until()
+            .and_then(|reset_at| reset_at.duration_since(SystemTime::from(now)).ok())
+            .unwrap_or_else(|| until_next_reset(now))
     }
 }
 
@@ -259,7 +271,10 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
     }
 
     fn activity_reconnect_pause(&self) -> Duration {
-        if self.last_chat_item_at.elapsed() >= self.timings.quiet_chat_after {
+        let silence = self.last_chat_item_at.elapsed();
+        if silence >= self.timings.silent_chat_after {
+            self.timings.silent_reconnect_pause
+        } else if silence >= self.timings.quiet_chat_after {
             self.timings.quiet_reconnect_pause
         } else {
             self.timings.reconnect_pause

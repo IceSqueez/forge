@@ -24,6 +24,7 @@ pub(crate) mod scheduled_runs_section;
 pub(crate) mod script_editor;
 pub(crate) mod script_lifecycle;
 pub(crate) mod shortcut_overrides;
+pub(crate) mod test_run;
 pub(crate) mod trigger_fill_form;
 pub(crate) mod trigger_form_shape;
 pub(crate) mod triggers_screen;

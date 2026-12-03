@@ -1,13 +1,14 @@
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, Spacing, icon, spacing, tr,
 };
 use forge_types::LogLevel;
 use forge_types::REDACTION_STAMP;
-use gpui::{App, Pixels, SharedString, div, prelude::*, px};
+use gpui::{App, Rems, SharedString, div, prelude::*, px};
 
 use crate::data_flows::diagnostic_bundle::{Bundle, RUN_HISTORY_LIMIT};
 
-const PREVIEW_GLYPH: Pixels = px(15.0);
+const PREVIEW_GLYPH: Rems = design_rems(15.0);
 const BYTES_PER_KIB: u64 = 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

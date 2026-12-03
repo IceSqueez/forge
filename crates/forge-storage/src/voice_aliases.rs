@@ -8,6 +8,11 @@ use crate::StorageError;
 #[async_trait]
 pub trait VoiceAliasRepo: Send + Sync {
     async fn list(&self) -> Result<Vec<VoiceAlias>, StorageError>;
+    async fn list_portable(&self) -> Result<Vec<VoiceAlias>, StorageError> {
+        Err(StorageError::Connection {
+            reason: "this backend cannot list portable voice aliases".to_owned(),
+        })
+    }
     async fn upsert(&self, alias: &VoiceAlias) -> Result<VoiceAlias, StorageError>;
     async fn delete(&self, id: &AliasId) -> Result<(), StorageError>;
     async fn find_by_alias_key(&self, alias_key: &str) -> Result<Option<VoiceAlias>, StorageError>;

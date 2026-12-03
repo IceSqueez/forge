@@ -1,5 +1,5 @@
 use forge_events::{Event, EventSource};
-use forge_types::EventId;
+use forge_types::{DataOrigin, EventId};
 use serde::Deserialize;
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -38,6 +38,10 @@ pub(crate) fn decode_push(frame: Value) -> Result<Event, serde_json::Error> {
         caused_by: event.caused_by,
         replay: event.replay,
         causation_depth: 0,
+        data_origin: event.source.platform_origin_or(match event.caused_by {
+            Some(_) => DataOrigin::Unattributed,
+            None => DataOrigin::Local,
+        }),
     })
 }
 
@@ -54,6 +58,7 @@ mod tests {
     use super::*;
     use forge_events::{ActionDone, TypedEvent};
     use forge_platform_twitch::vocabulary::event_kinds::CHANNEL_CHAT_MESSAGE;
+    use forge_types::PlatformId;
 
     type Mutation = fn(&mut Value);
 
@@ -84,6 +89,7 @@ mod tests {
             caused_by: None,
             replay: false,
             causation_depth: 0,
+            data_origin: DataOrigin::Platform(PlatformId::Twitch),
         };
         let replayed_effect = Event {
             id: EventId::new(),
@@ -94,8 +100,26 @@ mod tests {
             caused_by: Some(root.id),
             replay: true,
             causation_depth: 0,
+            data_origin: DataOrigin::Platform(PlatformId::YouTube),
         };
-        vec![root, replayed_effect]
+        let local_root = Event {
+            id: EventId::new(),
+            source: EventSource::Core,
+            kind: ActionDone::KIND.to_owned(),
+            timestamp: datetime!(2026-09-13 12:00:01 UTC),
+            payload: Value::Null,
+            caused_by: None,
+            replay: false,
+            causation_depth: 0,
+            data_origin: DataOrigin::Local,
+        };
+        let unattributed_effect = Event {
+            caused_by: Some(local_root.id),
+            id: EventId::new(),
+            data_origin: DataOrigin::Unattributed,
+            ..local_root.clone()
+        };
+        vec![root, replayed_effect, local_root, unattributed_effect]
     }
 
     #[test]

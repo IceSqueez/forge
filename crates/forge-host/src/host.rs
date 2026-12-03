@@ -23,12 +23,16 @@ use crate::core_boot::build_core;
 use crate::host_handles::{
     AudioHandles, AutomationHandles, BootOutcomes, Host, IntegrationHandles, SpeechHandles,
 };
-use crate::integration_sign_out::PlatformDataErasure;
+use crate::integration_sign_out::{
+    PlatformDataErasure, ProviderPlatformData, PublishedEventsPersistence, SignOutErasure,
+};
 use crate::integrations::{IntegrationInputs, build_integrations};
 use crate::overlay_boot::{OverlayInputs, build_overlay_kinds, start_overlays};
 use crate::platform_identities::PlatformIdentities;
+use crate::runtime_erasures::PlatformDataErasedNotice;
 use crate::server_boot::{ServerBoot, ServerInputs, build_server};
 use crate::soundboard_boot::{SoundboardInputs, build_soundboard};
+use crate::speak_alias_reload::SpeakAliasReload;
 use crate::speak_boot::{LocalTtsEngine, Speech, build_speech};
 use crate::stop::{OrderedStop, OrderedStopParts};
 
@@ -157,7 +161,7 @@ pub async fn build_host(inputs: HostInputs) -> Host {
             endpoints,
             hotkey_main_thread,
             platform_identities,
-            chat_avatars,
+            chat_avatars: chat_avatars.clone(),
             chat_emotes,
         },
     )
@@ -233,12 +237,34 @@ pub async fn build_host(inputs: HostInputs) -> Host {
         Arc::new(integrations.builtins.clone()),
         live_viewers.clone(),
     );
+    let mut erasures = vec![Arc::new(follow_knowledge.clone()) as Arc<dyn PlatformDataErasure>];
+    if let Some(speak) = &speak {
+        erasures.push(Arc::new(SpeakAliasReload::new(
+            backend.voice_alias_repo(),
+            speak.clone(),
+        )));
+    }
+    erasures.extend([
+        Arc::clone(bus) as Arc<dyn PlatformDataErasure>,
+        Arc::new(chat_avatars),
+        Arc::new(core.latest_values.clone()),
+        Arc::new(overlay_service.clone()),
+        Arc::new(PlatformDataErasedNotice::new(
+            Arc::clone(bus) as Arc<dyn EventPublisher>
+        )),
+    ]);
     let sign_out = integrations
         .sign_out_routes
         .over(Arc::new(supervisor.clone()))
-        .erasing(vec![
-            Arc::new(follow_knowledge.clone()) as Arc<dyn PlatformDataErasure>
-        ]);
+        .erasing(SignOutErasure {
+            intents: backend.settings_repo(),
+            revocations: integrations.pending_revocations.clone(),
+            published: Arc::clone(bus) as Arc<dyn PublishedEventsPersistence>,
+            stored: Arc::new(ProviderPlatformData(Arc::clone(&backend))),
+            in_memory: erasures,
+        });
+    sign_out.resume_pending().await;
+    integrations.pending_revocations.clone().spawn_retries();
     donations.recover_unannounced().await;
     supervisor.boot().await;
     let integration_states = supervisor.watch().current();

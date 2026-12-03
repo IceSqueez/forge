@@ -1,4 +1,5 @@
 use forge_components::STICKY_TOAST;
+use forge_components::design_rems;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,8 @@ use forge_storage::{
 };
 use forge_types::LogLevel;
 use gpui::{
-    AnyElement, App, AsyncApp, ClickEvent, Context, Entity, Pixels, Window, div, prelude::*, px,
+    AbsoluteLength, AnyElement, App, AsyncApp, ClickEvent, Context, Entity, Rems, Window, div,
+    prelude::*,
 };
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
@@ -37,8 +39,8 @@ use forge_host::integrations::BuiltinRegistry;
 const REPORT_FOLDER_PREFIX: &str = "report-";
 const FIRST_COLLISION_SUFFIX: u32 = 2;
 const LAST_COLLISION_SUFFIX: u32 = 99;
-const PREVIEW_WIDTH: Pixels = px(600.0);
-const ISSUE_TEXT_MAX_HEIGHT: Pixels = px(220.0);
+const PREVIEW_WIDTH: Rems = design_rems(600.0);
+const ISSUE_TEXT_MAX_HEIGHT: Rems = design_rems(220.0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ReportSubject {
@@ -409,7 +411,12 @@ impl Render for ProblemReport {
     }
 }
 
-fn paragraph(text: String, color: gpui::Rgba, size: Pixels, cx: &App) -> impl IntoElement {
+fn paragraph(
+    text: String,
+    color: gpui::Rgba,
+    size: impl Into<AbsoluteLength>,
+    cx: &App,
+) -> impl IntoElement {
     div()
         .font_family(cx.body_family())
         .text_size(size)

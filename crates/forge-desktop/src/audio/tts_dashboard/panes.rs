@@ -1,5 +1,7 @@
 use super::*;
 use forge_components::ActivePresentation;
+use forge_components::rems_from_design_px;
+use forge_components::toolbar_row;
 use gpui::{App, Div};
 
 impl TtsDashboardView {
@@ -55,6 +57,7 @@ impl TtsDashboardView {
 
         let left = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(scaled(STRIP_GAP, density))
             .child(pause_btn)
@@ -66,18 +69,10 @@ impl TtsDashboardView {
 
         let right = self.test_speak_controls(palette, density, cx);
 
-        div()
-            .w_full()
-            .flex()
-            .items_center()
-            .justify_between()
+        toolbar_row(left, right)
+            .attached(palette)
+            .density(density)
             .py(scaled(TOOLBAR_PAD_V, density))
-            .px(spacing(Spacing::Md, density))
-            .bg(palette.elevated)
-            .border_b(BORDER_THIN)
-            .border_color(palette.border_regular)
-            .child(left)
-            .child(right)
             .into_any_element()
     }
 
@@ -160,7 +155,7 @@ impl TtsDashboardView {
         content = self.append_engine_cards(content, palette, density, cx);
 
         let panel = div()
-            .w(self.rail_width)
+            .w(rems_from_design_px(self.rail_width))
             .flex_shrink_0()
             .h_full()
             .flex()

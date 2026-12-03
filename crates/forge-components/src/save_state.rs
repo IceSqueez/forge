@@ -1,11 +1,11 @@
-use gpui::{AnyElement, App, IntoElement, Pixels, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, IntoElement, Rems, SharedString, div, prelude::*};
 
 use crate::icons::{Icon, icon};
 use crate::palette::ForgePalette;
-use crate::tokens::{Density, FONT_SM, Spacing, spacing};
+use crate::tokens::{Density, FONT_SM, Spacing, design_rems, spacing};
 use crate::{ActivePresentation, tr};
 
-const SAVED_ICON: Pixels = px(13.0);
+const SAVED_ICON: Rems = design_rems(13.0);
 
 #[derive(Default)]
 pub enum SaveState {

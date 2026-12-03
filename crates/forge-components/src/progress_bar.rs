@@ -1,11 +1,12 @@
 use gpui::{
-    App, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, Styled, Window, div, px, relative,
+    App, IntoElement, ParentElement, Rems, RenderOnce, Rgba, Styled, Window, div, relative,
 };
 
 use crate::palette::ForgePalette;
+use crate::tokens::design_rems;
 
-const TRACK_HEIGHT: Pixels = px(3.0);
-const TRACK_RADIUS: Pixels = px(2.0);
+const TRACK_HEIGHT: Rems = design_rems(3.0);
+const TRACK_RADIUS: Rems = design_rems(2.0);
 
 pub(crate) fn clamped_fraction(fraction: f32) -> f32 {
     if fraction.is_finite() {

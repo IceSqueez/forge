@@ -1,11 +1,11 @@
 use crate::ActivePresentation;
 use gpui::{
-    App, FontWeight, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString, Styled,
-    Window, div, px,
+    AbsoluteLength, App, FontWeight, IntoElement, ParentElement, Rems, RenderOnce, Rgba,
+    SharedString, Styled, Window, div,
 };
 
 use crate::palette::ForgePalette;
-use crate::tokens::{FONT_XXS, Radius, radius};
+use crate::tokens::{FONT_XXS, Radius, design_rems, radius};
 
 pub fn hash_accent(name: &str, palette: &ForgePalette) -> Rgba {
     let accents = [
@@ -24,16 +24,16 @@ pub fn hash_accent(name: &str, palette: &ForgePalette) -> Rgba {
     accents[hash % accents.len()]
 }
 
-const DEFAULT_TILE_SIZE: Pixels = px(24.0);
+const DEFAULT_TILE_SIZE: Rems = design_rems(24.0);
 
 #[derive(IntoElement)]
 pub struct AvatarTile {
     letter: SharedString,
     bg: Rgba,
     fg: Rgba,
-    size: Pixels,
-    corner: Pixels,
-    font: Pixels,
+    size: AbsoluteLength,
+    corner: AbsoluteLength,
+    font: AbsoluteLength,
     mono: bool,
 }
 
@@ -46,29 +46,29 @@ pub fn avatar_tile(
         letter: letter.into(),
         bg,
         fg: palette.shell,
-        size: DEFAULT_TILE_SIZE,
-        corner: radius(Radius::Sm),
-        font: FONT_XXS,
+        size: DEFAULT_TILE_SIZE.into(),
+        corner: radius(Radius::Sm).into(),
+        font: FONT_XXS.into(),
         mono: false,
     }
 }
 
 impl AvatarTile {
     #[must_use]
-    pub fn size(mut self, size: Pixels) -> Self {
-        self.size = size;
+    pub fn size(mut self, size: impl Into<AbsoluteLength>) -> Self {
+        self.size = size.into();
         self
     }
 
     #[must_use]
-    pub fn corner(mut self, corner: Pixels) -> Self {
-        self.corner = corner;
+    pub fn corner(mut self, corner: impl Into<AbsoluteLength>) -> Self {
+        self.corner = corner.into();
         self
     }
 
     #[must_use]
-    pub fn font(mut self, font: Pixels) -> Self {
-        self.font = font;
+    pub fn font(mut self, font: impl Into<AbsoluteLength>) -> Self {
+        self.font = font.into();
         self
     }
 

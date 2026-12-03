@@ -1,12 +1,14 @@
 use super::*;
 use forge_components::RevealsFocusIn;
 use forge_components::SEARCH_FIELD_WIDTH;
+use forge_components::SIDE_PANEL_MAX_SHARE;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, ConfirmTone, FONT_XS, FONT_XXS, Icon, ResizeEdge,
     ResizeRange, chip, confirm_modal, context_menu, header_stat, header_stats, icon,
     install_resize, menu_divider, menu_item, scaled, selection_bar_height,
 };
-use gpui::{App, MouseButton, MouseDownEvent, Rgba};
+use gpui::{App, MouseButton, MouseDownEvent, Rgba, relative};
 
 pub(super) struct TreeActionRow {
     pub(super) id: ActionId,
@@ -83,6 +85,7 @@ impl ActionTree {
         let density = cx.density();
         let chips = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Xxs, density))
             .child(
@@ -141,6 +144,7 @@ impl ActionTree {
 
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
             .child(
@@ -239,7 +243,8 @@ impl ActionTree {
             .children(rows);
 
         let panel = div()
-            .w(self.width)
+            .w(rems_from_design_px(self.width))
+            .max_w(relative(SIDE_PANEL_MAX_SHARE))
             .flex_none()
             .h_full()
             .flex()

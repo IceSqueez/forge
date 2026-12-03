@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Button, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     ModalSize, OverlayPosition, Radius, Spacing, TINT_STRONG_FILL_ALPHA, badge, choice_trigger,
@@ -6,7 +7,9 @@ use forge_components::{
     tr, with_alpha,
 };
 use forge_types::ActionId;
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rgba, SharedString, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Pixels, Rems, Rgba, SharedString, div, prelude::*, px,
+};
 
 use super::form::{Popover, TargetMode, WiringForm, WordingField};
 use super::plan::{ActionRecord, TriggerRecord, WiringDraft};
@@ -16,9 +19,9 @@ const CARD_PAD_V: Pixels = px(14.0);
 const CARD_GAP: Pixels = px(14.0);
 const ROW_LABEL_GAP: Pixels = px(8.0);
 const RECORDS_PAD: Pixels = px(12.0);
-const RECORD_LABEL_W: Pixels = px(64.0);
-const NOTE_GLYPH: Pixels = px(12.0);
-const TAG_FS: Pixels = FONT_XXS;
+const RECORD_LABEL_W: Rems = design_rems(64.0);
+const NOTE_GLYPH: Rems = design_rems(12.0);
+const TAG_FS: Rems = FONT_XXS;
 
 #[derive(Clone, Copy)]
 enum FooterAction {

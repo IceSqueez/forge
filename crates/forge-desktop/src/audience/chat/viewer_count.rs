@@ -4,16 +4,17 @@ use crate::app::window_presence::PresenceGate;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_viewer_messages::stored_author;
 use crate::audience::home_stats::HomeStats;
+use forge_components::design_rems;
 use forge_components::{ActivePresentation, FONT_XS, Spacing, spacing, status_dot, tr};
 use forge_storage::{
     ChatAuthorKey, ChatAuthorTally, ChatHistoryRepo, StorageError, Viewer, ViewerRepo,
 };
-use gpui::{App, Context, Entity, Pixels, Subscription, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Rems, Subscription, Window, div, prelude::*};
 use std::collections::HashMap;
 use std::sync::Arc;
 use time::OffsetDateTime;
 
-const VIEWER_DOT: Pixels = px(6.0);
+const VIEWER_DOT: Rems = design_rems(6.0);
 
 pub(super) struct ChatViewerCount {
     home_stats: Entity<HomeStats>,

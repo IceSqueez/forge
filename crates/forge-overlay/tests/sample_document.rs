@@ -56,10 +56,7 @@ const EXPECTED_SAMPLE_CONTENT: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (FRAME_KIND, &[(HEADLINE, ""), (SUBLINE, "LIVE")]),
-    (
-        GOAL_KIND,
-        &[(LABEL, "Sub goal"), (TARGET, "100"), (VALUE, "42")],
-    ),
+    (GOAL_KIND, &[(LABEL, ""), (TARGET, "100"), (VALUE, "0")]),
     (
         LATEST_KIND,
         &[

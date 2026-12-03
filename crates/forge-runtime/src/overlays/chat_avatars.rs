@@ -49,6 +49,13 @@ impl AvatarBook {
         }
     }
 
+    fn forget_platform(&mut self, platform: PlatformId) {
+        self.known.retain(|slot, _| slot.platform != platform);
+        self.arrival.retain(|slot| slot.platform != platform);
+        self.asked.retain(|slot| slot.platform != platform);
+        self.forget_waiting(platform);
+    }
+
     fn forget_waiting(&mut self, platform: PlatformId) {
         if let Some(ids) = self.waiting.remove(&platform) {
             for user_id in ids {
@@ -72,6 +79,13 @@ impl ChatAvatars {
 
     fn source(&self, platform: PlatformId) -> Option<Arc<dyn ViewerAvatarSource>> {
         self.sources.read_recover().get(&platform).cloned()
+    }
+
+    pub fn forget_platform(&self, platform: PlatformId) {
+        if let Some(source) = self.source(platform) {
+            source.forget_remembered();
+        }
+        self.book.lock_recover().forget_platform(platform);
     }
 
     pub fn known(&self, slot: &ChatAvatarSlot) -> KnownAvatar {

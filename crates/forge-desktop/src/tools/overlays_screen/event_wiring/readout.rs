@@ -1,15 +1,18 @@
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Button, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, empty_state, ghost_button_with_icon, icon, radius, scaled, tr,
 };
+use gpui::Rems;
 use gpui::{AnyElement, App, ClickEvent, Entity, Pixels, SharedString, div, prelude::*, px};
 
 use super::EventWiringView;
+use super::linked_run::LinkedRunHost;
 use super::plan::{FeedRow, feed_summary};
 
-const GLYPH: Pixels = px(12.0);
+const GLYPH: Rems = design_rems(12.0);
 const CHIP_PAD_V: Pixels = px(8.0);
 const CHIP_GAP: Pixels = px(8.0);
 
@@ -29,6 +32,7 @@ pub(crate) fn entry_button(
 
 pub(crate) fn render_readout(
     view: &Entity<EventWiringView>,
+    runs: &Entity<LinkedRunHost>,
     palette: &ForgePalette,
     cx: &mut App,
 ) -> Option<AnyElement> {
@@ -54,13 +58,17 @@ pub(crate) fn render_readout(
         );
     }
 
+    let focus_tint = palette.surface_overlay;
     let mut rows = div()
+        .track_focus(runs.read(cx).feeds_focus())
         .flex_none()
         .w_full()
         .flex()
         .flex_col()
         .gap(spacing(Spacing::Xs, density))
         .pt(spacing(Spacing::Sm, density))
+        .rounded(radius(Radius::Sm))
+        .focus(move |style| style.bg(focus_tint))
         .child(note_row(
             Icon::Bolt,
             palette.brand,
@@ -71,7 +79,7 @@ pub(crate) fn render_readout(
         ));
 
     for row in &wiring.feeds {
-        rows = rows.child(feed_chip(view, row, palette, density, cx));
+        rows = rows.child(feed_chip(view, runs, row, palette, density, cx));
     }
 
     let overlay_off = wiring
@@ -119,6 +127,7 @@ fn note_row(
 
 fn feed_chip(
     view: &Entity<EventWiringView>,
+    runs: &Entity<LinkedRunHost>,
     row: &FeedRow,
     palette: &ForgePalette,
     density: Density,
@@ -134,6 +143,15 @@ fn feed_chip(
             .text_color(palette.warning)
             .child(tr!("overlays_wire_action_disabled").to_uppercase())
     });
+    let runner = runs.clone();
+    let run_button = ghost_button_with_icon(Icon::PlayerPlay, tr!("overlays_wire_run"), palette)
+        .on_click(
+            SharedString::from(format!("overlays-wire-run-{action_id}")),
+            move |_: &ClickEvent, _window, cx: &mut App| {
+                cx.stop_propagation();
+                runner.update(cx, |host, cx| host.run(action_id, cx));
+            },
+        );
 
     div()
         .id(SharedString::from(format!(
@@ -165,5 +183,6 @@ fn feed_chip(
                 .child(row.action_name.clone()),
         )
         .children(disabled_note)
+        .child(run_button)
         .child(icon(Icon::ChevronRight, GLYPH, palette.text_faint))
 }

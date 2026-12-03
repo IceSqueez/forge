@@ -1,10 +1,13 @@
 use gpui::{
-    AnyElement, App, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, Styled, Window, div, px,
+    AbsoluteLength, AnyElement, App, IntoElement, ParentElement, Rems, RenderOnce, Rgba, Styled,
+    Window, div,
 };
 
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{BORDER_THIN, Density, Spacing, spacing};
+use crate::tokens::{BORDER_THIN, Density, Spacing, design_rems, spacing};
+
+const LEFT_SLOT_MIN_W: Rems = design_rems(280.0);
 
 #[derive(IntoElement)]
 pub struct ToolbarRow {
@@ -12,10 +15,10 @@ pub struct ToolbarRow {
     right: AnyElement,
     attached: Option<(Rgba, Rgba)>,
     density: Option<Density>,
-    pad_top: Option<Pixels>,
-    pad_bottom: Option<Pixels>,
-    pad_x: Option<Pixels>,
-    gap: Option<Pixels>,
+    pad_top: Option<AbsoluteLength>,
+    pad_bottom: Option<AbsoluteLength>,
+    pad_x: Option<AbsoluteLength>,
+    gap: Option<AbsoluteLength>,
     flex_none: bool,
 }
 
@@ -47,27 +50,28 @@ impl ToolbarRow {
     }
 
     #[must_use]
-    pub fn py(mut self, pad: Pixels) -> Self {
+    pub fn py(mut self, pad: impl Into<AbsoluteLength>) -> Self {
+        let pad = pad.into();
         self.pad_top = Some(pad);
         self.pad_bottom = Some(pad);
         self
     }
 
     #[must_use]
-    pub fn pb(mut self, pad: Pixels) -> Self {
-        self.pad_bottom = Some(pad);
+    pub fn pb(mut self, pad: impl Into<AbsoluteLength>) -> Self {
+        self.pad_bottom = Some(pad.into());
         self
     }
 
     #[must_use]
-    pub fn px(mut self, pad: Pixels) -> Self {
-        self.pad_x = Some(pad);
+    pub fn px(mut self, pad: impl Into<AbsoluteLength>) -> Self {
+        self.pad_x = Some(pad.into());
         self
     }
 
     #[must_use]
-    pub fn gap(mut self, gap: Pixels) -> Self {
-        self.gap = Some(gap);
+    pub fn gap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
+        self.gap = Some(gap.into());
         self
     }
 
@@ -85,22 +89,25 @@ impl RenderOnce for ToolbarRow {
         let default_v = if attached {
             spacing(Spacing::Xs, d)
         } else {
-            px(0.0)
+            Rems::ZERO
         };
         let default_x = if attached {
             spacing(Spacing::Md, d)
         } else {
-            px(0.0)
+            Rems::ZERO
         };
 
         let mut root = div()
             .w_full()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
-            .pt(self.pad_top.unwrap_or(default_v))
-            .pb(self.pad_bottom.unwrap_or(default_v))
-            .px(self.pad_x.unwrap_or(default_x));
+            .gap_x(spacing(Spacing::Sm, d))
+            .gap_y(spacing(Spacing::Xs, d))
+            .pt(self.pad_top.unwrap_or(default_v.into()))
+            .pb(self.pad_bottom.unwrap_or(default_v.into()))
+            .px(self.pad_x.unwrap_or(default_x.into()));
 
         if self.flex_none {
             root = root.flex_none();
@@ -112,6 +119,13 @@ impl RenderOnce for ToolbarRow {
             root = root.bg(bg).border_b(BORDER_THIN).border_color(border);
         }
 
-        root.child(self.left).child(self.right)
+        root.child(
+            div()
+                .flex_1()
+                .min_w(LEFT_SLOT_MIN_W)
+                .overflow_hidden()
+                .child(self.left),
+        )
+        .child(div().flex_none().max_w_full().ml_auto().child(self.right))
     }
 }

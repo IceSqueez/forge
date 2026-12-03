@@ -1,19 +1,19 @@
 use crate::FONT_XXL;
 use gpui::{
-    AnyElement, App, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString, Styled,
-    Window, div, px,
+    AnyElement, App, IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString,
+    Styled, Window, div, px,
 };
 
 use crate::avatar::{AvatarTile, avatar_tile};
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
 use crate::tokens::{
-    BORDER_THIN, Density, FONT_MD, FONT_XS, Radius, Spacing, radius, scaled, spacing,
+    BORDER_THIN, Density, FONT_MD, FONT_XS, Radius, Spacing, design_rems, radius, scaled, spacing,
 };
 
-const HERO_TILE_SIZE: Pixels = px(48.0);
-const HERO_TILE_CORNER: Pixels = px(11.0);
-const HERO_TILE_FONT: Pixels = FONT_XXL;
+const HERO_TILE_SIZE: Rems = design_rems(48.0);
+const HERO_TILE_CORNER: Rems = design_rems(11.0);
+const HERO_TILE_FONT: Rems = FONT_XXL;
 const NAME_BADGE_GAP: Pixels = px(8.0);
 const INFO_GAP: Pixels = px(2.0);
 const HERO_PAD_H: Pixels = px(18.0);

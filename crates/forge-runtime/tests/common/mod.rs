@@ -188,6 +188,15 @@ pub(crate) fn plain_field_problem(kind: &str, key: &str, code: &str) -> UserText
     step_problem(kind, &forge_registry::ConfigProblem::field(key, reason))
 }
 
+pub(crate) fn sample_of(definition: &OverlayDefinition) -> OverlayConfig {
+    let mut kinds = OverlayKindRegistry::new();
+    register_builtin_kinds(&mut kinds).unwrap();
+    let descriptor = kinds
+        .get(&definition.kind_id)
+        .unwrap_or_else(|| panic!("the kind {} does not ship", definition.kind_id));
+    forge_overlay::effective_overlay_config(descriptor, &definition.config)
+}
+
 pub(crate) struct NeutralSamples;
 
 #[async_trait]

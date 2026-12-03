@@ -8,6 +8,8 @@ use time::{Duration, OffsetDateTime};
 mod common;
 
 const VERSION_BEFORE_BAN_LEDGER: i64 = 51;
+const BAN_LEDGER_VERSION: i64 = VERSION_BEFORE_BAN_LEDGER + 1;
+const VERSION_BEFORE_AGE_BASIS: i64 = 83;
 const CHANNEL: &str = "channel";
 const TEN_MINUTES: Duration = Duration::minutes(10);
 
@@ -286,7 +288,10 @@ async fn migration_adds_the_ban_ledger_and_its_indexes_without_touching_existing
     .await
     .expect("a viewer row");
 
-    apply_migrations(pools.writer()).await.expect("migrate");
+    MIGRATIONS
+        .run_to(BAN_LEDGER_VERSION, pools.writer())
+        .await
+        .expect("the ban ledger migration");
 
     let mut objects: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE tbl_name = 'ban_ledger' AND sql IS NOT NULL",
@@ -310,4 +315,36 @@ async fn migration_adds_the_ban_ledger_and_its_indexes_without_touching_existing
         ]
     );
     assert_eq!(viewer, ("existing".to_owned(), 7, 9));
+}
+
+#[tokio::test]
+async fn age_basis_migration_dates_each_existing_ban_from_when_it_was_issued() {
+    let pools = common::empty_pools().await;
+    MIGRATIONS
+        .run_to(VERSION_BEFORE_AGE_BASIS, pools.writer())
+        .await
+        .expect("the schema before the age basis");
+    for (viewer_id, banned_at) in [("v1", 1_000_i64), ("v2", 2_000)] {
+        sqlx::query(
+            "INSERT INTO ban_ledger (platform, channel_id, viewer_id, viewer_name, banned_at, origin)
+             VALUES ('kick', 'channel', ?, 'name', ?, 'observed')",
+        )
+        .bind(viewer_id)
+        .bind(banned_at)
+        .execute(pools.writer())
+        .await
+        .expect("an existing ban");
+    }
+
+    apply_migrations(pools.writer()).await.expect("migrate");
+
+    let reported: Vec<(String, i64)> =
+        sqlx::query_as("SELECT viewer_id, last_reported_at FROM ban_ledger ORDER BY viewer_id")
+            .fetch_all(pools.writer())
+            .await
+            .expect("the migrated bans");
+    assert_eq!(
+        reported,
+        [("v1".to_owned(), 1_000), ("v2".to_owned(), 2_000)]
+    );
 }

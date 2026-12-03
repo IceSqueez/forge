@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use forge_overlay::config::{DEFAULT_ICON, HEADLINE, ICON, IMAGE, SOUND};
+use forge_overlay::config::{DEFAULT_ICON, FONT, ICON, IMAGE, SOUND};
 use forge_overlay::{
     CONFIG_FILE, GENERATED_MEDIA_DIRECTORY, ICON_FILE_FIELD, ICON_TINTABLE_FIELD,
     MaterializeReport, MediaIssue, OverlayKindRegistry, clip_reference, glyph_media,
@@ -720,7 +720,7 @@ async fn a_service_with_no_media_library_reports_every_reference_instead_of_drop
 async fn a_key_that_does_not_hold_media_keeps_wording_that_opens_with_the_prefix() {
     let mut config = sound_config("");
     config.insert(
-        HEADLINE.to_owned(),
+        FONT.to_owned(),
         Variant::String(format!("clip:{CLIP_ULID}")),
     );
     let harness = harness(config, Some(MediaWorld::resolvable()));
@@ -729,11 +729,11 @@ async fn a_key_that_does_not_hold_media_keeps_wording_that_opens_with_the_prefix
 
     assert!(report.media_issues.is_empty());
     assert_eq!(
-        harness.document()["config"][HEADLINE]
+        harness.document()["config"][FONT]
             .as_str()
-            .expect("the headline is a string"),
+            .expect("the font is a string"),
         format!("clip:{CLIP_ULID}"),
-        "a headline that opens with the reference prefix was rewritten as media"
+        "a text value that opens with the reference prefix was rewritten as media"
     );
 }
 

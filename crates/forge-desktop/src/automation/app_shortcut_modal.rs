@@ -1,15 +1,17 @@
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, ForgePalette, Icon, OverlayPosition, modal, overlay, primary_button,
     scaled, secondary_button, tr,
 };
+use gpui::Rems;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, Pixels, Window, div, prelude::*, px};
 
 use crate::app::actions::{ShortcutEntry, chord_caps};
 use crate::automation::chord_capture::{ChordCapture, chord_capture_field};
 
-const MODAL_W: Pixels = px(440.0);
+const MODAL_W: Rems = design_rems(440.0);
 const BODY_PAD_H: Pixels = px(18.0);
 
 const FOOTER_GAP: Pixels = px(8.0);

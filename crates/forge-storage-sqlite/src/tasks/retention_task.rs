@@ -5,13 +5,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_storage::settings::core_settings;
 use forge_storage::{
-    ActionRepo, DEFAULT_EVENT_LOG_RETENTION_DAYS, RowClasses, RowGate, ScheduledRunRepo,
-    ScriptRepo, SettingRow, SettingsRepo, StorageError, action_history_retention_days,
-    clamp_action_history_retention_days, event_log_retention_days,
+    ActionRepo, DEFAULT_EVENT_LOG_RETENTION_DAYS, PLATFORM_DATA_RETENTION_DAYS, RowClasses,
+    RowGate, ScheduledRunRepo, ScriptRepo, SettingRow, SettingsRepo, StorageError,
+    action_history_retention_days, clamp_action_history_retention_days, event_log_retention_days,
 };
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
 
+use crate::platform_age_out::{PlatformAgeOut, PlatformStore};
 use crate::repos::{SqliteEventLogRepo, SqliteHistoryRepo, SqliteSettingsRepo};
 
 const FIRST_SWEEP_DELAY: Duration = Duration::from_secs(30);
@@ -30,6 +31,7 @@ pub(crate) struct RetentionTargets {
     pub(crate) script: Arc<dyn ScriptRepo>,
     pub(crate) settings: Arc<dyn SettingsRepo>,
     pub(crate) scheduled_run: Arc<dyn ScheduledRunRepo>,
+    pub(crate) platform_data: PlatformAgeOut,
 }
 
 #[derive(Clone, Copy)]
@@ -139,7 +141,27 @@ async fn sweep(
             .prune_resolved_before(cutoff, chunk_rows)
             .await
     })
-    .await
+    .await?;
+
+    prune_platform_data(&targets.platform_data, platform_data_cutoff(now), signals).await
+}
+
+pub(crate) fn platform_data_cutoff(now: OffsetDateTime) -> OffsetDateTime {
+    now - time::Duration::days(i64::from(PLATFORM_DATA_RETENTION_DAYS))
+}
+
+async fn prune_platform_data(
+    platform_data: &PlatformAgeOut,
+    cutoff: OffsetDateTime,
+    signals: &RetentionSignals,
+) -> Result<(), Interrupt> {
+    for store in PlatformStore::ALL {
+        prune_in_chunks(store.table(), signals, |chunk_rows| {
+            platform_data.prune_chunk_before(store, cutoff, chunk_rows)
+        })
+        .await?;
+    }
+    Ok(())
 }
 
 async fn prune_in_chunks<F, Fut, E>(
@@ -249,6 +271,7 @@ mod tests {
     use forge_types::{ActionId, EventId, ExecutionContext, ExecutionMetadata, ExecutionOutcome};
 
     use super::*;
+    use crate::codec::epoch::to_epoch_ms;
     use crate::error::SqliteStorageError;
     use crate::pool::connect;
     use crate::schema::migrations::apply as apply_migrations;
@@ -367,6 +390,7 @@ mod tests {
             completed_at: Some(started_at),
             telemetry: vec![],
             outcome: ExecutionOutcome::Success,
+            data_origin: forge_types::DataOrigin::Unattributed,
         }
     }
 
@@ -490,5 +514,117 @@ mod tests {
         settings.signal_if_retention("unrelated.key");
 
         assert!(!signalled(&settings).await);
+    }
+
+    const MS_PER_DAY: i128 = 86_400_000;
+
+    fn sweep_now() -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap()
+    }
+
+    fn age_basis(table: &str) -> (&'static str, &'static str) {
+        match table {
+            "chat_history" => (
+                "INSERT INTO chat_history (id, event_id, source, received_at, author)
+                 VALUES (?1, ?1, 'twitch', ?2, 'viewer')",
+                "SELECT received_at FROM chat_history",
+            ),
+            "viewers" => (
+                "INSERT INTO viewers (platform, viewer_id, username, first_seen_at, last_seen_at)
+                 VALUES ('twitch', ?1, 'viewer', ?2, ?2)",
+                "SELECT last_seen_at FROM viewers",
+            ),
+            "ban_ledger" => (
+                "INSERT INTO ban_ledger
+                     (platform, channel_id, viewer_id, viewer_name, banned_at, origin, last_reported_at)
+                 VALUES ('twitch', 'channel', ?1, 'viewer', ?2, 'observed', ?2)",
+                "SELECT last_reported_at FROM ban_ledger",
+            ),
+            "latest_values" => (
+                "INSERT INTO latest_values (slot, platform, payload, occurred_at, updated_at)
+                 VALUES (?1, 'twitch', '{}', ?2, ?2)",
+                "SELECT occurred_at FROM latest_values",
+            ),
+            "follow_knowledge" => (
+                "INSERT INTO follow_knowledge (platform, viewer_id, status, observed_at, fresh_until)
+                 VALUES ('twitch', ?1, 'not_following', ?2, ?2)",
+                "SELECT observed_at FROM follow_knowledge",
+            ),
+            "event_log" => (
+                "INSERT INTO event_log (id, source, kind, timestamp, data_origin)
+                 VALUES (?1, 'twitch', 'chat.message', ?2, 'unattributed')",
+                "SELECT timestamp FROM event_log",
+            ),
+            "action_history" => (
+                "INSERT INTO action_history
+                     (action_id, started_at, duration_ms, outcome, context, data_origin)
+                 VALUES (?1, ?2, 0, 'success', '{}', 'unattributed')",
+                "SELECT started_at FROM action_history",
+            ),
+            "scheduled_runs" => (
+                "INSERT INTO scheduled_runs
+                     (target_action_id, due_at, missed_policy, args, scheduled_at, label, data_origin)
+                 VALUES (?1, ?2, 'run_late_once', '{}', ?2, 'run', 'unattributed')",
+                "SELECT scheduled_at FROM scheduled_runs",
+            ),
+            "user_globals" => (
+                "INSERT INTO user_globals
+                     (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                      unmapped_since)
+                 VALUES ('broadcaster', '', ?1, 'points', '1', 'int', ?2, ?2)",
+                "SELECT unmapped_since FROM user_globals",
+            ),
+            "voice_aliases" => (
+                "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+                 VALUES (?1, ?1, 'piper', 'voice', ?2)",
+                "SELECT unmapped_since FROM voice_aliases",
+            ),
+            other => panic!("no age-out fixture for table {other}"),
+        }
+    }
+
+    #[test]
+    fn platform_data_cutoff_sits_exactly_the_retention_window_in_days_before_now() {
+        let window = sweep_now() - platform_data_cutoff(sweep_now());
+
+        assert_eq!(
+            window.whole_milliseconds(),
+            i128::from(PLATFORM_DATA_RETENTION_DAYS) * MS_PER_DAY
+        );
+    }
+
+    #[tokio::test]
+    async fn the_platform_sweep_drops_stale_rows_and_keeps_recent_ones_in_every_store() {
+        let root = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}", root.path().join("forge.db").display());
+        let pools = crate::pool::connect_pools(&url).await.unwrap();
+        apply_migrations(pools.writer()).await.unwrap();
+        let cutoff = platform_data_cutoff(sweep_now());
+        let stale = to_epoch_ms(cutoff - time::Duration::days(1));
+        let recent = to_epoch_ms(cutoff + time::Duration::days(1));
+        for store in PlatformStore::ALL {
+            let (insert, _) = age_basis(store.table());
+            for (tag, age) in [("stale", stale), ("recent", recent)] {
+                sqlx::query(insert)
+                    .bind(tag)
+                    .bind(age)
+                    .execute(pools.writer())
+                    .await
+                    .unwrap();
+            }
+        }
+        let age_out = PlatformAgeOut::new(pools.clone(), forge_storage::CatalogRevision::new());
+
+        let outcome = prune_platform_data(&age_out, cutoff, &signals()).await;
+
+        assert!(outcome.is_ok());
+        for store in PlatformStore::ALL {
+            let (_, select_ages) = age_basis(store.table());
+            let survivors: Vec<i64> = sqlx::query_scalar(select_ages)
+                .fetch_all(pools.writer())
+                .await
+                .unwrap();
+            assert_eq!(survivors, [recent], "{store:?}");
+        }
     }
 }

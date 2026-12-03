@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 use forge_awake::StatusWatch;
 use forge_components::{
     Density, FONT_LG, FONT_SM, FONT_XXS, ForgePalette, Icon, Radius, Spacing, ToastKind, Toasts,
-    card, client_corners, icon, primary_button, radius, secondary_button, spacing, toast_layer, tr,
-    window_frame,
+    apply_interface_zoom, card, client_corners, icon, primary_button, radius, secondary_button,
+    spacing, toast_layer, tr, window_frame,
 };
 use forge_events::EventSubscription;
 use forge_platform_core::PlatformEndpoints;
@@ -383,6 +383,17 @@ fn seed_shell_globals(
         cx,
     );
     crate::app::message_catalogs::report_catalog_problems(cx);
+    crate::app::zoom_control::install_zoom_control(
+        handles.backend.settings_repo(),
+        handles.rt_handle.clone(),
+        cx,
+    );
+    crate::data_flows::schedule_key_renewal::install_schedule_key_renewal(
+        handles.backend.settings_repo(),
+        handles.rt_handle.clone(),
+        handles.core.scheduled_backups.clone(),
+        cx,
+    );
     if let Some(reason) = handles.server_unavailable.clone() {
         cx.set_global(crate::tools::server_unavailable::ServerUnavailable(reason));
     }
@@ -522,6 +533,7 @@ fn start_boot_notices(handles: &Arc<RuntimeHandles>, navigator: Navigator, cx: &
         handles.rt_handle.clone(),
         navigator,
     );
+    cx.update(crate::data_flows::schedule_key_renewal::look_for_outdated_schedule_key);
 }
 
 fn start_update_services(
@@ -611,6 +623,7 @@ async fn seed_chat_history(
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        apply_interface_zoom(window, cx);
         let palette = cx.palette();
         let density = cx.density();
         let body = match &self.state {

@@ -1,22 +1,25 @@
-use super::DRAWER_TIMEOUT_SECONDS;
+use super::duration_choice::DurationChoice;
+use super::restrictions::{IssuedRestriction, RestrictionLift};
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::{
     Confirm, ConfirmTone, ForgePalette, OverlayPosition, PushToast, ToastKind, confirm_modal,
-    overlay, tr,
+    fmt_duration, overlay, tr,
 };
 use forge_runtime::ActionEngineHandle;
-use forge_types::{PlatformId, SubActionStep};
+use forge_types::SubActionStep;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, prelude::*};
 
 pub(super) enum ChatModerationEvent {
-    Moderated(PlatformId),
+    Moderated(ViewerTarget, IssuedRestriction),
+    Lifted(ViewerTarget),
 }
 
 pub(super) struct ChatModeration {
     pub(super) action_engine: ActionEngineHandle,
     rt_handle: tokio::runtime::Handle,
     pub(super) pending_ban: Confirm<ViewerTarget>,
+    pub(super) duration: DurationChoice,
 }
 
 impl EventEmitter<ChatModerationEvent> for ChatModeration {}
@@ -25,11 +28,13 @@ impl ChatModeration {
     pub(super) fn new(
         action_engine: ActionEngineHandle,
         rt_handle: tokio::runtime::Handle,
+        cx: &mut Context<Self>,
     ) -> Self {
         Self {
             action_engine,
             rt_handle,
             pending_ban: Confirm::default(),
+            duration: DurationChoice::new(cx),
         }
     }
 
@@ -43,17 +48,17 @@ impl ChatModeration {
         let Some(step) = target.step(&action) else {
             return;
         };
-        let moderated = matches!(
-            action,
-            ViewerAction::Ban | ViewerAction::Unban | ViewerAction::Timeout { .. }
-        )
-        .then_some(target.platform);
+        let settled = match IssuedRestriction::of(&action) {
+            Some(issued) => Some(ChatModerationEvent::Moderated(target.clone(), issued)),
+            None => matches!(action, ViewerAction::Unban)
+                .then(|| ChatModerationEvent::Lifted(target.clone())),
+        };
         self.dispatch(
             step,
             target.builtin_id(),
             target.label(&action),
             toast,
-            moderated,
+            settled,
             cx,
         );
     }
@@ -75,7 +80,7 @@ impl ChatModeration {
         builtin_id: String,
         label: String,
         toast: impl FnOnce(Result<(), RepoFailure>) -> (ToastKind, String) + 'static,
-        moderated: Option<PlatformId>,
+        settled: Option<ChatModerationEvent>,
         cx: &mut Context<Self>,
     ) {
         let engine = self.action_engine.clone();
@@ -99,8 +104,8 @@ impl ChatModeration {
                 let succeeded = outcome.is_ok();
                 let (kind, message) = toast(outcome);
                 cx.push_toast(kind, message);
-                if let (true, Some(platform)) = (succeeded, moderated) {
-                    cx.emit(ChatModerationEvent::Moderated(platform));
+                if let (true, Some(event)) = (succeeded, settled) {
+                    cx.emit(event);
                 }
             });
         })
@@ -122,19 +127,43 @@ impl ChatModeration {
         );
     }
 
-    pub(super) fn timeout_viewer(&self, target: &ViewerTarget, cx: &mut Context<Self>) {
+    pub(super) fn timeout_viewer(
+        &self,
+        target: &ViewerTarget,
+        seconds: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let duration = fmt_duration(seconds);
         self.run_viewer_action(
             target,
-            ViewerAction::Timeout {
-                seconds: DRAWER_TIMEOUT_SECONDS,
-            },
-            |outcome| match outcome {
-                Ok(()) => (ToastKind::Success, tr!("chat_drawer_timeout_sent")),
+            ViewerAction::Timeout { seconds },
+            move |outcome| match outcome {
+                Ok(()) => (
+                    ToastKind::Success,
+                    tr!("chat_timeout_sent", duration = duration),
+                ),
                 Err(e) => (
                     ToastKind::Error,
                     tr!("chat_drawer_timeout_failed", error = e.text()),
                 ),
             },
+            cx,
+        );
+    }
+
+    pub(super) fn lift_viewer(
+        &self,
+        target: &ViewerTarget,
+        lift: RestrictionLift,
+        cx: &mut Context<Self>,
+    ) {
+        if lift.refusal.is_some() {
+            return;
+        }
+        self.run_viewer_action(
+            target,
+            ViewerAction::Unban,
+            move |outcome| lift.toast(outcome),
             cx,
         );
     }
@@ -203,5 +232,209 @@ impl ChatModeration {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
+
+    use forge_components::{ToastKind, Toasts};
+    use forge_platform_core::{BanDuration, UnbanAbility, UnbanRefusal, ViewerRestriction};
+    use forge_registry::SubActionRegistry;
+    use forge_types::{PlatformId, SubActionConfig, SubActionOutcome, WallClock};
+    use gpui::{AppContext as _, Entity, Subscription, TestAppContext};
+    use time::OffsetDateTime;
+
+    use super::{ChatModeration, ChatModerationEvent};
+    use crate::audience::chat::banned_panel::tests::{ModerationRunner, engine_with, settle};
+    use crate::audience::chat::restrictions::{
+        IssuedRestriction, RestrictionLift, ViewerRestrictions,
+    };
+    use crate::audience::chat::viewer_actions::{ViewerAction, ViewerTarget};
+    use crate::audience::chat_feed::ChatFeed;
+    use crate::test_support::runtime;
+
+    const UNBAN_KIND: &str = "twitch.moderation.unban_user";
+    const TIMEOUT_KIND: &str = "twitch.moderation.timeout_user";
+
+    struct FixedClock;
+
+    impl WallClock for FixedClock {
+        fn now(&self) -> OffsetDateTime {
+            OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("valid instant")
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Settled {
+        Moderated(ViewerTarget, IssuedRestriction),
+        Lifted(ViewerTarget),
+    }
+
+    struct Rig {
+        moderation: Entity<ChatModeration>,
+        unbans: Arc<Mutex<Vec<SubActionConfig>>>,
+        settled: Rc<RefCell<Vec<Settled>>>,
+        _events: Subscription,
+    }
+
+    impl Rig {
+        fn mount(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime) -> Self {
+            let _enter = rt.enter();
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let unbans = Arc::new(Mutex::new(Vec::new()));
+            let mut registry = SubActionRegistry::new();
+            registry
+                .register(Box::new(ModerationRunner {
+                    kind: UNBAN_KIND,
+                    seen: Arc::clone(&unbans),
+                    outcome: SubActionOutcome::Success,
+                }))
+                .expect("one unban runner");
+            registry
+                .register(Box::new(ModerationRunner {
+                    kind: TIMEOUT_KIND,
+                    seen: Arc::default(),
+                    outcome: SubActionOutcome::Success,
+                }))
+                .expect("one timeout runner");
+            let engine = engine_with(registry);
+            let handle = rt.handle().clone();
+            let moderation = cx.new(|cx| ChatModeration::new(engine, handle, cx));
+            let settled = Rc::new(RefCell::new(Vec::new()));
+            let seen = Rc::clone(&settled);
+            let events = cx.update(|cx| {
+                cx.subscribe(&moderation, move |_, event: &ChatModerationEvent, _| {
+                    seen.borrow_mut().push(match event {
+                        ChatModerationEvent::Moderated(target, issued) => {
+                            Settled::Moderated(target.clone(), *issued)
+                        }
+                        ChatModerationEvent::Lifted(target) => Settled::Lifted(target.clone()),
+                    });
+                })
+            });
+            Self {
+                moderation,
+                unbans,
+                settled,
+                _events: events,
+            }
+        }
+    }
+
+    fn viewer() -> ViewerTarget {
+        ViewerTarget {
+            platform: PlatformId::Twitch,
+            name: "viewer".to_owned(),
+            viewer_id: Some("42".to_owned()),
+        }
+    }
+
+    fn banned_lift(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        unban: UnbanAbility,
+    ) -> RestrictionLift {
+        let feed = cx.new(|_| ChatFeed::new());
+        let clock: Arc<dyn WallClock> = Arc::new(FixedClock);
+        let handle = rt.handle().clone();
+        let restrictions = cx.new(|cx| ViewerRestrictions::new(feed, handle, clock, cx));
+        restrictions.update(cx, |restrictions, cx| {
+            let ticket = restrictions.listing_ticket(PlatformId::Twitch);
+            restrictions.apply_listing(
+                PlatformId::Twitch,
+                ticket,
+                &[ViewerRestriction {
+                    viewer_id: "42".to_owned(),
+                    duration: BanDuration::Permanent,
+                    unban,
+                }],
+                false,
+                cx,
+            );
+        });
+        restrictions
+            .read_with(cx, |restrictions, _| restrictions.lift_of(&viewer()))
+            .expect("a banned viewer can be lifted")
+    }
+
+    #[gpui::test]
+    fn a_successful_unban_reports_the_viewer_lifted_not_moderated(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+
+        rig.moderation.update(cx, |moderation, cx| {
+            moderation.run_viewer_action(
+                &viewer(),
+                ViewerAction::Unban,
+                |_| (ToastKind::Success, String::new()),
+                cx,
+            )
+        });
+        settle(cx, &rt);
+
+        assert_eq!(*rig.settled.borrow(), [Settled::Lifted(viewer())]);
+    }
+
+    #[gpui::test]
+    fn a_successful_timeout_reports_the_viewer_moderated_for_its_length(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+
+        rig.moderation.update(cx, |moderation, cx| {
+            moderation.run_viewer_action(
+                &viewer(),
+                ViewerAction::Timeout { seconds: 600 },
+                |_| (ToastKind::Success, String::new()),
+                cx,
+            )
+        });
+        settle(cx, &rt);
+
+        assert_eq!(
+            *rig.settled.borrow(),
+            [Settled::Moderated(
+                viewer(),
+                IssuedRestriction::Timeout(std::time::Duration::from_secs(600))
+            )]
+        );
+    }
+
+    #[gpui::test]
+    fn lifting_an_allowed_ban_sends_the_unban(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+        let lift = banned_lift(cx, &rt, UnbanAbility::Allowed);
+
+        rig.moderation.update(cx, |moderation, cx| {
+            moderation.lift_viewer(&viewer(), lift, cx)
+        });
+        settle(cx, &rt);
+
+        assert_eq!(rig.unbans.lock().unwrap().len(), 1);
+    }
+
+    #[gpui::test]
+    fn lifting_a_refused_ban_sends_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+        let lift = banned_lift(
+            cx,
+            &rt,
+            UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
+        );
+
+        rig.moderation.update(cx, |moderation, cx| {
+            moderation.lift_viewer(&viewer(), lift, cx)
+        });
+        settle(cx, &rt);
+
+        assert_eq!(
+            (rig.unbans.lock().unwrap().len(), rig.settled.borrow().len()),
+            (0, 0)
+        );
     }
 }

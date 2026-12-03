@@ -1,101 +1,36 @@
 use super::*;
-use crate::automation::actions_screen::test_run::{
-    RowStatus, TestRunEvent, TestRunLaunch, TestRunModal, TestRunNote, TestRunRow,
-    TestTriggerChoice,
+use crate::automation::test_run::{
+    TestRunEvent, TestRunLaunch, TestRunModal, TestRunRegistries, default_test_trigger,
 };
-use forge_registry::{SynthesisSample, synthesize_args};
-use forge_runtime::QueueAdmission;
-use forge_types::ArgStack;
 impl ActionEditor {
     pub(in crate::automation::actions_screen) fn start_test_run(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.selected else {
             return;
         };
-        let selected = match self.detail.as_ref() {
-            Some(detail) => detail
-                .trigger_instances
-                .iter()
-                .position(|inst| inst.enabled)
-                .or_else(|| (!detail.trigger_instances.is_empty()).then_some(0)),
-            None => return,
+        let Some(detail) = self.detail.as_ref() else {
+            return;
         };
+        let selected = default_test_trigger(detail);
         self.launch_test_run(id, selected, cx);
     }
 
     fn launch_test_run(&mut self, id: ActionId, selected: Option<usize>, cx: &mut Context<Self>) {
         let palette = cx.palette();
-        let prepared = {
-            let Some(detail) = self.detail.as_ref() else {
-                return;
-            };
-            if detail.action.id != id {
-                return;
-            }
-            let action = &detail.action;
-            let action_name: SharedString = action.name.clone().into();
-            let queue_id = action.queue_id;
-            let admission = QueueAdmission::from(action);
-
-            let rows: Vec<TestRunRow> = action
-                .sub_actions
-                .iter()
-                .enumerate()
-                .map(|(index, step)| self.test_run_row(index, step, &palette))
-                .collect();
-
-            let triggers: Vec<TestTriggerChoice> = detail
-                .trigger_instances
-                .iter()
-                .map(|inst| {
-                    let descriptor = self.deps.trigger_registry.get(&inst.kind_id);
-                    let kind_label = descriptor
-                        .map(crate::shared::kind_copy::trigger_name)
-                        .unwrap_or_else(|| inst.kind_id.clone());
-                    TestTriggerChoice {
-                        name: crate::shared::kind_copy::trigger_instance_name(
-                            &inst.name, descriptor,
-                        )
-                        .into(),
-                        kind_label: kind_label.into(),
-                    }
-                })
-                .collect();
-
-            let selected_inst = selected.and_then(|i| detail.trigger_instances.get(i));
-            let trigger_kind = selected_inst.map(|inst| inst.kind_id.clone());
-            let declared = selected_inst.and_then(|inst| {
-                let descriptor = self.deps.trigger_registry.get(&inst.kind_id)?;
-                let variables = self
-                    .deps
-                    .trigger_registry
-                    .declared_variables(&inst.kind_id)?;
-                Some((variables, descriptor.platform_contract()))
-            });
-            let (initial_args, note) = match (selected_inst, declared) {
-                (Some(inst), Some((variables, contract))) => (
-                    self.deps.trigger_registry.with_chat_event(
-                        &inst.kind_id,
-                        synthesize_args(variables, &SynthesisSample::random(contract)),
-                    ),
-                    None,
-                ),
-                (Some(_), None) => (ArgStack::new(), Some(TestRunNote::NoSchema)),
-                (None, _) => (ArgStack::new(), Some(TestRunNote::NoTriggers)),
-            };
-
-            TestRunLaunch {
-                action_id: id,
-                action_name,
-                queue_id,
-                admission,
-                rows,
-                triggers,
-                selected_trigger: selected,
-                trigger_kind,
-                initial_args,
-                note,
-            }
+        let Some(detail) = self.detail.as_ref() else {
+            return;
         };
+        if detail.action.id != id {
+            return;
+        }
+        let prepared = TestRunLaunch::prepare(
+            detail,
+            selected,
+            TestRunRegistries {
+                triggers: &self.deps.trigger_registry,
+                sub_actions: &self.deps.sub_action_registry,
+            },
+            &palette,
+        );
 
         let bus = Arc::clone(&self.deps.bus);
         let scheduler = self.deps.scheduler.clone();
@@ -109,36 +44,6 @@ impl ActionEditor {
     pub(super) fn hand_off_test_run(&mut self, cx: &mut App) {
         if let Some(modal) = self.modals.test_run.take() {
             modal.update(cx, |modal, _| modal.continue_in_background());
-        }
-    }
-
-    fn test_run_row(
-        &self,
-        index: usize,
-        step: &SubActionStep,
-        palette: &ForgePalette,
-    ) -> TestRunRow {
-        let runner = self.deps.sub_action_registry.get(&step.kind_id);
-        let kind_name = runner
-            .map(crate::shared::kind_copy::step_name)
-            .unwrap_or_else(|| tr!("action_editor_kind_sub_action"));
-        let name = row_name(step.label.as_deref(), kind_name);
-        let (icon, color) = super::editor::step_glyph(
-            &step.kind_id,
-            runner
-                .map(|r| r.icon_name())
-                .unwrap_or(super::editor::UNKNOWN_STEP_ICON),
-            runner.map(|r| {
-                super::editor::StepGroup::of(&self.deps.sub_action_registry, r).color(palette)
-            }),
-            palette,
-        );
-        TestRunRow {
-            index,
-            name: name.into(),
-            icon,
-            color,
-            status: RowStatus::Queued,
         }
     }
 
@@ -176,33 +81,6 @@ impl ActionEditor {
     }
 }
 
-fn row_name(label: Option<&str>, kind_name: String) -> String {
-    label
-        .map(str::trim)
-        .filter(|label| !label.is_empty())
-        .map_or(kind_name, str::to_owned)
-}
-
-#[cfg(test)]
-mod row_name_tests {
-    use super::row_name;
-
-    #[test]
-    fn a_step_label_names_the_row_unless_it_is_blank() {
-        for (label, expected) in [
-            (
-                Some("Show alert, named cheerer"),
-                "Show alert, named cheerer",
-            ),
-            (Some("  padded  "), "padded"),
-            (Some("   "), "Send to Overlay"),
-            (None, "Send to Overlay"),
-        ] {
-            assert_eq!(row_name(label, "Send to Overlay".to_owned()), expected);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use forge_components::{Presentation, ThemeId, ToastKind};
@@ -211,7 +89,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::automation::actions_screen::test_run::tests::{WatchedRig, press_run_again, toasts};
+    use crate::automation::test_run::{WatchedRig, press_run_again, toasts};
     use crate::test_support::{ActionsRepos, StubActions, actions_deps, test_backend};
 
     fn editor_over(cx: &mut gpui::TestAppContext, rig: &WatchedRig) -> Entity<ActionEditor> {

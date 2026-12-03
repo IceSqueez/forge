@@ -25,7 +25,7 @@ impl ChatSession {
         let user = wire_user(event_data, &USER_KEYS);
         let is_gift = wire_flag(event_data, "is_gift");
 
-        debug!(user_id = %user.id, is_gift, "subscriber event received");
+        debug!(is_gift, "subscriber event received");
 
         let key = SubNoticeKey::new(SubNoticeKind::Sub, user.id.clone());
         let held = HeldSub::Subscribed {
@@ -52,7 +52,7 @@ impl ChatSession {
         let user = wire_user(event_data, &USER_KEYS);
         let cumulative_months = wire_count(event_data, "cumulative_months");
 
-        debug!(user_id = %user.id, cumulative_months, "resub event received");
+        debug!(cumulative_months, "resub event received");
 
         let key = SubNoticeKey::new(SubNoticeKind::Resub, user.id.clone());
         let held = HeldSub::Resubscribed {
@@ -89,7 +89,7 @@ impl ChatSession {
         };
         let is_prime = wire_flag(wire_child(event_data, &notice_type), "is_prime");
 
-        debug!(user_id = %chatter_id, notice_type = %notice_type, is_prime, "sub chat notification received");
+        debug!(notice_type = %notice_type, is_prime, "sub chat notification received");
 
         let released = self.sub_notices.lock_recover().offer_notice(
             SubNoticeKey::new(kind, chatter_id),

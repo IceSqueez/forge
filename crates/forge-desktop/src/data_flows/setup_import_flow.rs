@@ -440,6 +440,7 @@ mod tests {
         PackItemKind, SetupExportRequest, SetupImportOutcome, SetupQueueChanges, StagedSetup,
         write_setup,
     };
+    use forge_types::PlatformId;
     use gpui::{AppContext, Entity, TestAppContext};
     use ulid::Ulid;
 
@@ -488,6 +489,12 @@ mod tests {
         seed_queued_action(&rig.rt, &rig.world, "Farewell", &queue);
         seed_queued_action(&rig.rt, &rig.world, "Shoutout", &queue);
         rig.rt.block_on(async {
+            rig.world
+                .provider()
+                .viewer_repo()
+                .record_message(PlatformId::Twitch, "viewer", "viewer")
+                .await
+                .unwrap();
             rig.world
                 .provider()
                 .voice_alias_repo()

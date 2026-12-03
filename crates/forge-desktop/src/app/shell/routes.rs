@@ -86,7 +86,8 @@ impl AppShell {
                 cx,
             )
             .with_follow_knowledge(builtins.clone(), follow_knowledge, cx)
-            .with_ban_list(builtins, Arc::clone(&bus))
+            .with_integration_limitations(builtins.clone(), cx)
+            .with_ban_list(builtins, Arc::clone(&bus), cx)
             .with_lifecycle(topics.integration_lifecycle.clone(), cx)
             .with_chat_bus(bus, cx)
             .with_twitch_bot(topics.twitch_bot.clone(), cx)
@@ -265,6 +266,7 @@ impl AppShell {
             sub_actions: handles.automation.sub_action_registry.clone(),
             latest_values: handles.core.latest_values.clone(),
             bus: Arc::clone(&handles.core.bus),
+            scheduler: handles.automation.scheduler.clone(),
         };
         let view = cx.new(|cx| OverlaysView::new(launch, cx));
         Self::guarded(view.clone(), cx).with_shortcuts(&view)

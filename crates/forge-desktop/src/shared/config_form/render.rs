@@ -3,8 +3,8 @@ use forge_components::{
     dropdown, icon, radius, scaled, slider, spacing, toggle, tr,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, Pixels, Rgba, SharedString, Stateful,
-    Window, div, prelude::*, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, Entity, Rgba, SharedString,
+    Stateful, Window, div, prelude::*, px,
 };
 
 use super::{
@@ -339,11 +339,12 @@ pub(crate) fn render_config_row<V: 'static>(
 
 pub(crate) fn config_label_cell(
     label: SharedString,
-    width: Pixels,
-    size: Pixels,
+    width: impl Into<AbsoluteLength>,
+    size: impl Into<AbsoluteLength>,
     color: gpui::Rgba,
     cx: &App,
 ) -> gpui::Div {
+    let width: AbsoluteLength = width.into();
     div()
         .w(width)
         .min_w(width)

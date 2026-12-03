@@ -2,6 +2,7 @@ use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
 use forge_components::FONT_ROW;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use std::sync::Arc;
@@ -16,8 +17,8 @@ use forge_components::{
 use forge_storage::ActionRepo;
 use forge_types::{ActionId, TriggerInstanceId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, SharedString,
+    Subscription, Window, div, prelude::*, px,
 };
 
 use crate::automation::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
@@ -26,29 +27,29 @@ use crate::automation::midi_signal::{
 };
 use forge_midi::vocabulary::event_kinds::SIGNAL_KINDS;
 
-const MODAL_W: Pixels = px(520.0);
+const MODAL_W: Rems = design_rems(520.0);
 const BODY_PAD_H: Pixels = px(18.0);
-const BODY_MAX_H: Pixels = px(460.0);
+const BODY_MAX_H: Rems = design_rems(460.0);
 
-const SECTION_LABEL_MB: Pixels = px(8.0);
-const FIELD_LABEL_FS: Pixels = FONT_MICRO;
+const SECTION_LABEL_MB: Rems = design_rems(8.0);
+const FIELD_LABEL_FS: Rems = FONT_MICRO;
 
 const GRID_GAP: Pixels = px(8.0);
 const INPUT_FLEX: f32 = 1.3;
 const TYPE_FLEX: f32 = 1.0;
 const CHANNEL_FLEX: f32 = 0.7;
 
-const CONTROL_RADIUS: Pixels = px(7.0);
+const CONTROL_RADIUS: Rems = design_rems(7.0);
 const CONTROL_PAD_H: Pixels = px(9.0);
 const DISPLAY_PAD_H: Pixels = px(11.0);
-const CONTROL_FS: Pixels = FONT_ROW;
+const CONTROL_FS: Rems = FONT_ROW;
 const DISPLAY_GAP: Pixels = px(7.0);
-const LISTEN_GLYPH: Pixels = px(12.0);
-const CONTROL_HEIGHT: Pixels = px(32.0);
+const LISTEN_GLYPH: Rems = design_rems(12.0);
+const CONTROL_HEIGHT: Rems = design_rems(32.0);
 const FILTER_HEADER_GAP: Pixels = px(12.0);
 
 const FOOTER_GAP: Pixels = px(8.0);
-const FOOTER_HINT_FS: Pixels = FONT_META;
+const FOOTER_HINT_FS: Rems = FONT_META;
 
 pub(crate) struct MappingModalLaunch {
     pub instance_id: Option<TriggerInstanceId>,

@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 
 use crate::app::runtime_event;
 use crate::audience::chat_drawer::DASH;
+use crate::integrations::integration_catalog::platform_display_name;
 
 pub(crate) fn changed_platforms(events: &[Event]) -> Vec<PlatformId> {
     let mut platforms = Vec::new();
@@ -21,9 +22,25 @@ pub(crate) fn unavailable_label(reason: BanListUnavailable) -> String {
     match reason {
         BanListUnavailable::NotConnected => tr!("chat_banned_not_connected"),
         BanListUnavailable::MissingScope => tr!("chat_banned_missing_permission"),
-        BanListUnavailable::QuotaExhausted | BanListUnavailable::Transport => {
-            tr!("chat_banned_try_later")
-        }
+        BanListUnavailable::Transport => tr!("chat_banned_try_later"),
+    }
+}
+
+pub(crate) fn status_unavailable_notice(
+    platform: PlatformId,
+    reason: BanListUnavailable,
+) -> Option<String> {
+    let platform = platform_display_name(platform);
+    match reason {
+        BanListUnavailable::NotConnected => Some(tr!(
+            "chat_restriction_status_not_connected",
+            platform = platform
+        )),
+        BanListUnavailable::MissingScope => Some(tr!(
+            "chat_restriction_status_missing_permission",
+            platform = platform
+        )),
+        BanListUnavailable::Transport => None,
     }
 }
 
@@ -67,7 +84,10 @@ mod tests {
     use forge_types::PlatformId;
     use time::OffsetDateTime;
 
-    use super::{changed_platforms, expiry_label, optional_label, unavailable_label};
+    use super::{
+        changed_platforms, expiry_label, optional_label, status_unavailable_notice,
+        unavailable_label,
+    };
     use crate::app::i18n::install_language;
     use crate::audience::chat_drawer::DASH;
 
@@ -109,10 +129,6 @@ mod tests {
             (
                 BanListUnavailable::MissingScope,
                 "Missing permission - reconnect to grant it",
-            ),
-            (
-                BanListUnavailable::QuotaExhausted,
-                "Could not load bans - try again later",
             ),
             (
                 BanListUnavailable::Transport,
@@ -159,5 +175,51 @@ mod tests {
         ] {
             assert_eq!(optional_label(value), expected, "{value:?}");
         }
+    }
+
+    #[test]
+    fn a_transient_status_failure_raises_no_notice() {
+        assert_eq!(
+            status_unavailable_notice(PlatformId::Twitch, BanListUnavailable::Transport),
+            None
+        );
+    }
+
+    #[test]
+    fn each_persistent_status_failure_names_the_platform_in_its_own_words() {
+        install_language(Language::En);
+        let notices: Vec<Option<String>> = [
+            BanListUnavailable::NotConnected,
+            BanListUnavailable::MissingScope,
+        ]
+        .map(|reason| status_unavailable_notice(PlatformId::Kick, reason))
+        .into();
+
+        let unique: std::collections::HashSet<_> = notices.iter().collect();
+        assert_eq!(unique.len(), 2);
+        for notice in notices {
+            let notice = notice.expect("a persistent failure is announced");
+            assert!(notice.contains("Kick"), "{notice:?}");
+        }
+    }
+
+    #[test]
+    fn status_notices_exist_in_both_shipped_languages() {
+        let in_language = |language| {
+            install_language(language);
+            status_unavailable_notice(PlatformId::Kick, BanListUnavailable::MissingScope)
+                .expect("announced")
+        };
+
+        let english = in_language(Language::En);
+        let ukrainian = in_language(Language::Uk);
+        install_language(Language::En);
+
+        assert_ne!(english, ukrainian);
+        assert!(ukrainian.contains("Kick"), "{ukrainian:?}");
+        assert!(
+            !ukrainian.contains("chat_restriction_status"),
+            "{ukrainian:?}"
+        );
     }
 }

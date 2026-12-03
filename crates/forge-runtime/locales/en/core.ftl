@@ -43,6 +43,7 @@ msg-core-amount_not_negatable = The amount { $amount } cannot be negated
 msg-core-user_variable_not_numeric = The stored user variable is not a number
 msg-core-user_login_unset = The user login variable %{ $variable }% is not set in this run
 msg-core-user_login_empty = The user login is empty
+msg-core-user_not_identifiable = { $name } is not the viewer who triggered this run, and this platform has no unique logins to identify other viewers by
 msg-core-loop_iteration_limit = The foreach loop stopped at the limit of { $limit } iterations. The array has { $items } items
 msg-core-loop_iterations_unrecorded = The steps of iterations { $from } to { $to } are not recorded
 msg-core-substring_start_out_of_range = The start index { $start } is beyond the end of the text (length { $length })

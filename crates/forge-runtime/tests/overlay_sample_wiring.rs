@@ -186,6 +186,7 @@ enum Catalog {
 struct Wired {
     _home: TempDir,
     overlay: OverlayId,
+    sample: OverlayConfig,
     sample_path: std::path::PathBuf,
     page: Arc<RecordingPage>,
     speaker: Arc<ListeningSpeaker>,
@@ -347,6 +348,7 @@ fn wired(catalog: Catalog) -> Wired {
     Wired {
         _home: home,
         overlay: stored.id.clone(),
+        sample: common::sample_of(&stored),
         sample_path: root.join(OVERLAY).join(SAMPLE_FILE),
         page,
         speaker,
@@ -373,7 +375,7 @@ async fn sample_json_content(wired: &Wired) -> serde_json::Map<String, serde_jso
 async fn test_fire_content(wired: &Wired) -> OverlayConfig {
     wired
         .service
-        .test_fire(&wired.overlay, wired.samples.as_ref())
+        .test_fire_sample(&wired.overlay, &wired.sample, wired.samples.as_ref())
         .await
         .expect("the overlay samples its event")
         .content

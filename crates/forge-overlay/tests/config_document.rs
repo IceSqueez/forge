@@ -1,6 +1,6 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
 mod common;
-use common::{ALERT_KIND, BLOB_IDENTITY, PAGE_CREDENTIAL};
+use common::{ALERT_KIND, BLOB_IDENTITY, PAGE_CREDENTIAL, registry};
 
 use forge_overlay::config::{
     ACCENT, BORDER_COLOR, DEFAULT_ICON, DESIGN_HEIGHT, DESIGN_WIDTH, DURATION, FONT, HEADLINE,
@@ -91,8 +91,6 @@ fn config_keys_reach_the_page_exactly_as_they_are_stored() {
     let config = doc["config"].as_object().expect("config is an object");
 
     for key in [
-        HEADLINE,
-        SUBLINE,
         TEXT_COLOR,
         BORDER_COLOR,
         FONT,
@@ -118,6 +116,12 @@ fn config_keys_reach_the_page_exactly_as_they_are_stored() {
         assert!(
             config.contains_key(key),
             "the page reads '{key}' by name and the document does not carry it"
+        );
+    }
+    for key in [HEADLINE, SUBLINE] {
+        assert!(
+            !config.contains_key(key),
+            "'{key}' is delivered per show and must not ride the config document"
         );
     }
     assert!(
@@ -152,7 +156,7 @@ fn config_values_arrive_as_plain_json_rather_than_the_tagged_variant_form() {
         "a tagged variant would arrive as an object the page cannot multiply: {:?}",
         config[DURATION]
     );
-    assert!(config[HEADLINE].is_string(), "{:?}", config[HEADLINE]);
+    assert!(config[FONT].is_string(), "{:?}", config[FONT]);
     assert!(
         config["vendor.enabled"].is_boolean(),
         "{:?}",
@@ -221,4 +225,35 @@ fn the_page_credential_is_a_top_level_slot_present_only_when_the_instance_holds_
         unbound.get("credential").is_none(),
         "an instance carrying no credential still emitted the slot as null"
     );
+}
+
+#[test]
+fn no_kind_puts_a_delivered_key_into_its_config_document() {
+    let reg = registry();
+    for descriptor in reg.all() {
+        let instance = OverlayInstance {
+            id: "probe-1".to_owned(),
+            display_name: "Probe".to_owned(),
+            kind_id: descriptor.id().to_owned(),
+            config: OverlayConfig::new(),
+            source_overrides: Vec::new(),
+            credential: None,
+            media: OverlayMedia::default(),
+            sample: SampleContext::neutral(),
+        };
+        let doc: Value = serde_json::from_str(
+            &config_document(&instance, descriptor).expect("the config document builds"),
+        )
+        .expect("the config document is valid JSON");
+        let config = doc["config"].as_object().expect("config is an object");
+
+        for sectioned in descriptor.config_fields().iter().filter(|s| s.delivered) {
+            assert!(
+                !config.contains_key(sectioned.field.key()),
+                "{} sends delivered key '{}' in its config document",
+                descriptor.id(),
+                sectioned.field.key()
+            );
+        }
+    }
 }

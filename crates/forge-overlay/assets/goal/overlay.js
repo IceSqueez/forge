@@ -1,11 +1,9 @@
 // Forge supplies window.forge. The bar stays up for the whole stream: it opens
-// on the configured progress and each delivery replaces it in place.
-forge.ready(function (config) {
-  applyGoal(config.label, config.value, config.target);
-  forge.show("#stage");
-
+// on its opening content and each delivery replaces it in place.
+forge.ready(function () {
   forge.content(function (values) {
     applyGoal(values.label, values.value, values.target);
+    forge.show("#stage");
   });
 });
 

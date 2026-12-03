@@ -1,18 +1,21 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_types::PlatformId;
+use time::OffsetDateTime;
 
 use crate::{
     ActionRepo, BanLedgerRepo, CatalogRevision, ChatHistoryRepo, CredentialsRepo, DonationRepo,
     EventLogRepo, FollowKnowledgeRepo, GlobalsRepo, HistoryRepo, LatestValueRepo, MediaRepo,
-    OverlayRepo, QueueRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo, SoundboardClipsRepo,
-    StorageError, StoreChange, TriggerInstanceRepo, TtsFiltersRepo, UserGlobalsRepo, ViewerRepo,
-    VoiceAliasRepo,
+    OverlayRepo, PlatformDataErasure, QueueRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo,
+    SoundboardClipsRepo, StorageError, StoreChange, TriggerInstanceRepo, TtsFiltersRepo,
+    UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
 
-pub const EXPECTED_SCHEMA_VERSION: u32 = 80;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 87;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
+pub const RESTORE_AGE_OUT_MARKER_FILE_NAME: &str = "restore-age-out-pending";
 const WAL_SUFFIX: &str = "-wal";
 const SHARED_MEMORY_SUFFIX: &str = "-shm";
 
@@ -57,6 +60,16 @@ pub trait DataProvider: Send + Sync {
     fn scheduled_run_revision(&self) -> CatalogRevision;
 
     async fn commit_changes(&self, changes: &[StoreChange]) -> Result<(), StorageError>;
+
+    async fn erase_platform_data(
+        &self,
+        _platform: PlatformId,
+        _recorded_before: OffsetDateTime,
+    ) -> Result<PlatformDataErasure, StorageError> {
+        Err(StorageError::Connection {
+            reason: "this backend cannot erase platform data".to_owned(),
+        })
+    }
 
     async fn export(&self, path: &std::path::Path) -> Result<(), StorageError>;
 

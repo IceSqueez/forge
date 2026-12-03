@@ -60,6 +60,7 @@ impl HomeView {
 
         let title_col = div()
             .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(spacing(Spacing::Xxs, density))
@@ -106,20 +107,32 @@ impl HomeView {
                 );
 
         let buttons = div()
+            .ml_auto()
             .flex()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(spacing(Spacing::Xs, density))
             .child(import_btn)
             .child(export_control)
             .child(new_action_btn);
 
-        let inner = div()
-            .w_full()
+        let identity = div()
+            .flex_1()
+            .min_w(HERO_TITLE_MIN_W)
             .flex()
             .items_center()
             .gap(spacing(Spacing::Md, density))
             .child(brand_box)
-            .child(title_col)
+            .child(title_col);
+
+        let inner = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(spacing(Spacing::Md, density))
+            .child(identity)
             .child(buttons);
 
         card(inner, palette)
@@ -151,8 +164,8 @@ impl HomeView {
         let card = div()
             .id(spec.id)
             .relative()
+            .h_full()
             .flex()
-            .flex_1()
             .flex_col()
             .gap(spacing(Spacing::Sm, density))
             .py(spacing(Spacing::Md, density))
@@ -246,14 +259,21 @@ impl HomeView {
             .flex()
             .items_center()
             .justify_between()
+            .gap(spacing(Spacing::Xs, cx.density()))
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .font_family(cx.body_family())
                     .text_size(FONT_XS)
                     .text_color(palette.text_faint)
                     .child(spec.hint.clone()),
             )
-            .child(icon(Icon::ArrowRight, JUMP_HINT_ARROW, palette.text_faint))
+            .child(div().flex_none().child(icon(
+                Icon::ArrowRight,
+                JUMP_HINT_ARROW,
+                palette.text_faint,
+            )))
     }
 
     pub(super) fn render_jump_cards(
@@ -263,10 +283,15 @@ impl HomeView {
         density: Density,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let mut row = div().w_full().flex().gap(spacing(Spacing::Xs, density));
-        for spec in cards {
-            row = row.child(self.jump_card(spec, palette, density, cx));
-        }
-        row
+        let cells = cards
+            .into_iter()
+            .map(|spec| self.jump_card(spec, palette, density, cx))
+            .collect();
+        wrap_grid(
+            cells,
+            JUMP_CARD_MIN_W,
+            JUMP_CARD_COLUMNS,
+            spacing(Spacing::Xs, density),
+        )
     }
 }

@@ -486,6 +486,7 @@ mod tests {
             completed_at: None,
             telemetry,
             outcome: ExecutionOutcome::Success,
+            data_origin: forge_types::DataOrigin::Unattributed,
         }
     }
 

@@ -1,12 +1,13 @@
-use forge_types::PlatformId;
 use std::sync::Arc;
 
 use forge_components::{ForgePalette, Icon, segment, segmented, tr};
 use forge_runtime::EventBus;
-use gpui::{AnyElement, AppContext, ClickEvent, Context, Entity, IntoElement};
+use gpui::{AnyElement, App, AppContext, ClickEvent, Context, Entity, IntoElement, Subscription};
 
 use super::ChatView;
-use super::banned_panel::BannedPanel;
+use super::banned_panel::{BannedPanel, BannedPanelEvent};
+use super::restrictions::{IssuedRestriction, RestrictionLift, ViewerRestrictions};
+use super::viewer_actions::ViewerTarget;
 use forge_host::integrations::BuiltinRegistry;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,15 +17,27 @@ pub(crate) enum ChatTab {
     Banned,
 }
 
-#[derive(Default)]
 pub(crate) struct BannedHost {
     pub tab: ChatTab,
     builtins: BuiltinRegistry,
     bus: Option<Arc<EventBus>>,
     panel: Option<Entity<BannedPanel>>,
+    restrictions: Entity<ViewerRestrictions>,
+    _panel_events: Option<Subscription>,
 }
 
 impl BannedHost {
+    pub(crate) fn new(restrictions: Entity<ViewerRestrictions>) -> Self {
+        Self {
+            tab: ChatTab::default(),
+            builtins: BuiltinRegistry::default(),
+            bus: None,
+            panel: None,
+            restrictions,
+            _panel_events: None,
+        }
+    }
+
     pub(crate) fn panel(&self) -> Option<&Entity<BannedPanel>> {
         self.panel.as_ref().filter(|_| self.tab == ChatTab::Banned)
     }
@@ -32,16 +45,78 @@ impl BannedHost {
 
 impl ChatView {
     #[must_use]
-    pub(crate) fn with_ban_list(mut self, builtins: BuiltinRegistry, bus: Arc<EventBus>) -> Self {
+    pub(crate) fn with_ban_list(
+        mut self,
+        builtins: BuiltinRegistry,
+        bus: Arc<EventBus>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         self.banned.builtins = builtins;
         self.banned.bus = Some(bus);
+        self.connect_restrictions(cx);
         self
     }
 
-    pub(crate) fn note_moderated(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+    pub(crate) fn connect_restrictions(&mut self, cx: &mut Context<Self>) {
+        let (Some(bus), Some(lifecycle)) = (self.banned.bus.clone(), self.lifecycle.clone()) else {
+            return;
+        };
+        let builtins = self.banned.builtins.clone();
+        self.banned.restrictions.update(cx, |restrictions, cx| {
+            restrictions.connect(builtins, &bus, Some(lifecycle), cx)
+        });
+    }
+
+    pub(crate) fn note_moderated(
+        &mut self,
+        target: &ViewerTarget,
+        issued: IssuedRestriction,
+        cx: &mut Context<Self>,
+    ) {
+        self.banned.restrictions.update(cx, |restrictions, cx| {
+            restrictions.record_issued(target, issued, cx)
+        });
+    }
+
+    pub(crate) fn note_lifted(&mut self, target: &ViewerTarget, cx: &mut Context<Self>) {
+        let Some(viewer_id) = target.viewer_id.clone() else {
+            return;
+        };
+        let platform = target.platform;
+        self.banned.restrictions.update(cx, |restrictions, cx| {
+            restrictions.apply_unbanned(platform, &viewer_id, cx)
+        });
         if let Some(panel) = &self.banned.panel {
-            panel.update(cx, |panel, cx| panel.note_moderated(platform, cx));
+            panel.update(cx, |panel, cx| {
+                panel.apply_unban(platform, &viewer_id, Ok(()), cx)
+            });
         }
+    }
+
+    pub(crate) fn lift_of(&self, target: &ViewerTarget, cx: &App) -> Option<RestrictionLift> {
+        self.banned.restrictions.read(cx).lift_of(target)
+    }
+
+    fn on_banned_panel_event(
+        &mut self,
+        _panel: Entity<BannedPanel>,
+        event: &BannedPanelEvent,
+        cx: &mut Context<Self>,
+    ) {
+        self.banned
+            .restrictions
+            .update(cx, |restrictions, cx| match event {
+                BannedPanelEvent::Listed {
+                    platform,
+                    since,
+                    restricted,
+                    complete,
+                } => restrictions.apply_listing(*platform, *since, restricted, *complete, cx),
+                BannedPanelEvent::Unbanned {
+                    platform,
+                    viewer_id,
+                } => restrictions.apply_unbanned(*platform, viewer_id, cx),
+            });
     }
 
     pub(crate) fn set_tab(&mut self, tab: ChatTab, cx: &mut Context<Self>) {
@@ -56,9 +131,13 @@ impl ChatView {
             let bus = self.banned.bus.clone();
             let rt_handle = self.services.rt_handle.clone();
             let action_engine = self.services.action_engine.clone();
-            self.banned.panel = Some(cx.new(|cx| {
+            let restrictions = self.banned.restrictions.clone();
+            let panel = cx.new(|cx| {
                 BannedPanel::new(builtins, lifecycle, bus, rt_handle, action_engine, cx)
-            }));
+                    .with_restrictions(restrictions, cx)
+            });
+            self.banned._panel_events = Some(cx.subscribe(&panel, Self::on_banned_panel_event));
+            self.banned.panel = Some(panel);
         }
         cx.notify();
     }
@@ -114,7 +193,8 @@ mod tests {
     use crate::audience::chat::tests::{mount_gated, mount_under_root};
     use crate::audience::chat::viewer_actions::ViewerTarget;
     use crate::test_support::{ClickArea, StubEventLog, click_until, runtime};
-    use forge_components::Toasts;
+    use forge_components::{DurationPick, Toasts};
+    use forge_platform_core::{BanDuration, UnbanAbility, ViewerRestriction};
 
     const PAST_ANY_RELIST_DEBOUNCE: Duration = Duration::from_secs(10);
 
@@ -166,9 +246,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn opening_the_banned_tab_lists_once_and_reopening_it_reuses_the_panel(
-        cx: &mut TestAppContext,
-    ) {
+    fn reopening_the_banned_tab_reuses_the_panel_and_lists_again(cx: &mut TestAppContext) {
         let rt = runtime();
         let source = FakeBans::answering(Vec::new());
         let view = mount_with_bans(cx, &rt, &source);
@@ -183,13 +261,11 @@ mod tests {
         settle(cx, &rt);
 
         assert!(panel_shown(cx, &view));
-        assert_eq!(source.calls(), 1);
+        assert_eq!(source.calls(), 2);
     }
 
     #[gpui::test]
-    fn ban_changes_while_the_feed_tab_is_shown_are_fetched_only_when_banned_is_reopened(
-        cx: &mut TestAppContext,
-    ) {
+    fn ban_changes_while_the_feed_tab_is_shown_fetch_nothing(cx: &mut TestAppContext) {
         let rt = runtime();
         let source = FakeBans::answering(Vec::new());
         let bus = EventBus::new(Arc::new(StubEventLog));
@@ -206,12 +282,8 @@ mod tests {
         settle(cx, &rt);
         cx.executor().advance_clock(PAST_ANY_RELIST_DEBOUNCE);
         settle(cx, &rt);
+
         assert_eq!(source.calls(), 1);
-
-        show(cx, &view, ChatTab::Banned);
-        settle(cx, &rt);
-
-        assert_eq!(source.calls(), 2);
     }
 
     const TWITCH_BAN: &str = "twitch.moderation.ban_user";
@@ -297,94 +369,62 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_successful_card_ban_relists_that_ledger_backed_platform_once_after_the_debounce(
-        cx: &mut TestAppContext,
-    ) {
+    fn a_successful_card_ban_or_timeout_never_relists_the_open_ban_list(cx: &mut TestAppContext) {
         let rt = runtime();
         let m = moderated_view(cx, &rt, SubActionOutcome::Success);
         show(cx, &m.view, ChatTab::Banned);
         settle(cx, &rt);
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (1, 1));
 
         ban(cx, &m.view, PlatformId::YouTube);
-        settle(cx, &rt);
-        assert_eq!(m.youtube.calls(), 1);
-        settle_past_debounce(cx, &rt);
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (2, 1));
-
-        ban(cx, &m.view, PlatformId::Kick);
-        settle_past_debounce(cx, &rt);
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (2, 2));
-    }
-
-    #[gpui::test]
-    fn a_successful_card_timeout_relists_the_platform(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
-
+        ban(cx, &m.view, PlatformId::Twitch);
         m.view.update(cx, |view, cx| {
             view.drawer.update(cx, |drawer, cx| {
-                drawer.timeout_viewer(target(PlatformId::Kick), cx)
-            })
+                drawer.choose_duration(target(PlatformId::Kick), gpui::Point::default(), cx)
+            });
+            view.moderation.update(cx, |moderation, cx| {
+                moderation.pick_duration(DurationPick::Seconds(600), cx)
+            });
         });
         settle_past_debounce(cx, &rt);
 
-        assert_eq!(m.kick.calls(), 2);
+        assert_eq!(
+            (m.twitch.calls(), m.youtube.calls(), m.kick.calls()),
+            (1, 1, 1)
+        );
     }
 
     #[gpui::test]
-    fn a_failed_card_ban_does_not_relist(cx: &mut TestAppContext) {
+    fn a_successful_card_ban_marks_the_viewer_banned_at_once(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
+        let viewer = target(PlatformId::YouTube);
+
+        ban(cx, &m.view, PlatformId::YouTube);
+        settle(cx, &rt);
+
+        assert!(
+            m.view
+                .read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some())
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_card_ban_marks_nothing(cx: &mut TestAppContext) {
         let rt = runtime();
         let m = moderated_view(
             cx,
             &rt,
             SubActionOutcome::Failed(forge_types::VerbatimText::new("denied").into()),
         );
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
+        let viewer = target(PlatformId::YouTube);
 
         ban(cx, &m.view, PlatformId::YouTube);
-        ban(cx, &m.view, PlatformId::Kick);
-        settle_past_debounce(cx, &rt);
-
-        assert_eq!((m.youtube.calls(), m.kick.calls()), (1, 1));
-    }
-
-    #[gpui::test]
-    fn a_successful_twitch_card_ban_never_relists_through_the_moderation_hook(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
-        show(cx, &m.view, ChatTab::Banned);
         settle(cx, &rt);
 
-        ban(cx, &m.view, PlatformId::Twitch);
-        settle_past_debounce(cx, &rt);
-
-        assert_eq!(m.twitch.calls(), 1);
-    }
-
-    #[gpui::test]
-    fn a_card_ban_while_banned_is_hidden_fetches_nothing_until_the_tab_is_shown(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let m = moderated_view(cx, &rt, SubActionOutcome::Success);
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
-        show(cx, &m.view, ChatTab::Feed);
-
-        ban(cx, &m.view, PlatformId::YouTube);
-        settle_past_debounce(cx, &rt);
-        assert_eq!(m.youtube.calls(), 1);
-
-        show(cx, &m.view, ChatTab::Banned);
-        settle(cx, &rt);
-
-        assert_eq!(m.youtube.calls(), 2);
+        assert!(
+            !m.view
+                .read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some())
+        );
     }
 
     #[gpui::test]
@@ -424,13 +464,14 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let rt = runtime();
-        let source = FakeBans::answering(vec![outcome(&["1", "2"], None)]);
+        let source = FakeBans::answering(vec![outcome(&["1", "2"], None); 2]);
         let builtins = registry_with(&[(
             PlatformId::Twitch.integration_id(),
             Some(Arc::clone(&source)),
         )]);
         let bus = EventBus::new(Arc::new(StubEventLog));
-        let (view, vcx) = mount_under_root(cx, &rt, |view| view.with_ban_list(builtins, bus));
+        let (view, vcx) =
+            mount_under_root(cx, &rt, |view, cx| view.with_ban_list(builtins, bus, cx));
 
         click_tab(vcx, &view, ChatTab::Banned);
         settle(vcx, &rt);
@@ -442,5 +483,39 @@ mod tests {
         settle(vcx, &rt);
 
         assert_eq!(stepped_viewer(vcx, &view), ["2"]);
+    }
+
+    #[gpui::test]
+    fn a_lifted_viewer_is_clear_in_the_restriction_model(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (_feed, view) = mount_gated(cx, &rt, None, MockChatHistoryRepo::new());
+        let viewer = target(PlatformId::Twitch);
+        view.update(cx, |view, cx| {
+            view.banned.restrictions.update(cx, |restrictions, cx| {
+                let ticket = restrictions.listing_ticket(PlatformId::Twitch);
+                restrictions.apply_listing(
+                    PlatformId::Twitch,
+                    ticket,
+                    &[ViewerRestriction {
+                        viewer_id: "42".to_owned(),
+                        duration: BanDuration::Permanent,
+                        unban: UnbanAbility::Allowed,
+                    }],
+                    false,
+                    cx,
+                );
+            })
+        });
+        let before = view.read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some());
+
+        view.update(cx, |view, cx| view.note_lifted(&viewer, cx));
+
+        assert_eq!(
+            (
+                before,
+                view.read_with(cx, |view, cx| view.lift_of(&viewer, cx).is_some())
+            ),
+            (true, false)
+        );
     }
 }

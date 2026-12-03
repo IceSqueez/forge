@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::focus_inside_modal;
@@ -5,7 +6,7 @@ use forge_components::{ForgePalette, Icon, ToastKind, icon, pad_tile, tr};
 use forge_soundboard::{NewClip, SoundboardError};
 use forge_storage::{MediaFormat, MediaKind};
 use forge_types::ClipId;
-use gpui::{AnyElement, ClickEvent, Context, Entity, Pixels, Window, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Entity, Window, prelude::*};
 
 use super::SoundboardView;
 use super::keys::unregistered_combo;
@@ -16,7 +17,7 @@ use crate::audio::clip_messages::failure_message;
 use crate::automation::combo_conflict::release_holder;
 use forge_components::PushToast;
 
-const ADD_ICON: Pixels = px(13.0);
+const ADD_ICON: gpui::Rems = design_rems(13.0);
 
 impl SoundboardView {
     fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {

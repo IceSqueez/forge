@@ -43,6 +43,10 @@ const UNCLASSIFIED_KEY: &str = "ui.last_note";
 const BAN_CHANNEL: &str = "channel";
 const LATEST_SLOT: &str = "latest_donation";
 const HISTORY_LIMIT: usize = 100;
+const ALIASED_VIEWER: &str = "aliased-viewer";
+const ALIASED_VIEWER_KEY: &str = "twitch:aliased-viewer";
+const SOURCE_PROVISIONAL_ALIAS: &str = "viewer-a";
+const TARGET_PROVISIONAL_ALIAS: &str = "viewer-b";
 
 type Settings = BTreeMap<String, String>;
 
@@ -124,6 +128,15 @@ fn filter_rule(id: &str, pattern: &str) -> FilterRule {
     }
 }
 
+async fn sight_aliased_viewer(store: &Store) {
+    store
+        .provider
+        .viewer_repo()
+        .record_message(PlatformId::Twitch, ALIASED_VIEWER, ALIASED_VIEWER)
+        .await
+        .unwrap();
+}
+
 async fn seed_source_extras(store: &Store, f: &Fixture) {
     let p = store.provider.as_ref();
     p.globals_repo()
@@ -157,7 +170,11 @@ async fn seed_source_extras(store: &Store, f: &Fixture) {
         .unwrap();
     let voices = p.voice_alias_repo();
     voices
-        .upsert(&alias("viewer-a", "en_US-amy"))
+        .upsert(&alias(ALIASED_VIEWER_KEY, "en_US-amy"))
+        .await
+        .unwrap();
+    voices
+        .upsert(&alias(SOURCE_PROVISIONAL_ALIAS, "en_US-joe"))
         .await
         .unwrap();
     voices
@@ -217,7 +234,7 @@ async fn seed_target_extras(store: &Store, f: &Fixture) -> TargetExtras {
         .await
         .unwrap();
     p.voice_alias_repo()
-        .upsert(&alias("viewer-b", "en_GB-alan"))
+        .upsert(&alias(TARGET_PROVISIONAL_ALIAS, "en_GB-alan"))
         .await
         .unwrap();
     set_settings(
@@ -320,6 +337,7 @@ async fn seed_history(store: &Store, marker: &str) {
             caused_by: None,
             replay: false,
             causation_depth: 0,
+            data_origin: Default::default(),
         })
         .await
         .unwrap();
@@ -552,8 +570,7 @@ async fn config_of(store: &Store) -> ConfigView {
     media.sort();
     let tts = p.tts_filters_repo();
     let voices = p.voice_alias_repo();
-    let mut aliases = voices.list().await.unwrap();
-    aliases.sort_by(|a, b| a.id.as_str().cmp(b.id.as_str()));
+    let aliases = voices.list_portable().await.unwrap();
     ConfigView {
         actions,
         links,
@@ -643,11 +660,13 @@ async fn source_and_target() -> Migration {
     let registries = Registries::real().await;
     let source = Store::open().await;
     let source_fixture = seed(&source).await;
+    sight_aliased_viewer(&source).await;
     seed_source_extras(&source, &source_fixture).await;
     seed_history(&source, "source").await;
     let bundle = export_setup(&source).await;
     let target = Store::open().await;
     let target_fixture = seed(&target).await;
+    sight_aliased_viewer(&target).await;
     let target_extras = seed_target_extras(&target, &target_fixture).await;
     seed_history(&target, "target").await;
     Migration {
@@ -674,6 +693,47 @@ async fn importing_a_setup_makes_the_target_configuration_equal_the_source() {
     m.import().await.unwrap();
 
     assert_eq!(config_of(&m.target).await, config_of(&m.source).await);
+}
+
+#[tokio::test]
+async fn a_setup_carries_id_keyed_voice_aliases_but_no_provisional_ones() {
+    let m = source_and_target().await;
+
+    let staged = stage(&m.target, &m.bundle).await;
+
+    let carried: Vec<&str> = staged
+        .documents()
+        .voices
+        .aliases
+        .iter()
+        .map(|alias| alias.alias_key.as_str())
+        .collect();
+    assert_eq!(carried, [ALIASED_VIEWER_KEY]);
+}
+
+#[tokio::test]
+async fn importing_a_setup_keeps_the_targets_provisional_voice_aliases() {
+    let m = source_and_target().await;
+
+    m.import().await.unwrap();
+
+    let kept: BTreeSet<String> = m
+        .target
+        .provider
+        .voice_alias_repo()
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|alias| alias.alias_key)
+        .collect();
+    assert_eq!(
+        kept,
+        BTreeSet::from([
+            ALIASED_VIEWER_KEY.to_owned(),
+            TARGET_PROVISIONAL_ALIAS.to_owned()
+        ])
+    );
 }
 
 #[tokio::test]

@@ -1,19 +1,19 @@
 use gpui::{
-    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    Rgba, StatefulInteractiveElement, Styled, Window, div, px,
+    App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Rems, RenderOnce,
+    Rgba, StatefulInteractiveElement, Styled, Window, div,
 };
 
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
-use crate::tokens::{Radius, radius};
+use crate::tokens::{Radius, design_rems, radius};
 
 type ToggleClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-const TRACK_WIDTH: Pixels = px(32.0);
-const TRACK_HEIGHT: Pixels = px(18.0);
-const THUMB_SIZE: Pixels = px(14.0);
-const THUMB_INSET: Pixels = px(2.0);
-const THUMB_ON_OFFSET: Pixels = px(16.0);
+const TRACK_WIDTH: Rems = design_rems(32.0);
+const TRACK_HEIGHT: Rems = design_rems(18.0);
+const THUMB_SIZE: Rems = design_rems(14.0);
+const THUMB_INSET: Rems = design_rems(2.0);
+const THUMB_ON_OFFSET: Rems = design_rems(16.0);
 
 #[derive(Clone, Copy)]
 pub(crate) struct ToggleColors {

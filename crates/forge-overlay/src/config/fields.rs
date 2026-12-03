@@ -14,7 +14,7 @@ pub(crate) fn shared_fields() -> Vec<SectionedField> {
             FormField::Text {
                 key: HEADLINE,
                 label: "Headline",
-                placeholder: "Thanks for the sub!",
+                placeholder: "e.g. %user_name% subscribed",
             },
         ),
         delivered_in(
@@ -22,7 +22,7 @@ pub(crate) fn shared_fields() -> Vec<SectionedField> {
             FormField::Text {
                 key: SUBLINE,
                 label: "Subline",
-                placeholder: "Three months subscribed",
+                placeholder: "e.g. Welcome to the crew",
             },
         ),
     ];
@@ -137,7 +137,7 @@ pub(crate) fn author_field() -> SectionedField {
         FormField::Text {
             key: AUTHOR,
             label: "Author",
-            placeholder: "PixelPal",
+            placeholder: "e.g. %user_name%",
         },
     )
 }
@@ -148,7 +148,7 @@ pub(crate) fn author_color_field() -> SectionedField {
         FormField::Text {
             key: AUTHOR_COLOR,
             label: "Name color",
-            placeholder: "#f9e2af",
+            placeholder: "e.g. #f9e2af",
         },
     )
 }
@@ -159,7 +159,7 @@ pub(crate) fn badges_field() -> SectionedField {
         FormField::Text {
             key: BADGES,
             label: "Badges",
-            placeholder: "MOD",
+            placeholder: "e.g. MOD",
         },
     )
 }
@@ -170,7 +170,7 @@ pub(crate) fn message_field() -> SectionedField {
         FormField::Text {
             key: MESSAGE,
             label: "Message",
-            placeholder: "hey chat!",
+            placeholder: "e.g. %message_text%",
         },
     )
 }
@@ -181,7 +181,7 @@ pub(crate) fn chat_platform_field() -> SectionedField {
         FormField::Text {
             key: PLATFORM,
             label: "Platform",
-            placeholder: "twitch",
+            placeholder: "e.g. twitch",
         },
     )
 }
@@ -192,7 +192,7 @@ pub(crate) fn chat_message_id_field() -> SectionedField {
         FormField::Text {
             key: MESSAGE_ID,
             label: "Message ID",
-            placeholder: "%message_id%",
+            placeholder: "e.g. %message_id%",
         },
     )
 }
@@ -203,7 +203,7 @@ pub(crate) fn chat_user_id_field() -> SectionedField {
         FormField::Text {
             key: USER_ID,
             label: "User ID",
-            placeholder: "%user_id%",
+            placeholder: "e.g. %user_id%",
         },
     )
 }
@@ -214,7 +214,7 @@ pub(crate) fn chat_event_field() -> SectionedField {
         FormField::Text {
             key: EVENT,
             label: "Event",
-            placeholder: "Raid",
+            placeholder: "e.g. Raid",
         },
     )
 }
@@ -225,7 +225,7 @@ pub(crate) fn chat_avatar_field() -> SectionedField {
         FormField::Text {
             key: AVATAR,
             label: "Avatar",
-            placeholder: "https://static-cdn.jtvnw.net/...",
+            placeholder: "e.g. https://static-cdn.jtvnw.net/...",
         },
     )
 }
@@ -370,7 +370,7 @@ pub(crate) fn label_field() -> SectionedField {
         FormField::Text {
             key: LABEL,
             label: "Label",
-            placeholder: "Sub goal",
+            placeholder: "e.g. Sub goal",
         },
     )
 }
@@ -381,7 +381,7 @@ pub(crate) fn value_field() -> SectionedField {
         FormField::Text {
             key: VALUE,
             label: "Current value",
-            placeholder: "42",
+            placeholder: "e.g. 42",
         },
     )
 }
@@ -392,7 +392,7 @@ pub(crate) fn target_field() -> SectionedField {
         FormField::Text {
             key: TARGET,
             label: "Target",
-            placeholder: "100",
+            placeholder: "e.g. 100",
         },
     )
 }
@@ -447,7 +447,7 @@ pub(crate) fn placeholder_field() -> SectionedField {
         FormField::Text {
             key: PLACEHOLDER,
             label: "Empty text",
-            placeholder: "No donations yet",
+            placeholder: "e.g. No donations yet",
         },
     )
 }

@@ -836,7 +836,7 @@ async fn first_event_from(server: &MockServer) -> Event {
 }
 
 #[tokio::test]
-async fn tombstone_emits_message_deleted_with_message_id_and_deleted_mark() {
+async fn tombstone_emits_message_deleted_carrying_only_the_delete_moderation_action() {
     let server = MockServer::start().await;
     mount_broadcast_mock(&server, broadcast_response("chat-del")).await;
     mount_chat_mock(
@@ -849,13 +849,7 @@ async fn tombstone_emits_message_deleted_with_message_id_and_deleted_mark() {
 
     assert_eq!(event.kind, "youtube.chat.message_deleted");
     assert_eq!(event.payload["message_id"].as_str().unwrap(), "del-1");
-
-    let chat: ChatPayload =
-        serde_json::from_value(event.payload[ChatPayload::KEY].clone()).unwrap();
-    assert!(chat.moderation.deleted);
-    assert!(!chat.moderation.banned);
-    assert!(!chat.moderation.timed_out);
-
+    assert!(event.payload.get(ChatPayload::KEY).is_none());
     assert_eq!(
         moderation_action(&event),
         ChatModerationAction::DeleteMessage {
@@ -872,7 +866,7 @@ fn moderation_action(event: &Event) -> ChatModerationAction {
 }
 
 #[tokio::test]
-async fn a_temporary_ban_names_the_channel_to_time_out_and_a_permanent_one_to_ban() {
+async fn a_ban_carries_only_the_remove_user_action_timing_out_temporary_and_banning_permanent() {
     for (item, removal) in [
         (
             banned_item("ban-t", "Troll", "temporary", json!(600)),
@@ -889,6 +883,10 @@ async fn a_temporary_ban_names_the_channel_to_time_out_and_a_permanent_one_to_ba
 
         let event = first_event_from(&server).await;
 
+        assert!(
+            event.payload.get(ChatPayload::KEY).is_none(),
+            "{removal:?} must not render as a chat line"
+        );
         assert_eq!(
             moderation_action(&event),
             ChatModerationAction::RemoveUser {

@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Corners, Element, ElementId, ElementInputHandler, Entity, Font, FontStyle,
-    GlobalElementId, Hsla, IntoElement, LayoutId, Pixels, Point, ShapedLine, SharedString, Style,
-    TextAlign, TextRun, Window, fill, point, px, relative, size,
+    GlobalElementId, Hsla, IntoElement, LayoutId, Pixels, Point, Rems, ShapedLine, SharedString,
+    Style, TextAlign, TextRun, Window, fill, point, px, relative, size,
 };
 
 use super::CodeEditor;
@@ -12,13 +12,13 @@ use super::layout::{LineShape, TextMetrics, line_end_point, row_segments};
 use crate::palette::{ForgePalette, with_alpha};
 use crate::text_drag::paint_drag_tracking;
 use crate::text_editing::{CARET_WIDTH, COMPOSITION_UNDERLINE, SELECTION_ALPHA};
-use crate::tokens::{BORDER_THIN, Spacing, spacing};
+use crate::tokens::{BORDER_THIN, Spacing, at_window_rem, design_rems, spacing};
 
-pub(super) const PAD_Y: Pixels = px(10.0);
-const TEXT_PAD_X: Pixels = px(14.0);
-const GUTTER_PAD_L: Pixels = px(14.0);
-const GUTTER_PAD_R: Pixels = px(10.0);
-const GUTTER_ACCENT_W: Pixels = px(2.0);
+pub(super) const PAD_Y: Rems = design_rems(10.0);
+const TEXT_PAD_X: Rems = design_rems(14.0);
+const GUTTER_PAD_L: Rems = design_rems(14.0);
+const GUTTER_PAD_R: Rems = design_rems(10.0);
+const GUTTER_ACCENT_W: Rems = design_rems(2.0);
 const GUTTER_MARK: &str = "\u{25cf}";
 const MIN_GUTTER_DIGITS: usize = 2;
 const OVERSCAN_LINES: usize = 4;
@@ -103,10 +103,18 @@ impl CodeEditor {
             .ch_advance(font_id, font_size)
             .unwrap_or(font_size * FALLBACK_ADVANCE_RATIO);
         let (gutter_width, text_pad_x) = if self.compact {
-            (px(0.0), spacing(Spacing::Sm, self.density))
+            (
+                px(0.0),
+                at_window_rem(spacing(Spacing::Sm, self.density), window),
+            )
         } else {
             let digits = self.lines.len().to_string().len().max(MIN_GUTTER_DIGITS);
-            (GUTTER_PAD_L + advance * digits + GUTTER_PAD_R, TEXT_PAD_X)
+            (
+                at_window_rem(GUTTER_PAD_L, window)
+                    + advance * digits
+                    + at_window_rem(GUTTER_PAD_R, window),
+                at_window_rem(TEXT_PAD_X, window),
+            )
         };
         let text_left = gutter_width + text_pad_x;
         let wrap_width = (bounds.size.width - text_left - text_pad_x).max(advance);
@@ -301,7 +309,7 @@ impl CodeEditor {
                         viewport.bounds.left(),
                         viewport.origin_y + self.geometry.top(index),
                     ),
-                    size(GUTTER_ACCENT_W, viewport.line_height),
+                    size(self.at_rem(GUTTER_ACCENT_W), viewport.line_height),
                 )
             })
             .collect()
@@ -404,7 +412,9 @@ impl CodeEditor {
                 let label = shape_label(text, color, FontStyle::Normal, viewport, window);
                 PaintLabel {
                     origin: point(
-                        viewport.bounds.left() + gutter_width - GUTTER_PAD_R - label.width(),
+                        viewport.bounds.left() + gutter_width
+                            - self.at_rem(GUTTER_PAD_R)
+                            - label.width(),
                         viewport.origin_y + self.geometry.top(index),
                     ),
                     label,

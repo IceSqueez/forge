@@ -296,6 +296,11 @@ settings_appearance_density_spacious = Простора
 settings_appearance_density_spacious_hint = Більше повітря між елементами
 settings_theme_persist_failed = Не вдалося зберегти тему
 settings_density_persist_failed = Не вдалося зберегти щільність інтерфейсу
+settings_appearance_scale_label = Масштаб інтерфейсу
+settings_appearance_scale_hint = Збільшує або зменшує текст і елементи керування на цьому комп'ютері - застосовується одразу
+settings_appearance_scale_reset = Скинути до 100%
+settings_interface_zoom_persist_failed = Не вдалося зберегти масштаб інтерфейсу
+interface_zoom_percent = { $percent }%
 settings_check_updates_failed = Не вдалося відкрити сторінку релізів
 settings_appearance_fonts_label = Шрифти
 settings_appearance_theme_hint = Який вигляд матиме Forge
@@ -553,6 +558,7 @@ backup_schedule_failure_disk_full = диск заповнено
 backup_schedule_failure_inside_scope = тека резервних копій лежить у теці даних
 backup_schedule_failure_key_missing = немає ключа пароля розкладу
 backup_schedule_failure_key_unreadable = збережений ключ пароля розкладу пошкоджено, задайте пароль знову
+backup_schedule_failure_key_outdated = ключ резервних копій має застарілий тип, оновіть його кнопкою «Оновити ключ» у налаштуваннях розкладу копій
 backup_schedule_failure_snapshot_failed = не вдалося записати копію
 backup_schedule_failure_state_not_saved = копію записано, але не вдалося зберегти її стан
 backup_schedule_failure_interrupted = створення копії перервано
@@ -618,6 +624,13 @@ backup_schedule_change_current_placeholder = Введіть поточний п�
 backup_schedule_change_new_label = Новий пароль
 backup_schedule_change_wrong_current = Поточний пароль неправильний
 backup_schedule_change_done = Пароль розкладу змінено
+backup_schedule_renew_btn = Оновити ключ
+backup_schedule_renew_notice = Оновіть ключ резервних копій. Копії за розкладом не створюватимуться, доки ви один раз не підтвердите пароль розкладу.
+backup_schedule_renew_title = Оновлення ключа резервних копій
+backup_schedule_renew_subtitle = Копії за розкладом тепер використовують надійніший тип ключа
+backup_schedule_renew_warning = Пароль лишається тим самим. Попередні копії за розкладом і далі відкриваються ним.
+backup_schedule_renew_confirm_btn = Оновити
+backup_schedule_renew_done = Ключ резервних копій оновлено
 safety_copies_label = Страхувальні копії
 safety_copies_hint = Копії, які forge робить сам перед відновленням, імпортом пакета чи налаштувань і оновленням, щоб можна було повернутися назад.
 safety_copies_mode_keep_newest = Зберігати найновіші
@@ -735,13 +748,22 @@ settings_storage_per_viewer_limit_label = Історія чату на гляд�
 settings_storage_per_viewer_limit_hint = Скільки останніх повідомлень кожного глядача зберігати в базі даних.
 settings_storage_per_viewer_limit_custom = Своє
 settings_storage_per_viewer_limit_unlimited = Без ліміту
-settings_storage_per_viewer_limit_unlimited_hint = База даних росте без обмежень.
+settings_storage_per_viewer_limit_unlimited_hint = { $days ->
+    [one] Без ліміту кількості - повідомлення, старші за { $days } день, однаково видаляються.
+    [few] Без ліміту кількості - повідомлення, старші за { $days } дні, однаково видаляються.
+   *[other] Без ліміту кількості - повідомлення, старші за { $days } днів, однаково видаляються.
+}
 settings_storage_display_limit_label = Показувати при відкритті чату
 settings_storage_display_limit_hint = Скільки останніх повідомлень показує чат; старіші зникають. Діє після перезапуску.
 settings_storage_retention_label = Зберігання журналу подій
-settings_storage_retention_hint = Скільки днів зберігати журнал подій у базі даних.
+settings_storage_retention_hint = Скільки днів зберігати журнал подій у базі даних - від { $min } до { $max }.
 settings_storage_history_retention_label = Зберігання історії дій
-settings_storage_history_retention_hint = Скільки днів зберігати історію запусків дій у базі даних - щонайменше { $min }.
+settings_storage_history_retention_hint = Скільки днів зберігати історію запусків дій у базі даних - від { $min } до { $max }.
+settings_storage_platform_data_notice = { $days ->
+    [one] Дані з Twitch, YouTube і Kick зберігаються щонайбільше { $days } день, незалежно від лімітів вище.
+    [few] Дані з Twitch, YouTube і Kick зберігаються щонайбільше { $days } дні, незалежно від лімітів вище.
+   *[other] Дані з Twitch, YouTube і Kick зберігаються щонайбільше { $days } днів, незалежно від лімітів вище.
+}
 
 ## Налаштування → панель черг
 
@@ -760,6 +782,9 @@ settings_shortcuts_action_new_action = Нова дія
 settings_shortcuts_action_toggle_live_chat = Перемкнути живий чат
 settings_shortcuts_action_toggle_event_feed = Перемкнути стрічку подій
 settings_shortcuts_action_run_script = Запустити скрипт
+settings_shortcuts_action_zoom_in = Збільшити масштаб
+settings_shortcuts_action_zoom_out = Зменшити масштаб
+settings_shortcuts_action_zoom_reset = Скинути масштаб
 settings_shortcuts_unbound = Не призначено
 settings_shortcuts_load_failed = Не вдалося завантажити збережені скорочення, тому редагування вимкнено, щоб їх зберегти: { $reason }
 settings_shortcuts_capture_prompt = Натисніть скорочення... Esc для скасування
@@ -1820,6 +1845,7 @@ tts_aliases_form_blocked_note = Не озвучувати - налаштуван
 tts_aliases_delete_title = Видалити голосовий аліас?
 tts_aliases_delete_body = { $viewer } повернеться до типової стратегії призначення голосу.
 tts_aliases_viewer_taken = Цей глядач уже має голосовий псевдонім - редагуйте його.
+tts_aliases_youtube_viewer_unknown = Імена на YouTube не унікальні - глядач має вже писати в чат. Оберіть його зі списку глядачів або вкажіть ID каналу.
 common_delete = Видалити
 common_undo = Відмінити
 
@@ -2355,9 +2381,12 @@ chat_drawer_whisper_send = Надіслати
 chat_drawer_whisper_cancel = Скасувати
 chat_drawer_set_tts_voice = Встановити голос TTS...
 chat_drawer_block_tts = Заблокувати TTS
-chat_drawer_timeout = Таймаут 10 хв
-chat_drawer_ban = Заблокувати в каналі
 chat_stat_messages = ПОВІДОМЛЕННЯ
+chat_stat_messages_window = { $days ->
+    [one] Повідомлень за останній день
+    [few] Повідомлень за останні { $days } дні
+   *[other] Повідомлень за останні { $days } днів
+}
 chat_stat_sub = ПІДПИСКА
 chat_stat_sub_yes = Так
 chat_stat_follow = ФОЛОУ
@@ -2372,7 +2401,6 @@ chat_drawer_shoutout_sent = Shoutout надіслано
 chat_drawer_shoutout_failed = Помилка shoutout: { $error }
 chat_drawer_whisper_sent = Шепіт надіслано
 chat_drawer_whisper_failed = Помилка шепоту: { $error }
-chat_drawer_timeout_sent = Глядача заблоковано на 10 хв
 chat_drawer_timeout_failed = Помилка таймауту: { $error }
 chat_drawer_ban_sent = Глядача забанено
 chat_drawer_ban_failed = Помилка бану: { $error }
@@ -2380,17 +2408,17 @@ chat_drawer_block_tts_sent = Глядача заблоковано в TTS
 chat_drawer_block_tts_failed = Помилка блокування TTS: { $error }
 chat_drawer_tts_voice_saved = Голос TTS збережено
 chat_drawer_tts_voice_failed = Не вдалося встановити голос TTS: { $error }
-chat_ctx_timeout_10m = Таймаут 10 хв
-chat_ctx_timeout_1h = Таймаут 1 година
-chat_ctx_timeout_2w = Таймаут 2 тижні
 chat_ctx_ban = Бан
+chat_timeout_or_ban = Таймаут або бан...
+chat_timeout_sent = Глядачу дано таймаут на { $duration }
+chat_timeout_limit_platform = { $platform } дозволяє до { $limit }
+chat_timeout_limit_forge = forge дозволяє до { $limit }
 chat_ban_confirm_title = Забанити цього глядача?
 chat_ban_confirm_message = { $name } отримає бан на каналі. Зняти його можна пізніше на вкладці "Забанені".
 chat_export_header = Журнал чату forge · експортовано { $when } · рядків: { $lines }
 chat_export_done = Журнал чату збережено: { $file }
 chat_export_failed = Не вдалося зберегти журнал чату: { $error }
 chat_export_open_folder = Відкрити папку
-chat_ctx_timeout_sent = Таймаут застосовано
 chat_reply = Відповісти
 chat_reply_title = Відповідь для @{ $recipient }
 chat_reply_placeholder = Введіть відповідь...
@@ -2405,9 +2433,19 @@ chat_banned_col_banned = Бан
 chat_banned_col_expires = Діє до
 chat_banned_permanent = Назавжди
 chat_banned_until = до { $time }
+chat_restriction_banned = Бан
+chat_restriction_banned_permanently = Заблоковано назавжди
+chat_restriction_banned_permanently_as_recorded = Заблоковано назавжди - як записав forge
+chat_restriction_timed_out_until = Тайм-аут до { $time }
+chat_restriction_status_not_connected = { $platform } не підключено - значки бану й тайм-ауту з'являться після підключення
+chat_restriction_status_missing_permission = { $platform } не надав дозволу читати бани - підключіться знову, щоб бачити значки бану й тайм-ауту
 chat_banned_unban = Розбанити
 chat_banned_unban_failed = Не вдалося розбанити: { $error }
 chat_banned_outside_forge = Забанено поза forge - зніміть бан у YouTube Studio
+chat_lift_timeout = Зняти таймаут
+chat_lift_timeout_failed = Не вдалося зняти таймаут: { $error }
+chat_timeout_removed = Таймаут знято
+chat_viewer_unbanned = Глядача розбанено
 chat_banned_loading = Завантаження банів...
 chat_banned_empty = Активних банів немає
 chat_banned_load_more = Завантажити ще
@@ -2599,11 +2637,18 @@ script_editor_run_input_placeholder_example = Введіть значення { 
 ## Integration detail - OBS / quick-action
 
 builtin_disconnect_confirm_hint = Вас буде відключено, і потрібно буде підключитися повторно вручну. Живі події від цієї інтеграції перестануть надходити до цього моменту.
+integration_sign_out_age_out_hint = { $days ->
+    [one] Вихід відкликає доступ forge до { $name }. Уже збережені для нього дані видаляються через { $days } день, як і всі дані платформ. Живі події від { $name } перестануть надходити.
+    [few] Вихід відкликає доступ forge до { $name }. Уже збережені для нього дані видаляються через { $days } дні, як і всі дані платформ. Живі події від { $name } перестануть надходити.
+   *[other] Вихід відкликає доступ forge до { $name }. Уже збережені для нього дані видаляються через { $days } днів, як і всі дані платформ. Живі події від { $name } перестануть надходити.
+}
+integration_sign_out_erase_hint = Вихід відкликає доступ forge до { $name } і видаляє збережені для нього повідомлення чату, глядачів, бани та події. Це незворотно. Живі події від { $name } перестануть надходити.
 integration_disconnect_title = Відключити інтеграцію
 integration_settings_coming_soon = Налаштування зʼявляться згодом
 integration_control_failed = Команда керування не виконалася
 integration_sign_out_failed = Не вдалося вийти з { $name }: збережені облікові дані не вдалося видалити
 integration_sign_out_still_connected = Вихід із { $name } виконано, але поточне підключення не вдалося закрити. Перезапустіть forge, якщо воно залишиться активним.
+integration_sign_out_data_erasure_pending = Вихід із { $name } виконано, але збережені для нього дані поки не вдалося видалити. forge спробує ще раз під час наступного запуску.
 integration_signing_out = Вихід...
 integration_quick_action_failed = Швидка дія не виконалася
 integration_row_action_failed = Не вдалося виконати дію рядка: { $error }
@@ -2612,6 +2657,9 @@ integration_quick_action_na = Н/Д
 integration_quick_action_not_live = Недоступно в поточному стані
 integration_status_authenticated = Автентифіковано
 integration_token_expires_in = термін токена спливає через { $time }
+integration_limitation_title = { $integration } - { $reason }
+integration_limitation_resets_in = Скидання через { $time }, о { $at }
+integration_limitation_resetting = Скидається зараз - чекаємо підтвердження від { $integration }
 integration_viewers_delta = { $delta } за останні { $window }
 integration_qa_filter_placeholder = Фільтрувати дії...
 integration_qa_no_matches = Немає дій за фільтром
@@ -3450,6 +3498,8 @@ overlays_bindings_field_user_id = Ідентифікатор користува�
 overlays_bindings_field_event = Подія стриму
 overlays_bindings_field_avatar = Аватар
 overlays_panel_section_content = Вміст
+overlays_panel_section_preview_sample = Зразок для перегляду
+overlays_panel_section_opening_content = Доки дія не надішле
 overlays_panel_section_text = Текст
 overlays_panel_section_card = Картка
 overlays_panel_section_placement = Розміщення
@@ -3832,11 +3882,11 @@ overlays_alert_card_max_width = Макс. ширина картки
 overlays_alert_card_max_height = Макс. висота картки
 overlays_alert_text_overflow = Переповнення тексту
 overlays_alert_text_overflow_hint = Текст, що не вміщується в картку, або переноситься на нові рядки, або обрізається трикрапкою в один рядок.
-overlays_content_headline_hint = Типовий текст. Використовується, лише коли крок «Надіслати в оверлей» лишає заголовок порожнім.
-overlays_content_headline_kept_hint = Типовий текст, видно, доки крок «Надіслати в оверлей» не надішле свій. Використовується, лише коли крок лишає заголовок порожнім.
-overlays_content_subline_hint = Типовий текст. Використовується, лише коли крок «Надіслати в оверлей» лишає підрядок порожнім.
-overlays_content_subline_kept_hint = Типовий текст, видно, доки крок «Надіслати в оверлей» не надішле свій. Використовується, лише коли крок лишає підрядок порожнім.
-overlays_content_default_placeholder = Без типового тексту
+overlays_content_headline_hint = Зразковий текст для «Перегляд зі зразком» і «Повний тестовий показ». Справжній показ містить лише те, що надсилає крок «Надіслати в оверлей»; порожній заголовок у кроці лишається порожнім.
+overlays_content_headline_kept_hint = Видно після підключення, доки крок «Надіслати в оверлей» не надішле свій, і використовується в «Перегляд зі зразком» і «Повний тестовий показ». Порожній заголовок у кроці лишається порожнім.
+overlays_content_subline_hint = Зразковий текст для «Перегляд зі зразком» і «Повний тестовий показ». Справжній показ містить лише те, що надсилає крок «Надіслати в оверлей»; порожній підрядок у кроці лишається порожнім.
+overlays_content_subline_kept_hint = Видно після підключення, доки крок «Надіслати в оверлей» не надішле свій, і використовується в «Перегляд зі зразком» і «Повний тестовий показ». Порожній підрядок у кроці лишається порожнім.
+overlays_content_default_placeholder = Без зразкового тексту
 opt_text_overflow__wrap = Переносити
 opt_text_overflow__ellipsis = Обрізати трикрапкою
 overlays_chat_row_limit = Скільки повідомлень тримати
@@ -4249,6 +4299,8 @@ field_label_overlay__show_sound = Звук для цього показу
 actions_overlay_show_sound_own = Власний звук оверлея
 actions_chat_target_every_platform = Усі підключені платформи
 actions_overlay_show_media_helper = Якщо порожньо, діє налаштування самого оверлея.
+actions_overlay_content_helper = Оверлей показує саме те, що надсилають ці поля - порожнє поле лишається порожнім.
+actions_overlay_content_blank_warning = Усі поля тут порожні, тож цей крок нічого не покаже в оверлеї.
 field_label_obs__filter = Назва фільтра
 field_label_obs__enabled = Увімкнено
 field_label_vtube__expression_file = Вираз
@@ -4410,6 +4462,11 @@ overlays_wire_toast_already = Цей оверлей уже показуєтьс�
 overlays_wire_fires_on = Спрацьовує на { $triggers }
 overlays_wire_fires_untriggered = Дії надсилають до цього оверлея, але жодна подія їх ще не запускає.
 overlays_wire_action_disabled = вимкнено
+overlays_wire_run = Запустити
+overlays_run_linked = Запустити пов'язану дію
+overlays_run_linked_hint_one = Запускає дію, що надсилає в цей оверлей, з тестовими значеннями її тригера.
+overlays_run_linked_hint_several = У цей оверлей надсилають кілька дій - запусти одну зі списку під переглядом.
+overlays_run_linked_hint_none = Жодна дія ще не надсилає в цей оверлей - скористайся "Показати на подію...", щоб під'єднати.
 overlays_wire_overlay_off = Цей оверлей вимкнено, тож поки він вимкнений, нічого не показується.
 overlays_wire_section_action = Дія
 overlays_wire_mode_new = Нова дія

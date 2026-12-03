@@ -1,6 +1,7 @@
 use crate::shared::option_choices::ChoiceOption;
 use forge_components::Density;
 use forge_components::Radius;
+use forge_components::design_rems;
 use forge_components::radius;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,13 +20,11 @@ use forge_speech_types::ENGINE_VOICE_OPTIONS_KEY;
 use forge_storage::{OverlayConfig, OverlayId};
 use forge_types::ClipId;
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, Pixels, Rgba, SharedString, Subscription,
+    AnyElement, App, Context, Entity, EventEmitter, Pixels, Rems, Rgba, SharedString, Subscription,
     Window, div, prelude::*, px,
 };
 
-use super::base_sections::{
-    BaseEvent, BaseState, FIELD_SECTIONS, base_hint, base_label, hinted, section_heading,
-};
+use super::base_sections::{BaseEvent, BaseState, FIELD_SECTIONS, base_hint, base_label, hinted};
 use super::color_choice::{ColorChoices, settle_background_choice, stored_color_tint};
 use super::icon_choice::{IconImage, icon_field_row};
 use super::latest_section::LatestState;
@@ -41,16 +40,16 @@ use crate::shared::config_form::{
 };
 use crate::shared::repo_failure::RepoFailure;
 
-const PANE_W: Pixels = px(246.0);
+const PANE_W: Rems = design_rems(246.0);
 const PANE_PAD: Pixels = px(14.0);
 
-pub(super) const SECTION_GAP: Pixels = px(10.0);
-pub(super) const SECTION_TOP_GAP: Pixels = px(16.0);
+pub(super) const SECTION_GAP: Rems = design_rems(10.0);
+pub(super) const SECTION_TOP_GAP: Rems = design_rems(16.0);
 pub(super) const FIELD_GAP: Pixels = px(12.0);
 
 pub(super) const NOTICE_PAD: Pixels = px(9.0);
-pub(super) const NOTICE_RADIUS: Pixels = radius(Radius::Sm);
-pub(super) const NOTICE_LINE_H: Pixels = px(15.0);
+pub(super) const NOTICE_RADIUS: Rems = radius(Radius::Sm);
+pub(super) const NOTICE_LINE_H: Rems = design_rems(15.0);
 
 const SLIDE_SETTLE: Duration = Duration::from_millis(400);
 
@@ -310,11 +309,15 @@ impl OverlayPropertyPanel {
         &self.overlay_id
     }
 
-    pub(super) fn pending_config(&self, cx: &App) -> OverlayConfig {
+    pub(super) fn edited_config(&self, cx: &App) -> OverlayConfig {
         let mut buffer = self.defaults.clone();
         buffer.extend(with_split_accent(&self.stored));
         collect_field_values(&self.fields, &mut buffer, cx);
-        sparse_overrides(&self.defaults, &buffer)
+        buffer
+    }
+
+    pub(super) fn pending_config(&self, cx: &App) -> OverlayConfig {
+        sparse_overrides(&self.defaults, &self.edited_config(cx))
     }
 
     pub(super) fn emit_save(&mut self, cx: &mut Context<Self>) {
@@ -658,7 +661,7 @@ impl OverlayPropertyPanel {
                 .flex_col()
                 .pt(SECTION_TOP_GAP)
                 .child(div().pb(SECTION_GAP).child(section_label(
-                    section_heading(section).to_uppercase(),
+                    self.base.heading_of(section).to_uppercase(),
                     palette,
                     cx,
                 )));
@@ -1845,7 +1848,7 @@ pub(crate) mod tests {
             HashMap::new(),
         );
         let (panel, vcx) = cx.add_window_view(|_window, cx| OverlayPropertyPanel::new(launch, cx));
-        vcx.simulate_resize(gpui::size(PANE_W, px(PANEL_H)));
+        vcx.simulate_resize(gpui::size(forge_components::design_px(PANE_W), px(PANEL_H)));
         let heard = vcx.update(|_window, cx| {
             panel.update(cx, |panel, cx| {
                 panel.adopt_base(
@@ -2054,9 +2057,10 @@ pub(crate) mod tests {
             .map(|(section, key, _)| probe(*section, key))
             .collect();
         let shown = show_specs(cx, OverlayConfig::new(), declared_backwards);
-        shown
-            .vcx
-            .simulate_resize(gpui::size(PANE_W, px(TALL_PANEL_H)));
+        shown.vcx.simulate_resize(gpui::size(
+            forge_components::design_px(PANE_W),
+            px(TALL_PANEL_H),
+        ));
         shown.vcx.run_until_parked();
 
         let tops: Vec<(&str, Pixels)> = PROBES_IN_PANEL_ORDER
@@ -2112,6 +2116,31 @@ pub(crate) mod tests {
                 (ConfigSection::Timing, true),
             ],
             "only the sections holding a field, plus timing with its test fire, may show"
+        );
+    }
+
+    #[gpui::test]
+    fn the_edited_config_carries_an_unsaved_edit_over_every_default_while_the_pending_one_stays_sparse(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::new(cx, OverlayConfig::new());
+        fixture.type_into(cx, HEADLINE, EDITED_HEADLINE);
+
+        let (edited, pending) = fixture.panel().update(cx, |panel, cx| {
+            (panel.edited_config(cx), panel.pending_config(cx))
+        });
+
+        assert_eq!(
+            edited,
+            config(&[
+                (HEADLINE, Variant::String(EDITED_HEADLINE.into())),
+                (TEXT_COLOR, Variant::String("mauve".into())),
+                (BORDER_COLOR, Variant::String("mauve".into())),
+            ])
+        );
+        assert_eq!(
+            pending,
+            config(&[(HEADLINE, Variant::String(EDITED_HEADLINE.into()))])
         );
     }
 }

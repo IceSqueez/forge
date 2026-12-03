@@ -4,10 +4,12 @@ use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
-    KeyActivated, Radius, Spacing, card, icon, radius, spacing, tooltip_builder, tr,
+    KeyActivated, Radius, Spacing, card, design_rems, icon, radius, spacing, tooltip_builder, tr,
 };
 use forge_types::Secret;
-use gpui::{AnyElement, App, ClickEvent, Context, Div, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Div, Rems, div, prelude::*, px};
+
+const CREDENTIAL_COLUMN_MIN_W: Rems = design_rems(260.0);
 
 pub(super) fn mono_field(palette: &ForgePalette, density: Density, cx: &App) -> Div {
     div()
@@ -92,18 +94,19 @@ impl ServerConsoleView {
         let row = div()
             .w_full()
             .flex()
+            .flex_wrap()
             .items_start()
             .gap(spacing(Spacing::Md, density))
             .child(
                 div()
                     .flex_1()
-                    .min_w(px(0.0))
+                    .min_w(CREDENTIAL_COLUMN_MIN_W)
                     .child(self.bind_column(palette, density, cx)),
             )
             .child(
                 div()
                     .flex_1()
-                    .min_w(px(0.0))
+                    .min_w(CREDENTIAL_COLUMN_MIN_W)
                     .child(self.token_column(palette, density, cx)),
             );
 

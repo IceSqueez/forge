@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 use std::collections::BTreeMap;
 
 use forge_components::{
@@ -17,7 +19,7 @@ use gpui::{
 
 use crate::shared::user_text::user_text_string;
 
-const MULTILINE_H: Pixels = px(80.0);
+const MULTILINE_H: Rems = design_rems(80.0);
 const CHOICE_GAP: Pixels = px(8.0);
 
 pub(crate) enum ChoiceState {

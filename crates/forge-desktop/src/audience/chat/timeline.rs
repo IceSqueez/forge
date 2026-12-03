@@ -39,6 +39,7 @@ pub(super) struct ChatTimeline {
     pub(super) last_seen_seq: u64,
     pub(super) chat_list: ListState,
     _feed_obs: Subscription,
+    _feed_erased: Subscription,
     _search_sub: Subscription,
 }
 
@@ -54,6 +55,7 @@ impl ChatTimeline {
         let search = SearchState::new(cx, tr!("chat_search_placeholder"));
         let search_sub = cx.subscribe(search.field(), Self::on_search_event);
         let feed_obs = cx.observe(&feed, Self::on_feed_changed);
+        let feed_erased = cx.subscribe(&feed, Self::on_feed_erased);
         let last_seen_seq = feed.read(cx).end_seq();
 
         let chat_list = ListState::new(0, ListAlignment::Top, LIST_OVERDRAW);
@@ -86,6 +88,7 @@ impl ChatTimeline {
             last_seen_seq,
             chat_list,
             _feed_obs: feed_obs,
+            _feed_erased: feed_erased,
             _search_sub: search_sub,
         };
         timeline.rebuild_visible(cx);

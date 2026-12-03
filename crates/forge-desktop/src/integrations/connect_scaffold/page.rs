@@ -3,13 +3,14 @@ use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::OverflowRevealingFocus;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Density, FONT_MD, FONT_XS, ForgePalette,
     Icon, Radius, grow_cell, icon, page_frame, radius, scaled, status_dot, tr,
 };
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, Context, EventEmitter, FontWeight, Pixels, Rgba,
+    AnyElement, AnyView, App, ClickEvent, Context, EventEmitter, FontWeight, Pixels, Rems, Rgba,
     SharedString, div, prelude::*, px,
 };
 
@@ -23,26 +24,26 @@ const COLUMN_GAP: Pixels = px(12.0);
 
 const HERO_PAD_H: Pixels = px(18.0);
 const HERO_TEXT_GAP: Pixels = px(2.0);
-const HERO_TILE: Pixels = px(48.0);
-const HERO_TILE_RADIUS: Pixels = px(11.0);
-const HERO_GLYPH: Pixels = px(24.0);
+const HERO_TILE: Rems = design_rems(48.0);
+const HERO_TILE_RADIUS: Rems = design_rems(11.0);
+const HERO_GLYPH: Rems = design_rems(24.0);
 
 const CARD_HEAD_PAD_V: Pixels = px(12.0);
 const CARD_HEAD_PAD_H: Pixels = px(14.0);
 const CARD_BODY_PAD: Pixels = px(14.0);
-const CARD_TITLE_SIZE: Pixels = FONT_FIELD;
+const CARD_TITLE_SIZE: Rems = FONT_FIELD;
 const CARD_TITLE_GAP: Pixels = px(7.0);
-const CARD_GLYPH: Pixels = px(14.0);
+const CARD_GLYPH: Rems = design_rems(14.0);
 
 const STEP_PAD_V: Pixels = px(7.0);
-const STEP_NUMBER_SIZE: Pixels = FONT_META;
-const STEP_TEXT_SIZE: Pixels = FONT_LABEL;
-const STEP_LINE_HEIGHT: Pixels = px(17.25);
-const INTRO_LINE_HEIGHT: Pixels = px(17.8);
+const STEP_NUMBER_SIZE: Rems = FONT_META;
+const STEP_TEXT_SIZE: Rems = FONT_LABEL;
+const STEP_LINE_HEIGHT: Rems = design_rems(17.25);
+const INTRO_LINE_HEIGHT: Rems = design_rems(17.8);
 
 const HEADER_STATUS_GAP: Pixels = px(5.0);
-const HEADER_DOT_SIZE: Pixels = px(7.0);
-const HEADER_STATUS_SIZE: Pixels = FONT_LABEL;
+const HEADER_DOT_SIZE: Rems = design_rems(7.0);
+const HEADER_STATUS_SIZE: Rems = FONT_LABEL;
 
 const LEFT_COLUMN_GROW: f32 = 10.0;
 const RIGHT_COLUMN_GROW: f32 = 12.0;

@@ -12,7 +12,7 @@ pub(crate) enum Protection {
     Passphrase(Passphrase),
     Scheduled {
         key: ScheduleKey,
-        recipient: age::x25519::Recipient,
+        recipient: age::pq::Recipient,
     },
 }
 
@@ -25,7 +25,7 @@ impl Protection {
     pub(crate) fn scheme(&self) -> EncryptionScheme {
         match self {
             Self::Passphrase(_) => EncryptionScheme::age_scrypt(),
-            Self::Scheduled { .. } => EncryptionScheme::age_x25519_wrapped(),
+            Self::Scheduled { .. } => EncryptionScheme::age_pq_wrapped(),
         }
     }
 

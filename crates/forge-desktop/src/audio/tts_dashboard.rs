@@ -1,6 +1,7 @@
 mod now_panel;
 mod panes;
 
+use forge_components::design_rems;
 use now_panel::{
     engine_card, now_speaking_panel, resolve_now_voice, section_heading, stat_row, strip_divider,
 };
@@ -32,8 +33,8 @@ use forge_storage::SettingsRepo;
 use forge_tts_core::engine_display_name;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, CursorStyle, Entity, FontWeight,
-    Pixels, Rgba, SharedString, Subscription, Window, bounce, div, ease_in_out, prelude::*, px,
-    relative,
+    Pixels, Rems, Rgba, SharedString, Subscription, Window, bounce, div, ease_in_out, prelude::*,
+    px, relative,
 };
 
 use crate::app::async_bridge::{self, ErrorSink};
@@ -42,84 +43,84 @@ use crate::audio::tts_engine_roster::{RosterEngine, engine_class_label, load_eng
 use forge_components::{PushToast, ToastKind};
 
 const NO_LATENCY_READING: &str = "-";
-const VOL_SLIDER_W: Pixels = px(90.0);
-const TEST_INPUT_W: Pixels = px(160.0);
-const RAIL_DEFAULT_W: Pixels = px(240.0);
-const RAIL_MIN_W: Pixels = px(200.0);
-const RAIL_MAX_W: Pixels = px(400.0);
-const QUEUE_POS_W: Pixels = px(14.0);
-const ENGINE_DOT: Pixels = px(7.0);
-const PAUSE_GLYPH: Pixels = px(13.0);
-const STRIP_BTN_GLYPH: Pixels = px(13.0);
-const SPEAK_BTN_GLYPH: Pixels = px(11.0);
-const EQ_BAR_W: Pixels = px(2.0);
-const EQ_BAR_GAP: Pixels = px(2.0);
-const EQ_BAR_MAX_H: Pixels = px(11.0);
+const VOL_SLIDER_W: gpui::Rems = design_rems(90.0);
+const TEST_INPUT_W: gpui::Rems = design_rems(160.0);
+const RAIL_DEFAULT_W: gpui::Pixels = px(240.0);
+const RAIL_MIN_W: gpui::Pixels = px(200.0);
+const RAIL_MAX_W: gpui::Pixels = px(400.0);
+const QUEUE_POS_W: gpui::Rems = design_rems(14.0);
+const ENGINE_DOT: gpui::Rems = design_rems(7.0);
+const PAUSE_GLYPH: gpui::Rems = design_rems(13.0);
+const STRIP_BTN_GLYPH: gpui::Rems = design_rems(13.0);
+const SPEAK_BTN_GLYPH: gpui::Rems = design_rems(11.0);
+const EQ_BAR_W: gpui::Rems = design_rems(2.0);
+const EQ_BAR_GAP: gpui::Rems = design_rems(2.0);
+const EQ_BAR_MAX_H: gpui::Rems = design_rems(11.0);
 const EQ_BAR_HEIGHTS: [f32; 4] = [5.0, 11.0, 7.0, 9.0];
 const EQ_MIN_SCALE: f32 = 0.35;
 const EQ_BAR_FPS: f32 = 30.0;
-const EQ_BAR_RADIUS: Pixels = px(1.0);
+const EQ_BAR_RADIUS: gpui::Rems = design_rems(1.0);
 const EQ_BAR_BASE_PERIOD_SECS: f32 = 0.5;
 const EQ_BAR_PERIOD_STEP_SECS: f32 = 0.15;
-const VOLUME_GLYPH: Pixels = px(14.0);
-const STRIP_DIVIDER_H: Pixels = px(16.0);
+const VOLUME_GLYPH: gpui::Rems = design_rems(14.0);
+const STRIP_DIVIDER_H: gpui::Rems = design_rems(16.0);
 
-const BODY_PAD_Y: Pixels = px(18.0);
-const BODY_PAD_X: Pixels = px(22.0);
-const SECTION_GAP: Pixels = px(18.0);
-const NOW_LABEL_GAP: Pixels = px(7.0);
-const NOW_CARD_PAD: Pixels = px(14.0);
-const NOW_TILE: Pixels = px(32.0);
-const NOW_TILE_RADIUS: Pixels = px(8.0);
-const NOW_TILE_GLYPH: Pixels = px(16.0);
-const NOW_NAME_MB: Pixels = px(2.0);
-const NOW_NAME_FONT: Pixels = FONT_ROW;
-const NOW_PILL_FONT: Pixels = FONT_SECTION_LABEL;
-const NOW_MSG_FONT: Pixels = FONT_XS;
+const BODY_PAD_Y: gpui::Pixels = px(18.0);
+const BODY_PAD_X: gpui::Pixels = px(22.0);
+const SECTION_GAP: gpui::Pixels = px(18.0);
+const NOW_LABEL_GAP: gpui::Pixels = px(7.0);
+const NOW_CARD_PAD: gpui::Pixels = px(14.0);
+const NOW_TILE: gpui::Rems = design_rems(32.0);
+const NOW_TILE_RADIUS: gpui::Rems = design_rems(8.0);
+const NOW_TILE_GLYPH: gpui::Rems = design_rems(16.0);
+const NOW_NAME_MB: gpui::Rems = design_rems(2.0);
+const NOW_NAME_FONT: Rems = FONT_ROW;
+const NOW_PILL_FONT: Rems = FONT_SECTION_LABEL;
+const NOW_MSG_FONT: Rems = FONT_XS;
 const NOW_MSG_LINE_HEIGHT: f32 = 1.45;
-const PROGRESS_GAP: Pixels = px(8.0);
-const PROGRESS_MT: Pixels = px(7.0);
-const PROGRESS_FONT: Pixels = FONT_MICRO;
-const PROGRESS_BAR_H: Pixels = px(3.0);
-const PROGRESS_BAR_RADIUS: Pixels = px(2.0);
+const PROGRESS_GAP: gpui::Pixels = px(8.0);
+const PROGRESS_MT: gpui::Rems = design_rems(7.0);
+const PROGRESS_FONT: Rems = FONT_MICRO;
+const PROGRESS_BAR_H: gpui::Rems = design_rems(3.0);
+const PROGRESS_BAR_RADIUS: gpui::Rems = design_rems(2.0);
 
-const QUEUE_ROW_PAD_V: Pixels = px(9.0);
-const QUEUE_ROW_PAD_H: Pixels = px(14.0);
-const QUEUE_BITS_FONT: Pixels = FONT_BADGE;
-const QUEUE_INDEX_FONT: Pixels = FONT_META;
-const QUEUE_GRIP_GLYPH: Pixels = px(13.0);
-const QUEUE_NAME_FONT: Pixels = FONT_XS;
-const QUEUE_PREVIEW_FONT: Pixels = FONT_MICRO;
-const QUEUE_MSG_FONT: Pixels = FONT_META;
-const QUEUE_DUR_FONT: Pixels = FONT_MICRO;
-const QUEUE_ACTION_GLYPH: Pixels = px(13.0);
+const QUEUE_ROW_PAD_V: gpui::Pixels = px(9.0);
+const QUEUE_ROW_PAD_H: gpui::Pixels = px(14.0);
+const QUEUE_BITS_FONT: Rems = FONT_BADGE;
+const QUEUE_INDEX_FONT: Rems = FONT_META;
+const QUEUE_GRIP_GLYPH: gpui::Rems = design_rems(13.0);
+const QUEUE_NAME_FONT: Rems = FONT_XS;
+const QUEUE_PREVIEW_FONT: Rems = FONT_MICRO;
+const QUEUE_MSG_FONT: Rems = FONT_META;
+const QUEUE_DUR_FONT: Rems = FONT_MICRO;
+const QUEUE_ACTION_GLYPH: gpui::Rems = design_rems(13.0);
 const QUEUE_DROP_TINT_ALPHA: f32 = 0.06;
-const QUEUE_GHOST_MAX_W: Pixels = px(280.0);
+const QUEUE_GHOST_MAX_W: gpui::Rems = design_rems(280.0);
 
-const TOOLBAR_PAD_V: Pixels = px(9.0);
-const BTN_PAD_V: Pixels = px(5.0);
-const SOLID_BTN_PAD_H: Pixels = px(12.0);
-const GHOST_BTN_PAD_H: Pixels = px(11.0);
-const BTN_GAP: Pixels = px(5.0);
-const STRIP_GAP: Pixels = px(8.0);
-const VOL_GAP: Pixels = px(7.0);
-const VOL_PCT_FONT: Pixels = FONT_META;
-const VOL_PCT_W: Pixels = px(32.0);
-const TEST_ICON: Pixels = px(12.0);
-const TEST_FONT: Pixels = FONT_LABEL;
-const BTN_FONT: Pixels = FONT_XS;
-const COUNT_BADGE_FONT: Pixels = FONT_MICRO;
-const RAIL_PAD_Y: Pixels = px(18.0);
-const RAIL_PAD_X: Pixels = px(14.0);
-const STAT_CARD_PAD_V: Pixels = px(2.0);
-const STAT_CARD_PAD_H: Pixels = px(11.0);
-const STAT_LABEL_FONT: Pixels = FONT_LABEL;
-const STAT_VALUE_FONT: Pixels = FONT_FIELD;
-const ENGINE_PAD_V: Pixels = px(9.0);
-const ENGINE_PAD_H: Pixels = px(11.0);
-const ENGINE_NAME_FONT: Pixels = FONT_LABEL;
-const ENGINE_META_FONT: Pixels = FONT_MICRO;
-const ENGINE_NAME_MB: Pixels = px(3.0);
+const TOOLBAR_PAD_V: gpui::Pixels = px(9.0);
+const BTN_PAD_V: gpui::Pixels = px(5.0);
+const SOLID_BTN_PAD_H: gpui::Pixels = px(12.0);
+const GHOST_BTN_PAD_H: gpui::Pixels = px(11.0);
+const BTN_GAP: gpui::Pixels = px(5.0);
+const STRIP_GAP: gpui::Pixels = px(8.0);
+const VOL_GAP: gpui::Pixels = px(7.0);
+const VOL_PCT_FONT: Rems = FONT_META;
+const VOL_PCT_W: gpui::Rems = design_rems(32.0);
+const TEST_ICON: gpui::Rems = design_rems(12.0);
+const TEST_FONT: Rems = FONT_LABEL;
+const BTN_FONT: Rems = FONT_XS;
+const COUNT_BADGE_FONT: Rems = FONT_MICRO;
+const RAIL_PAD_Y: gpui::Pixels = px(18.0);
+const RAIL_PAD_X: gpui::Pixels = px(14.0);
+const STAT_CARD_PAD_V: gpui::Pixels = px(2.0);
+const STAT_CARD_PAD_H: gpui::Pixels = px(11.0);
+const STAT_LABEL_FONT: Rems = FONT_LABEL;
+const STAT_VALUE_FONT: Rems = FONT_FIELD;
+const ENGINE_PAD_V: gpui::Pixels = px(9.0);
+const ENGINE_PAD_H: gpui::Pixels = px(11.0);
+const ENGINE_NAME_FONT: Rems = FONT_LABEL;
+const ENGINE_META_FONT: Rems = FONT_MICRO;
+const ENGINE_NAME_MB: gpui::Rems = design_rems(3.0);
 
 struct TtsRailResizeDrag;
 

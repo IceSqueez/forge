@@ -146,6 +146,10 @@ const fn latest(id: &'static str, slot: &'static str) -> Overlay {
     }
 }
 
+fn donation_sample() -> OverlayConfig {
+    common::sample_of(&definition(&latest("last-donation", LATEST_DONATION_SLOT)))
+}
+
 fn text(value: &str) -> Variant {
     Variant::String(value.to_owned())
 }
@@ -339,11 +343,11 @@ async fn a_test_fire_on_a_latest_overlay_shows_the_sample_and_never_stores_it_as
         .slots
         .fill(LATEST_DONATION_SLOT, latest_fields::USER_NAME, LIVE_DONOR);
 
-    bounded(
-        harness
-            .service
-            .test_fire(&OverlayId::new("last-donation"), &common::NeutralSamples),
-    )
+    bounded(harness.service.test_fire_sample(
+        &OverlayId::new("last-donation"),
+        &donation_sample(),
+        &common::NeutralSamples,
+    ))
     .await
     .expect("a latest overlay can be test fired");
 
@@ -361,11 +365,11 @@ async fn a_test_fire_on_a_latest_overlay_returns_to_the_live_value_once_the_prev
         .slots
         .fill(LATEST_DONATION_SLOT, latest_fields::USER_NAME, LIVE_DONOR);
 
-    bounded(
-        harness
-            .service
-            .test_fire(&OverlayId::new("last-donation"), &common::NeutralSamples),
-    )
+    bounded(harness.service.test_fire_sample(
+        &OverlayId::new("last-donation"),
+        &donation_sample(),
+        &common::NeutralSamples,
+    ))
     .await
     .expect("a latest overlay can be test fired");
     tokio::time::sleep(PREVIEW_HOLD - Duration::from_millis(1)).await;
@@ -488,7 +492,11 @@ async fn stopping_the_owner_ends_the_latest_feed_and_a_pending_preview_restore()
     spawn_latest_overlay_feed(&bus, harness.service.clone(), &harness.tasks);
     harness
         .service
-        .test_fire(&OverlayId::new("last-donation"), &common::NeutralSamples)
+        .test_fire_sample(
+            &OverlayId::new("last-donation"),
+            &donation_sample(),
+            &common::NeutralSamples,
+        )
         .await
         .unwrap();
     let frames_before = harness.sink.identities().len();

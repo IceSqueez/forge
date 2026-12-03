@@ -1,6 +1,7 @@
 use crate::error::RuntimeError;
 use forge_types::{
-    EventId, LatestScope, LatestValue, LatestValueReader, RecoverRwLock, Shared, Variant,
+    EventId, LatestScope, LatestValue, LatestValueReader, PlatformId, RecoverRwLock, Shared,
+    Variant,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
@@ -88,6 +89,36 @@ impl LatestValues {
             );
         }
         Ok(())
+    }
+
+    pub async fn forget_platform(&self, platform: PlatformId, occurred_before: OffsetDateTime) {
+        let label = platform.as_str();
+        let _store_write = self.store_writes.lock().await;
+        let forgotten: Vec<(&'static str, bool)> = {
+            let mut values = self.values.write_recover();
+            values
+                .iter_mut()
+                .filter_map(|(slot, slot_values)| {
+                    let before = merged_identity(slot_values);
+                    slot_values
+                        .get(label)
+                        .filter(|value| value.occurred_at() < occurred_before)?;
+                    slot_values.remove(label)?;
+                    Some((*slot, before != merged_identity(slot_values)))
+                })
+                .collect()
+        };
+        for (slot, merged_changed) in forgotten {
+            self.announce(
+                LatestChanged {
+                    slot: slot.to_owned(),
+                    platform: Some(label.to_owned()),
+                    merged_changed,
+                    cleared: true,
+                },
+                None,
+            );
+        }
     }
 
     pub(crate) async fn project(&self, event: &Event) {
@@ -968,5 +999,80 @@ mod tests {
             now_playing_title(&values, LatestScope::MostRecentAcrossPlatforms),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_platform_clears_its_value_announces_it_and_keeps_the_others() {
+        for (twitch_offset, donatello_offset, merged_changed, case) in [
+            (30, 20, true, "the forgotten platform was the merged newest"),
+            (20, 30, false, "another platform stays the merged newest"),
+        ] {
+            let (values, _store, recorder) = rig(Store::default()).await;
+            values.project(&cheer("generous_one", twitch_offset)).await;
+            values
+                .project(&donation("donatello", "Olena", donatello_offset, false))
+                .await;
+            let announced_before = recorder.events().len();
+
+            values.forget_platform(PlatformId::Twitch, at(60)).await;
+
+            let announced: Vec<LatestChanged> = changes(&recorder).split_off(announced_before);
+            assert_eq!(
+                (
+                    values.latest(LATEST_DONATION_SLOT, LatestScope::Platform("twitch")),
+                    merged_donor(&values),
+                    announced
+                ),
+                (
+                    None,
+                    Some("Olena".to_owned()),
+                    vec![LatestChanged {
+                        slot: LATEST_DONATION_SLOT.to_owned(),
+                        platform: Some("twitch".to_owned()),
+                        merged_changed,
+                        cleared: true,
+                    }]
+                ),
+                "{case}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_platform_with_no_values_announces_nothing() {
+        let (values, _store, recorder) = rig(Store::default()).await;
+        values
+            .project(&donation("donatello", "Olena", 20, false))
+            .await;
+        let announced_before = recorder.events().len();
+
+        values.forget_platform(PlatformId::Kick, at(60)).await;
+
+        assert_eq!(recorder.events().len(), announced_before);
+        assert_eq!(merged_donor(&values).as_deref(), Some("Olena"));
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_platform_keeps_a_value_that_occurred_at_or_after_the_bound() {
+        for (bound_offset, kept) in [(29, true), (30, true), (31, false)] {
+            let (values, _store, recorder) = rig(Store::default()).await;
+            values.project(&cheer("generous_one", 30)).await;
+            let announced_before = recorder.events().len();
+
+            values
+                .forget_platform(PlatformId::Twitch, at(bound_offset))
+                .await;
+
+            assert_eq!(
+                (
+                    values
+                        .latest(LATEST_DONATION_SLOT, LatestScope::Platform("twitch"))
+                        .is_some(),
+                    recorder.events().len() == announced_before
+                ),
+                (kept, kept),
+                "bound offset {bound_offset}"
+            );
+        }
     }
 }

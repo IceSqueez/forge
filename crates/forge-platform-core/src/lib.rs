@@ -30,7 +30,8 @@ mod viewer_avatars;
 mod viewer_step;
 pub use ban_list::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
-    BanPageToken, UnbanAbility, UnbanRefusal,
+    BanPageToken, RestrictionStatusOutcome, UnbanAbility, UnbanRefusal, ViewerRestriction,
+    distinct_viewer_ids,
 };
 pub use builtin::{
     ActiveRow, BannerLevel, BuiltinContent, BuiltinControl, BuiltinHealth, BuiltinStatus,
@@ -95,7 +96,7 @@ pub use sample_donation::{
 pub use sender::{ActingSender, SENDER_FIELD, SENT_AS_FIELD, SenderPreference, SenderRole};
 pub use timestamp::{parse_timestamp, parse_timestamp_logged, timestamp_variant};
 pub use viewer_avatars::{AvatarLookup, ViewerAvatarSource};
-pub use viewer_step::{ViewerAction, ViewerRef, ViewerStep};
+pub use viewer_step::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};
 
 pub use auth::pkce_flow::PkceAuthorizeUrl;
 pub use auth::{

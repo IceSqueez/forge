@@ -1,26 +1,26 @@
 use crate::ActivePresentation;
 use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Rgba,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, Rems,
+    Rgba, SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 
 use crate::icons::{Icon, icon};
 use crate::palette::ForgePalette;
 use crate::status::status_dot;
-use crate::tokens::{BORDER_THIN, Density, FONT_XS, Spacing, scaled, spacing};
+use crate::tokens::{BORDER_THIN, Density, FONT_XS, Spacing, design_rems, scaled, spacing};
 use crate::tooltip::tooltip_lines_builder;
 
-pub const FOOTER_HEIGHT: Pixels = px(24.0);
+pub const FOOTER_HEIGHT: Rems = design_rems(24.0);
 
 const LEFT_GAP: Pixels = px(8.0);
 const VERSION_GAP: Pixels = px(5.0);
 const UPTIME_GAP: Pixels = px(5.0);
 const RIGHT_GAP: Pixels = px(12.0);
 
-const STATUS_DOT_SIZE: Pixels = px(6.0);
+const STATUS_DOT_SIZE: Rems = design_rems(6.0);
 
-const CLOCK_ICON_SIZE: Pixels = px(10.0);
-const ALERT_ICON_SIZE: Pixels = CLOCK_ICON_SIZE;
+const CLOCK_ICON_SIZE: Rems = design_rems(10.0);
+const ALERT_ICON_SIZE: Rems = CLOCK_ICON_SIZE;
 const ALERT_GAP: Pixels = UPTIME_GAP;
 
 pub(crate) fn split_version_stage(version: &str) -> (&str, Option<&str>) {
@@ -30,12 +30,7 @@ pub(crate) fn split_version_stage(version: &str) -> (&str, Option<&str>) {
     }
 }
 
-fn mono_cell(
-    text: impl Into<SharedString>,
-    color: Rgba,
-    size: Pixels,
-    cx: &App,
-) -> impl IntoElement {
+fn mono_cell(text: impl Into<SharedString>, color: Rgba, size: Rems, cx: &App) -> impl IntoElement {
     div()
         .font_family(cx.mono_family())
         .text_size(size)

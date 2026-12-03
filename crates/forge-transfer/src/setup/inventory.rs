@@ -36,7 +36,7 @@ pub(crate) async fn load_setup_inventory(
         configuration,
         tts_pipeline: tts.get_pipeline_settings().await?,
         filter_rules: tts.list_rules().await?,
-        voice_aliases: voices.list().await?,
+        voice_aliases: voices.list_portable().await?,
         voice_strategy: voices.get_strategy().await?,
         ignore_profile: voices.get_ignore_profile().await?,
         portable_settings,

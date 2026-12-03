@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::policy::{FOLLOWING_LIFETIME, FollowTranslation, is_fresh};
 use crate::delivery::CriticalSubscription;
-use crate::event_flow::persist_batch::FlushTicket;
+use crate::event_flow::persist_batch::{FlushTicket, TicketInterruption, acknowledge};
 
 pub(super) const STORE_OP_TIMEOUT: Duration = Duration::from_secs(5);
 const STARTUP_OP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -24,6 +24,7 @@ pub(super) enum WriteCommand {
     },
     Clear {
         platform: PlatformId,
+        observed_before: OffsetDateTime,
         reply: oneshot::Sender<()>,
     },
 }
@@ -69,17 +70,30 @@ impl FollowWriter {
         let mut intake_open = true;
         let mut commands_open = true;
         while intake_open || commands_open {
-            tokio::select! {
+            let barrier = tokio::select! {
                 biased;
-                () = ticket.stopping() => return,
-                event = intake.recv(), if intake_open => match event {
-                    Some(event) => self.take(&event).await,
-                    None => intake_open = false,
+                interruption = ticket.interruption() => match interruption {
+                    TicketInterruption::Stop => return,
+                    TicketInterruption::Barrier(ack) => Some(ack),
                 },
-                command = commands.recv(), if commands_open => match command {
-                    Some(command) => self.apply(command).await,
-                    None => commands_open = false,
-                },
+                event = intake.recv(), if intake_open => {
+                    match event {
+                        Some(event) => self.take(&event).await,
+                        None => intake_open = false,
+                    }
+                    None
+                }
+                command = commands.recv(), if commands_open => {
+                    match command {
+                        Some(command) => self.apply(command).await,
+                        None => commands_open = false,
+                    }
+                    None
+                }
+            };
+            if let Some(ack) = barrier {
+                self.drain(intake, ticket).await;
+                acknowledge(ack);
             }
         }
     }
@@ -168,8 +182,12 @@ impl FollowWriter {
                 )]
                 let _ = reply.send(winner);
             }
-            WriteCommand::Clear { platform, reply } => {
-                self.clear(platform).await;
+            WriteCommand::Clear {
+                platform,
+                observed_before,
+                reply,
+            } => {
+                self.clear(platform, observed_before).await;
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "the requester may stop waiting for the reply"
@@ -212,8 +230,13 @@ impl FollowWriter {
         entry.follow
     }
 
-    async fn clear(&self, platform: PlatformId) {
-        match tokio::time::timeout(STORE_OP_TIMEOUT, self.repo.clear_platform(platform)).await {
+    async fn clear(&self, platform: PlatformId, observed_before: OffsetDateTime) {
+        match tokio::time::timeout(
+            STORE_OP_TIMEOUT,
+            self.repo.clear_platform(platform, observed_before),
+        )
+        .await
+        {
             Ok(Ok(0)) => {}
             Ok(Ok(_)) => self.advance(),
             Ok(Err(e)) => {

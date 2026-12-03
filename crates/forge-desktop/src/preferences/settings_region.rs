@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -10,14 +11,14 @@ use forge_storage::settings::core_settings;
 use forge_storage::{OptionalText, Setting, SettingsRepo, write_setting};
 use forge_types::PatternZone;
 use gpui::{
-    AnyElement, ClickEvent, Context, FocusHandle, Pixels, SharedString, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, FocusHandle, Rems, SharedString, Window, div, prelude::*,
 };
 use time::OffsetDateTime;
 
 use crate::app::async_bridge::KeyedSnapshotWriters;
 use crate::app::presentation::apply_display_formats;
 
-const SELECT_WIDTH: Pixels = px(240.0);
+const SELECT_WIDTH: Rems = design_rems(240.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RegionRow {

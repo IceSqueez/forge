@@ -105,7 +105,10 @@ impl ChatSession {
         };
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, amount_cents = charity.amount_cents, "charity donation received");
+        debug!(
+            amount_cents = charity.amount_cents,
+            "charity donation received"
+        );
 
         self.publish_typed(CharityDonated { charity, user });
     }

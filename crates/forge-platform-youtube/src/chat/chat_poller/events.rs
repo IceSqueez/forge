@@ -36,8 +36,8 @@ impl YouTubeChatPoller {
             "memberMilestoneChatEvent" => {
                 events::member_milestone_event(id, snippet, author_details)
             }
-            USER_BANNED_EVENT_TYPE => events::user_banned_event(id, snippet, author_details),
-            "tombstone" => events::tombstone_event(id),
+            USER_BANNED_EVENT_TYPE => events::user_banned_event(snippet, author_details),
+            "tombstone" => Some(events::tombstone_event(id)),
             "membershipGiftingEvent" => {
                 events::membership_gifting_event(id, snippet, author_details)
             }
@@ -303,7 +303,6 @@ pub(super) fn member_milestone_event(
 }
 
 pub(super) fn user_banned_event(
-    id: String,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
 ) -> Option<Event> {
@@ -340,29 +339,12 @@ pub(super) fn user_banned_event(
         None
     };
 
-    let chat_payload = ChatPayload {
-        badge_images: Vec::new(),
-        platform_msg_id: id.clone(),
-        author: target_display_name.clone().unwrap_or_default(),
-        author_color: None,
-        segments: vec![],
-        badges: vec![],
-        is_event: true,
-        event_detail: None,
-        moderation: ModerationMarks {
-            timed_out: is_temporary,
-            banned: !is_temporary,
-            deleted: false,
-        },
-    };
-
     let mut payload = serde_json::json!({
         (ban_fields::TARGET_USER): entity_json(target_channel_id.clone(), target_display_name.clone()),
         (ban_fields::MODERATOR): author_json(author_details),
         (ban_fields::TYPE): ban_type,
         (ban_fields::DURATION_SECONDS): ban_duration_secs,
     });
-    payload[ChatPayload::KEY] = serde_json::to_value(&chat_payload).ok()?;
     ChatModerationPayload {
         action: ChatModerationAction::RemoveUser {
             user_id: target_channel_id,
@@ -382,38 +364,21 @@ pub(super) fn user_banned_event(
     ))
 }
 
-pub(super) fn tombstone_event(id: String) -> Option<Event> {
-    let chat_payload = ChatPayload {
-        badge_images: Vec::new(),
-        platform_msg_id: id.clone(),
-        author: String::new(),
-        author_color: None,
-        segments: vec![],
-        badges: vec![],
-        is_event: true,
-        event_detail: None,
-        moderation: ModerationMarks {
-            timed_out: false,
-            banned: false,
-            deleted: true,
-        },
-    };
-
+pub(crate) fn tombstone_event(id: String) -> Event {
     let mut payload = serde_json::json!({
         (chat_mod_fields::MESSAGE_ID): id,
     });
-    payload[ChatPayload::KEY] = serde_json::to_value(&chat_payload).ok()?;
     ChatModerationPayload {
         action: ChatModerationAction::DeleteMessage {
             message_id: id.clone(),
         },
     }
     .attach(&mut payload);
-    Some(Event::new(
+    Event::new(
         EventSource::YouTube,
         event_kinds::CHAT_MESSAGE_DELETED,
         payload,
-    ))
+    )
 }
 
 pub(super) fn membership_gifting_event(

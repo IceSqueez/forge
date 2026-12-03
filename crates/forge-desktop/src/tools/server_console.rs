@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 mod clients_section;
 mod credentials;
 mod metrics_section;
@@ -20,17 +22,17 @@ use forge_server::{ClientId, ServerHandle};
 use forge_storage::{CredentialsRepo, SettingsRepo};
 use forge_types::Secret;
 use gpui::{
-    App, Context, EventEmitter, Pixels, SharedString, Subscription, UniformListScrollHandle,
-    Window, div, prelude::*, px,
+    App, Context, EventEmitter, SharedString, Subscription, UniformListScrollHandle, Window, div,
+    prelude::*, px,
 };
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 const RECENT_CLIENT_WINDOW_SECONDS: i64 = 600;
 
-const CONTROL_GLYPH: Pixels = px(12.0);
-const LINK_GLYPH: Pixels = px(11.0);
-const HEADER_GLYPH: Pixels = px(14.0);
+const CONTROL_GLYPH: Rems = design_rems(12.0);
+const LINK_GLYPH: Rems = design_rems(11.0);
+const HEADER_GLYPH: Rems = design_rems(14.0);
 const OVERLAY_PANEL_GROW: f32 = 1.0;
 const CLIENTS_PANEL_GROW: f32 = 1.5;
 

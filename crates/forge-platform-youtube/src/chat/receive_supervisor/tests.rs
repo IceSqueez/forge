@@ -28,6 +28,8 @@ const PAGE_INTERVAL_MS: u64 = 5_000;
 const RECONNECT: Duration = Duration::from_secs(5);
 const QUIET_AFTER: Duration = Duration::from_secs(120);
 const QUIET_RECONNECT: Duration = Duration::from_secs(20);
+const SILENT_AFTER: Duration = Duration::from_secs(1_800);
+const SILENT_RECONNECT: Duration = Duration::from_secs(60);
 const REPROBE: Duration = Duration::from_secs(600);
 const POLL_FLOOR: Duration = Duration::from_secs(3);
 const LONG_INTERVAL: Duration = Duration::from_secs(60);
@@ -931,7 +933,7 @@ async fn a_receive_for_a_chat_the_check_no_longer_names_resolves_without_opening
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_reconnect_pause_widens_once_chat_has_been_quiet_and_narrows_on_the_next_fresh_item() {
+async fn the_reconnect_pause_widens_with_each_silence_tier_and_narrows_on_the_next_fresh_item() {
     let quiet_then_closed = |token: &str, ids: &[&str], quiet: Duration| {
         vec![
             Item::Page(page(token, ids)),
@@ -974,6 +976,27 @@ async fn the_reconnect_pause_widens_once_chat_has_been_quiet_and_narrows_on_the_
             quiet_then_closed("s-1", &["m-1"], QUIET_AFTER),
             Some(quiet_then_closed("s-2", &["m-1"], Duration::ZERO)),
             vec![QUIET_AFTER + QUIET_RECONNECT, QUIET_RECONNECT],
+        ),
+        (
+            "one second short of silent",
+            false,
+            quiet_then_closed("s-1", &["m-1"], SILENT_AFTER - Duration::from_secs(1)),
+            None,
+            vec![SILENT_AFTER - Duration::from_secs(1) + QUIET_RECONNECT],
+        ),
+        (
+            "silent since the last item",
+            false,
+            quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
+            None,
+            vec![SILENT_AFTER + SILENT_RECONNECT],
+        ),
+        (
+            "a fresh item after the silent spell",
+            false,
+            quiet_then_closed("s-1", &["m-1"], SILENT_AFTER),
+            Some(quiet_then_closed("s-2", &["m-2"], Duration::ZERO)),
+            vec![SILENT_AFTER + SILENT_RECONNECT, RECONNECT],
         ),
         (
             "quiet in long-interval mode",

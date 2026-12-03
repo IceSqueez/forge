@@ -1,16 +1,18 @@
 use crate::{ActivePresentation, TINT_FILL_ALPHA};
 use gpui::{
-    App, ClickEvent, Div, ElementId, IntoElement, ParentElement, Pixels, SharedString, Styled,
+    App, ClickEvent, Div, ElementId, IntoElement, ParentElement, Rems, SharedString, Styled,
     Window, div, px,
 };
 
 use crate::buttons::ghost_button;
 use crate::icons::{Icon, icon};
 use crate::palette::{ForgePalette, with_alpha};
-use crate::tokens::{BORDER_THIN, Density, FONT_SM, FONT_XS, Radius, Spacing, radius, spacing};
+use crate::tokens::{
+    BORDER_THIN, Density, FONT_SM, FONT_XS, Radius, Spacing, design_rems, radius, spacing,
+};
 use crate::tr;
 
-const GLYPH: Pixels = px(13.0);
+const GLYPH: Rems = design_rems(13.0);
 
 fn error_frame(message: SharedString, palette: &ForgePalette, density: Density, cx: &App) -> Div {
     div()

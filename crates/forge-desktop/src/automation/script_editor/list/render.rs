@@ -3,26 +3,29 @@ use super::{ScriptEntry, ScriptList, ScriptListEvent};
 use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use forge_components::RevealsFocusIn;
+use forge_components::design_rems;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_FIELD, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, ResizeEdge, ResizeRange, Spacing, context_menu, icon, install_resize,
     menu_divider, menu_item, radius, scaled, spacing, status_dot, tr, with_alpha,
 };
 use forge_types::ScriptId;
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, FontWeight, MouseButton, MouseDownEvent,
     Pixels, Point, Rgba, SharedString, Window, div, px,
 };
 
-const STRIPE_W: Pixels = px(2.0);
+const STRIPE_W: Rems = design_rems(2.0);
 const LIST_MAX_W: Pixels = px(360.0);
 const LIST_MIN_W: Pixels = px(180.0);
-const NEW_BUTTON_RADIUS: Pixels = px(8.0);
+const NEW_BUTTON_RADIUS: Rems = design_rems(8.0);
 const GROUP_HEADER_PAD_TOP: Pixels = px(2.0);
-const GLYPH_GROUP: Pixels = px(11.0);
-const GLYPH_FILE_ROW: Pixels = px(13.0);
-const ROW_STATUS_DOT: Pixels = px(6.0);
+const GLYPH_GROUP: Rems = design_rems(11.0);
+const GLYPH_FILE_ROW: Rems = design_rems(13.0);
+const ROW_STATUS_DOT: Rems = design_rems(6.0);
 const ROW_GAP: Pixels = px(9.0);
 const ROW_PAD_Y: Pixels = px(7.0);
 const ROW_PAD_X: Pixels = px(8.0);
@@ -146,11 +149,12 @@ impl ScriptList {
             .px(spacing(Spacing::Xs, density))
             .children(rows);
 
+        let list_width = rems_from_design_px(self.list_width);
         let pane = div()
             .flex_none()
-            .w(self.list_width)
-            .min_w(self.list_width)
-            .max_w(self.list_width)
+            .w(list_width)
+            .min_w(list_width)
+            .max_w(list_width)
             .h_full()
             .flex()
             .flex_col()

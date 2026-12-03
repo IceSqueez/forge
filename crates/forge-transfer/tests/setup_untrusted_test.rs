@@ -13,7 +13,9 @@ use forge_registry::{
     FormRefinement, RunContext, StepCatalogEntry, SubActionCategory, SubActionRegistry,
     SubActionRunner, TriggerRegistry,
 };
-use forge_speech_types::{AssignmentStrategy, IgnoreProfile};
+use forge_speech_types::{
+    AliasId, AliasState, AssignmentStrategy, EngineId, IgnoreProfile, VoiceAlias, VoiceId,
+};
 use forge_storage::settings::core_settings;
 use forge_storage::{
     DATABASE_FILE_NAME, DataProvider, EXPECTED_SCHEMA_VERSION, MediaBlobId, MediaFormat,
@@ -1344,4 +1346,54 @@ async fn a_setup_queue_still_carrying_the_retired_alert_role_imports_as_a_plain_
         landed.map(|queue| queue.name),
         Some("Stream alerts".to_owned())
     );
+}
+
+const OLDER_SETUP_DOCUMENTS_VERSION: u32 = 1;
+const ID_KEYED_ALIAS: &str = "twitch:42";
+
+fn setup_of_version_carrying_alias(version: u32) -> SetupDocuments {
+    let mut documents = SetupDocuments {
+        version,
+        ..empty_setup()
+    };
+    documents.voices.aliases.push(VoiceAlias {
+        id: AliasId::from_string("carried".to_owned()),
+        alias_key: ID_KEYED_ALIAS.to_owned(),
+        viewer_name: String::new(),
+        engine_id: EngineId("piper".to_owned()),
+        voice_id: VoiceId("amy".to_owned()),
+        pitch_semitones: None,
+        rate_multiplier: None,
+        state: AliasState::Active,
+    });
+    documents
+}
+
+#[tokio::test]
+async fn a_setup_maps_its_aliases_on_an_install_that_never_saw_the_viewer_only_from_the_id_keyed_format()
+ {
+    for (version, mapped) in [
+        (SETUP_DOCUMENTS_VERSION, vec![ID_KEYED_ALIAS.to_owned()]),
+        (OLDER_SETUP_DOCUMENTS_VERSION, Vec::new()),
+    ] {
+        let store = Store::open().await;
+        let path = bundle(
+            store.data_dir(),
+            &setup_of_version_carrying_alias(version),
+            &[],
+        );
+
+        store.import(path).await.unwrap();
+
+        let portable: Vec<String> = store
+            .provider
+            .voice_alias_repo()
+            .list_portable()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|alias| alias.alias_key)
+            .collect();
+        assert_eq!(portable, mapped, "setup documents version {version}");
+    }
 }

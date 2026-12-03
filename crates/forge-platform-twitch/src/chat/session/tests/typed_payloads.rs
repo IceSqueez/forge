@@ -1213,6 +1213,32 @@ fn every_routed_topic_publishes_the_pinned_payload_under_its_twitch_kind() {
 }
 
 #[test]
+fn routing_any_topic_logs_no_viewer_or_moderator_identity() {
+    let (_, lines) = forge_test_support::log_capture::capture(tracing::Level::TRACE, || {
+        for case in payload_cases() {
+            route_through_session(case.topic, &case.wire);
+        }
+    });
+
+    let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
+    assert!(
+        !forge_lines.is_empty(),
+        "routing must have logged something to inspect"
+    );
+    let leaks: Vec<_> = forge_lines
+        .iter()
+        .filter(|line| {
+            [&VIEWER, &MODERATOR, &OTHER_CHANNEL]
+                .iter()
+                .flat_map(|person| [person.id, person.login, person.name])
+                .any(|identity| line.mentions(identity))
+        })
+        .map(|line| (line.level, &line.fields))
+        .collect();
+    assert!(leaks.is_empty(), "identities reached log lines: {leaks:#?}");
+}
+
+#[test]
 fn every_published_payload_decodes_through_its_typed_event_back_to_the_same_wire_value() {
     for case in payload_cases() {
         let event = route_through_session(case.topic, &case.wire);

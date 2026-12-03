@@ -1,17 +1,19 @@
 use crate::presentation::ActivePresentation;
 use gpui::{
-    AnyElement, App, Div, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString,
+    AnyElement, App, Div, IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString,
     Styled, Window, div, px,
 };
 
 use crate::cards::{card, field_hint, field_title};
 use crate::icons::{Icon, icon};
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, Density, FONT_XS, FONT_XXS, Spacing, scaled, spacing};
+use crate::tokens::{
+    BORDER_THIN, Density, FONT_XS, FONT_XXS, Spacing, design_rems, scaled, spacing,
+};
 
 const LABEL_GAP: Pixels = px(2.0);
 const ROW_PAD_V: Pixels = px(8.0);
-const LEADING_ICON: Pixels = px(14.0);
+const LEADING_ICON: Rems = design_rems(14.0);
 const CARD_PAD: Pixels = px(14.0);
 const HEADING_GAP: Pixels = px(12.0);
 const SECTION_GAP: Pixels = px(18.0);

@@ -1,9 +1,11 @@
 use forge_components::ROW_OFF_OPACITY;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, FONT_XXS, ForgePalette, Icon, KeyActivated, MenuPlacement, badge, card,
     icon, menu_button, menu_divider, menu_item, scaled, toggle, tr,
 };
-use gpui::{AnyElement, ClickEvent, Context, Pixels, Rgba, div, prelude::*, px};
+use gpui::Rems;
+use gpui::{AnyElement, ClickEvent, Context, Rgba, div, prelude::*};
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
@@ -15,7 +17,7 @@ use super::row_style::{
 use crate::automation::hotkey_action_modal::keycaps;
 use forge_hotkey::{BindingRow, HotkeyEdge};
 
-const STOP_TARGET_MAX_W: Pixels = px(180.0);
+const STOP_TARGET_MAX_W: Rems = design_rems(180.0);
 
 fn binding_edge_badge(row: &BindingRow, palette: &ForgePalette) -> Option<forge_components::Badge> {
     if row.is_hold() {

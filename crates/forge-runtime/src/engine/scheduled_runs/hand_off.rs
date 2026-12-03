@@ -198,6 +198,7 @@ impl HandOffPath {
             None => Event::new(EventSource::Core, SCHEDULED_RUN_DUE_KIND, payload),
         };
         event.replay = run.spec.replay;
+        event.data_origin = run.spec.data_origin;
         let id = event.id;
         self.bus.record(event);
         id

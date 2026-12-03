@@ -1,14 +1,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_events::Event;
 use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
     TextEditor, TextField, TypedField,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionOutcome, SubActionTelemetry};
 
 use super::step_failure;
+use crate::chat::chat_poller::events::tombstone_event;
 use crate::chat::send_chat::YouTubeSendChat;
 use crate::vocabulary::{config_keys, messages, sub_action_ids};
 
@@ -84,6 +86,15 @@ impl SubActionRunner for DeleteMessageRunner {
         }
 
         let outcome = step_failure::outcome(&self.sender.delete(&message_id).await);
+        if matches!(outcome, SubActionOutcome::Success) {
+            let deleted = tombstone_event(message_id);
+            ctx.publisher.publish(Event::child_of(
+                deleted.source,
+                deleted.kind,
+                deleted.payload,
+                ctx.parent_event_id,
+            ));
+        }
         (timer.finish(outcome), None)
     }
 }
@@ -91,8 +102,9 @@ impl SubActionRunner for DeleteMessageRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::Event;
-    use forge_events::test_support::NullPublisher;
+    use forge_events::test_support::{CapturingPublisher, NullPublisher};
     use forge_types::EventId;
+    use forge_types::{ChatModerationAction, ChatModerationPayload, ChatPayload};
     use futures::future::BoxFuture;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -151,6 +163,61 @@ mod tests {
         let (telemetry, _) = runner.execute(&config("%mid%"), &make_ctx(&stack)).await;
 
         assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+    }
+
+    async fn server_answering_delete(status: reqwest::StatusCode) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/liveChat/messages"))
+            .and(query_param("id", "LCC.gone-1"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        server
+    }
+
+    #[tokio::test]
+    async fn a_successful_delete_publishes_one_message_deleted_child_of_the_step_parent() {
+        let server = server_answering_delete(reqwest::StatusCode::NO_CONTENT).await;
+        let runner = runner_on(&server);
+        let bus = CapturingPublisher::default();
+        let parent = EventId::new();
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, parent, &bus);
+
+        let (telemetry, _) = runner.execute(&config("LCC.gone-1"), &ctx).await;
+
+        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+        let published = bus.events();
+        assert_eq!(published.len(), 1);
+        let deleted = &published[0];
+        assert_eq!(deleted.kind, "youtube.chat.message_deleted");
+        assert_eq!(deleted.caused_by, Some(parent));
+        assert!(deleted.payload.get(ChatPayload::KEY).is_none());
+        assert_eq!(
+            serde_json::from_value::<ChatModerationPayload>(
+                deleted.payload[ChatModerationPayload::KEY].clone()
+            )
+            .unwrap()
+            .action,
+            ChatModerationAction::DeleteMessage {
+                message_id: "LCC.gone-1".to_owned()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rejected_delete_publishes_nothing() {
+        let server = server_answering_delete(reqwest::StatusCode::FORBIDDEN).await;
+        let runner = runner_on(&server);
+        let bus = CapturingPublisher::default();
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &bus);
+
+        let (telemetry, _) = runner.execute(&config("LCC.gone-1"), &ctx).await;
+
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+        assert!(bus.events().is_empty());
     }
 
     #[tokio::test]

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui::{
     Anchor, AnchoredPositionMode, AnimationExt, AnyElement, App, ClickEvent, Div, ElementId,
     Entity, FocusHandle, InteractiveElement, IntoElement, KeyBinding, KeyboardClickEvent,
-    ParentElement, Pixels, Point, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    ParentElement, Pixels, Point, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
     Styled, Window, actions, anchored, deferred, div, point, px,
 };
 
@@ -17,21 +17,24 @@ use crate::overlay::{
     drive_overlay_focus, enter_animation,
 };
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, DISABLED_OPACITY, Density, FONT_XS, Spacing, scaled, spacing};
+use crate::tokens::{
+    BORDER_THIN, DISABLED_OPACITY, Density, FONT_XS, FONT_XXS, Spacing, at_window_rem, design_rems,
+    scaled, spacing,
+};
 
-const PANEL_MIN_WIDTH: Pixels = px(180.0);
-const PANEL_RADIUS: Pixels = px(8.0);
-const PANEL_GAP: Pixels = px(4.0);
+const PANEL_MIN_WIDTH: Rems = design_rems(180.0);
+const PANEL_RADIUS: Rems = design_rems(8.0);
+const PANEL_GAP: Rems = design_rems(4.0);
 
 const ITEM_GAP: Pixels = px(9.0);
-const ITEM_RADIUS: Pixels = px(5.0);
+const ITEM_RADIUS: Rems = design_rems(5.0);
 const HEADER_BOTTOM_PAD_RATIO: f32 = 0.5;
-const ITEM_ICON_SIZE: Pixels = px(13.0);
-const HEADER_FONT_SIZE: Pixels = FONT_SECTION_LABEL;
+const ITEM_ICON_SIZE: Rems = design_rems(13.0);
+const HEADER_FONT_SIZE: Rems = FONT_SECTION_LABEL;
 
-const TRIGGER_SIZE: Pixels = px(20.0);
-const TRIGGER_ICON_SIZE: Pixels = px(14.0);
-const TRIGGER_RADIUS: Pixels = px(5.0);
+const TRIGGER_SIZE: Rems = design_rems(20.0);
+const TRIGGER_ICON_SIZE: Rems = design_rems(14.0);
+const TRIGGER_RADIUS: Rems = design_rems(5.0);
 
 const MENU_PRIORITY: usize = 1;
 const MENU_KEY_CONTEXT: &str = "ForgeMenu";
@@ -56,6 +59,7 @@ pub struct MenuEntry {
     icon: Option<Icon>,
     color: Option<Rgba>,
     disabled: bool,
+    note: Option<SharedString>,
     on_click: ItemClick,
 }
 
@@ -70,6 +74,7 @@ pub fn menu_item(
         icon: None,
         color: None,
         disabled: false,
+        note: None,
         on_click: Rc::new(on_click),
     }
 }
@@ -90,6 +95,12 @@ impl MenuEntry {
     #[must_use]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    #[must_use]
+    pub fn note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
         self
     }
 }
@@ -123,17 +134,14 @@ pub enum MenuPlacement {
 }
 
 impl MenuPlacement {
-    fn anchor_and_offset(self) -> (Anchor, Point<Pixels>) {
+    fn anchor_and_offset(self, window: &Window) -> (Anchor, Point<Pixels>) {
+        let trigger = at_window_rem(TRIGGER_SIZE, window);
+        let gap = at_window_rem(PANEL_GAP, window);
         match self {
-            MenuPlacement::BottomLeft => {
-                (Anchor::TopLeft, point(px(0.0), TRIGGER_SIZE + PANEL_GAP))
-            }
-            MenuPlacement::BottomRight => (
-                Anchor::TopRight,
-                point(TRIGGER_SIZE, TRIGGER_SIZE + PANEL_GAP),
-            ),
-            MenuPlacement::TopLeft => (Anchor::BottomLeft, point(px(0.0), -PANEL_GAP)),
-            MenuPlacement::TopRight => (Anchor::BottomRight, point(TRIGGER_SIZE, -PANEL_GAP)),
+            MenuPlacement::BottomLeft => (Anchor::TopLeft, point(px(0.0), trigger + gap)),
+            MenuPlacement::BottomRight => (Anchor::TopRight, point(trigger, trigger + gap)),
+            MenuPlacement::TopLeft => (Anchor::BottomLeft, point(px(0.0), -gap)),
+            MenuPlacement::TopRight => (Anchor::BottomRight, point(trigger, -gap)),
         }
     }
 }
@@ -196,14 +204,26 @@ impl MenuInk {
             row = row.child(icon(glyph, ITEM_ICON_SIZE, glyph_ink));
         }
 
-        row = row.child(
-            div()
-                .flex_grow_1()
-                .whitespace_nowrap()
-                .text_size(FONT_XS)
-                .text_color(text_ink)
-                .child(entry.label),
-        );
+        let mut text = div()
+            .flex()
+            .flex_col()
+            .flex_grow_1()
+            .whitespace_nowrap()
+            .child(
+                div()
+                    .text_size(FONT_XS)
+                    .text_color(text_ink)
+                    .child(entry.label),
+            );
+        if let Some(note) = entry.note {
+            text = text.child(
+                div()
+                    .text_size(FONT_XXS)
+                    .text_color(self.faint_ink)
+                    .child(note),
+            );
+        }
+        row = row.child(text);
 
         if entry.disabled {
             return row.opacity(DISABLED_OPACITY).into_any_element();
@@ -288,6 +308,10 @@ impl MenuInk {
 
         panel
     }
+}
+
+pub(crate) fn menu_panel(items: Vec<MenuItem>, palette: &ForgePalette, cx: &App) -> Div {
+    MenuInk::from_palette(palette).render_panel(items, None, None, cx.density(), cx)
 }
 
 #[derive(Default)]
@@ -484,7 +508,7 @@ impl RenderOnce for MenuButton {
             return root;
         }
 
-        let (anchor_corner, offset) = self.placement.anchor_and_offset();
+        let (anchor_corner, offset) = self.placement.anchor_and_offset(window);
         let panel_anim_id = ElementId::NamedChild(
             Arc::new(self.trigger_id.clone()),
             SharedString::new_static("panel"),
@@ -770,5 +794,46 @@ mod tests {
 
         assert!(picked(vcx, &host).is_empty());
         assert!(!host.read_with(vcx, |host, _| host.open));
+    }
+
+    const NOTED_SLOT: &str = "menu-test-noted-slot";
+
+    struct NotedPanel {
+        note: Option<&'static str>,
+    }
+
+    impl Render for NotedPanel {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let entry = menu_item("unban", "Unban", |_, _, _| {});
+            let entry = match self.note {
+                Some(note) => entry.note(note),
+                None => entry,
+            };
+            div().size_full().flex().items_start().child(
+                div()
+                    .debug_selector(|| NOTED_SLOT.to_owned())
+                    .child(menu_panel(vec![entry.into()], &FORGE_DEFAULT, cx)),
+            )
+        }
+    }
+
+    fn noted_panel_height(cx: &mut TestAppContext, note: Option<&'static str>) -> Pixels {
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+        });
+        let (_, vcx) = cx.add_window_view(move |_, _| NotedPanel { note });
+        vcx.run_until_parked();
+        vcx.debug_bounds(NOTED_SLOT)
+            .expect("the menu paints")
+            .size
+            .height
+    }
+
+    #[gpui::test]
+    fn an_item_note_adds_a_second_line_under_its_label(cx: &mut TestAppContext) {
+        let plain = noted_panel_height(cx, None);
+        let noted = noted_panel_height(cx, Some("Banned outside forge"));
+
+        assert!(noted > plain, "{noted:?} <= {plain:?}");
     }
 }

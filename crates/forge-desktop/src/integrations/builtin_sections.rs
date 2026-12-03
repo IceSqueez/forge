@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::FONT_LABEL;
@@ -5,6 +6,7 @@ use forge_components::FONT_MICRO;
 use forge_components::FONT_ROW;
 use forge_components::FONT_SECTION_LABEL;
 use forge_components::TINT_FILL_ALPHA;
+use forge_components::design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_LG, FONT_SM, FONT_XS, FONT_XXS, ForgePalette,
     Icon, KeyActivated, Radius, Spacing, card_shell, divider, grow_cell, icon, radius, scaled,
@@ -22,8 +24,8 @@ use crate::integrations::health_text::{health_metric_label, health_text};
 use crate::shared::user_text::user_text_string;
 use forge_components::OverflowRevealingFocus;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, FontWeight, ListSizingBehavior, Pixels, Rgba, SharedString,
-    Window, div, prelude::*, px, relative, svg, uniform_list,
+    AbsoluteLength, AnyElement, App, ClickEvent, Div, FontWeight, ListSizingBehavior, Pixels, Rems,
+    Rgba, SharedString, Window, div, prelude::*, px, relative, svg, uniform_list,
 };
 use std::rc::Rc;
 
@@ -35,19 +37,19 @@ pub(crate) use health::*;
 pub(crate) use panels::*;
 use rows::*;
 
-const METER_RADIUS: Pixels = px(5.0);
-const PILL_RADIUS: Pixels = px(8.0);
-const LIVE_DOT: Pixels = px(5.0);
-const ROW_DOT: Pixels = px(7.0);
-const SUBSCRIPTION_DOT: Pixels = px(6.0);
-const METER_H: Pixels = px(6.0);
-const ACCENT_EDGE_W: Pixels = px(2.0);
+const METER_RADIUS: Rems = design_rems(5.0);
+const PILL_RADIUS: Rems = design_rems(8.0);
+const LIVE_DOT: Rems = design_rems(5.0);
+const ROW_DOT: Rems = design_rems(7.0);
+const SUBSCRIPTION_DOT: Rems = design_rems(6.0);
+const METER_H: Rems = design_rems(6.0);
+const ACCENT_EDGE_W: Rems = design_rems(2.0);
 const HEALTH_VALUE_HINT_GAP: Pixels = px(2.0);
 const STATUS_BADGE_GAP: Pixels = px(5.0);
 const PANEL_TITLE_GAP: Pixels = px(7.0);
 const PANEL_SPLIT_GAP: Pixels = px(12.0);
 const SCROLL_PANEL_PAD: Pixels = px(14.0);
-const BADGE_PAD_V: Pixels = px(0.0);
+const BADGE_PAD_V: Rems = design_rems(0.0);
 const CHIP_PAD_V: Pixels = px(7.0);
 const LIST_ROW_PAD_V: Pixels = px(8.0);
 const HEALTH_TILE_PAD_H: Pixels = px(12.0);
@@ -60,16 +62,16 @@ fn panel_overflows(count: usize) -> bool {
     count as f32 * SCROLL_ROW_EST_H > SCROLL_PANEL_MAX_H
 }
 
-const PANEL_TITLE_FONT: Pixels = FONT_ROW;
-const PANEL_BADGE_FONT: Pixels = FONT_SECTION_LABEL;
-const PANEL_REFRESH_GLYPH: Pixels = px(13.0);
-const ROW_GLYPH: Pixels = px(13.0);
+const PANEL_TITLE_FONT: Rems = FONT_ROW;
+const PANEL_BADGE_FONT: Rems = FONT_SECTION_LABEL;
+const PANEL_REFRESH_GLYPH: Rems = design_rems(13.0);
+const ROW_GLYPH: Rems = design_rems(13.0);
 const STANDARD_ROW_PAD_Y: f32 = 7.0;
 const RELAXED_ROW_PAD_Y: f32 = 8.0;
-const ROW_NAME_FONT: Pixels = FONT_XS;
-const ROW_MONO_NAME_FONT: Pixels = FONT_LABEL;
-const ROW_TRAILING_GLYPH: Pixels = px(12.0);
-const ROW_TINTED_LABEL_FONT: Pixels = FONT_MICRO;
+const ROW_NAME_FONT: Rems = FONT_XS;
+const ROW_MONO_NAME_FONT: Rems = FONT_LABEL;
+const ROW_TRAILING_GLYPH: Rems = design_rems(12.0);
+const ROW_TINTED_LABEL_FONT: Rems = FONT_MICRO;
 const ROW_PAD_X: Pixels = px(14.0);
 const LINE_HEIGHT_RATIO: f32 = std::f32::consts::GOLDEN_RATIO;
 
@@ -118,7 +120,7 @@ fn content_list_scope(list: &ContentList) -> SharedString {
 }
 
 fn content_list_row_h(list: &ContentList) -> f32 {
-    row_pad_y(list) * 2.0 + (f32::from(ROW_NAME_FONT) * LINE_HEIGHT_RATIO).round()
+    row_pad_y(list) * 2.0 + (f32::from(design_px(ROW_NAME_FONT)) * LINE_HEIGHT_RATIO).round()
 }
 
 fn content_list_region_h(list: &ContentList) -> Option<f32> {
@@ -126,7 +128,7 @@ fn content_list_region_h(list: &ContentList) -> Option<f32> {
         .map(|rows| f32::from(rows) * content_list_row_h(list))
 }
 
-fn mono(s: impl Into<SharedString>, size: gpui::Pixels, color: Rgba, cx: &App) -> Div {
+fn mono(s: impl Into<SharedString>, size: impl Into<AbsoluteLength>, color: Rgba, cx: &App) -> Div {
     div()
         .font_family(cx.mono_family())
         .text_size(size)
@@ -134,7 +136,7 @@ fn mono(s: impl Into<SharedString>, size: gpui::Pixels, color: Rgba, cx: &App) -
         .child(s.into())
 }
 
-fn body(s: impl Into<SharedString>, size: gpui::Pixels, color: Rgba, cx: &App) -> Div {
+fn body(s: impl Into<SharedString>, size: impl Into<AbsoluteLength>, color: Rgba, cx: &App) -> Div {
     div()
         .font_family(cx.body_family())
         .text_size(size)
@@ -468,7 +470,7 @@ fn render_subscription_list(
         rows.into_any_element()
     };
     let mut card = card_shell(palette)
-        .max_h(px(SCROLL_PANEL_MAX_H))
+        .max_h(design_rems(SCROLL_PANEL_MAX_H))
         .child(panel_header_row(
             icon,
             title,
@@ -560,7 +562,7 @@ fn render_scopes_list(
         rows.into_any_element()
     };
     let mut card = card_shell(palette)
-        .max_h(px(SCROLL_PANEL_MAX_H))
+        .max_h(design_rems(SCROLL_PANEL_MAX_H))
         .child(panel_header_row(
             icon_token,
             title,
@@ -666,8 +668,8 @@ fn render_stats_grid(
 }
 
 const CHIP_GRID_COLUMNS: u16 = 4;
-const CHIP_ICON_GLYPH: Pixels = px(11.0);
-const CHIP_NAME_FONT: Pixels = FONT_LABEL;
+const CHIP_ICON_GLYPH: Rems = design_rems(11.0);
+const CHIP_NAME_FONT: Rems = FONT_LABEL;
 
 fn render_chip_grid(
     title: &str,
@@ -704,7 +706,7 @@ fn render_chip_grid(
         div()
             .id(SharedString::from(format!("chip-grid-{title}")))
             .w_full()
-            .max_h(px(SCROLL_PANEL_MAX_H))
+            .max_h(design_rems(SCROLL_PANEL_MAX_H))
             .overflow_y_revealing_focus()
             .p(scaled(SCROLL_PANEL_PAD, density))
             .child(grid)
@@ -782,14 +784,14 @@ fn content_list_panel(
             )
             .w_full()
             .flex_none()
-            .h(px(whole_rows * row_h))
+            .h(design_rems(whole_rows * row_h))
             .occlude()
             .into_any_element()
         }
         pinned_h => {
             let mut stack = div().w_full().flex().flex_col();
             if let Some(h) = pinned_h {
-                stack = stack.flex_none().h(px(h));
+                stack = stack.flex_none().h(design_rems(h));
             }
             for (row_index, item) in list.items.iter().enumerate() {
                 stack = stack.child(content_list_item_row(
@@ -813,7 +815,7 @@ fn content_list_panel(
         .child(divider(palette))
         .child(list_region);
     if slack > 0.0 {
-        card = card.child(div().w_full().flex_none().h(px(slack)));
+        card = card.child(div().w_full().flex_none().h(design_rems(slack)));
     }
     if let Some(f) = &list.footer {
         card = card.child(list_footer_bar(f, palette, density, cx));

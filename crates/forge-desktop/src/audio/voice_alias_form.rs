@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, InputEvent, OverlayPosition,
     Picker, PickerEvent, PickerLabels, Spacing, TextInput, choice_trigger, dropdown, field_label,
@@ -8,8 +9,8 @@ use forge_speech_types::{AliasId, VoiceAlias};
 use forge_speech_types::{AliasState, EngineId, TtsVoice, VoiceId};
 use forge_types::PlatformId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, SharedString, Subscription, Window,
+    div, prelude::*,
 };
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use crate::audio::engine_voice_choices::{alias_voice_choices, alias_voice_field}
 use crate::audio::tts_engine_roster::RosterEngine;
 use crate::shared::option_choices::ChoiceOption;
 
-const MODAL_W: Pixels = px(440.0);
+const MODAL_W: gpui::Rems = design_rems(440.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AliasScope {
@@ -258,6 +259,10 @@ impl AliasForm {
 
     pub(crate) fn is_editing(&self) -> bool {
         self.editing.is_some()
+    }
+
+    pub(crate) fn names_the_viewer(&self) -> bool {
+        self.locked_key.is_none()
     }
 
     pub(crate) fn set_saving(&mut self, saving: bool, cx: &mut Context<Self>) {
@@ -667,7 +672,7 @@ fn form_to_alias(form: &AliasForm, cx: &App) -> VoiceAlias {
             .locked_key
             .clone()
             .unwrap_or_else(|| AliasKey::new(form.platform.kind(), &viewer).to_stored()),
-        viewer_name: viewer,
+        viewer_name: String::new(),
         engine_id: EngineId(engine),
         voice_id: VoiceId(form.voice.clone()),
         pitch_semitones: pitch,
@@ -836,29 +841,6 @@ mod tests {
     }
 
     #[gpui::test]
-    fn submit_keeps_a_locked_identity_key_and_recomputes_an_unlocked_one(cx: &mut TestAppContext) {
-        for (locked, viewer_id) in [(true, "twitch:141981764"), (false, "twitch:alice")] {
-            let mounted = mount(
-                cx,
-                None,
-                Some(identity("twitch:141981764", "alice", AliasScope::Twitch)),
-                locked,
-                AliasValues::default(),
-            );
-
-            let seen = submit(cx, &mounted);
-
-            assert_eq!(
-                seen.iter()
-                    .map(|shape| (shape.viewer_id.as_str(), shape.viewer_name.as_str()))
-                    .collect::<Vec<_>>(),
-                [(viewer_id, "alice")],
-                "locked = {locked}"
-            );
-        }
-    }
-
-    #[gpui::test]
     fn a_new_alias_typed_by_hand_is_keyed_by_the_trimmed_name_on_the_picked_platform(
         cx: &mut TestAppContext,
     ) {
@@ -876,15 +858,17 @@ mod tests {
                 seen.iter()
                     .map(|shape| (shape.viewer_id.as_str(), shape.viewer_name.as_str()))
                     .collect::<Vec<_>>(),
-                [(viewer_id, "Зірка")],
+                [(viewer_id, "")],
                 "{platform:?}"
             );
         }
     }
 
     #[gpui::test]
-    fn a_locked_form_keeps_the_viewer_name_it_was_opened_with(cx: &mut TestAppContext) {
-        for (locked, viewer_name) in [(true, "alice"), (false, "alicex")] {
+    fn a_locked_form_keeps_its_viewer_key_while_an_unlocked_one_rekeys_from_the_typed_name(
+        cx: &mut TestAppContext,
+    ) {
+        for (locked, viewer_id) in [(true, "twitch:141981764"), (false, "twitch:alicex")] {
             let mounted = mount(
                 cx,
                 None,
@@ -904,9 +888,9 @@ mod tests {
 
             assert_eq!(
                 seen.iter()
-                    .map(|shape| shape.viewer_name.as_str())
+                    .map(|shape| shape.viewer_id.as_str())
                     .collect::<Vec<_>>(),
-                [viewer_name],
+                [viewer_id],
                 "locked = {locked}"
             );
         }
@@ -948,6 +932,13 @@ mod tests {
         }
     }
 
+    fn unnamed(alias: VoiceAlias) -> VoiceAlias {
+        VoiceAlias {
+            viewer_name: String::new(),
+            ..alias
+        }
+    }
+
     fn mount_editing(cx: &mut TestAppContext, existing: &VoiceAlias) -> Mounted {
         mount(
             cx,
@@ -968,7 +959,11 @@ mod tests {
             let existing = stored(state.clone());
             let mounted = mount_editing(cx, &existing);
 
-            assert_eq!(submit(cx, &mounted), [alias_shape(&existing)], "{state:?}");
+            assert_eq!(
+                submit(cx, &mounted),
+                [alias_shape(&unnamed(existing))],
+                "{state:?}"
+            );
         }
     }
 
@@ -982,7 +977,7 @@ mod tests {
 
         assert_eq!(
             submit(cx, &mounted),
-            [alias_shape(&stored(AliasState::Active))]
+            [alias_shape(&unnamed(stored(AliasState::Active)))]
         );
     }
 
@@ -1050,7 +1045,7 @@ mod tests {
             let shape = alias_shape(&VoiceAlias {
                 engine_id: EngineId(engine.to_owned()),
                 voice_id: VoiceId(voice.to_owned()),
-                ..existing
+                ..unnamed(existing)
             });
             assert_eq!(submitted, [shape], "{label}");
         }

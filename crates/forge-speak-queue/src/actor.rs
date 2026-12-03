@@ -943,6 +943,11 @@ impl QueueActor {
             SpeakCommand::RemoveAlias(id) => {
                 update_resolver(&self.deps.resolver, |resolver| resolver.remove_alias(&id));
             }
+            SpeakCommand::ReplaceAliases(aliases) => {
+                update_resolver(&self.deps.resolver, |resolver| {
+                    resolver.replace_aliases(aliases);
+                });
+            }
             SpeakCommand::SetVolume(volume) => {
                 self.config.master_volume = clamp_gain(volume);
                 self.handles

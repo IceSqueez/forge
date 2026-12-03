@@ -1,5 +1,7 @@
 use forge_components::FONT_META;
 use forge_components::FONT_ROW;
+use forge_components::design_rems;
+use gpui::Rems;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,7 +33,7 @@ use crate::shared::user_text::user_text_string;
 
 const TEXT_DEPENDENCY_DEBOUNCE: Duration = Duration::from_millis(400);
 const CURRENT_VALUE_READ_DEADLINE: Duration = Duration::from_secs(4);
-const MODAL_W: Pixels = px(440.0);
+const MODAL_W: Rems = design_rems(440.0);
 const CHOICE_GAP: Pixels = px(8.0);
 const BODY_GAP: Pixels = px(12.0);
 const FIELD_IDS: QuickFieldIds = QuickFieldIds {

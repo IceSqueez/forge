@@ -7,6 +7,7 @@ use crate::shared::picker_favorites::{SUB_ACTION_FAVORITES, StoredFavorites, TRI
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::PushToast;
 use forge_components::Radius;
+use forge_components::design_rems;
 use forge_components::drive_overlay_focus;
 use forge_components::radius;
 use forge_components::{
@@ -17,12 +18,11 @@ use forge_components::{
 use forge_overlay::OverlayKindRegistry;
 use forge_registry::{SubActionRegistry, TriggerCategory, TriggerRegistry};
 use forge_runtime::ActionDetail;
-use forge_runtime::{EventBus, QueueSchedulerHandle};
 use forge_storage::{ActionRepo, ActionTelemetry, SettingsRepo, StorageError, TriggerInstanceRepo};
 use forge_types::{Action, ActionId, ExecutionOutcome, QueueId, TriggerInstanceId};
 use gpui::FocusHandle;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, Pixels, Point,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, Pixels, Point, Rems,
     SharedString, Subscription, Window, div, prelude::*, px,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -44,60 +44,58 @@ mod state;
 mod step_validation;
 mod sub_action_modal;
 pub(crate) use sub_action_modal::variable_groups;
-mod test_run;
-mod test_trigger;
 mod tree;
 
 use action_modal::{ActionFormEvent, ActionFormModal};
-pub(crate) use editor::parse_variable_segments;
 use editor::{ActionEditor, ActionEditorEvent, ActionSettings, ActionWrite};
+pub(crate) use editor::{StepGroup, UNKNOWN_STEP_ICON, parse_variable_segments, step_glyph};
 use pack_export_host::PackExportHost;
 pub(crate) use state::ActionsDeps;
 use state::{ScreenDeps, ScreenModals};
 use tree::{ActionTree, ActionTreeDeps, ActionTreeEvent};
 
-const EMPTY_GLYPH: Pixels = px(28.0);
+const EMPTY_GLYPH: Rems = design_rems(28.0);
 
-const PILL_RADIUS: Pixels = px(8.0);
-const PILL_DOT: Pixels = px(5.0);
-const CARD_GLYPH: Pixels = px(13.0);
-const TRIGGER_DOT: Pixels = px(7.0);
+const PILL_RADIUS: Rems = design_rems(8.0);
+const PILL_DOT: Rems = design_rems(5.0);
+const CARD_GLYPH: Rems = design_rems(13.0);
+const TRIGGER_DOT: Rems = design_rems(7.0);
 const STEP_HEALTH_TILE_ALPHA: f32 = 0.14;
-const TRIGGER_GLYPH: Pixels = px(13.0);
-const UNLINK_GLYPH: Pixels = px(13.0);
-const STEP_CIRCLE: Pixels = px(22.0);
-const STEP_CIRCLE_RADIUS: Pixels = px(11.0);
-const STEP_COL_W: Pixels = px(24.0);
-const STEP_CONNECTOR_W: Pixels = px(2.0);
-const STEP_CONNECTOR_H: Pixels = px(14.0);
-const STEP_BTN: Pixels = px(22.0);
-const STEP_BTN_GLYPH: Pixels = px(12.0);
-const STEP_BTN_RADIUS: Pixels = px(4.0);
+const TRIGGER_GLYPH: Rems = design_rems(13.0);
+const UNLINK_GLYPH: Rems = design_rems(13.0);
+const STEP_CIRCLE: Rems = design_rems(22.0);
+const STEP_CIRCLE_RADIUS: Rems = design_rems(11.0);
+const STEP_COL_W: Rems = design_rems(24.0);
+const STEP_CONNECTOR_W: Rems = design_rems(2.0);
+const STEP_CONNECTOR_H: Rems = design_rems(14.0);
+const STEP_BTN: Rems = design_rems(22.0);
+const STEP_BTN_GLYPH: Rems = design_rems(12.0);
+const STEP_BTN_RADIUS: Rems = design_rems(4.0);
 const CARD_PAD_V: Pixels = px(9.0);
 const CARD_PAD_H: Pixels = px(12.0);
 const EMPTY_CARD_PAD_V: Pixels = px(18.0);
 const EMPTY_CARD_PAD_H: Pixels = px(12.0);
-const EMPTY_CARD_GLYPH: Pixels = px(16.0);
+const EMPTY_CARD_GLYPH: Rems = design_rems(16.0);
 const STAT_GAP: Pixels = px(8.0);
-const STAT_PAD_V: Pixels = px(10.0);
+const STAT_PAD_V: Rems = design_rems(10.0);
 const STAT_VALUE_GAP: Pixels = px(3.0);
 const PANE_PAD_V: Pixels = px(18.0);
 const PANE_PAD_H: Pixels = px(22.0);
-const STEP_GAP: Pixels = px(6.0);
-const STEP_NOTICE_MT: Pixels = px(8.0);
+const STEP_GAP: Rems = design_rems(6.0);
+const STEP_NOTICE_MT: Rems = design_rems(8.0);
 const TRIGGER_DIMMED_OPACITY: f32 = 0.7;
-const STEP_CARD_PAD_V: Pixels = px(10.0);
+const STEP_CARD_PAD_V: Rems = design_rems(10.0);
 const STEP_CARD_PAD_H: Pixels = px(12.0);
-const HEADER_ACTION_H: Pixels = px(28.0);
-const SUB_MODAL_MAX_H: Pixels = px(440.0);
-const STEP_MODAL_W: Pixels = px(560.0);
-const STEP_TILE: Pixels = px(32.0);
-const STEP_TILE_GLYPH: Pixels = px(16.0);
+const HEADER_ACTION_H: Rems = design_rems(28.0);
+const SUB_MODAL_MAX_H: Rems = design_rems(440.0);
+const STEP_MODAL_W: Rems = design_rems(560.0);
+const STEP_TILE: Rems = design_rems(32.0);
+const STEP_TILE_GLYPH: Rems = design_rems(16.0);
 const GRID_COL_GAP: Pixels = px(12.0);
 
-const CHIP_RADIUS: Pixels = radius(Radius::Sm);
-const BRANCH_GLYPH: Pixels = px(11.0);
-const CASE_MATCH_W: Pixels = px(160.0);
+const CHIP_RADIUS: Rems = radius(Radius::Sm);
+const BRANCH_GLYPH: Rems = design_rems(11.0);
+const CASE_MATCH_W: Rems = design_rems(160.0);
 
 fn on_repo_error<V: 'static>(failure: &RepoFailure, cx: &mut Context<V>) {
     tracing::error!(error = %failure, "actions operation failed");

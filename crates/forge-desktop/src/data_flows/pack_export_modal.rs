@@ -1,4 +1,5 @@
 use crate::automation::action_picker::ActionChoice;
+use forge_components::design_rems;
 use std::collections::BTreeSet;
 
 use forge_components::OverflowRevealingFocus;
@@ -12,7 +13,7 @@ use forge_components::{
 use forge_transfer::{PackInventory, PackMetadata, PackSelection, resolve_pack_closure};
 use forge_types::ActionId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Rems, SharedString, Subscription,
     Window, div, prelude::*, px,
 };
 
@@ -21,7 +22,7 @@ use crate::data_flows::pack_services::{PackServices, PackSource};
 use crate::integrations::integration_switch::integration_name;
 use crate::shared::repo_failure::RepoFailure;
 
-const ACTION_LIST_H: Pixels = px(320.0);
+const ACTION_LIST_H: Rems = design_rems(320.0);
 const COUNT_COLUMNS: usize = 2;
 
 pub(crate) enum PackExportModalEvent {

@@ -10,11 +10,12 @@ use forge_net::TaskOwner;
 use forge_overlay::{
     DEFAULT_DISPLAY_SECS, DeliveryDisposition, GENERATOR_VERSION, MaterializeReport,
     OverlayInstance, OverlayKindDescriptor, OverlayKindRegistry, OverlayMedia, RowAvatar,
-    RowRemoval, SampleContext, delivered_content, ensure_shared_directory, joined_to_show,
-    latest_binding, latest_content, materialize_overlay, read_overlay_source,
-    refresh_config_credential, remove_overlay_directory, sample_content, settle_badge_images,
-    settle_chat_avatar, settle_message_parts, show_media_key, show_media_overrides,
-    show_media_page_path, show_timing, take_speech, without_show_media, write_overlay_source,
+    RowRemoval, RowRemovalScope, SampleContext, delivered_content, ensure_shared_directory,
+    joined_to_show, latest_binding, latest_content, materialize_overlay, read_overlay_source,
+    refresh_config_credential, remove_overlay_directory, sample_content_from, settle_badge_images,
+    settle_chat_avatar, settle_message_parts, settle_row_platform, show_media_key,
+    show_media_overrides, show_media_page_path, show_timing, take_speech, without_show_media,
+    write_overlay_source,
 };
 use forge_registry::CancelSignal;
 use forge_storage::{
@@ -579,6 +580,14 @@ impl OverlayServiceHandle {
         }
     }
 
+    pub async fn clear_platform_chat_rows(&self, platform: PlatformId) {
+        self.remove_chat_rows(&RowRemoval {
+            platform,
+            scope: RowRemovalScope::Platform,
+        })
+        .await;
+    }
+
     pub async fn receivers(&self, id: &OverlayId) -> OverlayReceivers {
         self.inner.frames.receivers(id).await
     }
@@ -642,10 +651,11 @@ impl OverlayServiceHandle {
         if latest_binding(descriptor, &definition.config).is_some() {
             return Err(RuntimeError::SlotBound(definition.id));
         }
-        let mut content = delivered_content(descriptor, &definition.config, supplied, args);
+        let mut content = delivered_content(descriptor, supplied, args);
         if descriptor.withholds(&definition.config, &content, args) {
             return Ok(OverlayDispatch::Withheld);
         }
+        settle_row_platform(descriptor, &mut content);
         if let Some(slot) = settle_chat_avatar(descriptor, &definition.config, &mut content) {
             self.fill_avatar(slot, &mut content);
         }
@@ -855,9 +865,10 @@ impl OverlayServiceHandle {
         }
     }
 
-    pub async fn test_fire(
+    pub async fn test_fire_sample(
         &self,
         id: &OverlayId,
+        sample: &OverlayConfig,
         samples: &dyn OverlaySampleSource,
     ) -> Result<TestFire, RuntimeError> {
         let definition = self.load(id).await?;
@@ -868,11 +879,8 @@ impl OverlayServiceHandle {
             });
         };
 
-        let content = sample_content(
-            descriptor,
-            &definition.config,
-            &samples.sample(&definition.id).await,
-        );
+        let context = samples.sample(&definition.id).await;
+        let content = sample_content_from(descriptor, &definition.config, sample, &context);
         let disposition = descriptor.delivery_disposition();
         self.inner.bus.record(Event::new(
             EventSource::Core,

@@ -1,37 +1,38 @@
 use super::MidiScreenView;
 use super::bridges::monitor_value_label;
 use crate::automation::midi_signal::{kind_color, short_kind_label};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_HERO, FONT_LABEL, FONT_ROW, FONT_SECTION_LABEL,
     FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, SectionLabel, Spacing, badge,
     card, error_row_with_retry, ghost_button_with_icon, icon, radius, scaled, spacing, toggle, tr,
 };
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 
 const UNKNOWN_VALUE: &str = "-";
 const HERO_PAD_V: Pixels = px(14.0);
 const HERO_PAD_H: Pixels = px(18.0);
 const HERO_GAP: Pixels = px(14.0);
 const HERO_MARGIN_B: Pixels = px(14.0);
-const HERO_TILE: Pixels = px(40.0);
-const HERO_TILE_RADIUS: Pixels = px(10.0);
-const HERO_GLYPH: Pixels = px(20.0);
-const HERO_TITLE_FS: Pixels = FONT_HERO;
-const HERO_BLURB_MT: Pixels = px(1.0);
+const HERO_TILE: Rems = design_rems(40.0);
+const HERO_TILE_RADIUS: Rems = design_rems(10.0);
+const HERO_GLYPH: Rems = design_rems(20.0);
+const HERO_TITLE_FS: Rems = FONT_HERO;
+const HERO_BLURB_MT: Rems = design_rems(1.0);
 const HERO_TOGGLE_GAP: Pixels = px(8.0);
-const LABEL_FS: Pixels = FONT_LABEL;
+const LABEL_FS: Rems = FONT_LABEL;
 const DEVICE_PAD_H: Pixels = px(12.0);
-const DEVICE_GLYPH: Pixels = px(14.0);
-const DEVICE_NAME_FS: Pixels = FONT_ROW;
-const DEVICE_BADGE_FS: Pixels = FONT_SECTION_LABEL;
+const DEVICE_GLYPH: Rems = design_rems(14.0);
+const DEVICE_NAME_FS: Rems = FONT_ROW;
+const DEVICE_BADGE_FS: Rems = FONT_SECTION_LABEL;
 const OFFLINE_OPACITY: f32 = 0.6;
-const RESCAN_MT: Pixels = px(2.0);
-const MONITOR_MT: Pixels = px(12.0);
+const RESCAN_MT: Rems = design_rems(2.0);
+const MONITOR_MT: Rems = design_rems(12.0);
 const MONITOR_PAD: Pixels = px(12.0);
-const MONITOR_FS: Pixels = FONT_XXS;
-const MONITOR_LINE_H: Pixels = px(18.9);
+const MONITOR_FS: Rems = FONT_XXS;
+const MONITOR_LINE_H: Rems = design_rems(18.9);
 const MONITOR_GAP: Pixels = px(8.0);
-const MONITOR_KIND_W: Pixels = px(54.0);
+const MONITOR_KIND_W: Rems = design_rems(54.0);
 
 impl MidiScreenView {
     pub(super) fn render_hero(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {

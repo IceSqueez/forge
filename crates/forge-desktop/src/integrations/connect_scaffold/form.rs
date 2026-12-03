@@ -4,6 +4,7 @@ use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::FONT_ROW;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::sync::Arc;
 
@@ -13,34 +14,34 @@ use forge_components::{
 };
 use forge_storage::{Flag, Setting, SettingsRepo, read_setting_or_default, write_setting};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString, div,
-    prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rems, Rgba, SharedString,
+    div, prelude::*, px,
 };
 
 use crate::app::async_bridge::{self, ErrorSink};
 
-const BOX_TEXT_SIZE: Pixels = FONT_XS;
+const BOX_TEXT_SIZE: Rems = FONT_XS;
 const BOX_PAD_V: Pixels = px(7.0);
 pub(crate) const BOX_PAD_H: Pixels = px(11.0);
-const BOX_RADIUS: Pixels = px(7.0);
+const BOX_RADIUS: Rems = design_rems(7.0);
 
-const FIELD_LABEL_SIZE: Pixels = FONT_META;
+const FIELD_LABEL_SIZE: Rems = FONT_META;
 pub(crate) const FIELD_BLOCK_GAP: Pixels = px(12.0);
 
-const TOGGLE_GLYPH: Pixels = px(14.0);
+const TOGGLE_GLYPH: Rems = design_rems(14.0);
 const TOGGLE_ROW_PAD_V: Pixels = px(8.0);
-const TOGGLE_LABEL_SIZE: Pixels = FONT_ROW;
-const TOGGLE_HINT_SIZE: Pixels = FONT_META;
+const TOGGLE_LABEL_SIZE: Rems = FONT_ROW;
+const TOGGLE_HINT_SIZE: Rems = FONT_META;
 
 const STRIP_MARGIN: Pixels = px(12.0);
-const STRIP_GLYPH: Pixels = px(13.0);
-const STRIP_TITLE_SIZE: Pixels = FONT_LABEL;
+const STRIP_GLYPH: Rems = design_rems(13.0);
+const STRIP_TITLE_SIZE: Rems = FONT_LABEL;
 
 const BUTTON_ROW_GAP: Pixels = px(8.0);
 const BUTTON_PAD_V: Pixels = px(8.0);
 const GHOST_PAD_H: Pixels = px(14.0);
 const BUTTON_GAP: Pixels = px(5.0);
-const BUTTON_GLYPH: Pixels = px(13.0);
+const BUTTON_GLYPH: Rems = design_rems(13.0);
 const BUSY_OPACITY: f32 = 0.6;
 
 const HOST_CELL_GROW: f32 = 16.0;
@@ -395,9 +396,9 @@ pub(crate) enum AttemptStatus {
 
 #[derive(Clone, Copy)]
 pub(crate) struct StripLook {
-    pub gap: Pixels,
-    pub pad_v: Pixels,
-    pub pad_h: Pixels,
+    pub gap: Rems,
+    pub pad_v: Rems,
+    pub pad_h: Rems,
 }
 
 pub(crate) struct StripContent {

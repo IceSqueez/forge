@@ -35,6 +35,18 @@ impl EventRing {
         self.events.push_back(event);
     }
 
+    pub(crate) fn discard_where(&mut self, discarded: impl Fn(&Event) -> bool) -> usize {
+        let before = self.events.len();
+        self.events.retain(|event| !discarded(event));
+        self.by_id = self
+            .events
+            .iter()
+            .zip(self.first_seq..)
+            .map(|(event, seq)| (event.id, seq))
+            .collect();
+        before - self.events.len()
+    }
+
     pub(crate) fn get(&self, id: EventId) -> Option<&Arc<Event>> {
         self.position(id).and_then(|index| self.events.get(index))
     }
@@ -62,6 +74,8 @@ mod tests {
 
     const MAX_RETENTION: usize = 5;
     const MAX_PUSHES: usize = 13;
+
+    type Discarded = fn(usize) -> bool;
 
     fn event() -> Arc<Event> {
         Arc::new(Event::new(
@@ -125,5 +139,59 @@ mod tests {
         }
 
         assert_eq!(ring.position(repeated.id), Some(1));
+    }
+
+    #[test]
+    fn discarding_events_keeps_every_survivor_reachable_through_later_pushes_and_eviction() {
+        const RETENTION: usize = 5;
+        let patterns: [(&str, Discarded); 5] = [
+            ("nothing", |_| false),
+            ("the oldest", |index| index == 0),
+            ("the newest", |index| index == RETENTION - 1),
+            ("alternating", |index| index % 2 == 0),
+            ("everything", |_| true),
+        ];
+        for (label, discarded_at) in patterns {
+            for extra_pushes in 0..=RETENTION + 2 {
+                let pushed: Vec<Arc<Event>> = (0..RETENTION).map(|_| event()).collect();
+                let mut ring = EventRing::new(RETENTION);
+                for event in &pushed {
+                    ring.push(Arc::clone(event));
+                }
+                let doomed: Vec<EventId> = pushed
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| discarded_at(*index))
+                    .map(|(_, event)| event.id)
+                    .collect();
+
+                let removed = ring.discard_where(|event| doomed.contains(&event.id));
+
+                let mut window: Vec<Arc<Event>> = pushed
+                    .iter()
+                    .filter(|event| !doomed.contains(&event.id))
+                    .cloned()
+                    .collect();
+                assert_eq!(removed, doomed.len(), "{label}");
+                for _ in 0..extra_pushes {
+                    let fresh = event();
+                    ring.push(Arc::clone(&fresh));
+                    window.push(fresh);
+                }
+                window.drain(..window.len().saturating_sub(RETENTION));
+                for probe in pushed
+                    .iter()
+                    .map(|event| event.id)
+                    .chain(window.iter().map(|event| event.id))
+                {
+                    assert_eq!(
+                        indexed(&ring, probe),
+                        scanned(&window, probe),
+                        "{label}, {extra_pushes} pushes after"
+                    );
+                }
+                assert_eq!(ids(ring.iter()), ids(window.iter()), "{label}");
+            }
+        }
     }
 }

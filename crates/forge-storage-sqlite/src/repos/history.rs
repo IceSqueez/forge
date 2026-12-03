@@ -31,7 +31,7 @@ fn decode_contexts(rows: Vec<(String,)>) -> Result<Vec<ExecutionContext>, Storag
         .collect()
 }
 
-const ACTION_HISTORY_COLUMNS: usize = 7;
+const ACTION_HISTORY_COLUMNS: usize = 8;
 
 struct EncodedRun {
     action_id: String,
@@ -41,18 +41,20 @@ struct EncodedRun {
     outcome: String,
     rehearsal: bool,
     context: String,
+    data_origin: &'static str,
 }
 
 impl EncodedRun {
     fn encode(ctx: &ExecutionContext) -> Result<Self, StorageError> {
+        let event_id = match &ctx.metadata {
+            ExecutionMetadata::Trigger { event_id, .. }
+            | ExecutionMetadata::Scheduled { event_id, .. }
+            | ExecutionMetadata::Rehearsal { event_id, .. } => Some(event_id.to_string()),
+            ExecutionMetadata::QuickAction { .. } => None,
+        };
         Ok(Self {
             action_id: ctx.action_id.to_string(),
-            event_id: match &ctx.metadata {
-                ExecutionMetadata::Trigger { event_id, .. }
-                | ExecutionMetadata::Scheduled { event_id, .. }
-                | ExecutionMetadata::Rehearsal { event_id, .. } => Some(event_id.to_string()),
-                ExecutionMetadata::QuickAction { .. } => None,
-            },
+            event_id,
             started_at_ms: to_epoch_ms(ctx.started_at),
             duration_ms: ctx
                 .completed_at
@@ -64,6 +66,7 @@ impl EncodedRun {
             outcome: wire_label(&ctx.outcome)?,
             rehearsal: ctx.metadata.is_rehearsal(),
             context: serde_json::to_string(ctx).map_err(StorageError::Serialization)?,
+            data_origin: ctx.data_origin.as_str(),
         })
     }
 }
@@ -101,8 +104,9 @@ impl HistoryRepo for SqliteHistoryRepo {
         let row = EncodedRun::encode(ctx)?;
         sqlx::query(
             "INSERT INTO action_history
-                (action_id, triggering_event_id, started_at, duration_ms, outcome, rehearsal, context)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (action_id, triggering_event_id, started_at, duration_ms, outcome, rehearsal, context,
+                 data_origin)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&row.action_id)
         .bind(row.event_id.as_deref())
@@ -111,6 +115,7 @@ impl HistoryRepo for SqliteHistoryRepo {
         .bind(&row.outcome)
         .bind(row.rehearsal)
         .bind(&row.context)
+        .bind(row.data_origin)
         .execute(self.db.writer())
         .await
         .map_err(SqliteStorageError::Sqlx)?;
@@ -136,7 +141,8 @@ impl HistoryRepo for SqliteHistoryRepo {
         insert_rows(
             &mut tx,
             "INSERT INTO action_history
-                (action_id, triggering_event_id, started_at, duration_ms, outcome, rehearsal, context) ",
+                (action_id, triggering_event_id, started_at, duration_ms, outcome, rehearsal, context,
+                 data_origin) ",
             ACTION_HISTORY_COLUMNS,
             "",
             &rows,
@@ -148,7 +154,8 @@ impl HistoryRepo for SqliteHistoryRepo {
                     .push_bind(row.duration_ms)
                     .push_bind(row.outcome.as_str())
                     .push_bind(row.rehearsal)
-                    .push_bind(row.context.as_str());
+                    .push_bind(row.context.as_str())
+                    .push_bind(row.data_origin);
             },
         )
         .await?;
@@ -288,6 +295,7 @@ mod tests {
             completed_at: Some(started_at),
             telemetry: vec![],
             outcome: ExecutionOutcome::Success,
+            data_origin: forge_types::DataOrigin::Unattributed,
         }
     }
 

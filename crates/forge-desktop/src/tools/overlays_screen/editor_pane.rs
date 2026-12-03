@@ -3,6 +3,7 @@ use forge_components::FONT_FIELD;
 use forge_components::FONT_META;
 use forge_components::OverflowRevealingFocus;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
@@ -11,8 +12,8 @@ use forge_components::{
 use forge_overlay::look_contract;
 use forge_storage::OverlayDefinition;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, SharedString, div, prelude::*,
-    px,
+    AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, Rems, SharedString, div,
+    prelude::*, px,
 };
 
 use super::OverlaysView;
@@ -21,22 +22,22 @@ use super::editor_state::EditorMode;
 use super::property_panel::override_notice;
 
 const HEAD_PAD_V: Pixels = px(9.0);
-const HEAD_GLYPH: Pixels = px(15.0);
-const HEAD_TITLE_FS: Pixels = FONT_FIELD;
+const HEAD_GLYPH: Rems = design_rems(15.0);
+const HEAD_TITLE_FS: Rems = FONT_FIELD;
 
 const URL_BOX_GAP: Pixels = px(8.0);
 const URL_BOX_PAD_V: Pixels = px(5.0);
-const URL_BOX_RADIUS: Pixels = px(7.0);
-const URL_FS: Pixels = FONT_META;
-const URL_GLYPH: Pixels = px(12.0);
+const URL_BOX_RADIUS: Rems = design_rems(7.0);
+const URL_FS: Rems = FONT_META;
+const URL_GLYPH: Rems = design_rems(12.0);
 const COPY_GAP: Pixels = px(3.0);
 
 const NOTICE_PAD_V: Pixels = px(8.0);
-const NOTICE_GLYPH: Pixels = px(12.0);
+const NOTICE_GLYPH: Rems = design_rems(12.0);
 
 const STAGE_PAD: Pixels = px(20.0);
 
-const PROPERTY_PANE_W: Pixels = px(246.0);
+const PROPERTY_PANE_W: Rems = design_rems(246.0);
 const PROPERTY_PANE_PAD: Pixels = px(14.0);
 
 fn property_pane_frame(palette: &ForgePalette) -> Div {

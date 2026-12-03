@@ -53,6 +53,8 @@ impl EncryptionScheme {
     pub const AGE_SCRYPT_VERSION: u32 = 1;
     pub const AGE_X25519_WRAPPED_ID: &str = "age-x25519-wrapped";
     pub const AGE_X25519_WRAPPED_VERSION: u32 = 1;
+    pub const AGE_PQ_WRAPPED_ID: &str = "age-pq-wrapped";
+    pub const AGE_PQ_WRAPPED_VERSION: u32 = 1;
 
     pub fn age_scrypt() -> Self {
         Self {
@@ -68,6 +70,13 @@ impl EncryptionScheme {
         }
     }
 
+    pub fn age_pq_wrapped() -> Self {
+        Self {
+            id: Self::AGE_PQ_WRAPPED_ID.to_owned(),
+            version: Self::AGE_PQ_WRAPPED_VERSION,
+        }
+    }
+
     pub fn is_supported(&self) -> bool {
         self.is_passphrase() || self.is_wrapped_recipient()
     }
@@ -77,7 +86,7 @@ impl EncryptionScheme {
     }
 
     pub fn is_wrapped_recipient(&self) -> bool {
-        self.id == Self::AGE_X25519_WRAPPED_ID && self.version == Self::AGE_X25519_WRAPPED_VERSION
+        *self == Self::age_pq_wrapped() || *self == Self::age_x25519_wrapped()
     }
 }
 

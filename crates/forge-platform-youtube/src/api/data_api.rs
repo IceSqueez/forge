@@ -4,14 +4,17 @@ use std::time::Duration;
 
 use forge_events::{EventPublisher, EventSource, RequestFailed, TypedEvent};
 use forge_net::{
-    CallClass, DEFAULT_RETRY_AFTER, FailureContext, FailureObserver, Gateway, GatewayBuildError,
-    GatewayFailure, GatewayProfile, GatewayRequest, GatewayResponse, GrpcRequest, GrpcStream,
-    RateLimiter, RequestBody, ThrottleHintFamily, TokenBucketRateLimiter,
+    BodyExcerpt, CallClass, DEFAULT_RETRY_AFTER, FailureContext, FailureObserver, Gateway,
+    GatewayBuildError, GatewayFailure, GatewayProfile, GatewayRequest, GatewayResponse, GrpcItem,
+    GrpcRequest, GrpcStream, RateLimiter, RequestBody, ThrottleHintFamily, TokenBucketRateLimiter,
 };
 use forge_platform_core::{PlatformEndpoints, PlatformError};
+use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
-use crate::api::quota_state::{SharedQuota, today_pacific};
+use crate::api::google_error;
+use crate::api::quota_latch::QuotaLatch;
+use crate::api::quota_state::{SharedQuota, pacific_date};
 
 const YOUTUBE_CALL_BUDGET_CAPACITY: u32 = 10;
 const YOUTUBE_CALL_BUDGET_WINDOW: Duration = Duration::from_secs(10);
@@ -20,6 +23,7 @@ const NO_RETRY_AFTER_WAIT: Duration = DEFAULT_RETRY_AFTER;
 const BODY_SNIPPET_MAX_CHARS: usize = 200;
 const JSON_CONTENT_TYPE: &str = "application/json";
 const QUOTA_EXCEEDED_REASON: &str = "quotaExceeded";
+const RATE_LIMIT_EXCEEDED_REASON: &str = "rateLimitExceeded";
 const SCOPE_MISSING_REASONS: [&str; 2] = ["insufficientPermissions", "operationNotSupported"];
 
 const YOUTUBE_DATA_API_PROFILE: GatewayProfile = GatewayProfile::platform_api(
@@ -104,19 +108,16 @@ impl YouTubeDataApi {
         cost: u32,
         request: GrpcRequest,
         cancel: CancellationToken,
-    ) -> Result<GrpcStream, DataApiError> {
-        let day = today_pacific();
-        self.quota
-            .charge(cost, day)
-            .await
-            .map_err(|_| DataApiError::QuotaExhausted)?;
+    ) -> Result<ChargedStream, DataApiError> {
+        let day = self.charge_unless_exhausted(cost).await?;
         let outcome = self.grpc.open_grpc_stream(request, cancel).await;
-        if let Err(failure) = &outcome
-            && never_reached_upstream(failure)
-        {
-            self.quota.refund(cost, day).await;
-        }
-        outcome.map_err(DataApiError::Gateway)
+        self.settle(&outcome, cost, day).await;
+        outcome
+            .map(|inner| ChargedStream {
+                inner,
+                exhaustion: self.quota.exhaustion().clone(),
+            })
+            .map_err(DataApiError::Gateway)
     }
 
     async fn charged_send(
@@ -125,18 +126,52 @@ impl YouTubeDataApi {
         cost: u32,
         request: GatewayRequest,
     ) -> Result<GatewayResponse, DataApiError> {
-        let day = today_pacific();
-        self.quota
-            .charge(cost, day)
-            .await
-            .map_err(|_| DataApiError::QuotaExhausted)?;
+        let day = self.charge_unless_exhausted(cost).await?;
         let outcome = gateway.send(request).await;
-        if let Err(failure) = &outcome
-            && never_reached_upstream(failure)
-        {
-            self.quota.refund(cost, day).await;
-        }
+        self.settle(&outcome, cost, day).await;
         outcome.map_err(DataApiError::Gateway)
+    }
+
+    async fn charge_unless_exhausted(&self, cost: u32) -> Result<time::Date, DataApiError> {
+        let now = OffsetDateTime::now_utc();
+        let exhaustion = self.quota.exhaustion();
+        if exhaustion.holds_at(now) {
+            return Err(DataApiError::QuotaExhausted);
+        }
+        let day = pacific_date(now);
+        if self.quota.charge(cost, day).await.is_err() {
+            exhaustion.latch(now);
+            return Err(DataApiError::QuotaExhausted);
+        }
+        Ok(day)
+    }
+
+    async fn settle<T>(&self, outcome: &Result<T, GatewayFailure>, cost: u32, day: time::Date) {
+        let Err(failure) = outcome else {
+            return;
+        };
+        if never_reached_upstream(failure) {
+            self.quota.refund(cost, day).await;
+        } else if reports_quota_exhausted(failure) {
+            self.quota.exhaustion().latch(OffsetDateTime::now_utc());
+        }
+    }
+}
+
+pub(crate) struct ChargedStream {
+    inner: GrpcStream,
+    exhaustion: QuotaLatch,
+}
+
+impl ChargedStream {
+    pub(crate) async fn next(&mut self) -> Option<GrpcItem> {
+        let item = self.inner.next().await;
+        if let Some(GrpcItem::End(Err(failure))) = &item
+            && reports_quota_exhausted(failure)
+        {
+            self.exhaustion.latch(OffsetDateTime::now_utc());
+        }
+        item
     }
 }
 
@@ -156,8 +191,9 @@ impl FailureObserver for RequestFailPublisher {
         let body_snippet: String = failure
             .excerpt()
             .map(|excerpt| {
-                excerpt
-                    .as_str()
+                google_error::summary(excerpt.as_str())
+                    .as_deref()
+                    .unwrap_or(excerpt.as_str())
                     .chars()
                     .take(BODY_SNIPPET_MAX_CHARS)
                     .collect()
@@ -173,6 +209,32 @@ impl FailureObserver for RequestFailPublisher {
             .into_event(EventSource::YouTube, None),
         );
     }
+}
+
+pub(crate) fn reports_quota_exhausted(failure: &GatewayFailure) -> bool {
+    match failure {
+        GatewayFailure::Forbidden { excerpt } => names_reason(excerpt, QUOTA_EXCEEDED_REASON),
+        GatewayFailure::RateLimited { excerpt, .. } => {
+            names_reason(excerpt, QUOTA_EXCEEDED_REASON)
+                && !names_reason(excerpt, RATE_LIMIT_EXCEEDED_REASON)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn names_reason(excerpt: &BodyExcerpt, reason: &str) -> bool {
+    let wanted = normalized(reason);
+    excerpt
+        .reason()
+        .is_some_and(|stated| normalized(stated) == wanted)
+        || normalized(excerpt.as_str()).contains(&wanted)
+}
+
+fn normalized(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c != '_' && *c != ' ' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 fn never_reached_upstream(failure: &GatewayFailure) -> bool {
@@ -210,15 +272,11 @@ impl DataApiError {
             Self::Gateway(failure) => failure,
         };
         match failure {
+            _ if reports_quota_exhausted(&failure) => PlatformError::QuotaExhausted,
             GatewayFailure::RateLimited { retry_after, .. } => {
                 PlatformError::RateLimited { retry_after }
             }
             GatewayFailure::BudgetExhausted { .. } => PlatformError::RateLimitExhausted,
-            GatewayFailure::Forbidden { excerpt }
-                if excerpt.as_str().contains(QUOTA_EXCEEDED_REASON) =>
-            {
-                PlatformError::QuotaExhausted
-            }
             GatewayFailure::Forbidden { excerpt }
                 if SCOPE_MISSING_REASONS
                     .iter()
@@ -279,8 +337,8 @@ mod tests {
     use crate::chat::moderation::YouTubeModeration;
     use crate::chat::send_chat::YouTubeSendChat;
     use crate::endpoints_test_support::{
-        CapturingPublisher, StubReply, StubServer, data_api_charging, data_api_with, exhaust_quota,
-        used_today,
+        CapturingPublisher, StubReply, StubServer, UNREACHABLE_HTTP, data_api_charging,
+        data_api_with, exhaust_quota, used_today,
     };
     use forge_events::Event;
 
@@ -436,6 +494,101 @@ mod tests {
                 bus.of_kind(RequestFailed::KIND).len()
             ),
             (0, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_latched_quota_refuses_without_a_request_or_a_charge() {
+        let server = StubServer::start().await;
+        server.reply_always(PATH, StubReply::ok(&json!({})));
+        let quota = SharedQuota::default();
+        quota.exhaustion().latch(OffsetDateTime::now_utc());
+        let api = data_api_charging(&server.uri(), quota.clone());
+
+        let outcome = api.send(COST, request()).await;
+
+        assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
+        assert_eq!(
+            (server.request_count(PATH), used_today(&quota).await),
+            (0, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_charge_refused_by_the_spent_daily_quota_latches_the_quota() {
+        let quota = SharedQuota::default();
+        exhaust_quota(&quota).await;
+        let api = data_api_charging(UNREACHABLE_HTTP, quota.clone());
+
+        api.send(COST, request()).await.ok();
+
+        assert!(quota.exhaustion().exhausted_until().is_some());
+    }
+
+    #[tokio::test]
+    async fn only_a_quota_refusal_from_google_latches_the_quota() {
+        for (label, reply, latches) in [
+            (
+                "403 quotaExceeded",
+                refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON),
+                true,
+            ),
+            (
+                "429 quotaExceeded",
+                refusal(StatusCode::TOO_MANY_REQUESTS, QUOTA_EXCEEDED_REASON),
+                true,
+            ),
+            (
+                "429 rateLimitExceeded",
+                refusal(StatusCode::TOO_MANY_REQUESTS, RATE_LIMIT_EXCEEDED_REASON),
+                false,
+            ),
+            (
+                "403 rateLimitExceeded",
+                refusal(StatusCode::FORBIDDEN, RATE_LIMIT_EXCEEDED_REASON),
+                false,
+            ),
+            (
+                "403 insufficientPermissions",
+                refusal(StatusCode::FORBIDDEN, "insufficientPermissions"),
+                false,
+            ),
+            ("429 without a body", throttled(Some("5")), false),
+            (
+                "500",
+                StubReply::status(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+                false,
+            ),
+        ] {
+            let server = StubServer::start().await;
+            server.reply_always(PATH, reply);
+            let quota = SharedQuota::default();
+            let api = data_api_charging(&server.uri(), quota.clone());
+
+            api.send(COST, request()).await.ok();
+
+            assert_eq!(
+                quota.exhaustion().exhausted_until().is_some(),
+                latches,
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn after_google_refuses_for_quota_the_next_call_sends_nothing() {
+        let server = StubServer::start().await;
+        server.reply_always(PATH, refusal(StatusCode::FORBIDDEN, QUOTA_EXCEEDED_REASON));
+        let quota = SharedQuota::default();
+        let api = data_api_charging(&server.uri(), quota.clone());
+        api.send(COST, request()).await.ok();
+
+        let outcome = api.send(COST, request()).await;
+
+        assert!(matches!(outcome, Err(DataApiError::QuotaExhausted)));
+        assert_eq!(
+            (server.request_count(PATH), used_today(&quota).await),
+            (1, COST)
         );
     }
 
@@ -660,6 +813,43 @@ mod tests {
 
             let snippet = events[0].payload["body_snippet"].as_str().unwrap();
             assert_eq!(snippet.chars().count(), kept, "{body_chars}");
+        }
+    }
+
+    #[tokio::test]
+    async fn request_fail_body_snippet_prefers_the_google_summary_over_the_raw_body() {
+        let long_message = "m".repeat(BODY_SNIPPET_MAX_CHARS + 50);
+        let not_google = r#"{"message":"not a google error"}"#;
+        for (label, reply, expected) in [
+            (
+                "google error",
+                StubReply::text(
+                    StatusCode::BAD_REQUEST.as_u16(),
+                    r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#,
+                ),
+                "Precondition check failed. - INSERT_FAILED".to_owned(),
+            ),
+            (
+                "long google message",
+                StubReply::json(
+                    StatusCode::BAD_REQUEST.as_u16(),
+                    &json!({ "error": { "code": 400, "message": long_message } }),
+                ),
+                long_message[..BODY_SNIPPET_MAX_CHARS].to_owned(),
+            ),
+            (
+                "not a google error",
+                StubReply::text(StatusCode::BAD_GATEWAY.as_u16(), not_google),
+                not_google.to_owned(),
+            ),
+        ] {
+            let events = request_fails_published_for(reply).await;
+
+            assert_eq!(
+                events[0].payload["body_snippet"],
+                json!(expected),
+                "{label}"
+            );
         }
     }
 

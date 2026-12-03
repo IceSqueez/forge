@@ -8,12 +8,14 @@ use forge_components::{
     Icon, KeyActivated, MenuItem, MenuPlacement, ROW_HOVER_WASH_ALPHA, Radius, Spacing,
     TINT_BORDER_ALPHA, TINT_STRONG_FILL_ALPHA, badge, card, ghost_button_with_icon, icon,
     menu_button, menu_divider, menu_item, radius, scaled, spacing, spinner, tooltip_builder, tr,
-    with_alpha,
+    with_alpha, wrap_grid,
 };
 use forge_runtime::{MAX_PENDING_PER_QUEUE, QueueMode};
 use forge_types::DEFAULT_QUEUE_ID;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Rgba, SharedString, Window, div, px};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, FontWeight, Rems, Rgba, SharedString, Window, div, px,
+};
 use std::time::Instant;
 
 const NAME_DESC_GAP: gpui::Pixels = px(3.0);
@@ -21,6 +23,7 @@ const CARD_BUTTON_GAP: gpui::Pixels = px(5.0);
 const METRIC_CAPTION_MB: gpui::Pixels = px(3.0);
 const CARD_BUTTON_PAD_V: gpui::Pixels = px(5.0);
 const CARD_BUTTON_PAD_H: gpui::Pixels = px(11.0);
+const QUEUE_CARD_MIN_W: Rems = forge_components::design_rems(300.0);
 
 impl QueuesView {
     fn queue_card(
@@ -367,19 +370,7 @@ impl QueuesView {
             .map(|index| self.queue_card(index, &self.queues[index], palette, density, cx))
             .collect();
 
-        let mut grid = div().w_full().flex().flex_col().gap(gap);
-        let mut iter = cards.into_iter().peekable();
-        while iter.peek().is_some() {
-            let mut row = div().w_full().flex().flex_row().gap(gap);
-            for _ in 0..CARDS_PER_ROW {
-                match iter.next() {
-                    Some(card) => row = row.child(div().flex_1().min_w_0().child(card)),
-                    None => row = row.child(div().flex_1().min_w_0()),
-                }
-            }
-            grid = grid.child(row);
-        }
-        grid.into_any_element()
+        wrap_grid(cards, QUEUE_CARD_MIN_W, CARDS_PER_ROW, gap).into_any_element()
     }
 }
 

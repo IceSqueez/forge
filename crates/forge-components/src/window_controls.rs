@@ -1,22 +1,22 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Rgba,
-    StatefulInteractiveElement, Styled, Window, WindowControlArea, div, prelude::FluentBuilder, px,
-    svg,
+    App, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Rems, RenderOnce,
+    Rgba, StatefulInteractiveElement, Styled, Window, WindowControlArea, div,
+    prelude::FluentBuilder, px, svg,
 };
 
 use crate::icons::Icon;
 use crate::palette::ForgePalette;
-use crate::tokens::{Radius, radius};
+use crate::tokens::{Radius, design_rems, radius};
 
 type CloseHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
 const CAPTION_BUTTON_WIDTH: Pixels = px(46.0);
-const COMPACT_BUTTON_SIZE: Pixels = px(24.0);
-const COMPACT_GAP: Pixels = px(8.0);
-const COMPACT_PAD_H: Pixels = px(10.0);
-const GLYPH_SIZE: Pixels = px(14.0);
+const COMPACT_BUTTON_SIZE: Rems = design_rems(24.0);
+const COMPACT_GAP: Rems = design_rems(8.0);
+const COMPACT_PAD_H: Rems = design_rems(10.0);
+const GLYPH_SIZE: Rems = design_rems(14.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum WindowControlsLayout {

@@ -42,6 +42,9 @@ pub(super) fn start_bridge(
 
             event_log.update(cx, |log, cx| {
                 for (event, typed) in batch.iter().zip(&decoded) {
+                    if let Some(platform) = runtime_event::erased_platform(event) {
+                        log.forget_platform(platform);
+                    }
                     log.record(event, typed.clone());
                 }
                 if !batch.is_empty() {
@@ -52,6 +55,9 @@ pub(super) fn start_bridge(
             home_stats.update(cx, |stats, cx| {
                 let mut changed = false;
                 for (event, typed) in batch.iter().zip(&decoded) {
+                    if let Some(platform) = runtime_event::erased_platform(event) {
+                        changed |= stats.forget_platform(platform);
+                    }
                     changed |= stats.record_event(event, typed.as_ref());
                     if matches!(typed, Some(RuntimeEvent::ActionDone(_))) {
                         stats.record_action_done();

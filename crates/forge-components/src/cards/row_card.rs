@@ -1,12 +1,13 @@
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
-    RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{Density, Spacing, scaled, spacing};
+use crate::tokens::{Density, Spacing, design_rems, scaled, spacing};
 
 type RowClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -17,7 +18,7 @@ const TRANSPARENT: Rgba = Rgba {
     a: 0.0,
 };
 
-const ROW_BORDER: Pixels = px(2.0);
+const ROW_BORDER: Rems = design_rems(2.0);
 
 const TITLE_META_GAP: Pixels = px(2.0);
 
@@ -52,12 +53,12 @@ pub struct RowCard {
     meta: Option<AnyElement>,
     trailing: Option<AnyElement>,
     pub(crate) colors: RowCardColors,
-    border_width: Pixels,
-    corner_radius: Pixels,
+    border_width: AbsoluteLength,
+    corner_radius: AbsoluteLength,
     density: Option<Density>,
     align_top: bool,
-    pad_v: Option<Pixels>,
-    pad_h: Option<Pixels>,
+    pad_v: Option<AbsoluteLength>,
+    pad_h: Option<AbsoluteLength>,
     reveal_trailing_group: Option<SharedString>,
     id: Option<ElementId>,
     on_click: Option<RowClick>,
@@ -76,8 +77,8 @@ pub fn row_card(title: impl IntoElement, palette: &ForgePalette) -> RowCard {
             idle_border: None,
             text: palette.text_primary,
         },
-        border_width: ROW_BORDER,
-        corner_radius: px(0.0),
+        border_width: ROW_BORDER.into(),
+        corner_radius: px(0.0).into(),
         density: None,
         align_top: false,
         pad_v: None,
@@ -120,17 +121,26 @@ impl RowCard {
     }
 
     #[must_use]
-    pub fn bordered(mut self, color: Rgba, width: Pixels, radius: Pixels) -> Self {
+    pub fn bordered(
+        mut self,
+        color: Rgba,
+        width: impl Into<AbsoluteLength>,
+        radius: impl Into<AbsoluteLength>,
+    ) -> Self {
         self.colors.idle_border = Some(color);
-        self.border_width = width;
-        self.corner_radius = radius;
+        self.border_width = width.into();
+        self.corner_radius = radius.into();
         self
     }
 
     #[must_use]
-    pub fn padding_xy(mut self, vertical: Pixels, horizontal: Pixels) -> Self {
-        self.pad_v = Some(vertical);
-        self.pad_h = Some(horizontal);
+    pub fn padding_xy(
+        mut self,
+        vertical: impl Into<AbsoluteLength>,
+        horizontal: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.pad_v = Some(vertical.into());
+        self.pad_h = Some(horizontal.into());
         self
     }
 
@@ -181,8 +191,8 @@ impl RenderOnce for RowCard {
         };
         let mut root = aligned
             .gap(spacing(Spacing::Xs, d))
-            .py(self.pad_v.unwrap_or_else(|| spacing(Spacing::Xs, d)))
-            .px(self.pad_h.unwrap_or_else(|| spacing(Spacing::Md, d)))
+            .py(self.pad_v.unwrap_or_else(|| spacing(Spacing::Xs, d).into()))
+            .px(self.pad_h.unwrap_or_else(|| spacing(Spacing::Md, d).into()))
             .rounded(self.corner_radius)
             .border(self.border_width)
             .border_color(rest_border.unwrap_or(TRANSPARENT))

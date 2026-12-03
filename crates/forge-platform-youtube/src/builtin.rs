@@ -1,5 +1,5 @@
 use forge_types::{IntegrationId, MessageRef, RecoverRwLock, UserText};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -16,9 +16,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_util::sync::CancellationToken;
 
 use crate::account::credentials_manager::YouTubeCredentialsManager;
-use crate::api::quota_state::{
-    QUOTA_DAILY_LIMIT, QUOTA_RESET_WAKE_MARGIN, SharedQuota, today_pacific, until_next_reset,
-};
+use crate::api::quota_state::SharedQuota;
 use crate::broadcast::follow_lookup::YouTubeFollowLookup;
 use crate::broadcast::viewer_source::YouTubeViewerSource;
 use crate::chat::chat_platform::YouTubePlatform;
@@ -32,10 +30,8 @@ const API_CALLS_METRIC: HealthMetricId = HealthMetricId::new(messages::HEALTH_AP
 pub struct YouTubeIntegrationBundle {
     id: IntegrationId,
     hero_name: RwLock<Option<String>>,
-    identity_blocked_on_quota: AtomicBool,
     quota_wake_scheduled: AtomicBool,
     this: Weak<Self>,
-    last_quota_used: AtomicU32,
     token_expires_at: RwLock<Option<SystemTime>>,
     health_tx: broadcast::Sender<HealthDelta>,
     platform: Arc<YouTubePlatform>,
@@ -70,10 +66,8 @@ impl YouTubeIntegrationBundle {
         Arc::new_cyclic(|this| Self {
             id: crate::YOUTUBE_INTEGRATION.id,
             hero_name: RwLock::new(None),
-            identity_blocked_on_quota: AtomicBool::new(false),
             quota_wake_scheduled: AtomicBool::new(false),
             this: this.clone(),
-            last_quota_used: AtomicU32::new(0),
             token_expires_at: RwLock::new(None),
             health_tx,
             platform,
@@ -100,6 +94,7 @@ impl YouTubeIntegrationBundle {
         Self::spawn_viewer_health_bridge(bundle);
         Self::spawn_transport_health_bridge(bundle);
         Self::spawn_quota_health_bridge(bundle);
+        Self::spawn_quota_exhaustion_bridge(bundle);
         Self::spawn_identity_refresh(bundle);
         Self::spawn_token_expiry_bridge(bundle);
     }
@@ -212,6 +207,32 @@ impl YouTubeIntegrationBundle {
         });
     }
 
+    fn spawn_quota_exhaustion_bridge(bundle: &Arc<Self>) {
+        let bundle = Arc::clone(bundle);
+        let exhaustion = bundle.quota.exhaustion().clone();
+        let status_changes = bundle
+            .credentials_manager
+            .credential_state()
+            .status_signal();
+        let mut exhausted_rx = exhaustion.subscribe();
+        tokio::spawn(async move {
+            loop {
+                let latched = exhausted_rx.borrow().is_some();
+                tokio::select! {
+                    biased;
+                    () = bundle.retired.cancelled() => break,
+                    changed = exhausted_rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        status_changes.bump();
+                    }
+                    () = exhaustion.release_at_reset(), if latched => {}
+                }
+            }
+        });
+    }
+
     fn spawn_viewer_health_bridge(bundle: &Arc<Self>) {
         let bundle = Arc::clone(bundle);
         let mut reports_rx = bundle.viewer_report_rx.clone();
@@ -269,8 +290,6 @@ impl YouTubeIntegrationBundle {
             match self.credentials_manager.resolve_identity().await {
                 Ok(resolved) => resolved,
                 Err(PlatformError::QuotaExhausted) => {
-                    self.identity_blocked_on_quota
-                        .store(true, Ordering::Relaxed);
                     self.schedule_wake_at_quota_reset();
                     return;
                 }
@@ -282,8 +301,6 @@ impl YouTubeIntegrationBundle {
         } else {
             stored
         };
-        self.identity_blocked_on_quota
-            .store(false, Ordering::Relaxed);
         if self.platform.channel_handle().is_pending() {
             self.platform.channel_handle().adopt(&stored.channel_id);
         }
@@ -308,12 +325,12 @@ impl YouTubeIntegrationBundle {
         if bundle.quota_wake_scheduled.swap(true, Ordering::AcqRel) {
             return;
         }
-        let delay = until_next_reset(time::OffsetDateTime::now_utc()) + QUOTA_RESET_WAKE_MARGIN;
+        let exhaustion = bundle.quota.exhaustion().clone();
         tokio::spawn(async move {
             tokio::select! {
                 biased;
                 () = bundle.retired.cancelled() => return,
-                () = tokio::time::sleep(delay) => {}
+                () = exhaustion.release_at_reset() => {}
             }
             bundle.quota_wake_scheduled.store(false, Ordering::Release);
             if let Err(error) = BuiltinControl::reconnect(bundle.as_ref()).await {
@@ -338,21 +355,6 @@ impl YouTubeIntegrationBundle {
 
     pub(crate) fn follow_lookup(&self) -> &YouTubeFollowLookup {
         &self.follow_lookup
-    }
-
-    fn quota_used_today(&self) -> u32 {
-        match self.quota.try_lock() {
-            Ok(guard) => {
-                let used = guard.used_on(today_pacific());
-                self.last_quota_used.store(used, Ordering::Relaxed);
-                used
-            }
-            Err(_) => self.last_quota_used.load(Ordering::Relaxed),
-        }
-    }
-
-    fn quota_used_up(&self, used: u32) -> bool {
-        used >= QUOTA_DAILY_LIMIT || self.identity_blocked_on_quota.load(Ordering::Relaxed)
     }
 
     fn quota_metric(&self) -> HealthMetric {
@@ -435,7 +437,7 @@ impl BuiltinStatus for YouTubeIntegrationBundle {
     }
 
     fn capability_flags(&self) -> CapabilityFlags {
-        if self.quota_used_up(self.quota_used_today()) {
+        if self.quota.exhaustion().exhausted_until().is_some() {
             return CapabilityFlags {
                 limited: true,
                 label: Some(messages::quota_exhausted().into()),
@@ -453,6 +455,10 @@ impl BuiltinStatus for YouTubeIntegrationBundle {
 
     fn token_expiry(&self) -> Option<SystemTime> {
         *self.token_expires_at.read_recover()
+    }
+
+    fn limitation_ends_at(&self) -> Option<SystemTime> {
+        self.quota.exhaustion().exhausted_until()
     }
 
     fn hero_name(&self) -> Option<String> {
@@ -548,6 +554,7 @@ mod tests {
     use super::*;
     use crate::account::credentials::YouTubeCredentials;
     use crate::api::poll_health::PollLinkHealth;
+    use crate::api::quota_state::{QUOTA_RESET_WAKE_MARGIN, today_pacific};
     use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
     use crate::broadcast::live_chat_id::LiveChatIdHandle;
     use crate::broadcast::stream_metadata::YouTubeStreamMetadata;
@@ -1513,7 +1520,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_successful_identity_resolve_lifts_the_quota_limit() {
+    async fn an_identity_refresh_after_a_quota_refusal_asks_nothing_and_stays_limited() {
         let rig = pending_rig().await;
         rig.server
             .reply_times(CHANNELS_PATH, quota_refusal_reply(), 1);
@@ -1524,32 +1531,109 @@ mod tests {
         rig.bundle.refresh_identity().await;
 
         assert_eq!(
-            BuiltinStatus::capability_flags(rig.bundle.as_ref()),
-            not_limited()
+            (
+                rig.server.request_count(CHANNELS_PATH),
+                BuiltinStatus::capability_flags(rig.bundle.as_ref())
+            ),
+            (1, quota_limited())
         );
     }
 
     #[tokio::test]
-    async fn an_identity_resolved_by_a_moderation_lookup_lifts_the_quota_limit_on_the_next_refresh()
-    {
-        let rig = pending_rig().await;
-        rig.server
-            .reply_times(CHANNELS_PATH, quota_refusal_reply(), 1);
-        rig.server
-            .reply_always(CHANNELS_PATH, resolved_channel_reply());
-        rig.bundle.refresh_identity().await;
-        rig.bundle
-            .credentials_manager()
-            .broadcaster()
-            .await
-            .unwrap();
+    async fn the_limitation_end_is_declared_exactly_while_the_bundle_is_limited() {
+        let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+        let declared = || {
+            (
+                BuiltinStatus::capability_flags(bundle.as_ref()).limited,
+                BuiltinStatus::limitation_ends_at(bundle.as_ref()),
+            )
+        };
+        let before = declared();
 
-        rig.bundle.refresh_identity().await;
+        platform
+            .api()
+            .quota()
+            .exhaustion()
+            .latch(OffsetDateTime::now_utc());
 
+        assert_eq!(before, (false, None));
         assert_eq!(
-            BuiltinStatus::capability_flags(rig.bundle.as_ref()),
-            not_limited()
+            declared(),
+            (true, platform.api().quota().exhaustion().exhausted_until())
         );
+        assert!(declared().1.is_some());
+    }
+
+    fn revision_moved(revisions: &mut forge_platform_core::CollectionRevisions) -> bool {
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let changed = std::pin::pin!(revisions.changed());
+        changed.poll(&mut context).is_ready()
+    }
+
+    async fn idle(span: Duration) {
+        tokio::time::sleep(span).await;
+    }
+
+    async fn quiet_bundle() -> (
+        Arc<YouTubeIntegrationBundle>,
+        Arc<YouTubePlatform>,
+        forge_platform_core::CollectionRevisions,
+    ) {
+        let (bundle, platform) = make_bundle(Arc::new(MemoryCredentials::default()));
+        idle(Duration::from_secs(1)).await;
+        let revisions = BuiltinStatus::status_revisions(bundle.as_ref()).unwrap();
+        (bundle, platform, revisions)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn latching_the_quota_bumps_the_status_revision_once() {
+        let (_bundle, platform, mut revisions) = quiet_bundle().await;
+
+        platform
+            .api()
+            .quota()
+            .exhaustion()
+            .latch(OffsetDateTime::now_utc());
+        idle(Duration::from_secs(1)).await;
+
+        assert!(revision_moved(&mut revisions));
+        assert!(!revision_moved(&mut revisions));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_quota_reset_clears_the_limitation_and_bumps_the_status_revision() {
+        let (bundle, platform, mut revisions) = quiet_bundle().await;
+        platform
+            .api()
+            .quota()
+            .exhaustion()
+            .latch(OffsetDateTime::now_utc());
+        idle(Duration::from_secs(1)).await;
+        assert!(revision_moved(&mut revisions));
+
+        idle(LONGEST_WAIT_FOR_RESET + QUOTA_RESET_WAKE_MARGIN).await;
+
+        assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
+        assert!(revision_moved(&mut revisions));
+        idle(LONGEST_WAIT_FOR_RESET).await;
+        assert!(!revision_moved(&mut revisions));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lapsed_latch_released_by_a_call_bumps_the_status_revision_once() {
+        let (bundle, platform, mut revisions) = quiet_bundle().await;
+        let exhaustion = platform.api().quota().exhaustion().clone();
+        let two_days_ago = OffsetDateTime::now_utc() - time::Duration::days(2);
+        exhaustion.latch(two_days_ago);
+
+        let held = exhaustion.holds_at(OffsetDateTime::now_utc());
+        idle(Duration::from_secs(1)).await;
+
+        assert!(!held);
+        assert_eq!(BuiltinStatus::limitation_ends_at(bundle.as_ref()), None);
+        assert!(revision_moved(&mut revisions));
+        idle(LONGEST_WAIT_FOR_RESET).await;
+        assert!(!revision_moved(&mut revisions));
     }
 
     #[tokio::test]

@@ -51,7 +51,7 @@ impl ChatSession {
             cost: wire_count(reward, "cost"),
         };
 
-        debug!(user_id = %user.id, reward_id = %reward.id, status = %redemption.status, "channel point redemption updated");
+        debug!(reward_id = %reward.id, status = %redemption.status, "channel point redemption updated");
 
         self.publish_typed(RedemptionUpdated {
             redemption,
@@ -70,7 +70,6 @@ impl ChatSession {
         let classification = wire_automod_classification(event_data, &reason);
 
         debug!(
-            user_id = %user.id,
             reason = %reason,
             category = %classification.category,
             level = classification.level,
@@ -190,7 +189,6 @@ impl ChatSession {
 
         debug!(
             session_id = %session_id,
-            guest_user_id = %guest.id.as_deref().unwrap_or_default(),
             state = %state,
             "guest star guest update"
         );
@@ -215,7 +213,7 @@ impl ChatSession {
     ) {
         let moderator = wire_user(event_data, &MODERATOR_KEYS);
 
-        debug!(moderator_id = %moderator.id, "automod settings updated");
+        debug!("automod settings updated");
 
         self.publish_typed(AutomodSettingsUpdated {
             moderator,
@@ -231,7 +229,7 @@ impl ChatSession {
         let moderator = wire_user(event_data, &MODERATOR_KEYS);
         let action = wire_text(event_data, "action");
 
-        debug!(moderator_id = %moderator.id, action = %action, "automod terms updated");
+        debug!(action = %action, "automod terms updated");
 
         self.publish_typed(AutomodTermsUpdated {
             moderator,
@@ -251,7 +249,6 @@ impl ChatSession {
         let classification = wire_automod_classification(event_data, &reason);
 
         debug!(
-            user_id = %user.id,
             status = %status,
             reason = %reason,
             category = %classification.category,
@@ -280,7 +277,7 @@ impl ChatSession {
     ) {
         let state = wire_shared_chat(event_data);
 
-        debug!(session_id = %state.shared_chat.session_id, host_id = %state.host.id, "shared chat session began");
+        debug!(session_id = %state.shared_chat.session_id, "shared chat session began");
 
         self.publish_typed(SharedChatBegan(state));
     }
@@ -292,7 +289,7 @@ impl ChatSession {
     ) {
         let state = wire_shared_chat(event_data);
 
-        debug!(session_id = %state.shared_chat.session_id, host_id = %state.host.id, "shared chat session updated");
+        debug!(session_id = %state.shared_chat.session_id, "shared chat session updated");
 
         self.publish_typed(SharedChatUpdated(state));
     }
@@ -304,7 +301,7 @@ impl ChatSession {
     ) {
         let state = wire_shared_chat(event_data);
 
-        debug!(session_id = %state.shared_chat.session_id, host_id = %state.host.id, "shared chat session ended");
+        debug!(session_id = %state.shared_chat.session_id, "shared chat session ended");
 
         self.publish_typed(SharedChatEnded(state));
     }
@@ -361,7 +358,7 @@ impl ChatSession {
             cost: wire_count(reward, "cost"),
         };
 
-        debug!(user_id = %user.id, reward_type = %reward.reward_type, "automatic channel point reward redeemed");
+        debug!(reward_type = %reward.reward_type, "automatic channel point reward redeemed");
 
         self.publish_typed(AutomaticRewardRedeemed {
             redemption: AutomaticRedemption {
@@ -380,7 +377,7 @@ impl ChatSession {
     ) {
         let sender = wire_user(event_data, &WHISPER_SENDER_KEYS);
 
-        debug!(from_user_id = %sender.id, "whisper received");
+        debug!("whisper received");
 
         self.publish_typed(WhisperReceived {
             user: WhisperSender {
@@ -403,7 +400,7 @@ impl ChatSession {
     ) {
         let user = wire_user(event_data, &USER_KEYS);
 
-        debug!(user_id = %user.id, "user profile updated");
+        debug!("user profile updated");
 
         self.publish_typed(UserUpdated {
             user: UpdatedUser {

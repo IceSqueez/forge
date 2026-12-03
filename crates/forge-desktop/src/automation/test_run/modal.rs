@@ -1,27 +1,39 @@
-use super::*;
 use crate::app::async_bridge::{BridgeFlow, drain_subscription};
 use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::resolve_user_text;
 use forge_components::ROW_OFF_OPACITY;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_SM, FONT_XS, FONT_XXS,
     KeyActivated, MenuItem, PushToast, Radius, Spacing, ToastKind, confirm_modal, context_menu,
     ghost_button_with_icon, menu_header, menu_item, modal, primary_button, radius, scaled, spacing,
 };
+use forge_components::{
+    ForgePalette, Icon, OverlayPosition, drive_overlay_focus, icon, overlay, tr,
+};
 use forge_events::{Event, RunOutcome, SubActionDone};
+use forge_runtime::{EventBus, QueueSchedulerHandle};
 use forge_runtime::{QueueAdmission, RunCanceller, RunCompletion, RunEnd, WatchedRun};
+use forge_types::{ActionId, QueueId};
 use forge_types::{ArgStack, EventId, ExecutionOutcome};
+use gpui::Rems;
+use gpui::{
+    AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Pixels, Point, SharedString,
+    Window, div, prelude::*, px,
+};
 use gpui::{App, Rgba, Task, relative};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-const MODAL_W: Pixels = px(560.0);
-const PROGRESS_H: Pixels = px(4.0);
-const MARK: Pixels = px(20.0);
+const MODAL_W: Rems = design_rems(560.0);
+const PROGRESS_H: Rems = design_rems(4.0);
+const MARK: Rems = design_rems(20.0);
 const ROW_PAD_V: Pixels = px(8.0);
 const ROW_PAD_H: Pixels = px(11.0);
-const ROW_GLYPH: Pixels = px(13.0);
-const BANNER_ICON: Pixels = px(15.0);
+const ROW_GLYPH: Rems = design_rems(13.0);
+const BANNER_ICON: Rems = design_rems(15.0);
 const EMPTY_PAD: Pixels = px(20.0);
 const SELECT_PAD_V: Pixels = px(5.0);
 const TRIGGER_TIMEOUT: Duration = Duration::from_secs(3);
@@ -103,7 +115,7 @@ enum AfterClose {
     Report,
 }
 
-pub(super) struct TestRunLaunch {
+pub(crate) struct TestRunLaunch {
     pub(super) action_id: ActionId,
     pub(super) action_name: SharedString,
     pub(super) queue_id: QueueId,
@@ -116,7 +128,7 @@ pub(super) struct TestRunLaunch {
     pub(super) note: Option<TestRunNote>,
 }
 
-pub(super) enum TestRunEvent {
+pub(crate) enum TestRunEvent {
     Relaunch {
         action_id: ActionId,
         selected: Option<usize>,
@@ -126,7 +138,7 @@ pub(super) enum TestRunEvent {
     Failed(String),
 }
 
-pub(super) struct TestRunModal {
+pub(crate) struct TestRunModal {
     action_id: ActionId,
     action_name: SharedString,
     rows: Vec<TestRunRow>,
@@ -225,7 +237,7 @@ impl TestRowLook {
 }
 
 impl TestRunModal {
-    pub(super) fn new(
+    pub(crate) fn new(
         launch: TestRunLaunch,
         bus: Arc<EventBus>,
         scheduler: QueueSchedulerHandle,
@@ -259,13 +271,13 @@ impl TestRunModal {
             .await;
         });
 
-        let dispatch_root = super::test_trigger::manual_test_root(action_id);
+        let dispatch_root = super::dispatch::manual_test_root(action_id);
         let dispatched = dispatch_root.id;
         let reply = crate::app::async_bridge::on_runtime(&rt_handle, async move {
-            super::test_trigger::dispatch_test_run(
+            super::dispatch::dispatch_test_run(
                 &scheduler,
                 &bus,
-                super::test_trigger::TestRunRequest {
+                super::dispatch::TestRunRequest {
                     root: dispatch_root,
                     action_id,
                     queue_id,
@@ -400,7 +412,7 @@ impl TestRunModal {
         cx.notify();
     }
 
-    pub(super) fn continue_in_background(&mut self) {
+    pub(crate) fn continue_in_background(&mut self) {
         if !self.run_settled() && self.after_close.is_none() {
             self.after_close = Some(AfterClose::Report);
         }
@@ -1109,7 +1121,7 @@ fn row_status_from_done(done: &SubActionDone) -> RowStatus {
 }
 
 #[cfg(test)]
-pub(in crate::automation::actions_screen) mod tests {
+pub(crate) mod tests {
     use forge_components::Toasts;
     use forge_registry::{RunContext, StepTimer, SubActionRegistry};
     use forge_runtime::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
@@ -1118,6 +1130,7 @@ pub(in crate::automation::actions_screen) mod tests {
         Action, IntegrationId, SubActionConfig, SubActionTelemetry, UserText,
         integration_disabled_message,
     };
+    use gpui::Entity;
     use std::cell::RefCell;
     use std::rc::Rc;
     use tokio::sync::watch;
@@ -1219,17 +1232,17 @@ pub(in crate::automation::actions_screen) mod tests {
         )
     }
 
-    pub(in crate::automation::actions_screen) struct WatchedRig {
-        pub(in crate::automation::actions_screen) rt: tokio::runtime::Runtime,
-        pub(in crate::automation::actions_screen) bus: Arc<EventBus>,
-        pub(in crate::automation::actions_screen) scheduler: QueueSchedulerHandle,
-        pub(in crate::automation::actions_screen) action: Action,
+    pub(crate) struct WatchedRig {
+        pub(crate) rt: tokio::runtime::Runtime,
+        pub(crate) bus: Arc<EventBus>,
+        pub(crate) scheduler: QueueSchedulerHandle,
+        pub(crate) action: Action,
         gate: watch::Sender<bool>,
         _provider: Sandboxed<Arc<dyn DataProvider>>,
     }
 
     impl WatchedRig {
-        pub(in crate::automation::actions_screen) fn new(cx: &mut gpui::TestAppContext) -> Self {
+        pub(crate) fn new(cx: &mut gpui::TestAppContext) -> Self {
             crate::app::i18n::install_language(forge_storage::Language::En);
             cx.update(|cx| cx.set_global(Toasts::new()));
             let rt = runtime();
@@ -1261,7 +1274,7 @@ pub(in crate::automation::actions_screen) mod tests {
             }
         }
 
-        pub(in crate::automation::actions_screen) fn open_gate(&self) {
+        pub(crate) fn open_gate(&self) {
             self.gate.send_replace(true);
         }
 
@@ -1284,7 +1297,7 @@ pub(in crate::automation::actions_screen) mod tests {
             })
         }
 
-        pub(in crate::automation::actions_screen) fn settle_until(
+        pub(crate) fn settle_until(
             &self,
             cx: &mut gpui::TestAppContext,
             reached: impl FnMut(&mut gpui::TestAppContext) -> bool,
@@ -1292,7 +1305,7 @@ pub(in crate::automation::actions_screen) mod tests {
             settle_until(cx, &self.rt, reached);
         }
 
-        pub(in crate::automation::actions_screen) fn settle_until_step_runs(
+        pub(crate) fn settle_until_step_runs(
             &self,
             cx: &mut gpui::TestAppContext,
             modal: &Entity<TestRunModal>,
@@ -1301,7 +1314,7 @@ pub(in crate::automation::actions_screen) mod tests {
         }
     }
 
-    pub(in crate::automation::actions_screen) fn step_runs(modal: &TestRunModal, _: &App) -> bool {
+    pub(crate) fn step_runs(modal: &TestRunModal, _: &App) -> bool {
         matches!(modal.run, RunControl::Live(_))
             && matches!(modal.rows[0].status, RowStatus::Running)
     }
@@ -1310,16 +1323,11 @@ pub(in crate::automation::actions_screen) mod tests {
         matches!(modal.run, RunControl::Ended | RunControl::Refused)
     }
 
-    pub(in crate::automation::actions_screen) fn press_run_again(
-        modal: &mut TestRunModal,
-        cx: &mut Context<TestRunModal>,
-    ) {
+    pub(crate) fn press_run_again(modal: &mut TestRunModal, cx: &mut Context<TestRunModal>) {
         modal.run_test_again(cx);
     }
 
-    pub(in crate::automation::actions_screen) fn toasts(
-        cx: &mut gpui::TestAppContext,
-    ) -> Vec<(ToastKind, String)> {
+    pub(crate) fn toasts(cx: &mut gpui::TestAppContext) -> Vec<(ToastKind, String)> {
         cx.update(|cx| {
             cx.global::<Toasts>()
                 .items()

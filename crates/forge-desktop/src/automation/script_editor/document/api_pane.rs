@@ -1,15 +1,17 @@
 use super::ScriptDocument;
 use forge_components::OverflowRevealingFocus;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, Spacing,
     badge, icon, spacing, tr,
 };
 use forge_script::MethodDescriptor;
+use gpui::Rems;
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, FontWeight, Pixels, div, px};
+use gpui::{AnyElement, App, Context, FontWeight, div};
 
-const GLYPH_PIN: Pixels = px(12.0);
-const RIGHT_PANE_W: Pixels = px(220.0);
+const GLYPH_PIN: Rems = design_rems(12.0);
+const RIGHT_PANE_W: Rems = design_rems(220.0);
 
 impl ScriptDocument {
     pub(super) fn toggle_api_docs(&mut self, cx: &mut Context<Self>) {

@@ -1,21 +1,29 @@
 use super::*;
 use forge_components::ActivePresentation;
+use forge_components::design_rems;
+use forge_components::rems_from_design_px;
+use forge_components::{
+    InterfaceZoom, NAV_RAIL_WIDTH, SettingRow, ghost_button, nav_rail_divider, nav_rail_item,
+    segment, segmented,
+};
 use gpui::Div;
 
-const SKETCH_RADIUS: gpui::Pixels = px(2.0);
-const SWATCH_RADIUS: gpui::Pixels = px(11.0);
-const SKETCH_W: gpui::Pixels = px(46.0);
-const SKETCH_H: gpui::Pixels = px(100.0);
-const SWATCH: gpui::Pixels = px(48.0);
-const SKETCH_RAIL_PAD: gpui::Pixels = px(6.0);
-const SKETCH_CONTENT_PAD: gpui::Pixels = px(8.0);
+use crate::app::zoom_control::current_zoom;
+
+const SKETCH_RADIUS: Rems = design_rems(2.0);
+const SWATCH_RADIUS: Rems = design_rems(11.0);
+const SKETCH_W: Rems = design_rems(46.0);
+const SKETCH_H: Rems = design_rems(100.0);
+const SWATCH: Rems = design_rems(48.0);
+const SKETCH_RAIL_PAD: Rems = design_rems(6.0);
+const SKETCH_CONTENT_PAD: Rems = design_rems(8.0);
 const THEME_CARD_PAD: gpui::Pixels = px(12.0);
-const SKETCH_RAIL_GAP: gpui::Pixels = px(4.0);
-const SKETCH_CONTENT_GAP: gpui::Pixels = px(5.0);
+const SKETCH_RAIL_GAP: Rems = design_rems(4.0);
+const SKETCH_CONTENT_GAP: Rems = design_rems(5.0);
 
 fn sketch_bar(height: f32, width_frac: gpui::DefiniteLength, color: Rgba) -> Div {
     div()
-        .h(px(height))
+        .h(design_rems(height))
         .w(width_frac)
         .rounded(SKETCH_RADIUS)
         .bg(color)
@@ -129,9 +137,13 @@ fn about_tile(palette: &ForgePalette, cx: &App) -> Div {
 impl SettingsView {
     pub(super) fn render_nav(
         &self,
+        rail: bool,
         palette: &ForgePalette,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> AnyElement {
+        if rail {
+            return self.render_nav_rail(palette, cx);
+        }
         let density = cx.density();
         let mut list = div().flex().flex_col().gap(spacing(Spacing::Sm, density));
         for (group, sections) in NAV_GROUPS {
@@ -153,9 +165,9 @@ impl SettingsView {
 
         div()
             .id("settings-nav")
-            .w(NAV_WIDTH)
-            .min_w(NAV_WIDTH)
-            .max_w(NAV_WIDTH)
+            .w(rems_from_design_px(NAV_WIDTH))
+            .min_w(rems_from_design_px(NAV_WIDTH))
+            .max_w(rems_from_design_px(NAV_WIDTH))
             .h_full()
             .flex_shrink_0()
             .overflow_y_revealing_focus()
@@ -165,6 +177,53 @@ impl SettingsView {
             .py(scaled(NAV_PAD_V, density))
             .px(scaled(NAV_PAD_H, density))
             .child(list)
+            .into_any_element()
+    }
+
+    fn render_nav_rail(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let density = cx.density();
+        let mut list = div().flex().flex_col();
+        for (index, (_, sections)) in NAV_GROUPS.into_iter().enumerate() {
+            if index > 0 {
+                list = list.child(nav_rail_divider(palette, density));
+            }
+            for &section in sections {
+                let active = self.section == section;
+                let tint = if active {
+                    palette.brand
+                } else {
+                    palette.text_secondary
+                };
+                list = list.child(
+                    nav_rail_item(
+                        SharedString::from(format!("settings-nav-{}", section.key())),
+                        icon(section.icon(), NAV_ROW_ICON, tint),
+                        section.label(),
+                        active,
+                        palette,
+                    )
+                    .on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| this.select_section(section, cx),
+                    )),
+                );
+            }
+        }
+        let width = rems_from_design_px(NAV_RAIL_WIDTH);
+        div()
+            .id("settings-nav")
+            .w(width)
+            .min_w(width)
+            .max_w(width)
+            .h_full()
+            .flex_shrink_0()
+            .overflow_y_revealing_focus()
+            .bg(palette.shell)
+            .border_r(BORDER_THIN)
+            .border_color(palette.border_regular)
+            .py(scaled(NAV_PAD_V, density))
+            .px(spacing(Spacing::Xs, density))
+            .child(list)
+            .into_any_element()
     }
 
     pub(super) fn nav_row(
@@ -302,6 +361,8 @@ impl SettingsView {
             cx,
         );
 
+        let scale_row = self.interface_scale_row(palette, density, cx);
+
         let fonts_block = setting_block(
             tr!("settings_appearance_fonts_label"),
             None,
@@ -338,6 +399,7 @@ impl SettingsView {
                     accent_row.into_any_element(),
                     titlebar_row.into_any_element(),
                     density_block.into_any_element(),
+                    scale_row.into_any_element(),
                     fonts_block.into_any_element(),
                 ],
                 palette,
@@ -408,14 +470,22 @@ impl SettingsView {
 
         let preview = theme_sketch(&pal);
 
-        let mut footer = div().flex().items_center().justify_between().child(
-            div()
-                .font_family(cx.body_family())
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(FONT_SM)
-                .text_color(palette.text_primary)
-                .child(title),
-        );
+        let mut footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(spacing(Spacing::Xxs, density))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(cx.body_family())
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(FONT_SM)
+                    .text_color(palette.text_primary)
+                    .child(title),
+            );
         if active {
             footer = footer.child(badge(
                 palette.surface_overlay,
@@ -453,6 +523,50 @@ impl SettingsView {
                     .text_color(palette.text_muted)
                     .child(subtitle),
             )
+    }
+
+    pub(super) fn interface_scale_row(
+        &self,
+        palette: &ForgePalette,
+        density: Density,
+        cx: &mut Context<Self>,
+    ) -> SettingRow {
+        let current = current_zoom(cx);
+        let segments = InterfaceZoom::ladder()
+            .map(|step| {
+                segment(
+                    SharedString::from(format!("settings-interface-scale-{}", step.percent())),
+                    tr!("interface_zoom_percent", percent = step.percent()),
+                    step == current,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.select_interface_zoom(step, cx)
+                    }),
+                )
+            })
+            .collect();
+        let reset = ghost_button(tr!("settings_appearance_scale_reset"), palette)
+            .disabled(current == InterfaceZoom::default())
+            .on_click(
+                "settings-interface-scale-reset",
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.select_interface_zoom(InterfaceZoom::default(), cx)
+                }),
+            );
+        let controls = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(spacing(Spacing::Sm, density))
+            .child(segmented(segments, palette).wrap(spacing(Spacing::Xxs, density)))
+            .child(reset);
+        setting_row(
+            tr!("settings_appearance_scale_label"),
+            Some(tr!("settings_appearance_scale_hint").into()),
+            controls,
+            palette,
+            density,
+        )
+        .stacked()
     }
 
     pub(super) fn density_row(
@@ -554,8 +668,16 @@ impl SettingsView {
                     .text_color(palette.text_muted)
                     .child(format!("v{version}")),
             );
+        let release_actions = div()
+            .ml_auto()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .items_center()
+            .gap(spacing(Spacing::Xs, density));
         let identity = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Md, density))
             .child(about_tile(palette, cx))
@@ -574,29 +696,31 @@ impl SettingsView {
                     )
                     .children(status_line(&self.update_check, palette, cx)),
             )
-            .child(div().flex_1())
-            .children(self.update_check.offers_release_page().then(|| {
-                ghost_button_with_icon(
-                    Icon::ExternalLink,
-                    tr!("settings_version_open_releases"),
-                    palette,
-                )
-                .on_click(
-                    "settings-open-releases",
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_releases_page(cx)),
-                )
-            }))
             .child(
-                ghost_button_with_icon(
-                    Icon::Refresh,
-                    tr!("settings_version_check_updates"),
-                    palette,
-                )
-                .busy(self.update_check.is_checking())
-                .on_click(
-                    "settings-check-updates",
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(cx)),
-                ),
+                release_actions
+                    .children(self.update_check.offers_release_page().then(|| {
+                        ghost_button_with_icon(
+                            Icon::ExternalLink,
+                            tr!("settings_version_open_releases"),
+                            palette,
+                        )
+                        .on_click(
+                            "settings-open-releases",
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.open_releases_page(cx)),
+                        )
+                    }))
+                    .child(
+                        ghost_button_with_icon(
+                            Icon::Refresh,
+                            tr!("settings_version_check_updates"),
+                            palette,
+                        )
+                        .busy(self.update_check.is_checking())
+                        .on_click(
+                            "settings-check-updates",
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.check_for_updates(cx)),
+                        ),
+                    ),
             );
 
         div()

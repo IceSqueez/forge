@@ -1,6 +1,7 @@
 mod launch;
 mod panes;
 
+use forge_components::design_rems;
 use launch::SettingsServices;
 pub(crate) use launch::{SettingsAudioLaunch, SettingsLaunch};
 
@@ -9,7 +10,9 @@ use forge_components::FONT_ROW;
 use forge_components::FONT_XXL;
 use std::sync::Arc;
 
+use forge_components::InterfaceZoom;
 use forge_components::OverflowRevealingFocus;
+use forge_components::viewport_design_width;
 use forge_components::{
     AccentColor, BORDER_THIN, BreadcrumbCrumb, Density, FONT_MD, FONT_SM, FONT_XS, FONT_XXS,
     ForgePalette, Icon, KeyActivated, Picker, PickerEvent, PickerItem, PickerLabels, Radius,
@@ -22,7 +25,7 @@ use forge_storage::settings::core_settings;
 use forge_storage::{DataProvider, Language, write_setting};
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rems, Rgba, SharedString,
     Subscription, Window, div, prelude::*, px,
 };
 
@@ -33,6 +36,7 @@ use crate::app::presentation::{LanguageSinks, LocaleState, apply_language};
 use crate::app::window_chrome::{
     APPLIES_LIVE, INTEGRATED_TITLEBAR, TitlebarChoice, apply_titlebar_choice,
 };
+use crate::app::zoom_control::choose_interface_zoom;
 use crate::data_flows::backup_schedule::BackupScheduleView;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::safety_copies::SafetyCopiesView;
@@ -58,21 +62,26 @@ const RELEASES_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
 pub(crate) const NAV_WIDTH: Pixels = px(210.0);
 pub(crate) const PANE_MIN_WIDTH: Pixels = px(360.0);
+const NAV_RAIL_BELOW: Pixels = px(720.0);
+
+pub(crate) fn settings_nav_uses_rail(viewport_design_width: Pixels) -> bool {
+    viewport_design_width < NAV_RAIL_BELOW
+}
 
 const NAV_PAD_V: Pixels = px(12.0);
 const NAV_PAD_H: Pixels = px(8.0);
-const NAV_GROUP_LABEL_FONT: Pixels = FONT_MICRO;
+const NAV_GROUP_LABEL_FONT: Rems = FONT_MICRO;
 const NAV_ROW_PAD_V: Pixels = px(7.0);
-const NAV_ROW_MB: Pixels = px(2.0);
-const NAV_ROW_FONT: Pixels = FONT_ROW;
-const NAV_ROW_ICON: Pixels = px(14.0);
+const NAV_ROW_MB: Rems = design_rems(2.0);
+const NAV_ROW_FONT: Rems = FONT_ROW;
+const NAV_ROW_ICON: Rems = design_rems(14.0);
 const PANE_PAD_V: Pixels = px(20.0);
 const CHOICE_LABEL_GAP: Pixels = px(2.0);
 const CHOICE_PAD_V: Pixels = px(8.0);
 const CHOICE_ACTIVE_FILL: f32 = 0.12;
 const CHOICE_ACTIVE_EDGE: f32 = 0.5;
-const ACCENT_SWATCH: Pixels = px(20.0);
-const ACCENT_SWATCH_SELECTED: Pixels = px(24.0);
+const ACCENT_SWATCH: Rems = design_rems(20.0);
+const ACCENT_SWATCH_SELECTED: Rems = design_rems(24.0);
 const ACCENT_SWATCH_RING: Pixels = px(2.0);
 
 const NAV_GROUPS: [(&str, &[SettingsSection]); 3] = [
@@ -703,6 +712,11 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn select_interface_zoom(&mut self, zoom: InterfaceZoom, cx: &mut Context<Self>) {
+        choose_interface_zoom(zoom, cx);
+        cx.notify();
+    }
+
     fn check_for_updates(&mut self, cx: &mut Context<Self>) {
         if self.update_check.is_checking() {
             return;
@@ -740,11 +754,12 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
         let density = cx.density();
 
-        let nav = self.render_nav(&palette, cx);
+        let rail = settings_nav_uses_rail(viewport_design_width(window));
+        let nav = self.render_nav(rail, &palette, cx);
         let pane = self.render_pane(&palette, density, cx);
 
         let body = div()

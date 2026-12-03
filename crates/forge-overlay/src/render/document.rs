@@ -36,9 +36,16 @@ pub fn config_document(
     instance: &OverlayInstance,
     descriptor: &dyn OverlayKindDescriptor,
 ) -> Result<String, OverlayError> {
+    let delivered_keys: Vec<&str> = descriptor
+        .config_fields()
+        .iter()
+        .filter(|sectioned| sectioned.delivered)
+        .map(|sectioned| sectioned.field.key())
+        .collect();
     let effective = effective_overlay_config(descriptor, &instance.config);
     let config = effective
         .iter()
+        .filter(|(key, _)| !delivered_keys.contains(&key.as_str()))
         .map(|(key, value)| (key.clone(), page_value(instance, key, value)))
         .collect();
 

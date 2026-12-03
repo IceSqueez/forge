@@ -2,8 +2,8 @@ use super::disclosure::SettingDisclosure::{Kind, Presence, Verbatim, Withheld};
 use super::portability::SettingPortability::{MachineLocal, Portable, RepositoryOwned};
 use super::spec::SettingSpec;
 use super::typed::{
-    Choice, Count, Flag, JsonDocument, Level, OptionalText, Setting, SettingFamily, Tally,
-    Verbosity,
+    Choice, Count, Flag, JsonDocument, Level, OptionalInstant, OptionalText, Setting,
+    SettingFamily, Tally, Verbosity,
 };
 use super::{
     DEFAULT_BACKUP_SCHEDULE_ENABLED, DEFAULT_BACKUP_SCHEDULE_INCLUDE_CATEGORY,
@@ -225,6 +225,20 @@ pub const INTEGRATION_ENABLED: SettingFamily<Flag> = SettingFamily::new(
     Verbatim,
 );
 
+pub const PLATFORM_SIGN_OUT_PENDING: SettingFamily<OptionalInstant> = SettingFamily::new(
+    "platform.sign_out_pending.",
+    OptionalInstant,
+    MachineLocal,
+    Verbatim,
+);
+
+pub const PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN: SettingFamily<Flag> = SettingFamily::new(
+    "platform.sign_out_credentials_forgotten.",
+    Flag { default: false },
+    MachineLocal,
+    Verbatim,
+);
+
 pub const PICKER_FAVORITES_SUB_ACTIONS: Setting<JsonDocument<Vec<String>>> = Setting::new(
     "picker.favorites.sub_actions",
     JsonDocument::new(),
@@ -421,6 +435,8 @@ pub const CORE_SETTINGS: &[SettingSpec] = &[
     CREDENTIALS_KEY_LOSS.spec(),
     SERVER_OVERLAY_ROOT.spec(),
     INTEGRATION_ENABLED.spec(),
+    PLATFORM_SIGN_OUT_PENDING.spec(),
+    PLATFORM_SIGN_OUT_CREDENTIALS_FORGOTTEN.spec(),
     VOICE_ASSIGNMENT_STRATEGY.spec(),
     BACKUP_SCHEDULE_ENABLED.spec(),
     BACKUP_SCHEDULE_INTERVAL_MINUTES.spec(),

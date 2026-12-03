@@ -11,7 +11,7 @@ use forge_storage::{
     MediaRepo, SoundboardClipsRepo, StorageError, StoredClip, TtsFiltersRepo, TtsPipelineSettings,
     VoiceAliasRepo,
 };
-use forge_types::{ClipId, OutputDevice};
+use forge_types::{ClipId, OutputDevice, PlatformId};
 
 const TINY_GIF: &[u8] = b"GIF89a";
 const UNKNOWN_BLOB: &str =
@@ -188,11 +188,17 @@ async fn deleting_an_absent_alias_is_not_an_error_and_an_unknown_key_reads_as_no
 }
 
 #[tokio::test]
-async fn aliases_are_listed_by_viewer_name_ignoring_case() {
+async fn aliases_are_listed_by_display_name_ignoring_case() {
     let store = store().await;
+    store
+        .backend
+        .viewer_repo()
+        .record_message(PlatformId::Twitch, "1", "zed")
+        .await
+        .unwrap();
     let repo = aliases(&store);
-    repo.upsert(&alias("1", "zed")).await.unwrap();
-    repo.upsert(&alias("2", "Amy")).await.unwrap();
+    repo.upsert(&alias("twitch:1", "")).await.unwrap();
+    repo.upsert(&alias("Amy", "")).await.unwrap();
 
     let names: Vec<String> = repo
         .list()
@@ -203,6 +209,34 @@ async fn aliases_are_listed_by_viewer_name_ignoring_case() {
         .collect();
 
     assert_eq!(names, vec!["Amy", "zed"]);
+}
+
+#[tokio::test]
+async fn an_alias_shows_its_viewers_current_name_or_else_the_handle_in_its_key() {
+    let store = store().await;
+    let viewers = store.backend.viewer_repo();
+    viewers
+        .record_message(PlatformId::Twitch, "42", "old")
+        .await
+        .unwrap();
+    viewers
+        .record_message(PlatformId::Twitch, "42", "renamed")
+        .await
+        .unwrap();
+    let repo = aliases(&store);
+    let mut shown = Vec::new();
+    for key in ["twitch:42", "kick:carol", "other:dave"] {
+        repo.upsert(&alias(key, "stale")).await.unwrap();
+        shown.push(
+            repo.find_by_alias_key(key)
+                .await
+                .unwrap()
+                .unwrap()
+                .viewer_name,
+        );
+    }
+
+    assert_eq!(shown, ["renamed", "carol", "other:dave"]);
 }
 
 #[tokio::test]

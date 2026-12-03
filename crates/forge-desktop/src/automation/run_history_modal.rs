@@ -6,6 +6,7 @@ use crate::shared::user_text::{ResolvedText, resolve_user_text};
 use forge_components::BORDER_THIN;
 use forge_components::Language;
 use forge_components::OverflowRevealingFocus;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     ModalSize, OverlayPosition, Radius, Spacing, error_row, fmt_display_relative, highlighted_text,
@@ -18,8 +19,8 @@ use forge_types::{
     SubActionOutcome, SubActionTelemetry,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, EventEmitter, Pixels, Rgba, SharedString,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, EventEmitter, Pixels, Rems, Rgba,
+    SharedString, Window, div, prelude::*, px,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -36,17 +37,17 @@ fn run_duration_label(ctx: &ExecutionContext) -> String {
 
 const RAIL_ROW_GAP: Pixels = px(2.0);
 const CHIP_PAD_V: Pixels = px(1.0);
-const MODAL_W: Pixels = px(880.0);
-const BODY_H: Pixels = px(560.0);
-const RAIL_W: Pixels = px(220.0);
+const MODAL_W: Rems = design_rems(880.0);
+const BODY_H: Rems = design_rems(560.0);
+const RAIL_W: Rems = design_rems(220.0);
 const RAIL_ENTRY_GAP: Pixels = px(8.0);
 const RAIL_ENTRY_PAD_H: Pixels = px(8.0);
-const ROW_DOT: Pixels = px(7.0);
-const STEP_DOT: Pixels = px(5.0);
+const ROW_DOT: Rems = design_rems(7.0);
+const STEP_DOT: Rems = design_rems(5.0);
 const STEP_NEST_INDENT: Pixels = px(14.0);
-const EMPTY_GLYPH: Pixels = px(26.0);
-const CHIP_RADIUS: Pixels = radius(Radius::Sm);
-const RAIL_DISABLED_GLYPH: Pixels = px(10.0);
+const EMPTY_GLYPH: Rems = design_rems(26.0);
+const CHIP_RADIUS: Rems = radius(Radius::Sm);
+const RAIL_DISABLED_GLYPH: Rems = design_rems(10.0);
 
 pub(crate) struct RunHistoryDismissed;
 
@@ -872,6 +873,7 @@ mod tests {
     fn run(outcomes: Vec<SubActionOutcome>) -> ExecutionContext {
         ExecutionContext {
             action_id: ActionId::new(),
+            data_origin: Default::default(),
             metadata: ExecutionMetadata::Trigger {
                 event_id: EventId::new(),
                 trigger_kind: None,

@@ -1,18 +1,19 @@
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, ForgePalette, Icon, Spacing,
     ghost_button_with_icon, icon, scaled, spacing, tr,
 };
-use gpui::{App, ClickEvent, Pixels, Window, div, prelude::*, px};
+use gpui::{App, ClickEvent, Pixels, Rems, Window, div, prelude::*, px};
 
 use crate::automation::hotkey_action_modal::{keycaps, section_caption};
 
-const RECAPTURE_HEIGHT: Pixels = px(32.0);
+const RECAPTURE_HEIGHT: Rems = design_rems(32.0);
 const DISPLAY_PAD_V: Pixels = px(7.0);
 const DISPLAY_PAD_H: Pixels = px(11.0);
-const DISPLAY_RADIUS: Pixels = px(7.0);
+const DISPLAY_RADIUS: Rems = design_rems(7.0);
 const DISPLAY_GAP: Pixels = px(7.0);
-const LISTEN_GLYPH: Pixels = px(12.0);
-const DISPLAY_FS: Pixels = FONT_XS;
+const LISTEN_GLYPH: Rems = design_rems(12.0);
+const DISPLAY_FS: Rems = FONT_XS;
 
 pub(crate) struct ChordCapture<'a> {
     pub(crate) capturing: bool,

@@ -152,7 +152,7 @@ fn extract_encrypted(
             .as_deref()
             .ok_or_else(|| TransferError::damaged("the backup carries no restore key"))?;
         let identity = unwrap_identity(wrapped, passphrase)?;
-        decrypt_with_identity(&identity, payload)?
+        decrypt_with_identity(identity.as_age_identity(), payload)?
     } else {
         decrypt_from(passphrase, payload)?
     };

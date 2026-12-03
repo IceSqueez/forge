@@ -3,14 +3,15 @@ use std::sync::Arc;
 
 use forge_components::{
     ActivePresentation, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, ModalSize, OverlayPosition,
-    Spacing, fmt_display_relative, ghost_button, modal, overlay, spacing, tr,
+    Spacing, design_rems, fmt_display_relative, ghost_button, modal, overlay, spacing, tr,
 };
 use forge_storage::{
     ChatAuthorKey, ChatAuthorPage, ChatAuthorTally, ChatHistoryCursor, ChatHistoryRepo,
 };
+use forge_types::PlatformId;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, IntoElement, ListAlignment,
-    ListScrollEvent, ListSizingBehavior, ListState, Pixels, Render, Rgba, SharedString,
+    ListScrollEvent, ListSizingBehavior, ListState, Pixels, Rems, Render, Rgba, SharedString,
     Subscription, Task, Window, div, list, prelude::*, px,
 };
 
@@ -22,7 +23,8 @@ use crate::integrations::integration_catalog::platform_display_name;
 
 const HISTORY_PAGE_SIZE: usize = 100;
 const HISTORY_PREFETCH_ROWS: usize = 25;
-const HISTORY_MAX_H: Pixels = px(420.0);
+const HISTORY_MAX_H: Rems = design_rems(420.0);
+const HISTORY_LIST_OVERDRAW: Pixels = px(420.0);
 const PENDING_ROW_TEXT: &str = "...";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +121,10 @@ fn moderated_ids_by(feed: &ChatFeed, key: &AuthorKey) -> HashSet<SharedString> {
 }
 
 impl ViewerHistory {
+    pub(crate) fn platform(&self) -> PlatformId {
+        self.key.platform
+    }
+
     pub(crate) fn new(
         key: AuthorKey,
         feed: Entity<ChatFeed>,
@@ -132,7 +138,7 @@ impl ViewerHistory {
             this.sync_rows(cx);
             cx.notify();
         });
-        let list_state = ListState::new(0, ListAlignment::Top, HISTORY_MAX_H);
+        let list_state = ListState::new(0, ListAlignment::Top, HISTORY_LIST_OVERDRAW);
         list_state.set_scroll_handler(cx.listener(|this, event: &ListScrollEvent, _, cx| {
             this.on_scrolled(event.visible_range.end, cx);
         }));
@@ -1474,6 +1480,62 @@ mod tests {
                 false,
                 (HISTORY_PAGE_SIZE as u64 + 30, HISTORY_PAGE_SIZE as u64 + 30)
             )
+        );
+    }
+
+    fn erase_platform(cx: &mut TestAppContext, view: &Entity<ChatView>, platform_id: PlatformId) {
+        let feed = view.read_with(cx, |view, cx| view.drawer.read(cx).feed.clone());
+        feed.update(cx, |feed, cx| {
+            feed.forget_platform(platform_id);
+            cx.emit(forge_events::PlatformDataErased { platform_id });
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+
+    fn selected(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<AuthorKey> {
+        view.read_with(cx, |view, cx| view.drawer.read(cx).selected_viewer.clone())
+    }
+
+    fn open_card_and_history(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+    ) -> Entity<ChatView> {
+        let (repo, _queries) = counting_repo();
+        let (feed, view) = mount_with_chat_history(cx, rt, repo);
+        push_each(cx, &feed, vec![chatter(0, "10")]);
+        view.update(cx, |view, cx| {
+            view.drawer
+                .update(cx, |drawer, cx| drawer.open_viewer(viewer("10"), cx))
+        });
+        open_history_for(cx, &view, "10");
+        settle(cx, rt);
+        view
+    }
+
+    #[gpui::test]
+    fn erasing_the_viewers_platform_closes_their_card_and_history_dialog(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = open_card_and_history(cx, &rt);
+
+        erase_platform(cx, &view, PlatformId::Twitch);
+
+        assert_eq!(
+            (selected(cx, &view), dialog_viewer(cx, &view)),
+            (None, None)
+        );
+    }
+
+    #[gpui::test]
+    fn erasing_another_platform_keeps_the_viewers_card_and_history_dialog(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = open_card_and_history(cx, &rt);
+
+        erase_platform(cx, &view, PlatformId::Kick);
+
+        assert_eq!(
+            (selected(cx, &view), dialog_viewer(cx, &view)),
+            (Some(viewer("10")), Some(viewer("10")))
         );
     }
 }

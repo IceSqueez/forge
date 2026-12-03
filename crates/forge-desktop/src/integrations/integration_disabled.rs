@@ -3,6 +3,7 @@ use forge_components::FONT_MD;
 use forge_components::FONT_META;
 use forge_components::FONT_ROW;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use forge_storage::{DataProvider, has_credentials_for};
 use forge_types::IntegrationId;
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight, Pixels,
-    SharedString, Subscription, Window, div, prelude::*, px, relative,
+    Rems, SharedString, Subscription, Window, div, prelude::*, px, relative,
 };
 
 use crate::app::navigation::NavRequested;
@@ -41,29 +42,31 @@ use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);
 const HERO_PAD_H: Pixels = px(18.0);
-const HERO_MB: Pixels = px(14.0);
-const HERO_TILE: Pixels = px(48.0);
-const HERO_TITLE: Pixels = FONT_MD;
-const HERO_TITLE_MB: Pixels = px(2.0);
-const DISCLAIMER_ICON: Pixels = px(11.0);
-const DISCLAIMER_ICON_MT: Pixels = px(2.0);
+const HERO_MB: Rems = design_rems(14.0);
+const HERO_TILE: Rems = design_rems(48.0);
+const HERO_IDENTITY_MIN_W: Rems = design_rems(240.0);
+const HERO_TITLE: Rems = FONT_MD;
+const HERO_TITLE_MB: Rems = design_rems(2.0);
+const DISCLAIMER_ICON: Rems = design_rems(11.0);
+const DISCLAIMER_ICON_MT: Rems = design_rems(2.0);
 const DISCLAIMER_LINE_HEIGHT: f32 = 1.45;
-const DISCLAIMER_MB: Pixels = px(14.0);
+const DISCLAIMER_MB: Rems = design_rems(14.0);
 const PANEL_GAP: Pixels = px(12.0);
 const AFFECTED_WEIGHT: f32 = 1.4;
 const KEPT_WEIGHT: f32 = 1.0;
+const PANEL_MIN_W: Rems = design_rems(260.0);
 const PANEL_HEAD_PAD_H: Pixels = px(14.0);
-const PANEL_TITLE: Pixels = FONT_ROW;
+const PANEL_TITLE: Rems = FONT_ROW;
 const PANEL_TITLE_GAP: Pixels = px(7.0);
-const PANEL_TITLE_ICON: Pixels = px(14.0);
+const PANEL_TITLE_ICON: Rems = design_rems(14.0);
 const EMPTY_PAD_V: Pixels = px(18.0);
 const ROW_PAD_V: Pixels = px(7.0);
-const ROW_HINT: Pixels = FONT_META;
-const ROW_CHEVRON: Pixels = px(13.0);
+const ROW_HINT: Rems = FONT_META;
+const ROW_CHEVRON: Rems = design_rems(13.0);
 const KEPT_PAD_TOP: Pixels = px(8.0);
 const KEPT_PAD_BOTTOM: Pixels = px(12.0);
 const KEPT_ROW_GAP: Pixels = px(8.0);
-const KEPT_ICON: Pixels = px(12.0);
+const KEPT_ICON: Rems = design_rems(12.0);
 
 pub(crate) struct DisabledLaunch {
     pub slot: Option<IntegrationSlot<BuiltinObject>>,
@@ -258,17 +261,12 @@ pub(crate) fn hero_card(
     cx: &App,
 ) -> AnyElement {
     let look = look_of(id, palette);
-    div()
-        .mb(HERO_MB)
+    let identity = div()
+        .flex_1()
+        .min_w(HERO_IDENTITY_MIN_W)
         .flex()
         .items_center()
         .gap(spacing(Spacing::Md, density))
-        .py(spacing(Spacing::Md, density))
-        .px(scaled(HERO_PAD_H, density))
-        .bg(palette.shell)
-        .border(BORDER_THIN)
-        .border_color(palette.border_regular)
-        .rounded(radius(Radius::Md))
         .child(hub_tile(
             look.tile_glyph(),
             look.tint,
@@ -291,8 +289,30 @@ pub(crate) fn hero_card(
                         .child(title),
                 )
                 .child(lead),
+        );
+    div()
+        .mb(HERO_MB)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(spacing(Spacing::Md, density))
+        .py(spacing(Spacing::Md, density))
+        .px(scaled(HERO_PAD_H, density))
+        .bg(palette.shell)
+        .border(BORDER_THIN)
+        .border_color(palette.border_regular)
+        .rounded(radius(Radius::Md))
+        .child(identity)
+        .child(
+            div()
+                .ml_auto()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .items_center()
+                .gap(spacing(Spacing::Md, density))
+                .children(actions),
         )
-        .children(actions)
         .into_any_element()
 }
 
@@ -583,12 +603,12 @@ impl Render for IntegrationDisabledView {
         let panels = div()
             .w_full()
             .flex()
+            .flex_wrap()
             .gap(scaled(PANEL_GAP, density))
-            .child(grow_cell(self.affected(&palette, cx), AFFECTED_WEIGHT))
-            .child(grow_cell(
-                self.kept_panel(&palette, density, cx),
-                KEPT_WEIGHT,
-            ));
+            .child(grow_cell(self.affected(&palette, cx), AFFECTED_WEIGHT).min_w(PANEL_MIN_W))
+            .child(
+                grow_cell(self.kept_panel(&palette, density, cx), KEPT_WEIGHT).min_w(PANEL_MIN_W),
+            );
 
         let body = div()
             .id("integration-disabled-scroll")

@@ -106,6 +106,7 @@ fn run_context(action_id: ActionId, started_offset: i64) -> ExecutionContext {
         completed_at: Some(at(started_offset)),
         telemetry: vec![],
         outcome: ExecutionOutcome::Success,
+        data_origin: forge_types::DataOrigin::Unattributed,
     }
 }
 
@@ -122,6 +123,7 @@ fn run_spec(target: ActionId, due_offset: i64, key: Option<&str>) -> ScheduledRu
         replay: false,
         scheduled_at: at(0),
         label: "follow-up".to_owned(),
+        data_origin: forge_types::DataOrigin::Local,
     }
 }
 
@@ -169,11 +171,7 @@ fn latest_record(platform: &str, occurred_offset: i64, value: i64) -> LatestReco
 }
 
 fn counter_key(user_id: &str, name: &str) -> UserGlobalKey {
-    UserGlobalKey {
-        broadcaster_id: BROADCASTER.to_owned(),
-        user_id: user_id.to_owned(),
-        name: name.to_owned(),
-    }
+    UserGlobalKey::for_viewer(BROADCASTER, PlatformId::Twitch, user_id, name)
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_types::{ActionId, EventId, Variant};
+use forge_types::{ActionId, DataOrigin, EventId, Variant};
 use time::OffsetDateTime;
 
 use crate::{CatalogRevision, StorageError};
@@ -138,6 +138,7 @@ pub struct ScheduledRunSpec {
     pub replay: bool,
     pub scheduled_at: OffsetDateTime,
     pub label: String,
+    pub data_origin: DataOrigin,
 }
 
 #[derive(Debug, Clone, PartialEq)]

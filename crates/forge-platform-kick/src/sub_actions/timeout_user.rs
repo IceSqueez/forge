@@ -14,11 +14,13 @@ use super::ban_reason::REASON;
 use super::fields::USER_ID;
 use super::step_failure;
 use crate::api::moderation::{BanNote, BanSubject, KickModeration};
+use crate::viewer_step::KICK_TIMEOUT_RANGE;
 use crate::vocabulary::{config_keys, sub_action_ids};
 use forge_registry::interpolated_text;
 
 const MIN_TIMEOUT_MINUTES: i64 = 1;
-pub(crate) const MAX_TIMEOUT_MINUTES: i64 = 10080;
+const MAX_TIMEOUT_MINUTES: i64 =
+    KICK_TIMEOUT_RANGE.max_seconds() / KICK_TIMEOUT_RANGE.granularity_seconds();
 const DEFAULT_TIMEOUT_MINUTES: i64 = 10;
 const SECONDS_PER_MINUTE: u64 = 60;
 
@@ -61,6 +63,7 @@ pub(crate) struct TimeoutUserRunner {
     token_source: Arc<dyn Fn() -> BoxFuture<'static, Result<String, PlatformError>> + Send + Sync>,
     broadcaster_id_source:
         Arc<dyn Fn() -> BoxFuture<'static, Result<u64, PlatformError>> + Send + Sync>,
+    summary: String,
 }
 
 impl TimeoutUserRunner {
@@ -77,6 +80,9 @@ impl TimeoutUserRunner {
             client,
             token_source,
             broadcaster_id_source,
+            summary: format!(
+                "Temporarily bans a user from the Kick channel. Duration {MIN_TIMEOUT_MINUTES}-{MAX_TIMEOUT_MINUTES} minutes. Requires moderation:ban scope."
+            ),
         }
     }
 }
@@ -89,7 +95,7 @@ impl StepCatalogEntry for TimeoutUserRunner {
         "Timeout User"
     }
     fn summary(&self) -> &str {
-        "Temporarily bans a user from the Kick channel. Duration 1-10080 minutes. Requires moderation:ban scope."
+        &self.summary
     }
     fn search_text(&self) -> &str {
         "kick timeout user moderation temporary ban"
@@ -416,6 +422,55 @@ mod tests {
         assert_eq!(
             ledger.stored(&key).map(|entry| entry.viewer_name),
             Some("Alice".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
+        let runner = TimeoutUserRunner::new(
+            Arc::new(KickModeration::new(
+                crate::test_support::unreachable_api(),
+                MemoryBanLedger::shared(),
+            )),
+            token_source(),
+            broadcaster_id_source(42),
+        );
+        let step = crate::viewer_step::viewer_step(
+            forge_platform_core::ViewerRef {
+                name: "Alice",
+                viewer_id: Some("777"),
+            },
+            &forge_platform_core::ViewerAction::Timeout { seconds: 604_800 },
+        )
+        .unwrap();
+
+        assert_eq!(runner.validate_config(&step.config).ok(), Some(()));
+    }
+
+    #[test]
+    fn the_summary_states_the_minute_range_the_config_check_enforces() {
+        let runner = TimeoutUserRunner::new(
+            Arc::new(KickModeration::new(
+                crate::test_support::unreachable_api(),
+                MemoryBanLedger::shared(),
+            )),
+            token_source(),
+            broadcaster_id_source(42),
+        );
+
+        let (shortest, longest) = runner
+            .summary()
+            .split_once("Duration ")
+            .and_then(|(_, rest)| rest.split_once(" minutes"))
+            .and_then(|(range, _)| range.split_once('-'))
+            .map(|(low, high)| (low.parse::<i64>().unwrap(), high.parse::<i64>().unwrap()))
+            .expect("the summary states a minute range");
+
+        assert_eq!(
+            [shortest - 1, shortest, longest, longest + 1]
+                .map(|minutes| runner.validate_config(&config("777", minutes)).is_ok()),
+            [false, true, true, false],
+            "{shortest}-{longest}"
         );
     }
 }

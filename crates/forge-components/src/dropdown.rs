@@ -9,8 +9,8 @@ use crate::focus_reveal::{FocusRevealingScroll, OverflowRevealingFocus};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
-    Styled, Window, deferred, div, px, relative,
+    IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString,
+    StatefulInteractiveElement, Styled, Window, deferred, div, px, relative,
 };
 
 use crate::icons::{Icon, icon};
@@ -18,22 +18,22 @@ use crate::overlay::{
     DismissHandler, PRESS_LEFT, dismiss_backdrop, dismissing_on_escape, enter_animation,
 };
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, Density, FONT_XXS, scaled};
+use crate::tokens::{BORDER_THIN, Density, FONT_XXS, design_rems, scaled};
 
-pub(crate) const DROPDOWN_ROW_HEIGHT: Pixels = px(27.0);
-pub(crate) const DROPDOWN_PADDING: Pixels = px(4.0);
-pub(crate) const DROPDOWN_MAX_HEIGHT: Pixels = px(200.0);
+pub(crate) const DROPDOWN_ROW_HEIGHT: Rems = design_rems(27.0);
+pub(crate) const DROPDOWN_PADDING: Rems = design_rems(4.0);
+pub(crate) const DROPDOWN_MAX_HEIGHT: Rems = design_rems(200.0);
 
-const TRIGGER_GAP: Pixels = px(4.0);
-const PANEL_RADIUS: Pixels = px(8.0);
+const TRIGGER_GAP: Rems = design_rems(4.0);
+const PANEL_RADIUS: Rems = design_rems(8.0);
 
 const ROW_PAD_X: Pixels = px(9.0);
-const ROW_RADIUS: Pixels = px(5.0);
+const ROW_RADIUS: Rems = design_rems(5.0);
 const ROW_GAP: Pixels = px(8.0);
-const ROW_FONT: Pixels = FONT_ROW;
-const SUFFIX_FONT: Pixels = FONT_META;
-const CHECK_SIZE: Pixels = px(12.0);
-const ICON_SIZE: Pixels = px(13.0);
+const ROW_FONT: Rems = FONT_ROW;
+const SUFFIX_FONT: Rems = FONT_META;
+const CHECK_SIZE: Rems = design_rems(12.0);
+const ICON_SIZE: Rems = design_rems(13.0);
 
 const DROPDOWN_PRIORITY: usize = 1;
 
@@ -170,10 +170,14 @@ pub(crate) fn dropdown_group_header(
         .child(label.into())
 }
 
-pub(crate) fn dropdown_list_height(row_count: usize) -> Pixels {
+pub(crate) fn dropdown_list_height(row_count: usize) -> Rems {
     let natural = DROPDOWN_ROW_HEIGHT * row_count as f32;
     let ceiling = DROPDOWN_MAX_HEIGHT - DROPDOWN_PADDING * 2.0;
-    if natural < ceiling { natural } else { ceiling }
+    if natural.0 < ceiling.0 {
+        natural
+    } else {
+        ceiling
+    }
 }
 
 impl RenderOnce for DropdownRow {
@@ -333,6 +337,7 @@ mod tests {
 
     use super::*;
     use crate::palette::FORGE_DEFAULT;
+    use crate::tokens::design_px;
 
     const TRIGGER_HEIGHT: Pixels = px(30.0);
     const TRIGGER_WIDTH: Pixels = px(200.0);
@@ -393,7 +398,7 @@ mod tests {
     #[gpui::test]
     fn a_click_inside_the_panel_under_the_trigger_keeps_it_open(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = open_host(cx);
-        let inside_panel = TRIGGER_HEIGHT + TRIGGER_GAP + PANEL_HEIGHT / 2.0;
+        let inside_panel = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
 
         vcx.simulate_click(point(TRIGGER_WIDTH / 2.0, inside_panel), Modifiers::none());
 
@@ -403,7 +408,7 @@ mod tests {
     #[gpui::test]
     fn a_click_right_of_the_trigger_at_panel_height_dismisses_it(cx: &mut gpui::TestAppContext) {
         let (host, vcx) = open_host(cx);
-        let panel_row = TRIGGER_HEIGHT + TRIGGER_GAP + PANEL_HEIGHT / 2.0;
+        let panel_row = TRIGGER_HEIGHT + design_px(TRIGGER_GAP) + PANEL_HEIGHT / 2.0;
 
         vcx.simulate_click(
             point(TRIGGER_WIDTH + px(20.0), panel_row),

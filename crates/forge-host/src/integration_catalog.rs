@@ -1,5 +1,6 @@
 use forge_platform_core::{
-    ChatLimits, EndpointSurface, IntegrationDeclaration, ViewerAction, ViewerRef, ViewerStep,
+    ChatLimits, EndpointSurface, IntegrationDeclaration, TimeoutRange, ViewerAction, ViewerRef,
+    ViewerStep,
 };
 use forge_types::{IntegrationId, MessageCatalog, PlatformId};
 
@@ -65,6 +66,14 @@ pub fn viewer_step(
         PlatformId::Twitch => forge_platform_twitch::viewer_step(viewer, action),
         PlatformId::YouTube => forge_platform_youtube::viewer_step(viewer, action),
         PlatformId::Kick => forge_platform_kick::viewer_step(viewer, action),
+    }
+}
+
+pub const fn timeout_range(platform: PlatformId) -> TimeoutRange {
+    match platform {
+        PlatformId::Twitch => forge_platform_twitch::TWITCH_TIMEOUT_RANGE,
+        PlatformId::YouTube => forge_platform_youtube::YOUTUBE_TIMEOUT_RANGE,
+        PlatformId::Kick => forge_platform_kick::KICK_TIMEOUT_RANGE,
     }
 }
 
@@ -176,6 +185,55 @@ mod endpoint_tests {
                 ),
                 "{}",
                 surface.env_var()
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use forge_platform_core::{ViewerAction, ViewerRef};
+    use forge_types::PlatformId;
+
+    use super::{timeout_range, viewer_step};
+
+    #[test]
+    fn each_platform_reports_its_own_longest_timeout_and_step() {
+        let ranges: Vec<(PlatformId, i64, i64)> =
+            [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick]
+                .into_iter()
+                .map(|platform| {
+                    let range = timeout_range(platform);
+                    (platform, range.max_seconds(), range.granularity_seconds())
+                })
+                .collect();
+
+        assert_eq!(
+            ranges,
+            [
+                (PlatformId::Twitch, 1_209_600, 1),
+                (PlatformId::YouTube, 86_400, 1),
+                (PlatformId::Kick, 604_800, 60),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_platform_builds_a_timeout_step_at_its_reported_max_and_not_beyond() {
+        let viewer = ViewerRef {
+            name: "Alice",
+            viewer_id: Some("555"),
+        };
+        for platform in [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick] {
+            let max = timeout_range(platform).max_seconds();
+            let builds = |seconds| {
+                viewer_step(platform, viewer, &ViewerAction::Timeout { seconds }).is_some()
+            };
+
+            assert_eq!(
+                (builds(max), builds(max + 1)),
+                (true, false),
+                "{platform:?}"
             );
         }
     }

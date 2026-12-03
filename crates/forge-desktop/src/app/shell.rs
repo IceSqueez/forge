@@ -23,7 +23,8 @@ use crate::audience::home_stats::HomeStats;
 
 use crate::app::actions::{
     FocusContent, GoActions, GoChat, GoHome, GoSettings, GoTriggers, GoTwitch, NewAction, Quit,
-    RunFocused, SHELL_CONTEXT, SaveFocused, ToggleEventFeed, ToggleLiveChat,
+    ResetZoom, RunFocused, SHELL_CONTEXT, SaveFocused, ToggleEventFeed, ToggleLiveChat, ZoomIn,
+    ZoomOut,
 };
 use crate::app::chrome::Chrome;
 use crate::app::first_run;
@@ -37,12 +38,14 @@ use crate::app::screen_shortcuts::{
     ScreenShortcuts, ScreenShortcutsHandle, ToggleReturn, toggle_destination,
 };
 use crate::app::topics::Topics;
+use crate::app::zoom_control::{ZoomStep, step_interface_zoom, zoom_indicator_view};
 use crate::automation::hotkeys_screen::HotkeysScreenView;
 use crate::automation::midi_screen::MidiScreenView;
 use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::data_flows::pack_import_live::SetupLiveHandles;
 use crate::data_flows::pack_services::PackServices;
 use crate::data_flows::restore_close::{RestoreClose, RestoreCloseEvent, RestoreRoute};
+use crate::data_flows::schedule_key_renewal::schedule_key_renewal_view;
 use crate::data_flows::transfer_flows::{TransferFlows, TransferRoute};
 use crate::data_flows::update_flow::{CloseDecision, UpdateFlowEvent};
 use crate::integrations::detail_route::{DetailRoute, is_detail_of};
@@ -666,6 +669,18 @@ impl AppShell {
         }
     }
 
+    fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
+        step_interface_zoom(ZoomStep::In, cx);
+    }
+
+    fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
+        step_interface_zoom(ZoomStep::Out, cx);
+    }
+
+    fn reset_zoom(&mut self, _: &ResetZoom, _: &mut Window, cx: &mut Context<Self>) {
+        step_interface_zoom(ZoomStep::Reset, cx);
+    }
+
     fn focus_content(&mut self, _: &FocusContent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
     }
@@ -786,6 +801,9 @@ impl Render for AppShell {
             .on_action(cx.listener(Self::new_action))
             .on_action(cx.listener(Self::toggle_live_chat))
             .on_action(cx.listener(Self::toggle_event_feed))
+            .on_action(cx.listener(Self::zoom_in))
+            .on_action(cx.listener(Self::zoom_out))
+            .on_action(cx.listener(Self::reset_zoom))
             .on_action(cx.listener(Self::focus_content))
             .on_action(cx.listener(Self::focus_next_stop))
             .on_action(cx.listener(Self::focus_previous_stop))
@@ -804,6 +822,8 @@ impl Render for AppShell {
 
         root.child(self.topics.problem_report.clone())
             .children(self.leave_confirm(cx))
+            .children(schedule_key_renewal_view(cx))
             .children(toast_layer(&cx.palette(), cx))
+            .children(zoom_indicator_view(cx))
     }
 }

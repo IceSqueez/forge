@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -8,27 +9,27 @@ use forge_components::{
 use forge_storage::ActionRepo;
 use forge_types::ActionId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, Pixels, ScrollHandle,
-    SharedString, Subscription, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, Pixels, Rems,
+    ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
 use crate::app::async_bridge::{self, Loadable};
 use crate::app::navigable_list::{ListCursor, ListStep, NavigableList, list_keys};
 use crate::shared::repo_failure::RepoFailure;
 
-const SECTION_LABEL_MB: Pixels = px(8.0);
-const FILTER_MAX_W: Pixels = px(220.0);
+const SECTION_LABEL_MB: Rems = design_rems(8.0);
+const FILTER_MAX_W: Rems = design_rems(220.0);
 const FILTER_HEADER_GAP: Pixels = px(12.0);
-const LIST_RADIUS: Pixels = radius(Radius::Md);
+const LIST_RADIUS: Rems = radius(Radius::Md);
 const LIST_PAD: Pixels = px(8.0);
-const LIST_MAX_H: Pixels = px(230.0);
+const LIST_MAX_H: Rems = design_rems(230.0);
 const ROW_GAP: Pixels = px(8.0);
 const ROW_PAD_H: Pixels = px(9.0);
-const ROW_RADIUS: Pixels = radius(Radius::Sm);
-const ROW_MB: Pixels = px(1.0);
-const ROW_DOT: Pixels = px(6.0);
-const ROW_FS: Pixels = FONT_XS;
-const ROW_CHECK: Pixels = px(12.0);
+const ROW_RADIUS: Rems = radius(Radius::Sm);
+const ROW_MB: Rems = design_rems(1.0);
+const ROW_DOT: Rems = design_rems(6.0);
+const ROW_FS: Rems = FONT_XS;
+const ROW_CHECK: Rems = design_rems(12.0);
 const EMPTY_PAD_V: Pixels = px(20.0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]

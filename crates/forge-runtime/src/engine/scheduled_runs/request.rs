@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use forge_registry::SECONDS_PER_MINUTE;
 use forge_storage::{MissedRunPolicy, ScheduledRunId, ScheduledRunSpec};
-use forge_types::{ActionId, EventId, Variant};
+use forge_types::{ActionId, DataOrigin, EventId, Variant};
 use time::OffsetDateTime;
 
 use super::limits::{
@@ -51,6 +51,7 @@ impl ScheduleRequest {
         now: OffsetDateTime,
         label: String,
         replay: bool,
+        data_origin: DataOrigin,
     ) -> Result<ScheduledRunSpec, RuntimeError> {
         let due_at = match self.due {
             ScheduleDue::After(delay) => {
@@ -80,6 +81,7 @@ impl ScheduleRequest {
             replay,
             scheduled_at: now,
             label,
+            data_origin,
         })
     }
 }

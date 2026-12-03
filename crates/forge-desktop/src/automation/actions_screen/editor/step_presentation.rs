@@ -18,7 +18,7 @@ use gpui::{AnyElement, App, HighlightStyle, Hsla, Rgba, SharedString, StyledText
 use std::collections::HashMap;
 use std::ops::Range;
 
-pub(in crate::automation::actions_screen) const UNKNOWN_STEP_ICON: &str = "bolt";
+pub(crate) const UNKNOWN_STEP_ICON: &str = "bolt";
 
 pub(super) fn option_label_detail(
     options_key: &str,
@@ -151,16 +151,13 @@ fn category_look(cat: SubActionCategory) -> CategoryLook {
 }
 
 #[derive(Clone)]
-pub(in crate::automation::actions_screen) struct StepGroup {
+pub(crate) struct StepGroup {
     category: SubActionCategory,
     owner: Option<IntegrationDeclaration>,
 }
 
 impl StepGroup {
-    pub(in crate::automation::actions_screen) fn of(
-        registry: &SubActionRegistry,
-        runner: &dyn SubActionRunner,
-    ) -> Self {
+    pub(crate) fn of(registry: &SubActionRegistry, runner: &dyn SubActionRunner) -> Self {
         let category = runner.category();
         let owner = (category == SubActionCategory::Integration)
             .then(|| registry.owning_integration(runner.id()))
@@ -187,7 +184,7 @@ impl StepGroup {
         }
     }
 
-    pub(in crate::automation::actions_screen) fn color(&self, palette: &ForgePalette) -> Rgba {
+    pub(crate) fn color(&self, palette: &ForgePalette) -> Rgba {
         match &self.owner {
             Some(owner) => tint_color(owner.catalog_group.step_tint, palette),
             None => (category_look(self.category).color)(palette),
@@ -195,7 +192,7 @@ impl StepGroup {
     }
 }
 
-pub(in crate::automation::actions_screen) fn step_glyph(
+pub(crate) fn step_glyph(
     kind_id: &str,
     fallback_icon: &str,
     fallback_color: Option<Rgba>,

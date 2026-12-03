@@ -13,11 +13,12 @@ use crate::account::identity::SelfIdentity;
 use crate::account::user_target::{InterpolatedTarget, UserTarget};
 use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
 use crate::step_failure;
+use crate::viewer_step::TWITCH_TIMEOUT_RANGE;
 use crate::vocabulary::{config_keys, sub_action_ids};
 
 const DEFAULT_DURATION_SECONDS: i64 = 600;
 const MIN_DURATION_SECONDS: i64 = 1;
-pub(crate) const MAX_DURATION_SECONDS: i64 = 1_209_600;
+const MAX_DURATION_SECONDS: i64 = TWITCH_TIMEOUT_RANGE.max_seconds();
 
 pub(crate) const TIMEOUT_DURATION: DurationField = DurationField {
     key: config_keys::DURATION_SECONDS,
@@ -255,8 +256,8 @@ mod tests {
         for (duration, reason_chars, expected) in [
             (MIN_DURATION_SECONDS, 0, None),
             (MIN_DURATION_SECONDS - 1, 0, duration_problem()),
-            (MAX_DURATION_SECONDS, 0, None),
-            (MAX_DURATION_SECONDS + 1, 0, duration_problem()),
+            (1_209_600, 0, None),
+            (1_209_601, 0, duration_problem()),
             (DEFAULT_DURATION_SECONDS, MAX_REASON_CHARS, None),
             (
                 DEFAULT_DURATION_SECONDS,
@@ -274,5 +275,24 @@ mod tests {
                 "duration {duration}, reason {reason_chars} chars"
             );
         }
+    }
+
+    #[test]
+    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
+        let runner = TimeoutUserRunner::new(
+            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)))
+                as Arc<dyn HelixTransport>,
+            signed_out_identity(),
+        );
+        let step = crate::viewer_step::viewer_step(
+            forge_platform_core::ViewerRef {
+                name: "Alice",
+                viewer_id: Some("555"),
+            },
+            &forge_platform_core::ViewerAction::Timeout { seconds: 1_209_600 },
+        )
+        .unwrap();
+
+        assert_eq!(runner.validate_config(&step.config).ok(), Some(()));
     }
 }

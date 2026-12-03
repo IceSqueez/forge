@@ -16,6 +16,12 @@ fmt_uptime_minutes = { $minutes }m
 
 fmt_uptime_seconds = { $seconds }s
 
+fmt_time_left_minutes = { $count } min
+
+fmt_time_left_hours = { $count } h
+
+fmt_time_left_days = { $count } d
+
 fmt_relative_never = never
 
 fmt_relative_seconds = { $count ->
@@ -100,3 +106,35 @@ fmt_bytes_kib = { $value } KiB
 fmt_bytes_mib = { $value } MiB
 
 fmt_bytes_gib = { $value } GiB
+
+fmt_duration_seconds = { $count } s
+
+fmt_duration_minutes = { $count } min
+
+fmt_duration_hours = { $count } h
+
+fmt_duration_days = { $count ->
+    [one] { $count } day
+   *[other] { $count } days
+}
+
+fmt_duration_weeks = { $count ->
+    [one] { $count } week
+   *[other] { $count } weeks
+}
+
+duration_permanent = Permanent
+
+duration_other = Other duration...
+
+duration_amount_placeholder = Amount
+
+duration_unit_minutes = min
+
+duration_unit_hours = h
+
+duration_unit_days = days
+
+duration_apply = Timeout { $duration }
+
+duration_apply_empty = Enter a duration

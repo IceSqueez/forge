@@ -38,7 +38,7 @@ use crate::vocabulary::fields::{
 };
 
 mod broadcast_watch;
-mod events;
+pub(crate) mod events;
 mod fetch;
 mod offline_wait;
 mod receive;

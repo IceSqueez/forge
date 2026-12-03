@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
 
 use forge_registry::{ActorRole, ActorSlot, CanonicalVariable, TriggerVariable, VariableStanding};
-use forge_types::variable_references;
+use forge_types::{Variant, variable_references};
 
 use crate::catalog::descriptor::{ContentFeed, OverlayConfig, OverlayKindDescriptor};
 use crate::config;
 
 const PRINCIPAL_DISPLAY_NAME: CanonicalVariable =
     CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Name);
+const PRINCIPAL_LOGIN: CanonicalVariable =
+    CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Login);
 
 #[derive(Debug)]
 pub struct EventWiringTrigger<'a> {
@@ -87,6 +89,7 @@ pub fn suggested_content(
     trigger: &EventWiringTrigger<'_>,
 ) -> OverlayConfig {
     let wording = wording(trigger);
+    let defaults = descriptor.look_defaults();
 
     descriptor
         .config_fields()
@@ -95,13 +98,30 @@ pub fn suggested_content(
         .filter_map(|sectioned| {
             let key = sectioned.field.key();
             let line = match key {
-                config::HEADLINE => wording.headline.as_str(),
-                config::SUBLINE => wording.subline.as_str(),
-                _ => return None,
-            };
-            Some((key.to_owned(), config::text(line)))
+                config::HEADLINE => Some(wording.headline.clone()),
+                config::SUBLINE => Some(wording.subline.clone()),
+                config::AUTHOR => sender_token(trigger),
+                config::MESSAGE => Some(message_line(trigger, &wording)),
+                _ => defaults
+                    .get(key)
+                    .and_then(Variant::as_str)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned),
+            }?;
+            Some((key.to_owned(), config::text(&line)))
         })
         .collect()
+}
+
+fn sender_token(trigger: &EventWiringTrigger<'_>) -> Option<String> {
+    canonical_name(trigger, PRINCIPAL_DISPLAY_NAME)
+        .or_else(|| canonical_name(trigger, PRINCIPAL_LOGIN))
+        .map(token)
+}
+
+fn message_line(trigger: &EventWiringTrigger<'_>, wording: &Wording) -> String {
+    canonical_name(trigger, CanonicalVariable::MessageText)
+        .map_or_else(|| wording.subline.clone(), token)
 }
 
 fn wording(trigger: &EventWiringTrigger<'_>) -> Wording {

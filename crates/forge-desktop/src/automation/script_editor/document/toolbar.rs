@@ -1,24 +1,26 @@
 use super::{ScriptDocument, ScriptDocumentEvent};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SECTION_LABEL, FONT_XS, FONT_XXS, ForgePalette,
     HOVER_FILL_ALPHA, Icon, KeyActivated, Radius, Spacing, fmt_display_relative, icon, radius,
     scaled, spacing, status_dot, tr, with_alpha,
 };
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rgba, SharedString, Window, div, px,
 };
 
-const GLYPH_FILE: Pixels = px(12.0);
-const GLYPH_TOOLBAR: Pixels = px(13.0);
-const GLYPH_RUN: Pixels = px(11.0);
-const GLYPH_LINK_CHIP: Pixels = px(10.0);
+const GLYPH_FILE: Rems = design_rems(12.0);
+const GLYPH_TOOLBAR: Rems = design_rems(13.0);
+const GLYPH_RUN: Rems = design_rems(11.0);
+const GLYPH_LINK_CHIP: Rems = design_rems(10.0);
 const TOOLBAR_GLYPH_GAP: Pixels = px(5.0);
 const LINK_CHIP_PAD_Y: Pixels = px(1.0);
-const LINK_CHIP_RADIUS: Pixels = px(8.0);
-const FILE_BAR_STATUS_DOT: Pixels = px(6.0);
-const FILE_BAR_DIRTY_DOT: Pixels = px(5.0);
-const DIVIDER_H: Pixels = px(16.0);
+const LINK_CHIP_RADIUS: Rems = design_rems(8.0);
+const FILE_BAR_STATUS_DOT: Rems = design_rems(6.0);
+const FILE_BAR_DIRTY_DOT: Rems = design_rems(5.0);
+const DIVIDER_H: Rems = design_rems(16.0);
 
 impl ScriptDocument {
     pub(super) fn file_bar(
@@ -166,6 +168,7 @@ impl ScriptDocument {
 
         let left = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .child(run)
             .child(save)
@@ -180,15 +183,16 @@ impl ScriptDocument {
         div()
             .w_full()
             .flex()
+            .flex_wrap()
             .items_center()
-            .justify_between()
+            .gap_y(spacing(Spacing::Xs, density))
             .py(spacing(Spacing::Xs, density))
             .px(spacing(Spacing::Md, density))
             .bg(palette.elevated)
             .border_b(BORDER_THIN)
             .border_color(palette.surface_overlay)
-            .child(left)
-            .child(right)
+            .child(div().flex_grow_1().min_w_0().child(left))
+            .child(div().flex_none().ml_auto().child(right))
             .into_any_element()
     }
 

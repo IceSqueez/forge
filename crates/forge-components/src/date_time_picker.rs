@@ -2,8 +2,8 @@ use crate::key_activation::KeyActivated;
 use crate::presentation::ActivePresentation;
 use forge_types::{datetime_from_text, datetime_to_text};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, EventEmitter, Pixels, SharedString, Window,
-    div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, ElementId, EventEmitter, Rems, SharedString, Window, div,
+    prelude::*,
 };
 use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
@@ -15,14 +15,14 @@ use crate::display_zone::{DisplayZone, WallTime};
 use crate::icons::Icon;
 use crate::palette::ForgePalette;
 use crate::tokens::{
-    BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, Radius, Spacing, radius, spacing,
+    BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, Radius, Spacing, design_rems, radius, spacing,
 };
 
-const PANEL_W: Pixels = px(284.0);
-const CELL: Pixels = px(34.0);
-const NAV_BTN: Pixels = px(26.0);
-const NAV_GLYPH: Pixels = px(14.0);
-const STEPPER_W: Pixels = px(40.0);
+const PANEL_W: Rems = design_rems(284.0);
+const CELL: Rems = design_rems(34.0);
+const NAV_BTN: Rems = design_rems(26.0);
+const NAV_GLYPH: Rems = design_rems(14.0);
+const STEPPER_W: Rems = design_rems(40.0);
 
 const HOURS_PER_DAY: i32 = 24;
 const HOURS_PER_HALF_DAY: u8 = 12;

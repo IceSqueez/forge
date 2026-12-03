@@ -812,6 +812,7 @@ mod tests {
     ) -> DisclosedRun {
         DisclosedRun::from(&ExecutionContext {
             action_id: ActionId::new(),
+            data_origin: Default::default(),
             metadata,
             arg_stack_snapshot: BTreeMap::from([(
                 "user".to_owned(),

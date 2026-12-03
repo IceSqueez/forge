@@ -12,14 +12,14 @@ use crate::tokens::{BORDER_THIN, FONT_SM, FONT_XS, FONT_XXS, Radius, radius, sca
 use crate::tr;
 use crate::{ActivePresentation, FONT_FIELD};
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, Pixels, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, ElementId, Pixels, Rems, SharedString, Window, div, prelude::*, px,
 };
 
 pub const NAME_FIELD_LIMIT: usize = 64;
 const ROW_PAD_X: Pixels = px(12.0);
 const ROW_PAD_Y: Pixels = px(8.0);
-const HINT_FONT: Pixels = FONT_META;
-const NOTE_FONT: Pixels = FONT_LABEL;
+const HINT_FONT: Rems = FONT_META;
+const NOTE_FONT: Rems = FONT_LABEL;
 const RETRY_GAP: Pixels = px(5.0);
 const CHOICE_GAP: Pixels = px(8.0);
 const COMPACT_FIELD_PAD_V: Pixels = px(7.0);
@@ -240,14 +240,21 @@ pub fn setting_choice_trigger(
         .cursor_pointer()
         .key_activated(palette.text_primary)
         .on_click(on_click)
+        .gap(spacing(Spacing::Xs, density))
         .child(
             div()
+                .min_w_0()
+                .truncate()
                 .font_family(cx.body_family())
                 .text_size(FONT_SM)
                 .text_color(palette.text_primary)
                 .child(selected.into()),
         )
-        .child(icon(Icon::ChevronDown, FONT_XS, palette.text_faint))
+        .child(
+            div()
+                .flex_none()
+                .child(icon(Icon::ChevronDown, FONT_XS, palette.text_faint)),
+        )
 }
 
 pub fn readonly_mono_field(

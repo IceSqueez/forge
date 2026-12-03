@@ -1,3 +1,5 @@
+use forge_components::design_rems;
+use gpui::Rems;
 mod base_sections;
 mod bindings_panel;
 mod catalog;
@@ -47,6 +49,7 @@ use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::ActionsService;
 use forge_runtime::{
     DateNamesHandle, EventBus, LatestValues, OverlaySampleSource, OverlayServiceHandle,
+    QueueSchedulerHandle,
 };
 use forge_server::ServerHandle;
 use forge_soundboard::ClipLibrary;
@@ -72,7 +75,7 @@ use catalog::MediaCatalog;
 use code_pane::{CodeServices, OverlayCodeEditor};
 use delete_prompt::PendingDelete;
 use editor_state::EditorState;
-use event_wiring::{EventWiringView, WiringLaunch};
+use event_wiring::{EventWiringView, LinkedRunHost, LinkedRunLaunch, WiringLaunch};
 use form_link::OpenForm;
 use icon_choice::ICON_FAVORITES;
 use icon_picker_host::IconPickerHost;
@@ -83,12 +86,14 @@ use registry::RegistryState;
 use server_status::ServerStatus;
 
 const HEADER_GAP: Pixels = px(5.0);
-const HEADER_GLYPH: Pixels = px(13.0);
+const HEADER_GLYPH: Rems = design_rems(13.0);
 
 struct WiringLink {
     view: Entity<EventWiringView>,
+    runs: Entity<LinkedRunHost>,
     _nav: Subscription,
     _repaint: Subscription,
+    _runs_repaint: Subscription,
 }
 
 struct OverlayHandles {
@@ -177,6 +182,7 @@ pub(crate) struct OverlaysLaunch {
     pub sub_actions: Arc<SubActionRegistry>,
     pub latest_values: LatestValues,
     pub bus: Arc<EventBus>,
+    pub scheduler: QueueSchedulerHandle,
 }
 
 impl OverlaysView {
@@ -212,6 +218,20 @@ impl OverlaysView {
             cx.emit(NavRequested(event.0.clone()));
         });
         let repaint = cx.observe(&wiring, |_, _, cx| cx.notify());
+        let runs = cx.new(|cx| {
+            LinkedRunHost::new(
+                LinkedRunLaunch {
+                    actions: Arc::clone(&launch.actions),
+                    triggers: Arc::clone(&launch.triggers),
+                    sub_actions: Arc::clone(&launch.sub_actions),
+                    bus: Arc::clone(&launch.bus),
+                    scheduler: launch.scheduler,
+                    rt_handle: launch.rt_handle.clone(),
+                },
+                cx,
+            )
+        });
+        let runs_repaint = cx.observe(&runs, |_, _, cx| cx.notify());
 
         let icon_favorites = StoredFavorites::shared(
             ICON_FAVORITES,
@@ -283,8 +303,10 @@ impl OverlaysView {
             pending_delete: Confirm::default(),
             wiring: WiringLink {
                 view: wiring,
+                runs,
                 _nav: nav,
                 _repaint: repaint,
+                _runs_repaint: runs_repaint,
             },
             receiver: None,
             latest,
@@ -391,6 +413,7 @@ impl Render for OverlaysView {
             .children(delete)
             .children(self.render_latest_reset_confirm(&palette, cx))
             .child(self.wiring.view.clone())
+            .children(self.wiring.runs.read(cx).modal())
             .children(
                 self.icon_host
                     .update(cx, |host, cx| host.render_overlay(&palette, cx)),

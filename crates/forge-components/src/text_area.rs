@@ -2,10 +2,11 @@ use crate::presentation::ActivePresentation;
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
-    Entity, EventEmitter, FocusHandle, Focusable, FontStyle, FontWeight, GlobalElementId, Hsla,
-    LayoutId, PaintQuad, Pixels, Point, ScrollEvent, SharedString, Style, TextAlign, TextRun,
-    UnderlineStyle, Window, WrappedLine, div, fill, point, prelude::*, px, relative, size,
+    AbsoluteLength, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId,
+    ElementInputHandler, Entity, EventEmitter, FocusHandle, Focusable, FontStyle, FontWeight,
+    GlobalElementId, Hsla, LayoutId, PaintQuad, Pixels, Point, Rems, ScrollEvent, SharedString,
+    Style, TextAlign, TextRun, UnderlineStyle, Window, WrappedLine, div, fill, point, prelude::*,
+    px, relative, size,
 };
 
 use crate::caret_blink::{CaretBlink, CaretHost, watch_focus};
@@ -14,11 +15,11 @@ use crate::text_buffer::{EditKind, TextBuffer};
 use crate::text_drag::{DragViewport, ScrollAxis, paint_drag_tracking};
 use crate::text_editing::*;
 use crate::text_input::InputEvent;
-use crate::tokens::{BORDER_THIN, FONT_XS, Radius, Spacing, radius, spacing};
+use crate::tokens::{BORDER_THIN, FONT_XS, Radius, Spacing, design_rems, radius, spacing};
 
 const KEY_CONTEXT: &str = "ForgeTextArea";
 
-const DEFAULT_AREA_HEIGHT: Pixels = px(130.0);
+const DEFAULT_AREA_HEIGHT: Rems = design_rems(130.0);
 
 pub fn bind_text_area_keys(cx: &mut App) {
     cx.bind_keys(editing_key_bindings(KEY_CONTEXT));
@@ -124,16 +125,16 @@ pub struct TextArea {
     last_bounds: Option<Bounds<Pixels>>,
     scroll_offset: Pixels,
     motion: CaretMotion,
-    font_size: Pixels,
+    font_size: Rems,
     mono: bool,
-    height: Pixels,
+    height: AbsoluteLength,
     on_surface: bool,
     follow_caret: bool,
     caret: CaretBlink,
     invalid: bool,
     read_only: bool,
     plain: bool,
-    line_height: Pixels,
+    line_height: AbsoluteLength,
     tints: Vec<TextTint>,
 }
 
@@ -157,28 +158,28 @@ impl TextArea {
             motion: CaretMotion::default(),
             font_size: FONT_XS,
             mono: false,
-            height: DEFAULT_AREA_HEIGHT,
+            height: DEFAULT_AREA_HEIGHT.into(),
             on_surface: false,
             follow_caret: true,
             caret: CaretBlink::new(),
             invalid: false,
             read_only: false,
             plain: false,
-            line_height: FONT_XS * LINE_HEIGHT_RATIO,
+            line_height: (FONT_XS * LINE_HEIGHT_RATIO).into(),
             tints: Vec::new(),
         }
     }
 
     #[must_use]
-    pub fn with_font_size(mut self, size: Pixels) -> Self {
+    pub fn with_font_size(mut self, size: Rems) -> Self {
         self.font_size = size;
-        self.line_height = size * LINE_HEIGHT_RATIO;
+        self.line_height = (size * LINE_HEIGHT_RATIO).into();
         self
     }
 
     #[must_use]
-    pub fn with_line_height(mut self, line_height: Pixels) -> Self {
-        self.line_height = line_height;
+    pub fn with_line_height(mut self, line_height: impl Into<AbsoluteLength>) -> Self {
+        self.line_height = line_height.into();
         self
     }
 
@@ -195,8 +196,8 @@ impl TextArea {
     }
 
     #[must_use]
-    pub fn with_height(mut self, height: Pixels) -> Self {
-        self.height = height;
+    pub fn with_height(mut self, height: impl Into<AbsoluteLength>) -> Self {
+        self.height = height.into();
         self
     }
 
@@ -223,7 +224,8 @@ impl TextArea {
         }
     }
 
-    pub fn set_height(&mut self, height: Pixels, cx: &mut Context<Self>) {
+    pub fn set_height(&mut self, height: impl Into<AbsoluteLength>, cx: &mut Context<Self>) {
+        let height = height.into();
         if self.height != height {
             self.height = height;
             cx.notify();
@@ -289,7 +291,10 @@ impl TextArea {
     }
 
     fn on_scroll_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(self.line_height).y;
+        let Some(line_height) = self.last_layout.as_ref().map(|layout| layout.line_height) else {
+            return;
+        };
+        let delta = event.delta.pixel_delta(line_height).y;
         if delta == px(0.0) {
             return;
         }
@@ -341,7 +346,7 @@ impl TextEditor for TextArea {
             axis: ScrollAxis::Vertical,
             scroll: self.scroll_offset,
             max_scroll: self.max_scroll(),
-            line_height: self.line_height,
+            line_height: self.last_layout.as_ref()?.line_height,
         })
     }
 

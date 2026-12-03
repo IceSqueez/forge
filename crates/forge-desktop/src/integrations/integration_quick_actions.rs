@@ -2,6 +2,7 @@ mod commands;
 
 pub(crate) use self::commands::{enqueue_builtin_step, reachable_quick_actions};
 use forge_components::FONT_LABEL;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, SearchState, Spacing, icon, pulse_dot, radius, scaled, spacing,
@@ -15,6 +16,7 @@ use forge_registry::TriggerRegistry;
 use forge_runtime::ActionEngineHandle;
 use forge_storage::HistoryRepo;
 use forge_types::IntegrationId;
+use gpui::Rems;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rgba, SharedString,
     Stateful, Subscription, Window, div, prelude::*, px,
@@ -28,16 +30,16 @@ use crate::integrations::integration_quick_action_modal::QuickActionModal;
 use crate::shared::user_text::user_text_string;
 
 const GRID_COLUMNS: u16 = 3;
-const LIVE_DOT: Pixels = px(5.0);
-const SEARCH_FONT: Pixels = px(11.5);
-const SEARCH_W: Pixels = px(240.0);
+const LIVE_DOT: Rems = design_rems(5.0);
+const SEARCH_FONT: gpui::Rems = FONT_LABEL;
+const SEARCH_W: Rems = design_rems(240.0);
 const CARD_GAP: Pixels = px(12.0);
 const CARD_PAD_X: Pixels = px(14.0);
 const TITLE_GAP: Pixels = px(7.0);
 const GRID_GAP: Pixels = px(7.0);
 const BUTTON_GAP: Pixels = px(7.0);
 const BUTTON_PAD_Y: Pixels = px(7.0);
-const BUTTON_LINE_H: Pixels = px(14.0);
+const BUTTON_LINE_H: Rems = design_rems(14.0);
 const OUTLINE_BUTTON_GAP: Pixels = px(5.0);
 const OUTLINE_BUTTON_PAD_Y: Pixels = px(5.0);
 const OUTLINE_BUTTON_PAD_X: Pixels = px(11.0);

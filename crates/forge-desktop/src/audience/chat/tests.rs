@@ -25,7 +25,7 @@ use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::test_support::{
     StubEventLog, install_presentation, pump, pump_until, runtime, switch_lifecycle,
 };
-use forge_components::Toasts;
+use forge_components::{DurationPick, Toasts};
 use forge_runtime::{LifecycleState, LifecycleStates};
 use forge_storage::{ChatAuthorKey, StorageError, Viewer};
 use std::collections::HashMap;
@@ -326,7 +326,7 @@ pub(super) fn mount_in_window<'a>(
 pub(super) fn mount_under_root<'a>(
     cx: &'a mut TestAppContext,
     rt: &tokio::runtime::Runtime,
-    decorate: impl FnOnce(ChatView) -> ChatView,
+    decorate: impl FnOnce(ChatView, &mut Context<ChatView>) -> ChatView,
 ) -> (Entity<ChatView>, &'a mut VisualTestContext) {
     install_language(Language::En);
     install_presentation(cx);
@@ -335,13 +335,14 @@ pub(super) fn mount_under_root<'a>(
     let feed = cx.update(capped_feed);
     let (view, vcx) = crate::test_support::open_under_root(cx, |cx| {
         cx.new(|cx| {
-            decorate(new_view(
+            let view = new_view(
                 feed,
                 rt,
                 MockChatHistoryRepo::new(),
                 MockVoiceAliasRepo::new(),
                 cx,
-            ))
+            );
+            decorate(view, cx)
         })
     });
     (view, vcx)
@@ -377,7 +378,10 @@ fn a_context_menu_ban_goes_out_only_after_it_is_confirmed(cx: &mut TestAppContex
                 Some("m1".to_owned()),
                 cx,
             );
-            view.ctx_ban_viewer(cx);
+            view.ctx_choose_duration(cx);
+            view.moderation.update(cx, |moderation, cx| {
+                moderation.pick_duration(DurationPick::Permanent, cx)
+            });
         });
     };
 
@@ -824,7 +828,7 @@ fn the_keyboard_opens_the_user_menu_on_the_drawer_cursor_and_replies_from_it(
     cx: &mut TestAppContext,
 ) {
     let rt = runtime();
-    let (view, vcx) = mount_under_root(cx, &rt, |view| view);
+    let (view, vcx) = mount_under_root(cx, &rt, |view, _| view);
     let feed = view.read_with(vcx, |view, cx| view.timeline.read(cx).feed.clone());
     let mut said = message(1, false);
     said.author_id = Some("42".into());

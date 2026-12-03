@@ -8,7 +8,7 @@ use crate::event_flow::delivery_loss::{
 };
 use crate::event_flow::event_log_writer::EventLogSink;
 use crate::event_flow::event_ring::EventRing;
-use crate::event_flow::persist_batch::{BatchPolicy, FlushTicket, run_batched};
+use crate::event_flow::persist_batch::{BarrierAck, BatchPolicy, FlushTicket, run_batched};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use forge_events::{
@@ -17,7 +17,7 @@ use forge_events::{
 };
 use forge_registry::TriggerRegistry;
 use forge_storage::EventLogRepo;
-use forge_types::{EventId, RecoverMutex, RehearsalKind};
+use forge_types::{DataOrigin, EventId, PlatformId, RecoverMutex, RehearsalKind};
 use futures_util::FutureExt;
 use futures_util::future::Shared;
 use std::collections::HashMap;
@@ -26,7 +26,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use time::OffsetDateTime;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub trait EventStamp: Send + Sync {
     fn stamp(&self, event: &mut Event);
@@ -48,15 +48,18 @@ pub struct EventBus {
     flush_abandon: watch::Sender<bool>,
     abandoned_rows: Arc<AtomicU64>,
     flushes: Mutex<Vec<Shared<oneshot::Receiver<()>>>>,
+    barriers: Mutex<Vec<mpsc::UnboundedSender<BarrierAck>>>,
     stamps: Vec<Box<dyn EventStamp>>,
     held_lineages: Mutex<HashMap<EventId, Lineage>>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Lineage {
     depth: u16,
     replay: bool,
     rehearsal: bool,
+    data_origin: DataOrigin,
+    platform_sourced: bool,
 }
 
 impl Lineage {
@@ -65,6 +68,8 @@ impl Lineage {
             depth: event.causation_depth,
             replay: event.replay,
             rehearsal: event.is_rehearsal(),
+            data_origin: event.data_origin,
+            platform_sourced: event.source.to_platform_id().is_some(),
         }
     }
 
@@ -73,11 +78,18 @@ impl Lineage {
             depth: self.depth.max(parent.depth),
             replay: self.replay || parent.replay,
             rehearsal: self.rehearsal || parent.rehearsal,
+            data_origin: if self.platform_sourced {
+                self.data_origin
+            } else {
+                parent.data_origin
+            },
+            platform_sourced: self.platform_sourced,
         }
     }
 
     fn stamp(self, event: &mut Event) {
         event.replay = self.replay;
+        event.data_origin = self.data_origin;
         if self.rehearsal && !event.is_rehearsal() {
             event.mark_test_in_object_payload();
         }
@@ -148,6 +160,7 @@ impl EventBus {
             flush_abandon: watch::channel(false).0,
             abandoned_rows: Arc::new(AtomicU64::new(0)),
             flushes: Mutex::new(Vec::new()),
+            barriers: Mutex::new(Vec::new()),
             stamps,
             held_lineages: Mutex::new(HashMap::new()),
         })
@@ -255,12 +268,20 @@ impl EventBus {
 
     pub(crate) fn causation_depth(&self, event_id: EventId) -> u16 {
         let ring = self.ring.lock_recover();
-        self.lineage_of(event_id, &ring).depth
+        self.lineage_of(event_id, &ring)
+            .map_or(0, |lineage| lineage.depth)
     }
 
     pub(crate) fn rehearsal_of(&self, event_id: EventId) -> Option<RehearsalKind> {
         let ring = self.ring.lock_recover();
-        self.lineage_of(event_id, &ring).rehearsal_kind()
+        self.lineage_of(event_id, &ring)
+            .and_then(Lineage::rehearsal_kind)
+    }
+
+    pub(crate) fn data_origin_of(&self, event_id: EventId) -> DataOrigin {
+        let ring = self.ring.lock_recover();
+        self.lineage_of(event_id, &ring)
+            .map_or(DataOrigin::Unattributed, |lineage| lineage.data_origin)
     }
 
     pub(crate) fn hold_lineage(&self, event: &Event) -> LineageHold<'_> {
@@ -275,16 +296,24 @@ impl EventBus {
 
     fn lineage_with_parent(&self, event: &Event, ring: &EventRing) -> Lineage {
         let own = Lineage::of(event);
-        match event.caused_by {
-            Some(parent) => own.inheriting(self.lineage_of(parent, ring)),
+        match event
+            .caused_by
+            .and_then(|parent| self.lineage_of(parent, ring))
+        {
+            Some(parent) => own.inheriting(parent),
             None => own,
         }
     }
 
-    fn lineage_of(&self, event_id: EventId, ring: &EventRing) -> Lineage {
+    fn lineage_of(&self, event_id: EventId, ring: &EventRing) -> Option<Lineage> {
         let held = self.held_lineages.lock_recover().get(&event_id).copied();
         held.or_else(|| ring.get(event_id).map(|event| Lineage::of(event)))
-            .unwrap_or_default()
+    }
+
+    pub fn forget_platform(&self, platform: PlatformId, published_before: OffsetDateTime) -> usize {
+        self.ring.lock_recover().discard_where(|event| {
+            event.data_origin.is_erased_with(platform) && event.timestamp < published_before
+        })
     }
 
     pub fn recent(&self, limit: usize) -> Vec<Event> {
@@ -347,6 +376,7 @@ impl EventBus {
             caused_by: original.caused_by,
             replay: true,
             causation_depth: 0,
+            data_origin: original.data_origin,
         };
 
         self.publish(replayed);
@@ -386,10 +416,29 @@ impl EventBus {
     pub(crate) fn flush_ticket(&self) -> FlushTicket {
         let (done, finished) = oneshot::channel();
         self.flushes.lock_recover().push(finished.shared());
-        FlushTicket::new(self.flush_stop.subscribe(), done).abandonable(
-            self.flush_abandon.subscribe(),
-            Arc::clone(&self.abandoned_rows),
-        )
+        let (barrier, barriers) = mpsc::unbounded_channel();
+        self.barriers.lock_recover().push(barrier);
+        FlushTicket::new(self.flush_stop.subscribe(), done)
+            .abandonable(
+                self.flush_abandon.subscribe(),
+                Arc::clone(&self.abandoned_rows),
+            )
+            .answering(barriers)
+    }
+
+    pub async fn persist_published(&self) {
+        let acknowledged: Vec<oneshot::Receiver<()>> = {
+            let mut barriers = self.barriers.lock_recover();
+            barriers.retain(|barrier| !barrier.is_closed());
+            barriers
+                .iter()
+                .filter_map(|barrier| {
+                    let (ack, acknowledged) = oneshot::channel();
+                    barrier.send(ack).ok().map(|()| acknowledged)
+                })
+                .collect()
+        };
+        futures_util::future::join_all(acknowledged).await;
     }
 
     pub fn shutdown(&self) {
@@ -458,6 +507,7 @@ mod tests {
     use forge_storage::DataProvider;
     use forge_storage::StorageError;
     use forge_storage_sqlite::SqliteBackend;
+    use forge_types::PlatformId;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -1032,6 +1082,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn persist_published_returns_once_every_published_event_is_in_the_event_log() {
+        let (bus, repo) = recording_bus();
+        EventBus::spawn_flush_task(Arc::clone(&bus));
+        let events: Vec<Event> = (0..3)
+            .map(|n| core_event(&format!("persist.{n}")))
+            .collect();
+        let ids: Vec<EventId> = events.iter().map(|event| event.id).collect();
+        for event in events {
+            bus.publish(event);
+        }
+
+        tokio::time::timeout(Duration::from_secs(30), bus.persist_published())
+            .await
+            .unwrap();
+
+        assert_eq!(repo.stored_ids(), ids);
+    }
+
+    #[tokio::test]
+    async fn persist_published_does_not_wait_on_an_event_log_writer_that_has_exited() {
+        let (bus, _repo) = recording_bus();
+        EventBus::spawn_flush_task(Arc::clone(&bus));
+        bus.shutdown();
+        tokio::time::timeout(Duration::from_secs(30), bus.await_flush())
+            .await
+            .unwrap();
+
+        let persisted =
+            tokio::time::timeout(Duration::from_secs(30), bus.persist_published()).await;
+
+        assert!(persisted.is_ok());
+    }
+
+    #[tokio::test]
     async fn second_await_flush_returns_immediately_after_receiver_consumed() {
         let (bus, _repo) = recording_bus();
         EventBus::spawn_flush_task(Arc::clone(&bus));
@@ -1282,5 +1366,187 @@ mod tests {
         bus.publish(step);
 
         assert!(bus.lookup(step_id).unwrap().replay);
+    }
+
+    fn platform_event(source: EventSource) -> Event {
+        Event::new(source, "chat.message", serde_json::Value::Null)
+    }
+
+    fn origin_after_publish(bus: &EventBus, event: Event) -> DataOrigin {
+        let id = event.id;
+        bus.publish(event);
+        bus.lookup(id).unwrap().data_origin
+    }
+
+    #[test]
+    fn a_core_chain_rooted_in_a_platform_event_carries_that_platform_down_every_step() {
+        let bus = null_bus();
+        let root = platform_event(EventSource::Kick);
+        let start = child_of(&root, "action.start", 1);
+        let step = child_of(&start, "subaction.run", 0);
+        let due = child_of(&step, "scheduled.run.due", 0);
+        let due_id = due.id;
+        bus.publish(root);
+        bus.publish(start);
+
+        let published = origin_after_publish(&bus, step);
+        bus.record(due);
+
+        assert_eq!(
+            (published, bus.lookup(due_id).unwrap().data_origin),
+            (
+                DataOrigin::Platform(PlatformId::Kick),
+                DataOrigin::Platform(PlatformId::Kick)
+            )
+        );
+    }
+
+    #[test]
+    fn a_platform_event_caused_by_another_platforms_chain_keeps_its_own_platform() {
+        let bus = null_bus();
+        let root = platform_event(EventSource::YouTube);
+        let start = child_of(&root, "action.start", 1);
+        let echo = Event::child_of(
+            EventSource::Twitch,
+            "chat.message",
+            serde_json::Value::Null,
+            start.id,
+        );
+        bus.publish(root);
+        bus.publish(start);
+
+        assert_eq!(
+            origin_after_publish(&bus, echo),
+            DataOrigin::Platform(PlatformId::Twitch)
+        );
+    }
+
+    #[test]
+    fn an_uncaused_core_event_is_local_and_one_whose_parent_is_unknown_is_unattributed() {
+        let bus = null_bus();
+        let orphan = child_of(&core_event("lost.parent"), "action.start", 1);
+
+        let origins = (
+            origin_after_publish(&bus, core_event("action.start")),
+            origin_after_publish(&bus, orphan),
+        );
+
+        assert_eq!(origins, (DataOrigin::Local, DataOrigin::Unattributed));
+    }
+
+    #[test]
+    fn the_origin_of_an_event_the_bus_never_saw_is_unattributed() {
+        assert_eq!(
+            null_bus().data_origin_of(EventId::new()),
+            DataOrigin::Unattributed
+        );
+    }
+
+    #[test]
+    fn held_start_evicted_from_the_ring_still_hands_its_origin_to_its_steps() {
+        let bus = bus_with_caps(Arc::new(NullEventLogRepo), CHANNEL_CAP, 2);
+        let root = platform_event(EventSource::YouTube);
+        let start = child_of(&root, "action.start", 1);
+        bus.publish(root.clone());
+        let _held = bus.hold_lineage(&start);
+        bus.publish(start.clone());
+        for i in 0..3 {
+            bus.publish(core_event(&format!("filler.{i}")));
+        }
+        assert!(bus.lookup(root.id).is_none() && bus.lookup(start.id).is_none());
+
+        assert_eq!(
+            origin_after_publish(&bus, child_of(&start, "subaction.run", 0)),
+            DataOrigin::Platform(PlatformId::YouTube)
+        );
+    }
+
+    #[tokio::test]
+    async fn replay_of_an_evicted_event_keeps_the_origin_stored_with_it() {
+        let (bus, backend) = backed_bus_with_caps(64, 1).await;
+        let mut sub = bus.subscribe();
+        let mut stored = child_of(&core_event("gone.parent"), "action.start", 1);
+        stored.data_origin = DataOrigin::Platform(PlatformId::Kick);
+        backend.event_log_repo().insert(&stored).await.unwrap();
+
+        bus.replay_and_publish(stored.id).await.unwrap();
+        let replayed = sub.recv().await.unwrap();
+
+        assert_eq!(replayed.data_origin, DataOrigin::Platform(PlatformId::Kick));
+    }
+
+    fn at(unix_nanos: i128) -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp_nanos(unix_nanos).unwrap()
+    }
+
+    fn stamped(mut event: Event, timestamp: OffsetDateTime) -> Event {
+        event.timestamp = timestamp;
+        event
+    }
+
+    const PUBLISHED_BEFORE: i128 = 1_000_000_000_000_000;
+
+    #[test]
+    fn forgetting_a_platform_drops_its_events_chains_and_unattributed_ones_only() {
+        let bus = null_bus();
+        let old = at(PUBLISHED_BEFORE - 1_000_000_000);
+        let twitch_root = stamped(platform_event(EventSource::Twitch), old);
+        let twitch_step = stamped(child_of(&twitch_root, "action.start", 1), old);
+        let kick_root = stamped(platform_event(EventSource::Kick), old);
+        let local = stamped(core_event("timer.tick"), old);
+        let orphan = stamped(child_of(&core_event("lost.parent"), "action.start", 1), old);
+        let ids = (
+            twitch_root.id,
+            twitch_step.id,
+            kick_root.id,
+            local.id,
+            orphan.id,
+        );
+        bus.publish(twitch_root);
+        bus.publish(twitch_step);
+        bus.publish(kick_root);
+        bus.publish(local);
+        bus.publish(orphan);
+
+        let removed = bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
+
+        assert_eq!(
+            (
+                removed,
+                bus.lookup(ids.0).is_some(),
+                bus.lookup(ids.1).is_some(),
+                bus.lookup(ids.2).is_some(),
+                bus.lookup(ids.3).is_some(),
+                bus.lookup(ids.4).is_some(),
+            ),
+            (3, false, false, true, true, false)
+        );
+        assert!(
+            bus.recent(RING_CAP)
+                .iter()
+                .all(|event| !event.data_origin.is_erased_with(PlatformId::Twitch))
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_keeps_its_events_published_at_or_after_the_bound() {
+        let bus = null_bus();
+        let mut kept = Vec::new();
+        for (offset, survives) in [(-1, false), (0, true), (1, true)] {
+            let event = stamped(
+                platform_event(EventSource::Twitch),
+                at(PUBLISHED_BEFORE + offset),
+            );
+            kept.push((event.id, survives));
+            bus.publish(event);
+        }
+
+        bus.forget_platform(PlatformId::Twitch, at(PUBLISHED_BEFORE));
+
+        assert!(
+            kept.iter()
+                .all(|(id, survives)| bus.lookup(*id).is_some() == *survives),
+            "{kept:?}"
+        );
     }
 }

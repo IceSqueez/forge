@@ -11,11 +11,12 @@ use forge_types::{ArgStack, SubActionTelemetry};
 use super::fields::CHANNEL_ID;
 use super::step_failure;
 use crate::chat::moderation::YouTubeModeration;
+use crate::viewer_step::YOUTUBE_TIMEOUT_RANGE;
 use crate::vocabulary::{config_keys, sub_action_ids};
 use forge_registry::interpolated_text;
 
 const MIN_TIMEOUT_SECONDS: i64 = 1;
-pub(crate) const MAX_TIMEOUT_SECONDS: i64 = 86_400;
+const MAX_TIMEOUT_SECONDS: i64 = YOUTUBE_TIMEOUT_RANGE.max_seconds();
 const DEFAULT_TIMEOUT_SECONDS: i64 = 300;
 
 const DURATION_SECONDS: DurationField = DurationField {
@@ -307,5 +308,19 @@ mod tests {
             let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
             assert_eq!(body["snippet"]["banDurationSeconds"], expected, "{case}");
         }
+    }
+
+    #[test]
+    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
+        let step = crate::viewer_step::viewer_step(
+            forge_platform_core::ViewerRef {
+                name: "Alice",
+                viewer_id: Some("UCviewer"),
+            },
+            &forge_platform_core::ViewerAction::Timeout { seconds: 86_400 },
+        )
+        .unwrap();
+
+        assert_eq!(runner().validate_config(&step.config).ok(), Some(()));
     }
 }

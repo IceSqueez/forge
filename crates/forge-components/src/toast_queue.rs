@@ -262,12 +262,14 @@ pub fn toast_layer(palette: &ForgePalette, cx: &App) -> Option<AnyElement> {
         column = column.child(card);
     }
 
+    let mut bottom_offset = FOOTER_HEIGHT;
+    bottom_offset += spacing(Spacing::Sm, density);
     Some(
         deferred(
             div()
                 .absolute()
                 .right(spacing(Spacing::Md, density))
-                .bottom(FOOTER_HEIGHT + spacing(Spacing::Sm, density))
+                .bottom(bottom_offset)
                 .child(column),
         )
         .with_priority(TOAST_PRIORITY)

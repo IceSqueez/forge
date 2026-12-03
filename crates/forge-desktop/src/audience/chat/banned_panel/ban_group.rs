@@ -8,6 +8,7 @@ use gpui::{Task, UniformListScrollHandle};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+use crate::audience::chat::restrictions::ListingTicket;
 use crate::audience::chat::viewer_actions::{ViewerAction, ViewerTarget};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,11 +116,12 @@ pub(crate) struct BanGroup {
     pub next: Option<BanPageToken>,
     pub loading_more: bool,
     pub more_failed: Option<BanListUnavailable>,
-    pub stale: bool,
     pub pages: usize,
     pub recently_unbanned: Vec<(String, Instant)>,
     pub(super) row_scroll: UniformListScrollHandle,
     pub(super) request_id: u64,
+    pub(super) request_since: Option<ListingTicket>,
+    pub(super) listed_since: Option<ListingTicket>,
     pub(super) _request: Option<Task<()>>,
     pub(super) _relist: Option<Task<()>>,
 }
@@ -133,11 +135,12 @@ impl BanGroup {
             next: None,
             loading_more: false,
             more_failed: None,
-            stale: false,
             pages: 1,
             recently_unbanned: Vec::new(),
             row_scroll: UniformListScrollHandle::new(),
             request_id: 0,
+            request_since: None,
+            listed_since: None,
             _request: None,
             _relist: None,
         }
@@ -203,6 +206,7 @@ impl BanGroup {
                 self.pages += 1;
             }
             (ListResult::Page { rows, next }, false) => {
+                self.listed_since = self.request_since;
                 self.replace_rows(rows);
                 self.next = next;
                 self.more_failed = None;

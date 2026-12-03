@@ -5,7 +5,7 @@ use forge_components::{ForgePalette, fmt_number, fmt_uptime, tr};
 use forge_events::{Event, EventSource};
 use forge_obs::ObsStreamStats;
 use forge_runtime::{DashboardStats, LiveViewerCount};
-use forge_types::{IntegrationId, PlatformId};
+use forge_types::{DataOrigin, IntegrationId, PlatformId};
 use gpui::{Rgba, SharedString};
 use time::OffsetDateTime;
 
@@ -40,6 +40,7 @@ pub(crate) struct HomeEvent {
     pub name: SharedString,
     pub desc: SharedString,
     pub hue: SourceHue,
+    data_origin: DataOrigin,
 }
 
 impl HomeEvent {
@@ -54,6 +55,7 @@ impl HomeEvent {
             name: event.kind.clone().into(),
             desc: EventLog::summarize(event, typed).into(),
             hue: SourceHue::from_source(event.source),
+            data_origin: event.data_origin,
         })
     }
 }
@@ -201,6 +203,13 @@ impl HomeStats {
         }
         self.recent_events.push_back(home_event);
         true
+    }
+
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
+        let before = self.recent_events.len();
+        self.recent_events
+            .retain(|recent| !recent.data_origin.is_erased_with(platform));
+        self.recent_events.len() != before
     }
 
     pub(crate) fn record_action_done(&mut self) {
@@ -624,6 +633,42 @@ mod tests {
         assert_eq!(feed.first().unwrap(), &format!("event-{RECENT_CAP}"));
         assert_eq!(feed.last().unwrap(), "event-1");
         assert_eq!(names(&stats, 1), [format!("event-{RECENT_CAP}")]);
+    }
+
+    #[test]
+    fn forgetting_a_platform_drops_its_and_unattributed_recent_events_only() {
+        let mut stats = HomeStats::new();
+        for event in [
+            notable("twitch"),
+            Event::new(EventSource::Kick, "kick", serde_json::json!({})),
+            Event::new(EventSource::Core, "local", serde_json::json!({})),
+            Event::child_of(
+                EventSource::Core,
+                "unattributed",
+                serde_json::json!({}),
+                forge_types::EventId::new(),
+            ),
+        ] {
+            stats.record_event(&event, None);
+        }
+
+        let changed = stats.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, names(&stats, RECENT_CAP)),
+            (true, vec!["local".to_owned(), "kick".to_owned()])
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_with_no_recent_event_reports_no_change() {
+        let mut stats = HomeStats::new();
+        stats.record_event(
+            &Event::new(EventSource::Core, "local", serde_json::json!({})),
+            None,
+        );
+
+        assert!(!stats.forget_platform(PlatformId::Twitch));
     }
 
     #[test]

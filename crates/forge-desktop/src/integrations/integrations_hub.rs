@@ -3,7 +3,9 @@ use forge_components::FONT_MD;
 use forge_components::FONT_META;
 use forge_components::FONT_ROW;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
+use forge_components::wrap_grid;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -26,7 +28,7 @@ use forge_storage::{DataProvider, StorageError};
 use forge_types::{Action, IntegrationId, MessageRef, TriggerInstance};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight, Pixels,
-    SharedString, Subscription, Window, div, prelude::*, px,
+    Rems, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
 use crate::app::async_bridge::{self, Generation};
@@ -69,17 +71,18 @@ impl ConnectFollowUp {
 
 const BODY_PAD_V: Pixels = px(22.0);
 const BODY_PAD_H: Pixels = px(28.0);
-const INTRO_MB: Pixels = px(20.0);
-const INTRO_TITLE: Pixels = FONT_MD;
-const INTRO_TEXT: Pixels = FONT_ROW;
-const HEADER_COUNT: Pixels = FONT_META;
-const SECTION_MB: Pixels = px(22.0);
+const INTRO_MB: Rems = design_rems(20.0);
+const INTRO_TITLE: Rems = FONT_MD;
+const INTRO_TEXT: Rems = FONT_ROW;
+const HEADER_COUNT: Rems = FONT_META;
+const SECTION_MB: Rems = design_rems(22.0);
 const GRID_COLUMNS: usize = 3;
-const FOOTER_TEXT: Pixels = FONT_META;
-const FOOTER_ICON: Pixels = px(11.0);
+const GRID_CELL_MIN_WIDTH: Rems = design_rems(250.0);
+const FOOTER_TEXT: Rems = FONT_META;
+const FOOTER_ICON: Rems = design_rems(11.0);
 const FOOTER_GAP: Pixels = px(5.0);
 const OPEN_GAP: Pixels = px(3.0);
-const OPEN_CHEVRON: Pixels = px(12.0);
+const OPEN_CHEVRON: Rems = design_rems(12.0);
 
 pub(crate) struct HubLaunch {
     pub supervisor: IntegrationSupervisor<BuiltinObject>,
@@ -768,28 +771,12 @@ fn reference_summary(references: &IntegrationReferences) -> String {
 }
 
 fn card_grid(cards: Vec<AnyElement>, density: Density) -> impl IntoElement {
-    let mut grid = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(spacing(Spacing::Sm, density));
-    let mut cards = cards.into_iter().peekable();
-    while cards.peek().is_some() {
-        let mut row = div()
-            .w_full()
-            .flex()
-            .flex_row()
-            .gap(spacing(Spacing::Sm, density));
-        for _ in 0..GRID_COLUMNS {
-            let cell = div().flex_1().min_w_0();
-            row = row.child(match cards.next() {
-                Some(card) => cell.child(card),
-                None => cell,
-            });
-        }
-        grid = grid.child(row);
-    }
-    grid
+    wrap_grid(
+        cards,
+        GRID_CELL_MIN_WIDTH,
+        GRID_COLUMNS,
+        spacing(Spacing::Sm, density),
+    )
 }
 
 impl Render for IntegrationsHubView {

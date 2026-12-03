@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use forge_storage::StorageError;
 use forge_tts_pipeline::PipelineConfig;
-use gpui::TestAppContext;
+use gpui::{TestAppContext, px};
 
 use super::add_filter_modal::ReplaceKind;
 use super::filter_edits::{set_emote_to_word, set_strip_twitch_emotes};

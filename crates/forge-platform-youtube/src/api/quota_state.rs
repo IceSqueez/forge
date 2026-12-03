@@ -5,7 +5,9 @@ use forge_platform_core::PlatformError;
 use jiff::Timestamp;
 use jiff::tz::{Offset, TimeZone};
 use time::{OffsetDateTime, UtcOffset};
-use tokio::sync::{Mutex, MutexGuard, TryLockError, watch};
+use tokio::sync::{Mutex, MutexGuard, watch};
+
+use crate::api::quota_latch::QuotaLatch;
 
 const QUOTA_HIGH_WATER: u32 = 9_000;
 pub(crate) const QUOTA_DAILY_LIMIT: u32 = 10_000;
@@ -73,6 +75,7 @@ pub struct SharedQuota {
     state: Arc<Mutex<QuotaState>>,
     spent: Arc<watch::Sender<()>>,
     spent_this_session: Arc<AtomicU64>,
+    exhaustion: QuotaLatch,
 }
 
 impl Default for SharedQuota {
@@ -88,15 +91,12 @@ impl SharedQuota {
             state: Arc::new(Mutex::new(state)),
             spent: Arc::new(spent),
             spent_this_session: Arc::new(AtomicU64::new(0)),
+            exhaustion: QuotaLatch::default(),
         }
     }
 
     pub(crate) async fn lock(&self) -> MutexGuard<'_, QuotaState> {
         self.state.lock().await
-    }
-
-    pub(crate) fn try_lock(&self) -> Result<MutexGuard<'_, QuotaState>, TryLockError> {
-        self.state.try_lock()
     }
 
     pub(crate) async fn charge(&self, cost: u32, today: time::Date) -> Result<(), PlatformError> {
@@ -130,6 +130,10 @@ impl SharedQuota {
 
     pub(crate) fn subscribe_changes(&self) -> watch::Receiver<()> {
         self.spent.subscribe()
+    }
+
+    pub(crate) fn exhaustion(&self) -> &QuotaLatch {
+        &self.exhaustion
     }
 }
 

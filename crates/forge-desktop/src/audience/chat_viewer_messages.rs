@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use forge_storage::{ChatAuthorKey, ChatAuthorTally};
+use forge_types::PlatformId;
 use time::Duration;
 
 use crate::audience::chat_author::{AuthorHandle, AuthorKey};
@@ -90,6 +91,21 @@ impl ViewerMessages {
                 self.note(message, None);
             }
         }
+    }
+
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId, feed: &ChatFeed) -> bool {
+        let before = (self.stored.len(), self.unsaved.len());
+        self.stored.retain(|key, _| key.platform != platform);
+        self.unsaved.retain(|key, _| key.platform != platform);
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|key| key.platform == platform)
+        {
+            self.held = None;
+        }
+        self.scanned_through = feed.end_seq();
+        before != (self.stored.len(), self.unsaved.len())
     }
 
     pub(crate) fn hold(&mut self, key: AuthorKey) {
@@ -510,5 +526,58 @@ mod tests {
             ledger.stored_tally(&key_of(ANN)),
             Some(tally(130, Some(10)))
         );
+    }
+
+    fn erase(ledger: &mut ViewerMessages, feed: &mut ChatFeed, platform: PlatformId) -> bool {
+        feed.forget_platform(platform);
+        ledger.forget_platform(platform, feed)
+    }
+
+    #[test]
+    fn erasing_a_platform_zeroes_its_viewers_and_keeps_other_platforms_counting() {
+        let mut feed = feed_of(vec![line("m1", 10, ANN), line("k1", 10, ANN_BY_NAME)]);
+        let mut ledger = absorbed(&feed);
+
+        let changed = erase(&mut ledger, &mut feed, PlatformId::Twitch);
+
+        assert_eq!(
+            (
+                changed,
+                ledger.count(&key_of(ANN)),
+                ledger.count(&key_of(ANN_BY_NAME))
+            ),
+            (true, 0, 1)
+        );
+    }
+
+    #[test]
+    fn a_line_renumbered_by_an_erasure_is_not_counted_again() {
+        let mut feed = feed_of(vec![line("", 10, ANN_BY_NAME), line("", 20, ANN)]);
+        let mut ledger = absorbed(&feed);
+        erase(&mut ledger, &mut feed, PlatformId::Twitch);
+
+        ledger.absorb(&feed);
+
+        assert_eq!(ledger.count(&key_of(ANN_BY_NAME)), 1);
+    }
+
+    #[test]
+    fn erasing_the_held_viewers_platform_releases_the_hold() {
+        let mut feed = feed_of(vec![line("m1", 10, ANN)]);
+        let mut ledger = absorbed(&feed);
+        ledger.hold(key_of(ANN));
+        erase(&mut ledger, &mut feed, PlatformId::Twitch);
+
+        refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(20)))]);
+
+        assert_eq!(ledger.count(&key_of(ANN)), 9);
+    }
+
+    #[test]
+    fn erasing_a_platform_nobody_counted_on_reports_no_change() {
+        let mut feed = feed_of(vec![line("k1", 10, ANN_BY_NAME)]);
+        let mut ledger = absorbed(&feed);
+
+        assert!(!erase(&mut ledger, &mut feed, PlatformId::YouTube));
     }
 }

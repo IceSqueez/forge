@@ -14,15 +14,16 @@ use self::preview::{CachedPreview, PreviewConfig};
 use crate::app::async_bridge;
 use crate::app::async_bridge::{Loadable, SnapshotWriter};
 use crate::shared::repo_failure::RepoFailure;
+use forge_components::design_rems;
 use forge_components::{ActivePresentation, FONT_XXS, ForgePalette, InputEvent, TextArea, tr};
 use forge_speak_queue::{PipelineConfigHandle, SpeakQueueHandle};
 use forge_storage::{FilterRule, TtsFiltersRepo, TtsPipelineSettings};
 use forge_types::Shared;
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, SharedString, Subscription, Window, div, px};
+use gpui::{App, Context, Entity, SharedString, Subscription, Window, div};
 use std::sync::{Arc, LazyLock};
 
-const PREVIEW_INPUT_H: gpui::Pixels = px(56.0);
+const PREVIEW_INPUT_H: gpui::Rems = design_rems(56.0);
 
 #[derive(Clone, Default)]
 struct FilterSet {

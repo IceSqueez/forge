@@ -2,6 +2,7 @@ use super::filter_options::{
     MAX_DURATION_MAX, MAX_DURATION_MIN, ModalStage, OUTPUT_PRESETS, OutputPreset, SKIP_PRESETS,
     SkipPreset, parse_max_duration,
 };
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, InputEvent,
     KeyActivated, ModalSize, OverlayPosition, Radius, Spacing, TextArea, TextInput, field_label,
@@ -11,18 +12,18 @@ use forge_components::{
 use forge_storage::BlocklistMode;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rgba, SharedString,
-    Subscription, Window, div, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Rgba, SharedString, Subscription,
+    Window, div, px,
 };
 
-const INPUT_H: Pixels = px(62.0);
-const REPLACE_TABS_GAP: Pixels = px(2.0);
-const RADIO_LIST_GAP: Pixels = px(5.0);
-const REPLACE_TAB_PAD_V: Pixels = px(5.0);
-const REPLACE_TAB_PAD_H: Pixels = px(14.0);
-const REPLACE_TABS_PAD: Pixels = px(2.0);
+const INPUT_H: gpui::Rems = design_rems(62.0);
+const REPLACE_TABS_GAP: gpui::Rems = design_rems(2.0);
+const RADIO_LIST_GAP: gpui::Pixels = px(5.0);
+const REPLACE_TAB_PAD_V: gpui::Pixels = px(5.0);
+const REPLACE_TAB_PAD_H: gpui::Pixels = px(14.0);
+const REPLACE_TABS_PAD: gpui::Rems = design_rems(2.0);
 
-const MODAL_W: Pixels = px(480.0);
+const MODAL_W: gpui::Rems = design_rems(480.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReplaceKind {

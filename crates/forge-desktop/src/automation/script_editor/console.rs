@@ -3,6 +3,8 @@ use super::document::diagnostics::{EditorProblem, ProblemLevel};
 use crate::app::async_bridge::{BridgeFlow, drain_events};
 use crate::app::runtime_event;
 use crate::app::runtime_event::RuntimeEvent;
+use forge_components::design_rems;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DateShape, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, ResizeEdge, ResizeRange, Spacing, badge, fmt_display, icon, install_resize,
@@ -11,6 +13,7 @@ use forge_components::{
 use forge_events::{ScriptLogLevel, ScriptLogged};
 use forge_runtime::EventBus;
 use forge_types::ScriptId;
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString,
@@ -20,7 +23,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use time::OffsetDateTime;
 
-const GLYPH_TAB: Pixels = px(12.0);
+const GLYPH_TAB: Rems = design_rems(12.0);
 const CONSOLE_LOG_CAP: usize = 1000;
 const CONSOLE_MAX_H: Pixels = px(400.0);
 const CONSOLE_MIN_H: Pixels = px(80.0);
@@ -207,7 +210,8 @@ impl ScriptConsole {
             .w_full()
             .flex()
             .flex_col()
-            .flex_none()
+            .flex_shrink_1()
+            .min_h_0()
             .bg(palette.shell)
             .border_t(BORDER_THIN)
             .border_color(palette.surface_overlay)
@@ -394,7 +398,8 @@ impl ScriptConsole {
             .w_full()
             .flex()
             .flex_col()
-            .h(self.height)
+            .h(rems_from_design_px(self.height))
+            .min_h_0()
             .py(spacing(Spacing::Xs, density))
             .px(spacing(Spacing::Md, density))
             .font_family(cx.mono_family())

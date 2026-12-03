@@ -176,6 +176,25 @@ impl YouTubeCredentialsManager {
         Ok(latest)
     }
 
+    pub async fn revoke_grants(&self) -> Result<(), PlatformError> {
+        let _guard = self.refresh.exclusive().await;
+        let Some(stored) = self.store().load().await? else {
+            return Ok(());
+        };
+        let outcome = self
+            .oauth_client()
+            .revoke_until_dead(stored.refresh_token.expose())
+            .await;
+        match &outcome {
+            Ok(()) => tracing::info!("youtube grant revoked"),
+            Err(PlatformError::Http { status, .. }) => {
+                tracing::warn!(status = *status, "youtube grant revoke failed");
+            }
+            Err(error) => tracing::warn!(error = %error, "youtube grant revoke failed"),
+        }
+        outcome
+    }
+
     pub async fn clear(&self) -> Result<(), PlatformError> {
         let _guard = self.refresh.exclusive().await;
         self.store().clear().await?;
@@ -1199,5 +1218,125 @@ mod tests {
             ),
             (0, 0)
         );
+    }
+
+    mod revoke_grants {
+        use wiremock::matchers::{body_string_contains, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::*;
+
+        async fn revoking_with(status: u16, server: &MockServer) {
+            Mock::given(method("POST"))
+                .and(path("/revoke"))
+                .respond_with(ResponseTemplate::new(status).set_body_string(format!(
+                    "upstream echoed {EXISTING_ACCESS} and {EXISTING_REFRESH}"
+                )))
+                .mount(server)
+                .await;
+        }
+
+        fn manager_over(
+            repo: Arc<MemoryCredentials>,
+            server: &MockServer,
+        ) -> YouTubeCredentialsManager {
+            YouTubeCredentialsManager::new(
+                repo,
+                oauth_client_at(&server.uri()),
+                unreachable_data_api(),
+            )
+        }
+
+        #[tokio::test]
+        async fn posts_the_refresh_token_and_keeps_the_stored_row() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/revoke"))
+                .and(body_string_contains(format!(
+                    "token={}",
+                    EXISTING_REFRESH.replace('/', "%2F")
+                )))
+                .respond_with(ResponseTemplate::new(200))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let repo = repo_with_creds(&fresh());
+            let row_before = repo.stored(YOUTUBE_CREDENTIAL_ID);
+
+            manager_over(repo.clone(), &server)
+                .revoke_grants()
+                .await
+                .unwrap();
+
+            assert_eq!(repo.stored(YOUTUBE_CREDENTIAL_ID), row_before);
+            server.verify().await;
+        }
+
+        #[tokio::test]
+        async fn treats_bad_request_as_an_already_dead_grant() {
+            let server = MockServer::start().await;
+            revoking_with(400, &server).await;
+
+            let outcome = manager_over(repo_with_creds(&fresh()), &server)
+                .revoke_grants()
+                .await;
+
+            assert!(outcome.is_ok(), "{outcome:?}");
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn a_server_error_fails_without_carrying_token_text_in_its_display() {
+            let server = MockServer::start().await;
+            revoking_with(503, &server).await;
+
+            let error = manager_over(repo_with_creds(&fresh()), &server)
+                .revoke_grants()
+                .await
+                .unwrap_err();
+
+            let shown = error.to_string();
+            assert!(
+                matches!(error, PlatformError::Http { status: 503, .. }),
+                "{shown}"
+            );
+            for token in [EXISTING_ACCESS, EXISTING_REFRESH] {
+                assert!(!shown.contains(token), "{token} leaked into {shown}");
+            }
+        }
+
+        #[tokio::test]
+        async fn without_a_stored_credential_it_succeeds_and_sends_nothing() {
+            let server = MockServer::start().await;
+            let repo = Arc::new(MemoryCredentials::default());
+
+            let outcome = manager_over(repo.clone(), &server).revoke_grants().await;
+
+            assert!(outcome.is_ok(), "{outcome:?}");
+            assert!(server.received_requests().await.unwrap().is_empty());
+            assert_eq!(repo.stored(YOUTUBE_CREDENTIAL_ID), None);
+        }
+
+        #[test]
+        fn a_failed_revoke_logs_no_token_text() {
+            let (_, lines) =
+                forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
+                    let server = MockServer::start().await;
+                    revoking_with(503, &server).await;
+                    manager_over(repo_with_creds(&fresh()), &server)
+                        .revoke_grants()
+                        .await
+                        .unwrap_err();
+                });
+
+            let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
+            assert!(!forge_lines.is_empty(), "the revoke must have logged");
+            for token in [EXISTING_ACCESS, EXISTING_REFRESH] {
+                assert!(
+                    forge_lines.iter().all(|line| !line.mentions(token)),
+                    "{token} reached a log line"
+                );
+            }
+        }
     }
 }

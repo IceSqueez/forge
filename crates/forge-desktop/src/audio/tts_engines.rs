@@ -5,6 +5,7 @@ mod voice_filters;
 use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
+use forge_components::design_rems;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,8 +24,8 @@ use forge_storage::{CredentialsRepo, EngineParams, SettingsRepo, StorageError};
 use forge_tts_cloud::CloudGateways;
 use forge_tts_core::EngineClass;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Rgba, SharedString, Subscription,
+    Window, div, prelude::*, px,
 };
 
 use crate::app::async_bridge::{
@@ -44,21 +45,21 @@ use crate::audio::voice_test_text::{
 use crate::shared::repo_failure::RepoFailure;
 use voice_filters::VoiceBrowser;
 
-const RAIL_W: Pixels = px(240.0);
-const TILE: Pixels = px(36.0);
-const AVATAR: Pixels = px(26.0);
-const PARAM_LABEL_W: Pixels = px(60.0);
-const PARAM_VALUE_W: Pixels = px(60.0);
-const STATUS_DOT: Pixels = px(7.0);
-const PLUS_GLYPH: Pixels = px(12.0);
+const RAIL_W: gpui::Rems = design_rems(240.0);
+const TILE: gpui::Rems = design_rems(36.0);
+const AVATAR: gpui::Rems = design_rems(26.0);
+const PARAM_LABEL_W: gpui::Rems = design_rems(60.0);
+const PARAM_VALUE_W: gpui::Rems = design_rems(60.0);
+const STATUS_DOT: gpui::Rems = design_rems(7.0);
+const PLUS_GLYPH: gpui::Rems = design_rems(12.0);
 const PITCH_MIN_SEMITONES: f32 = -12.0;
 const PITCH_MAX_SEMITONES: f32 = 12.0;
 const SPEED_MIN: f32 = 0.5;
 const SPEED_MAX: f32 = 2.0;
 const GAIN_MIN: f32 = 0.0;
 const GAIN_MAX: f32 = 1.0;
-const TILE_GLYPH: Pixels = px(18.0);
-const PLAY_GLYPH: Pixels = px(14.0);
+const TILE_GLYPH: gpui::Rems = design_rems(18.0);
+const PLAY_GLYPH: gpui::Rems = design_rems(14.0);
 const GRID_COLS: usize = 3;
 
 struct ParamsSave {

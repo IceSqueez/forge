@@ -15,19 +15,22 @@ use self::run_modal::RunModal;
 use super::ScriptDeps;
 use super::console::ScriptConsole;
 use super::list::LinkedAction;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, CodeEditor, FONT_XS, ForgePalette, Icon, InputEvent, Language, Radius,
     SaveCode, SearchState, TextInput, tr,
 };
 use forge_storage::{ScriptRecord, ScriptTelemetry};
 use forge_types::{ActionId, ScriptContract, ScriptId};
+use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Entity, EventEmitter, Pixels, SharedString, Subscription, Task, Window,
     div, px,
 };
 
-const CODE_LINE_HEIGHT: Pixels = px(19.8);
+const CODE_LINE_HEIGHT: Rems = design_rems(19.8);
+const CODE_AREA_MIN_H: Rems = design_rems(100.0);
 const DETAILS_PANE_W: Pixels = px(232.0);
 
 struct OpenScript {
@@ -179,7 +182,7 @@ impl ScriptDocument {
         div()
             .on_action(cx.listener(|this, _: &SaveCode, _, cx| this.save(cx)))
             .flex_1()
-            .min_h_0()
+            .min_h(CODE_AREA_MIN_H)
             .flex()
             .flex_col()
             .bg(palette.base)

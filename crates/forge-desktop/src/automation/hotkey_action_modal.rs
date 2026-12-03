@@ -2,6 +2,7 @@ use forge_components::Density;
 use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use std::sync::Arc;
@@ -16,29 +17,29 @@ use forge_components::{
 use forge_storage::ActionRepo;
 use forge_types::{ActionId, TriggerInstanceId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, SharedString,
+    Subscription, Window, div, prelude::*, px,
 };
 
 use crate::automation::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
 use forge_hotkey::{HotkeyEdge, combo_keys};
 
-const MODAL_W: Pixels = px(520.0);
+const MODAL_W: Rems = design_rems(520.0);
 const BODY_PAD_H: Pixels = px(18.0);
-const BODY_MAX_H: Pixels = px(460.0);
+const BODY_MAX_H: Rems = design_rems(460.0);
 
-const SECTION_LABEL_MB: Pixels = px(8.0);
+const SECTION_LABEL_MB: Rems = design_rems(8.0);
 
-const KEYCAP_FS: Pixels = FONT_LABEL;
-const KEYCAP_RADIUS: Pixels = px(5.0);
+const KEYCAP_FS: Rems = FONT_LABEL;
+const KEYCAP_RADIUS: Rems = design_rems(5.0);
 const KEYCAP_PAD_V: Pixels = px(3.0);
 const KEYCAP_PAD_H: Pixels = px(8.0);
-const KEYCAP_MIN_W: Pixels = px(24.0);
+const KEYCAP_MIN_W: Rems = design_rems(24.0);
 
 const FILTER_HEADER_GAP: Pixels = px(12.0);
 
 const FOOTER_GAP: Pixels = px(8.0);
-const FOOTER_HINT_FS: Pixels = FONT_META;
+const FOOTER_HINT_FS: Rems = FONT_META;
 
 pub(crate) struct ActionModalLaunch {
     pub instance_id: Option<TriggerInstanceId>,

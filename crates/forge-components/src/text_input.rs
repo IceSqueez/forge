@@ -2,10 +2,11 @@ use crate::presentation::ActivePresentation;
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
-    Entity, EventEmitter, FocusHandle, Focusable, FontStyle, GlobalElementId, Hsla, KeyBinding,
-    LayoutId, PaintQuad, Pixels, Point, Rgba, ShapedLine, SharedString, Style, TextAlign, TextRun,
-    UnderlineStyle, Window, actions, div, fill, point, prelude::*, px, relative, size,
+    AbsoluteLength, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId,
+    ElementInputHandler, Entity, EventEmitter, FocusHandle, Focusable, FontStyle, GlobalElementId,
+    Hsla, KeyBinding, LayoutId, PaintQuad, Pixels, Point, Rems, Rgba, ShapedLine, SharedString,
+    Style, TextAlign, TextRun, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
+    relative, size,
 };
 
 use crate::caret_blink::{CaretBlink, CaretHost, watch_focus};
@@ -16,11 +17,14 @@ use crate::text_buffer::TextBuffer;
 use crate::text_drag::{DragViewport, ScrollAxis, paint_drag_tracking};
 use crate::text_edit::{content_offset_for_mask, mask_graphemes, mask_offset};
 use crate::text_editing::*;
-use crate::tokens::{BORDER_THIN, FONT_SM, FONT_XS, Radius, Spacing, radius, spacing};
+use crate::tokens::{
+    BORDER_THIN, FONT_SM, FONT_XS, Radius, Spacing, at_window_rem, design_rems, radius, spacing,
+};
 
 const KEY_CONTEXT: &str = "ForgeTextInput";
-pub const SEARCH_FIELD_WIDTH: Pixels = px(240.0);
+pub const SEARCH_FIELD_WIDTH: Rems = design_rems(240.0);
 const COMPACT_LINE_HEIGHT_RATIO: f32 = 1.2;
+const COMPACT_PAD_Y: Rems = design_rems(4.0);
 
 actions!(
     forge_text_input,
@@ -73,8 +77,9 @@ pub struct TextInput {
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     scroll_offset: Pixels,
+    drag_line_height: Pixels,
     motion: CaretMotion,
-    font_size: Pixels,
+    font_size: Rems,
     read_only: bool,
     secure: bool,
     leading_icon: Option<(Icon, PaletteColor)>,
@@ -86,7 +91,7 @@ pub struct TextInput {
     plain: bool,
     mono: bool,
     compact: bool,
-    fixed_box: Option<(Pixels, Pixels)>,
+    fixed_box: Option<(AbsoluteLength, AbsoluteLength)>,
     invalid: bool,
     caret: CaretBlink,
     committed: SharedString,
@@ -113,6 +118,7 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             scroll_offset: px(0.0),
+            drag_line_height: px(0.0),
             motion: CaretMotion::default(),
             font_size: FONT_XS,
             read_only: false,
@@ -146,7 +152,7 @@ impl TextInput {
     }
 
     #[must_use]
-    pub fn with_font_size(mut self, size: Pixels) -> Self {
+    pub fn with_font_size(mut self, size: Rems) -> Self {
         self.font_size = size;
         self
     }
@@ -158,8 +164,12 @@ impl TextInput {
     }
 
     #[must_use]
-    pub fn fixed_box(mut self, height: Pixels, pad_x: Pixels) -> Self {
-        self.fixed_box = Some((height, pad_x));
+    pub fn fixed_box(
+        mut self,
+        height: impl Into<AbsoluteLength>,
+        pad_x: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.fixed_box = Some((height.into(), pad_x.into()));
         self
     }
 
@@ -380,7 +390,7 @@ impl TextEditor for TextInput {
             axis: ScrollAxis::Horizontal,
             scroll: self.scroll_offset,
             max_scroll: (full_width - bounds.size.width).max(px(0.0)),
-            line_height: self.font_size * LINE_HEIGHT_RATIO,
+            line_height: self.drag_line_height,
         })
     }
 
@@ -690,6 +700,7 @@ impl Element for TextElement {
         }
 
         self.input.update(cx, |input, _cx| {
+            input.drag_line_height = at_window_rem(input.font_size, window) * LINE_HEIGHT_RATIO;
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
             input.scroll_offset = scroll_offset;
@@ -775,10 +786,10 @@ impl Render for TextInput {
             .items_center()
             .overflow_hidden();
         if !self.plain {
-            let py = if self.compact {
-                px(4.0)
+            let py: AbsoluteLength = if self.compact {
+                COMPACT_PAD_Y.into()
             } else {
-                spacing(Spacing::Xs, density)
+                spacing(Spacing::Xs, density).into()
             };
             field = match self.fixed_box {
                 Some((height, pad_x)) => field.h(height).px(pad_x),

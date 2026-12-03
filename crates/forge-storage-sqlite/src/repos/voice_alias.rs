@@ -5,13 +5,22 @@ use forge_speech_types::{
 use forge_storage::settings::core_settings;
 use forge_storage::{StorageError, VoiceAliasRepo, write_setting};
 
+use crate::codec::alias_key::{handle_of, platform_scoped};
+use crate::codec::epoch::epoch_ms_now;
 use crate::error::SqliteStorageError;
 use crate::pool::SqlitePools;
 use crate::repos::settings::SqliteSettingsRepo;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AliasKeyOrigin {
+    Unverified,
+    PlatformUserId,
+}
+
 pub(crate) async fn upsert_alias(
     conn: &mut sqlx::SqliteConnection,
     alias: &VoiceAlias,
+    origin: AliasKeyOrigin,
 ) -> Result<VoiceAlias, StorageError> {
     let state_str = match alias.state {
         AliasState::Active => "Active",
@@ -41,28 +50,42 @@ pub(crate) async fn upsert_alias(
         _ => alias.id.clone(),
     };
 
+    let keyed_by_platform_user_id =
+        origin == AliasKeyOrigin::PlatformUserId && platform_scoped(&alias.alias_key).is_some();
+    let unmapped_since =
+        if keyed_by_platform_user_id || is_known_viewer_key(conn, &alias.alias_key).await? {
+            None
+        } else {
+            Some(epoch_ms_now())
+        };
+
     sqlx::query(
         "INSERT INTO voice_aliases
-            (id, alias_key, viewer_name, engine_id, voice_id,
-             pitch_semitones, rate_multiplier, state)
+            (id, alias_key, engine_id, voice_id,
+             pitch_semitones, rate_multiplier, state, unmapped_since)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
             alias_key       = excluded.alias_key,
-            viewer_name     = excluded.viewer_name,
             engine_id       = excluded.engine_id,
             voice_id        = excluded.voice_id,
             pitch_semitones = excluded.pitch_semitones,
             rate_multiplier = excluded.rate_multiplier,
-            state           = excluded.state",
+            state           = excluded.state,
+            unmapped_since  = CASE
+                WHEN excluded.unmapped_since IS NULL THEN NULL
+                WHEN voice_aliases.alias_key = excluded.alias_key
+                    THEN voice_aliases.unmapped_since
+                ELSE excluded.unmapped_since
+            END",
     )
     .bind(stored_id.as_str())
     .bind(&alias.alias_key)
-    .bind(&alias.viewer_name)
     .bind(&alias.engine_id.0)
     .bind(&alias.voice_id.0)
     .bind(alias.pitch_semitones.map(f64::from))
     .bind(alias.rate_multiplier.map(f64::from))
     .bind(state_str)
+    .bind(unmapped_since)
     .execute(&mut *conn)
     .await
     .map_err(SqliteStorageError::Sqlx)?;
@@ -71,6 +94,23 @@ pub(crate) async fn upsert_alias(
         id: stored_id,
         ..alias.clone()
     })
+}
+
+async fn is_known_viewer_key(
+    conn: &mut sqlx::SqliteConnection,
+    alias_key: &str,
+) -> Result<bool, StorageError> {
+    let Some((platform, viewer_id)) = platform_scoped(alias_key) else {
+        return Ok(false);
+    };
+    let known: Option<(i64,)> =
+        sqlx::query_as("SELECT 1 FROM viewers WHERE platform = ? AND viewer_id = ?")
+            .bind(platform.as_str())
+            .bind(viewer_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(SqliteStorageError::Sqlx)?;
+    Ok(known.is_some())
 }
 
 pub(crate) async fn store_ignore_profile<'e>(
@@ -96,6 +136,17 @@ pub(crate) async fn store_ignore_profile<'e>(
     Ok(())
 }
 
+macro_rules! alias_select {
+    () => {
+        "SELECT a.id, a.alias_key, v.username AS viewer_name, a.engine_id, a.voice_id,
+                a.pitch_semitones, a.rate_multiplier, a.state
+         FROM voice_aliases a
+         LEFT JOIN viewers v
+           ON v.platform = substr(a.alias_key, 1, instr(a.alias_key, ':') - 1)
+          AND v.viewer_id = substr(a.alias_key, instr(a.alias_key, ':') + 1)"
+    };
+}
+
 pub struct SqliteVoiceAliasRepo {
     db: SqlitePools,
 }
@@ -110,7 +161,7 @@ impl SqliteVoiceAliasRepo {
 struct AliasRow {
     id: String,
     alias_key: String,
-    viewer_name: String,
+    viewer_name: Option<String>,
     engine_id: String,
     voice_id: String,
     pitch_semitones: Option<f64>,
@@ -128,10 +179,13 @@ fn decode_alias_row(row: AliasRow) -> Result<VoiceAlias, StorageError> {
             )));
         }
     };
+    let viewer_name = row
+        .viewer_name
+        .unwrap_or_else(|| handle_of(&row.alias_key).to_owned());
     Ok(VoiceAlias {
         id: AliasId::from_string(row.id),
         alias_key: row.alias_key,
-        viewer_name: row.viewer_name,
+        viewer_name,
         engine_id: EngineId(row.engine_id),
         voice_id: VoiceId(row.voice_id),
         pitch_semitones: row.pitch_semitones.map(|v| v as f32),
@@ -143,10 +197,24 @@ fn decode_alias_row(row: AliasRow) -> Result<VoiceAlias, StorageError> {
 #[async_trait]
 impl VoiceAliasRepo for SqliteVoiceAliasRepo {
     async fn list(&self) -> Result<Vec<VoiceAlias>, StorageError> {
+        let rows: Vec<AliasRow> = sqlx::query_as(concat!(
+            alias_select!(),
+            " ORDER BY COALESCE(v.username, a.alias_key) COLLATE NOCASE"
+        ))
+        .fetch_all(self.db.reader())
+        .await
+        .map_err(SqliteStorageError::Sqlx)?;
+
+        rows.into_iter().map(decode_alias_row).collect()
+    }
+
+    async fn list_portable(&self) -> Result<Vec<VoiceAlias>, StorageError> {
         let rows: Vec<AliasRow> = sqlx::query_as(
-            "SELECT id, alias_key, viewer_name, engine_id, voice_id,
+            "SELECT id, alias_key, '' AS viewer_name, engine_id, voice_id,
                     pitch_semitones, rate_multiplier, state
-             FROM voice_aliases ORDER BY viewer_name COLLATE NOCASE",
+             FROM voice_aliases
+             WHERE unmapped_since IS NULL
+             ORDER BY alias_key",
         )
         .fetch_all(self.db.reader())
         .await
@@ -162,7 +230,7 @@ impl VoiceAliasRepo for SqliteVoiceAliasRepo {
             .begin()
             .await
             .map_err(SqliteStorageError::Sqlx)?;
-        let stored = upsert_alias(&mut tx, alias).await?;
+        let stored = upsert_alias(&mut tx, alias, AliasKeyOrigin::Unverified).await?;
         tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
         Ok(stored)
     }
@@ -177,15 +245,12 @@ impl VoiceAliasRepo for SqliteVoiceAliasRepo {
     }
 
     async fn find_by_alias_key(&self, alias_key: &str) -> Result<Option<VoiceAlias>, StorageError> {
-        let row: Option<AliasRow> = sqlx::query_as(
-            "SELECT id, alias_key, viewer_name, engine_id, voice_id,
-                    pitch_semitones, rate_multiplier, state
-             FROM voice_aliases WHERE alias_key = ? LIMIT 1",
-        )
-        .bind(alias_key)
-        .fetch_optional(self.db.reader())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
+        let row: Option<AliasRow> =
+            sqlx::query_as(concat!(alias_select!(), " WHERE a.alias_key = ? LIMIT 1"))
+                .bind(alias_key)
+                .fetch_optional(self.db.reader())
+                .await
+                .map_err(SqliteStorageError::Sqlx)?;
 
         row.map(decode_alias_row).transpose()
     }

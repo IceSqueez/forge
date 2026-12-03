@@ -3,11 +3,12 @@ use super::{
     source_label,
 };
 use crate::audience::event_log::EventItem;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DateShape, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, SheetWidth, Spacing, badge, fmt_display, icon, radius, spacing, tr,
 };
-use gpui::{App, ClickEvent, Context, Pixels, Rgba, div, prelude::*, px};
+use gpui::{App, ClickEvent, Context, Pixels, Rgba, div, prelude::*};
 
 impl EventFeedView {
     pub(super) fn render_inspector(
@@ -19,7 +20,7 @@ impl EventFeedView {
         let content = self.inspector_content(item, palette, cx);
         let width = self.inspector_width.clamp(INSPECTOR_MIN, INSPECTOR_MAX);
 
-        forge_components::side_sheet(px(width), content, palette)
+        forge_components::side_sheet(design_rems(width), content, palette)
             .header(tr!("event_feed_inspector_title"))
             .header_icon(Icon::Pin, palette.brand)
             .on_resize(
@@ -299,7 +300,7 @@ const JSON_INDENT_PX: f32 = 10.0;
 fn json_line(indent: usize, children: Vec<gpui::AnyElement>) -> gpui::AnyElement {
     div()
         .flex()
-        .pl(px(indent as f32 * JSON_INDENT_PX))
+        .pl(design_rems(indent as f32 * JSON_INDENT_PX))
         .children(children)
         .into_any_element()
 }

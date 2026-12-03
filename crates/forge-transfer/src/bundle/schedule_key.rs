@@ -33,15 +33,15 @@ impl ScheduleKey {
     pub fn fingerprint(&self) -> String {
         to_lower_hex(&Sha256::digest(self.recipient.as_bytes()))
     }
+
+    pub fn is_outdated(&self) -> bool {
+        parse_recipient(&self.recipient).is_err()
+    }
 }
 
 pub fn create_schedule_key(passphrase: &Passphrase) -> Result<ScheduleKey, TransferError> {
     passphrase.ensure_strong_enough()?;
-    let identity = age::x25519::Identity::generate();
-    Ok(ScheduleKey {
-        recipient: identity.to_public().to_string(),
-        wrapped_identity: wrap_identity(&identity, passphrase)?,
-    })
+    generate_schedule_key(passphrase)
 }
 
 pub fn change_schedule_passphrase(
@@ -53,16 +53,54 @@ pub fn change_schedule_passphrase(
     create_schedule_key(replacement)
 }
 
-pub(crate) fn parse_recipient(recipient: &str) -> Result<age::x25519::Recipient, TransferError> {
-    age::x25519::Recipient::from_str(recipient).map_err(|reason| {
-        TransferError::ScheduleKeyUnreadable {
-            reason: reason.to_owned(),
-        }
+pub fn renew_schedule_key(
+    key: &ScheduleKey,
+    passphrase: &Passphrase,
+) -> Result<ScheduleKey, TransferError> {
+    unwrap_identity(&key.wrapped_identity, passphrase)?;
+    if key.is_outdated() {
+        generate_schedule_key(passphrase)
+    } else {
+        Ok(key.clone())
+    }
+}
+
+fn generate_schedule_key(passphrase: &Passphrase) -> Result<ScheduleKey, TransferError> {
+    let identity = age::pq::Identity::generate();
+    Ok(ScheduleKey {
+        recipient: identity.to_public().to_string(),
+        wrapped_identity: wrap_identity(&identity, passphrase)?,
     })
 }
 
+pub(crate) fn parse_recipient(recipient: &str) -> Result<age::pq::Recipient, TransferError> {
+    age::pq::Recipient::from_str(recipient).map_err(|_| TransferError::ScheduleKeyOutdated)
+}
+
+pub(crate) enum RestoreIdentity {
+    PostQuantum(age::pq::Identity),
+    Classic(age::x25519::Identity),
+}
+
+impl RestoreIdentity {
+    pub(crate) fn as_age_identity(&self) -> &dyn age::Identity {
+        match self {
+            Self::PostQuantum(identity) => identity,
+            Self::Classic(identity) => identity,
+        }
+    }
+
+    fn parse(secret: &SecretString) -> Option<Self> {
+        let encoded = secret.expose_secret();
+        age::pq::Identity::from_str(encoded)
+            .map(Self::PostQuantum)
+            .or_else(|_| age::x25519::Identity::from_str(encoded).map(Self::Classic))
+            .ok()
+    }
+}
+
 fn wrap_identity(
-    identity: &age::x25519::Identity,
+    identity: &age::pq::Identity,
     passphrase: &Passphrase,
 ) -> Result<String, TransferError> {
     let mut recipient = age::scrypt::Recipient::new(passphrase.secret());
@@ -79,7 +117,7 @@ fn wrap_identity(
 pub(crate) fn unwrap_identity(
     wrapped: &str,
     passphrase: &Passphrase,
-) -> Result<age::x25519::Identity, TransferError> {
+) -> Result<RestoreIdentity, TransferError> {
     let sealed = STANDARD
         .decode(wrapped)
         .map_err(|_| TransferError::damaged("the restore key is not readable"))?;
@@ -89,8 +127,8 @@ pub(crate) fn unwrap_identity(
     let secret = String::from_utf8(opened)
         .map(SecretString::from)
         .map_err(|_| TransferError::damaged("the restore key is not readable"))?;
-    age::x25519::Identity::from_str(secret.expose_secret())
-        .map_err(|_| TransferError::damaged("the restore key is not readable"))
+    RestoreIdentity::parse(&secret)
+        .ok_or_else(|| TransferError::damaged("the restore key is not readable"))
 }
 
 #[cfg(test)]

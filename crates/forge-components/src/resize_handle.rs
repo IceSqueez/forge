@@ -1,13 +1,14 @@
 use crate::BORDER_THIN;
+use crate::tokens::{design_rems, to_design_px};
 use gpui::{
     App, AppContext, Context, CursorStyle, Div, DragMoveEvent, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Pixels, Rems, Render, StatefulInteractiveElement, Styled, Window, div,
 };
 
 use crate::palette::ForgePalette;
 
 const RESIZE_VISUAL_W: Pixels = BORDER_THIN;
-const RESIZE_HIT_W: Pixels = px(8.0);
+const RESIZE_HIT_W: Rems = design_rems(8.0);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ResizeEdge {
@@ -111,7 +112,8 @@ pub fn install_resize<T: 'static>(
                 ResizeEdge::Top => e.bounds.bottom() - e.event.position.y,
                 ResizeEdge::Bottom => e.event.position.y - e.bounds.top(),
             };
-            handler(&clamp_extent(raw, range.min, range.max), window, cx);
+            let extent = clamp_extent(to_design_px(raw, window), range.min, range.max);
+            handler(&extent, window, cx);
         })
         .child(strip)
 }
@@ -119,6 +121,7 @@ pub fn install_resize<T: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::px;
 
     const MIN: Pixels = px(200.0);
     const MAX: Pixels = px(400.0);

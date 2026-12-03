@@ -35,8 +35,8 @@ async fn a_voice_alias_with_an_unknown_state_fails_to_decode() {
     let pools = common::migrated_pools().await;
     sqlx::query(
         "INSERT INTO voice_aliases
-            (id, alias_key, viewer_name, engine_id, voice_id, state)
-         VALUES ('a1', 'v1', 'ann', 'piper', 'voice', 'Muted')",
+            (id, alias_key, engine_id, voice_id, state)
+         VALUES ('a1', 'v1', 'piper', 'voice', 'Muted')",
     )
     .execute(pools.writer())
     .await

@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use forge_components::{
 };
 use forge_storage::{DataProvider, SettingsRepo, VoiceGateSettings};
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, FocusHandle, Pixels, Subscription, Window, div,
+    AnyElement, ClickEvent, Context, Entity, FocusHandle, Rems, Subscription, Window, div,
     prelude::*, px, relative,
 };
 
@@ -25,11 +26,11 @@ use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 use forge_host::voice_gate::VoiceGateOwner;
 
-const METER_WIDTH: Pixels = px(72.0);
-const METER_HEIGHT: Pixels = px(6.0);
-const SLIDER_WIDTH: Pixels = px(140.0);
-const READOUT_WIDTH: Pixels = px(38.0);
-const HOLD_INPUT_WIDTH: Pixels = px(96.0);
+const METER_WIDTH: Rems = design_rems(72.0);
+const METER_HEIGHT: Rems = design_rems(6.0);
+const SLIDER_WIDTH: Rems = design_rems(140.0);
+const READOUT_WIDTH: Rems = design_rems(38.0);
+const HOLD_INPUT_WIDTH: Rems = design_rems(96.0);
 
 const LEVEL_TICK: Duration = Duration::from_millis(100);
 

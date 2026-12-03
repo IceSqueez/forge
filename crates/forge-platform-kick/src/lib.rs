@@ -49,7 +49,7 @@ pub use pusher::chat::{KickChat, KickChatHandle};
 pub use pusher::chatroom_lookup::ChannelInfoFetcher;
 pub use pusher::{chat, error, protocol};
 pub use sub_actions::{KickSubActionDeps, register_kick_sub_actions};
-pub use viewer_step::viewer_step;
+pub use viewer_step::{KICK_TIMEOUT_RANGE, viewer_step};
 
 pub use api::categories::CategoryMatch;
 pub use api::channel::ChannelSnapshot;

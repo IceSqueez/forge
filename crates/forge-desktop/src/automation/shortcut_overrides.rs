@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::actions::{
     SHORTCUTS, ShortcutEntry, canonical_chord, chord_is_bindable, effective_chord,
-    platform_default_chord, reapply_key_bindings, shortcut_entry,
+    platform_default_aliases, platform_default_chord, reapply_key_bindings, shortcut_entry,
 };
 use crate::shared::repo_failure::RepoFailure;
 
@@ -169,12 +169,16 @@ impl ShortcutOverrides {
             .count()
     }
 
+    fn claims(&self, entry: &'static ShortcutEntry, chord: &str) -> bool {
+        self.resolved_chord_of(entry).as_deref() == Some(chord)
+            || (!self.is_overridden(entry.id)
+                && platform_default_aliases(entry).any(|alias| alias == chord))
+    }
+
     pub(crate) fn owner_of(&self, chord: &str, exclude: &str) -> Option<&'static str> {
         SHORTCUTS
             .iter()
-            .find(|entry| {
-                entry.id != exclude && self.resolved_chord_of(entry).as_deref() == Some(chord)
-            })
+            .find(|entry| entry.id != exclude && self.claims(entry, chord))
             .map(|entry| entry.id)
     }
 
@@ -379,6 +383,24 @@ mod tests {
             "the excluded shortcut must not be reported as its own owner"
         );
         assert_eq!(overrides.owner_of("ctrl-9", HOME), None);
+    }
+
+    #[test]
+    fn owner_of_reports_a_default_alias_only_while_its_shortcut_is_not_overridden() {
+        let mut overrides = ShortcutOverrides::default();
+        let alias = platform_default_aliases(entry("app.zoom_in"))
+            .next()
+            .expect("zoom in ships an alias");
+
+        let untouched = overrides.owner_of(&alias, "app.zoom_out");
+        overrides.bind("app.zoom_in", "ctrl-9".to_owned());
+        let rebound = overrides.owner_of(&alias, "app.zoom_out");
+        let excluded = ShortcutOverrides::default().owner_of(&alias, "app.zoom_in");
+
+        assert_eq!(
+            (untouched, rebound, excluded),
+            (Some("app.zoom_in"), None, None)
+        );
     }
 
     #[test]

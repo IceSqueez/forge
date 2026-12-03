@@ -164,6 +164,7 @@ mod tests {
             caused_by: None,
             replay,
             causation_depth: 0,
+            data_origin: forge_types::DataOrigin::Local,
         }
     }
 

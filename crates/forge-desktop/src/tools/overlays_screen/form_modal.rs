@@ -1,5 +1,6 @@
 use forge_components::Density;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use forge_components::{
@@ -7,6 +8,7 @@ use forge_components::{
     TextInput, icon, modal, overlay, pad_tile, primary_button, scaled, secondary_button, tr,
 };
 use forge_storage::OverlayId;
+use gpui::Rems;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
     Window, div, prelude::*, px,
@@ -14,13 +16,13 @@ use gpui::{
 
 use forge_components::grow_cell;
 
-const MODAL_W: Pixels = px(520.0);
+const MODAL_W: Rems = design_rems(520.0);
 const BODY_PAD_H: Pixels = px(18.0);
 
 const TILE_GAP: Pixels = px(8.0);
 const TILES_PER_ROW: usize = 3;
 const LOCKED_GAP: Pixels = px(8.0);
-const LOCKED_GLYPH: Pixels = px(15.0);
+const LOCKED_GLYPH: Rems = design_rems(15.0);
 const FOOTER_GAP: Pixels = px(8.0);
 
 pub(crate) struct OverlayTypeChoice {

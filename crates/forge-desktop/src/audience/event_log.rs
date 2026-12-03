@@ -5,7 +5,7 @@ use forge_events::{Event, EventSource};
 use forge_obs::vocabulary::INTEGRATION_ID as OBS_INTEGRATION_ID;
 use forge_registry::TriggerCategory;
 use forge_runtime::timer_every_message;
-use forge_types::{ChatPayload, ChatSegment, IntegrationId};
+use forge_types::{ChatPayload, ChatSegment, DataOrigin, IntegrationId, PlatformId};
 use gpui::SharedString;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -50,6 +50,8 @@ pub(crate) struct EventItem {
     pub categories: Vec<TriggerCategory>,
     #[serde(skip)]
     pub owners: Vec<IntegrationId>,
+    #[serde(skip)]
+    pub data_origin: DataOrigin,
 }
 
 impl EventItem {
@@ -208,6 +210,25 @@ impl EventLog {
         self.causation = EventCausation::default();
     }
 
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
+        let erased = |item: &Arc<EventItem>| item.data_origin.is_erased_with(platform);
+        if !self.items.iter().any(erased) {
+            return false;
+        }
+        let kept: Vec<Arc<EventItem>> = self
+            .items
+            .iter()
+            .filter(|item| !erased(item))
+            .cloned()
+            .collect();
+        self.clear();
+        for item in kept {
+            self.causation.count(&item);
+            self.items.push_back(item);
+        }
+        true
+    }
+
     pub(crate) fn push(&mut self, item: EventItem) {
         if self.paused {
             return;
@@ -262,6 +283,7 @@ impl EventLog {
             typed,
             categories,
             owners,
+            data_origin: event.data_origin,
         }
     }
 
@@ -342,7 +364,7 @@ mod tests {
     use forge_platform_twitch::vocabulary::SenderFallback;
     use forge_registry::TriggerRegistry;
     use forge_storage::Language;
-    use forge_types::{ActionId, TriggerInstanceId};
+    use forge_types::{ActionId, EventId, TriggerInstanceId};
 
     use super::*;
     use crate::app::i18n::install_language;
@@ -767,6 +789,110 @@ mod tests {
                 log.end_seq(),
             ),
             (0, false, end_before_clear, end_before_clear)
+        );
+    }
+
+    fn from(platform: PlatformId, mut event: Event) -> Event {
+        event.data_origin = DataOrigin::Platform(platform);
+        event
+    }
+
+    fn logged_kinds(log: &EventLog) -> Vec<String> {
+        log.items()
+            .iter()
+            .map(|item| item.kind.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn forgetting_a_platform_drops_its_and_unattributed_items_and_keeps_local_and_other_platforms()
+    {
+        let mut log = EventLog::new();
+        for event in [
+            Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null),
+            Event::new(EventSource::Kick, "kick.chat", serde_json::Value::Null),
+            Event::new(EventSource::Core, "core.local", serde_json::Value::Null),
+            Event::child_of(
+                EventSource::Core,
+                "core.unattributed",
+                serde_json::Value::Null,
+                EventId::new(),
+            ),
+        ] {
+            logged(&mut log, &event);
+        }
+
+        let changed = log.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, logged_kinds(&log)),
+            (true, vec!["kick.chat".to_owned(), "core.local".to_owned()])
+        );
+    }
+
+    #[test]
+    fn survivors_of_a_platform_erasure_are_renumbered_after_the_old_end() {
+        let mut log = EventLog::new();
+        logged(&mut log, &chat_message());
+        logged(&mut log, &noise());
+        logged(&mut log, &noise());
+        let end_before = log.end_seq();
+
+        log.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (log.first_seq(), log.end_seq()),
+            (end_before, end_before + 2)
+        );
+    }
+
+    #[test]
+    fn a_platform_erasure_recounts_the_causation_of_the_surviving_items() {
+        let mut log = EventLog::new();
+        let erased_cause = chat_message();
+        let kept_cause = Event::new(EventSource::Kick, "kick.chat", serde_json::Value::Null);
+        logged(&mut log, &erased_cause);
+        logged(
+            &mut log,
+            &from(PlatformId::Twitch, action_started_by(&erased_cause)),
+        );
+        logged(&mut log, &kept_cause);
+        logged(
+            &mut log,
+            &from(PlatformId::Kick, action_started_by(&kept_cause)),
+        );
+        logged(
+            &mut log,
+            &from(PlatformId::Kick, command_matched_by(&kept_cause)),
+        );
+
+        log.forget_platform(PlatformId::Twitch);
+
+        let causation = log.causation();
+        assert_eq!(
+            (
+                causation.downstream_of(&item_id(&erased_cause)),
+                causation.downstream_of(&item_id(&kept_cause)),
+                causation.is_matched(&item_id(&kept_cause)),
+            ),
+            (0, 1, true)
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_with_no_matching_item_changes_nothing() {
+        let mut log = EventLog::new();
+        logged(
+            &mut log,
+            &Event::new(EventSource::Kick, "kick.chat", serde_json::Value::Null),
+        );
+        logged(&mut log, &noise());
+
+        let changed = log.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, log.first_seq(), log.end_seq(), log.items().len()),
+            (false, 0, 2, 2)
         );
     }
 

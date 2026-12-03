@@ -1,14 +1,14 @@
 use crate::FONT_ROW;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div, px, relative,
+    AbsoluteLength, AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, px, relative,
 };
 
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{BORDER_THIN, FONT_XS, Radius, radius, scaled};
+use crate::tokens::{BORDER_THIN, FONT_XS, Radius, design_rems, radius, scaled};
 
 type PadClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -18,19 +18,19 @@ enum PadTileShape {
     Bar,
 }
 
-const PAD_TILE_RADIUS: Pixels = px(10.0);
+const PAD_TILE_RADIUS: Rems = design_rems(10.0);
 const PAD_TILE_PAD_Y: Pixels = px(12.0);
 const PAD_TILE_PAD_X: Pixels = px(13.0);
-const PAD_TILE_ICON_SIZE: Pixels = px(30.0);
-const PAD_TILE_ICON_RADIUS: Pixels = px(8.0);
-const PAD_TILE_TITLE_FS: Pixels = FONT_ROW;
-const PAD_TILE_PROGRESS_H: Pixels = px(2.0);
-const PAD_TILE_PROGRESS_RADIUS: Pixels = px(2.0);
-const PAD_TILE_PROGRESS_INSET: Pixels = px(5.0);
-const PAD_BAR_RADIUS: Pixels = radius(Radius::Md);
+const PAD_TILE_ICON_SIZE: Rems = design_rems(30.0);
+const PAD_TILE_ICON_RADIUS: Rems = design_rems(8.0);
+const PAD_TILE_TITLE_FS: Rems = FONT_ROW;
+const PAD_TILE_PROGRESS_H: Rems = design_rems(2.0);
+const PAD_TILE_PROGRESS_RADIUS: Rems = design_rems(2.0);
+const PAD_TILE_PROGRESS_INSET: Rems = design_rems(5.0);
+const PAD_BAR_RADIUS: Rems = radius(Radius::Md);
 const PAD_BAR_PAD_Y: Pixels = px(9.0);
 const PAD_BAR_PAD_X: Pixels = px(12.0);
-const PAD_BAR_GAP: Pixels = px(6.0);
+const PAD_BAR_GAP: Rems = design_rems(6.0);
 
 #[derive(IntoElement)]
 pub struct PadTile {
@@ -38,8 +38,8 @@ pub struct PadTile {
     shape: PadTileShape,
     glyph: AnyElement,
     tile_bg: Rgba,
-    tile_size: Pixels,
-    tile_radius: Pixels,
+    tile_size: Rems,
+    tile_radius: Rems,
     top_right: Option<AnyElement>,
     title: AnyElement,
     title_color: Rgba,
@@ -52,10 +52,10 @@ pub struct PadTile {
     selected: bool,
     selected_bg: Rgba,
     selected_border: Rgba,
-    radius: Pixels,
+    radius: AbsoluteLength,
     pad_v: Pixels,
     pad_h: Pixels,
-    gap: Pixels,
+    gap: Rems,
     on_click: Option<PadClick>,
 }
 
@@ -84,7 +84,7 @@ pub fn pad_tile(
         selected: false,
         selected_bg: palette.surface_overlay,
         selected_border: palette.brand,
-        radius: PAD_TILE_RADIUS,
+        radius: PAD_TILE_RADIUS.into(),
         pad_v: PAD_TILE_PAD_Y,
         pad_h: PAD_TILE_PAD_X,
         gap: PAD_BAR_GAP,
@@ -141,7 +141,7 @@ impl PadTile {
         self.idle_bg = palette.shell;
         self.idle_border = palette.border_input;
         self.hover_background = Some(palette.surface_overlay);
-        self.radius = PAD_BAR_RADIUS;
+        self.radius = PAD_BAR_RADIUS.into();
         self.pad_v = PAD_BAR_PAD_Y;
         self.pad_h = PAD_BAR_PAD_X;
         self
@@ -188,7 +188,7 @@ impl RenderOnce for PadTile {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .mb(self.pad_v)
+                    .mb(design_rems(self.pad_v.as_f32()))
                     .child(tile);
                 if let Some(top_right) = self.top_right {
                     header = header.child(top_right);

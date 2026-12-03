@@ -1,29 +1,32 @@
 use super::INFINITY_GLYPH;
+use super::restrictions::RestrictionBadge;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use super::viewer_drawer::ViewerDrawer;
 use super::viewer_follow::follow_display;
 use crate::audience::chat_drawer::{DASH, SubStatus, ViewerSummary};
 use crate::integrations::platform_visuals::{BadgeKind, badge_color, badge_label};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_MD, FONT_SM, FONT_XS, FONT_XXS, ForgePalette,
     Icon, KeyActivated, Radius, Spacing, avatar_tile, badge, ghost_button_with_icon, radius,
     spacing, tr,
 };
+use forge_storage::PLATFORM_DATA_RETENTION_DAYS;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FontWeight, Pixels, Rgba, SharedString, Window, div,
-    prelude::*, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, FontWeight, Rems, Rgba,
+    SharedString, Window, div, prelude::*, px,
 };
 
-const AVATAR_DETAIL: Pixels = px(38.0);
-const DRAWER_ICON: Pixels = px(11.0);
-const BADGE_DETAIL: Pixels = px(9.0);
+const AVATAR_DETAIL: Rems = design_rems(38.0);
+const DRAWER_ICON: Rems = design_rems(11.0);
+const BADGE_DETAIL: Rems = design_rems(9.0);
 
 pub(super) fn viewer_avatar(
     letter: char,
     color: Rgba,
-    size: Pixels,
+    size: Rems,
     corner: Radius,
-    font: Pixels,
+    font: impl Into<AbsoluteLength>,
     palette: &ForgePalette,
 ) -> impl IntoElement {
     avatar_tile(letter.to_string(), color, palette)
@@ -34,7 +37,7 @@ pub(super) fn viewer_avatar(
 
 pub(super) fn drawer_role_badge(
     kind: BadgeKind,
-    size: Pixels,
+    size: Rems,
     palette: &ForgePalette,
 ) -> impl IntoElement {
     badge(
@@ -142,7 +145,8 @@ impl ViewerDrawer {
                 .into_any_element();
         };
 
-        let info = Self::viewer_identity(&summary, palette, density, cx);
+        let restriction = self.restrictions.read(cx).badge_of(&summary.key);
+        let info = Self::viewer_identity(&summary, restriction, palette, density, cx);
         let grid = self.viewer_stats(&summary, palette, density, cx);
 
         let target = ViewerTarget::new(&summary.key, summary.username.clone());
@@ -162,6 +166,7 @@ impl ViewerDrawer {
 
     fn viewer_identity(
         summary: &ViewerSummary,
+        restriction: Option<RestrictionBadge>,
         palette: &ForgePalette,
         density: Density,
         cx: &App,
@@ -189,6 +194,18 @@ impl ViewerDrawer {
             );
         if let Some(role) = summary.role {
             name_row = name_row.child(drawer_role_badge(role, BADGE_DETAIL, palette));
+        }
+        if let Some(restriction) = restriction {
+            name_row = name_row.child(
+                restriction.render(
+                    summary
+                        .key
+                        .element_id("chat-drawer-detail-restriction")
+                        .into(),
+                    BADGE_DETAIL,
+                    palette,
+                ),
+            );
         }
 
         let last_seen = tr!("chat_drawer_last_seen", when = summary.last_seen_label());
@@ -245,6 +262,16 @@ impl ViewerDrawer {
                         palette,
                         density,
                         cx,
+                    )
+                    .child(
+                        div()
+                            .font_family(cx.body_family())
+                            .text_size(FONT_XXS)
+                            .text_color(palette.text_faint)
+                            .child(tr!(
+                                "chat_stat_messages_window",
+                                days = PLATFORM_DATA_RETENTION_DAYS
+                            )),
                     )
                     .id("chat-drawer-messages")
                     .cursor_pointer()

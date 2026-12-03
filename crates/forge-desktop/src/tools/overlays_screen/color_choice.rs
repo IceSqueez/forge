@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use forge_components::{
     Density, ForgePalette, Icon, InputEvent, Radius, Spacing, TextInput, icon_button,
     secondary_button, spacing, tr,
@@ -8,9 +9,10 @@ use forge_overlay::config::{
 };
 use forge_overlay::{PreviewAccent, hex_color_channels};
 use forge_storage::OverlayConfig;
+use gpui::Rems;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, Pixels, Rgba, SharedString, Subscription, Window,
-    div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, Rgba, SharedString, Subscription, Window, div,
+    prelude::*, px,
 };
 
 use super::custom_accents::normalized_accent;
@@ -22,9 +24,9 @@ use crate::shared::config_form::{
 
 const COLOR_INPUT_PLACEHOLDER: &str = "#ff8800";
 const SWATCH_ID_PREFIX: &str = "overlays-panel";
-const REMOVE_BADGE: Pixels = px(14.0);
-const REMOVE_GLYPH: Pixels = px(10.0);
-const REMOVE_BADGE_OVERHANG: Pixels = px(-5.0);
+const REMOVE_BADGE: Rems = design_rems(14.0);
+const REMOVE_GLYPH: Rems = design_rems(10.0);
+const REMOVE_BADGE_OVERHANG: Rems = design_rems(-5.0);
 pub(super) const COLOR_FIELD_KEYS: [&str; 4] =
     [MAIN_TEXT_COLOR, TEXT_COLOR, BORDER_COLOR, BACKGROUND_COLOR];
 

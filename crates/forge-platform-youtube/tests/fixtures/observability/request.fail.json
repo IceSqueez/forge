@@ -1,7 +1,7 @@
 [
   {
     "payload": {
-      "body_snippet": "{\"error\":{\"code\":403,\"errors\":[{\"reason\":\"quotaExceeded\"}]}}",
+      "body_snippet": "quotaExceeded",
       "endpoint": "/videos",
       "retry_after_secs": null,
       "status_code": 403

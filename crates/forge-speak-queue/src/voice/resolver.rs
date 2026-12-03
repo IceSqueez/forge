@@ -90,6 +90,11 @@ impl VoiceAliasResolver {
         self.lowered_handles = lowered_handles_of(&self.aliases);
     }
 
+    pub fn replace_aliases(&mut self, aliases: Vec<VoiceAlias>) {
+        self.lowered_handles = lowered_handles_of(&aliases);
+        self.aliases = aliases;
+    }
+
     pub fn remove_alias(&mut self, id: &AliasId) {
         self.aliases.retain(|alias| &alias.id != id);
         self.lowered_handles = lowered_handles_of(&self.aliases);
@@ -845,6 +850,10 @@ mod tests {
             ..active("twitch:KitCat", "replaced-voice")
         });
         assert_eq!(voice_of(&resolver, "twitch:1", "kitcat"), "replaced-voice");
+
+        resolver.replace_aliases(vec![active("Aurora", "swapped-voice")]);
+        assert_eq!(voice_of(&resolver, "twitch:1", "kitcat"), "default-voice");
+        assert_eq!(voice_of(&resolver, "kick:4", "AURORA"), "swapped-voice");
     }
 
     #[test]

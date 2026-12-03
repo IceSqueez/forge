@@ -52,7 +52,11 @@ pub trait FollowKnowledgeRepo: Send + Sync {
 
     async fn prune_expired(&self, now: OffsetDateTime) -> Result<u64, StorageError>;
 
-    async fn clear_platform(&self, platform: PlatformId) -> Result<u64, StorageError>;
+    async fn clear_platform(
+        &self,
+        platform: PlatformId,
+        observed_before: OffsetDateTime,
+    ) -> Result<u64, StorageError>;
 }
 
 #[cfg(test)]

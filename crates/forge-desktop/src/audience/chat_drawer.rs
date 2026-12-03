@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 use forge_components::{ForgePalette, fmt_display_relative, hash_accent};
 use forge_storage::Viewer;
+use forge_types::PlatformId;
 use gpui::{Rgba, SharedString};
 use time::OffsetDateTime;
 
@@ -94,6 +95,23 @@ impl ViewerDirectory {
             changed = true;
         }
         changed
+    }
+
+    pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
+        if !self
+            .viewers
+            .iter()
+            .any(|viewer| viewer.platform == platform)
+        {
+            return false;
+        }
+        let kept: Vec<Viewer> = std::mem::take(&mut self.viewers)
+            .into_iter()
+            .filter(|viewer| viewer.platform != platform)
+            .collect();
+        self.by_key.clear();
+        self.absorb(kept);
+        true
     }
 
     pub(crate) fn get(&self, key: &AuthorKey) -> Option<&Viewer> {
@@ -598,6 +616,40 @@ mod tests {
             ),
             (Some(&on_twitch), Some(&on_twitch), Some(&on_kick))
         );
+    }
+
+    #[test]
+    fn forgetting_a_platform_drops_its_viewers_and_keeps_the_rest_findable_by_id_and_name() {
+        let bob = stored(PlatformId::Kick, "k1", "bob");
+        let dan = stored(PlatformId::Kick, "k2", "dan");
+        let mut directory = ViewerDirectory::default();
+        directory.absorb(vec![
+            stored(PlatformId::Twitch, "t1", "alice"),
+            bob.clone(),
+            stored(PlatformId::Twitch, "t2", "carol"),
+            dan.clone(),
+        ]);
+
+        let changed = directory.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (
+                changed,
+                directory.get(&AuthorKey::by_viewer_id(PlatformId::Twitch, "t1")),
+                directory.get(&AuthorKey::by_name(PlatformId::Twitch, "carol")),
+                directory.get(&AuthorKey::by_viewer_id(PlatformId::Kick, "k1")),
+                directory.get(&AuthorKey::by_name(PlatformId::Kick, "dan")),
+            ),
+            (true, None, None, Some(&bob), Some(&dan))
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_with_no_stored_viewer_reports_no_change() {
+        let mut directory = ViewerDirectory::default();
+        directory.absorb(vec![stored(PlatformId::Kick, "k1", "bob")]);
+
+        assert!(!directory.forget_platform(PlatformId::Twitch));
     }
 
     #[test]

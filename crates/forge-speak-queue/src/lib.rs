@@ -96,6 +96,7 @@ pub enum SpeakCommand {
     SetRepeatWindow(NonZeroUsize),
     SetEngineParams(EngineId, SynthesisDefaults, f32),
     RemoveAlias(AliasId),
+    ReplaceAliases(Vec<VoiceAlias>),
     RefreshVoiceCatalog,
     RegisterEngine(EngineRegistration),
     SetEngineEnabled(EngineId, bool),

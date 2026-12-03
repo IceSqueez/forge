@@ -34,4 +34,6 @@ pub use naming::{
 };
 pub use passphrase::{MIN_PASSPHRASE_CHARS, Passphrase};
 pub use reader::{BundleSummary, read_bundle_kind, read_bundle_summary};
-pub use schedule_key::{ScheduleKey, change_schedule_passphrase, create_schedule_key};
+pub use schedule_key::{
+    ScheduleKey, change_schedule_passphrase, create_schedule_key, renew_schedule_key,
+};

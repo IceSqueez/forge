@@ -23,6 +23,7 @@ use forge_storage::{
 use forge_transfer::{
     BackupCategory, FailureCategory, Passphrase, ScheduleKey, ScheduleState, ScheduledBackupStatus,
     StorageUsed, TransferError, change_schedule_passphrase, create_schedule_key,
+    renew_schedule_key,
 };
 use time::OffsetDateTime;
 
@@ -153,6 +154,7 @@ pub(crate) fn failure_reason(category: FailureCategory) -> String {
         }
         FailureCategory::KeyMissing => tr!("backup_schedule_failure_key_missing"),
         FailureCategory::KeyUnreadable => tr!("backup_schedule_failure_key_unreadable"),
+        FailureCategory::KeyOutdated => tr!("backup_schedule_failure_key_outdated"),
         FailureCategory::SnapshotFailed => tr!("backup_schedule_failure_snapshot_failed"),
         FailureCategory::StateNotSaved => tr!("backup_schedule_failure_state_not_saved"),
         FailureCategory::Interrupted => tr!("backup_schedule_failure_interrupted"),
@@ -338,6 +340,15 @@ pub(crate) async fn load_schedule(
     })
 }
 
+pub(crate) async fn outdated_schedule_key(
+    repo: Arc<dyn SettingsRepo>,
+) -> Result<Option<ScheduleKey>, StorageError> {
+    Ok(stored_text(repo.as_ref(), &BACKUP_SCHEDULE_KEY)
+        .await?
+        .and_then(|stored| ScheduleKey::decode(&stored).ok())
+        .filter(ScheduleKey::is_outdated))
+}
+
 #[derive(Debug)]
 pub(crate) enum KeyFailure {
     WrongCurrent,
@@ -346,7 +357,7 @@ pub(crate) enum KeyFailure {
 }
 
 impl KeyFailure {
-    pub(super) fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             Self::WrongCurrent => RestoreProblem::WrongPassphrase.message(),
             Self::Transfer(problem) => problem.plain_text(),
@@ -370,7 +381,7 @@ impl From<StorageError> for KeyFailure {
     }
 }
 
-pub(super) async fn store_key(
+pub(crate) async fn store_key(
     repo: &dyn SettingsRepo,
     key: &ScheduleKey,
     enable: bool,
@@ -417,17 +428,21 @@ impl ManualRunWatch {
     }
 }
 
-pub(super) enum KeyWork {
+pub(crate) enum KeyWork {
     Create(Passphrase),
     Change {
         wrapped: String,
         current: Passphrase,
         replacement: Passphrase,
     },
+    Renew {
+        key: ScheduleKey,
+        current: Passphrase,
+    },
 }
 
 impl KeyWork {
-    pub(super) fn run(self) -> Result<ScheduleKey, KeyFailure> {
+    pub(crate) fn run(self) -> Result<ScheduleKey, KeyFailure> {
         match self {
             Self::Create(passphrase) => Ok(create_schedule_key(&passphrase)?),
             Self::Change {
@@ -439,6 +454,7 @@ impl KeyWork {
                 &current,
                 &replacement,
             )?),
+            Self::Renew { key, current } => Ok(renew_schedule_key(&key, &current)?),
         }
     }
 }

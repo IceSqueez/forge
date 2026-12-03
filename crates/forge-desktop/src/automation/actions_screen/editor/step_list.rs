@@ -104,7 +104,11 @@ fn step_number_column(i: usize, is_last: bool, palette: &ForgePalette, cx: &App)
         );
     let connector = div()
         .w(STEP_CONNECTOR_W)
-        .h(if is_last { px(0.0) } else { STEP_CONNECTOR_H })
+        .h(if is_last {
+            Rems::default()
+        } else {
+            STEP_CONNECTOR_H
+        })
         .bg(palette.border_regular);
     div()
         .flex()
@@ -288,7 +292,7 @@ impl ActionEditor {
             .child(div().flex_1().min_w(px(0.0)).child(card));
         let row = div()
             .w_full()
-            .pb(if is_last { px(0.0) } else { STEP_GAP })
+            .pb(if is_last { Rems::default() } else { STEP_GAP })
             .child(step_row);
         self.wire_step_row_drop(row, i, total, palette, cx)
             .into_any_element()
@@ -433,7 +437,7 @@ impl ActionEditor {
 
         let row = div()
             .w_full()
-            .pb(if is_last { px(0.0) } else { STEP_GAP })
+            .pb(if is_last { Rems::default() } else { STEP_GAP })
             .child(block);
         self.wire_step_row_drop(row, i, total, palette, cx)
             .into_any_element()

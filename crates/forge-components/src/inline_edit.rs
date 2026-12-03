@@ -2,7 +2,7 @@ use crate::presentation::ActivePresentation;
 use crate::tokens::Spacing;
 use crate::tokens::spacing;
 use gpui::{
-    Context, Entity, EventEmitter, Focusable, MouseDownEvent, Pixels, Subscription, Window, div,
+    Context, Entity, EventEmitter, Focusable, MouseDownEvent, Rems, Subscription, Window, div,
     prelude::*,
 };
 
@@ -25,7 +25,7 @@ impl EventEmitter<InlineEditEvent> for InlineEdit {}
 
 pub fn inline_edit<V: 'static>(
     seed: impl Into<String>,
-    font_size: Pixels,
+    font_size: Rems,
     window: &mut Window,
     cx: &mut Context<V>,
 ) -> Entity<InlineEdit> {
@@ -35,7 +35,7 @@ pub fn inline_edit<V: 'static>(
 }
 
 impl InlineEdit {
-    fn new(seed: String, font_size: Pixels, cx: &mut Context<Self>) -> Self {
+    fn new(seed: String, font_size: Rems, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             let mut ti = TextInput::new("", cx)
                 .plain()

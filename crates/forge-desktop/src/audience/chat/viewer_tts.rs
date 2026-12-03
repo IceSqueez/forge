@@ -289,7 +289,11 @@ mod tests {
             .iter()
             .map(alias_shape)
             .collect::<Vec<_>>();
-        assert_eq!(saved, [alias_shape(&stored_alias())]);
+        let unnamed = VoiceAlias {
+            viewer_name: String::new(),
+            ..stored_alias()
+        };
+        assert_eq!(saved, [alias_shape(&unnamed)]);
     }
 
     #[gpui::test]

@@ -1,4 +1,4 @@
-use forge_types::{ArgStack, MessageCode};
+use forge_types::MessageCode;
 
 use crate::catalog::descriptor::{
     DeliveryDisposition, OverlayConfig, OverlayKindDescriptor, SectionedField,
@@ -10,7 +10,7 @@ use crate::messages;
 use crate::metrics;
 use crate::metrics::ElementSizing;
 use crate::motion::{self, MotionAxes, MotionProfile};
-use crate::render::content::delivered_content;
+use crate::render::content::{panel_changed_any, stored_opening_content};
 use crate::render::preview::{PreviewComposition, PreviewShape, compose};
 
 pub const KIND_ID: &str = "overlay.card";
@@ -55,17 +55,11 @@ impl OverlayKindDescriptor for CardOverlayKind {
     }
 
     fn opening_content(&self, stored: &OverlayConfig) -> Option<OverlayConfig> {
-        let mut content = delivered_content(self, stored, &OverlayConfig::new(), &ArgStack::new());
-        content.remove(config::SPEECH);
-        Some(content)
+        Some(stored_opening_content(self, stored))
     }
 
     fn panel_replaces_content(&self, before: &OverlayConfig, after: &OverlayConfig) -> bool {
-        let before = config::effective_overlay_config(self, before);
-        let after = config::effective_overlay_config(self, after);
-        PANEL_CONTENT_KEYS
-            .iter()
-            .any(|key| before.get(*key) != after.get(*key))
+        panel_changed_any(self, before, after, &PANEL_CONTENT_KEYS)
     }
 
     fn config_schema_version(&self) -> u32 {

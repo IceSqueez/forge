@@ -17,6 +17,7 @@ pub use catalog::latest::{
     LatestBinding, SLOT_OPTIONS, latest_binding, latest_content, sample_latest_value,
 };
 pub use catalog::registry::OverlayKindRegistry;
+pub use catalog::send_step::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 pub use catalog::source::{read_overlay_source, write_overlay_source};
 pub use catalog::source_box::{ContentMargins, DesignSize};
 pub use catalog::wiring::{
@@ -69,7 +70,9 @@ pub use render::preview::{
     PreviewImage, PreviewImageSide, PreviewLabel, PreviewLabelSide, PreviewLineRole, PreviewMark,
     PreviewPosition, PreviewShape, PreviewSurface, PreviewTextOverflow, TALLY_SEPARATOR,
 };
-pub use render::sample::{SampleContext, SampleTrigger, sample_content, sample_context};
+pub use render::sample::{
+    SampleContext, SampleTrigger, sample_content, sample_content_from, sample_context,
+};
 pub use render::show_media::{
     SHOW_IMAGE, SHOW_MEDIA_DIRECTORY, SHOW_SOUND, show_media_fields, show_media_key,
     show_media_overrides, show_media_page_path, without_show_media,
@@ -85,7 +88,9 @@ pub use render::page_contract::{
     AVATAR_FUNCTION, CONTENT_FUNCTION, READY_FUNCTION, REMOVE_FUNCTION, SET_FUNCTION,
     SHOW_FUNCTION, SOUND_FUNCTION,
 };
-pub use render::row_avatar::{ChatAvatarSlot, RowAvatar, page_avatar_url, settle_chat_avatar};
+pub use render::row_avatar::{
+    ChatAvatarSlot, RowAvatar, page_avatar_url, settle_chat_avatar, settle_row_platform,
+};
 pub use render::row_badges::settle_badge_images;
 pub use render::row_emotes::settle_message_parts;
 pub use render::row_filter::ChatRowFilter;

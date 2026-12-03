@@ -1,6 +1,7 @@
 use forge_components::FONT_LABEL;
 use forge_components::FONT_XXS;
 use forge_components::TINT_FILL_ALPHA;
+use forge_components::design_rems;
 use forge_components::{ActivePresentation, Density, ForgePalette, TINT_BORDER_ALPHA};
 use std::path::PathBuf;
 
@@ -11,7 +12,7 @@ use forge_components::{
 };
 use forge_types::ClipId;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Keystroke, Pixels, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Keystroke, Rems, SharedString,
     Subscription, Window, div, prelude::*, px,
 };
 
@@ -30,14 +31,14 @@ use crate::automation::hotkey_action_modal::keycaps;
 use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch, integration_name};
 use forge_soundboard::SoundCategory;
 
-const MODAL_W: Pixels = px(440.0);
-const LABEL_FS: Pixels = FONT_LABEL;
-const HINT_FS: Pixels = FONT_XXS;
-const KEY_DISPLAY_PAD_H: Pixels = px(11.0);
-const KEY_DISPLAY_RADIUS: Pixels = px(7.0);
-const KEY_DISPLAY_GAP: Pixels = px(7.0);
-const KEY_LISTEN_GLYPH: Pixels = px(12.0);
-const KEY_BUTTON_HEIGHT: Pixels = px(32.0);
+const MODAL_W: gpui::Rems = design_rems(440.0);
+const LABEL_FS: Rems = FONT_LABEL;
+const HINT_FS: Rems = FONT_XXS;
+const KEY_DISPLAY_PAD_H: gpui::Pixels = px(11.0);
+const KEY_DISPLAY_RADIUS: gpui::Rems = design_rems(7.0);
+const KEY_DISPLAY_GAP: gpui::Pixels = px(7.0);
+const KEY_LISTEN_GLYPH: gpui::Rems = design_rems(12.0);
+const KEY_BUTTON_HEIGHT: gpui::Rems = design_rems(32.0);
 
 pub(crate) struct ClipDraft {
     pub edit_id: Option<ClipId>,

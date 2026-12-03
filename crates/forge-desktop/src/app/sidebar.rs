@@ -4,13 +4,14 @@ use forge_components::OverflowRevealingFocus;
 use forge_components::Spacing;
 use forge_components::spacing;
 use forge_components::{
-    BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, ResizeEdge,
-    ResizeRange, icon, install_resize, pulse_dot, radius, scaled, status_dot, tr,
+    BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, NAV_RAIL_WIDTH, Radius,
+    ResizeEdge, ResizeRange, design_rems, icon, install_resize, nav_rail_divider, nav_rail_item,
+    pulse_dot, radius, rems_from_design_px, scaled, status_dot, tr, viewport_design_width,
 };
 use forge_platform_core::{ConnectionAffordance, IntegrationCategory};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight, Pixels,
-    Rgba, SharedString, Window, div, prelude::*, px,
+    Rems, Rgba, SharedString, Window, div, prelude::*, px,
 };
 
 use crate::app::actions::FocusContent;
@@ -34,17 +35,25 @@ const FLAT_ITEM_PAD_V: Pixels = px(6.0);
 const SECTION_ITEM_MB: Pixels = px(2.0);
 const FLAT_ITEM_MB: Pixels = px(1.0);
 
-const SECTION_ICON: Pixels = px(15.0);
-const FLAT_ICON: Pixels = px(13.0);
-const BRAND_DOT: Pixels = px(8.0);
-const BRAND_DOT_RADIUS: Pixels = px(2.0);
-const STATUS_DOT: Pixels = px(5.0);
+const SECTION_ICON: Rems = design_rems(15.0);
+const FLAT_ICON: Rems = design_rems(13.0);
+const BRAND_DOT: Rems = design_rems(8.0);
+const BRAND_DOT_RADIUS: Rems = design_rems(2.0);
+const STATUS_DOT: Rems = design_rems(5.0);
 
 const SECTION_LABEL_PAD_TOP: Pixels = px(14.0);
 const MINI_LABEL_PAD_TOP: Pixels = px(8.0);
 const MINI_LABEL_PAD_BOTTOM: Pixels = px(3.0);
 const INTEGRATIONS_GAP: Pixels = px(8.0);
-const SECTION_BADGE: Pixels = FONT_MICRO;
+const SECTION_BADGE: Rems = FONT_MICRO;
+const RAIL_BRAND_TILE: Rems = design_rems(16.0);
+const RAIL_BRAND_RADIUS: Rems = design_rems(4.0);
+
+pub(crate) const SIDEBAR_RAIL_BELOW: Pixels = px(960.0);
+
+pub(crate) fn sidebar_uses_rail(viewport_design_width: Pixels) -> bool {
+    viewport_design_width < SIDEBAR_RAIL_BELOW
+}
 
 struct SidebarResizeDrag;
 
@@ -93,6 +102,7 @@ enum NavEntry {
     },
     FlatLink {
         dot: Rgba,
+        letter: &'static str,
         label: NavText,
         screen: Screen,
         status: Option<NavStatus>,
@@ -217,8 +227,9 @@ impl SidebarNav {
                 let label = NavText::Brand(declaration.brand_name);
                 let screen = Screen::BuiltinDetail(declaration.id.clone());
                 items.push(match look.letter {
-                    Some(_) => NavEntry::FlatLink {
+                    Some(letter) => NavEntry::FlatLink {
                         dot: look.tint,
+                        letter,
                         label,
                         screen,
                         status,
@@ -441,6 +452,7 @@ impl SidebarNav {
             }
             NavEntry::FlatLink {
                 dot,
+                letter: _,
                 label,
                 screen,
                 status,
@@ -475,6 +487,147 @@ impl SidebarNav {
     }
 }
 
+impl SidebarNav {
+    fn rail_item(
+        &self,
+        glyph: AnyElement,
+        label: NavText,
+        screen: Screen,
+        caption: Option<SharedString>,
+        marker: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let active = self.current.same_nav(&screen);
+        nav_rail_item(label.id(), glyph, label.resolve(), active, &cx.palette())
+            .caption(caption)
+            .marker(marker)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                window.dispatch_action(Box::new(FocusContent), cx);
+                this.request(screen.clone(), cx);
+            }))
+            .into_any_element()
+    }
+
+    fn rail_glyph(&self, ic: Icon, screen: &Screen, palette: &ForgePalette) -> AnyElement {
+        let tint = if self.current.same_nav(screen) {
+            palette.brand
+        } else {
+            palette.text_secondary
+        };
+        icon(ic, SECTION_ICON, tint).into_any_element()
+    }
+
+    fn render_rail_entry(
+        &self,
+        entry: NavEntry,
+        palette: &ForgePalette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let density = cx.density();
+        match entry {
+            NavEntry::SectionLabel(_) => {
+                Some(nav_rail_divider(palette, density).into_any_element())
+            }
+            NavEntry::MiniLabel(_) | NavEntry::Gap(_) => None,
+            NavEntry::SectionLeaf {
+                icon: ic,
+                label,
+                screen,
+                badge,
+            } => {
+                let glyph = self.rail_glyph(ic, &screen, palette);
+                Some(self.rail_item(glyph, label, screen, badge, None, cx))
+            }
+            NavEntry::FlatIconLeaf {
+                icon: ic,
+                label,
+                screen,
+                status,
+            } => {
+                let glyph = self.rail_glyph(ic, &screen, palette);
+                let marker = status.map(|status| Self::status_marker(label, status));
+                Some(self.rail_item(glyph, label, screen, None, marker, cx))
+            }
+            NavEntry::FlatLink {
+                dot,
+                letter,
+                label,
+                screen,
+                status,
+            } => {
+                let glyph = div()
+                    .flex_none()
+                    .size(RAIL_BRAND_TILE)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(RAIL_BRAND_RADIUS)
+                    .bg(dot)
+                    .font_family(cx.body_family())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(FONT_MICRO)
+                    .text_color(palette.shell)
+                    .child(letter)
+                    .into_any_element();
+                let marker = status.map(|status| Self::status_marker(label, status));
+                Some(self.rail_item(glyph, label, screen, None, marker, cx))
+            }
+        }
+    }
+
+    fn render_rail(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let density = cx.density();
+        let mut items: Vec<AnyElement> = Vec::new();
+        for entry in self.roster(palette, cx) {
+            items.extend(self.render_rail_entry(entry, palette, cx));
+        }
+        let settings_screen = Screen::Settings(None);
+        let settings_glyph = self.rail_glyph(Icon::Settings, &settings_screen, palette);
+        let settings = self.rail_item(
+            settings_glyph,
+            NavText::Key("nav_item_settings"),
+            settings_screen,
+            None,
+            None,
+            cx,
+        );
+        let width = rems_from_design_px(NAV_RAIL_WIDTH);
+        div()
+            .flex()
+            .flex_col()
+            .w(width)
+            .min_w(width)
+            .max_w(width)
+            .h_full()
+            .flex_none()
+            .bg(palette.shell)
+            .border_r(BORDER_THIN)
+            .border_color(palette.border_regular)
+            .child(
+                div()
+                    .id("sidebar-scroll")
+                    .flex_1()
+                    .overflow_y_revealing_focus()
+                    .flex()
+                    .flex_col()
+                    .px(spacing(Spacing::Xs, density))
+                    .pt(scaled(SIDEBAR_PAD_TOP, density))
+                    .children(items),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .px(spacing(Spacing::Xs, density))
+                    .pt(scaled(DIVIDER_PAD_TOP, density))
+                    .pb(scaled(SIDEBAR_PAD_BOTTOM, density))
+                    .border_t(BORDER_THIN)
+                    .border_color(palette.border_regular)
+                    .child(settings),
+            )
+            .into_any_element()
+    }
+}
+
 fn nav_status(
     status: &CardStatus,
     connection: ConnectionAffordance,
@@ -495,9 +648,12 @@ fn nav_status(
 }
 
 impl Render for SidebarNav {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let density = cx.density();
         let palette = cx.palette();
+        if sidebar_uses_rail(viewport_design_width(window)) {
+            return self.render_rail(&palette, cx);
+        }
 
         let mut items: Vec<AnyElement> = Vec::new();
         for entry in self.roster(&palette, cx) {
@@ -516,7 +672,7 @@ impl Render for SidebarNav {
         let panel = div()
             .flex()
             .flex_col()
-            .w(self.width)
+            .w(rems_from_design_px(self.width))
             .h_full()
             .flex_none()
             .bg(palette.shell)
@@ -556,6 +712,7 @@ impl Render for SidebarNav {
             &palette,
             cx.listener(|this, width: &Pixels, _, cx| this.set_width(*width, cx)),
         )
+        .into_any_element()
     }
 }
 

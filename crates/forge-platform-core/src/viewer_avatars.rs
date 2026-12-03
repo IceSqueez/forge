@@ -14,6 +14,8 @@ pub trait ViewerAvatarSource: Send + Sync {
         None
     }
 
+    fn forget_remembered(&self) {}
+
     fn batch_limit(&self) -> usize;
 
     async fn avatars(&self, viewer_ids: &[String]) -> AvatarLookup;

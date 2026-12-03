@@ -45,10 +45,18 @@ pub(crate) trait BatchSink: Send {
     }
 }
 
+pub(crate) type BarrierAck = oneshot::Sender<()>;
+
+pub(crate) enum TicketInterruption {
+    Stop,
+    Barrier(BarrierAck),
+}
+
 pub(crate) struct FlushTicket {
     stop: watch::Receiver<bool>,
     abandon: watch::Receiver<bool>,
     abandoned_rows: Arc<AtomicU64>,
+    barriers: mpsc::UnboundedReceiver<BarrierAck>,
     done: oneshot::Sender<()>,
 }
 
@@ -58,8 +66,13 @@ impl FlushTicket {
             stop,
             abandon: watch::channel(false).1,
             abandoned_rows: Arc::new(AtomicU64::new(0)),
+            barriers: mpsc::unbounded_channel().1,
             done,
         }
+    }
+
+    pub(crate) fn answering(self, barriers: mpsc::UnboundedReceiver<BarrierAck>) -> Self {
+        Self { barriers, ..self }
     }
 
     pub(crate) fn abandonable(
@@ -75,8 +88,14 @@ impl FlushTicket {
     }
 
     pub(crate) async fn stopping(&mut self) {
-        if self.stop.wait_for(|stopping| *stopping).await.is_err() {
-            std::future::pending::<()>().await;
+        stop_requested(&mut self.stop).await;
+    }
+
+    pub(crate) async fn interruption(&mut self) -> TicketInterruption {
+        tokio::select! {
+            biased;
+            () = stop_requested(&mut self.stop) => TicketInterruption::Stop,
+            ack = next_barrier(&mut self.barriers) => TicketInterruption::Barrier(ack),
         }
     }
 
@@ -98,6 +117,27 @@ impl FlushTicket {
         )]
         let _ = self.done.send(());
     }
+}
+
+async fn stop_requested(stop: &mut watch::Receiver<bool>) {
+    if stop.wait_for(|stopping| *stopping).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+async fn next_barrier(barriers: &mut mpsc::UnboundedReceiver<BarrierAck>) -> BarrierAck {
+    match barriers.recv().await {
+        Some(ack) => ack,
+        None => std::future::pending().await,
+    }
+}
+
+pub(crate) fn acknowledge(ack: BarrierAck) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "the barrier caller may stop waiting"
+    )]
+    let _ = ack.send(());
 }
 
 impl BatchIntake for CriticalSubscription {
@@ -161,6 +201,12 @@ where
     }
 }
 
+enum Wakeup<T> {
+    Stop,
+    Barrier(BarrierAck),
+    Item(Option<T>),
+}
+
 pub(crate) async fn run_batched<I, S>(
     mut intake: I,
     mut sink: S,
@@ -174,18 +220,33 @@ pub(crate) async fn run_batched<I, S>(
         mut stop,
         mut abandon,
         abandoned_rows,
+        mut barriers,
         done,
     } = ticket;
     let mut batch = Vec::with_capacity(policy.max_rows);
     let mut committed = true;
     while committed {
-        let first = tokio::select! {
+        let next = tokio::select! {
             biased;
-            _ = stop.wait_for(|stopping| *stopping) => break,
-            item = intake.recv() => item,
+            _ = stop.wait_for(|stopping| *stopping) => Wakeup::Stop,
+            ack = next_barrier(&mut barriers) => Wakeup::Barrier(ack),
+            item = intake.recv() => Wakeup::Item(item),
         };
-        let Some(first) = first else {
-            break;
+        let first = match next {
+            Wakeup::Stop | Wakeup::Item(None) => break,
+            Wakeup::Barrier(ack) => {
+                committed = drain_queued(
+                    &mut intake,
+                    &mut sink,
+                    &mut batch,
+                    policy.max_rows,
+                    &mut abandon,
+                )
+                .await;
+                acknowledge(ack);
+                continue;
+            }
+            Wakeup::Item(Some(first)) => first,
         };
         batch.push(first);
         top_up(&mut intake, &mut batch, policy.max_rows);
@@ -194,12 +255,15 @@ pub(crate) async fn run_batched<I, S>(
         }
         committed = flush_unless_abandoned(&mut sink, &mut batch, &mut abandon).await;
     }
-    while committed {
-        top_up(&mut intake, &mut batch, policy.max_rows);
-        if batch.is_empty() {
-            break;
-        }
-        committed = flush_unless_abandoned(&mut sink, &mut batch, &mut abandon).await;
+    if committed {
+        committed = drain_queued(
+            &mut intake,
+            &mut sink,
+            &mut batch,
+            policy.max_rows,
+            &mut abandon,
+        )
+        .await;
     }
     if !committed {
         let mut rows = u64::try_from(batch.len()).unwrap_or(u64::MAX);
@@ -214,6 +278,28 @@ pub(crate) async fn run_batched<I, S>(
         reason = "the caller may stop waiting for the flush"
     )]
     let _ = done.send(());
+}
+
+async fn drain_queued<I, S>(
+    intake: &mut I,
+    sink: &mut S,
+    batch: &mut Vec<I::Item>,
+    max_rows: usize,
+    abandon: &mut watch::Receiver<bool>,
+) -> bool
+where
+    I: BatchIntake,
+    S: BatchSink<Item = I::Item>,
+{
+    loop {
+        top_up(intake, batch, max_rows);
+        if batch.is_empty() {
+            return true;
+        }
+        if !flush_unless_abandoned(sink, batch, abandon).await {
+            return false;
+        }
+    }
 }
 
 async fn flush_unless_abandoned<S: BatchSink>(
@@ -283,6 +369,7 @@ mod tests {
         type Item = u32;
 
         async fn flush(&mut self, batch: &mut Vec<u32>) {
+            tokio::task::yield_now().await;
             self.batches.lock().unwrap().push(std::mem::take(batch));
         }
     }
@@ -458,5 +545,57 @@ mod tests {
             ),
             (Some(5), 12)
         );
+    }
+
+    fn answering_ticket() -> (
+        mpsc::UnboundedSender<BarrierAck>,
+        watch::Sender<bool>,
+        FlushTicket,
+        oneshot::Receiver<()>,
+    ) {
+        let (barrier, barriers) = mpsc::unbounded_channel();
+        let (stop, ticket, done) = ticket();
+        (barrier, stop, ticket.answering(barriers), done)
+    }
+
+    fn barrier(barriers: &mpsc::UnboundedSender<BarrierAck>) -> oneshot::Receiver<()> {
+        let (ack, acknowledged) = oneshot::channel();
+        barriers.send(ack).unwrap();
+        acknowledged
+    }
+
+    #[tokio::test]
+    async fn a_barrier_is_acknowledged_only_after_every_queued_row_is_committed() {
+        let max = default_policy().max_rows;
+        let (_tx, rx) = queued(2 * max + 1).await;
+        let sink = RecordingSink::default();
+        let (barriers, _stop, ticket, _done) = answering_ticket();
+        let acknowledged = barrier(&barriers);
+        tokio::spawn(run_batched(rx, sink.clone(), default_policy(), ticket));
+
+        tokio::time::timeout(DEADLINE, acknowledged)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(sink.sizes(), vec![max, max, 1]);
+    }
+
+    #[tokio::test]
+    async fn the_writer_keeps_committing_rows_that_arrive_after_a_barrier() {
+        let (tx, rx) = queued(0).await;
+        let sink = RecordingSink::default();
+        let (barriers, _stop, ticket, done) = answering_ticket();
+        tokio::spawn(run_batched(rx, sink.clone(), default_policy(), ticket));
+        tokio::time::timeout(DEADLINE, barrier(&barriers))
+            .await
+            .unwrap()
+            .unwrap();
+
+        tx.send(7).await.unwrap();
+        drop(tx);
+        tokio::time::timeout(DEADLINE, done).await.unwrap().unwrap();
+
+        assert_eq!(sink.sizes(), vec![1]);
     }
 }

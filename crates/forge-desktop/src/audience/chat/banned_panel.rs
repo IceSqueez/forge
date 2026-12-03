@@ -3,21 +3,24 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_components::RevealsFocusIn;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Icon, Radius, Spacing, drive_overlay_focus, empty_state,
     radius, spacing, tr,
 };
-use forge_platform_core::{BanListSource, BanPageToken};
+use forge_platform_core::{BanListSource, BanPageToken, ViewerRestriction};
 use forge_runtime::{ActionEngineHandle, EventBus};
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Pixels, ScrollHandle, Subscription, Task,
-    Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Rems, ScrollHandle, Subscription,
+    Task, Window, div, prelude::*, px,
 };
 
 use super::ban_labels::changed_platforms;
 use super::platform_gate::platform_is_running;
+use super::restrictions::{ListingTicket, ViewerRestrictions};
 use crate::app::async_bridge::{self, EventBatch};
 use crate::app::navigable_list::{ListCursor, navigable_list};
+use crate::app::runtime_event;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use forge_host::integrations::BuiltinRegistry;
 
@@ -26,7 +29,7 @@ mod row_keys;
 mod row_view;
 mod unban;
 
-use ban_group::{BanGroup, GroupStatus, ListResult, list_pages, lists_only_what_forge_saw};
+use ban_group::{BanGroup, GroupStatus, ListResult, list_pages};
 #[cfg(test)]
 use ban_group::{BanRow, UnbanState};
 use row_keys::{BanCursor, RowMenu};
@@ -34,14 +37,28 @@ use row_keys::{BanCursor, RowMenu};
 const BAN_RELIST_DEBOUNCE: Duration = Duration::from_millis(750);
 const UNBAN_RELIST_SUPPRESSION: Duration = Duration::from_secs(5);
 const ROWS_ALWAYS_SHOWN: usize = 6;
-const LONG_GROUP_MIN_H: Pixels = px(240.0);
+const LONG_GROUP_MIN_H: Rems = design_rems(240.0);
 const PLATFORM_ORDER: [PlatformId; 3] = [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick];
+
+pub(crate) enum BannedPanelEvent {
+    Listed {
+        platform: PlatformId,
+        since: ListingTicket,
+        restricted: Vec<ViewerRestriction>,
+        complete: bool,
+    },
+    Unbanned {
+        platform: PlatformId,
+        viewer_id: String,
+    },
+}
 
 pub(crate) struct BannedPanel {
     builtins: BuiltinRegistry,
     lifecycle: Option<Entity<IntegrationLifecycle>>,
     rt_handle: tokio::runtime::Handle,
     action_engine: ActionEngineHandle,
+    restrictions: Option<Entity<ViewerRestrictions>>,
     groups: Vec<BanGroup>,
     visible: bool,
     last_request: u64,
@@ -53,6 +70,8 @@ pub(crate) struct BannedPanel {
     _bus_watch: Option<Task<()>>,
     _lifecycle_obs: Option<Subscription>,
 }
+
+impl EventEmitter<BannedPanelEvent> for BannedPanel {}
 
 impl BannedPanel {
     pub(crate) fn new(
@@ -72,6 +91,7 @@ impl BannedPanel {
             lifecycle,
             rt_handle,
             action_engine,
+            restrictions: None,
             groups: Vec::new(),
             visible: true,
             last_request: 0,
@@ -87,17 +107,51 @@ impl BannedPanel {
         this
     }
 
+    #[must_use]
+    pub(crate) fn with_restrictions(
+        mut self,
+        restrictions: Entity<ViewerRestrictions>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.restrictions = Some(restrictions);
+        let platforms: Vec<PlatformId> = self.groups.iter().map(|group| group.platform).collect();
+        for platform in platforms {
+            let since = self.listing_ticket(platform, cx);
+            if let Some(group) = self.group_mut(platform) {
+                group.request_since = since;
+            }
+        }
+        self
+    }
+
+    fn listing_ticket(
+        &self,
+        platform: PlatformId,
+        cx: &mut Context<Self>,
+    ) -> Option<ListingTicket> {
+        self.restrictions.as_ref().map(|restrictions| {
+            restrictions.update(cx, |restrictions, _| restrictions.listing_ticket(platform))
+        })
+    }
+
     fn watch_ban_changes(bus: &Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
         let mut subscription = bus.subscribe();
         cx.spawn(async move |this, cx| {
             while let EventBatch::Ready(batch) =
                 async_bridge::recv_event_batch(&mut subscription).await
             {
+                let erased: Vec<PlatformId> = batch
+                    .iter()
+                    .filter_map(runtime_event::erased_platform)
+                    .collect();
                 let platforms = changed_platforms(&batch);
-                if platforms.is_empty() {
+                if platforms.is_empty() && erased.is_empty() {
                     continue;
                 }
                 let alive = this.update(cx, |this, cx| {
+                    for platform in erased {
+                        this.forget_platform(platform, cx);
+                    }
                     for platform in platforms {
                         this.schedule_relist(platform, cx);
                     }
@@ -107,6 +161,12 @@ impl BannedPanel {
                 }
             }
         })
+    }
+
+    fn forget_platform(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+        self.groups.retain(|group| group.platform != platform);
+        self.row_menu = None;
+        self.sync_platforms(cx);
     }
 
     fn platform_running(&self, platform: PlatformId, cx: &App) -> bool {
@@ -145,13 +205,9 @@ impl BannedPanel {
         self.visible = visible;
         if visible {
             self.row_keys.reclaim_focus();
-            let stale: Vec<PlatformId> = self
-                .groups
-                .iter()
-                .filter(|group| group.stale || lists_only_what_forge_saw(group.platform))
-                .map(|group| group.platform)
-                .collect();
-            for platform in stale {
+            let platforms: Vec<PlatformId> =
+                self.groups.iter().map(|group| group.platform).collect();
+            for platform in platforms {
                 self.list_group(platform, None, cx);
             }
         } else {
@@ -160,23 +216,16 @@ impl BannedPanel {
         cx.notify();
     }
 
-    pub(crate) fn note_moderated(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
-        if lists_only_what_forge_saw(platform) {
-            self.schedule_relist(platform, cx);
-        }
-    }
-
     fn relist(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         if self.visible {
             self.list_group(platform, None, cx);
         } else if self.platform_running(platform, cx) && self.source_for(platform).is_some() {
-            self.ensure_group(platform).stale = true;
+            self.ensure_group(platform);
         }
     }
 
     fn schedule_relist(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         if !self.visible {
-            self.relist(platform, cx);
             return;
         }
         let task = cx.spawn(async move |this, cx| {
@@ -252,11 +301,16 @@ impl BannedPanel {
             }
         });
 
+        let since = if appending {
+            None
+        } else {
+            self.listing_ticket(platform, cx)
+        };
         let group = self.ensure_group(platform);
         group.request_id = request_id;
         group.loading_more = appending;
         if !appending {
-            group.stale = false;
+            group.request_since = since;
             if group.status != GroupStatus::Loaded {
                 group.status = GroupStatus::Loading;
             }
@@ -282,6 +336,26 @@ impl BannedPanel {
         }
         let result = group.without_recent_unbans(result, now);
         group.apply(appending, result);
+        let since = group
+            .listed_since
+            .filter(|_| group.status == GroupStatus::Loaded);
+        let listed = since.map(|since| BannedPanelEvent::Listed {
+            platform,
+            since,
+            restricted: group
+                .rows
+                .iter()
+                .map(|row| ViewerRestriction {
+                    viewer_id: row.entry.viewer_id.clone(),
+                    duration: row.entry.duration,
+                    unban: row.entry.unban,
+                })
+                .collect(),
+            complete: group.next.is_none(),
+        });
+        if let Some(listed) = listed {
+            cx.emit(listed);
+        }
         cx.notify();
     }
 

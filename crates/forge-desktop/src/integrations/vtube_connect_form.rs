@@ -1,4 +1,5 @@
 use forge_components::FONT_META;
+use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
@@ -10,8 +11,8 @@ use forge_vtube::{
     PLUGIN_NAME, VTubeAttemptPhase, VTubeClient, VTubeConfig, VTubeConnectAttempt, VTubeProbeResult,
 };
 use gpui::{
-    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Focusable, Pixels, Rgba,
-    Subscription, Task, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Focusable, Rems, Rgba, Subscription,
+    Task, WeakEntity, Window, div, prelude::*,
 };
 
 use crate::app::async_bridge;
@@ -29,18 +30,18 @@ use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 pub(crate) const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 8001;
 
-const IDLE_TEXT_SIZE: Pixels = FONT_META;
-const ACTIVE_DOT: Pixels = px(8.0);
+const IDLE_TEXT_SIZE: Rems = FONT_META;
+const ACTIVE_DOT: Rems = design_rems(8.0);
 
 const IDLE_LOOK: StripLook = StripLook {
-    gap: px(9.0),
-    pad_v: px(8.0),
-    pad_h: px(11.0),
+    gap: design_rems(9.0),
+    pad_v: design_rems(8.0),
+    pad_h: design_rems(11.0),
 };
 const ACTIVE_LOOK: StripLook = StripLook {
-    gap: px(10.0),
-    pad_v: px(10.0),
-    pad_h: px(12.0),
+    gap: design_rems(10.0),
+    pad_v: design_rems(10.0),
+    pad_h: design_rems(12.0),
 };
 
 const FLAGS: ConnectFlagSpec = ConnectFlagSpec {

@@ -1,10 +1,11 @@
 use forge_components::FONT_LABEL;
 use forge_components::ROW_OFF_OPACITY;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DISABLED_OPACITY, Density, ForgePalette, Icon, KeyActivated,
     MenuPlacement, badge, card, icon, menu_button, menu_item, scaled, toggle, tr,
 };
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
@@ -16,9 +17,9 @@ use super::row_style::{
 use crate::app::actions::{ShortcutEntry, chord_caps};
 use crate::automation::hotkey_action_modal::keycaps;
 
-const UNBOUND_FS: Pixels = FONT_LABEL;
+const UNBOUND_FS: Rems = FONT_LABEL;
 const UNKNOWN_CHORD: &str = "-";
-const UNBOUND_RADIUS: Pixels = px(5.0);
+const UNBOUND_RADIUS: Rems = design_rems(5.0);
 const UNBOUND_PAD_V: Pixels = px(3.0);
 const UNBOUND_PAD_H: Pixels = px(8.0);
 

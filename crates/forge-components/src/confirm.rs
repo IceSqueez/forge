@@ -5,8 +5,8 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, KeyDownEvent, KeyboardClickEvent, NoAction, ParentElement, Pixels, RenderOnce,
-    Rgba, SharedString, Styled, Window, div, px,
+    KeyBinding, KeyDownEvent, KeyboardClickEvent, NoAction, ParentElement, Pixels, Rems,
+    RenderOnce, Rgba, SharedString, Styled, Window, div, px,
 };
 
 use crate::buttons::{Button, secondary_button};
@@ -16,14 +16,14 @@ use crate::overlay::{ModalFocusClaim, confine_tab, modal_focus};
 use crate::palette::ForgePalette;
 use crate::tokens::{
     BORDER_THIN, Density, ENTER_KEY, FONT_MD, FONT_META, FONT_SM, FONT_XS, ModalSize, Spacing,
-    scaled, spacing,
+    design_rems, scaled, spacing,
 };
 
 pub(crate) const HEADER_GAP: Pixels = px(12.0);
-const ICON_TILE_GLYPH: Pixels = px(18.0);
+const ICON_TILE_GLYPH: Rems = design_rems(18.0);
 const ACTIONS_GAP: Pixels = px(8.0);
-const ESC_HINT_GAP: Pixels = px(5.0);
-const ESC_HINT_GLYPH: Pixels = px(12.0);
+const ESC_HINT_GAP: Rems = design_rems(5.0);
+const ESC_HINT_GLYPH: Rems = design_rems(12.0);
 const ESC_KEY_LABEL: &str = "Esc";
 const KEY_CONTEXT: &str = "ForgeConfirm";
 const ENTER_FOCUS_KEY: &str = "enter-confirms";
@@ -335,6 +335,7 @@ mod tests {
     use crate::overlay::overlay;
     use crate::palette::FORGE_DEFAULT;
     use crate::test_support::install_presentation;
+    use crate::tokens::design_px;
 
     actions!(confirm_tests, [Activate]);
 
@@ -733,12 +734,12 @@ mod tests {
         let card = painted(vcx, FOOTER_CARD);
         let (first, second) = (painted(vcx, FIRST), painted(vcx, SECOND));
 
-        let padding = spacing(Spacing::Lg, Density::Cozy);
+        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
         assert_eq!(first.top(), second.top());
         assert_eq!(second.right(), card.right() - padding);
         assert_eq!(
             second.left() - first.right(),
-            scaled(ACTIONS_GAP, Density::Cozy)
+            design_px(scaled(ACTIONS_GAP, Density::Cozy))
         );
     }
 
@@ -758,7 +759,7 @@ mod tests {
 
     #[gpui::test]
     fn a_button_as_wide_as_the_footer_stays_within_its_padding(cx: &mut TestAppContext) {
-        let padding = spacing(Spacing::Lg, Density::Cozy);
+        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
         let footer_width = FOOTER_CARD_WIDTH - padding * 2.0;
         let vcx = mount_footer(
             cx,
@@ -789,7 +790,7 @@ mod tests {
 
     #[gpui::test]
     fn a_button_wider_than_the_footer_stays_within_its_padding(cx: &mut TestAppContext) {
-        let padding = spacing(Spacing::Lg, Density::Cozy);
+        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
         let vcx = mount_footer(cx, None, vec![(FIRST, FOOTER_CARD_WIDTH * 2.0)]);
 
         let card = painted(vcx, FOOTER_CARD);
@@ -812,7 +813,7 @@ mod tests {
         });
         vcx.run_until_parked();
 
-        let padding = spacing(Spacing::Lg, Density::Cozy);
+        let padding = design_px(spacing(Spacing::Lg, Density::Cozy));
         let card = painted(vcx, CARD_SLOT);
         for id in ["wide-cancel", "wide-alternate"] {
             let button = painted(vcx, id);

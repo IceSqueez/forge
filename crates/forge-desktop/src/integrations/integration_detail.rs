@@ -25,6 +25,7 @@ use crate::integrations::integration_catalog::chat_platform_of;
 use crate::integrations::integration_quick_actions::{
     QuickActionServices, QuickActionsPanel, QuickActionsPanelEvent,
 };
+use crate::integrations::limitation_banners::LimitationBanners;
 use crate::integrations::obs_credentials_form::ObsConnected;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
@@ -57,6 +58,7 @@ pub(crate) struct IntegrationDetail {
     sign_in: SignInState,
     shown: ShownState,
     quick: Entity<QuickActionsPanel>,
+    limitations: Entity<LimitationBanners>,
     live: LiveTallies,
     modals: DetailModals,
     background: DetailBackground,
@@ -95,6 +97,8 @@ impl IntegrationDetail {
             cx.new(|cx| QuickActionsPanel::new(quick_services, quick_source, display_name, cx));
         let quick_sub = cx.subscribe(&quick, Self::on_quick_panel_event);
 
+        let status = Arc::clone(&ports.status);
+        let limitations = cx.new(|cx| LimitationBanners::of_status(status, cx));
         let health_bridge = Self::spawn_health_bridge(&ports.health, cx);
         let change_bridge = Self::spawn_change_bridge(&ports, cx);
 
@@ -104,6 +108,7 @@ impl IntegrationDetail {
             sign_in: SignInState::default(),
             shown,
             quick,
+            limitations,
             live: LiveTallies::default(),
             modals: DetailModals::default(),
             background: DetailBackground {
@@ -170,6 +175,8 @@ impl IntegrationDetail {
             ConnectionState::Connecting | ConnectionState::Reconnecting
         );
         let state_banner = self.state_banner(palette, density, cx);
+        let limitation_banners =
+            (!self.limitations.read(cx).is_empty()).then(|| self.limitations.clone());
         let credential_banner = self
             .needed_credential_recovery()
             .map(|recovery| self.credential_banner(recovery, palette, density, cx));
@@ -203,6 +210,7 @@ impl IntegrationDetail {
             .gap(scaled(BODY_GAP, density))
             .children(credential_banner)
             .children(state_banner)
+            .children(limitation_banners)
             .child(header_card)
             .children(policy_links)
             .child(health)

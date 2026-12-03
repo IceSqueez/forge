@@ -1,7 +1,10 @@
 #![expect(clippy::panic, reason = "test fixtures assert directly")]
-use forge_overlay::config::{HEADLINE, SUBLINE};
+use forge_overlay::config::{HEADLINE, SPEECH, SUBLINE};
 use forge_overlay::kinds::alert::AlertOverlayKind;
-use forge_overlay::{OverlayConfig, SampleContext, SampleTrigger, sample_content, sample_context};
+use forge_overlay::{
+    OverlayConfig, SampleContext, SampleTrigger, sample_content, sample_content_from,
+    sample_context,
+};
 use forge_registry::{CanonicalCount, CanonicalVariable, VariableStanding};
 use forge_registry::{KindPlatformContract, TriggerVariable};
 use forge_types::{DeclaredVariable, PlatformId, Variant, VariantKind};
@@ -157,4 +160,59 @@ fn a_sample_is_minted_by_the_stable_constructor_so_a_regenerated_preview_repeats
         UNIX_EPOCH_TEXT,
         "a sampled timestamp moves with the wall clock, so every boot rewrites the preview",
     );
+}
+
+fn from_explicit(sample: &OverlayConfig) -> OverlayConfig {
+    sample_content_from(
+        &AlertOverlayKind,
+        &stored("stored headline", "stored subline"),
+        sample,
+        &sample_context(&[chatter()]),
+    )
+}
+
+#[test]
+fn an_explicit_sample_plays_its_own_wording_expanded_against_the_sampled_payload() {
+    let sample = OverlayConfig::from([(
+        HEADLINE.to_owned(),
+        Variant::String(MESSAGE_TOKEN.to_owned()),
+    )]);
+    let expected = sample_content(
+        &AlertOverlayKind,
+        &stored(MESSAGE_TOKEN, ""),
+        &sample_context(&[chatter()]),
+    )
+    .remove(HEADLINE);
+
+    let headline = from_explicit(&sample).remove(HEADLINE);
+
+    assert_eq!(headline, expected);
+    assert_ne!(
+        headline,
+        Some(Variant::String(MESSAGE_TOKEN.to_owned())),
+        "the explicit sample's token reached the page unexpanded"
+    );
+}
+
+#[test]
+fn a_field_the_explicit_sample_leaves_blank_plays_blank_not_the_stored_wording() {
+    let sample = OverlayConfig::from([(
+        HEADLINE.to_owned(),
+        Variant::String("panel headline".to_owned()),
+    )]);
+
+    assert_eq!(
+        from_explicit(&sample).get(SUBLINE),
+        Some(&Variant::String(String::new()))
+    );
+}
+
+#[test]
+fn an_explicit_sample_never_speaks_its_speech_line() {
+    let sample = OverlayConfig::from([(
+        SPEECH.to_owned(),
+        Variant::String("read me aloud".to_owned()),
+    )]);
+
+    assert!(!from_explicit(&sample).contains_key(SPEECH));
 }

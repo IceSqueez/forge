@@ -1,4 +1,5 @@
 use forge_components::FONT_LABEL;
+use forge_components::design_rems;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +12,9 @@ use forge_hotkey::HotkeyClient;
 use forge_runtime::EventBus;
 use forge_storage::{DataProvider, SettingsRepo, StorageError};
 use forge_types::TriggerInstanceId;
-use gpui::{Context, EventEmitter, Pixels, Point, ScrollHandle, Task, Window, div, prelude::*, px};
+use gpui::{
+    Context, EventEmitter, Pixels, Point, Rems, ScrollHandle, Task, Window, div, prelude::*, px,
+};
 use time::OffsetDateTime;
 
 use crate::app::actions::SHORTCUTS;
@@ -57,10 +60,10 @@ const RELATIVE_TIME_TICK: Duration = Duration::from_secs(30);
 const SCROLL_PAD_X: Pixels = px(22.0);
 const SCROLL_PAD_Y: Pixels = px(18.0);
 
-const LABEL_FS: Pixels = FONT_LABEL;
+const LABEL_FS: Rems = FONT_LABEL;
 
 const HEADER_GAP: Pixels = px(5.0);
-const HEADER_GLYPH: Pixels = px(13.0);
+const HEADER_GLYPH: Rems = design_rems(13.0);
 
 struct LastFired {
     combo: String,

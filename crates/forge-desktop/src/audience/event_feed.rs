@@ -6,6 +6,8 @@ use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
 use forge_components::ROW_HOVER_WASH_ALPHA;
 use forge_components::SEARCH_FIELD_WIDTH;
+use forge_components::design_rems;
+use forge_components::{design_px, rems_from_design_px};
 use std::collections::{HashSet, VecDeque};
 
 use forge_components::{
@@ -21,9 +23,9 @@ use forge_registry::TriggerCategory;
 use forge_runtime::{EventBus, RuntimeError};
 use forge_types::{EventId, PlatformId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Pixels, Rgba, ScrollEvent,
-    ScrollStrategy, Stateful, Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
-    uniform_list,
+    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Pixels, Rems, Rgba,
+    ScrollEvent, ScrollStrategy, Stateful, Subscription, UniformListScrollHandle, Window, div,
+    prelude::*, px, uniform_list,
 };
 
 use crate::app::async_bridge;
@@ -39,21 +41,21 @@ const INSPECTOR_INITIAL: f32 = 300.0;
 const INSPECTOR_MIN: f32 = 220.0;
 const INSPECTOR_MAX: f32 = 540.0;
 
-const TS_COL_W: Pixels = px(88.0);
-const TS_COL_W_TWELVE_HOUR: Pixels = px(112.0);
+const TS_COL_W: Rems = design_rems(88.0);
+const TS_COL_W_TWELVE_HOUR: Rems = design_rems(112.0);
 const KIND_COL_MIN_W: Pixels = px(104.0);
 const KIND_COL_MAX_W: Pixels = px(280.0);
 const KIND_COL_SLACK: Pixels = px(2.0);
-const ROW_FS: Pixels = FONT_META;
-const BADGE_FS: Pixels = FONT_BADGE;
-const SUFFIX_FS: Pixels = FONT_MICRO;
-const STATUS_DOT: Pixels = px(6.0);
-const ROW_RAIL_W: Pixels = px(2.0);
+const ROW_FS: Rems = FONT_META;
+const BADGE_FS: Rems = FONT_BADGE;
+const SUFFIX_FS: Rems = FONT_MICRO;
+const STATUS_DOT: Rems = design_rems(6.0);
+const ROW_RAIL_W: Rems = design_rems(2.0);
 const ROW_PAD_V: Pixels = px(5.0);
 const ROW_PAD_H: Pixels = px(14.0);
-const ACTION_ICON: Pixels = px(14.0);
-const RUN_ACTION_ICON: Pixels = px(12.0);
-const ACTION_PAD: Pixels = px(5.0);
+const ACTION_ICON: Rems = design_rems(14.0);
+const RUN_ACTION_ICON: Rems = design_rems(12.0);
+const ACTION_PAD: Rems = design_rems(5.0);
 const ERROR_ROW_ALPHA: f32 = 0.06;
 
 const FILTER_TABS: [(&str, EventFilter); 7] = [
@@ -122,7 +124,7 @@ fn replay_failure_message(error: &RuntimeError) -> String {
     }
 }
 
-fn timestamp_column_width() -> Pixels {
+fn timestamp_column_width() -> Rems {
     match active_display_formats().clock {
         ClockStyle::TwentyFourHour => TS_COL_W,
         ClockStyle::TwelveHour => TS_COL_W_TWELVE_HOUR,
@@ -229,7 +231,7 @@ impl EventFeedView {
             let width = item
                 .kind
                 .chars()
-                .filter_map(|ch| text_system.advance(font_id, ROW_FS, ch).ok())
+                .filter_map(|ch| text_system.advance(font_id, design_px(ROW_FS), ch).ok())
                 .fold(px(0.0), |acc, size| acc + size.width)
                 + KIND_COL_SLACK;
             widest = widest.max(width.min(KIND_COL_MAX_W));
@@ -458,6 +460,7 @@ impl EventFeedView {
 
         let mut chips = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Xxs, density));
         for (id, filter) in FILTER_TABS {
@@ -472,6 +475,7 @@ impl EventFeedView {
 
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
             .child(
@@ -614,7 +618,7 @@ impl EventFeedView {
         );
         let type_cell = div()
             .flex_none()
-            .w(self.kind_col_w)
+            .w(rems_from_design_px(self.kind_col_w))
             .truncate()
             .font_family(cx.mono_family())
             .text_size(ROW_FS)
@@ -911,7 +915,7 @@ impl FilterCounts {
     }
 }
 
-fn replay_badge(palette: &ForgePalette, size: Pixels) -> impl IntoElement + use<> {
+fn replay_badge(palette: &ForgePalette, size: Rems) -> impl IntoElement + use<> {
     badge(
         palette.surface_overlay,
         palette.brand,
@@ -1002,6 +1006,7 @@ mod tests {
     use crate::test_support::{pump, runtime};
     use forge_components::Presentation;
     use forge_components::Toasts;
+    use forge_types::DataOrigin;
 
     const REPLAY_KEYS: [&str; 4] = [
         "event_feed_replay_success",
@@ -1084,6 +1089,7 @@ mod tests {
             typed: None,
             categories: Vec::new(),
             owners: Vec::new(),
+            data_origin: DataOrigin::Local,
         }
     }
 

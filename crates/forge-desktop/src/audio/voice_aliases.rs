@@ -5,6 +5,7 @@ use forge_components::FONT_META;
 use forge_components::FONT_ROLE_BADGE;
 use forge_components::FONT_ROW;
 use forge_components::SEARCH_FIELD_WIDTH;
+use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use std::future::Future;
 use std::sync::Arc;
@@ -23,7 +24,7 @@ use forge_speech_types::{AliasId, AssignmentStrategy, EngineId, TtsVoice, VoiceA
 use forge_storage::{SettingsRepo, StorageError, ViewerRepo, VoiceAliasRepo};
 use forge_tts_core::engine_display_name;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, Rems, Rgba, SharedString,
     Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
@@ -34,7 +35,9 @@ use crate::audio::voice_alias_form::{
     AliasForm, AliasFormEvent, AliasIdentity, AliasScope, AliasValues, alias_key_scope,
     format_optional_number,
 };
-use crate::audio::voice_alias_store::save_alias;
+use crate::audio::voice_alias_store::{
+    ListedAlias, list_aliases, names_unknown_youtube_viewer, save_alias, viewer_id_key,
+};
 use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
@@ -43,30 +46,31 @@ use forge_components::PushToast;
 
 mod rendering;
 
-const ACTIONS_W: Pixels = px(90.0);
-const AVATAR: Pixels = px(22.0);
-const TABLE_RADIUS: Pixels = px(8.0);
-const ROLE_BADGE_FS: Pixels = FONT_ROLE_BADGE;
-const ENGINE_GLYPH: Pixels = px(12.0);
-const ACTION_GLYPH: Pixels = px(13.0);
-const BANNER_ICON: Pixels = px(18.0);
-const ROW_PAD_V: Pixels = px(9.0);
-const ROW_PAD_H: Pixels = px(12.0);
+const ACTIONS_W: gpui::Rems = design_rems(90.0);
+const AVATAR: gpui::Rems = design_rems(22.0);
+const TABLE_RADIUS: gpui::Rems = design_rems(8.0);
+const ROLE_BADGE_FS: Rems = FONT_ROLE_BADGE;
+const ENGINE_GLYPH: gpui::Rems = design_rems(12.0);
+const ACTION_GLYPH: gpui::Rems = design_rems(13.0);
+const BANNER_ICON: gpui::Rems = design_rems(18.0);
+const ROW_PAD_V: gpui::Pixels = px(9.0);
+const ROW_PAD_H: gpui::Pixels = px(12.0);
 const ROW_HOVER_ALPHA: f32 = 0.08;
-const HEADER_PAD_V: Pixels = px(7.0);
-const HEADER_PAD_H: Pixels = px(12.0);
-const FOOTER_PAD_TOP: Pixels = px(8.0);
-const VOICE_FS: Pixels = FONT_LABEL;
-const META_FS: Pixels = FONT_META;
-const PAGE_PAD_H: Pixels = px(18.0);
-const PAGE_GAP_V: Pixels = px(12.0);
-const BANNER_PAD_V: Pixels = px(12.0);
-const BANNER_PAD_H: Pixels = px(14.0);
-const BANNER_GAP: Pixels = px(14.0);
-const BANNER_TITLE_FS: Pixels = FONT_ROW;
-const BANNER_TITLE_MB: Pixels = px(1.0);
-const PLATFORM_DOT: Pixels = px(6.0);
-const PLATFORM_BADGE_PAD_V: Pixels = px(1.0);
+const HEADER_PAD_V: gpui::Pixels = px(7.0);
+const HEADER_PAD_H: gpui::Pixels = px(12.0);
+const FOOTER_PAD_TOP: gpui::Pixels = px(8.0);
+const VOICE_FS: Rems = FONT_LABEL;
+const META_FS: Rems = FONT_META;
+const PAGE_PAD_H: gpui::Pixels = px(18.0);
+const PAGE_GAP_V: gpui::Pixels = px(12.0);
+const BANNER_PAD_V: gpui::Pixels = px(12.0);
+const BANNER_PAD_H: gpui::Pixels = px(14.0);
+const BANNER_HEADING_MIN_W: gpui::Rems = design_rems(220.0);
+const BANNER_GAP: gpui::Pixels = px(14.0);
+const BANNER_TITLE_FS: Rems = FONT_ROW;
+const BANNER_TITLE_MB: gpui::Rems = design_rems(1.0);
+const PLATFORM_DOT: gpui::Rems = design_rems(6.0);
+const PLATFORM_BADGE_PAD_V: gpui::Pixels = px(1.0);
 
 const VIEWER_GROW: f32 = 1.4;
 const VOICE_GROW: f32 = 1.6;
@@ -126,6 +130,7 @@ struct AliasRow {
     pitch_semitones: Option<f32>,
     rate_multiplier: Option<f32>,
     blocked: bool,
+    known_viewer: bool,
 }
 
 pub(crate) struct VoiceAliasesView {
@@ -255,7 +260,9 @@ impl VoiceAliasesView {
         async_bridge::run_async(
             &self.rt_handle,
             async move {
-                let aliases = repo.list().await.map_err(RepoFailure::from)?;
+                let aliases = list_aliases(repo.as_ref(), viewer_repo.as_ref())
+                    .await
+                    .map_err(RepoFailure::from)?;
                 let viewers = viewer_repo.count().await.map_err(RepoFailure::from)?;
                 Ok::<_, RepoFailure>((aliases, viewers))
             },
@@ -269,7 +276,7 @@ impl VoiceAliasesView {
 
     fn spawn_write(
         &self,
-        work: impl Future<Output = Result<Vec<VoiceAlias>, RepoFailure>> + Send + 'static,
+        work: impl Future<Output = Result<Vec<ListedAlias>, RepoFailure>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         async_bridge::run_async(
@@ -283,18 +290,18 @@ impl VoiceAliasesView {
         );
     }
 
-    fn apply_loaded(&mut self, aliases: Vec<VoiceAlias>, viewers: u64, cx: &mut Context<Self>) {
+    fn apply_loaded(&mut self, aliases: Vec<ListedAlias>, viewers: u64, cx: &mut Context<Self>) {
         self.viewer_count = usize::try_from(viewers).unwrap_or(usize::MAX);
         self.set_roster(aliases);
         cx.notify();
     }
 
-    fn apply_aliases(&mut self, aliases: Vec<VoiceAlias>, cx: &mut Context<Self>) {
+    fn apply_aliases(&mut self, aliases: Vec<ListedAlias>, cx: &mut Context<Self>) {
         self.set_roster(aliases);
         cx.notify();
     }
 
-    fn set_roster(&mut self, aliases: Vec<VoiceAlias>) {
+    fn set_roster(&mut self, aliases: Vec<ListedAlias>) {
         self.total_count = aliases.len();
         self.aliases = aliases.into_iter().map(row_from_alias).collect();
         self.rebuild_visible();
@@ -468,8 +475,6 @@ impl VoiceAliasesView {
         let Some(row) = self.row_by_id(id) else {
             return;
         };
-        let id_keyed =
-            row.viewer_id != AliasKey::new(row.platform.kind(), &row.viewer_name).to_stored();
         let identity = AliasIdentity {
             key: row.viewer_id.clone(),
             name: row.viewer_name.clone(),
@@ -489,7 +494,7 @@ impl VoiceAliasesView {
             AliasForm::new(
                 Some(id),
                 Some(identity),
-                id_keyed,
+                row.known_viewer,
                 values,
                 roster,
                 voices,
@@ -533,21 +538,44 @@ impl VoiceAliasesView {
         cx.notify();
 
         let repo = Arc::clone(&self.repo);
+        let viewer_repo = Arc::clone(&self.viewer_repo);
         let speak = self.speak.clone();
-        let replaces_existing = self
-            .form
-            .as_ref()
-            .is_some_and(|form| form.read(cx).is_editing());
+        let (replaces_existing, typed_viewer) = self.form.as_ref().map_or((false, false), |form| {
+            let form = form.read(cx);
+            (form.is_editing(), form.names_the_viewer())
+        });
         async_bridge::run_async(
             &self.rt_handle,
             async move {
+                let alias = if typed_viewer {
+                    VoiceAlias {
+                        alias_key: viewer_id_key(viewer_repo.as_ref(), alias.alias_key).await?,
+                        ..alias
+                    }
+                } else {
+                    alias
+                };
+                if typed_viewer
+                    && names_unknown_youtube_viewer(viewer_repo.as_ref(), &alias.alias_key).await?
+                {
+                    return Ok(None);
+                }
                 save_alias(repo.as_ref(), speak.as_ref(), &alias, replaces_existing).await?;
-                repo.list().await
+                list_aliases(repo.as_ref(), viewer_repo.as_ref())
+                    .await
+                    .map(Some)
             },
             |this, result, cx| match result {
-                Ok(aliases) => {
+                Ok(Some(aliases)) => {
                     this.apply_aliases(aliases, cx);
                     this.close_form(cx);
+                }
+                Ok(None) => {
+                    if let Some(form) = this.form.as_ref() {
+                        form.update(cx, |f, cx| f.set_saving(false, cx));
+                    }
+                    cx.push_toast(ToastKind::Error, tr!("tts_aliases_youtube_viewer_unknown"));
+                    cx.notify();
                 }
                 Err(error) => {
                     if let Some(form) = this.form.as_ref() {
@@ -621,6 +649,7 @@ impl VoiceAliasesView {
         cx.notify();
 
         let repo = Arc::clone(&self.repo);
+        let viewer_repo = Arc::clone(&self.viewer_repo);
         let speak = self.speak.clone();
         self.spawn_write(
             async move {
@@ -630,7 +659,9 @@ impl VoiceAliasesView {
                 {
                     tracing::warn!(error = %e, "voice alias hot-reload (remove) failed");
                 }
-                repo.list().await.map_err(RepoFailure::from)
+                list_aliases(repo.as_ref(), viewer_repo.as_ref())
+                    .await
+                    .map_err(RepoFailure::from)
             },
             cx,
         );
@@ -644,21 +675,19 @@ impl VoiceAliasesView {
     }
 }
 
-fn row_from_alias(a: VoiceAlias) -> AliasRow {
+fn row_from_alias(listed: ListedAlias) -> AliasRow {
+    let ListedAlias {
+        alias: a,
+        known_viewer,
+    } = listed;
     let engine = a.engine_id.0;
     let engine_label = engine_display_name(&engine).to_owned();
     let voice = a.voice_id.0;
-    let key = AliasKey::parse(&a.alias_key);
-    let platform = alias_key_scope(&key);
-    let named = AliasKey::parse(&a.viewer_name);
-    let viewer_name = match named.platform {
-        Some(_) if named.platform == key.platform => named.handle,
-        _ => a.viewer_name,
-    };
+    let platform = alias_key_scope(&AliasKey::parse(&a.alias_key));
     AliasRow {
         id: a.id,
         viewer_id: a.alias_key,
-        viewer_name,
+        viewer_name: a.viewer_name,
         platform,
         engine_id: engine,
         engine_label,
@@ -666,6 +695,7 @@ fn row_from_alias(a: VoiceAlias) -> AliasRow {
         pitch_semitones: a.pitch_semitones,
         rate_multiplier: a.rate_multiplier,
         blocked: matches!(a.state, AliasState::Blocked),
+        known_viewer,
     }
 }
 
@@ -766,6 +796,15 @@ mod tests {
         rt: &tokio::runtime::Runtime,
         seeded: Vec<VoiceAlias>,
     ) -> Services {
+        services_seeing(cx, rt, seeded, &[])
+    }
+
+    fn services_seeing(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        seeded: Vec<VoiceAlias>,
+        viewers: &[(forge_types::PlatformId, &str, &str)],
+    ) -> Services {
         install_language(Language::En);
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
@@ -775,6 +814,11 @@ mod tests {
         let repo = backend.voice_alias_repo();
         for alias in &seeded {
             rt.block_on(repo.upsert(alias)).expect("seed alias");
+        }
+        let viewer_repo = backend.viewer_repo();
+        for (platform, viewer_id, username) in viewers {
+            rt.block_on(viewer_repo.record_message(*platform, viewer_id, username))
+                .expect("seed viewer");
         }
         let (speak, _events, resolver) = rt.block_on(async { spawn_speak_queue(seeded) });
         Services {
@@ -799,7 +843,16 @@ mod tests {
         rt: &tokio::runtime::Runtime,
         seeded: Vec<VoiceAlias>,
     ) -> (Fixture, &'a mut VisualTestContext) {
-        let services = services(cx, rt, seeded);
+        mount_in_window_seeing(cx, rt, seeded, &[])
+    }
+
+    fn mount_in_window_seeing<'a>(
+        cx: &'a mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        seeded: Vec<VoiceAlias>,
+        viewers: &[(forge_types::PlatformId, &str, &str)],
+    ) -> (Fixture, &'a mut VisualTestContext) {
+        let services = services_seeing(cx, rt, seeded, viewers);
         let (view, vcx) = cx.add_window_view(|_window, cx| services.view(rt, cx));
         vcx.update(|window, cx| {
             window.activate_window();
@@ -858,6 +911,13 @@ mod tests {
         assert_eq!(messages, [tr!("tts_aliases_viewer_taken")]);
     }
 
+    fn unknown_viewer(alias: VoiceAlias) -> ListedAlias {
+        ListedAlias {
+            alias,
+            known_viewer: false,
+        }
+    }
+
     fn stored_ids(fixture: &Fixture, rt: &tokio::runtime::Runtime) -> Vec<String> {
         let mut ids = rt
             .block_on(fixture.backend.voice_alias_repo().list())
@@ -893,7 +953,7 @@ mod tests {
 
         fixture.view.update(cx, |view, cx| {
             view.request_delete(AliasId::from_string("b".to_owned()), cx);
-            view.apply_aliases(vec![bob, alice], cx);
+            view.apply_aliases(vec![unknown_viewer(bob), unknown_viewer(alice)], cx);
             view.confirm_delete(cx);
         });
         settle_until(cx, &rt, |_| stored_ids(&fixture, &rt).len() == 1);
@@ -910,7 +970,7 @@ mod tests {
 
         fixture.view.update(cx, |view, cx| {
             view.request_delete(AliasId::from_string("b".to_owned()), cx);
-            view.apply_aliases(vec![alice], cx);
+            view.apply_aliases(vec![unknown_viewer(alice)], cx);
             view.confirm_delete(cx);
         });
         cx.run_until_parked();
@@ -932,19 +992,23 @@ mod tests {
     }
 
     #[gpui::test]
-    fn editing_a_row_locks_the_viewer_only_when_the_alias_is_keyed_by_viewer_id(
+    fn editing_a_row_saves_under_its_locked_key_or_the_key_its_typed_name_resolves_to(
         cx: &mut TestAppContext,
     ) {
-        for (viewer_id, viewer_name, saved_under) in [
-            ("twitch:141981764", "alice", "twitch:141981764"),
-            ("twitch:alice", "alice", "twitch:alicex"),
+        let known_alice = [(forge_types::PlatformId::Twitch, "141981764", "alice")];
+        let known_alicex = [(forge_types::PlatformId::Twitch, "999", "alicex")];
+        for (viewer_id, viewers, saved_under) in [
+            ("twitch:141981764", &known_alice[..], "twitch:141981764"),
+            ("twitch:alice", &known_alicex[..], "twitch:999"),
+            ("twitch:141981764", &[][..], "twitch:141981764x"),
+            ("twitch:alice", &[][..], "twitch:alicex"),
         ] {
             let rt = runtime();
             let seeded = VoiceAlias {
                 id: AliasId::from_string("a1".to_owned()),
-                ..stored_alias(viewer_id, viewer_name)
+                ..stored_alias(viewer_id, "")
             };
-            let (fixture, vcx) = mount_in_window(cx, &rt, vec![seeded]);
+            let (fixture, vcx) = mount_in_window_seeing(cx, &rt, vec![seeded], viewers);
             let view = fixture.view.clone();
             settle_until(vcx, &rt, |cx| {
                 view.read_with(cx, |view, _| !view.aliases.is_empty())
@@ -970,8 +1034,97 @@ mod tests {
                 view.read_with(cx, |view, _| view.form.is_none())
             });
 
-            assert_eq!(saved(), [saved_under], "{viewer_id:?}");
+            assert_eq!(saved(), [saved_under], "{viewer_id:?} {viewers:?}");
         }
+    }
+
+    #[gpui::test]
+    fn saving_a_typed_youtube_name_no_known_viewer_has_stores_nothing_and_shows_an_error_toast(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let seeded = VoiceAlias {
+            id: AliasId::from_string("a1".to_owned()),
+            ..stored_alias("youtube:alice", "")
+        };
+        let (fixture, vcx) = mount_in_window(cx, &rt, vec![seeded]);
+        let view = fixture.view.clone();
+        settle_until(vcx, &rt, |cx| {
+            view.read_with(cx, |view, _| !view.aliases.is_empty())
+        });
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        vcx.simulate_input("x");
+        vcx.simulate_keystrokes("enter");
+        settle_until(vcx, &rt, |cx| cx.update(|cx| error_toasts(cx)) > 0);
+
+        let messages: Vec<String> = vcx.update(|_, cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| toast.message.to_string())
+                .collect()
+        });
+        let stored: Vec<String> = rt
+            .block_on(fixture.backend.voice_alias_repo().list())
+            .expect("list")
+            .into_iter()
+            .map(|alias| alias.alias_key)
+            .collect();
+        assert_eq!(
+            (
+                messages,
+                stored,
+                view.read_with(vcx, |view, _| view.form.is_some())
+            ),
+            (
+                vec![tr!("tts_aliases_youtube_viewer_unknown")],
+                vec!["youtube:alice".to_owned()],
+                true
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn saving_a_typed_youtube_name_of_exactly_one_known_viewer_stores_the_channel_id_key(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let seeded = VoiceAlias {
+            id: AliasId::from_string("a1".to_owned()),
+            ..stored_alias("youtube:alice", "")
+        };
+        let known = [(forge_types::PlatformId::YouTube, "UCz", "alicex")];
+        let (fixture, vcx) = mount_in_window_seeing(cx, &rt, vec![seeded], &known);
+        let view = fixture.view.clone();
+        settle_until(vcx, &rt, |cx| {
+            view.read_with(cx, |view, _| !view.aliases.is_empty())
+        });
+
+        vcx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        vcx.simulate_input("x");
+        vcx.simulate_keystrokes("enter");
+        settle_until(vcx, &rt, |cx| {
+            view.read_with(cx, |view, _| view.form.is_none())
+        });
+
+        let stored: Vec<String> = rt
+            .block_on(fixture.backend.voice_alias_repo().list())
+            .expect("list")
+            .into_iter()
+            .map(|alias| alias.alias_key)
+            .collect();
+        assert_eq!(stored, ["youtube:UCz"]);
     }
 
     #[gpui::test]
@@ -1018,41 +1171,6 @@ mod tests {
             saved().iter().map(alias_shape).collect::<Vec<_>>(),
             [alias_shape(&renamed)]
         );
-    }
-
-    #[test]
-    fn row_shows_the_viewer_name_without_the_platform_prefix() {
-        for (viewer_id, viewer_name, platform, shown) in [
-            ("twitch:Alice", "Alice", AliasScope::Twitch, "Alice"),
-            ("kick:Alice", "kick:Alice", AliasScope::Kick, "Alice"),
-            ("Alice", "Alice", AliasScope::Any, "Alice"),
-            (
-                "youtube:Alice",
-                "kick:Alice",
-                AliasScope::YouTube,
-                "kick:Alice",
-            ),
-            (
-                "discord:Alice",
-                "discord:Alice",
-                AliasScope::Any,
-                "discord:Alice",
-            ),
-            (
-                "Twitch:Alice",
-                "Twitch:Alice",
-                AliasScope::Any,
-                "Twitch:Alice",
-            ),
-        ] {
-            let row = row_from_alias(stored_alias(viewer_id, viewer_name));
-
-            assert_eq!(
-                (row.platform, row.viewer_name.as_str()),
-                (platform, shown),
-                "{viewer_id:?} / {viewer_name:?}"
-            );
-        }
     }
 
     const UNDECODABLE_STRATEGY: &str = "strategy: not a known shape";
@@ -1608,6 +1726,7 @@ mod tests {
             .returning(|| Ok(AssignmentStrategy::Random));
         let mut viewers = forge_storage::MockViewerRepo::new();
         viewers.expect_count().returning(|| Ok(0));
+        viewers.expect_get().returning(|_, _| Ok(None));
         let handle = rt.handle().clone();
         let view = cx.update(|cx| {
             cx.new(|cx| {

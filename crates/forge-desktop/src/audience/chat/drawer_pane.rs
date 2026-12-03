@@ -1,26 +1,31 @@
+use super::DrawerResizeDrag;
+use super::duration_choice::offers_duration_choice;
+use super::user_menu::lift_menu_entry;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use super::viewer_detail::{drawer_role_badge, viewer_avatar, with_transparent};
 use super::viewer_drawer::{ViewerDrawer, ViewerDrawerEvent};
-use super::{DRAWER_TIMEOUT_SECONDS, DrawerResizeDrag};
 use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_drawer::{ViewerSummary, author_summary, current_name, selected_summary};
+use forge_components::SIDE_PANEL_MAX_SHARE;
+use forge_components::design_rems;
+use forge_components::rems_from_design_px;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, MenuPlacement,
     Radius, ResizeEdge, ResizeRange, Spacing, icon, install_resize, menu_button, menu_divider,
     menu_item, spacing, tr,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, Pixels, ScrollStrategy, SharedString, Window,
-    div, prelude::*, px, uniform_list,
+    AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rems, ScrollStrategy, SharedString,
+    Window, div, prelude::*, px, relative, uniform_list,
 };
 
 const DRAWER_MIN: Pixels = px(260.0);
 const DRAWER_MAX: Pixels = px(520.0);
-const AVATAR_ROW: Pixels = px(22.0);
-const ROW_STRIPE: Pixels = px(2.0);
-const VIEWERS_ICON: Pixels = px(13.0);
-const BADGE_ROW: Pixels = px(8.5);
+const AVATAR_ROW: Rems = design_rems(22.0);
+const ROW_STRIPE: Rems = design_rems(2.0);
+const VIEWERS_ICON: Rems = design_rems(13.0);
+const BADGE_ROW: Rems = design_rems(8.5);
 
 impl NavigableList for ViewerDrawer {
     fn step_list(&mut self, step: ListStep, cx: &mut Context<Self>) {
@@ -88,7 +93,8 @@ impl ViewerDrawer {
         let list_el = self.render_viewer_list(selected_key, shown, palette, density, cx);
 
         let panel = div()
-            .w(self.drawer_width)
+            .w(rems_from_design_px(self.drawer_width))
+            .max_w(relative(SIDE_PANEL_MAX_SHARE))
             .flex_none()
             .h_full()
             .flex()
@@ -174,9 +180,10 @@ impl ViewerDrawer {
         let block_target = target.clone();
         let voice_target = target.clone();
         let has_tts_key = target.tts_alias_key().is_some();
-        let timeout_target = target.clone();
-        let ban_target = target.clone();
-        let items = vec![
+        let duration_target = target.clone();
+        let duration_anchor = self.drawer_menu_open.unwrap_or_default();
+        let lift = self.restrictions.read(cx).lift_of(target);
+        let mut items = vec![
             menu_item(
                 "chat-drawer-menu-shoutout",
                 tr!("chat_drawer_shoutout"),
@@ -219,28 +226,30 @@ impl ViewerDrawer {
             .disabled(!has_tts_key)
             .into(),
             menu_item(
-                "chat-drawer-menu-timeout",
-                tr!("chat_drawer_timeout"),
+                "chat-drawer-menu-duration",
+                tr!("chat_timeout_or_ban"),
                 cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.timeout_viewer(timeout_target.clone(), cx)
+                    this.choose_duration(duration_target.clone(), duration_anchor, cx)
                 }),
             )
             .color(palette.warning)
-            .disabled(!target.supports(&ViewerAction::Timeout {
-                seconds: DRAWER_TIMEOUT_SECONDS,
-            }))
-            .into(),
-            menu_item(
-                "chat-drawer-menu-ban",
-                tr!("chat_drawer_ban"),
-                cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.request_ban(ban_target.clone(), cx)
-                }),
-            )
-            .color(palette.danger)
-            .disabled(!target.supports(&ViewerAction::Ban))
+            .disabled(!offers_duration_choice(target))
             .into(),
         ];
+        if let Some(lift) = lift {
+            let lift_target = target.clone();
+            items.push(
+                lift_menu_entry(
+                    "chat-drawer-menu-lift",
+                    lift,
+                    target,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.lift_viewer(lift_target.clone(), lift, cx)
+                    }),
+                )
+                .into(),
+            );
+        }
 
         menu_button(Icon::DotsVertical, self.drawer_menu_open.is_some(), palette)
             .placement(MenuPlacement::TopRight)
@@ -293,6 +302,12 @@ impl ViewerDrawer {
                 "chat-drawer-list",
                 shown,
                 cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
+                    let window = this
+                        .drawer_keys
+                        .get(range.clone())
+                        .map(<[AuthorKey]>::to_vec)
+                        .unwrap_or_default();
+                    this.note_list_window(window, cx);
                     let mut rows = Vec::with_capacity(range.len());
                     for ix in range {
                         let Some(summary) = this.drawer_keys.get(ix).and_then(|key| {
@@ -373,6 +388,13 @@ impl ViewerDrawer {
             );
         if let Some(role) = summary.role {
             name_row = name_row.child(drawer_role_badge(role, BADGE_ROW, palette));
+        }
+        if let Some(restriction) = self.restrictions.read(cx).badge_of(&summary.key) {
+            name_row = name_row.child(restriction.render(
+                summary.key.element_id("chat-drawer-row-restriction").into(),
+                BADGE_ROW,
+                palette,
+            ));
         }
 
         let meta = tr!("chat_drawer_message_count", count = summary.message_count);

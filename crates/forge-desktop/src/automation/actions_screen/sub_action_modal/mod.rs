@@ -9,7 +9,7 @@ use field::select_entries;
 use forge_components::drive_overlay_focus;
 use forge_registry::{FormField, FormRefinement, FormSchemaSource, refined_fields};
 use forge_types::{SubActionConfig, Variant};
-use gpui::FocusHandle;
+use gpui::{FocusHandle, Subscription};
 use select_picker::{SelectPickerForm, select_picker_items};
 use variable_insert::VariableInsert;
 pub(crate) use variable_insert::variable_groups;
@@ -20,6 +20,7 @@ mod field;
 mod field_controls;
 mod field_grid;
 mod modal;
+mod overlay_content_notes;
 mod rejection;
 mod select_picker;
 mod show_image;
@@ -93,6 +94,7 @@ pub(super) struct EditSubActionForm {
     datetime_focus_restore: Option<FocusHandle>,
     rejection: Option<StepRejection>,
     show_image: show_image::ShowImageChoice,
+    content_watch: Vec<Subscription>,
     rt_handle: tokio::runtime::Handle,
 }
 
@@ -159,6 +161,7 @@ impl EditSubActionForm {
             datetime_focus_restore: None,
             rejection: None,
             show_image: show_image::ShowImageChoice::default(),
+            content_watch: Vec::new(),
             rt_handle,
         };
         form.rebuild_refined(cx);
@@ -192,6 +195,7 @@ impl EditSubActionForm {
         push_form_fields(&specs, &seed, &copy, &mut refined, &mut labels, cx);
         self.fields.append(&mut refined);
         self.labels.append(&mut labels);
+        self.watch_delivered_content(cx);
         if let Some(key) = self.select_picker.as_ref().map(|form| form.key.clone())
             && select_entries(&self.fields, &key).is_none()
         {

@@ -3,12 +3,14 @@ mod banned_panel;
 mod banned_tab;
 mod composer;
 mod drawer_pane;
+mod duration_choice;
 mod feed_keys;
 mod feed_pane;
 mod log_export;
 mod moderation;
 mod platform_gate;
 mod reply_whisper;
+mod restrictions;
 mod send_plan;
 mod state;
 #[cfg(test)]
@@ -26,6 +28,7 @@ mod visible_rows;
 mod whisper;
 
 use self::moderation::{ChatModeration, ChatModerationEvent};
+use self::restrictions::ViewerRestrictions;
 pub(crate) use self::state::ChatServices;
 use self::state::{ChatSubscriptions, ReplyMenuState};
 use self::timeline::{ChatTimeline, ChatTimelineEvent};
@@ -34,6 +37,7 @@ use self::{banned_tab::BannedHost, viewer_actions::ViewerTarget, viewer_count::C
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::home_stats::HomeStats;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integrations::limitation_banners::LimitationBanners;
 pub(crate) use composer::ChatComposer;
 use forge_components::drive_overlay_focus;
 use forge_components::{
@@ -41,7 +45,7 @@ use forge_components::{
 };
 use forge_host::integrations::BuiltinRegistry;
 use forge_storage::ViewerRepo;
-use forge_types::PlatformId;
+use forge_types::{PlatformId, SystemWallClock};
 use gpui::{App, Context, Entity, Pixels, Point, Window, div, prelude::*, px};
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,8 +53,6 @@ use std::time::Duration;
 const DRAWER_WIDTH: Pixels = px(320.0);
 const VIEWER_REFRESH: Duration = Duration::from_secs(15);
 const INFINITY_GLYPH: &str = "\u{221e}";
-const DRAWER_TIMEOUT_SECONDS: i64 = CTX_TIMEOUT_10M;
-const CTX_TIMEOUT_10M: i64 = 600;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlatformFilter {
@@ -82,6 +84,7 @@ pub(crate) struct ChatView {
     timeline: Entity<ChatTimeline>,
     drawer: Entity<ViewerDrawer>,
     moderation: Entity<ChatModeration>,
+    limitations: Option<Entity<LimitationBanners>>,
     reply_menu: ReplyMenuState,
     subscriptions: ChatSubscriptions,
 }
@@ -102,8 +105,12 @@ impl ChatView {
         });
         let viewer_count = cx.new(|cx| ChatViewerCount::new(home_stats, cx));
 
-        let moderation = cx.new(|_| {
-            ChatModeration::new(services.action_engine.clone(), services.rt_handle.clone())
+        let moderation = cx.new(|cx| {
+            ChatModeration::new(
+                services.action_engine.clone(),
+                services.rt_handle.clone(),
+                cx,
+            )
         });
         let moderation_sub = cx.subscribe(&moderation, Self::on_moderation_event);
 
@@ -113,6 +120,17 @@ impl ChatView {
             voice_alias_repo: Arc::clone(&services.voice_alias_repo),
             speak: services.speak.clone(),
         };
+        let restrictions_feed = feed.clone();
+        let restrictions_rt = services.rt_handle.clone();
+        let restrictions = cx.new(|cx| {
+            ViewerRestrictions::new(
+                restrictions_feed,
+                restrictions_rt,
+                Arc::new(SystemWallClock),
+                cx,
+            )
+        });
+
         let drawer_moderation = moderation.clone();
         let drawer_feed = feed.clone();
         let drawer = cx.new(|cx| {
@@ -121,6 +139,7 @@ impl ChatView {
                 viewer_repo,
                 drawer_services,
                 drawer_moderation,
+                restrictions.clone(),
                 cx,
             )
         });
@@ -135,11 +154,12 @@ impl ChatView {
             viewer_count,
             composer,
             lifecycle: None,
-            banned: BannedHost::default(),
+            banned: BannedHost::new(restrictions),
             services,
             timeline,
             drawer,
             moderation,
+            limitations: None,
             reply_menu: ReplyMenuState {
                 reply_target: None,
                 reply_input,
@@ -167,6 +187,16 @@ impl ChatView {
         self.drawer.update(cx, |drawer, cx| {
             drawer.set_follow_knowledge(builtins, knowledge, cx)
         });
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn with_integration_limitations(
+        mut self,
+        builtins: BuiltinRegistry,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.limitations = Some(cx.new(|cx| LimitationBanners::of_chat_platforms(builtins, cx)));
         self
     }
 }
@@ -213,7 +243,10 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            ChatModerationEvent::Moderated(platform) => self.note_moderated(*platform, cx),
+            ChatModerationEvent::Moderated(target, issued) => {
+                self.note_moderated(target, *issued, cx)
+            }
+            ChatModerationEvent::Lifted(target) => self.note_lifted(target, cx),
         }
     }
 
@@ -261,11 +294,25 @@ impl Render for ChatView {
         let ban_confirm = self.moderation.update(cx, |moderation, cx| {
             moderation.render_ban_confirm(&palette, cx)
         });
+        let duration_picker = self.moderation.update(cx, |moderation, cx| {
+            moderation.render_duration_picker(&palette, window, cx)
+        });
         let reply_compose = self
             .reply_menu
             .reply_target
             .clone()
             .map(|target| self.render_reply_compose(target.username, &palette, density, cx));
+        let limitations = self
+            .limitations
+            .clone()
+            .filter(|limitations| !limitations.read(cx).is_empty())
+            .map(|limitations| {
+                div()
+                    .flex_none()
+                    .px(spacing(Spacing::Md, density))
+                    .pt(spacing(Spacing::Sm, density))
+                    .child(limitations)
+            });
 
         let main_column = match banned_panel {
             Some(panel) => div()
@@ -281,6 +328,7 @@ impl Render for ChatView {
                 .flex()
                 .flex_col()
                 .overflow_hidden()
+                .children(limitations)
                 .child(self.timeline.clone())
                 .children(reply_compose)
                 .child(self.composer.clone()),
@@ -296,6 +344,7 @@ impl Render for ChatView {
 
         let subheader_left = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
             .child(tabs)
@@ -322,6 +371,7 @@ impl Render for ChatView {
             .bg(palette.base)
             .child(frame)
             .children(user_menu)
+            .children(duration_picker)
             .children(ban_confirm)
             .children(drawer.viewer_history.as_ref().map(|host| host.view.clone()))
             .children(drawer.tts_voice.as_ref().map(|host| host.view.clone()))

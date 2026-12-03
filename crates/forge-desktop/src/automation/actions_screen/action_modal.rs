@@ -3,6 +3,7 @@ use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::NAME_FIELD_LIMIT;
 use forge_components::PushToast;
+use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ChipGlyph, Density, FONT_XS, FONT_XXS, ForgePalette, InputEvent, ModalSize,
@@ -11,11 +12,12 @@ use forge_components::{
 };
 use forge_storage::QueueRepo;
 use forge_types::{DEFAULT_QUEUE_ID, ExecutionMode, Queue};
-use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rgba, SharedString, Window, div, px};
+use gpui::Rems;
+use gpui::{AnyElement, App, ClickEvent, Context, Rgba, SharedString, Window, div};
 use std::sync::Arc;
 
-const DESCRIPTION_HEIGHT: Pixels = px(72.0);
-const GROUP_DOT: Pixels = px(8.0);
+const DESCRIPTION_HEIGHT: Rems = design_rems(72.0);
+const GROUP_DOT: Rems = design_rems(8.0);
 
 fn modal_section(
     palette: &ForgePalette,

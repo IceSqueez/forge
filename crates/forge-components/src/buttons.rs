@@ -2,9 +2,9 @@ use crate::HOVER_FILL_ALPHA;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px, svg,
+    AbsoluteLength, AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px, svg,
 };
 
 use crate::icons::{Icon, icon, spinner};
@@ -122,12 +122,12 @@ pub struct Button {
     fits_parent: bool,
     grows: bool,
     dims_when_disabled: bool,
-    height: Option<Pixels>,
-    square: Option<Pixels>,
-    padding: Option<(Pixels, Pixels)>,
-    gap: Option<Pixels>,
-    text_size: Pixels,
-    glyph_size: Option<Pixels>,
+    height: Option<AbsoluteLength>,
+    square: Option<AbsoluteLength>,
+    padding: Option<(AbsoluteLength, AbsoluteLength)>,
+    gap: Option<AbsoluteLength>,
+    text_size: AbsoluteLength,
+    glyph_size: Option<AbsoluteLength>,
     corner: Radius,
     focus_ring: Option<Rgba>,
     tooltip: Option<SharedString>,
@@ -163,7 +163,7 @@ impl Button {
             square: None,
             padding: None,
             gap: None,
-            text_size: FONT_XS,
+            text_size: FONT_XS.into(),
             glyph_size: None,
             corner: Radius::Sm,
             focus_ring: None,
@@ -175,8 +175,8 @@ impl Button {
     }
 
     #[must_use]
-    pub fn height(mut self, height: Pixels) -> Self {
-        self.height = Some(height);
+    pub fn height(mut self, height: impl Into<AbsoluteLength>) -> Self {
+        self.height = Some(height.into());
         self
     }
 
@@ -249,26 +249,30 @@ impl Button {
     }
 
     #[must_use]
-    pub fn padding(mut self, vertical: Pixels, horizontal: Pixels) -> Self {
-        self.padding = Some((vertical, horizontal));
+    pub fn padding(
+        mut self,
+        vertical: impl Into<AbsoluteLength>,
+        horizontal: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.padding = Some((vertical.into(), horizontal.into()));
         self
     }
 
     #[must_use]
-    pub fn gap(mut self, gap: Pixels) -> Self {
-        self.gap = Some(gap);
+    pub fn gap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
+        self.gap = Some(gap.into());
         self
     }
 
     #[must_use]
-    pub fn text_size(mut self, size: Pixels) -> Self {
-        self.text_size = size;
+    pub fn text_size(mut self, size: impl Into<AbsoluteLength>) -> Self {
+        self.text_size = size.into();
         self
     }
 
     #[must_use]
-    pub fn glyph_size(mut self, size: Pixels) -> Self {
-        self.glyph_size = Some(size);
+    pub fn glyph_size(mut self, size: impl Into<AbsoluteLength>) -> Self {
+        self.glyph_size = Some(size.into());
         self
     }
 
@@ -285,9 +289,9 @@ impl Button {
     }
 
     #[must_use]
-    pub fn square(mut self, side: Pixels) -> Self {
-        self.square = Some(side);
-        self.padding = Some((px(0.0), px(0.0)));
+    pub fn square(mut self, side: impl Into<AbsoluteLength>) -> Self {
+        self.square = Some(side.into());
+        self.padding = Some((px(0.0).into(), px(0.0).into()));
         self
     }
 
@@ -327,22 +331,28 @@ impl Button {
 }
 
 impl Button {
-    fn default_gap(&self, density: Density) -> Pixels {
+    fn default_gap(&self, density: Density) -> AbsoluteLength {
         if self.busy || self.leading.is_some() {
-            scaled(ICON_LABEL_GAP, density)
+            scaled(ICON_LABEL_GAP, density).into()
         } else if self.trailing.is_some() {
-            spacing(Spacing::Xs, density)
+            spacing(Spacing::Xs, density).into()
         } else {
-            px(0.0)
+            px(0.0).into()
         }
     }
 
-    fn resolved_padding(&self, d: Density) -> (Pixels, Pixels) {
+    fn resolved_padding(&self, d: Density) -> (AbsoluteLength, AbsoluteLength) {
         self.padding.unwrap_or_else(|| {
             if self.variant == ButtonVariant::Icon {
-                (spacing(Spacing::Xs, d), spacing(Spacing::Xs, d))
+                (
+                    spacing(Spacing::Xs, d).into(),
+                    spacing(Spacing::Xs, d).into(),
+                )
             } else {
-                (spacing(Spacing::Xxs, d), scaled(LABEL_PAD_H, d))
+                (
+                    spacing(Spacing::Xxs, d).into(),
+                    scaled(LABEL_PAD_H, d).into(),
+                )
             }
         })
     }
@@ -435,7 +445,7 @@ impl RenderOnce for Button {
         let (pad_v, pad_h) = self.resolved_padding(d);
         let glyph_size = self
             .glyph_size
-            .unwrap_or(if icon_only { FONT_MD } else { FONT_XS });
+            .unwrap_or(if icon_only { FONT_MD } else { FONT_XS }.into());
 
         let root = div()
             .flex()

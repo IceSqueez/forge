@@ -14,6 +14,7 @@ use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 use edit_modal::{EditQueueEvent, EditQueueModal, QueueDraft};
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Confirm, FONT_FIELD, FONT_LABEL, FONT_META, ForgePalette,
     Icon, InputEvent, OverflowRevealingFocus, PushToast, SearchState, Spacing, TextInput,
@@ -27,8 +28,8 @@ use forge_storage::{ActionRepo, QueueRepo};
 use forge_types::{ActionId, DEFAULT_QUEUE_ID, Queue, QueueId};
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, Context, Entity, EventEmitter, Pixels, Point, Rgba, SharedString, Subscription,
-    Task, Window, div, px,
+    ClickEvent, Context, Entity, EventEmitter, Pixels, Point, Rems, Rgba, SharedString,
+    Subscription, Task, Window, div, px,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
@@ -36,19 +37,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::{LiveApplyFailure, load_queues};
 
-const BADGE_RADIUS: Pixels = px(8.0);
-const PILL_RADIUS: Pixels = px(5.0);
-const CONCURRENCY_BOX_RADIUS: Pixels = px(7.0);
-const CONCURRENCY_VALUE_W: Pixels = px(28.0);
-const BADGE_GLYPH: Pixels = px(9.0);
-const PANEL_GLYPH: Pixels = px(12.0);
+const BADGE_RADIUS: Rems = design_rems(8.0);
+const PILL_RADIUS: Rems = design_rems(5.0);
+const CONCURRENCY_BOX_RADIUS: Rems = design_rems(7.0);
+const CONCURRENCY_VALUE_W: Rems = design_rems(28.0);
+const BADGE_GLYPH: Rems = design_rems(9.0);
+const PANEL_GLYPH: Rems = design_rems(12.0);
 const CARDS_PER_ROW: usize = 2;
-const STATS_FS: Pixels = FONT_LABEL;
+const STATS_FS: Rems = FONT_LABEL;
 const CARD_PAD: Pixels = px(14.0);
 const HEADER_GAP: Pixels = px(12.0);
 const BAR_GAP: Pixels = px(8.0);
-const STAT_VALUE_FS: Pixels = FONT_FIELD;
-const DESC_FS: Pixels = FONT_META;
+const STAT_VALUE_FS: Rems = FONT_FIELD;
+const DESC_FS: Rems = FONT_META;
 const MAX_PILLS: usize = 3;
 const RUNNING_ELAPSED_TICK: Duration = Duration::from_millis(250);
 const UNNAMED_ACTION: &str = "-";

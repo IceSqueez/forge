@@ -7,6 +7,7 @@ use forge_types::EventId;
 use time::OffsetDateTime;
 
 use crate::batch::insert_rows;
+use crate::codec::data_origin::parse_data_origin;
 use crate::codec::epoch::{from_epoch_ms, to_epoch_ms};
 use crate::codec::wire_label::{parse_label, wire_label};
 use crate::error::SqliteStorageError;
@@ -14,7 +15,7 @@ use crate::pool::SqlitePools;
 
 macro_rules! event_log_columns {
     () => {
-        "id, source, kind, timestamp, payload, caused_by, replay"
+        "id, source, kind, timestamp, payload, caused_by, replay, data_origin"
     };
 }
 
@@ -22,7 +23,7 @@ fn parse_id<T: serde::de::DeserializeOwned>(s: &str, label: &str) -> Result<T, S
     parse_label(s).map_err(|e| SqliteStorageError::Decode(format!("invalid {label} '{s}': {e}")))
 }
 
-const EVENT_LOG_COLUMNS: usize = 7;
+const EVENT_LOG_INSERT_COLUMNS: usize = 8;
 
 struct EncodedEvent {
     id: String,
@@ -32,6 +33,7 @@ struct EncodedEvent {
     payload: String,
     caused_by: Option<String>,
     replay: i64,
+    data_origin: &'static str,
 }
 
 impl EncodedEvent {
@@ -44,6 +46,7 @@ impl EncodedEvent {
             payload: serde_json::to_string(&event.payload).map_err(StorageError::Serialization)?,
             caused_by: event.caused_by.map(|cid| cid.to_string()),
             replay: i64::from(event.replay),
+            data_origin: event.data_origin.as_str(),
         })
     }
 }
@@ -57,6 +60,7 @@ struct EventLogRow {
     payload: String,
     caused_by: Option<String>,
     replay: i64,
+    data_origin: String,
 }
 
 fn decode_row(row: EventLogRow) -> Result<Event, SqliteStorageError> {
@@ -81,6 +85,7 @@ fn decode_row(row: EventLogRow) -> Result<Event, SqliteStorageError> {
         caused_by,
         replay: row.replay != 0,
         causation_depth: 0,
+        data_origin: parse_data_origin(&row.data_origin)?,
     })
 }
 
@@ -119,7 +124,7 @@ impl EventLogRepo for SqliteEventLogRepo {
             "INSERT INTO event_log (",
             event_log_columns!(),
             ")
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO NOTHING"
         ))
         .bind(&row.id)
@@ -129,6 +134,7 @@ impl EventLogRepo for SqliteEventLogRepo {
         .bind(&row.payload)
         .bind(row.caused_by.as_deref())
         .bind(row.replay)
+        .bind(row.data_origin)
         .execute(self.db.writer())
         .await
         .map_err(SqliteStorageError::Sqlx)?;
@@ -154,7 +160,7 @@ impl EventLogRepo for SqliteEventLogRepo {
         insert_rows(
             &mut tx,
             concat!("INSERT INTO event_log (", event_log_columns!(), ") "),
-            EVENT_LOG_COLUMNS,
+            EVENT_LOG_INSERT_COLUMNS,
             " ON CONFLICT(id) DO NOTHING",
             &rows,
             |values, row| {
@@ -165,7 +171,8 @@ impl EventLogRepo for SqliteEventLogRepo {
                     .push_bind(row.timestamp)
                     .push_bind(row.payload.as_str())
                     .push_bind(row.caused_by.as_deref())
-                    .push_bind(row.replay);
+                    .push_bind(row.replay)
+                    .push_bind(row.data_origin);
             },
         )
         .await?;

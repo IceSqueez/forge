@@ -1,14 +1,18 @@
 use super::*;
 use crate::integrations::youtube_consent::{PolicyLink, youtube_consent_line};
+use forge_components::design_rems;
+use gpui::Rems;
 
-const ICON_INLINE: gpui::Pixels = px(13.0);
-const ICON_NOTICE: gpui::Pixels = px(16.0);
-const SPINNER_SIZE: gpui::Pixels = px(11.0);
-const PULSE_DOT: gpui::Pixels = px(8.0);
-const BUTTON_RADIUS: gpui::Pixels = px(7.0);
-const BODY_LINE_H: gpui::Pixels = px(20.0);
-const PAGE_MAX_W: gpui::Pixels = px(640.0);
-const STEP_BADGE: gpui::Pixels = px(24.0);
+const ICON_INLINE: Rems = design_rems(13.0);
+const ICON_NOTICE: Rems = design_rems(16.0);
+const SPINNER_SIZE: Rems = design_rems(11.0);
+const PULSE_DOT: Rems = design_rems(8.0);
+const BUTTON_RADIUS: Rems = design_rems(7.0);
+const BODY_LINE_H: Rems = design_rems(20.0);
+const PAGE_MAX_W: Rems = design_rems(640.0);
+const STEP_BADGE: Rems = design_rems(24.0);
+const HINT_GLYPH: Rems = design_rems(12.0);
+const STEP_SPINNER: Rems = design_rems(13.0);
 const STEP_BORDER: gpui::Pixels = px(1.5);
 const CARD_STACK_MB: gpui::Pixels = px(14.0);
 const INTRO_TEXT_MB: gpui::Pixels = px(22.0);
@@ -283,7 +287,7 @@ impl ConnectFlow {
                     .mt(spacing(Spacing::Xs, density))
                     .child(icon(
                         Icon::Server2,
-                        px(12.0),
+                        HINT_GLYPH,
                         if s2_active {
                             accent
                         } else {
@@ -336,7 +340,7 @@ impl ConnectFlow {
             StepState::Active => spinner(
                 SharedString::from(format!("oauth-step-spin-{n}")),
                 Icon::Loader2,
-                px(13.0),
+                STEP_SPINNER,
                 palette.shell,
             )
             .into_any_element(),

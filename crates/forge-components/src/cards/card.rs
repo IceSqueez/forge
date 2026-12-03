@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, App, Div, IntoElement, ParentElement, Pixels, RenderOnce, Rgba, Styled, Window,
-    div, px,
+    AbsoluteLength, AnyElement, App, Div, IntoElement, ParentElement, RenderOnce, Rgba, Styled,
+    Window, div, px,
 };
 
 use crate::palette::ForgePalette;
@@ -10,10 +10,10 @@ use crate::tokens::{BORDER_THIN, Radius, Spacing, radius, spacing};
 #[derive(IntoElement)]
 pub struct Card {
     child: AnyElement,
-    pad_v: Option<Pixels>,
-    pad_h: Option<Pixels>,
-    top_radius: Pixels,
-    bottom_radius: Pixels,
+    pad_v: Option<AbsoluteLength>,
+    pad_h: Option<AbsoluteLength>,
+    top_radius: AbsoluteLength,
+    bottom_radius: AbsoluteLength,
     full_width: bool,
     full_height: bool,
     background: Rgba,
@@ -22,7 +22,7 @@ pub struct Card {
 }
 
 pub fn card(child: impl IntoElement, palette: &ForgePalette) -> Card {
-    let r = radius(Radius::Md);
+    let r: AbsoluteLength = radius(Radius::Md).into();
     Card {
         child: child.into_any_element(),
         pad_v: None,
@@ -39,16 +39,21 @@ pub fn card(child: impl IntoElement, palette: &ForgePalette) -> Card {
 
 impl Card {
     #[must_use]
-    pub fn padding(mut self, padding: Pixels) -> Self {
+    pub fn padding(mut self, padding: impl Into<AbsoluteLength>) -> Self {
+        let padding = padding.into();
         self.pad_v = Some(padding);
         self.pad_h = Some(padding);
         self
     }
 
     #[must_use]
-    pub fn padding_xy(mut self, vertical: Pixels, horizontal: Pixels) -> Self {
-        self.pad_v = Some(vertical);
-        self.pad_h = Some(horizontal);
+    pub fn padding_xy(
+        mut self,
+        vertical: impl Into<AbsoluteLength>,
+        horizontal: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.pad_v = Some(vertical.into());
+        self.pad_h = Some(horizontal.into());
         self
     }
 
@@ -78,23 +83,27 @@ impl Card {
 
     #[must_use]
     pub fn radius(mut self, r: Radius) -> Self {
-        let v = radius(r);
+        let v: AbsoluteLength = radius(r).into();
         self.top_radius = v;
         self.bottom_radius = v;
         self
     }
 
     #[must_use]
-    pub fn split_radius(mut self, top: Pixels, bottom: Pixels) -> Self {
-        self.top_radius = top;
-        self.bottom_radius = bottom;
+    pub fn split_radius(
+        mut self,
+        top: impl Into<AbsoluteLength>,
+        bottom: impl Into<AbsoluteLength>,
+    ) -> Self {
+        self.top_radius = top.into();
+        self.bottom_radius = bottom.into();
         self
     }
 }
 
 impl RenderOnce for Card {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let pad = spacing(Spacing::Md, cx.density());
+        let pad: AbsoluteLength = spacing(Spacing::Md, cx.density()).into();
         let mut root = div()
             .py(self.pad_v.unwrap_or(pad))
             .px(self.pad_h.unwrap_or(pad))

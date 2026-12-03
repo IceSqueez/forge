@@ -1,5 +1,6 @@
 use forge_components::FONT_MICRO;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, ForgePalette, Icon, SectionLabel, error_row_with_retry, icon, pad_tile,
@@ -7,7 +8,7 @@ use forge_components::{
 };
 use forge_types::TriggerInstanceId;
 use gpui::{
-    AnyElement, ClickEvent, Context, KeyDownEvent, Pixels, Point, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, KeyDownEvent, Pixels, Point, Rems, Window, div, prelude::*, px,
 };
 
 use super::HotkeysScreenView;
@@ -15,13 +16,13 @@ use super::capture::Capture;
 use crate::app::actions::SHORTCUTS;
 use crate::app::navigable_list::{ListStep, NavigableList, cursor_ring, navigable_list};
 
-const SECTION_HINT_FS: Pixels = FONT_MICRO;
+const SECTION_HINT_FS: Rems = FONT_MICRO;
 
-const ADD_BAR_GLYPH: Pixels = px(13.0);
+const ADD_BAR_GLYPH: Rems = design_rems(13.0);
 
-const KBD_FS: Pixels = FONT_MICRO;
+const KBD_FS: Rems = FONT_MICRO;
 const KBD_PAD_V: Pixels = px(1.0);
-const KBD_RADIUS: Pixels = px(4.0);
+const KBD_RADIUS: Rems = design_rems(4.0);
 const TOGGLE_ROW_KEY: &str = "space";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

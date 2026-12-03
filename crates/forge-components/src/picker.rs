@@ -1,7 +1,7 @@
 use crate::{ActivePresentation, FONT_ROW};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, KeyDownEvent, ParentElement, Pixels, Render, ScrollStrategy,
+    IntoElement, KeyBinding, KeyDownEvent, ParentElement, Rems, Render, ScrollStrategy,
     SharedString, Styled, Subscription, UniformListScrollHandle, Window, actions, div,
     uniform_list,
 };
@@ -16,7 +16,7 @@ use crate::text_input::{InputEvent, TextInput};
 use crate::tokens::{ENTER_KEY, ESCAPE_KEY};
 
 const SEARCH_THRESHOLD: usize = 10;
-const MESSAGE_FONT: Pixels = FONT_ROW;
+const MESSAGE_FONT: Rems = FONT_ROW;
 
 pub(crate) const PICKER_CONTEXT: &str = "ForgePicker";
 
@@ -270,7 +270,7 @@ impl Picker {
             .into_any_element()
     }
 
-    fn list_height(&self, count: usize) -> Pixels {
+    fn list_height(&self, count: usize) -> Rems {
         dropdown_list_height(count)
     }
 }
@@ -369,6 +369,7 @@ impl Render for Picker {
 #[cfg(test)]
 mod tests {
     use crate::test_support::install_presentation;
+    use crate::tokens::design_px;
     use gpui::{AppContext, Modifiers, VisualTestContext, point, px};
 
     use super::*;
@@ -533,7 +534,7 @@ mod tests {
     #[gpui::test]
     fn clicking_a_row_selects_that_row(cx: &mut gpui::TestAppContext) {
         let (_picker, heard, vcx) = open(cx, items(3), None);
-        let third_row_middle = DROPDOWN_PADDING + DROPDOWN_ROW_HEIGHT * 2.5;
+        let third_row_middle = design_px(DROPDOWN_PADDING) + design_px(DROPDOWN_ROW_HEIGHT) * 2.5;
 
         vcx.simulate_click(point(px(40.0), third_row_middle), Modifiers::none());
 
@@ -571,10 +572,11 @@ mod tests {
         let (top, viewport) = vcx.update(|_window, cx| {
             let view = picker.read(cx);
             let top = -view.list_scroll.0.borrow().base_handle.offset().y;
-            (top, view.list_height(view.filtered.len()))
+            (top, design_px(view.list_height(view.filtered.len())))
         });
-        let row_top = DROPDOWN_ROW_HEIGHT * 15.0;
-        let row_in_view = top <= row_top && row_top + DROPDOWN_ROW_HEIGHT <= top + viewport;
+        let row_height = design_px(DROPDOWN_ROW_HEIGHT);
+        let row_top = row_height * 15.0;
+        let row_in_view = top <= row_top && row_top + row_height <= top + viewport;
 
         assert_eq!(
             (highlighted(&picker, vcx), row_in_view),

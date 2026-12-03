@@ -4,6 +4,7 @@ use forge_components::FONT_ROW;
 use forge_components::Language;
 use forge_components::Radius;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::radius;
 use forge_components::spacing;
 use forge_components::{
@@ -16,7 +17,7 @@ use forge_overlay::{MaterializeReport, MediaIssue, OVERRIDABLE_FILES};
 use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
 use forge_storage::{OverlayDefinition, OverlayId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rgba, SharedString,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, Rgba, SharedString,
     Subscription, div, prelude::*, px,
 };
 use std::sync::Arc;
@@ -31,24 +32,24 @@ use super::{OverlayProblem, OverlaysView, report_problem};
 const TABS_PAD_H: Pixels = px(12.0);
 const TABS_GAP: Pixels = px(2.0);
 const TAB_PAD_H: Pixels = px(12.0);
-const TAB_RADIUS: Pixels = radius(Radius::Sm);
-const TAB_FS: Pixels = FONT_LABEL;
-const TAB_DOT: Pixels = px(6.0);
-const TAB_MARK: Pixels = px(11.0);
+const TAB_RADIUS: Rems = radius(Radius::Sm);
+const TAB_FS: Rems = FONT_LABEL;
+const TAB_DOT: Rems = design_rems(6.0);
+const TAB_MARK: Rems = design_rems(11.0);
 
 const ACTIONS_GAP: Pixels = px(8.0);
-const ACTION_H: Pixels = px(24.0);
+const ACTION_H: Rems = design_rems(24.0);
 
 const HINT_PAD_V: Pixels = px(8.0);
-const HINT_GLYPH: Pixels = px(12.0);
+const HINT_GLYPH: Rems = design_rems(12.0);
 
-const EDITOR_FS: Pixels = FONT_ROW;
-const EDITOR_LINE_HEIGHT: Pixels = px(20.0);
+const EDITOR_FS: Rems = FONT_ROW;
+const EDITOR_LINE_HEIGHT: Rems = design_rems(20.0);
 
 const FOOT_PAD_V: Pixels = px(7.0);
 const FOOT_PAD_H: Pixels = px(14.0);
-const FOOT_FS: Pixels = FONT_XXS;
-const FOOT_GLYPH: Pixels = px(12.0);
+const FOOT_FS: Rems = FONT_XXS;
+const FOOT_GLYPH: Rems = design_rems(12.0);
 
 pub(super) enum LeaveIntent {
     File(&'static str),

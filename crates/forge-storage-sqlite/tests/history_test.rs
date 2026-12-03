@@ -20,6 +20,7 @@ fn make_ctx(action_id: ActionId, event_id: EventId) -> ExecutionContext {
         completed_at: Some(OffsetDateTime::now_utc()),
         telemetry: vec![],
         outcome: ExecutionOutcome::Success,
+        data_origin: forge_types::DataOrigin::Unattributed,
     }
 }
 
@@ -128,6 +129,7 @@ fn make_ctx_at(
         completed_at: Some(started_at),
         telemetry: vec![],
         outcome: ExecutionOutcome::Success,
+        data_origin: forge_types::DataOrigin::Unattributed,
     }
 }
 
@@ -152,6 +154,7 @@ fn make_quick_ctx_at(
         completed_at: Some(started_at),
         telemetry: vec![],
         outcome: ExecutionOutcome::Success,
+        data_origin: forge_types::DataOrigin::Unattributed,
     }
 }
 

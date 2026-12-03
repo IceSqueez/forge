@@ -1,6 +1,7 @@
 use forge_platform_core::PlatformError;
 use forge_types::{MessageRef, SubActionOutcome, UserText};
 
+use crate::api::google_error;
 use crate::vocabulary::messages;
 
 pub(super) fn platform_message(error: &PlatformError) -> MessageRef {
@@ -11,7 +12,9 @@ pub(super) fn platform_message(error: &PlatformError) -> MessageRef {
         PlatformError::ReauthRequired { .. } => messages::reauth_required(),
         PlatformError::Auth { reason } => messages::auth_refused(reason),
         PlatformError::DeviceAuthEnded(_) => messages::auth_refused(&error.to_string()),
-        PlatformError::Http { status, .. } => messages::request_refused(*status),
+        PlatformError::Http { status, body } => {
+            messages::request_refused(*status, google_error::summary(body).as_deref())
+        }
         PlatformError::Refused { reason } => messages::request_failed(reason),
         PlatformError::MalformedResponse { reason } => messages::response_unreadable(reason),
         PlatformError::Serialization(error) => messages::response_unreadable(&error.to_string()),
@@ -183,6 +186,27 @@ mod tests {
                 "{error:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_refused_request_with_a_google_error_body_carries_its_summary_as_the_detail() {
+        let message = platform_message(&PlatformError::Http {
+            status: 400,
+            body: r#"{"error":{"code":400,"message":"Precondition check failed.","errors":[{"message":"Precondition check failed.","domain":"youtube.api.v3.LiveChatModeratorInsertResponse.Error","reason":"INSERT_FAILED"}],"status":"FAILED_PRECONDITION"}}"#.into(),
+        });
+
+        assert_eq!(
+            (
+                code(&message),
+                message.arg("status").cloned(),
+                detail(&message)
+            ),
+            (
+                "youtube.request_refused".to_owned(),
+                Some(MessageArg::Int(400)),
+                Some("Precondition check failed. - INSERT_FAILED")
+            )
+        );
     }
 
     #[test]

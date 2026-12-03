@@ -1,3 +1,4 @@
+use forge_components::design_rems;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -5,27 +6,25 @@ use forge_components::{
     ActivePresentation, Density, FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, empty_state,
     icon, pad_tile, radius, scaled, tooltip_builder, tr, with_alpha,
 };
-use gpui::{
-    AnyElement, ClickEvent, Context, Pixels, Rgba, SharedString, Window, div, prelude::*, px, svg,
-};
+use gpui::{AnyElement, ClickEvent, Context, Rgba, SharedString, Window, div, prelude::*, px, svg};
 
 use super::adoption::{LibraryBadge, library_badge};
 use super::categories::category_color;
 use super::pads::{SoundClip, SoundboardPads};
 use super::playback::{readout_total, time_readout};
 
-const PAD_STATUS_GAP: Pixels = px(5.0);
-const PAD_FOOTER_GAP: Pixels = px(5.0);
-const PAD_FOOTER_MT: Pixels = px(3.0);
+const PAD_STATUS_GAP: gpui::Pixels = px(5.0);
+const PAD_FOOTER_GAP: gpui::Pixels = px(5.0);
+const PAD_FOOTER_MT: gpui::Pixels = px(3.0);
 
-pub(super) const GRID_GAP: Pixels = px(10.0);
+pub(super) const GRID_GAP: gpui::Pixels = px(10.0);
 const PADS_PER_ROW: usize = 4;
-pub(super) const PAD_GLYPH: Pixels = px(15.0);
-pub(super) const LOOP_ICON: Pixels = px(10.0);
+pub(super) const PAD_GLYPH: gpui::Rems = design_rems(15.0);
+pub(super) const LOOP_ICON: gpui::Rems = design_rems(10.0);
 const PROGRESS_WIDTH: f32 = 0.46;
-const PAD_ACTION_TILE: Pixels = px(20.0);
-const PAD_ACTION_GLYPH: Pixels = px(13.0);
-const PAD_ACTION_GAP: Pixels = px(3.0);
+const PAD_ACTION_TILE: gpui::Rems = design_rems(20.0);
+const PAD_ACTION_GLYPH: gpui::Rems = design_rems(13.0);
+const PAD_ACTION_GAP: gpui::Pixels = px(3.0);
 const PAD_ACTION_HOVER_ALPHA: f32 = 0.16;
 
 impl SoundboardPads {

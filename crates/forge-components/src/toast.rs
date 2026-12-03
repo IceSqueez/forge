@@ -3,8 +3,8 @@ use crate::elevation_shadow;
 use crate::key_activation::KeyActivated;
 use crate::presentation::ActivePresentation;
 use gpui::{
-    AnimationExt, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AnimationExt, App, ClickEvent, ElementId, InteractiveElement, IntoElement, ParentElement, Rems,
+    RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use std::time::Duration;
 
@@ -12,14 +12,14 @@ use crate::icons::{Icon, icon};
 use crate::overlay::enter_animation;
 use crate::palette::ForgePalette;
 use crate::progress_bar::progress_bar;
-use crate::tokens::{BORDER_THIN, Density, FONT_SM, Radius, Spacing, radius, spacing};
+use crate::tokens::{BORDER_THIN, Density, FONT_SM, Radius, Spacing, design_rems, radius, spacing};
 
 pub(crate) const UNDO_TOAST_DURATION: Duration = Duration::from_millis(6000);
 pub const STICKY_TOAST: Duration = Duration::ZERO;
-const STRIPE_WIDTH: Pixels = px(2.0);
-const KIND_ICON: Pixels = px(14.0);
-const DISMISS_ICON: Pixels = px(12.0);
-const CARD_WIDTH: Pixels = px(360.0);
+const STRIPE_WIDTH: Rems = design_rems(2.0);
+const KIND_ICON: Rems = design_rems(14.0);
+const DISMISS_ICON: Rems = design_rems(12.0);
+const CARD_WIDTH: Rems = design_rems(360.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastKind {

@@ -3,13 +3,14 @@ use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::FONT_SM;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Rgba, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, px,
+    AbsoluteLength, AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use forge_components::ForgePalette;
@@ -23,47 +24,47 @@ use forge_components::{
     Button, Icon, ghost_button_with_icon, icon, primary_button_with_icon, spinner,
 };
 
-pub(crate) const HUB_CARD_HEIGHT: Pixels = px(158.0);
+pub(crate) const HUB_CARD_HEIGHT: Rems = design_rems(158.0);
 const CARD_PAD_TOP: Pixels = px(14.0);
 const CARD_PAD_BOTTOM: Pixels = px(12.0);
 
 const HEADER_GAP: Pixels = px(12.0);
 const TITLE_GAP: Pixels = px(8.0);
-const TITLE_MB: Pixels = px(3.0);
-const TITLE_SIZE: Pixels = FONT_SM;
-const DESC_SIZE: Pixels = FONT_LABEL;
-const DESC_LINE: Pixels = px(16.0);
+const TITLE_MB: Rems = design_rems(3.0);
+const TITLE_SIZE: Rems = FONT_SM;
+const DESC_SIZE: Rems = FONT_LABEL;
+const DESC_LINE: Rems = design_rems(16.0);
 const DESC_LINES: usize = 2;
 
-pub(crate) const HUB_TILE_SIZE: Pixels = px(40.0);
+pub(crate) const HUB_TILE_SIZE: Rems = design_rems(40.0);
 const TILE_CORNER_DIVISOR: f32 = 4.0;
 const TILE_GLYPH_DIVISOR: f32 = 2.0;
 
-const NOTE_HEIGHT: Pixels = px(20.0);
-const NOTE_MT: Pixels = px(8.0);
-const NOTE_ICON: Pixels = px(11.0);
-const NOTE_SIZE: Pixels = FONT_META;
+const NOTE_HEIGHT: Rems = design_rems(20.0);
+const NOTE_MT: Rems = design_rems(8.0);
+const NOTE_ICON: Rems = design_rems(11.0);
+const NOTE_SIZE: Rems = FONT_META;
 
-const FOOTER_HEIGHT: Pixels = px(36.0);
+const FOOTER_HEIGHT: Rems = design_rems(36.0);
 const FOOTER_PAD_TOP: Pixels = px(9.0);
 const FOOTER_GAP: Pixels = px(8.0);
 
-const BADGE_SIZE: Pixels = FONT_SECTION_LABEL;
+const BADGE_SIZE: Rems = FONT_SECTION_LABEL;
 const BADGE_PAD_V: Pixels = px(1.0);
-const BADGE_RADIUS: Pixels = px(8.0);
-const BADGE_GLYPH: Pixels = px(10.0);
-const BADGE_DOT: Pixels = px(5.0);
+const BADGE_RADIUS: Rems = design_rems(8.0);
+const BADGE_GLYPH: Rems = design_rems(10.0);
+const BADGE_DOT: Rems = design_rems(5.0);
 
-const COMPACT_SIZE: Pixels = FONT_META;
-const COMPACT_ICON: Pixels = px(11.0);
-const COMPACT_ICON_ONLY: Pixels = px(12.0);
+const COMPACT_SIZE: Rems = FONT_META;
+const COMPACT_ICON: Rems = design_rems(11.0);
+const COMPACT_ICON_ONLY: Rems = design_rems(12.0);
 const COMPACT_GAP: Pixels = px(5.0);
 const COMPACT_PAD_V: Pixels = px(3.0);
 const GHOST_PAD_H: Pixels = px(9.0);
-const ICON_ONLY_PAD_V: Pixels = px(4.0);
-const ICON_ONLY_PAD_H: Pixels = px(6.0);
+const ICON_ONLY_PAD_V: Rems = design_rems(4.0);
+const ICON_ONLY_PAD_H: Rems = design_rems(6.0);
 
-const SECTION_BLURB_SIZE: Pixels = FONT_META;
+const SECTION_BLURB_SIZE: Rems = FONT_META;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -76,7 +77,7 @@ pub(crate) fn hub_tile(
     glyph: HubTileGlyph,
     color: Rgba,
     muted: bool,
-    size: Pixels,
+    size: Rems,
     palette: &ForgePalette,
     cx: &App,
 ) -> impl IntoElement {
@@ -128,7 +129,8 @@ pub(crate) fn lifecycle_badge(
     cx: &App,
 ) -> impl IntoElement {
     let mut row = div()
-        .flex_none()
+        .min_w_0()
+        .overflow_hidden()
         .flex()
         .items_center()
         .gap(spacing(Spacing::Xxs, density))
@@ -146,7 +148,7 @@ pub(crate) fn lifecycle_badge(
         BadgeMarker::Glyph(glyph) => row.child(icon(glyph, BADGE_GLYPH, color)),
         BadgeMarker::Spinner(id) => row.child(spinner(id, Icon::Loader2, BADGE_GLYPH, color)),
     };
-    row.child(label.into())
+    row.child(div().min_w_0().truncate().child(label.into()))
 }
 
 pub(crate) struct HubNote {
@@ -294,7 +296,8 @@ impl HubCard {
             .overflow_hidden()
             .child(
                 div()
-                    .min_w_0()
+                    .flex_shrink_0()
+                    .max_w_full()
                     .truncate()
                     .font_family(cx.body_family())
                     .font_weight(FontWeight::MEDIUM)
@@ -439,26 +442,27 @@ pub(crate) fn compact_button(
     density: Density,
 ) -> Button {
     let text = label.clone().unwrap_or_default();
-    let (button, glyph_size, pad_v, pad_h) = match (tone, label.is_some()) {
-        (CompactTone::Primary, _) => (
-            primary_button_with_icon(glyph, text, palette).weight(FontWeight::MEDIUM),
-            COMPACT_ICON,
-            scaled(COMPACT_PAD_V, density),
-            spacing(Spacing::Sm, density),
-        ),
-        (CompactTone::Ghost, true) => (
-            ghost_button_with_icon(glyph, text, palette),
-            COMPACT_ICON,
-            scaled(COMPACT_PAD_V, density),
-            scaled(GHOST_PAD_H, density),
-        ),
-        (CompactTone::Ghost, false) => (
-            ghost_button_with_icon(glyph, text, palette),
-            COMPACT_ICON_ONLY,
-            ICON_ONLY_PAD_V,
-            ICON_ONLY_PAD_H,
-        ),
-    };
+    let (button, glyph_size, pad_v, pad_h): (Button, Rems, AbsoluteLength, AbsoluteLength) =
+        match (tone, label.is_some()) {
+            (CompactTone::Primary, _) => (
+                primary_button_with_icon(glyph, text, palette).weight(FontWeight::MEDIUM),
+                COMPACT_ICON,
+                scaled(COMPACT_PAD_V, density).into(),
+                spacing(Spacing::Sm, density).into(),
+            ),
+            (CompactTone::Ghost, true) => (
+                ghost_button_with_icon(glyph, text, palette),
+                COMPACT_ICON,
+                scaled(COMPACT_PAD_V, density).into(),
+                scaled(GHOST_PAD_H, density).into(),
+            ),
+            (CompactTone::Ghost, false) => (
+                ghost_button_with_icon(glyph, text, palette),
+                COMPACT_ICON_ONLY,
+                ICON_ONLY_PAD_V.into(),
+                ICON_ONLY_PAD_H.into(),
+            ),
+        };
     button
         .label(label)
         .text_size(COMPACT_SIZE)

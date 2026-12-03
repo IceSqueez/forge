@@ -1,8 +1,9 @@
 use forge_components::RevealsFocusIn;
+use forge_components::design_rems;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, div, px,
+    ParentElement, Rems, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, div,
 };
 
 use crate::audience::chat_row::PlatformMark;
@@ -43,22 +44,22 @@ pub(crate) enum InputBarEvent {
     SwitchChanged(usize),
 }
 
-const COMPOSER_GAP: gpui::Pixels = px(8.0);
-const TARGET_SIZE: gpui::Pixels = px(20.0);
-const TARGET_RADIUS: gpui::Pixels = px(4.0);
-const TARGET_LETTER_SIZE: gpui::Pixels = px(9.0);
-const DIVIDER_WIDTH: gpui::Pixels = px(1.0);
-const DIVIDER_HEIGHT: gpui::Pixels = px(18.0);
-const FIELD_TEXT_SIZE: gpui::Pixels = px(13.0);
-const GLYPH_SIZE: gpui::Pixels = px(15.0);
-const EMOJI_GRID_HEIGHT: gpui::Pixels = px(120.0);
-const EMOJI_GAP: gpui::Pixels = px(4.0);
-const EMOJI_PANEL_GAP: gpui::Pixels = px(8.0);
-const HINT_GAP: gpui::Pixels = px(4.0);
-const HINT_ROW_GAP: gpui::Pixels = px(14.0);
-const TARGET_GROUP_GAP: gpui::Pixels = px(4.0);
-const WRAP_PAD_X: gpui::Pixels = px(14.0);
-const SWITCH_PAD_X: gpui::Pixels = px(6.0);
+const COMPOSER_GAP: Rems = design_rems(8.0);
+const TARGET_SIZE: Rems = design_rems(20.0);
+const TARGET_RADIUS: Rems = design_rems(4.0);
+const TARGET_LETTER_SIZE: Rems = design_rems(9.0);
+const DIVIDER_WIDTH: Rems = design_rems(1.0);
+const DIVIDER_HEIGHT: Rems = design_rems(18.0);
+const FIELD_TEXT_SIZE: gpui::Rems = forge_components::FONT_FIELD;
+const GLYPH_SIZE: Rems = design_rems(15.0);
+const EMOJI_GRID_HEIGHT: Rems = design_rems(120.0);
+const EMOJI_GAP: Rems = design_rems(4.0);
+const EMOJI_PANEL_GAP: Rems = design_rems(8.0);
+const HINT_GAP: Rems = design_rems(4.0);
+const HINT_ROW_GAP: Rems = design_rems(14.0);
+const TARGET_GROUP_GAP: Rems = design_rems(4.0);
+const WRAP_PAD_X: Rems = design_rems(14.0);
+const SWITCH_PAD_X: Rems = design_rems(6.0);
 
 const EMOJIS: &[&str] = &[
     "😀",

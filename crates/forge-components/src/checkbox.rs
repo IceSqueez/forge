@@ -1,12 +1,12 @@
-use gpui::{App, IntoElement, ParentElement, Pixels, RenderOnce, Styled, Window, div, px};
+use gpui::{App, IntoElement, ParentElement, Rems, RenderOnce, Styled, Window, div};
 
 use crate::icons::{Icon, icon};
 use crate::palette::ForgePalette;
-use crate::tokens::BORDER_THIN;
+use crate::tokens::{BORDER_THIN, design_rems};
 
-const CHECK_BOX: Pixels = px(14.0);
-const CHECK_GLYPH: Pixels = px(10.0);
-const CHECK_RADIUS: Pixels = px(3.0);
+const CHECK_BOX: Rems = design_rems(14.0);
+const CHECK_GLYPH: Rems = design_rems(10.0);
+const CHECK_RADIUS: Rems = design_rems(3.0);
 
 #[derive(IntoElement)]
 pub struct Checkbox {

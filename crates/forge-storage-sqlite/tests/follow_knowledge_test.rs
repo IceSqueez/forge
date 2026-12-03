@@ -320,7 +320,7 @@ async fn clear_platform_removes_only_that_platform_and_keeps_the_seeded_marker()
     assert_eq!(
         store
             .repo
-            .clear_platform(PlatformId::Twitch)
+            .clear_platform(PlatformId::Twitch, at(1))
             .await
             .expect("a clear"),
         2
@@ -328,4 +328,36 @@ async fn clear_platform_removes_only_that_platform_and_keeps_the_seeded_marker()
     assert_eq!(row_count(&store).await, 1);
     assert_eq!(stored(&store, &kick.key).await, Some(kick));
     assert!(store.repo.is_seeded().await.expect("the seeded marker"));
+}
+
+#[tokio::test]
+async fn clear_platform_keeps_entries_observed_at_or_after_the_bound() {
+    let store = store().await;
+    let at_bound = entry(twitch("at-bound"), KnownFollow::Hidden, at(10));
+    let after_bound = entry(twitch("after-bound"), KnownFollow::Hidden, at(11));
+    store
+        .repo
+        .seed(&[
+            entry(twitch("before-bound"), KnownFollow::Hidden, at(9)),
+            at_bound.clone(),
+            after_bound.clone(),
+        ])
+        .await
+        .expect("a seed");
+
+    let removed = store
+        .repo
+        .clear_platform(PlatformId::Twitch, at(10))
+        .await
+        .expect("a clear");
+
+    assert_eq!(
+        (
+            removed,
+            stored(&store, &at_bound.key).await,
+            stored(&store, &after_bound.key).await,
+            row_count(&store).await
+        ),
+        (1, Some(at_bound), Some(after_bound), 2)
+    );
 }

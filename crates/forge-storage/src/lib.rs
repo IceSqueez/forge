@@ -13,12 +13,14 @@ mod integration_state;
 mod latest_value;
 mod media;
 mod overlay;
+mod platform_data;
 mod provider;
 mod queue;
 mod scheduled_run;
 mod schema_file;
 mod script;
 pub mod settings;
+mod sign_out_intent;
 mod soundboard;
 #[cfg(feature = "settings-test-support")]
 pub mod test_support;
@@ -75,9 +77,10 @@ pub use overlay::{
     NewOverlay, OVERLAY_TOKEN_PREFIX, OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo,
     is_token_shaped, unique_overlay_id,
 };
+pub use platform_data::{PLATFORM_DATA_RETENTION_DAYS, PlatformDataErasure};
 pub use provider::{
     DATABASE_FILE_NAME, DataProvider, EXPECTED_SCHEMA_VERSION, LAST_PRE_BASELINE_RELEASE,
-    database_unit_file_names,
+    RESTORE_AGE_OUT_MARKER_FILE_NAME, database_unit_file_names,
 };
 pub use queue::QueueRepo;
 pub use scheduled_run::{
@@ -97,8 +100,8 @@ pub use settings::portability::SettingPortability;
 pub use settings::row::{RowClasses, RowGate, SettingRow, load_setting_rows};
 pub use settings::spec::{SettingEncoding, SettingKey, SettingSpec};
 pub use settings::typed::{
-    Choice, Count, Flag, JsonDocument, Level, OptionalText, PlainText, Setting, SettingCodec,
-    SettingFamily, Tally, read_family_setting, read_setting, read_setting_or_default,
+    Choice, Count, Flag, JsonDocument, Level, OptionalInstant, OptionalText, PlainText, Setting,
+    SettingCodec, SettingFamily, Tally, read_family_setting, read_setting, read_setting_or_default,
     read_stored_setting, reset_family_setting, reset_setting, setting_row, write_family_setting,
     write_setting,
 };
@@ -116,6 +119,10 @@ pub use settings::{
     set_voice_gate_threshold, set_voice_test_text, stored_display_formats, synthesis_defaults,
     take_credentials_key_loss, voice_gate_settings, voice_test_text,
 };
+pub use sign_out_intent::{
+    PendingSignOut, clear_sign_out_intent, move_sign_out_instant, pending_sign_outs,
+    record_sign_out_credentials_forgotten, record_sign_out_intent, sign_out_credentials_forgotten,
+};
 pub use soundboard::{CLIP_SOURCE_SLOT, SoundboardClipsRepo, StoredClip, clip_source_referrer};
 pub use transit::{GlobalTransit, GlobalsExport};
 pub use trigger_instance::{TriggerChanges, TriggerInstanceRepo, TriggerWiring};
@@ -124,7 +131,7 @@ pub use tts_filters::{
     SkipRegex, TtsFiltersRepo, TtsPipelineSettings, UrlMode,
 };
 pub use unit_of_work::StoreChange;
-pub use user_globals::{UserGlobalEntry, UserGlobalKey, UserGlobalsRepo};
+pub use user_globals::{UserGlobalEntry, UserGlobalKey, UserGlobalViewer, UserGlobalsRepo};
 pub use viewer::{Viewer, ViewerMessage, ViewerRepo};
 pub use voice_aliases::VoiceAliasRepo;
 

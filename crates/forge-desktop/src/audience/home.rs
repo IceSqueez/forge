@@ -6,14 +6,15 @@ use panels::GlanceCounts;
 use forge_components::FONT_XL;
 use forge_components::FONT_XXL;
 use forge_components::RevealsFocusIn;
+use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Density, FONT_LG, FONT_MD, FONT_SM, FONT_XS,
     FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, Spacing, card, dropdown, dropdown_row,
     dropdown_surface, empty_state, ghost_button_with_icon, grow_cell, icon, page_frame, pulse_dot,
-    radius, scaled, spacing, sparkline, status_dot, tr,
+    radius, scaled, spacing, sparkline, status_dot, tr, wrap_grid,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Pixels, Rgba,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Pixels, Rems, Rgba,
     ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
@@ -62,7 +63,7 @@ fn jump_targets() -> [Screen; 3] {
     ]
 }
 
-fn event_time_width() -> Pixels {
+fn event_time_width() -> Rems {
     match active_display_formats().clock {
         ClockStyle::TwentyFourHour => EVENT_TIME_W,
         ClockStyle::TwelveHour => EVENT_TIME_W_TWELVE_HOUR,
@@ -73,47 +74,52 @@ const BODY_PAD_V: Pixels = px(22.0);
 const BODY_PAD_H: Pixels = px(28.0);
 
 const HERO_PAD_V: Pixels = px(22.0);
-const HERO_PAD_H: Pixels = px(24.0);
-const HERO_BRAND_BOX: Pixels = px(54.0);
-const HERO_BRAND_FONT: Pixels = px(26.0);
-const HERO_TITLE_FONT: Pixels = FONT_XL;
+const HERO_PAD_H: Rems = design_rems(24.0);
+const HERO_BRAND_BOX: Rems = design_rems(54.0);
+const HERO_BRAND_FONT: Rems = design_rems(26.0);
+const HERO_TITLE_FONT: Rems = FONT_XL;
+
+const HERO_TITLE_MIN_W: Rems = design_rems(200.0);
 
 const JUMP_PAD_H: Pixels = px(18.0);
-const JUMP_ICON_BOX: Pixels = px(34.0);
-const JUMP_ICON_RADIUS: Pixels = px(8.0);
-const JUMP_ICON_GLYPH: Pixels = FONT_LG;
-const JUMP_STAT_FONT: Pixels = FONT_XXL;
-const JUMP_HINT_ARROW: Pixels = px(12.0);
-const JUMP_WARN_ICON: Pixels = px(14.0);
+const JUMP_CARD_MIN_W: Rems = design_rems(200.0);
+const JUMP_CARD_COLUMNS: usize = 3;
+const JUMP_ICON_BOX: Rems = design_rems(34.0);
+const JUMP_ICON_RADIUS: Rems = design_rems(8.0);
+const JUMP_ICON_GLYPH: Rems = FONT_LG;
+const JUMP_STAT_FONT: Rems = FONT_XXL;
+const JUMP_HINT_ARROW: Rems = design_rems(12.0);
+const JUMP_WARN_ICON: Rems = design_rems(14.0);
 
-const CONN_HEADER_PAD_V: Pixels = px(10.0);
+const CONN_HEADER_PAD_V: Rems = design_rems(10.0);
 const CONN_HEADER_PAD_H: Pixels = px(14.0);
-const CONN_HEADER_ICON: Pixels = px(14.0);
+const CONN_HEADER_ICON: Rems = design_rems(14.0);
 const CONN_CELL_PAD_V: Pixels = px(12.0);
 const CONN_CELL_PAD_H: Pixels = px(14.0);
-const CONN_BRAND_DOT: Pixels = px(10.0);
-const CONN_BRAND_DOT_RADIUS: Pixels = px(3.0);
-const CONN_STATUS_DOT: Pixels = px(8.0);
-const CELL_GAP: Pixels = px(1.0);
+const CONN_BRAND_DOT: Rems = design_rems(10.0);
+const CONN_BRAND_DOT_RADIUS: Rems = design_rems(3.0);
+const CONN_STATUS_DOT: Rems = design_rems(8.0);
+const CELL_GAP: Rems = design_rems(1.0);
 const CONN_GRID_COLUMNS: usize = 5;
 
-const HEALTH_ICON: Pixels = px(14.0);
-const HEALTH_LIVE_DOT: Pixels = px(6.0);
+const HEALTH_ICON: Rems = design_rems(14.0);
+const HEALTH_LIVE_DOT: Rems = design_rems(6.0);
 
 const EVENT_ROW_PAD_V: Pixels = px(7.0);
-const EVENT_TIME_W: Pixels = px(60.0);
-const EVENT_TIME_W_TWELVE_HOUR: Pixels = px(84.0);
-const EVENT_DOT: Pixels = px(6.0);
-const EVENT_LIVE_DOT: Pixels = px(6.0);
-const EVENT_HEADER_ICON: Pixels = px(14.0);
+const EVENT_TIME_W: Rems = design_rems(60.0);
+const EVENT_TIME_W_TWELVE_HOUR: Rems = design_rems(84.0);
+const EVENT_DOT: Rems = design_rems(6.0);
+const EVENT_LIVE_DOT: Rems = design_rems(6.0);
+const EVENT_HEADER_ICON: Rems = design_rems(14.0);
 
 const GLANCE_ROW_PAD_V: Pixels = px(5.0);
 const DIVIDER_H: Pixels = BORDER_THIN;
-const GLANCE_HEADER_ICON: Pixels = px(14.0);
+const GLANCE_HEADER_ICON: Rems = design_rems(14.0);
 const RECENT_GROW: f32 = 1.4;
 const GLANCE_GROW: f32 = 1.0;
+const BOTTOM_CARD_MIN_W: Rems = design_rems(240.0);
 
-const EXPORT_MENU_W: Pixels = px(180.0);
+const EXPORT_MENU_W: Rems = design_rems(180.0);
 
 struct JumpCard {
     id: &'static str,
@@ -363,9 +369,10 @@ impl Render for HomeView {
         let bottom = div()
             .w_full()
             .flex()
+            .flex_wrap()
             .gap(spacing(Spacing::Sm, density))
-            .child(grow_cell(recent_card, RECENT_GROW))
-            .child(grow_cell(glance_card, GLANCE_GROW));
+            .child(grow_cell(recent_card, RECENT_GROW).min_w(BOTTOM_CARD_MIN_W))
+            .child(grow_cell(glance_card, GLANCE_GROW).min_w(BOTTOM_CARD_MIN_W));
 
         let content = div()
             .w_full()

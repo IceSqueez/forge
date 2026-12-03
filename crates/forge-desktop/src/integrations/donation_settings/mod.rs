@@ -4,7 +4,7 @@ use std::time::Duration;
 use forge_components::{InputEvent, TextInput, tr};
 use forge_platform_core::{AccountTarget, SavedAccount, TokenCheck};
 use forge_storage::{CredentialsRepo, SettingsRepo, has_credentials_for};
-use gpui::{AppContext as _, Context, Entity, Subscription, Window, px};
+use gpui::{AppContext as _, Context, Entity, Subscription, Window};
 
 use crate::app::async_bridge::{self, ErrorSink, SnapshotWriter, WriteOutcome};
 use forge_host::donation_services::DonationService;
@@ -15,7 +15,7 @@ mod render;
 pub(crate) use problem::{TokenProblem, problem_message};
 pub(crate) use render::remove_confirm;
 
-const TOKEN_FONT_SIZE: gpui::Pixels = px(12.0);
+const TOKEN_FONT_SIZE: gpui::Rems = forge_components::FONT_XS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Busy {

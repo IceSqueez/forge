@@ -22,6 +22,10 @@ use crate::documents::model::{
     ActionDocument, ClipSourceDocument, OverlayDocument, OverlayFileDocument,
 };
 use crate::documents::overlay_configs::check_overlay_configs;
+use crate::documents::overlay_content_backfill::{
+    OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION, OverlayFallbacks, backfill_overlay_content,
+    overlay_content_fallbacks,
+};
 use crate::documents::overlay_files::{place_overlay_files, rewrite_overlay_media};
 use crate::documents::undo::UndoJournal;
 use crate::error::TransferError;
@@ -390,6 +394,30 @@ impl<'a> PackImport<'_, 'a> {
         self.registries.content_schema(local.chain(carried))
     }
 
+    fn backfill_fallbacks(&self) -> Option<OverlayFallbacks> {
+        if self.staged.manifest().schema_version >= OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION {
+            return None;
+        }
+        let stored = self.inventory.overlays.values().map(|overlay| {
+            (
+                overlay.id.as_str(),
+                overlay.kind_id.as_str(),
+                &overlay.config,
+            )
+        });
+        let carried = self.staged.documents().overlays.iter().map(|overlay| {
+            (
+                overlay.id.as_str(),
+                overlay.kind_id.as_str(),
+                &overlay.config,
+            )
+        });
+        Some(overlay_content_fallbacks(
+            self.registries.overlays,
+            stored.chain(carried),
+        ))
+    }
+
     fn clip_held_media(&self) -> BTreeSet<String> {
         self.staged
             .documents()
@@ -653,6 +681,7 @@ impl<'a> PackImport<'_, 'a> {
         let staged = self.staged;
         let schema = self.content_schema();
         let catalog = self.registries.catalog(&schema);
+        let fallbacks = self.backfill_fallbacks();
         let mut linkable = Vec::new();
         for document in &staged.documents().actions {
             let item = key(PackItemKind::Action, document.id.to_string());
@@ -660,6 +689,9 @@ impl<'a> PackImport<'_, 'a> {
                 continue;
             };
             let mut action = action_of(document);
+            if let Some(fallbacks) = &fallbacks {
+                backfill_overlay_content(&mut action.sub_actions, fallbacks);
+            }
             action.id = ulid_id(target.preassigned_id()?)?;
             action.name = target.name.clone();
             catalog

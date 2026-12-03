@@ -270,11 +270,17 @@ async fn a_connecting_latest_page_is_handed_the_live_value_addressed_to_it_alone
 #[tokio::test(start_paused = true)]
 async fn the_live_value_returning_after_a_preview_reaches_every_page_like_the_preview_did() {
     let latest = OverlayId::new("last-donation");
-    let harness = harness(vec![overlay("last-donation", LATEST_KIND)], HashMap::new());
+    let stored = overlay("last-donation", LATEST_KIND);
+    let sample = common::sample_of(&stored);
+    let harness = harness(vec![stored], HashMap::new());
 
-    bounded(harness.service.test_fire(&latest, &common::NeutralSamples))
-        .await
-        .expect("a latest overlay can be test fired");
+    bounded(
+        harness
+            .service
+            .test_fire_sample(&latest, &sample, &common::NeutralSamples),
+    )
+    .await
+    .expect("a latest overlay can be test fired");
     tokio::time::sleep(PREVIEW_HOLD + Duration::from_millis(1)).await;
     bounded(async {
         while harness.sink.delivered().len() < 2 {

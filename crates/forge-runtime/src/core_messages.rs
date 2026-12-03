@@ -115,6 +115,8 @@ pub(crate) const USER_LOGIN_UNSET: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "user_login_unset");
 pub(crate) const USER_LOGIN_EMPTY: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "user_login_empty");
+pub(crate) const USER_NOT_IDENTIFIABLE: MessageCode =
+    MessageCode::from_static(CORE_NAMESPACE, "user_not_identifiable");
 pub(crate) const LOOP_ITERATION_LIMIT: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "loop_iteration_limit");
 pub(crate) const LOOP_ITERATIONS_UNRECORDED: MessageCode =
@@ -260,6 +262,7 @@ pub const CORE_MESSAGES: MessageCatalog = MessageCatalog {
         USER_VARIABLE_NOT_NUMERIC,
         USER_LOGIN_UNSET,
         USER_LOGIN_EMPTY,
+        USER_NOT_IDENTIFIABLE,
         LOOP_ITERATION_LIMIT,
         LOOP_ITERATIONS_UNRECORDED,
         SUBSTRING_START_OUT_OF_RANGE,
@@ -546,6 +549,10 @@ pub(crate) fn user_login_empty() -> MessageRef {
     MessageRef::new(USER_LOGIN_EMPTY)
 }
 
+pub(crate) fn user_not_identifiable(login: &str) -> MessageRef {
+    MessageRef::new(USER_NOT_IDENTIFIABLE).with_arg(NAME_ARG, verbatim(login))
+}
+
 pub(crate) fn loop_iteration_limit(limit: i64, items: usize) -> MessageRef {
     MessageRef::new(LOOP_ITERATION_LIMIT)
         .with_arg(LIMIT_ARG, limit)
@@ -762,6 +769,7 @@ mod tests {
             user_variable_not_numeric(),
             user_login_unset("v"),
             user_login_empty(),
+            user_not_identifiable("x"),
             loop_iteration_limit(1, 2),
             loop_iterations_unrecorded(1, 2),
             substring_start_out_of_range(1, 2),

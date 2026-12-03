@@ -14,6 +14,12 @@ use forge_types::PlatformId;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;
 
+#[derive(Clone, Copy)]
+enum CredentialRelease {
+    SignOut,
+    Reauthorize,
+}
+
 impl IntegrationDetail {
     pub(super) fn open_connect_flow(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         let launch = ConnectFlowLaunch {
@@ -92,6 +98,9 @@ impl IntegrationDetail {
 
     pub(super) fn adopt_builtin(&mut self, object: BuiltinObject, cx: &mut Context<Self>) {
         self.ports = BuiltinPorts::from_object(object);
+        let status = Arc::clone(&self.ports.status);
+        self.limitations
+            .update(cx, |limitations, cx| limitations.set_status(status, cx));
         self.sign_in.connect = None;
         let source = self.ports.quick_action_source();
         self.quick.update(cx, |panel, cx| panel.rebind(source, cx));
@@ -103,11 +112,23 @@ impl IntegrationDetail {
     }
 
     pub(super) fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.release_credentials(CredentialRelease::SignOut, cx);
+    }
+
+    pub(super) fn reauthorize(&mut self, cx: &mut Context<Self>) {
+        self.release_credentials(CredentialRelease::Reauthorize, cx);
+    }
+
+    fn release_credentials(&mut self, release: CredentialRelease, cx: &mut Context<Self>) {
         if self.live.signing_out {
             return;
         }
         let Some(entry) = self.services.sign_out.entry(self.ports.status.id()) else {
             return;
+        };
+        let entry = match release {
+            CredentialRelease::SignOut => entry,
+            CredentialRelease::Reauthorize => entry.keeping_platform_data(),
         };
         let control = self.ports.control.clone();
         self.live.signing_out = true;
@@ -119,13 +140,19 @@ impl IntegrationDetail {
                 this.live.signing_out = false;
                 match result {
                     Ok(outcome) => {
-                        if outcome == SignOutOutcome::StillConnected {
+                        let warning = match outcome {
+                            SignOutOutcome::Disconnected => None,
+                            SignOutOutcome::StillConnected => {
+                                Some("integration_sign_out_still_connected")
+                            }
+                            SignOutOutcome::DataErasurePending => {
+                                Some("integration_sign_out_data_erasure_pending")
+                            }
+                        };
+                        if let Some(key) = warning {
                             cx.push_toast(
                                 ToastKind::Warn,
-                                tr!(
-                                    "integration_sign_out_still_connected",
-                                    name = this.shown.display_name.clone()
-                                ),
+                                tr!(key, name = this.shown.display_name.clone()),
                             );
                         }
                         this.apply_signed_out(cx);

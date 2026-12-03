@@ -7,6 +7,7 @@ use forge_components::FONT_LABEL;
 use forge_components::FONT_MICRO;
 use forge_components::FONT_XXS;
 use forge_components::Spacing;
+use forge_components::design_rems;
 use forge_components::spacing;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -22,8 +23,8 @@ use forge_discord::{DiscordClient, DiscordSendHealth, WebhookPost};
 use forge_runtime::EventBus;
 use forge_storage::ActionRepo;
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, EventEmitter, Pixels, Point, Rgba, Subscription, Task,
-    Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Entity, EventEmitter, Pixels, Point, Rems, Rgba, Subscription,
+    Task, Window, div, prelude::*, px,
 };
 use time::OffsetDateTime;
 
@@ -51,50 +52,50 @@ const HERO_PAD_V: Pixels = px(14.0);
 const HERO_PAD_H: Pixels = px(18.0);
 const HERO_GAP: Pixels = px(14.0);
 const HERO_MARGIN_B: Pixels = px(14.0);
-const HERO_TILE: Pixels = px(40.0);
-const HERO_TILE_RADIUS: Pixels = px(10.0);
-const HERO_GLYPH: Pixels = px(20.0);
-const HERO_TITLE_FS: Pixels = FONT_HERO;
-const HERO_BLURB_MT: Pixels = px(1.0);
+const HERO_TILE: Rems = design_rems(40.0);
+const HERO_TILE_RADIUS: Rems = design_rems(10.0);
+const HERO_GLYPH: Rems = design_rems(20.0);
+const HERO_TITLE_FS: Rems = FONT_HERO;
+const HERO_BLURB_MT: Rems = design_rems(1.0);
 
-const COUNT_TILE: Pixels = px(26.0);
-const COUNT_TILE_RADIUS: Pixels = px(7.0);
-const COUNT_GLYPH: Pixels = px(13.0);
+const COUNT_TILE: Rems = design_rems(26.0);
+const COUNT_TILE_RADIUS: Rems = design_rems(7.0);
+const COUNT_GLYPH: Rems = design_rems(13.0);
 const COUNT_GAP: Pixels = px(8.0);
-const COUNT_VALUE_FS: Pixels = FONT_XS;
-const COUNT_SUB_FS: Pixels = FONT_MICRO;
+const COUNT_VALUE_FS: Rems = FONT_XS;
+const COUNT_SUB_FS: Rems = FONT_MICRO;
 
 const STAT_MARGIN_B: Pixels = px(14.0);
 
 const COLUMN_GAP: Pixels = px(12.0);
 const COLUMN_FLEX: f32 = 1.0;
 
-const SECTION_HINT_FS: Pixels = FONT_MICRO;
+const SECTION_HINT_FS: Rems = FONT_MICRO;
 
 const ROW_PAD_V: Pixels = px(9.0);
 const ROW_PAD_H: Pixels = px(12.0);
 const ROW_GAP: Pixels = px(9.0);
-const ROW_GLYPH: Pixels = px(13.0);
-const ROW_NAME_MIN_W: Pixels = px(78.0);
-const ROW_NAME_FS: Pixels = FONT_XS;
-const ROW_SUMMARY_FS: Pixels = FONT_LABEL;
-const ROW_DOT: Pixels = px(6.0);
-const KIND_BADGE_FS: Pixels = FONT_BADGE;
-const POST_TIME_FS: Pixels = FONT_XXS;
+const ROW_GLYPH: Rems = design_rems(13.0);
+const ROW_NAME_MIN_W: Rems = design_rems(78.0);
+const ROW_NAME_FS: Rems = FONT_XS;
+const ROW_SUMMARY_FS: Rems = FONT_LABEL;
+const ROW_DOT: Rems = design_rems(6.0);
+const KIND_BADGE_FS: Rems = FONT_BADGE;
+const POST_TIME_FS: Rems = FONT_XXS;
 const EMPTY_PAD_V: Pixels = px(14.0);
 
-const ADD_BAR_GLYPH: Pixels = px(13.0);
+const ADD_BAR_GLYPH: Rems = design_rems(13.0);
 
-const FOOTER_FS: Pixels = FONT_XXS;
-const FOOTER_DOT: Pixels = px(6.0);
+const FOOTER_FS: Rems = FONT_XXS;
+const FOOTER_DOT: Rems = design_rems(6.0);
 const FOOTER_PAD_V: Pixels = px(7.0);
 const FOOTER_PAD_H: Pixels = px(14.0);
-const FOOTER_MT: Pixels = px(14.0);
+const FOOTER_MT: Rems = design_rems(14.0);
 const FOOTER_SEPARATOR: &str = "·";
 
 const HEADER_GAP: Pixels = px(5.0);
-const HEADER_GLYPH: Pixels = px(13.0);
-const HEADER_FS: Pixels = FONT_LABEL;
+const HEADER_GLYPH: Rems = design_rems(13.0);
+const HEADER_FS: Rems = FONT_LABEL;
 
 const NO_VALUE: &str = "-";
 const SUMMARY_INLINE_LIMIT: usize = 42;

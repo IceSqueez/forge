@@ -9,6 +9,7 @@ use crate::batch::insert_rows;
 use crate::codec::epoch::{from_epoch_ms, to_epoch_ms};
 use crate::error::SqliteStorageError;
 use crate::pool::SqlitePools;
+use crate::repos::provisional_adoption::{adopt_sighting, any_provisional};
 
 const VIEWER_COLUMNS: usize = 6;
 
@@ -27,7 +28,7 @@ macro_rules! viewer_upsert_on_conflict {
 }
 
 struct ViewerTally<'a> {
-    platform: &'static str,
+    platform: PlatformId,
     viewer_id: &'a str,
     username: &'a str,
 }
@@ -125,6 +126,12 @@ impl ViewerRepo for SqliteViewerRepo {
         username: &str,
     ) -> Result<(), StorageError> {
         let now_ms = to_epoch_ms(OffsetDateTime::now_utc());
+        let mut tx = self
+            .db
+            .writer()
+            .begin()
+            .await
+            .map_err(SqliteStorageError::Sqlx)?;
         sqlx::query(concat!(
             "INSERT INTO viewers (",
             viewer_columns!(),
@@ -136,9 +143,13 @@ impl ViewerRepo for SqliteViewerRepo {
         .bind(username)
         .bind(now_ms)
         .bind(now_ms)
-        .execute(self.db.writer())
+        .execute(&mut *tx)
         .await
         .map_err(SqliteStorageError::Sqlx)?;
+        if any_provisional(&mut tx).await? {
+            adopt_sighting(&mut tx, platform, viewer_id, username).await?;
+        }
+        tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
         Ok(())
     }
 
@@ -148,9 +159,9 @@ impl ViewerRepo for SqliteViewerRepo {
         }
         let now_ms = to_epoch_ms(OffsetDateTime::now_utc());
         let mut tallies: Vec<ViewerTally<'_>> = Vec::new();
-        let mut positions: HashMap<(&str, &str), usize> = HashMap::new();
+        let mut positions: HashMap<(PlatformId, &str), usize> = HashMap::new();
         for message in messages {
-            let key = (message.platform.as_str(), message.viewer_id.as_str());
+            let key = (message.platform, message.viewer_id.as_str());
             match positions.get(&key) {
                 Some(&position) => {
                     let tally = &mut tallies[position];
@@ -181,7 +192,7 @@ impl ViewerRepo for SqliteViewerRepo {
             &tallies,
             |values, tally| {
                 values
-                    .push_bind(tally.platform)
+                    .push_bind(tally.platform.as_str())
                     .push_bind(tally.viewer_id)
                     .push_bind(tally.username)
                     .push_bind(now_ms)
@@ -190,6 +201,11 @@ impl ViewerRepo for SqliteViewerRepo {
             },
         )
         .await?;
+        if any_provisional(&mut tx).await? {
+            for tally in &tallies {
+                adopt_sighting(&mut tx, tally.platform, tally.viewer_id, tally.username).await?;
+            }
+        }
         tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
         Ok(())
     }

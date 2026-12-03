@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use forge_durable::{sync_dir, sync_parent};
+use forge_durable::{sync_dir, sync_parent, write_atomically};
 use forge_paths::credentials_key_path_in;
-use forge_storage::DATABASE_FILE_NAME;
+use forge_storage::{DATABASE_FILE_NAME, RESTORE_AGE_OUT_MARKER_FILE_NAME};
 use forge_update::update_in_flight;
 
 use crate::bundle::durable_fs::{
@@ -144,6 +144,7 @@ fn commit(data_dir: &Path, mut journal: RestoreJournal) -> Result<RestoreOutcome
     if journal.phase != RestorePhase::Committed {
         journal.advance(data_dir, RestorePhase::Committed)?;
     }
+    request_age_out(data_dir, &journal.snapshot_dir)?;
     RestoreMarker::clear(data_dir)?;
     RestoreJournal::clear(data_dir)?;
     if let Err(error) = remove_dir_all_if_present(&journal.staging_dir) {
@@ -152,6 +153,27 @@ fn commit(data_dir: &Path, mut journal: RestoreJournal) -> Result<RestoreOutcome
     Ok(RestoreOutcome::Applied {
         pre_restore_snapshot: journal.snapshot_dir,
     })
+}
+
+fn request_age_out(data_dir: &Path, pre_restore_snapshot: &Path) -> Result<(), TransferError> {
+    let pre_restore_name = match pre_restore_snapshot
+        .file_name()
+        .and_then(|name| name.to_str())
+    {
+        Some(name) => name,
+        None => {
+            tracing::warn!(
+                path = %pre_restore_snapshot.display(),
+                "pre-restore copy has no UTF-8 name; it keeps its platform data"
+            );
+            ""
+        }
+    };
+    write_atomically(
+        &data_dir.join(RESTORE_AGE_OUT_MARKER_FILE_NAME),
+        pre_restore_name.as_bytes(),
+    )?;
+    Ok(())
 }
 
 fn start_rollback(
@@ -236,5 +258,48 @@ fn blocked(path: &Path) -> TransferError {
 fn failed(error: &TransferError) -> RestoreRollback {
     RestoreRollback::Failed {
         error: error.to_string(),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    use forge_paths::BACKUPS_DIR_NAME;
+
+    use super::*;
+    use crate::bundle::category::BackupCategory;
+
+    fn committed_journal(data_dir: &Path, snapshot_name: &OsStr) -> RestoreJournal {
+        RestoreJournal {
+            format: 1,
+            phase: RestorePhase::Committed,
+            staging_dir: restore_staging_root(data_dir).join("staged"),
+            snapshot_dir: data_dir.join(BACKUPS_DIR_NAME).join(snapshot_name),
+            credentials_key: credentials_key_path_in(data_dir),
+            original_key: false,
+            staged_entries: Vec::new(),
+            staged_key: false,
+            categories: BackupCategory::all(),
+        }
+    }
+
+    #[test]
+    fn a_commit_whose_pre_restore_dir_name_is_not_utf8_still_requests_the_live_age_out() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let snapshot_name = OsStr::from_bytes(b"forge-pre-restore-\xff");
+
+        let outcome = commit(
+            data_dir.path(),
+            committed_journal(data_dir.path(), snapshot_name),
+        );
+
+        let marker = std::fs::read(data_dir.path().join(RESTORE_AGE_OUT_MARKER_FILE_NAME));
+        assert!(
+            matches!(outcome, Ok(RestoreOutcome::Applied { .. })),
+            "{outcome:?}"
+        );
+        assert_eq!(marker.unwrap(), b"");
     }
 }

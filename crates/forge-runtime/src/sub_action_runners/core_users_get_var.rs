@@ -5,12 +5,14 @@ use forge_registry::{
     ConfigProblem, ConfigSpec, ProducedVariable, RunContext, StepCatalogEntry, StepTimer,
     SubActionCategory, SubActionIo, SubActionRunner, TextEditor, TextField, TypedField,
 };
-use forge_storage::{GlobalsRepo, UserGlobalKey, UserGlobalsRepo};
+use forge_storage::{GlobalsRepo, UserGlobalsRepo};
 use forge_types::{
     ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, strip_var_decoration,
 };
 
-use super::core_users_shared::{USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login};
+use super::core_users_shared::{
+    USER_LOGIN, VAR_NAME, read_user_global, resolve_broadcaster_id, resolve_user_login,
+};
 use crate::core_messages;
 
 const INTO_VAR_KEY: &str = "into_var";
@@ -132,11 +134,15 @@ impl SubActionRunner for CoreUsersGetVarRunner {
                 }
             };
 
-        let (outcome, updated_stack) = match self
-            .user_globals
-            .get(&UserGlobalKey::new(&broadcaster_id, &user_login, &var_name))
-            .await
-        {
+        let stored = read_user_global(
+            &broadcaster_id,
+            &user_login,
+            &var_name,
+            ctx.arg_stack,
+            self.user_globals.as_ref(),
+        )
+        .await;
+        let (outcome, updated_stack) = match stored {
             Ok(Some(value)) => {
                 let new_stack = ctx.arg_stack.clone().set(into_var, value);
                 (SubActionOutcome::Success, Some(new_stack))
@@ -146,10 +152,7 @@ impl SubActionRunner for CoreUsersGetVarRunner {
                 let new_stack = ctx.arg_stack.clone().set(into_var, fallback);
                 (SubActionOutcome::Success, Some(new_stack))
             }
-            Err(e) => (
-                SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
-                None,
-            ),
+            Err(reason) => (SubActionOutcome::Failed(reason.into()), None),
         };
 
         (timer.finish(outcome), updated_stack)

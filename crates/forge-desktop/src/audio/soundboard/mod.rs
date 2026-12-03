@@ -2,6 +2,7 @@ use forge_components::FONT_LABEL;
 use forge_components::FONT_MICRO;
 use forge_components::TINT_BORDER_ALPHA;
 use forge_components::TINT_FILL_ALPHA;
+use forge_components::design_rems;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use forge_soundboard::{ClipLibrary, SoundboardPlayer};
 use forge_storage::SettingsRepo;
 use forge_types::ClipId;
 use gpui::{
-    App, Context, Entity, EventEmitter, Pixels, SharedString, Subscription, Task, Window, div,
+    App, Context, Entity, EventEmitter, Rems, SharedString, Subscription, Task, Window, div,
     prelude::*, px,
 };
 
@@ -53,12 +54,12 @@ pub(crate) use categories::{category_color, category_label};
 pub(crate) use editor::audio_dialog_extensions;
 pub(crate) use labels::field_lite_label;
 
-const SCROLL_PAD_X: Pixels = px(22.0);
-const SCROLL_PAD_Y: Pixels = px(18.0);
-const SECTION_GAP: Pixels = px(14.0);
-const LABEL_FS: Pixels = FONT_LABEL;
-const HOTKEY_FS: Pixels = FONT_MICRO;
-const SMALL_GLYPH: Pixels = px(10.0);
+const SCROLL_PAD_X: gpui::Pixels = px(22.0);
+const SCROLL_PAD_Y: gpui::Pixels = px(18.0);
+const SECTION_GAP: gpui::Pixels = px(14.0);
+const LABEL_FS: Rems = FONT_LABEL;
+const HOTKEY_FS: Rems = FONT_MICRO;
+const SMALL_GLYPH: gpui::Rems = design_rems(10.0);
 
 #[derive(Clone)]
 struct SoundboardHandles {

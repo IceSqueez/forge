@@ -1,4 +1,5 @@
 use super::IntegrationDetail;
+use crate::integrations::integration_catalog::chat_platform_of;
 use crate::shared::user_text::resolve_message;
 use forge_components::{
     ActivePresentation, BORDER_THIN, CTA_HOVER_ALPHA, ConfirmTone, Density, FONT_SM, FONT_XS,
@@ -7,6 +8,7 @@ use forge_components::{
 };
 use forge_host::integration_catalog::declaration_of;
 use forge_platform_core::{ConnectionState, CredentialState, HeaderAction, SignInRoute};
+use forge_storage::PLATFORM_DATA_RETENTION_DAYS;
 use gpui::{AnyElement, App, ClickEvent, Context, Rgba, Window, div, prelude::*, px};
 
 pub(super) const CREDENTIAL_RECOVERY_SELECTOR: &str = "credential-recovery";
@@ -39,7 +41,7 @@ impl IntegrationDetail {
     ) -> impl IntoElement + use<> {
         let card = confirm_modal(
             tr!("integration_disconnect_title"),
-            tr!("builtin_disconnect_confirm_hint"),
+            self.disconnect_hint(),
             ConfirmTone::Warning,
             palette,
         )
@@ -64,6 +66,23 @@ impl IntegrationDetail {
             })
     }
 
+    pub(super) fn disconnect_hint(&self) -> String {
+        let id = self.ports.status.id();
+        let name = self.shown.display_name.clone();
+        let signs_out_of_platform = chat_platform_of(id).is_some();
+        match self.services.sign_out.entry(id) {
+            Some(entry) if signs_out_of_platform && entry.erases_platform_data() => {
+                tr!("integration_sign_out_erase_hint", name = name)
+            }
+            Some(_) if signs_out_of_platform => tr!(
+                "integration_sign_out_age_out_hint",
+                name = name,
+                days = PLATFORM_DATA_RETENTION_DAYS
+            ),
+            _ => tr!("builtin_disconnect_confirm_hint"),
+        }
+    }
+
     pub(super) fn needed_credential_recovery(&self) -> Option<CredentialRecovery> {
         let route = declaration_of(self.ports.status.id())?.sign_in;
         credential_recovery(route, self.shown.credential)
@@ -82,7 +101,7 @@ impl IntegrationDetail {
                 self.on_header_action(HeaderAction::Settings, window, cx)
             }
             CredentialRecovery::ReplaceCredentials | CredentialRecovery::SignInAgain => {
-                self.sign_out(cx)
+                self.reauthorize(cx)
             }
         }
     }

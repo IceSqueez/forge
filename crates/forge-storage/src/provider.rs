@@ -12,7 +12,7 @@ use crate::{
     UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
 
-pub const EXPECTED_SCHEMA_VERSION: u32 = 86;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 87;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
 pub const RESTORE_AGE_OUT_MARKER_FILE_NAME: &str = "restore-age-out-pending";

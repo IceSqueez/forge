@@ -135,7 +135,7 @@ reqwest = { version = "0.13", features = [
 
 obws = { version = "0.15", features = ["events"] }
 
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Win32_Media_Speech",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",

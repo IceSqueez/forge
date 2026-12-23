@@ -51,8 +51,8 @@ mod tests {
     const WIDE: u32 = 0o644;
     const PERMISSION_BITS: u32 = 0o777;
 
-    fn mode_of(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().permissions().mode() & PERMISSION_BITS
+    fn mode_of(path: &Path) -> std::io::Result<u32> {
+        Ok(fs::metadata(path)?.permissions().mode() & PERMISSION_BITS)
     }
 
     fn url_of(path: &Path) -> String {
@@ -66,7 +66,7 @@ mod tests {
 
         restrict_database_files(&url_of(&database)).unwrap();
 
-        assert_eq!(mode_of(&database), OWNER_ONLY);
+        assert_eq!(mode_of(&database).unwrap(), OWNER_ONLY);
     }
 
     #[test]
@@ -85,7 +85,7 @@ mod tests {
 
         restrict_database_files(&url_of(&database)).unwrap();
 
-        assert_eq!(units.map(|unit| mode_of(&unit)), [OWNER_ONLY; 3]);
+        assert_eq!(units.map(|unit| mode_of(&unit).unwrap()), [OWNER_ONLY; 3]);
     }
 
     #[test]

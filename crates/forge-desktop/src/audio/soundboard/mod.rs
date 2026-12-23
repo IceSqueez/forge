@@ -21,12 +21,12 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::app::async_bridge::{BridgeFlow, drain_events};
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::audio::clip_editor::ClipEditor;
 use crate::audio::clip_key_state::ClipKeyState;
 use crate::integrations::hub_crumb::{core_category, hub_crumb};
+use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 
 mod adoption;
 mod categories;

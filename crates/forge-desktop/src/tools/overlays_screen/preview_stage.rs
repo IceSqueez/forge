@@ -24,8 +24,8 @@ use gpui::{
     fill, point, prelude::*, px, size,
 };
 
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, ErrorSink};
 
 use super::OverlaysView;
 use super::event_wiring::{self, LinkedActions};

@@ -3,11 +3,11 @@ mod filter_bar;
 mod inspect;
 mod table;
 
-use crate::app::async_bridge::{self, KeyedSnapshotWriters, Loadable, WriteOutcome};
-use crate::app::error::DesktopError;
-use crate::app::navigable_list::{ListCursor, ListStep, NavigableList};
 use crate::automation::globals::{Global, Globals, GlobalsFilter};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, KeyedSnapshotWriters, Loadable, WriteOutcome};
+use crate::ui_base::error::DesktopError;
+use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList};
 use editor::{EditorMode, GlobalDraft, GlobalEditor, GlobalEditorEvent};
 use forge_components::design_rems;
 use forge_components::{

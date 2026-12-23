@@ -1,8 +1,8 @@
 use super::ServerConsoleView;
-use crate::app::async_bridge::{self, ErrorSink};
-use crate::app::navigation::{NavRequested, Screen, SettingsSection};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_restart::restart_ignoring_disabled;
+use crate::ui_base::async_bridge::{self, ErrorSink};
+use crate::ui_base::navigation::{NavRequested, Screen, SettingsSection};
 use forge_components::{
     ActivePresentation, Density, FONT_XXS, ForgePalette, Icon, KeyActivated, Spacing,
     ghost_button_with_icon, spacing, tr,

@@ -9,11 +9,11 @@ use gpui::{
 };
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge;
 use crate::data_flows::backup_passphrase_modal::{
     BackupPassphraseEvent, BackupPassphraseModal, PassphrasePurpose,
 };
 use crate::data_flows::backup_schedule::{KeyFailure, KeyWork, outdated_schedule_key, store_key};
+use crate::ui_base::async_bridge;
 
 pub(crate) struct ScheduleKeyRenewed(pub(crate) ScheduleKey);
 

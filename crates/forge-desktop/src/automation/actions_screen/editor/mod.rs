@@ -55,7 +55,7 @@ pub(in crate::automation::actions_screen) enum ActionEditorEvent {
     EditAction(Action),
     OpenHistory,
     ExportPack(ActionId),
-    Navigate(crate::app::navigation::Screen),
+    Navigate(crate::ui_base::navigation::Screen),
 }
 
 struct StepChoices {

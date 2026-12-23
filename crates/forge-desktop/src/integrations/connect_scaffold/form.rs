@@ -18,7 +18,7 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, ErrorSink};
+use crate::ui_base::async_bridge::{self, ErrorSink};
 
 const BOX_TEXT_SIZE: Rems = FONT_XS;
 const BOX_PAD_V: Pixels = px(7.0);

@@ -1,12 +1,12 @@
-use crate::app::async_bridge::{KeyedSnapshotWriters, Loadable, WriteOutcome};
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::automation::actions_screen::config_problem_text::config_problem_text;
 use crate::integrations::integration_catalog::{catalog_text, tint_color};
 use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch};
 use crate::shared::config_form::{CollectionChoices, ConfigField};
 use crate::shared::picker_favorites::{StoredFavorites, TRIGGER_FAVORITES};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{KeyedSnapshotWriters, Loadable, WriteOutcome};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 use forge_components::FONT_BADGE;
 use forge_components::FONT_META;
 use forge_components::FONT_SM;

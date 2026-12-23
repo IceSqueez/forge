@@ -8,12 +8,12 @@ use forge_transfer::{
 use gpui::{ClickEvent, Context, Entity, Subscription, Window, div, prelude::*};
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge::{self, DialogFilter};
 use crate::data_flows::import_busy::{busy_overlay, refuse_while_busy};
 use crate::data_flows::restore_close::RestoreClose;
 use crate::data_flows::restore_confirm::{ConfirmCard, ConfirmFacts};
 use crate::data_flows::restore_passphrase_modal::{RestorePassphraseEvent, RestorePassphraseModal};
 use crate::data_flows::restore_problem::RestoreProblem;
+use crate::ui_base::async_bridge::{self, DialogFilter};
 
 pub(crate) const LEGACY_ARCHIVE_DIALOG_EXTENSION: &str = "gz";
 

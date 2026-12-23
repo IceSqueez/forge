@@ -9,7 +9,7 @@ use forge_storage::{JsonDocument, Setting, SettingsRepo, read_stored_setting, wr
 use gpui::{App, AppContext, Context, Entity, Global, SharedString, Subscription};
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
+use crate::ui_base::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 
 #[derive(Clone, Copy)]
 pub(crate) struct FavoritesList {

@@ -1,9 +1,9 @@
 use super::IntegrationDetail;
-use crate::app::async_bridge;
-use crate::app::navigation::{NavRequested, Screen};
 use crate::integrations::integration_extensions::{DetailExtension, has_extension};
 use crate::integrations::obs_credentials_form::ObsConnected;
 use crate::integrations::obs_settings_modal::{ObsSettingsModal, ObsSettingsModalEvent};
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigation::{NavRequested, Screen};
 use forge_components::focus_inside_modal;
 use forge_components::{PushToast, ToastKind, tr};
 use forge_platform_core::{ControlFailure, HeaderAction};

@@ -1,7 +1,7 @@
-use crate::app::async_bridge::{BridgeFlow, drain_subscription};
 use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::resolve_user_text;
+use crate::ui_base::async_bridge::{BridgeFlow, drain_subscription};
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::design_rems;
 use forge_components::{
@@ -270,7 +270,7 @@ impl TestRunModal {
 
         let dispatch_root = super::dispatch::manual_test_root(action_id);
         let dispatched = dispatch_root.id;
-        let reply = crate::app::async_bridge::on_runtime(&rt_handle, async move {
+        let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
             super::dispatch::dispatch_test_run(
                 &scheduler,
                 &bus,

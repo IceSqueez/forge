@@ -23,8 +23,8 @@ use gpui::{
     div, prelude::*,
 };
 
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 const MODE_SELECT_W: Rems = design_rems(200.0);
 const NUMBER_INPUT_W: Rems = design_rems(96.0);

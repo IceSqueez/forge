@@ -8,9 +8,9 @@ use self::rename::RenameState;
 pub(super) use self::render::RowMenu;
 use super::ScriptDeps;
 use super::console::{LogTag, ScriptConsole, push_line};
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::navigable_list::ListCursor;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::navigable_list::ListCursor;
 use forge_components::{
     ActivePresentation, Confirm, FONT_XS, Icon, Radius, SearchState, TextInput, tr,
 };

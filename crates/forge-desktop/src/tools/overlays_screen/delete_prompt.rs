@@ -7,8 +7,8 @@ use forge_storage::OverlayId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
 use super::{OverlayProblem, OverlaysView};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 
 pub(super) struct PendingDelete {

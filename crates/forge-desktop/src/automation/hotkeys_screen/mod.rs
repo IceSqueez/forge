@@ -17,18 +17,18 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::app::actions::SHORTCUTS;
-use crate::app::async_bridge::{
-    self, BridgeFlow, Loadable, SnapshotWriter, WriteOutcome, drain_events,
-};
-use crate::app::navigable_list::ListCursor;
-use crate::app::navigation::NavRequested;
 use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::automation::combo_capture::ComboCapture;
 use crate::automation::combo_conflict::{ClipKey, clip_keys, combo_holder};
 use crate::automation::shortcut_overrides::{ShortcutOverrides, load_overrides, save_overrides};
 use crate::integrations::hub_crumb::hub_crumb;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::actions::SHORTCUTS;
+use crate::ui_base::async_bridge::{
+    self, BridgeFlow, Loadable, SnapshotWriter, WriteOutcome, drain_events,
+};
+use crate::ui_base::navigable_list::ListCursor;
+use crate::ui_base::navigation::NavRequested;
 use forge_components::PushToast;
 use forge_host::integrations::BuiltinObject;
 use forge_hotkey::HotkeyReconciler;

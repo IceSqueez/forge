@@ -62,12 +62,12 @@ use gpui::{
     px,
 };
 
-use crate::app::navigable_list::ListCursor;
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::integrations::hub_crumb::{core_category, hub_crumb};
 use crate::shared::picker_favorites::StoredFavorites;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::navigable_list::ListCursor;
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 use forge_components::PushToast;
 use forge_host::audio_router::AudioRouter;
 

@@ -1,8 +1,8 @@
 use super::{MappingRow, MidiScreenView};
-use crate::app::async_bridge::{self, Loadable, WriteOutcome};
 use crate::automation::midi_mapping_modal::MappingDraft;
 use crate::automation::midi_signal::MidiSignal;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable, WriteOutcome};
 use forge_components::{PushToast, ToastKind, tr};
 use forge_midi::vocabulary::event_kinds::INPUT_PREFIX;
 use forge_storage::{

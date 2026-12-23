@@ -32,7 +32,7 @@ pub(crate) fn decide_start(args: impl IntoIterator<Item = OsString>) -> StartDec
         LaunchRole::Candidate => StartDecision::Boot {
             deferred_error: None,
         },
-        LaunchRole::Regular => regular_start(&crate::app::app_paths::app_paths().data_dir()),
+        LaunchRole::Regular => regular_start(&crate::ui_base::app_paths::app_paths().data_dir()),
     }
 }
 

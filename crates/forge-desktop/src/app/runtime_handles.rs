@@ -23,7 +23,7 @@ pub(crate) struct RuntimeHandles {
         Option<crate::tools::overlay_build_failure::OverlayBuildFailure>,
     pub(crate) boot_warnings: forge_host::boot_warnings::BootWarnings,
     pub(crate) server_unavailable: Option<crate::shared::repo_failure::RepoFailure>,
-    pub(crate) stay_awake: crate::app::stay_awake::StayAwakeSetting,
+    pub(crate) stay_awake: crate::ui_base::stay_awake::StayAwakeSetting,
     pub(crate) first_run: crate::app::first_run::FirstRun,
     pub(crate) core: CoreHandles,
     pub(crate) automation: AutomationHandles,

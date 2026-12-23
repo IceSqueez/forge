@@ -19,8 +19,8 @@ use gpui::{
 };
 
 use super::IntegrationsHubView;
-use crate::app::navigation::Screen;
-use crate::app::titlebar::brand_mark;
+use crate::ui_base::brand_mark::brand_mark;
+use crate::ui_base::navigation::Screen;
 
 const COLUMN_WIDTH: Rems = design_rems(1040.0);
 const COLUMN_MAX_FRACTION: f32 = 0.94;

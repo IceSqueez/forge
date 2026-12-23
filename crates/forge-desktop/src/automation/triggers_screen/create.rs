@@ -1,10 +1,10 @@
 use super::choice_feed::{ChoiceFeed, ChoiceHost, start_option_choices};
 use super::{Platform, TriggerInstanceRow, TriggerScreenDeps, on_repo_error, save_then_list};
-use crate::app::async_bridge;
 use crate::automation::trigger_fill_form::{
     TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed,
 };
 use crate::shared::picker_favorites::{StoredFavorites, bind_picker, follow_picker_event};
+use crate::ui_base::async_bridge;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GlyphArt, GridPicker, GridPickerArt, GridPickerConfig,

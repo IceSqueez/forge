@@ -235,7 +235,7 @@ impl ChatComposer {
         let fallback = pending.clone();
         self.in_flight = Some(plan.message);
 
-        let reply = crate::app::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
             let subscription = bus.subscribe();
             for request in requests {
                 bus.publish(request);

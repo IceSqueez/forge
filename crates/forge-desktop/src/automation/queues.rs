@@ -6,13 +6,13 @@ mod subheader;
 
 pub(crate) use queue_card::running_pill;
 
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::navigation::NavRequested;
-use crate::app::window_presence::PresenceGate;
 use crate::automation::queue_health::QueueHealth;
 use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::window_presence::PresenceGate;
 use edit_modal::{EditQueueEvent, EditQueueModal, QueueDraft};
 use forge_components::design_rems;
 use forge_components::{

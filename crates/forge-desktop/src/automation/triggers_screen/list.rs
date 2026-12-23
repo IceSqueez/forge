@@ -1,8 +1,8 @@
 use super::*;
-use crate::app::async_bridge;
-use crate::app::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
 use crate::integrations::integration_switch::{category_inactive_badge, inactive_badge};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
 use forge_components::OverflowRevealingFocus;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::SEARCH_FIELD_WIDTH;

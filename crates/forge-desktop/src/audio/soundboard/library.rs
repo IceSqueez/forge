@@ -16,8 +16,8 @@ use super::categories::{category_color, category_glyph};
 use super::labels::section_label;
 use super::pad::{PAD_GLYPH, pad_grid};
 use super::{SMALL_GLYPH, SoundboardHandles};
-use crate::app::async_bridge;
 use crate::audio::clip_messages::failure_message;
+use crate::ui_base::async_bridge;
 
 const SUBLABEL_MT: gpui::Pixels = px(3.0);
 
@@ -48,7 +48,7 @@ impl SoundboardLibrary {
         async_bridge::run_blocking(
             &self.handles.rt_handle,
             move || {
-                let data_dir = crate::app::app_paths::app_paths().data_dir();
+                let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
                 let available = builtin_availability(&data_dir);
                 available
                     .into_iter()
@@ -73,7 +73,7 @@ impl SoundboardLibrary {
         async_bridge::run_async(
             &self.handles.rt_handle,
             async move {
-                let data_dir = crate::app::app_paths::app_paths().data_dir();
+                let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
                 let Some(path) = resolve_builtin_path(&data_dir, &builtin_id) else {
                     return Err(SoundboardError::SourceMissing(name));
                 };

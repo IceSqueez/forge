@@ -1,6 +1,4 @@
 use super::{QuickActionSource, QuickActionsPanel, QuickActionsPanelEvent, accent_color};
-use crate::app::async_bridge;
-use crate::app::navigation::Screen;
 use crate::automation::run_history_modal::{
     RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
 };
@@ -9,6 +7,8 @@ use crate::integrations::integration_quick_action_modal::{
     QuickActionModal, QuickActionModalEvent,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigation::Screen;
 use forge_components::focus_inside_modal;
 use forge_components::{ActivePresentation, InputEvent, PushToast, TextInput, ToastKind, tr};
 use forge_platform_core::{BuiltinCollections, CollectionId, QuickAction, QuickActions};

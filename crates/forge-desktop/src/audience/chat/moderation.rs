@@ -84,7 +84,7 @@ impl ChatModeration {
         cx: &mut Context<Self>,
     ) {
         let engine = self.action_engine.clone();
-        let reply = crate::app::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
             crate::automation::quick_step::run_quick_step(
                 engine,
                 step,

@@ -1,6 +1,6 @@
 use super::state::BuiltinPorts;
 use super::{IntegrationDetail, VIEWER_DELTA_WINDOW_MINUTES};
-use crate::app::window_presence::PresenceGate;
+use crate::ui_base::window_presence::PresenceGate;
 use forge_platform_core::{
     BuiltinHealth, CollectionRevisions, ConnectionState, HealthDelta, HealthMetricId, HealthText,
     HealthValue, RevisionWait,

@@ -18,19 +18,19 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::boot_warnings::boot_warning_message;
-use crate::app::error::DesktopError;
 use crate::app::log_archive;
 use crate::app::log_tail::{LogLine, LogTail};
-use crate::app::navigation::SettingsSection;
-use crate::app::window_presence::PresenceGate;
 use crate::data_flows::bundle_preview::{export_statement, statement_row};
 use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
 use crate::preferences::log_tail_text::log_tail_text;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::boot_warnings::boot_warning_message;
+use crate::ui_base::error::DesktopError;
+use crate::ui_base::navigation::SettingsSection;
+use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::integrations::BuiltinRegistry;

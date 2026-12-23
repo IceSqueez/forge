@@ -4,10 +4,10 @@ use super::{
     ClientLiveness, OwnedClientRow, OwnedSubscriptionChip, RECENT_CLIENT_WINDOW_SECONDS,
     ServerConsoleView, ServerStats, SubscriptionChipKind,
 };
-use crate::app::async_bridge;
-use crate::app::window_presence::PresenceGate;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
+use crate::ui_base::async_bridge;
+use crate::ui_base::window_presence::PresenceGate;
 use forge_components::fmt_uptime_short;
 use forge_server::{
     ConnectedClientSnapshot, EventFilterSnapshot, ServerSettings, ServerSnapshot,
@@ -141,7 +141,7 @@ impl ServerConsoleView {
                 let want_serving_facts = serving_facts_stale || run_state_changed;
                 serving_facts_stale = false;
                 let handle = handle.clone();
-                let reply = crate::app::async_bridge::on_runtime(&rt_handle, async move {
+                let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
                     let snapshot = handle.snapshot().await;
                     let (bind_address, overlay) = if want_serving_facts {
                         let root = handle.overlay_root().await;

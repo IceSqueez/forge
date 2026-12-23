@@ -11,9 +11,9 @@ use tokio::runtime::Handle;
 
 use crate::preferences::settings_catalog::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 
-use crate::app::navigation::{Navigator, Screen, SettingsSection};
-use crate::app::system_notices::{FallbackLog, NoticeText, show_off_thread};
 use crate::data_flows::backup_schedule::failure_reason;
+use crate::ui_base::navigation::{Navigator, Screen, SettingsSection};
+use crate::ui_base::system_notices::{FallbackLog, NoticeText, show_off_thread};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BackupFailureNoticePreference(pub(crate) bool);
@@ -86,7 +86,7 @@ pub(crate) fn start_scheduled_backup_notices(
 }
 
 async fn load_preference(rt: &Handle, settings: Arc<dyn SettingsRepo>) -> bool {
-    let reply = crate::app::async_bridge::on_runtime(rt, async move {
+    let reply = crate::ui_base::async_bridge::on_runtime(rt, async move {
         read_setting_or_default(settings.as_ref(), &SCHEDULED_BACKUP_FAILURE_OS_NOTICE).await
     });
     reply

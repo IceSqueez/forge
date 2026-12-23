@@ -16,14 +16,14 @@ use gpui::{
     prelude::*, px, relative,
 };
 
-use crate::app::async_bridge::{self, ErrorSink, Loadable};
-use crate::app::window_presence::PresenceGate;
 use crate::audio::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
 };
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, ErrorSink, Loadable};
+use crate::ui_base::window_presence::PresenceGate;
 use forge_host::voice_gate::VoiceGateOwner;
 
 const METER_WIDTH: Rems = design_rems(72.0);

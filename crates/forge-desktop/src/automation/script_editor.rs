@@ -6,10 +6,10 @@ mod tests;
 
 use self::document::{ScriptDocument, ScriptDocumentEvent};
 use self::list::{ScriptList, ScriptListEvent};
-use crate::app::navigation::{NavRequested, Screen};
-use crate::app::screen_shortcuts::ScreenShortcuts;
 use crate::automation::script_lifecycle::ScriptLifecycle;
 use crate::shared::unsaved_work::UnsavedWork;
+use crate::ui_base::navigation::{NavRequested, Screen};
+use crate::ui_base::screen_shortcuts::ScreenShortcuts;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ConfirmTone, Density, FONT_XXS, ForgePalette, Icon,

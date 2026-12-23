@@ -18,11 +18,11 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::app::async_bridge::{
+use crate::preferences::settings_pane_header::SettingsPaneHeader;
+use crate::ui_base::async_bridge::{
     self, Debounced, ErrorSink, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter, WriteOutcome,
 };
-use crate::app::navigation::SettingsSection;
-use crate::preferences::settings_pane_header::SettingsPaneHeader;
+use crate::ui_base::navigation::SettingsSection;
 
 const REMOVE_GLYPH: Rems = design_rems(11.0);
 const NUMERIC_INPUT_WIDTH: Rems = design_rems(120.0);

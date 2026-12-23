@@ -19,11 +19,11 @@ use super::OverlaysView;
 use super::property_panel::{
     FIELD_GAP, NOTICE_LINE_H, NOTICE_PAD, NOTICE_RADIUS, OverlayPropertyPanel, SECTION_GAP,
 };
-use crate::app::async_bridge::{self, BridgeFlow};
 use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::shared::config_form::ConfigField;
 use crate::shared::option_labels::shared_option_label;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, BridgeFlow};
 
 const VALUE_GAP: Pixels = px(2.0);
 const NOTHING_SHOWN: &str = "-";
@@ -180,7 +180,7 @@ impl OverlayPropertyPanel {
         let epoch = self.latest.read_epoch;
         let kind_id = self.base.kind_id().to_owned();
         let stored = self.pending_config(cx);
-        let language = crate::app::presentation::active_names_language(cx);
+        let language = crate::ui_base::presentation::active_names_language(cx);
 
         async_bridge::run_async(
             &self.rt_handle,

@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, App, ClickEvent, IntoElement, ParentElement, SharedString, Styled, Window, div,
 };
 
-use crate::app::async_bridge::Loadable;
+use crate::ui_base::async_bridge::Loadable;
 
 pub(crate) enum NoticeWidth {
     Pane,

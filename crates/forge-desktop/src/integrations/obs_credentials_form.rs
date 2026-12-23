@@ -11,13 +11,13 @@ use gpui::{
     prelude::*,
 };
 
-use crate::app::async_bridge;
 use crate::integrations::connect_scaffold::{
     AttemptStatus, BOX_PAD_H, ConnectFlag, ConnectFlagSpec, ConnectFlags, EndpointFields,
     FIELD_BLOCK_GAP, FormButtons, StripLook, endpoint_input, endpoint_row, field_label, flag_rows,
     form_buttons, input_box, persist_flag, read_endpoint,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_host::integrations::ObsInstallSeed;
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
 

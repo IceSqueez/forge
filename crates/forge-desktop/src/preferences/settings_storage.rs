@@ -24,14 +24,14 @@ use gpui::{
     div, prelude::*,
 };
 
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::navigation::SettingsSection;
 use crate::data_flows::backup_schedule::BackupScheduleView;
 use crate::data_flows::safety_copies::SafetyCopiesView;
 use crate::data_flows::transfer_flows::TransferFlows;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::navigation::SettingsSection;
 
 const LIMIT_INPUT_W: Rems = design_rems(120.0);
 const PER_VIEWER_PRESETS: [u32; 3] = [25, 50, 100];
@@ -499,7 +499,7 @@ impl SettingsStorageView {
         density: Density,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let db_path = crate::app::app_paths::app_paths()
+        let db_path = crate::ui_base::app_paths::app_paths()
             .data_dir()
             .join(forge_storage::DATABASE_FILE_NAME);
         let backup_label = if status.backing_up {

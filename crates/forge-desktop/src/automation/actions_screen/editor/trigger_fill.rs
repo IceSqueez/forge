@@ -1,10 +1,10 @@
 use super::*;
-use crate::app::async_bridge;
 use crate::automation::trigger_fill_form::{
     TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed,
 };
 use crate::shared::option_choices::ChoiceOptions;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::tr;
 use gpui::{App, Context, Entity, WeakEntity, Window, div};
 use std::rc::Rc;

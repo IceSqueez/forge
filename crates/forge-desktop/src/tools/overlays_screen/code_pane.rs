@@ -21,9 +21,9 @@ use gpui::{
 };
 use std::sync::Arc;
 
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::unsaved_work::UnsavedWork;
+use crate::ui_base::async_bridge;
 
 use super::editor_state::EditorMode;
 use super::{OverlayProblem, OverlaysView, report_problem};

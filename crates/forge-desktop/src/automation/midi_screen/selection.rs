@@ -1,6 +1,6 @@
 use super::{MappingRow, MidiScreenView};
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::tr;
 use forge_runtime::LifecycleState;
 use gpui::Context;

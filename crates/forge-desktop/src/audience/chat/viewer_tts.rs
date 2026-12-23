@@ -8,13 +8,13 @@ use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 use super::viewer_actions::ViewerTarget;
 use super::viewer_drawer::ViewerDrawer;
-use crate::app::async_bridge;
 use crate::audio::tts_engine_roster::load_engine_roster;
 use crate::audio::voice_alias_form::{
     AliasForm, AliasFormEvent, AliasIdentity, AliasValues, platform_scope,
 };
 use crate::audio::voice_alias_store::{block_viewer, save_alias};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 
 pub(super) struct TtsVoiceHost {
@@ -65,9 +65,10 @@ impl ViewerDrawer {
         };
         let repo = Arc::clone(&self.services.voice_alias_repo);
         let lookup_key = key.clone();
-        let reply = crate::app::async_bridge::on_runtime(&self.services.rt_handle, async move {
-            repo.find_by_alias_key(&lookup_key).await
-        });
+        let reply =
+            crate::ui_base::async_bridge::on_runtime(&self.services.rt_handle, async move {
+                repo.find_by_alias_key(&lookup_key).await
+            });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(found) = reply.await else {
                 return;

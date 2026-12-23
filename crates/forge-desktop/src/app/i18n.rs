@@ -1,37 +1,27 @@
 use std::sync::Arc;
 
 use fluent_langneg::{NegotiationStrategy, negotiate_languages};
-use forge_components::{CatalogLanguage, DisplayFormatChoices, Region};
+use forge_components::{DisplayFormatChoices, Region};
 use forge_storage::settings::core_settings::{LANGUAGE, REGION};
 use forge_storage::{
     Language, SettingsRepo, read_stored_setting, stored_display_formats, write_setting,
 };
-use forge_types::NamesLanguage;
 use unic_langid::LanguageIdentifier;
+
+use crate::ui_base::presentation::catalog_language;
 
 const EN_MAIN_FTL: &str = include_str!("../../locales/en/main.ftl");
 const UK_MAIN_FTL: &str = include_str!("../../locales/uk/main.ftl");
 
-struct LanguageProfile {
-    catalog: CatalogLanguage,
-    main_ftl: &'static str,
-}
-
-const fn language_profile(lang: Language) -> LanguageProfile {
+const fn main_ftl(lang: Language) -> &'static str {
     match lang {
-        Language::En => LanguageProfile {
-            catalog: CatalogLanguage::En,
-            main_ftl: EN_MAIN_FTL,
-        },
-        Language::Uk => LanguageProfile {
-            catalog: CatalogLanguage::Uk,
-            main_ftl: UK_MAIN_FTL,
-        },
+        Language::En => EN_MAIN_FTL,
+        Language::Uk => UK_MAIN_FTL,
     }
 }
 
 pub(crate) fn app_catalogs(lang: Language) -> Vec<&'static str> {
-    std::iter::once(language_profile(lang).main_ftl)
+    std::iter::once(main_ftl(lang))
         .chain(crate::app::message_catalogs::fragments(lang))
         .collect()
 }
@@ -79,10 +69,6 @@ pub(crate) async fn resolve_startup_language(
     }
 }
 
-pub(crate) fn catalog_language(lang: Language) -> CatalogLanguage {
-    language_profile(lang).catalog
-}
-
 fn startup_region(os_locale: Option<&str>, lang: Language) -> Region {
     os_locale
         .and_then(Region::from_locale_tag)
@@ -120,12 +106,6 @@ pub(crate) async fn resolve_startup_display_formats(
         stored.first_day_of_week.as_deref(),
         language_region,
     )
-}
-
-pub(crate) const ANONYMOUS_DONOR_KEY: &str = "donation_anonymous_donor";
-
-pub(crate) fn date_names_language(lang: Language) -> NamesLanguage {
-    catalog_language(lang).names_language()
 }
 
 pub(crate) fn message_in(lang: Language, key: &str) -> String {

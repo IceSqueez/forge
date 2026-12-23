@@ -1,10 +1,10 @@
 use gpui::{App, Context};
 
 use super::{ActionEditor, AddTriggerStage};
-use crate::app::async_bridge;
 use crate::shared::option_choices::{
     ChoiceOptions, distinct_keys, resolve_options, watch_option_changes,
 };
+use crate::ui_base::async_bridge;
 
 impl ActionEditor {
     fn option_keys(&self, cx: &App) -> Vec<String> {

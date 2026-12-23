@@ -4,7 +4,7 @@ use gpui::{Context, SharedString};
 use tokio::runtime::Handle;
 
 use super::errors::{ErrorSink, report_failure};
-use crate::app::error::DesktopError;
+use crate::ui_base::error::DesktopError;
 
 pub(crate) async fn open_path(
     target: impl AsRef<std::ffi::OsStr> + Send + 'static,

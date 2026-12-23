@@ -18,10 +18,10 @@ use gpui::{
 use super::ban_labels::changed_platforms;
 use super::platform_gate::platform_is_running;
 use super::restrictions::{ListingTicket, ViewerRestrictions};
-use crate::app::async_bridge::{self, EventBatch};
-use crate::app::navigable_list::{ListCursor, navigable_list};
 use crate::app::runtime_event;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::ui_base::async_bridge::{self, EventBatch};
+use crate::ui_base::navigable_list::{ListCursor, navigable_list};
 use forge_host::integrations::BuiltinRegistry;
 
 mod ban_group;
@@ -286,7 +286,7 @@ impl BannedPanel {
             _ => 1,
         };
 
-        let reply = crate::app::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
             list_pages(source.as_ref(), after, depth).await
         });
         let request = cx.spawn(async move |this, cx| {

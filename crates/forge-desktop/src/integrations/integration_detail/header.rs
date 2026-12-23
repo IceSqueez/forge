@@ -1,11 +1,11 @@
 use super::IntegrationDetail;
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::integrations::health_text::connection_label;
 use crate::integrations::integration_catalog::chat_platform_of;
 use crate::integrations::integration_catalog::{identity_of, tint_color};
 use crate::integrations::integration_quick_actions::outline_icon_button;
 use crate::integrations::youtube_consent::{PolicyLink, youtube_consent_line};
 use crate::shared::user_text::user_text_string;
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, Radius, Spacing, badge,

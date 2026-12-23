@@ -8,7 +8,7 @@ use gpui::{AnyElement, App, ClickEvent, Window, div, prelude::*};
 use crate::shared::repo_failure::RepoFailure;
 
 pub(super) fn files_root_note(palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
-    let root = crate::app::app_paths::app_paths().assets_dir();
+    let root = crate::ui_base::app_paths::app_paths().assets_dir();
     let caption = div()
         .flex()
         .flex_col()
@@ -56,7 +56,7 @@ pub(super) fn files_root_note(palette: &ForgePalette, density: Density, cx: &App
 }
 
 fn open_files_root(cx: &mut App) {
-    let root = crate::app::app_paths::app_paths().assets_dir();
+    let root = crate::ui_base::app_paths::app_paths().assets_dir();
     cx.spawn(async move |cx| {
         let created = cx
             .background_spawn({

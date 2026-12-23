@@ -1,5 +1,5 @@
-use crate::app::navigable_list::{ListStep, NavigableList, cursor_ring, list_keys};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use crate::ui_base::navigable_list::{ListStep, NavigableList, cursor_ring, list_keys};
 use forge_components::Density;
 use forge_components::FONT_FIELD;
 use forge_components::FONT_ROW;

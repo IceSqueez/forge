@@ -27,8 +27,8 @@ use gpui::{
 };
 use serde::Deserialize;
 
-use crate::app::async_bridge::{self, Generation};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Generation};
 use forge_components::PushToast;
 use forge_host::cloud_tts_boot;
 

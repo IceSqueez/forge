@@ -17,13 +17,13 @@ use gpui::{
 };
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge;
 use crate::integrations::collection_form::{CollectionForm, CollectionFormEvent};
 use crate::integrations::collection_list::{CollectionList, CollectionListEvent, ListLoad};
 use crate::integrations::collection_text::collection_failure_message;
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::resolve_message;
 use crate::shared::user_text::user_text_string;
+use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 
 const MANAGER_WIDTH: Rems = design_rems(560.0);

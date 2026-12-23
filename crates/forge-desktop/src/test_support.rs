@@ -45,7 +45,7 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
         .await;
     forge_storage::write_setting(
         backend.settings_repo().as_ref(),
-        &crate::app::stay_awake::STAY_AWAKE,
+        &crate::ui_base::stay_awake::STAY_AWAKE,
         &false,
     )
     .await
@@ -958,17 +958,17 @@ pub(crate) fn switch_lifecycle(
 }
 
 pub(crate) struct NavLog {
-    screens: Vec<crate::app::navigation::Screen>,
+    screens: Vec<crate::ui_base::navigation::Screen>,
     _sub: gpui::Subscription,
 }
 
 impl NavLog {
-    pub(crate) fn screens(&self) -> Vec<crate::app::navigation::Screen> {
+    pub(crate) fn screens(&self) -> Vec<crate::ui_base::navigation::Screen> {
         self.screens.clone()
     }
 }
 
-pub(crate) fn nav_log<V: gpui::EventEmitter<crate::app::navigation::NavRequested>>(
+pub(crate) fn nav_log<V: gpui::EventEmitter<crate::ui_base::navigation::NavRequested>>(
     view: &gpui::Entity<V>,
     cx: &mut gpui::App,
 ) -> gpui::Entity<NavLog> {
@@ -976,7 +976,7 @@ pub(crate) fn nav_log<V: gpui::EventEmitter<crate::app::navigation::NavRequested
         screens: Vec::new(),
         _sub: cx.subscribe(
             view,
-            |log: &mut NavLog, _, event: &crate::app::navigation::NavRequested, _| {
+            |log: &mut NavLog, _, event: &crate::ui_base::navigation::NavRequested, _| {
                 log.screens.push(event.0.clone());
             },
         ),
@@ -1076,10 +1076,10 @@ pub(crate) fn open_under_root<V: gpui::Render>(
     cx: &mut gpui::TestAppContext,
     screen: impl FnOnce(&mut gpui::App) -> gpui::Entity<V>,
 ) -> (gpui::Entity<V>, &mut gpui::VisualTestContext) {
-    cx.update(crate::app::actions::register_key_bindings);
+    cx.update(crate::ui_base::actions::register_key_bindings);
     let (root, vcx) = cx.add_window_view(|window, cx| {
         let root = cx.focus_handle();
-        let forward = crate::app::navigable_list::forward_root_focus_to_list(&root, window, cx);
+        let forward = crate::ui_base::navigable_list::forward_root_focus_to_list(&root, window, cx);
         ScreenUnderRoot {
             root,
             screen: screen(cx),
@@ -1168,9 +1168,9 @@ pub(crate) fn hub_crumb_targets<V>(
     cx: &mut gpui::TestAppContext,
     category: Option<forge_platform_core::IntegrationCategory>,
     build: impl FnOnce(&mut gpui::Window, &mut gpui::Context<V>) -> V,
-) -> Vec<crate::app::navigation::Screen>
+) -> Vec<crate::ui_base::navigation::Screen>
 where
-    V: gpui::Render + gpui::EventEmitter<crate::app::navigation::NavRequested>,
+    V: gpui::Render + gpui::EventEmitter<crate::ui_base::navigation::NavRequested>,
 {
     install_presentation(cx);
     let (view, vcx) = cx.add_window_view(build);

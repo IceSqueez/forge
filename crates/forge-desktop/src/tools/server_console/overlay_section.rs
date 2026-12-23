@@ -3,7 +3,7 @@ use super::{
     CONTROL_GLYPH, HEADER_GLYPH, LINK_GLYPH, OwnedOverlayEntry, OwnedOverlayKind,
     ServerConsoleView, caption,
 };
-use crate::app::async_bridge::{self, ErrorSink};
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XXS, ForgePalette, Icon, KeyActivated,
@@ -131,7 +131,7 @@ impl ServerConsoleView {
 
     pub(super) fn copy_browser_source_url(&mut self, cx: &mut Context<Self>) {
         if let Some(url) = self.browser_source_url() {
-            crate::app::clipboard::copy_to_clipboard(url, cx);
+            crate::ui_base::clipboard::copy_to_clipboard(url, cx);
         }
     }
 

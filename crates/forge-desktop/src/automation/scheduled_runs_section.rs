@@ -20,10 +20,6 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
-use crate::app::window_presence::PresenceGate;
 use crate::automation::queues::running_pill;
 use crate::automation::scheduled_run_labels::{
     Countdown, OutcomeTone, Span, countdown, countdown_label, outcome_badge_key, outcome_tone,
@@ -32,6 +28,10 @@ use crate::automation::scheduled_run_labels::{
 use crate::integrations::hub_card::hub_section_header;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
+use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
 use forge_components::{DateShape, fmt_display};
 

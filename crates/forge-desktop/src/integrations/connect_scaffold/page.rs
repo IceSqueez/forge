@@ -14,8 +14,8 @@ use gpui::{
     SharedString, div, prelude::*, px,
 };
 
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);

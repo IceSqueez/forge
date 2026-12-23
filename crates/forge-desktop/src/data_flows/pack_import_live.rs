@@ -15,7 +15,6 @@ use forge_transfer::{
 };
 use forge_types::{Queue, Shared};
 
-use crate::app::runtime_handles::RuntimeHandles;
 use crate::data_flows::pack_services::PackServices;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -129,21 +128,10 @@ async fn refresh_overlays(services: &PackServices, ids: &[OverlayId]) -> bool {
 
 #[derive(Clone, Default)]
 pub(crate) struct SetupLiveHandles {
-    hotkeys: Option<Arc<HotkeyReconciler>>,
-    speak: Option<SpeakQueueHandle>,
-    pipeline_config: Option<PipelineConfigHandle>,
-    bot_accounts: Option<Shared<Vec<String>>>,
-}
-
-impl SetupLiveHandles {
-    pub(crate) fn of(handles: &RuntimeHandles) -> Self {
-        Self {
-            hotkeys: Some(handles.integrations.hotkey_reconciler.clone()),
-            speak: handles.speech.speak.clone(),
-            pipeline_config: handles.speech.pipeline_config.clone(),
-            bot_accounts: Some(handles.automation.bot_accounts.clone()),
-        }
-    }
+    pub(crate) hotkeys: Option<Arc<HotkeyReconciler>>,
+    pub(crate) speak: Option<SpeakQueueHandle>,
+    pub(crate) pipeline_config: Option<PipelineConfigHandle>,
+    pub(crate) bot_accounts: Option<Shared<Vec<String>>>,
 }
 
 #[derive(Debug)]

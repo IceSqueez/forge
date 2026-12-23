@@ -12,7 +12,6 @@ use gpui::{App, Context, EventEmitter, WeakEntity};
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::async_bridge::{detached, open_path, run_async};
 use crate::data_flows::update_exit::ExitHandoff;
 use crate::data_flows::update_handoff::{
     HandoffError, HandoffInput, prepare_handoff, prepare_handoff_holding,
@@ -20,6 +19,7 @@ use crate::data_flows::update_handoff::{
 use crate::data_flows::update_progress::download_readout;
 use crate::data_flows::update_toast::{UpdateCommand, toast_data, update_toast};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{detached, open_path, run_async};
 use forge_components::Toasts;
 use forge_transfer::{ScheduleState, ScheduledBackupHandle, TransferExclusivity, TransferGuard};
 
@@ -310,7 +310,7 @@ impl UpdateFlow {
                 .download(&artifact, &staging_dir, &progress_sender, &cancel)
                 .await
         };
-        let reply = crate::app::async_bridge::on_runtime(&self.rt_handle, download);
+        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, download);
 
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             #[expect(

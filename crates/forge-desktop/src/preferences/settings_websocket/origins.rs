@@ -8,9 +8,9 @@ use forge_components::{
 use forge_server::ServerSettings;
 use gpui::{App, ClickEvent, Context, Focusable, Rems, Window, div, px};
 
-use crate::app::async_bridge::{self};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_restart::restart_ignoring_disabled;
+use crate::ui_base::async_bridge::{self};
 
 const ORIGINS_PERSIST_CONTEXT: &str = "websocket additional origins";
 const WARNING_GLYPH: Rems = design_rems(12.0);

@@ -22,9 +22,9 @@ use forge_types::{
 };
 use forge_update::UpdateError;
 
-use crate::app::error::DesktopError;
 use crate::data_flows::restore_problem::RestoreProblem;
 use crate::shared::user_text::resolve_user_text;
+use crate::ui_base::error::DesktopError;
 
 const NAMESPACE: &str = "repo";
 

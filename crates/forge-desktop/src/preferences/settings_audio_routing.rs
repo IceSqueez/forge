@@ -13,10 +13,10 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, SharedString, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, Loadable};
 use crate::preferences::settings_audio::test_tone;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
 use forge_host::audio_router::{AppliedRoutes, AudioRouter};
 use forge_host::audio_routes::{
     AudioDomain, RouteFallback, RoutePlan, load_audio_routes, plan_route, resolve_destination,

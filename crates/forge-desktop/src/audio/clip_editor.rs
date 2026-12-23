@@ -16,7 +16,6 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge;
 use crate::audio::soundboard::hotkeys_notice::hotkeys_integration;
 use crate::audio::soundboard::{
     audio_dialog_extensions, category_color, category_label, field_lite_label,
@@ -29,6 +28,7 @@ use crate::automation::combo_conflict::{
 };
 use crate::automation::hotkey_action_modal::keycaps;
 use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch, integration_name};
+use crate::ui_base::async_bridge;
 use forge_soundboard::SoundCategory;
 
 const MODAL_W: gpui::Rems = design_rems(440.0);

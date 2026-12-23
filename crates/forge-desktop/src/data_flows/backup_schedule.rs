@@ -25,14 +25,14 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::app::async_bridge::{
-    self, ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter, WriteOutcome,
-};
 use crate::data_flows::backup_passphrase_modal::{
     BackupPassphraseEvent, BackupPassphraseModal, PassphrasePurpose,
 };
 use crate::data_flows::schedule_key_renewal::{ScheduleKeyRenewed, schedule_key_renewal};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{
+    self, ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter, WriteOutcome,
+};
 
 pub(crate) use model::*;
 

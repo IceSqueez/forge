@@ -27,8 +27,6 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::app::async_bridge::{self, BridgeFlow, Loadable, drain_events};
-use crate::app::navigation::NavRequested;
 use crate::app::runtime_event;
 use crate::integrations::discord_webhook_modal::{
     DiscordWebhookModal, DiscordWebhookModalEvent, WebhookDraft, WebhookModalLaunch,
@@ -39,6 +37,8 @@ use crate::integrations::discord_webhooks::{
 use crate::integrations::hub_crumb::hub_crumb;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, BridgeFlow, Loadable, drain_events};
+use crate::ui_base::navigation::NavRequested;
 use forge_components::PushToast;
 use forge_components::{grow_cell, stat_card};
 use forge_host::integrations::BuiltinObject;

@@ -1,5 +1,4 @@
 use super::*;
-use crate::app::async_bridge::{self, WriteOutcome};
 use crate::automation::trigger_form_shape::{trigger_form_defaults, trigger_form_specs};
 use crate::shared::config_field_label::config_field_labels;
 use crate::shared::config_form::INTEGER_PLACEHOLDER;
@@ -8,6 +7,7 @@ use crate::shared::config_form::{
     FoldContext, collect_field_values, fold_config_field, set_picked_value, set_slide_field,
     sparse_overrides, toggle_bool_field,
 };
+use crate::ui_base::async_bridge::{self, WriteOutcome};
 use forge_components::FONT_LABEL;
 use forge_components::{InputEvent, Picker, PickerEvent, TextInput, tr};
 use forge_registry::effective_config;

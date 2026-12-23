@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::navigation::{SettingsSection, TtsSection};
+use crate::ui_base::navigation::{SettingsSection, TtsSection};
 use forge_platform_core::IntegrationCategory;
 use forge_types::{ActionId, TriggerInstanceId};
 use std::sync::Arc;
@@ -13,6 +13,7 @@ use crate::app::topics::Topics;
 use crate::audience::chat::{ChatServices, ChatView};
 use crate::audience::event_feed::EventFeedView;
 use crate::audience::home::HomeView;
+use crate::audience::home_stats_refresh::refresh_dashboard_stats;
 use crate::audio::clip_key_state::ClipKeyState;
 use crate::audio::soundboard::SoundboardView;
 use crate::audio::tts::TtsView;
@@ -21,9 +22,8 @@ use crate::automation::globals_view::GlobalsView;
 use crate::automation::queues::QueuesView;
 use crate::automation::script_editor::ScriptEditorView;
 use crate::automation::triggers_screen::TriggersRegistryView;
-use crate::data_flows::pack_services::PackServices;
 use crate::integrations::integrations_hub::IntegrationsHubView;
-use crate::preferences::settings::{SettingsLaunch, SettingsView};
+use crate::preferences::settings::SettingsView;
 use crate::tools::overlays_screen::{OverlaysLaunch, OverlaysView};
 use crate::tools::server_console::ServerConsoleView;
 use forge_components::ActivePresentation;
@@ -35,7 +35,7 @@ impl AppShell {
         handles: &Arc<RuntimeHandles>,
         cx: &mut Context<Self>,
     ) -> RoutedContent {
-        let home_pack = PackServices::of(handles);
+        let home_pack = super::handle_groups::pack_services(handles);
         let home_lifecycle = topics.integration_lifecycle.clone();
         let home = cx.new(|cx| {
             HomeView::new(
@@ -160,7 +160,7 @@ impl AppShell {
         handles: &Arc<RuntimeHandles>,
         cx: &mut Context<Self>,
     ) -> RoutedContent {
-        let launch = SettingsLaunch::of(handles);
+        let launch = super::handle_groups::settings_launch(handles);
         let awake = topics.awake.clone();
         let update_flow = topics.update_flow.clone();
         let problem_report = topics.problem_report.clone();

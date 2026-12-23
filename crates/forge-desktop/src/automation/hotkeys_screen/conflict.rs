@@ -6,12 +6,12 @@ use gpui::{AnyElement, Context};
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
-use crate::app::actions::chord_caps;
-use crate::app::async_bridge;
 use crate::automation::combo_conflict::{
     ComboHolder, ConflictChoices, conflict_prompt, release_holder,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::actions::chord_caps;
+use crate::ui_base::async_bridge;
 
 pub(super) struct ConflictPrompt {
     pub(super) combo: String,

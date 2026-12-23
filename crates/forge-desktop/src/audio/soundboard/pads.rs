@@ -14,11 +14,11 @@ use gpui::{
 
 use super::SoundboardHandles;
 use super::adoption::SettledAdoption;
-use crate::app::async_bridge::{self, Loadable};
 use crate::app::runtime_event::{self, ClipPlayback, RuntimeEvent};
 use crate::audio::clip_editor::ClipEditorLaunch;
 use crate::audio::clip_key_state::{ClipKeyState, canonical_combo};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use crate::ui_base::async_bridge::{self, Loadable};
 
 pub(super) struct SoundClip {
     pub(super) id: ClipId,

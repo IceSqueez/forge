@@ -9,9 +9,9 @@ mod server_control;
 #[cfg(test)]
 mod tests;
 
-use crate::app::navigation::{NavRequested, Screen};
 use crate::integrations::hub_crumb::{core_category, hub_crumb};
 use crate::tools::server_bearer;
+use crate::ui_base::navigation::{NavRequested, Screen};
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Confirm, FONT_XXS, ForgePalette, Spacing, grow_cell,

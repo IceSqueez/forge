@@ -1,6 +1,5 @@
 use gpui::Entity;
 
-use crate::app::awake_state::AwakeState;
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::event_log::EventLog;
 use crate::audience::event_loss::EventLoss;
@@ -13,6 +12,7 @@ use crate::data_flows::update_flow::UpdateFlow;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
+use crate::ui_base::awake_state::AwakeState;
 
 pub(crate) struct Topics {
     pub(crate) chat_feed: Entity<ChatFeed>,

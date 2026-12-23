@@ -1,5 +1,5 @@
 use super::TtsFiltersView;
-use crate::app::async_bridge::{self, ErrorSink};
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::{PushToast, ToastKind, tr};
 use forge_speak_queue::{
     EmoteTokenSet, Priority, ReplacementSource, RequestId, SpeakCommand, SpeakRequest, build_config,

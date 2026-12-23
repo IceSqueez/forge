@@ -10,10 +10,10 @@ use forge_components::{
 use forge_transfer::{BUNDLE_EXTENSION, SetupExportRequest, write_setup};
 use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
 
-use crate::app::async_bridge::{self, DialogFilter};
 use crate::data_flows::pack_services::PackServices;
 use crate::data_flows::restore_confirm::statement;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, DialogFilter};
 
 pub(crate) const SETUP_TOAST_DURATION: Duration = Duration::from_secs(10);
 const SETUP_FILE_STEM: &str = "forge-setup";

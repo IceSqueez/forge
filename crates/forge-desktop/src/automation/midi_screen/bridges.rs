@@ -1,7 +1,7 @@
 use super::{Capture, MidiScreenView};
-use crate::app::async_bridge::{BridgeFlow, drain_events};
 use crate::app::runtime_event;
 use crate::automation::midi_signal::{MidiSignal, note_name};
+use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
 use forge_host::integrations::BuiltinObject;
 use forge_midi::{MidiClient, MidiMonitorEvent, MidiSignalKind};
 use forge_runtime::{EventBus, IntegrationSlot, LifecycleState};

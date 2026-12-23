@@ -9,11 +9,11 @@ use forge_storage::StorageError;
 use gpui::{ClickEvent, Context, Entity, div, prelude::*};
 
 use super::TtsEnginesView;
-use crate::app::async_bridge::{self, ErrorSink, Loadable};
 use crate::audio::voice_test_text::{
     VOICE_TEST_TEXT_MAX_CHARS, default_voice_test_text, stored_voice_test_text,
     voice_test_text_too_long,
 };
+use crate::ui_base::async_bridge::{self, ErrorSink, Loadable};
 
 const TEST_TEXT_H: gpui::Rems = design_rems(56.0);
 

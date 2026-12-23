@@ -6,11 +6,11 @@ use forge_runtime::{ActionDetail, ActionsService, EventBus, QueueSchedulerHandle
 use forge_types::ActionId;
 use gpui::{App, Context, Entity, FocusHandle, Subscription, Window, prelude::*};
 
-use crate::app::async_bridge::{self, Generation};
 use crate::automation::test_run::{
     TestRunEvent, TestRunLaunch, TestRunModal, TestRunRegistries, default_test_trigger,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Generation};
 
 pub(in crate::tools::overlays_screen) struct LinkedRunLaunch {
     pub(crate) actions: Arc<ActionsService>,

@@ -10,10 +10,10 @@ use forge_storage::{DataProvider, read_setting};
 use gpui::{ClickEvent, Context, Entity, Window, div, prelude::*};
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge;
-use crate::app::clipboard::copy_to_clipboard;
 use crate::app::system_info::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use crate::data_flows::problem_report::{ProblemReport, ReportSubject};
+use crate::ui_base::async_bridge;
+use crate::ui_base::clipboard::copy_to_clipboard;
 
 enum AboutState {
     NotStarted,
@@ -91,7 +91,7 @@ impl SettingsAboutView {
         speech_preference: Option<OutputDevice>,
         cx: &mut Context<Self>,
     ) {
-        let data_dir = crate::app::app_paths::app_paths().data_dir();
+        let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
         async_bridge::run_blocking(
             &self.rt_handle,
             move || HostFacts::collect(&data_dir, speech_preference),

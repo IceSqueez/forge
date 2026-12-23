@@ -1,7 +1,7 @@
 use forge_types::IntegrationId;
 
-use crate::app::navigation::Screen;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::ui_base::navigation::Screen;
 use forge_runtime::LifecycleState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

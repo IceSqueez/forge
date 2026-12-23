@@ -23,11 +23,11 @@ use gpui::{
 };
 use std::sync::Arc;
 
-use crate::app::navigation::Screen;
 use crate::automation::run_history_modal::RunHistoryModal;
 use crate::integrations::collection_manager::CollectionManager;
 use crate::integrations::integration_quick_action_modal::QuickActionModal;
 use crate::shared::user_text::user_text_string;
+use crate::ui_base::navigation::Screen;
 
 const GRID_COLUMNS: u16 = 3;
 const LIVE_DOT: Rems = design_rems(5.0);

@@ -1,7 +1,7 @@
 use super::timeline::ChatTimeline;
-use crate::app::async_bridge;
 use crate::audience::chat_row::ChatBody;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::{PushToast, ToastAction, ToastKind, tr};
 use gpui::{App, Context};
 use std::path::PathBuf;
@@ -64,7 +64,9 @@ impl ChatTimeline {
         async_bridge::run_async(
             &self.rt_handle,
             async move {
-                let path = crate::app::app_paths::app_paths().data_dir().join(filename);
+                let path = crate::ui_base::app_paths::app_paths()
+                    .data_dir()
+                    .join(filename);
                 tokio::fs::write(&path, contents)
                     .await
                     .map(|()| path)

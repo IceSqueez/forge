@@ -31,10 +31,6 @@ use gpui::{
     Rems, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, Generation};
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
-use crate::app::start_failure::StartRemedy;
 use crate::integrations::integration_catalog::{
     CoreFeature, core_features, disclaimer_of, look_of, tint_color,
 };
@@ -43,6 +39,10 @@ use crate::integrations::integration_failed::LiveDetailRequested;
 use crate::integrations::integration_lifecycle::{CardStatus, IntegrationLifecycle, is_desired_on};
 use crate::integrations::integration_switch::category_members;
 use crate::integrations::platforms::PlatformConnectivity;
+use crate::ui_base::async_bridge::{self, Generation};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
+use crate::ui_base::start_failure::StartRemedy;
 use forge_components::PushToast;
 use forge_host::integration_catalog::{declaration_of, declarations};
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
@@ -155,7 +155,7 @@ impl IntegrationsHubView {
         let sub_actions = Arc::clone(&self.launch.sub_actions);
         let triggers = Arc::clone(&self.launch.triggers);
         let builtins = self.launch.builtins.clone();
-        let reply = crate::app::async_bridge::on_runtime(&self.launch.rt_handle, async move {
+        let reply = crate::ui_base::async_bridge::on_runtime(&self.launch.rt_handle, async move {
             let references = match load_references(backend.as_ref(), &sub_actions, &triggers).await
             {
                 Ok(references) => Some(references),

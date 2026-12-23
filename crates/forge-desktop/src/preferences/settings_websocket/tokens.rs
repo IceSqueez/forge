@@ -11,10 +11,10 @@ use forge_server::ServerSettings;
 use forge_types::Secret;
 use gpui::{AnyElement, ClickEvent, Context, Rems, div};
 
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_link_token;
 use crate::tools::server_bearer;
+use crate::ui_base::async_bridge::{self, ErrorSink};
 
 const TOKEN_ACTION_GLYPH: Rems = design_rems(12.0);
 
@@ -75,7 +75,7 @@ impl SettingsWebSocketView {
 
     fn copy_overlay_token(&mut self, cx: &mut Context<Self>) {
         if let Some(token) = &self.overlay_token {
-            crate::app::clipboard::copy_to_clipboard(token.expose().to_owned(), cx);
+            crate::ui_base::clipboard::copy_to_clipboard(token.expose().to_owned(), cx);
         }
     }
 
@@ -170,7 +170,7 @@ impl SettingsWebSocketView {
     }
 
     fn copy_token(&mut self, cx: &mut Context<Self>) {
-        crate::app::clipboard::copy_to_clipboard(self.bearer_token.expose().to_owned(), cx);
+        crate::ui_base::clipboard::copy_to_clipboard(self.bearer_token.expose().to_owned(), cx);
     }
 
     fn request_regenerate(&mut self, cx: &mut Context<Self>) {

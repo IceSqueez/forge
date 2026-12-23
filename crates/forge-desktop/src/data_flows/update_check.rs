@@ -156,7 +156,7 @@ pub(crate) async fn run_update_check(
     origin: DownloadOrigin,
 ) -> CheckResult {
     let reply =
-        crate::app::async_bridge::on_runtime(rt_handle, async move { probe(backend).await });
+        crate::ui_base::async_bridge::on_runtime(rt_handle, async move { probe(backend).await });
     let Ok(probe) = reply.await else {
         return CheckResult::Failed;
     };

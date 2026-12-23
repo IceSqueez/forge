@@ -23,9 +23,9 @@ use gpui::{
 use tokio_util::sync::CancellationToken;
 
 use super::{ConnectFlow, FlowState, credentials_missing, status_dot};
-use crate::app::async_bridge;
-use crate::app::error::DesktopError;
-use crate::app::start_failure::start_failure_text;
+use crate::ui_base::async_bridge;
+use crate::ui_base::error::DesktopError;
+use crate::ui_base::start_failure::start_failure_text;
 use forge_host::integrations::BuiltinObject;
 use forge_runtime::IntegrationStartError;
 

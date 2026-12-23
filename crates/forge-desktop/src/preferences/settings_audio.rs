@@ -13,8 +13,6 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::navigation::SettingsSection;
 use crate::audio::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
@@ -25,6 +23,8 @@ use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::preferences::settings_voice_gate::SettingsVoiceGateView;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::navigation::SettingsSection;
 
 const TEST_TONE_SAMPLE_RATE: u32 = 22_050;
 

@@ -8,8 +8,8 @@ use forge_platform_core::{
 use forge_types::{IntegrationId, PlatformId};
 use gpui::Rgba;
 
-use crate::app::navigation::Screen;
 use crate::integrations::hub_card::HubTileGlyph;
+use crate::ui_base::navigation::Screen;
 
 pub(crate) struct CoreFeature {
     pub(crate) key: &'static str,

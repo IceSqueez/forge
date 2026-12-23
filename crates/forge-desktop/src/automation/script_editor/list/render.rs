@@ -1,7 +1,7 @@
 use super::super::GLYPH_ACTION;
 use super::{ScriptEntry, ScriptList, ScriptListEvent};
-use crate::app::navigable_list::{ListStep, NavigableList, navigable_list};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list};
 use forge_components::RevealsFocusIn;
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;

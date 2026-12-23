@@ -4,14 +4,14 @@ use forge_storage::settings::DEFAULT_NOTIFICATIONS_SCHEDULED_BACKUP_FAILURE_OS_N
 use forge_storage::{Flag, OptionalText, Setting, SettingSpec, SettingsCatalog};
 
 use crate::app::first_run::FIRST_RUN_COMPLETED;
-use crate::app::interface_zoom::INTERFACE_ZOOM;
-use crate::app::stay_awake::STAY_AWAKE;
-use crate::app::window_chrome::INTEGRATED_TITLEBAR;
 use crate::app::window_placement::WINDOW_PLACEMENT;
 use crate::automation::midi_screen::MIDI_KNOWN_DEVICES;
 use crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS;
 use crate::data_flows::update_leftover::LEFTOVER_INSTALL_NOTICED;
 use crate::data_flows::update_report::ROLLED_BACK_VERSION;
+use crate::ui_base::interface_zoom::INTERFACE_ZOOM;
+use crate::ui_base::stay_awake::STAY_AWAKE;
+use crate::ui_base::window_chrome::INTEGRATED_TITLEBAR;
 use forge_donatello::DONATELLO_POLL_INTERVAL_SECS;
 use forge_host::audio_routes::{CLIPS_ROUTE, SPEECH_ROUTE};
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};

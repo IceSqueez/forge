@@ -7,10 +7,10 @@ use forge_transfer::{BUNDLE_EXTENSION, PackExportRequest, write_pack};
 use forge_types::ActionId;
 use gpui::{Context, Entity, Subscription, Window, div, prelude::*};
 
-use crate::app::async_bridge::{self, DialogFilter};
 use crate::data_flows::pack_export_modal::{PackDraft, PackExportModal, PackExportModalEvent};
 use crate::data_flows::pack_services::PackServices;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, DialogFilter};
 
 const PACK_TOAST_DURATION: Duration = Duration::from_secs(10);
 const FALLBACK_FILE_STEM: &str = "pack";

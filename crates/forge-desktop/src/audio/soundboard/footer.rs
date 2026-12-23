@@ -10,7 +10,7 @@ use gpui::{AnyElement, Context, EventEmitter, Rems, SharedString, Window, div, p
 use std::sync::Arc;
 
 use super::SoundboardHandles;
-use crate::app::async_bridge;
+use crate::ui_base::async_bridge;
 
 pub(super) const FOOTER_FS: Rems = FONT_XXS;
 const FOOTER_DOT: gpui::Rems = design_rems(6.0);

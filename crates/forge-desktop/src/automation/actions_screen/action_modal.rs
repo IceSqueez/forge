@@ -1,6 +1,6 @@
 use super::*;
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::NAME_FIELD_LIMIT;
 use forge_components::PushToast;
 use forge_components::design_rems;

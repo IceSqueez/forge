@@ -17,13 +17,13 @@ use gpui::{
     px,
 };
 
-use crate::app::async_bridge;
-use crate::app::navigation::SettingsSection;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_link_token;
 use crate::tools::server_bearer;
 use crate::tools::server_restart::restart_ignoring_disabled;
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigation::SettingsSection;
 
 mod bind;
 mod origins;
@@ -187,7 +187,7 @@ impl SettingsWebSocketView {
             origins_input,
             origins_blur: None,
             regenerate_pending: false,
-            default_overlay_root: crate::app::app_paths::app_paths()
+            default_overlay_root: crate::ui_base::app_paths::app_paths()
                 .overlays_dir()
                 .display()
                 .to_string(),

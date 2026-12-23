@@ -7,8 +7,8 @@ use gpui::Context;
 
 use super::categories::category_glyph;
 use super::pads::{PadsEvent, SoundClip, SoundboardPads};
-use crate::app::async_bridge::{self, Loadable};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
 
 impl SoundboardPads {
     pub(super) fn reload(&self, cx: &mut Context<Self>) {

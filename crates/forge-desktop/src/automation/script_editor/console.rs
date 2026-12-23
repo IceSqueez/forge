@@ -1,8 +1,8 @@
 use super::GLYPH_ACTION;
 use super::document::diagnostics::{EditorProblem, ProblemLevel};
-use crate::app::async_bridge::{BridgeFlow, drain_events};
 use crate::app::runtime_event;
 use crate::app::runtime_event::RuntimeEvent;
+use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
 use forge_components::{

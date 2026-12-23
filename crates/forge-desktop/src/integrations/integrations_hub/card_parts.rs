@@ -1,12 +1,12 @@
 use super::IntegrationsHubView;
-use crate::app::navigation::Screen;
-use crate::app::start_failure::{StartRemedy, start_failure_text, start_failure_tooltip};
 use crate::integrations::hub_card::{
     CompactTone, HubNote, compact_button, hub_note, keeping_card_click,
 };
 use crate::integrations::integration_catalog::activity_key;
 use crate::integrations::integration_lifecycle::CardStatus;
 use crate::shared::user_text::resolve_message;
+use crate::ui_base::navigation::Screen;
+use crate::ui_base::start_failure::{StartRemedy, start_failure_text, start_failure_tooltip};
 use forge_components::{Density, ForgePalette, Icon, toggle, tr};
 use forge_platform_core::{IntegrationDeclaration, IntegrationDisclaimer};
 use forge_types::IntegrationId;

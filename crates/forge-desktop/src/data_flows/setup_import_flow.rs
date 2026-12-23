@@ -10,7 +10,6 @@ use forge_transfer::{
 };
 use gpui::{App, ClickEvent, Context, EventEmitter, Window, div, prelude::*};
 
-use crate::app::async_bridge;
 use crate::data_flows::import_busy::{busy_overlay, refuse_while_busy};
 use crate::data_flows::pack_import_live::{
     LiveRefresh, SetupLiveHandles, refresh_setup_live, voice_baseline,
@@ -21,6 +20,7 @@ use crate::data_flows::restore_problem::RestoreProblem;
 use crate::data_flows::setup_confirm::{SetupConfirmCard, SetupCount, setup_counts};
 use crate::data_flows::setup_export::SETUP_TOAST_DURATION;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 const DISCARD_CONTEXT: &str = "staged setup discard";
 

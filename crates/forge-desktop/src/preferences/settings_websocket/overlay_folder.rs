@@ -9,9 +9,9 @@ use forge_components::{
 use forge_server::ServerSettings;
 use gpui::{ClickEvent, Context, div};
 
-use crate::app::async_bridge::{self};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
+use crate::ui_base::async_bridge::{self};
 
 impl SettingsWebSocketView {
     pub(super) fn toggle_cors(&mut self, cx: &mut Context<Self>) {

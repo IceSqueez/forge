@@ -1,8 +1,8 @@
 use super::super::console::{LogTag, push_line};
 use super::ScriptDocument;
 use super::run_modal::{RunDraft, RunModal, RunModalEvent};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::tr;
 use forge_events::EventPublisher;
 use forge_runtime::{RuntimeScriptGlobals, SchedulingContext};

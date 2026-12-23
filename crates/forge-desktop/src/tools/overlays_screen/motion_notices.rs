@@ -12,7 +12,7 @@ use gpui::Context;
 
 use super::OverlaysView;
 use super::property_panel::OverlayPropertyPanel;
-use crate::app::async_bridge;
+use crate::ui_base::async_bridge;
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct MotionNotices {

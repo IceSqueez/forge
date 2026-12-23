@@ -6,8 +6,8 @@ use forge_storage::{
     Flag, Setting, SettingsRepo, StorageError, read_stored_setting, write_setting,
 };
 
-use crate::app::navigation::Screen;
 use crate::integrations::integration_lifecycle::is_desired_on;
+use crate::ui_base::navigation::Screen;
 use forge_runtime::LifecycleStates;
 
 pub(crate) const FIRST_RUN_COMPLETED: Setting<Flag> = Setting::new(

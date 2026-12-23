@@ -17,10 +17,10 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, Generation, Loadable};
 use crate::data_flows::pack_services::{PackServices, PackSource};
 use crate::integrations::integration_switch::integration_name;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Generation, Loadable};
 
 const ACTION_LIST_H: Rems = design_rems(320.0);
 const COUNT_COLUMNS: usize = 2;

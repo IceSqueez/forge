@@ -25,10 +25,10 @@ use self::signals::{RestrictionSignal, restriction_signals};
 use super::ban_labels::status_unavailable_notice;
 use super::platform_gate::platform_is_running;
 use super::viewer_actions::ViewerTarget;
-use crate::app::async_bridge::{self, EventBatch};
 use crate::audience::chat_author::{AuthorHandle, AuthorKey};
 use crate::audience::chat_feed::ChatFeed;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::ui_base::async_bridge::{self, EventBatch};
 
 const STATUS_READ_DEADLINE: Duration = Duration::from_secs(30);
 const COUNTDOWN_TICK: Duration = Duration::from_secs(60);

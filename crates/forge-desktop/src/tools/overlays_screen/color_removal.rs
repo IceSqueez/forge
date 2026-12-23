@@ -17,8 +17,8 @@ use tokio::runtime::Handle;
 use super::color_choice::COLOR_FIELD_KEYS;
 use super::custom_accents::{CustomAccents, normalized_accent, without_accent};
 use super::writes::{Regenerated, regenerate};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 pub(super) struct OpenConfig {
     pub(super) id: OverlayId,

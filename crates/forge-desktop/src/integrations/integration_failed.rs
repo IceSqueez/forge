@@ -14,15 +14,15 @@ use gpui::{
     Window, div, prelude::*, px, relative,
 };
 
-use crate::app::async_bridge;
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
-use crate::app::start_failure::{StartRemedy, start_failure_text};
 use crate::integrations::hub_crumb::hub_crumb;
 use crate::integrations::integration_disabled::{disclaimer_block, hero_card};
 use crate::integrations::integration_lifecycle::{CardStatus, IntegrationLifecycle};
 use crate::integrations::integration_switch::integration_name;
 use crate::integrations::integrations_hub::card_status_badge;
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
+use crate::ui_base::start_failure::{StartRemedy, start_failure_text};
 use forge_components::PushToast;
 use forge_host::integration_catalog::declaration_of;
 use forge_host::integrations::BuiltinObject;

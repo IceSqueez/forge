@@ -1,8 +1,8 @@
 use forge_components::tr;
 use gpui::{App, Context, Task};
 
-use crate::app::async_bridge::{self, Generation};
 use crate::shared::option_choices::{ChoiceOptions, resolve_options, watch_option_changes};
+use crate::ui_base::async_bridge::{self, Generation};
 use forge_host::integrations::BuiltinRegistry;
 
 pub(super) struct ChoiceFeed {

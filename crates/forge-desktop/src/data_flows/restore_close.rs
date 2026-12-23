@@ -8,10 +8,10 @@ use forge_transfer::{
 use gpui::{App, Context, Entity, EventEmitter, Global};
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge::run_async;
 use crate::data_flows::update_exit::ExitHandoff;
 use crate::data_flows::update_flow::UpdateFlow;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::run_async;
 
 pub(crate) enum RestoreCloseEvent {
     CloseRequested,

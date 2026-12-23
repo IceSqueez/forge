@@ -8,11 +8,11 @@ use forge_storage::{Flag, Setting, SettingsRepo, StorageError, write_setting};
 use gpui::{App, ClickEvent, Context, IntoElement, ParentElement, Render, Styled, Window, div};
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge;
-use crate::app::navigation::SettingsSection;
 use crate::data_flows::scheduled_backup_notices::BackupFailureNoticePreference;
 use crate::preferences::settings_catalog::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigation::SettingsSection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NotificationToggle {

@@ -23,18 +23,18 @@ use gpui::{
     Rems, SharedString, Subscription, Window, div, prelude::*, px, relative,
 };
 
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::integrations::hub_card::hub_tile;
 use crate::integrations::integration_catalog::{disclaimer_of, look_of};
 use crate::integrations::integration_lifecycle::{CardStatus, IntegrationLifecycle};
 use crate::integrations::integrations_hub::{card_status_badge, load_references};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 use forge_components::grow_cell;
 use forge_host::integration_catalog::declaration_of;
 
-use crate::app::async_bridge;
 use crate::integrations::hub_crumb::hub_crumb;
 use crate::integrations::integration_switch::integration_name;
+use crate::ui_base::async_bridge;
 use forge_components::{PushToast, ToastKind};
 use forge_host::integrations::BuiltinObject;
 use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
@@ -139,7 +139,7 @@ impl IntegrationDisabledView {
             };
             (references, has_credentials)
         };
-        crate::app::async_bridge::run_async(
+        crate::ui_base::async_bridge::run_async(
             &rt_handle,
             load,
             |view, (references, has_credentials), cx| {

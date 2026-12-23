@@ -17,8 +17,8 @@ use gpui::{
 
 use super::labels::{field_lite_label, section_label};
 use super::{LABEL_FS, SMALL_GLYPH, SoundboardHandles};
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, ErrorSink};
 
 const DEVICE_HINT_MT: gpui::Pixels = px(5.0);
 

@@ -5,8 +5,8 @@ use forge_storage::{OverlayId, SettingsRepo, StorageError};
 use gpui::Context;
 
 use super::{OverlayProblem, OverlaysView};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_host::audio_routes::{AudioDomain, load_audio_routes, set_destination, set_route};
 
 impl OverlaysView {

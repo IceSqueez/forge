@@ -10,7 +10,6 @@ use forge_transfer::{
 };
 use gpui::{Context, Entity, EventEmitter, Subscription, Window, div, prelude::*};
 
-use crate::app::async_bridge;
 use crate::data_flows::import_busy::{busy_overlay, refuse_while_busy};
 use crate::data_flows::pack_import_live::{LiveRefresh, LiveTargets, refresh_live};
 use crate::data_flows::pack_import_modal::{
@@ -19,6 +18,7 @@ use crate::data_flows::pack_import_modal::{
 use crate::data_flows::pack_services::PackServices;
 use crate::data_flows::restore_problem::RestoreProblem;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 const PACK_TOAST_DURATION: Duration = Duration::from_secs(10);
 const DISCARD_CONTEXT: &str = "staged pack discard";

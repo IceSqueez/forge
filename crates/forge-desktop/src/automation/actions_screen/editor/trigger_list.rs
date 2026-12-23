@@ -1,8 +1,8 @@
 use super::cards::{add_row_button, empty_placeholder_card};
 use super::*;
-use crate::app::async_bridge;
 use crate::integrations::integration_switch::{category_inactive_badge, inactive_badge};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     PushToast, Radius, Spacing, icon, radius, row_card, spacing, status_dot, tr,

@@ -28,7 +28,6 @@ use gpui::{
     Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 use crate::audio::engine_voice_choices::voice_row_sublabel;
 use crate::audio::tts_engine_roster::load_engine_roster;
 use crate::audio::voice_alias_form::{
@@ -42,6 +41,7 @@ use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use crate::ui_base::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 use forge_components::PushToast;
 
 mod rendering;

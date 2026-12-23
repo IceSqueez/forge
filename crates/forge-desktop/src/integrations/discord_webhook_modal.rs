@@ -14,7 +14,7 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::clipboard::copy_to_clipboard;
+use crate::ui_base::clipboard::copy_to_clipboard;
 
 const BODY_PAD_H: Pixels = px(18.0);
 

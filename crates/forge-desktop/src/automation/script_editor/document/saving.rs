@@ -1,7 +1,7 @@
 use super::super::console::{LogTag, push_line};
 use super::{ScriptDocument, ScriptDocumentEvent};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::tr;
 use forge_script::{format_script, validate_syntax};
 use forge_storage::{ScriptRecord, ScriptRepo};

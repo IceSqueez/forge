@@ -15,14 +15,14 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::actions::{SHORTCUTS, ShortcutEntry, platform_default_aliases, shortcut_entry};
-use crate::app::async_bridge::{self, ErrorSink, Loadable, SnapshotWriter, WriteOutcome};
-use crate::app::navigation::SettingsSection;
 use crate::automation::shortcut_overrides::{
     ChordVerdict, ShortcutOverrides, load_overrides, save_overrides,
 };
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::actions::{SHORTCUTS, ShortcutEntry, platform_default_aliases, shortcut_entry};
+use crate::ui_base::async_bridge::{self, ErrorSink, Loadable, SnapshotWriter, WriteOutcome};
+use crate::ui_base::navigation::SettingsSection;
 use forge_hotkey::{load_hold_ceiling, save_hold_ceiling};
 
 const CEILING_MIN_SECS: u64 = 1;

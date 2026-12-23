@@ -5,8 +5,8 @@ use std::rc::Rc;
 use forge_update::launch_supervisor;
 use gpui::{App, Global};
 
-use crate::app::instance_lock::InstanceLock;
 use crate::data_flows::restore_relaunch::relaunch_after_exit;
+use crate::ui_base::instance_lock::InstanceLock;
 
 enum ExitRelaunch {
     UpdateSupervisor(PathBuf),

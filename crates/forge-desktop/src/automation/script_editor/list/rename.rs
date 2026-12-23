@@ -1,10 +1,10 @@
 use super::super::console::{LogTag, push_line};
 use super::{ScriptList, ScriptListEvent};
-use crate::app::async_bridge;
 use crate::automation::script_lifecycle::{
     ScriptRenamed, counted_names, has_referrers, referrer_count,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 use forge_components::{FONT_XS, InlineEdit, InlineEditEvent, ToastKind, inline_edit, tr};
 use forge_storage::ScriptReferences;

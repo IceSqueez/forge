@@ -16,10 +16,10 @@ use gpui::{
     SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge;
 use crate::integrations::builtin_sections::{PanelIcon, panel_header_row};
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 const SECTION_ICON: &str = "user-check";
 const ROW_PAD_X: Pixels = px(14.0);
@@ -287,7 +287,7 @@ impl TwitchBotSection {
     }
 
     fn copy(text: String, cx: &mut Context<Self>) {
-        crate::app::clipboard::copy_to_clipboard(text, cx);
+        crate::ui_base::clipboard::copy_to_clipboard(text, cx);
     }
 
     fn header_status(&self, status: &BotStatus) -> String {

@@ -13,8 +13,8 @@ use gpui::{
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
-use crate::app::actions::SHORTCUTS;
-use crate::app::navigable_list::{ListStep, NavigableList, cursor_ring, navigable_list};
+use crate::ui_base::actions::SHORTCUTS;
+use crate::ui_base::navigable_list::{ListStep, NavigableList, cursor_ring, navigable_list};
 
 const SECTION_HINT_FS: Rems = FONT_MICRO;
 

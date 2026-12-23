@@ -9,9 +9,9 @@ use gpui::{Context, Pixels, Point};
 use super::code_pane::LeaveIntent;
 use super::sound_choice;
 use super::{OverlayProblem, OverlaysView};
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::clipboard::copy_to_clipboard;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::clipboard::copy_to_clipboard;
 
 #[derive(Default)]
 pub(super) struct RegistryState {

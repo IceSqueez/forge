@@ -8,7 +8,7 @@ use forge_components::{
 };
 use gpui::Div;
 
-use crate::app::zoom_control::current_zoom;
+use crate::ui_base::zoom_control::current_zoom;
 
 const SKETCH_RADIUS: Rems = design_rems(2.0);
 const SWATCH_RADIUS: Rems = design_rems(11.0);

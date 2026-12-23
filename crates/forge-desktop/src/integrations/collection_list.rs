@@ -11,9 +11,9 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, EventEmitter, SharedString, Window, div, prelude::*, px,
 };
 
-use crate::app::clipboard::copy_to_clipboard;
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::user_text_string;
+use crate::ui_base::clipboard::copy_to_clipboard;
 use forge_components::{FONT_FIELD, failure_note, failure_with_retry, field_frame};
 
 const LIST_GAP: Rems = design_rems(6.0);

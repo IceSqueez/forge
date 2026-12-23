@@ -9,9 +9,8 @@ use forge_transfer::{
 use forge_types::ActionId;
 use gpui::{AnyView, App, AppContext, Context, Entity, EventEmitter, Global, Subscription};
 
-use crate::app::async_bridge::{self, DialogFilter};
-use crate::app::shell::refresh_dashboard_stats;
 use crate::audience::home_stats::HomeStats;
+use crate::audience::home_stats_refresh::refresh_dashboard_stats;
 use crate::data_flows::backup_flow::{BackupFlow, BackupTarget};
 use crate::data_flows::pack_export::PackExportFlow;
 use crate::data_flows::pack_import_flow::{PackImportFlow, PackImported};
@@ -21,6 +20,7 @@ use crate::data_flows::restore_flow::{LEGACY_ARCHIVE_DIALOG_EXTENSION, RestoreFl
 use crate::data_flows::restore_problem::RestoreProblem;
 use crate::data_flows::setup_export::SetupExportFlow;
 use crate::data_flows::setup_import_flow::{SetupImportFlow, SetupImported};
+use crate::ui_base::async_bridge::{self, DialogFilter};
 
 pub(crate) struct TransferFlows {
     pub(crate) restore: Entity<RestoreFlow>,

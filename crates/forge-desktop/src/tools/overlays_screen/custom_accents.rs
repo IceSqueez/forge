@@ -7,7 +7,7 @@ use forge_storage::{SettingsRepo, read_stored_setting, write_setting};
 use gpui::Context;
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
+use crate::ui_base::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 
 const MAX_CUSTOM_ACCENTS: usize = 24;
 

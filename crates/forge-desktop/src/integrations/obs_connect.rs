@@ -5,11 +5,11 @@ use forge_events::EventPublisher;
 use forge_storage::{CredentialsRepo, SettingsRepo};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, prelude::*};
 
-use crate::app::navigation::NavRequested;
 use crate::integrations::connect_scaffold::{ConnectPage, GuideStep, fragment, mono_fragment};
 use crate::integrations::obs_credentials_form::{
     DEFAULT_PORT, ObsConnected, ObsCredentialsForm, ObsSubmit,
 };
+use crate::ui_base::navigation::NavRequested;
 use forge_host::integrations::ObsInstallSeed;
 
 pub(crate) struct ObsConnectView {

@@ -13,9 +13,9 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::navigable_list::{ListCursor, ListStep, NavigableList, list_keys};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, list_keys};
 
 const SECTION_LABEL_MB: Rems = design_rems(8.0);
 const FILTER_MAX_W: Rems = design_rems(220.0);

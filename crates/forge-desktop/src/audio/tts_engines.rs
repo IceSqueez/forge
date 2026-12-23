@@ -28,10 +28,6 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{
-    self, Debounced, ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter,
-    WriteOutcome,
-};
 use crate::audio::cloud_credentials::{
     CloudCredentialsView, CloudEngineKind, CloudEngineRegistered, stored_region,
 };
@@ -43,6 +39,10 @@ use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{
+    self, Debounced, ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter,
+    WriteOutcome,
+};
 use voice_filters::VoiceBrowser;
 
 const RAIL_W: gpui::Rems = design_rems(240.0);

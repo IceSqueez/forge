@@ -2,8 +2,8 @@ use super::{
     ClientLiveness, HEADER_GLYPH, OwnedClientRow, OwnedSubscriptionChip, ServerConsoleView,
     SubscriptionChipKind,
 };
-use crate::app::async_bridge;
 use crate::integrations::platform_visuals::platform_color;
+use crate::ui_base::async_bridge;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ColumnWidth, ConfirmTone, DataRow, Density, FONT_SM, FONT_XS,

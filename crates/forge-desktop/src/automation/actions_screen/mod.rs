@@ -1,10 +1,10 @@
-use crate::app::async_bridge::{self, Loadable};
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::automation::run_history_modal::RunHistoryModal;
 use crate::integrations::integration_switch::SwitchWatch;
 use crate::shared::picker_favorites::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Loadable};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 use forge_components::PushToast;
 use forge_components::Radius;
 use forge_components::design_rems;

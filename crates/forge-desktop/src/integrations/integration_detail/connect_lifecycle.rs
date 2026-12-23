@@ -1,11 +1,11 @@
 use super::state::BuiltinPorts;
 use super::{ActiveConnect, IntegrationDetail, IntegrationSignedOut};
-use crate::app::async_bridge;
-use crate::app::navigation::Screen;
 use crate::integrations::connect_flow::{
     ConnectFlow, ConnectFlowEvent, ConnectFlowLaunch, ConnectSignIn,
 };
 use crate::integrations::integration_catalog::chat_platform_of;
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigation::Screen;
 use forge_components::{PushToast, ToastKind, tr};
 use forge_host::integration_sign_out::SignOutOutcome;
 use forge_host::integrations::BuiltinObject;

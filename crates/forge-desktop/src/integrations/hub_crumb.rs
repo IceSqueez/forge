@@ -4,9 +4,9 @@ use forge_components::{BreadcrumbCrumb, tr};
 use forge_platform_core::IntegrationCategory;
 use gpui::{ClickEvent, Context, ElementId, EventEmitter};
 
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::integrations::integration_catalog::core_features;
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 
 const WHOLE_HUB_ID: &str = "hub-crumb";
 

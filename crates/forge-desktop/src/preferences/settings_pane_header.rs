@@ -6,7 +6,7 @@ use gpui::{
     SharedString, Styled, Window, div, px,
 };
 
-use crate::app::navigation::SettingsSection;
+use crate::ui_base::navigation::SettingsSection;
 
 const ICON_SIZE: Rems = design_rems(20.0);
 const SUBTITLE_FONT: Rems = FONT_ROW;

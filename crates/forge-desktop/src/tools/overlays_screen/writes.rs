@@ -7,8 +7,8 @@ use forge_storage::{OverlayConfig, OverlayDefinition, OverlayId};
 use gpui::Context;
 
 use super::{OverlayProblem, OverlaysView};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 #[derive(Clone, Default)]
 pub(super) struct Regenerated {

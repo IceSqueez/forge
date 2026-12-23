@@ -9,11 +9,11 @@ use forge_storage::{
 use gpui::{App, Keystroke};
 use serde::{Deserialize, Serialize};
 
-use crate::app::actions::{
+use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::actions::{
     SHORTCUTS, ShortcutEntry, canonical_chord, chord_is_bindable, effective_chord,
     platform_default_aliases, platform_default_chord, reapply_key_bindings, shortcut_entry,
 };
-use crate::shared::repo_failure::RepoFailure;
 
 pub(crate) enum ChordVerdict {
     Unusable,

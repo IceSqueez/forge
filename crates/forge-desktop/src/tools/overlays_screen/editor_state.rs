@@ -16,8 +16,8 @@ use super::look_change;
 use super::property_panel::{
     AccentListEdit, OverlayPropertyPanel, PanelLaunch, PropertyPanelEvent,
 };
-use crate::app::async_bridge;
 use crate::audio::engine_voice_choices::engine_voice_options;
+use crate::ui_base::async_bridge;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum EditorMode {

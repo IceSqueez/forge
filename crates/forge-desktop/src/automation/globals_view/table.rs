@@ -1,7 +1,7 @@
 use super::{ACTION_HOVER_ALPHA, GlobalsView, ROW_DOT, RowMenu, VALUE_ICON};
-use crate::app::navigable_list::navigable_list;
 use crate::automation::globals::{Global, variant_kind_color};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use crate::ui_base::navigable_list::navigable_list;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, ColumnWidth, DataRow, Density, FONT_SECTION_LABEL, FONT_XS, ForgePalette,

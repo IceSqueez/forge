@@ -6,8 +6,8 @@ use forge_components::{
 use gpui::{AnyElement, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 
 use super::{HotkeysScreenView, LABEL_FS};
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_runtime::LifecycleState;
 
 const HERO_PAD_V: Pixels = px(14.0);

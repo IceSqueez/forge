@@ -9,7 +9,6 @@ use forge_storage::{DataProvider, SettingsCatalog};
 use forge_transfer::{ClosureRegistries, PackInventory, load_pack_inventory};
 use tokio::runtime::Handle;
 
-use crate::app::runtime_handles::RuntimeHandles;
 use crate::shared::repo_failure::RepoFailure;
 
 #[derive(Clone)]
@@ -32,21 +31,6 @@ pub(crate) struct PackSource {
 }
 
 impl PackServices {
-    pub(crate) fn of(handles: &RuntimeHandles) -> Self {
-        Self {
-            backend: Arc::clone(&handles.backend),
-            settings_catalog: Arc::clone(&handles.settings_catalog),
-            sub_actions: Arc::clone(&handles.automation.sub_action_registry),
-            triggers: Arc::clone(&handles.automation.trigger_registry),
-            overlay_kinds: Arc::clone(&handles.overlays.kinds),
-            overlays: handles.overlays.service.clone(),
-            overlay_samples: Arc::clone(&handles.overlays.samples),
-            scheduler: handles.automation.scheduler.clone(),
-            scripts: Arc::clone(&handles.automation.script_catalog),
-            rt_handle: handles.rt_handle.clone(),
-        }
-    }
-
     pub(crate) fn registries(&self) -> ClosureRegistries<'_> {
         ClosureRegistries {
             sub_actions: &self.sub_actions,

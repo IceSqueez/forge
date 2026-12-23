@@ -26,13 +26,13 @@ use gpui::{
     App, Context, Entity, EventEmitter, SharedString, Subscription, Window, div, prelude::*,
 };
 
-use crate::app::async_bridge::{self, Generation};
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::shared::picker_favorites::{
     StoredFavorites, TRIGGER_FAVORITES, bind_picker, follow_picker_event,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, Generation};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 use forge_components::PushToast;
 
 use form::{TargetMode, WiringChoices, WiringForm};

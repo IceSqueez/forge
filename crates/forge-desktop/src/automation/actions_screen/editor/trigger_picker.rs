@@ -1,9 +1,9 @@
 use super::trigger_fill::{TriggerFillDeps, TriggerFillEvent, TriggerFillModal};
 use super::*;
-use crate::app::async_bridge;
 use crate::automation::triggers_screen::{platform_dot_color, platform_kind_line};
 use crate::shared::picker_favorites::{bind_picker, follow_picker_event};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::GridScope;
 use forge_components::focus_inside_modal;
 use forge_components::{
@@ -81,7 +81,7 @@ impl ActionEditor {
         }
         self.step_open = None;
         let service = Arc::clone(&self.deps.actions_service);
-        let reply = crate::app::async_bridge::on_runtime(&self.deps.rt_handle, async move {
+        let reply = crate::ui_base::async_bridge::on_runtime(&self.deps.rt_handle, async move {
             service
                 .list_linkable_triggers(action_id)
                 .await

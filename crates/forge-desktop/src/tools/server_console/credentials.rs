@@ -1,7 +1,7 @@
 use super::{BindState, CONTROL_GLYPH, LINK_GLYPH, ServerConsoleView, caption};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
+use crate::ui_base::async_bridge;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, Spacing, card, design_rems, icon, radius, spacing, tooltip_builder, tr,
@@ -38,12 +38,15 @@ impl ServerConsoleView {
 
     fn copy_bind_address(&mut self, cx: &mut Context<Self>) {
         if let Some(address) = self.lifecycle.bind_address {
-            crate::app::clipboard::copy_to_clipboard(address.to_string(), cx);
+            crate::ui_base::clipboard::copy_to_clipboard(address.to_string(), cx);
         }
     }
 
     fn copy_token(&mut self, cx: &mut Context<Self>) {
-        crate::app::clipboard::copy_to_clipboard(self.secrets.bearer_token.expose().to_owned(), cx);
+        crate::ui_base::clipboard::copy_to_clipboard(
+            self.secrets.bearer_token.expose().to_owned(),
+            cx,
+        );
     }
 
     pub(super) fn request_regenerate(&mut self, cx: &mut Context<Self>) {

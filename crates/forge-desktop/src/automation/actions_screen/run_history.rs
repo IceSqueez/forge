@@ -1,9 +1,9 @@
 use super::*;
-use crate::app::async_bridge;
 use crate::automation::run_history_modal::{
     RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 const RUN_HISTORY_PAGE: u32 = 50;
 

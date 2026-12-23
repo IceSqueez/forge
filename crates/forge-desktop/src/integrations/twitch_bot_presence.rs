@@ -82,7 +82,7 @@ pub(crate) fn start_twitch_bot_seed(
     bot: Arc<TwitchBotAccount>,
     rt_handle: &tokio::runtime::Handle,
 ) {
-    let reply = crate::app::async_bridge::on_runtime(rt_handle, async move {
+    let reply = crate::ui_base::async_bridge::on_runtime(rt_handle, async move {
         (bot.status(), bot.moderator_status())
     });
     cx.spawn(async move |cx| {

@@ -5,7 +5,6 @@ use super::viewer_actions::ViewerTarget;
 use super::viewer_follow::DisplayedFollow;
 use super::viewer_history::{ViewerHistory, ViewerHistoryDismissed};
 use super::viewer_tts::TtsVoiceHost;
-use crate::app::navigable_list::ListCursor;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_drawer::{
     ViewerDirectory, current_name, displayed_viewer, drawer_matches,
@@ -13,6 +12,7 @@ use crate::audience::chat_drawer::{
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::chat_viewer_messages::ViewerMessages;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::ui_base::navigable_list::ListCursor;
 use forge_components::{ActivePresentation, InputEvent, SearchState, TextInput, tr};
 use forge_events::PlatformDataErased;
 use forge_speak_queue::SpeakQueueHandle;

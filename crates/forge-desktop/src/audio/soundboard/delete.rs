@@ -5,8 +5,8 @@ use forge_types::ClipId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
 use super::pads::SoundboardPads;
-use crate::app::async_bridge;
 use crate::audio::clip_messages::failure_message;
+use crate::ui_base::async_bridge;
 
 impl SoundboardPads {
     pub(super) fn request_delete(&mut self, id: ClipId, cx: &mut Context<Self>) {

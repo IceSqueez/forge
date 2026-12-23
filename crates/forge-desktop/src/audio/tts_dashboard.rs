@@ -37,9 +37,9 @@ use gpui::{
     px, relative,
 };
 
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::audio::speak_state::{NowSpeaking, QueueItem, SessionStats, SpeakState};
 use crate::audio::tts_engine_roster::{RosterEngine, engine_class_label, load_engine_roster};
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::{PushToast, ToastKind};
 
 const NO_LATENCY_READING: &str = "-";

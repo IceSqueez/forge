@@ -10,8 +10,8 @@ use gpui::{AnyElement, App, Context, div, prelude::*, px};
 
 use super::HOTKEY_FS;
 use super::pads::{PadsEvent, SoundboardPads};
-use crate::app::async_bridge;
 use crate::audio::clip_key_state::{PadKey, canonical_combo};
+use crate::ui_base::async_bridge;
 use forge_hotkey::HotkeyReconciler;
 
 const HOTKEY_RADIUS: gpui::Rems = design_rems(4.0);

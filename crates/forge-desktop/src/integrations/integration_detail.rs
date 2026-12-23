@@ -14,7 +14,6 @@ pub(crate) use self::state::DetailServices;
 use self::state::{
     BuiltinPorts, DetailBackground, DetailModals, LiveTallies, ShownState, SignInState,
 };
-use crate::app::navigation::NavRequested;
 use crate::integrations::builtin_sections::{
     SectionHooks, SectionRefresh, SectionStepRun, StepClick, content_sections, health_grid,
 };
@@ -27,6 +26,7 @@ use crate::integrations::integration_quick_actions::{
 };
 use crate::integrations::limitation_banners::LimitationBanners;
 use crate::integrations::obs_credentials_form::ObsConnected;
+use crate::ui_base::navigation::NavRequested;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Density, ForgePalette, page_frame, scaled,

@@ -19,8 +19,8 @@ use super::icon_choice::{
 };
 pub(crate) use super::property_panel::IconPickResult;
 use super::property_panel::{IconPickRequested, OverlayPropertyPanel};
-use crate::app::async_bridge::{self, DialogFilter};
 use crate::shared::picker_favorites::{StoredFavorites, bind_picker, follow_picker_event};
+use crate::ui_base::async_bridge::{self, DialogFilter};
 
 pub(crate) enum IconHostEvent {
     ImagesChanged,

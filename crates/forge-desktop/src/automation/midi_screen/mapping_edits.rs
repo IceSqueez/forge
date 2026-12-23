@@ -1,11 +1,11 @@
 use super::mapping_store::{load_mappings, save_mapping};
 use super::{Capture, MidiScreenView, OpenModal};
-use crate::app::async_bridge;
 use crate::automation::midi_mapping_modal::{
     MappingDraft, MappingModalLaunch, MidiMappingModal, MidiMappingModalEvent,
 };
 use crate::automation::midi_signal::MidiSignal;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 use forge_components::{PushToast, tr};
 use forge_types::{ActionId, TriggerInstance, TriggerInstanceId};
 use gpui::{App, Context, Entity, Pixels, Point, Window, prelude::*};

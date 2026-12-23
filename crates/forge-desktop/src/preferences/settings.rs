@@ -2,8 +2,7 @@ mod launch;
 mod panes;
 
 use forge_components::design_rems;
-use launch::SettingsServices;
-pub(crate) use launch::{SettingsAudioLaunch, SettingsLaunch};
+pub(crate) use launch::{SettingsAudioLaunch, SettingsLaunch, SettingsServices};
 
 use forge_components::FONT_MICRO;
 use forge_components::FONT_ROW;
@@ -29,14 +28,6 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::async_bridge::{self, ErrorSink, KeyedSnapshotWriters, WriteOutcome};
-use crate::app::awake_state::AwakeState;
-use crate::app::navigation::SettingsSection;
-use crate::app::presentation::{LanguageSinks, LocaleState, apply_language};
-use crate::app::window_chrome::{
-    APPLIES_LIVE, INTEGRATED_TITLEBAR, TitlebarChoice, apply_titlebar_choice,
-};
-use crate::app::zoom_control::choose_interface_zoom;
 use crate::data_flows::backup_schedule::BackupScheduleView;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::safety_copies::SafetyCopiesView;
@@ -54,6 +45,14 @@ use crate::preferences::settings_shortcuts::SettingsShortcutsView;
 use crate::preferences::settings_storage::SettingsStorageView;
 use crate::preferences::settings_update_status::{UpdateCheckStatus, update_status};
 use crate::preferences::settings_websocket::SettingsWebSocketView;
+use crate::ui_base::async_bridge::{self, ErrorSink, KeyedSnapshotWriters, WriteOutcome};
+use crate::ui_base::awake_state::AwakeState;
+use crate::ui_base::navigation::SettingsSection;
+use crate::ui_base::presentation::{LanguageSinks, LocaleState, apply_language};
+use crate::ui_base::window_chrome::{
+    APPLIES_LIVE, INTEGRATED_TITLEBAR, TitlebarChoice, apply_titlebar_choice,
+};
+use crate::ui_base::zoom_control::choose_interface_zoom;
 use forge_components::{ActivePresentation, Presentation};
 
 const FONT_FIELD_PAD_V: Pixels = px(7.0);
@@ -235,7 +234,7 @@ impl SettingsView {
                 rt_handle.clone(),
                 scheduled_backups.clone(),
                 transfer_exclusivity.clone(),
-                crate::app::app_paths::app_paths().data_dir(),
+                crate::ui_base::app_paths::app_paths().data_dir(),
                 cx,
             )
         });
@@ -245,7 +244,7 @@ impl SettingsView {
                 rt_handle.clone(),
                 transfer_exclusivity.clone(),
                 scheduled_backups.clone(),
-                crate::app::app_paths::app_paths().data_dir(),
+                crate::ui_base::app_paths::app_paths().data_dir(),
                 cx,
             )
         });
@@ -396,7 +395,7 @@ impl SettingsView {
     fn stay_awake_enabled(&self, cx: &App) -> bool {
         self.stay_awake_pending
             .or_else(|| self.awake.read(cx).enabled())
-            .unwrap_or(crate::app::stay_awake::ENABLED_BY_DEFAULT)
+            .unwrap_or(crate::ui_base::stay_awake::ENABLED_BY_DEFAULT)
     }
 
     fn toggle_stay_awake(&mut self, cx: &mut Context<Self>) {
@@ -669,6 +668,7 @@ impl SettingsView {
         apply_language(
             lang,
             LanguageSinks {
+                install_catalogs: self.services.install_language,
                 anonymous_donor: &self.services.anonymous_donor,
                 date_names: &self.services.date_names,
             },

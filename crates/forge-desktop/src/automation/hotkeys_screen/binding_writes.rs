@@ -5,9 +5,9 @@ use forge_types::TriggerInstanceId;
 use gpui::Context;
 
 use super::HotkeysScreenView;
-use crate::app::async_bridge::{self, ErrorSink};
 use crate::automation::hotkey_action_modal::BindingDraft;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_hotkey::{
     BindingUpdate, HotkeyError, do_bind, rebind_combo, set_binding_enabled, update_binding,
 };

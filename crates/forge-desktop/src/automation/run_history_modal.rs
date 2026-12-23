@@ -1,8 +1,8 @@
-use crate::app::async_bridge::Loadable;
 use crate::automation::actions_screen::parse_variable_segments;
 use crate::integrations::integration_switch::integration_name;
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::{ResolvedText, resolve_user_text};
+use crate::ui_base::async_bridge::Loadable;
 use forge_components::BORDER_THIN;
 use forge_components::Language;
 use forge_components::OverflowRevealingFocus;

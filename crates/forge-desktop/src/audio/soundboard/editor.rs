@@ -10,11 +10,11 @@ use gpui::{AnyElement, ClickEvent, Context, Entity, Window, prelude::*};
 
 use super::SoundboardView;
 use super::keys::unregistered_combo;
-use crate::app::async_bridge;
 use crate::audio::clip_editor::{ClipDraft, ClipEditor, ClipEditorEvent, ClipEditorLaunch};
 use crate::audio::clip_key_state::canonical_combo;
 use crate::audio::clip_messages::failure_message;
 use crate::automation::combo_conflict::release_holder;
+use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 
 const ADD_ICON: gpui::Rems = design_rems(13.0);

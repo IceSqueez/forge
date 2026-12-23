@@ -14,8 +14,8 @@ use super::base_sections::{BaseLaunch, LookSummary};
 use super::kind_visuals::kind_text;
 use super::writes::{Regenerated, regenerate};
 use super::{OverlayProblem, OverlaysView};
-use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 pub(super) fn look_summary(descriptor: &dyn OverlayKindDescriptor) -> LookSummary {
     LookSummary {

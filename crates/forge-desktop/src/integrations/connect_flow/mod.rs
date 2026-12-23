@@ -13,7 +13,7 @@ use forge_storage::CredentialsRepo;
 use forge_types::PlatformId;
 use gpui::{AnyElement, App, Context, EventEmitter, Rgba, Window, div, prelude::*};
 
-use crate::app::async_bridge::{self, ErrorSink};
+use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_host::integrations::BuiltinObject;
 use forge_runtime::IntegrationSlot;
 

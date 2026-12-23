@@ -1,9 +1,9 @@
 use super::VIEWER_REFRESH;
 use super::viewer_drawer::ViewerDrawer;
-use crate::app::window_presence::PresenceGate;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_viewer_messages::stored_author;
 use crate::audience::home_stats::HomeStats;
+use crate::ui_base::window_presence::PresenceGate;
 use forge_components::design_rems;
 use forge_components::{ActivePresentation, FONT_XS, Spacing, spacing, status_dot, tr};
 use forge_storage::{
@@ -113,7 +113,7 @@ impl ViewerDrawer {
                 let chat_history = Arc::clone(&chat_history);
                 let queries: Vec<_> = keys.iter().filter_map(stored_author).collect();
                 let lookups: Vec<_> = stale.iter().filter_map(|s| stored_author(&s.key)).collect();
-                let reply = crate::app::async_bridge::on_runtime(&rt_handle, async move {
+                let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
                     let viewers = read_viewers(repo.as_ref(), &lookups).await;
                     let tallies = if queries.is_empty() {
                         Ok(Vec::new())

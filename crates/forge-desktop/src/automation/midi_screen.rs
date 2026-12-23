@@ -8,12 +8,12 @@ mod selection;
 mod tests;
 
 pub(crate) use self::mapping_store::MIDI_KNOWN_DEVICES;
-use crate::app::async_bridge::{Loadable, SnapshotWriter};
-use crate::app::navigable_list::ListCursor;
-use crate::app::navigation::NavRequested;
 use crate::automation::midi_mapping_modal::MidiMappingModal;
 use crate::automation::midi_signal::MidiSignal;
 use crate::integrations::hub_crumb::hub_crumb;
+use crate::ui_base::async_bridge::{Loadable, SnapshotWriter};
+use crate::ui_base::navigable_list::ListCursor;
+use crate::ui_base::navigation::NavRequested;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, grow_cell, header_status, page_frame, scaled, tr,

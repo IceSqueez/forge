@@ -104,7 +104,7 @@ fn health_shape(value: &HealthValue) -> String {
 }
 
 pub(crate) fn log_dir() -> PathBuf {
-    crate::app::app_paths::app_paths().logs_dir()
+    crate::ui_base::app_paths::app_paths().logs_dir()
 }
 
 pub(crate) async fn gather_input(

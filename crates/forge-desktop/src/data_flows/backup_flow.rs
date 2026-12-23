@@ -12,9 +12,9 @@ use gpui::{Context, Entity, Subscription, Window, div, prelude::*};
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge::{self, DialogFilter};
 use crate::data_flows::backup_passphrase_modal::{BackupPassphraseEvent, BackupPassphraseModal};
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::{self, DialogFilter};
 
 const BACKUP_TOAST_DURATION: Duration = Duration::from_secs(10);
 

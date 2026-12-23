@@ -8,7 +8,7 @@ use gpui::{Context, Entity};
 use super::OverlaysView;
 use super::property_panel::{AdoptClipRequested, OverlayPropertyPanel};
 use super::sound_choice;
-use crate::app::async_bridge;
+use crate::ui_base::async_bridge;
 
 #[derive(Default)]
 pub(super) struct MediaCatalog {

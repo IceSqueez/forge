@@ -30,11 +30,11 @@ use super::property_panel::{
     SECTION_TOP_GAP,
 };
 use super::sizing_section::with_source_box;
-use crate::app::async_bridge;
 use crate::shared::config_form::{
     ChoiceDropdown, ConfigField, ConfigFieldHandlers, render_config_control,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 const LOOK_FIELD_KEY: &str = "look";
 const ROW_GAP: Pixels = px(8.0);

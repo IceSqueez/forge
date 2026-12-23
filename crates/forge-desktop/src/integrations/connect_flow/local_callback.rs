@@ -9,8 +9,8 @@ use std::time::Duration;
 
 const AUTHORIZATION_TIMEOUT: Duration = Duration::from_secs(300);
 
-use crate::app::async_bridge;
-use crate::app::error::DesktopError;
+use crate::ui_base::async_bridge;
+use crate::ui_base::error::DesktopError;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     Radius, Spacing, icon, pulse_dot, radius, scaled, spacing, spinner, tr, with_alpha,
@@ -23,8 +23,8 @@ use gpui::{
 use tokio_util::sync::CancellationToken;
 
 use super::{ConnectFlow, FlowState, credentials_missing, status_dot};
-use crate::app::start_failure::start_failure_text;
 use crate::shared::user_text::resolve_message;
+use crate::ui_base::start_failure::start_failure_text;
 use forge_host::integration_catalog::loopback_authorize_endpoint;
 use forge_host::integrations::BuiltinObject;
 use forge_platform_core::{LoopbackAttempt, LoopbackSignIn};

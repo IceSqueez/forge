@@ -6,7 +6,7 @@ use forge_platform_core::{AccountTarget, SavedAccount, TokenCheck};
 use forge_storage::{CredentialsRepo, SettingsRepo, has_credentials_for};
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
 
-use crate::app::async_bridge::{self, ErrorSink, SnapshotWriter, WriteOutcome};
+use crate::ui_base::async_bridge::{self, ErrorSink, SnapshotWriter, WriteOutcome};
 use forge_host::donation_services::DonationService;
 
 mod problem;

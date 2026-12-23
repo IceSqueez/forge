@@ -3,11 +3,11 @@ use forge_components::{
 };
 use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 
-use crate::app::awake_state::{AwakeState, AwakeTone};
 use crate::app::runtime_status::RuntimeStatus;
 use crate::audience::event_loss::{EventLoss, breakdown, consumer_label, tier_label};
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
+use crate::ui_base::awake_state::{AwakeState, AwakeTone};
 use forge_components::{ActivePresentation, Presentation};
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

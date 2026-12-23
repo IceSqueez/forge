@@ -22,7 +22,6 @@ use gpui::{
 };
 use tokio::runtime::Handle;
 
-use crate::app::async_bridge::{self, Generation};
 use crate::integrations::integration_quick_actions::accent_color;
 use crate::integrations::quick_action_controls::{
     ChoiceControl, ChoiceState, FieldControl, OptionListSupport, QuickField, QuickFieldControls,
@@ -30,6 +29,7 @@ use crate::integrations::quick_action_controls::{
 };
 use crate::shared::option_list_text::{option_failure_message, option_hint_text};
 use crate::shared::user_text::user_text_string;
+use crate::ui_base::async_bridge::{self, Generation};
 
 const TEXT_DEPENDENCY_DEBOUNCE: Duration = Duration::from_millis(400);
 const CURRENT_VALUE_READ_DEADLINE: Duration = Duration::from_secs(4);

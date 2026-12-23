@@ -3,7 +3,7 @@ use forge_storage::OverlayDefinition;
 use gpui::Context;
 
 use super::OverlaysView;
-use crate::app::async_bridge;
+use crate::ui_base::async_bridge;
 
 const OWN_TIMERS: [&str; 2] = ["setTimeout", "setInterval"];
 

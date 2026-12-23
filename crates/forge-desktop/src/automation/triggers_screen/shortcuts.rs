@@ -1,7 +1,7 @@
 use gpui::Context;
 
 use super::TriggersRegistryView;
-use crate::app::screen_shortcuts::ScreenShortcuts;
+use crate::ui_base::screen_shortcuts::ScreenShortcuts;
 
 impl ScreenShortcuts for TriggersRegistryView {
     fn save_shortcut(&mut self, cx: &mut Context<Self>) {

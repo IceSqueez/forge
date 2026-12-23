@@ -32,13 +32,13 @@ use super::motion_notices::MotionNotices;
 use super::motion_timing::{motion_hint, motion_label};
 use super::sound_choice::{PickOutcome, field_notes, notes_block, picked_clip, sound_choices};
 use super::voice_choice::speech_voice_choices;
-use crate::app::async_bridge;
 use crate::shared::config_form::{
     ChoiceDropdown, ChoiceSupport, ConfigField, ConfigFieldHandlers, FieldCapabilities,
     FoldContext, choice_entries, collect_field_values, fold_config_field, render_config_control,
     resolve_dependent_choices, set_picked_value, sparse_overrides, toggle_bool_field,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge;
 
 const PANE_W: Rems = design_rems(246.0);
 const PANE_PAD: Pixels = px(14.0);

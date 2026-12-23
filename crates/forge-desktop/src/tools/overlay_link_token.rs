@@ -42,7 +42,7 @@ fn load_once(server: Option<&ServerHandle>, rt_handle: &tokio::runtime::Handle, 
     };
     cx.set_global(OverlayLinkToken(None));
     let reply =
-        crate::app::async_bridge::on_runtime(rt_handle, async move { handle.overlay_token() });
+        crate::ui_base::async_bridge::on_runtime(rt_handle, async move { handle.overlay_token() });
     cx.spawn(async move |cx| match reply.await {
         Ok(token) => cx.update(|cx| publish(token, cx)),
         Err(error) => tracing::warn!(%error, "overlay link token lookup stopped"),

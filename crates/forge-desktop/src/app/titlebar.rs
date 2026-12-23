@@ -1,24 +1,24 @@
 use forge_components::{
-    BORDER_THIN, FONT_SM, FONT_XS, ForgePalette, Radius, WindowControlsLayout, at_window_rem,
-    client_corners, design_px, design_rems, radius, scaled, window_controls,
+    BORDER_THIN, FONT_SM, FONT_XS, Radius, WindowControlsLayout, client_corners, design_rems,
+    radius, scaled, window_controls,
 };
 use gpui::{
-    AbsoluteLength, App, ClickEvent, Context, Decorations, FontWeight, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Rems, Window, WindowControlArea, div, prelude::*, px,
+    ClickEvent, Context, Decorations, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Rems, Window, WindowControlArea, div, prelude::*, px,
 };
 
-use crate::app::actions::Quit;
-use crate::app::window_chrome::{forge_titlebar_shown, forge_window_controls_shown};
+use crate::ui_base::actions::Quit;
+use crate::ui_base::brand_mark::brand_mark;
+use crate::ui_base::window_chrome::{
+    forge_titlebar_shown, forge_window_controls_shown, titlebar_height,
+};
 
 use forge_components::{ActivePresentation, Presentation};
 
-pub(crate) const TITLEBAR_HEIGHT: Rems = design_rems(32.0);
-const TRAFFIC_LIGHT_CLEARANCE: Pixels = design_px(TITLEBAR_HEIGHT);
 const TITLEBAR_PAD_H: Pixels = px(14.0);
 const LOGO_SIZE: Rems = design_rems(16.0);
 const CLUSTER_GAP: Pixels = px(8.0);
 const DOUBLE_CLICK_COUNT: usize = 2;
-const BRAND_INITIAL: &str = "F";
 
 pub(crate) struct TitleBar {
     should_move: bool,
@@ -30,45 +30,6 @@ impl TitleBar {
             .detach();
         Self { should_move: false }
     }
-}
-
-fn titlebar_height(window: &Window) -> Pixels {
-    at_window_rem(TITLEBAR_HEIGHT, window).max(TRAFFIC_LIGHT_CLEARANCE)
-}
-
-pub(crate) fn titlebar_extent(window: &Window, cx: &App) -> Pixels {
-    if forge_titlebar_shown(window, cx) {
-        titlebar_height(window)
-    } else {
-        Pixels::ZERO
-    }
-}
-
-pub(crate) fn brand_mark(
-    size: impl Into<AbsoluteLength>,
-    corner: impl Into<AbsoluteLength>,
-    glyph: impl Into<AbsoluteLength>,
-    palette: &ForgePalette,
-    cx: &App,
-) -> impl IntoElement {
-    let corner: AbsoluteLength = corner.into();
-    let size: AbsoluteLength = size.into();
-    div()
-        .flex_none()
-        .size(size)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(corner)
-        .bg(palette.brand)
-        .child(
-            div()
-                .font_family(cx.body_family())
-                .font_weight(FontWeight::BOLD)
-                .text_size(glyph)
-                .text_color(palette.shell)
-                .child(BRAND_INITIAL),
-        )
 }
 
 impl Render for TitleBar {

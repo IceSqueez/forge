@@ -1,6 +1,6 @@
 use super::*;
-use crate::app::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
+use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
 use forge_components::design_rems;
 use forge_components::{
     Confirm, FONT_XS, InlineEditEvent, InputEvent, MultiSelection, SelectGesture, Spacing,

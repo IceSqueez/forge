@@ -9,7 +9,8 @@ use forge_storage::Language;
 use forge_types::{COMMON_MESSAGES, MessageCatalog, TypesError};
 use gpui::{AppContext, Context};
 
-use crate::app::i18n::{app_catalogs, catalog_language};
+use crate::app::i18n::app_catalogs;
+use crate::ui_base::presentation::catalog_language;
 
 const APP_CATALOGS: &[MessageCatalog] = &[
     COMMON_MESSAGES,

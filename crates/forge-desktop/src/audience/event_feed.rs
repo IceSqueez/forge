@@ -1,6 +1,6 @@
-use crate::app::error::DesktopError;
 use crate::integrations::platform_visuals::platform_color;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::error::DesktopError;
 use forge_components::FONT_BADGE;
 use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
@@ -28,10 +28,10 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 
-use crate::app::async_bridge;
-use crate::app::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
 use crate::app::runtime_event::RuntimeEvent;
 use crate::audience::event_log::{EventCausation, EventFilter, EventItem, EventLog};
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
 use forge_components::PushToast;
 use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
 

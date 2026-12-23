@@ -1,9 +1,9 @@
 use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use gpui::{AnyElement, AnyWindowHandle, App, ClickEvent, IntoElement, SharedString, Window};
 
-use crate::app::navigation::Screen;
-use crate::app::screen_shortcuts::ToggleReturn;
 use crate::shared::unsaved_work::UnsavedWorkHandle;
+use crate::ui_base::navigation::Screen;
+use crate::ui_base::screen_shortcuts::ToggleReturn;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LeaveTarget {

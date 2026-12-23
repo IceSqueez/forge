@@ -17,11 +17,8 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::app::async_bridge::{BridgeFlow, drain_subscription};
-use crate::app::awake_state::AwakeState;
 use crate::app::boot::{BootFailure, RuntimeInputs, build_runtime};
 use crate::app::log_tail::LogTail;
-use crate::app::navigation::{Navigator, Screen};
 use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
@@ -29,7 +26,6 @@ use crate::app::shell::AppShell;
 use crate::app::system_info::WindowFacts;
 use crate::app::titlebar::TitleBar;
 use crate::app::topics::Topics;
-use crate::app::window_presence::PresenceGate;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage, DEFAULT_DISPLAY_LIMIT};
 use crate::audience::chat_feed_bridge::ChatFeedBridge;
 use crate::audience::event_categories::EventCategories;
@@ -47,6 +43,10 @@ use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{TwitchBotPresence, start_twitch_bot_seed};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
+use crate::ui_base::async_bridge::{BridgeFlow, drain_subscription};
+use crate::ui_base::awake_state::AwakeState;
+use crate::ui_base::navigation::{Navigator, Screen};
+use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::boot_warnings::BootWarnings;
@@ -224,7 +224,7 @@ pub(crate) fn run_boot(
     let (hotkey_host, hotkey_main_thread) = forge_hotkey::main_thread_channel();
     cx.spawn(async move |_| hotkey_host.run().await).detach();
 
-    let booted = crate::app::async_bridge::on_runtime(&rt_handle, async move {
+    let booted = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
         let preopened = match opening {
             Some(opening) => opening.finished().await.map(Some),
             None => Ok(None),
@@ -321,7 +321,7 @@ fn install_shell(
             Arc::clone(&handles.backend),
             Arc::new(GithubArtifactDownloader),
             handles.rt_handle.clone(),
-            crate::app::app_paths::app_paths().data_dir(),
+            crate::ui_base::app_paths::app_paths().data_dir(),
         )
         .with_exclusivity(handles.core.transfer_exclusivity.clone())
         .with_scheduled_backups(handles.core.scheduled_backups.clone())
@@ -377,13 +377,14 @@ fn seed_shell_globals(
     platforms: &Entity<PlatformConnectivity>,
     cx: &mut Context<RootView>,
 ) {
-    crate::app::presentation::install_presentation(
+    crate::app::i18n::install_process_language(handles.startup_language);
+    crate::ui_base::presentation::install_presentation(
         handles.startup_language,
         handles.startup_display_formats,
         cx,
     );
     crate::app::message_catalogs::report_catalog_problems(cx);
-    crate::app::zoom_control::install_zoom_control(
+    crate::ui_base::zoom_control::install_zoom_control(
         handles.backend.settings_repo(),
         handles.rt_handle.clone(),
         cx,
@@ -481,7 +482,7 @@ async fn start_boot_services(
     }
     let warnings_navigator = navigator.clone();
     cx.update(|cx| {
-        crate::app::boot_warnings::raise_boot_warnings(&boot_warnings, warnings_navigator, cx);
+        crate::ui_base::boot_warnings::raise_boot_warnings(&boot_warnings, warnings_navigator, cx);
     });
     seed_chat_history(
         cx,
@@ -519,7 +520,7 @@ async fn start_boot_services(
 }
 
 fn start_boot_notices(handles: &Arc<RuntimeHandles>, navigator: Navigator, cx: &mut AsyncApp) {
-    crate::app::system_notices::start_system_notices(
+    crate::ui_base::system_notices::start_system_notices(
         cx,
         &handles.core.notification_policy,
         Arc::new(forge_host::os_adapters::SystemNotifyPort),
@@ -591,7 +592,7 @@ async fn seed_chat_history(
     backend: Arc<dyn forge_storage::DataProvider>,
     rt_handle: tokio::runtime::Handle,
 ) {
-    let reply = crate::app::async_bridge::on_runtime(&rt_handle, async move {
+    let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
         let settings = backend.settings_repo();
         let limit = forge_storage::chat_history_display_limit(settings.as_ref())
             .await
@@ -775,7 +776,7 @@ fn pre_baseline_screen(
             secondary_button(tr!("boot_pre_baseline_open_folder"), palette).on_click(
                 "boot-open-data-folder",
                 |_, _window, cx: &mut App| {
-                    cx.reveal_path(&crate::app::app_paths::app_paths().data_dir())
+                    cx.reveal_path(&crate::ui_base::app_paths::app_paths().data_dir())
                 },
             ),
         )

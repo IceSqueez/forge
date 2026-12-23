@@ -18,9 +18,6 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use crate::app::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
-use crate::app::navigation::NavRequested;
-use crate::app::navigation::Screen;
 use crate::audience::event_loss::EventLoss;
 use crate::audience::event_loss_card::event_loss_card;
 use crate::audience::home_stats::{ConnectionsTally, HomeEvent, HomeStats, ObsHealth};
@@ -33,6 +30,9 @@ use crate::data_flows::setup_export::SetupExportFlow;
 use crate::data_flows::setup_import_flow::SetupImportFlow;
 use crate::data_flows::transfer_flows::TransferFlows;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
 use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
 use forge_types::IntegrationId;
 
@@ -177,7 +177,7 @@ impl HomeView {
                 TransferFlows::new(
                     stats,
                     pack,
-                    crate::app::app_paths::app_paths().data_dir(),
+                    crate::ui_base::app_paths::app_paths().data_dir(),
                     cx,
                 )
             })

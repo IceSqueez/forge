@@ -34,12 +34,16 @@ pub fn apply_pending_restore(data_dir: &Path) -> Result<RestoreOutcome, Transfer
         }
         Err(e) => return Err(e),
     };
+    let marked_staging = marker.staging_dir(data_dir);
+    if let Ok(marked) = &marked_staging {
+        remove_unmarked_staging(data_dir, marked);
+    }
     if update_in_flight(data_dir)? {
         return Ok(RestoreOutcome::Deferred {
             reason: RestoreDeferral::UpdateInProgress,
         });
     }
-    let Ok(staging_dir) = marker.staging_dir(data_dir) else {
+    let Ok(staging_dir) = marked_staging else {
         return abandon(data_dir, RestoreRollback::MarkerUnreadable);
     };
     if !staging_dir
@@ -56,6 +60,24 @@ pub fn apply_pending_restore(data_dir: &Path) -> Result<RestoreOutcome, Transfer
     )?;
     journal.write(data_dir)?;
     run_forward(data_dir, journal)
+}
+
+fn remove_unmarked_staging(data_dir: &Path, marked: &Path) {
+    let entries = match std::fs::read_dir(restore_staging_root(data_dir)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            tracing::warn!(%error, "restore staging could not be listed");
+            return;
+        }
+    };
+    for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+        if path != marked
+            && let Err(error) = remove_dir_all_if_present(&path)
+        {
+            tracing::warn!(%error, path = %path.display(), "restore staging could not be removed");
+        }
+    }
 }
 
 fn resume(data_dir: &Path, journal: RestoreJournal) -> Result<RestoreOutcome, TransferError> {

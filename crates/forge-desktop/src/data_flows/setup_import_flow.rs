@@ -642,6 +642,56 @@ mod tests {
         assert_eq!(counted, [3, stored_queues, 0, 1, 0]);
     }
 
+    fn executable_under_review(
+        cx: &mut TestAppContext,
+        rig: &Rig,
+    ) -> Vec<forge_transfer::ExecutableContent> {
+        rig.flow.read_with(cx, |flow, _| {
+            let SetupImportStep::Confirming(confirming) = &flow.step else {
+                panic!("the flow is not confirming");
+            };
+            confirming.executable.clone()
+        })
+    }
+
+    #[gpui::test]
+    fn a_setup_carrying_a_script_lists_it_for_review_before_confirming(cx: &mut TestAppContext) {
+        let rig = rig(cx);
+        let now = time::OffsetDateTime::now_utc();
+        rig.rt
+            .block_on(
+                rig.world
+                    .provider()
+                    .script_repo()
+                    .save(forge_storage::ScriptRecord {
+                        id: forge_types::ScriptId::new(),
+                        name: "setup_greet".to_owned(),
+                        body: "let greeting = 1;".to_owned(),
+                        contract: forge_types::ScriptContract::default(),
+                        enabled: true,
+                        created_at: now,
+                        last_modified: now,
+                    }),
+            )
+            .unwrap();
+        confirming(cx, &rig);
+
+        assert_eq!(
+            executable_under_review(cx, &rig),
+            [forge_transfer::ExecutableContent::Script {
+                name: "setup_greet".to_owned()
+            }]
+        );
+    }
+
+    #[gpui::test]
+    fn a_setup_that_runs_nothing_lists_nothing_for_review(cx: &mut TestAppContext) {
+        let rig = rig(cx);
+        confirming(cx, &rig);
+
+        assert_eq!(executable_under_review(cx, &rig), []);
+    }
+
     #[gpui::test]
     fn a_file_that_cannot_be_staged_returns_to_idle_with_an_error_toast(cx: &mut TestAppContext) {
         let rig = rig(cx);

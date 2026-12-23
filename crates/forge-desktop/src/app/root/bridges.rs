@@ -1,4 +1,5 @@
 use super::*;
+use crate::audience::home_stats::StreamHealthReading;
 use crate::audience::platform_erasure::erased_platform;
 use crate::audio::clip_playback::report_clip_playback_event;
 use crate::tools::overlay_speech_failure::report_overlay_speech_failure;
@@ -155,7 +156,7 @@ pub(super) fn start_obs_stats_bridge(
         let mut stats = watch.current();
         loop {
             home_stats.update(cx, |home, cx| {
-                home.set_obs_stats(stats, time::OffsetDateTime::now_utc());
+                home.set_obs_stats(stats.map(stream_health), time::OffsetDateTime::now_utc());
                 cx.notify();
             });
             match watch.changed().await {
@@ -165,6 +166,18 @@ pub(super) fn start_obs_stats_bridge(
         }
     })
     .detach();
+}
+
+fn stream_health(stats: forge_obs::ObsStreamStats) -> StreamHealthReading {
+    StreamHealthReading {
+        stream_active: stats.stream_active,
+        stream_duration: stats.stream_duration,
+        bitrate_kbps: stats.bitrate_kbps,
+        dropped_frames: stats.dropped_frames,
+        total_frames: stats.total_frames,
+        fps: stats.fps,
+        cpu_percent: stats.cpu_percent,
+    }
 }
 
 pub(super) fn start_awake_bridge(

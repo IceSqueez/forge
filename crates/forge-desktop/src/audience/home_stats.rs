@@ -3,7 +3,6 @@ use std::collections::VecDeque;
 use crate::integration_presence::platform_visuals::platform_color;
 use forge_components::{ForgePalette, fmt_number, fmt_uptime, tr};
 use forge_events::{Event, EventSource};
-use forge_obs::ObsStreamStats;
 use forge_runtime::{DashboardStats, LiveViewerCount};
 use forge_types::{DataOrigin, IntegrationId, PlatformId};
 use gpui::{Rgba, SharedString};
@@ -102,6 +101,17 @@ impl ThroughputWindow {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct StreamHealthReading {
+    pub(crate) stream_active: bool,
+    pub(crate) stream_duration: Option<std::time::Duration>,
+    pub(crate) bitrate_kbps: Option<u32>,
+    pub(crate) dropped_frames: u64,
+    pub(crate) total_frames: u64,
+    pub(crate) fps: f64,
+    pub(crate) cpu_percent: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ObsHealth {
     pub(crate) live_for: Option<String>,
@@ -116,7 +126,7 @@ pub(crate) struct ObsHealth {
 }
 
 impl ObsHealth {
-    fn from_stats(stats: ObsStreamStats, throughput: Vec<f32>) -> Self {
+    fn from_stats(stats: StreamHealthReading, throughput: Vec<f32>) -> Self {
         let live = stats.stream_active;
         let dropped_share = (live && stats.total_frames > 0)
             .then(|| stats.dropped_frames as f64 / stats.total_frames as f64 * PERCENT_SCALE);
@@ -191,7 +201,11 @@ impl HomeStats {
         }
     }
 
-    pub(crate) fn set_obs_stats(&mut self, stats: Option<ObsStreamStats>, now: OffsetDateTime) {
+    pub(crate) fn set_obs_stats(
+        &mut self,
+        stats: Option<StreamHealthReading>,
+        now: OffsetDateTime,
+    ) {
         let samples = self.throughput.samples(now.unix_timestamp());
         self.obs_health = stats.map(|stats| ObsHealth::from_stats(stats, samples));
     }

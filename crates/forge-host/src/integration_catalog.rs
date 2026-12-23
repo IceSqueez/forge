@@ -1,8 +1,10 @@
+use forge_events::{Event, TypedEvent};
 use forge_platform_core::{
     ChatLimits, EndpointSurface, IntegrationDeclaration, TimeoutRange, ViewerAction, ViewerRef,
     ViewerStep,
 };
-use forge_types::{IntegrationId, MessageCatalog, PlatformId};
+use forge_platform_twitch::vocabulary::SenderFallback;
+use forge_types::{IntegrationId, MessageCatalog, PlatformId, Variant};
 
 pub const INTEGRATION_MESSAGE_CATALOGS: &[MessageCatalog] = &[
     forge_platform_twitch::vocabulary::messages::TWITCH_MESSAGES,
@@ -67,6 +69,34 @@ pub fn viewer_step(
         PlatformId::YouTube => forge_platform_youtube::viewer_step(viewer, action),
         PlatformId::Kick => forge_platform_kick::viewer_step(viewer, action),
     }
+}
+
+pub fn reply_step(
+    platform: PlatformId,
+    parent_message_id: &str,
+    message: &str,
+) -> Option<ViewerStep> {
+    use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
+    match platform {
+        PlatformId::Twitch => Some(ViewerStep::new(
+            sub_action_ids::CHAT_REPLY,
+            [
+                (
+                    config_keys::MESSAGE.to_owned(),
+                    Variant::String(message.to_owned()),
+                ),
+                (
+                    config_keys::PARENT_MESSAGE_ID.to_owned(),
+                    Variant::String(parent_message_id.to_owned()),
+                ),
+            ],
+        )),
+        PlatformId::YouTube | PlatformId::Kick => None,
+    }
+}
+
+pub fn is_sender_fallback(event: &Event) -> bool {
+    event.kind == SenderFallback::KIND && SenderFallback::from_event(event).is_some()
 }
 
 pub const fn timeout_range(platform: PlatformId) -> TimeoutRange {

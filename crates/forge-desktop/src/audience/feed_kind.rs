@@ -4,7 +4,7 @@ use forge_events::{
     GlobalSet, GlobalToggled, ScriptFailed, ScriptHttpCall, ScriptLogged, ScriptReloaded,
     ScriptStarted, SubActionDone, SubActionRun, TimerTick, TypedEvent, WhisperSent,
 };
-use forge_platform_twitch::vocabulary::SenderFallback;
+use forge_host::integration_catalog::is_sender_fallback;
 use forge_registry::EventRole;
 
 const GLOBAL_CHANGE_KINDS: [&str; 7] = [
@@ -44,11 +44,13 @@ impl FeedKind {
         if role == Some(EventRole::ChatMessage) {
             return Some(Self::ChatMessage);
         }
+        if is_sender_fallback(event) {
+            return Some(Self::SenderFallback);
+        }
         match event.kind.as_str() {
             ChatSent::KIND => ChatSent::from_event(event).map(Self::ChatSent),
             ChatSendFailed::KIND => ChatSendFailed::from_event(event).map(|_| Self::ChatSendFailed),
             WhisperSent::KIND => WhisperSent::from_event(event).map(Self::WhisperSent),
-            SenderFallback::KIND => SenderFallback::from_event(event).map(|_| Self::SenderFallback),
             CommandMatched::KIND => CommandMatched::from_event(event).map(|_| Self::CommandMatched),
             ActionStarted::KIND => ActionStarted::from_event(event).map(Self::ActionStarted),
             ActionDone::KIND => ActionDone::from_event(event).map(Self::ActionDone),

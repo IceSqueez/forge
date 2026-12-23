@@ -68,6 +68,7 @@ struct UserMenuTarget {
 
 #[derive(Clone)]
 struct ReplyTarget {
+    platform: PlatformId,
     username: String,
     message_id: String,
 }

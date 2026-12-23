@@ -3,31 +3,9 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, InputEvent,
     KeyActivated, Radius, Spacing, TextInput, ToastKind, radius, spacing, tr,
 };
-use forge_host::integration_catalog::chat_limits;
-use forge_platform_twitch::vocabulary::config_keys as twitch_config_keys;
-use forge_types::{PlatformId, SubActionStep, Variant};
+use forge_host::integration_catalog::{chat_limits, reply_step};
+use forge_types::SubActionStep;
 use gpui::{ClickEvent, Context, Entity, FontWeight, Window, div, prelude::*};
-use std::collections::BTreeMap;
-
-fn build_reply_step(username: &str, message: &str, parent_message_id: &str) -> SubActionStep {
-    let mut config = BTreeMap::new();
-    config.insert(
-        twitch_config_keys::MESSAGE.to_owned(),
-        Variant::String(message.to_owned()),
-    );
-    config.insert(
-        twitch_config_keys::PARENT_MESSAGE_ID.to_owned(),
-        Variant::String(parent_message_id.to_owned()),
-    );
-    SubActionStep {
-        kind_id: forge_platform_twitch::vocabulary::sub_action_ids::CHAT_REPLY.to_owned(),
-        config,
-        enabled: true,
-        continue_on_error: false,
-        condition: None,
-        label: Some(tr!("viewer_step_reply", name = username)),
-    }
-}
 
 impl ChatView {
     pub(super) fn open_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -43,6 +21,7 @@ impl ChatView {
             return;
         };
         self.reply_menu.reply_target = Some(ReplyTarget {
+            platform: target.viewer.platform,
             username: target.viewer.name,
             message_id,
         });
@@ -79,12 +58,23 @@ impl ChatView {
         self.reply_menu
             .reply_input
             .update(cx, |input, cx| input.clear(cx));
-        let step = build_reply_step(&target.username, &message, &target.message_id);
+        let Some(step) = reply_step(target.platform, &target.message_id, &message) else {
+            cx.notify();
+            return;
+        };
         let username = target.username;
+        let step = SubActionStep {
+            kind_id: step.kind_id.to_owned(),
+            config: step.config,
+            enabled: true,
+            continue_on_error: false,
+            condition: None,
+            label: Some(tr!("viewer_step_reply", name = username.as_str())),
+        };
         self.moderation.update(cx, |moderation, cx| {
             moderation.dispatch_quick_action(
                 step,
-                PlatformId::Twitch.as_str().to_owned(),
+                target.platform.as_str().to_owned(),
                 tr!("viewer_step_reply", name = username),
                 |outcome| match outcome {
                     Ok(()) => (ToastKind::Success, tr!("chat_reply_sent")),

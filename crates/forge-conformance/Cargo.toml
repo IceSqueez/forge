@@ -11,31 +11,31 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-hotkey = { path = "../forge-hotkey" }
 forge-midi = { path = "../forge-midi" }
 forge-monobank = { path = "../forge-monobank" }
-forge-net = { path = "../forge-net", features = ["test-support"] }
 forge-obs = { path = "../forge-obs" }
-forge-overlay = { path = "../forge-overlay" }
-forge-platform-core = { path = "../forge-platform-core" }
 forge-platform-kick = { path = "../forge-platform-kick" }
 forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-platform-youtube = { path = "../forge-platform-youtube" }
 forge-registry = { path = "../forge-registry" }
 forge-runtime = { path = "../forge-runtime" }
+forge-vtube = { path = "../forge-vtube" }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+forge-events = { path = "../forge-events", features = ["test-support"] }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-net = { path = "../forge-net", features = ["test-support"] }
+forge-overlay = { path = "../forge-overlay" }
+forge-platform-core = { path = "../forge-platform-core" }
 forge-speech-types = { path = "../forge-speech-types" }
 forge-storage = { path = "../forge-storage", features = ["test-mocks", "settings-test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 forge-transfer = { path = "../forge-transfer" }
 forge-types = { path = "../forge-types" }
-forge-vtube = { path = "../forge-vtube" }
-flate2 = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
 ulid = { workspace = true }
-
-[dev-dependencies]
-forge-host = { path = "../forge-host", features = ["test-support"] }

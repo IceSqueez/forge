@@ -23,6 +23,7 @@ const AUDIO_DEVICE_LOST: MessageCode = MessageCode::from_static(NAMESPACE, "audi
 const AUDIO_CONVERSION_FAILED: MessageCode =
     MessageCode::from_static(NAMESPACE, "audio_conversion_failed");
 const AUDIO_DECODE_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "audio_decode_failed");
+const CLIP_TOO_LONG: MessageCode = MessageCode::from_static(NAMESPACE, "clip_too_long");
 const AUDIO_IO_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "audio_io_failed");
 const NO_AUDIO_ROUTE: MessageCode = MessageCode::from_static(NAMESPACE, "no_audio_route");
 const AUDIO_ROUTE_UNKNOWN: MessageCode = MessageCode::from_static(NAMESPACE, "audio_route_unknown");
@@ -44,6 +45,7 @@ pub const SOUNDBOARD_MESSAGES: MessageCatalog = MessageCatalog {
         AUDIO_DEVICE_LOST,
         AUDIO_CONVERSION_FAILED,
         AUDIO_DECODE_FAILED,
+        CLIP_TOO_LONG,
         AUDIO_IO_FAILED,
         NO_AUDIO_ROUTE,
         AUDIO_ROUTE_UNKNOWN,
@@ -73,6 +75,7 @@ pub(crate) fn audio_failure(error: &AudioError) -> MessageRef {
             with_detail(MessageRef::new(AUDIO_CONVERSION_FAILED), detail)
         }
         AudioError::Decode(detail) => with_detail(MessageRef::new(AUDIO_DECODE_FAILED), detail),
+        AudioError::ClipTooLong => MessageRef::new(CLIP_TOO_LONG),
         AudioError::Io(source) => {
             with_detail(MessageRef::new(AUDIO_IO_FAILED), &source.to_string())
         }

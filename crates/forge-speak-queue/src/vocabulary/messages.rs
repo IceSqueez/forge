@@ -187,6 +187,7 @@ pub fn audio_failure(error: &AudioError) -> MessageRef {
             with_detail(MessageRef::new(AUDIO_CONVERSION_FAILED), detail)
         }
         AudioError::Decode(detail) => with_detail(MessageRef::new(AUDIO_DECODE_FAILED), detail),
+        AudioError::ClipTooLong => MessageRef::new(AUDIO_DECODE_FAILED),
         AudioError::Io(source) => {
             with_detail(MessageRef::new(AUDIO_IO_FAILED), &source.to_string())
         }

@@ -28,6 +28,9 @@ pub enum AudioError {
     #[error("decode failed: {0}")]
     Decode(String),
 
+    #[error("audio clip is too long to decode")]
+    ClipTooLong,
+
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 

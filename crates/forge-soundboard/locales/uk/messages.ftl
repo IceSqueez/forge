@@ -9,6 +9,7 @@ msg-soundboard-audio_host_failed = Звукова система повідом�
 msg-soundboard-audio_device_lost = Пристрій виведення звуку зупинився під час відтворення.
 msg-soundboard-audio_conversion_failed = Не вдалося перетворити звук кліпу для пристрою виведення.
 msg-soundboard-audio_decode_failed = Не вдалося розкодувати звук кліпу.
+msg-soundboard-clip_too_long = Звук кліпу задовгий для відтворення.
 msg-soundboard-audio_io_failed = Не вдалося прочитати звук кліпу.
 msg-soundboard-no_audio_route = Для саундборду не налаштовано жодного звукового маршруту.
 msg-soundboard-audio_route_unknown = Звукового маршруту { $route } не існує.

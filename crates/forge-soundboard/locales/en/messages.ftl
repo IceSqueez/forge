@@ -9,6 +9,7 @@ msg-soundboard-audio_host_failed = The audio system reported an error.
 msg-soundboard-audio_device_lost = The audio output device stopped during playback.
 msg-soundboard-audio_conversion_failed = The clip audio could not be converted for the output device.
 msg-soundboard-audio_decode_failed = The clip audio could not be decoded.
+msg-soundboard-clip_too_long = The clip audio is too long to play.
 msg-soundboard-audio_io_failed = The clip audio could not be read.
 msg-soundboard-no_audio_route = No audio route is set up for the soundboard.
 msg-soundboard-audio_route_unknown = The audio route { $route } does not exist.

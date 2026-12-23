@@ -12,6 +12,10 @@ use crate::error::AudioError;
 use forge_speech_types::PcmBuffer;
 
 const MILLIS_PER_SECOND: f32 = 1000.0;
+const MAX_CLIP_DURATION_SECS: u64 = 10 * 60;
+const BUDGET_SAMPLE_RATE_HZ: u64 = 96_000;
+const BUDGET_CHANNELS: u64 = 2;
+const MAX_DECODED_SAMPLES: u64 = MAX_CLIP_DURATION_SECS * BUDGET_SAMPLE_RATE_HZ * BUDGET_CHANNELS;
 
 pub fn decode_file(path: &Path) -> Result<PcmBuffer, AudioError> {
     let file = std::fs::File::open(path)?;
@@ -112,6 +116,7 @@ fn decode_stream(mss: MediaSourceStream, hint: Hint) -> Result<PcmBuffer, AudioE
         .make_audio_decoder(codec_params, &AudioDecoderOptions::default())
         .map_err(|e| AudioError::Decode(e.to_string()))?;
 
+    let max_samples = decoded_sample_limit(sample_rate, channels);
     let mut all_samples: Vec<i16> = Vec::new();
     let mut interleaved_buf: Vec<i16> = Vec::new();
 
@@ -134,6 +139,9 @@ fn decode_stream(mss: MediaSourceStream, hint: Hint) -> Result<PcmBuffer, AudioE
             Ok(decoded) => {
                 interleaved_buf.clear();
                 decoded.copy_to_vec_interleaved(&mut interleaved_buf);
+                if interleaved_buf.len() > max_samples.saturating_sub(all_samples.len()) {
+                    return Err(AudioError::ClipTooLong);
+                }
                 all_samples.extend_from_slice(&interleaved_buf);
             }
             Err(SymphoniaError::DecodeError(_)) => continue,
@@ -142,6 +150,13 @@ fn decode_stream(mss: MediaSourceStream, hint: Hint) -> Result<PcmBuffer, AudioE
     }
 
     Ok(PcmBuffer::new(all_samples, sample_rate, channels))
+}
+
+fn decoded_sample_limit(sample_rate: u32, channels: u16) -> usize {
+    let by_duration = u64::from(sample_rate)
+        .saturating_mul(u64::from(channels))
+        .saturating_mul(MAX_CLIP_DURATION_SECS);
+    usize::try_from(by_duration.min(MAX_DECODED_SAMPLES)).unwrap_or(usize::MAX)
 }
 
 #[cfg(test)]

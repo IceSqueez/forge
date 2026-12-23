@@ -18,34 +18,34 @@ const LONGEST_RETRY_DELAY: Duration = Duration::from_secs(6 * 60 * 60);
 const REVOKE_ATTEMPT_BUDGET: Duration = Duration::from_secs(60);
 
 #[async_trait]
-pub trait GrantRevoker: Send + Sync {
+pub(crate) trait GrantRevoker: Send + Sync {
     async fn revoke(&self) -> Result<(), PlatformError>;
 
     async fn discard(&self) -> Result<(), PlatformError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RevocationReach {
+pub(crate) enum RevocationReach {
     Token,
     WholeGrant,
 }
 
 #[derive(Clone)]
 pub struct ParkedRevoker {
-    pub revoker: Arc<dyn GrantRevoker>,
-    pub reach: RevocationReach,
+    pub(crate) revoker: Arc<dyn GrantRevoker>,
+    pub(crate) reach: RevocationReach,
 }
 
-pub struct ParkedCredentials {
+pub(crate) struct ParkedCredentials {
     inner: Arc<dyn CredentialsRepo>,
 }
 
 impl ParkedCredentials {
-    pub fn over(inner: Arc<dyn CredentialsRepo>) -> Self {
+    pub(crate) fn over(inner: Arc<dyn CredentialsRepo>) -> Self {
         Self { inner }
     }
 
-    pub fn parked_id(live: &CredentialId) -> CredentialId {
+    pub(crate) fn parked_id(live: &CredentialId) -> CredentialId {
         CredentialId::new(format!("{PARKED_PREFIX}{}", live.as_str()))
     }
 }
@@ -115,11 +115,11 @@ impl PendingRevocations {
         }
     }
 
-    pub fn reach(&self, platform: PlatformId) -> Option<RevocationReach> {
+    pub(crate) fn reach(&self, platform: PlatformId) -> Option<RevocationReach> {
         self.revokers.get(&platform).map(|parked| parked.reach)
     }
 
-    pub async fn stage(&self, platform: PlatformId) -> Result<(), StorageError> {
+    pub(crate) async fn stage(&self, platform: PlatformId) -> Result<(), StorageError> {
         if !self.revokers.contains_key(&platform) {
             tracing::warn!(
                 platform = platform.as_str(),
@@ -134,7 +134,7 @@ impl PendingRevocations {
         self.creds.store(&staged_id(&live), &bundle).await
     }
 
-    pub async fn promote(&self, platform: PlatformId) -> Result<(), StorageError> {
+    pub(crate) async fn promote(&self, platform: PlatformId) -> Result<(), StorageError> {
         let live = CredentialId::new(credential_key(platform));
         let staged = staged_id(&live);
         let Some(bundle) = self.creds.load(&staged).await? else {
@@ -146,12 +146,12 @@ impl PendingRevocations {
         self.creds.delete(&staged).await.map(drop)
     }
 
-    pub async fn discard_staged(&self, platform: PlatformId) -> Result<(), StorageError> {
+    pub(crate) async fn discard_staged(&self, platform: PlatformId) -> Result<(), StorageError> {
         let live = CredentialId::new(credential_key(platform));
         self.creds.delete(&staged_id(&live)).await.map(drop)
     }
 
-    pub async fn recover_staged(&self) {
+    pub(crate) async fn recover_staged(&self) {
         let mut queued = false;
         for platform in self.revokers.keys() {
             match self.recover_staged_for(*platform).await {
@@ -186,11 +186,11 @@ impl PendingRevocations {
         Ok(true)
     }
 
-    pub fn attempt_now(&self) {
+    pub(crate) fn attempt_now(&self) {
         self.attempt_now.notify_one();
     }
 
-    pub fn spawn_retries(self) {
+    pub(crate) fn spawn_retries(self) {
         tokio::spawn(async move {
             let mut delay = FIRST_RETRY_DELAY;
             loop {

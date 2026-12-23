@@ -1,8 +1,8 @@
 use forge_types::Secret;
 
-pub struct OAuthClientIdentity {
-    pub client_id: String,
-    pub client_secret: Secret,
+pub(crate) struct OAuthClientIdentity {
+    pub(crate) client_id: String,
+    pub(crate) client_secret: Secret,
 }
 
 impl From<(String, Secret)> for OAuthClientIdentity {
@@ -16,9 +16,9 @@ impl From<(String, Secret)> for OAuthClientIdentity {
 
 #[derive(Default)]
 pub struct PlatformIdentities {
-    pub twitch_client_id: Option<String>,
-    pub youtube: Option<OAuthClientIdentity>,
-    pub kick: Option<OAuthClientIdentity>,
+    pub(crate) twitch_client_id: Option<String>,
+    pub(crate) youtube: Option<OAuthClientIdentity>,
+    pub(crate) kick: Option<OAuthClientIdentity>,
 }
 
 impl PlatformIdentities {

@@ -36,7 +36,7 @@ impl DonationService {
     }
 
     #[must_use]
-    pub fn with_adjustable_poll(
+    pub(crate) fn with_adjustable_poll(
         mut self,
         setting: &'static Setting<Tally>,
         poll: Arc<dyn AdjustablePoll>,
@@ -88,7 +88,7 @@ impl DonationService {
         }
     }
 
-    pub async fn restore_poll_interval(&self, settings: &dyn SettingsRepo) {
+    pub(crate) async fn restore_poll_interval(&self, settings: &dyn SettingsRepo) {
         if let Some(control) = &self.poll
             && let Some(interval) = stored_poll_interval(control.setting, settings).await
         {
@@ -103,7 +103,7 @@ pub struct DonationServices {
 }
 
 impl DonationServices {
-    pub fn register(&mut self, service: DonationService) {
+    pub(crate) fn register(&mut self, service: DonationService) {
         self.services.push(service);
     }
 
@@ -119,7 +119,9 @@ impl DonationServices {
     }
 }
 
-pub fn donatello_service(provider: Arc<forge_donatello::DonatelloProvider>) -> DonationService {
+pub(crate) fn donatello_service(
+    provider: Arc<forge_donatello::DonatelloProvider>,
+) -> DonationService {
     DonationService::of(Arc::clone(&provider))
         .with_adjustable_poll(&DONATELLO_POLL_INTERVAL_SECS, provider)
 }

@@ -35,7 +35,7 @@ impl AudioDomain {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Speech => "speech",
             Self::Clips => "clips",
@@ -118,7 +118,7 @@ pub enum AudioDestination {
 }
 
 impl AudioDestination {
-    pub fn ready(&self) -> Option<&OverlayId> {
+    pub(crate) fn ready(&self) -> Option<&OverlayId> {
         match self {
             Self::Ready(id) => Some(id),
             _ => None,
@@ -126,7 +126,7 @@ impl AudioDestination {
     }
 }
 
-pub async fn release_receiver(
+pub(crate) async fn release_receiver(
     settings: &dyn SettingsRepo,
     id: &OverlayId,
 ) -> Result<bool, StorageError> {
@@ -137,7 +137,7 @@ pub async fn release_receiver(
     Ok(true)
 }
 
-pub async fn restore_receiver(settings: &dyn SettingsRepo, id: &OverlayId) {
+pub(crate) async fn restore_receiver(settings: &dyn SettingsRepo, id: &OverlayId) {
     if let Err(error) = set_destination(settings, Some(id)).await {
         tracing::warn!(overlay = %id, %error, "audio receiver not restored after a failed delete");
     }
@@ -219,7 +219,7 @@ fn fall_back(fallback: RouteFallback) -> RoutePlan {
     }
 }
 
-pub fn compose_sink(
+pub(crate) fn compose_sink(
     plan: &RoutePlan,
     local: Arc<dyn AudioSink>,
     overlay: Option<Arc<dyn AudioSink>>,
@@ -233,12 +233,12 @@ pub fn compose_sink(
     }
 }
 
-pub struct RoutesInstall {
-    pub speech_sink: Arc<dyn AudioSink>,
-    pub clip_route: ClipRoute,
+pub(crate) struct RoutesInstall {
+    pub(crate) speech_sink: Arc<dyn AudioSink>,
+    pub(crate) clip_route: ClipRoute,
 }
 
-pub fn compose_routes(
+pub(crate) fn compose_routes(
     speech_plan: &RoutePlan,
     clips_plan: &RoutePlan,
     destination: &AudioDestination,
@@ -256,7 +256,7 @@ pub fn compose_routes(
     }
 }
 
-pub fn show_speech_legs(
+pub(crate) fn show_speech_legs(
     speech_plan: &RoutePlan,
     remote: Arc<dyn RemoteAudioDestination>,
     local: Arc<dyn AudioSink>,
@@ -265,7 +265,7 @@ pub fn show_speech_legs(
     Arc::new(RemoteLegFactory::new(remote, local))
 }
 
-pub fn report_plan(domain: AudioDomain, plan: &RoutePlan) {
+pub(crate) fn report_plan(domain: AudioDomain, plan: &RoutePlan) {
     match plan.fallback {
         Some(fallback) => tracing::warn!(
             domain = domain.as_str(),

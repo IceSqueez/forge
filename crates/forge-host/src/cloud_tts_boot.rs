@@ -14,7 +14,7 @@ use forge_tts_cloud::polly::PollyEngineFactory;
 use forge_tts_core::TtsRegistry;
 use serde::de::DeserializeOwned;
 
-pub async fn register_cloud_engines(
+pub(crate) async fn register_cloud_engines(
     registry: &mut TtsRegistry,
     creds: &dyn CredentialsRepo,
     gateways: &CloudGateways,

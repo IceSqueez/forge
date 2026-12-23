@@ -51,20 +51,20 @@ async fn stop_scheduled_backups(scheduled: ScheduledBackupHandle) {
     }
 }
 
-pub struct OrderedStopParts {
-    pub bus: Arc<EventBus>,
-    pub action_engine: ActionEngineHandle,
-    pub scheduler: QueueSchedulerHandle,
-    pub trigger_evaluator: TriggerEvaluatorHandle,
-    pub timer_scheduler: TimerSchedulerHandle,
-    pub scheduled_runs: ScheduledRunsHandle,
-    pub server: Option<ServerHandle>,
-    pub speak: Option<SpeakQueueHandle>,
-    pub hotkey: Option<Arc<forge_hotkey::HotkeyClient>>,
-    pub integrations: IntegrationSupervisor<BuiltinObject>,
-    pub services: TaskOwner,
-    pub storage: Arc<dyn DataProvider>,
-    pub scheduled_backups: ScheduledBackupHandle,
+pub(crate) struct OrderedStopParts {
+    pub(crate) bus: Arc<EventBus>,
+    pub(crate) action_engine: ActionEngineHandle,
+    pub(crate) scheduler: QueueSchedulerHandle,
+    pub(crate) trigger_evaluator: TriggerEvaluatorHandle,
+    pub(crate) timer_scheduler: TimerSchedulerHandle,
+    pub(crate) scheduled_runs: ScheduledRunsHandle,
+    pub(crate) server: Option<ServerHandle>,
+    pub(crate) speak: Option<SpeakQueueHandle>,
+    pub(crate) hotkey: Option<Arc<forge_hotkey::HotkeyClient>>,
+    pub(crate) integrations: IntegrationSupervisor<BuiltinObject>,
+    pub(crate) services: TaskOwner,
+    pub(crate) storage: Arc<dyn DataProvider>,
+    pub(crate) scheduled_backups: ScheduledBackupHandle,
 }
 
 #[derive(Clone)]
@@ -74,7 +74,7 @@ pub struct OrderedStop {
 }
 
 impl OrderedStop {
-    pub fn new(parts: OrderedStopParts) -> Self {
+    pub(crate) fn new(parts: OrderedStopParts) -> Self {
         let OrderedStopParts {
             bus,
             action_engine,

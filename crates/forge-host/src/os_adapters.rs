@@ -53,7 +53,7 @@ impl NotifyPort for SystemNotifyPort {
 }
 
 #[derive(Default)]
-pub struct SystemClipboardPort;
+pub(crate) struct SystemClipboardPort;
 
 impl ClipboardPort for SystemClipboardPort {
     fn copy(&self, text: String) -> Result<(), RuntimeError> {
@@ -76,7 +76,7 @@ fn clipboard() -> Result<arboard::Clipboard, RuntimeError> {
 }
 
 #[derive(Default)]
-pub struct SystemUrlOpenPort;
+pub(crate) struct SystemUrlOpenPort;
 
 impl UrlOpenPort for SystemUrlOpenPort {
     fn open(&self, url: String) -> Result<(), RuntimeError> {
@@ -88,7 +88,7 @@ fn launcher_failure(error: &std::io::Error) -> RuntimeError {
     RuntimeError::OsOperationFailed(format!("launcher failed: {}", error.kind()))
 }
 
-pub fn system_os_ports() -> OsPorts {
+pub(crate) fn system_os_ports() -> OsPorts {
     OsPorts {
         notify: Arc::new(SystemNotifyPort),
         clipboard: Arc::new(SystemClipboardPort),

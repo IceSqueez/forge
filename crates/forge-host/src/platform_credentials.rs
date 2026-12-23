@@ -12,7 +12,7 @@ pub struct PlatformCredentialManagers {
 }
 
 impl PlatformCredentialManagers {
-    pub async fn forget(
+    pub(crate) async fn forget(
         &self,
         platform: PlatformId,
         unmanaged: &dyn CredentialsRepo,

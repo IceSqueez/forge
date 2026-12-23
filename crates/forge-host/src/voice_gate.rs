@@ -6,7 +6,7 @@ use forge_audio::{DeviceId, VoiceGateConfig, VoiceGateMonitor, VoiceGateState, V
 use forge_speak_queue::SpeakQueueHandle;
 use forge_storage::VoiceGateSettings;
 
-pub fn config_from_settings(settings: &VoiceGateSettings) -> VoiceGateConfig {
+pub(crate) fn config_from_settings(settings: &VoiceGateSettings) -> VoiceGateConfig {
     VoiceGateConfig {
         device: settings.input_device_id.clone().map(DeviceId::new),
         threshold: settings.threshold,

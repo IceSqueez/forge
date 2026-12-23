@@ -16,7 +16,7 @@ impl RoutedSink {
         }
     }
 
-    pub fn install(&self, sink: Arc<dyn AudioSink>) {
+    pub(crate) fn install(&self, sink: Arc<dyn AudioSink>) {
         *self.current.write_recover() = sink;
     }
 

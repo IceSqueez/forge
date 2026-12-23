@@ -247,20 +247,20 @@ async fn build_voice_gate(
     owner
 }
 
-pub struct Speech {
-    pub output: Arc<DeviceSink>,
-    pub routed_sink: Arc<RoutedSink>,
-    pub cloud_gateways: CloudGateways,
-    pub queue: Option<forge_speak_queue::SpeakQueueHandle>,
-    pub events: Option<SpeakEventStream>,
-    pub pipeline_config: Option<PipelineConfigHandle>,
-    pub voice_gate: Arc<VoiceGateOwner>,
-    pub ports: Option<SpeechPorts>,
-    pub show_speaker: Option<Arc<dyn ShowSpeaker>>,
-    pub script_requester: Option<Arc<dyn SpeakRequester>>,
+pub(crate) struct Speech {
+    pub(crate) output: Arc<DeviceSink>,
+    pub(crate) routed_sink: Arc<RoutedSink>,
+    pub(crate) cloud_gateways: CloudGateways,
+    pub(crate) queue: Option<forge_speak_queue::SpeakQueueHandle>,
+    pub(crate) events: Option<SpeakEventStream>,
+    pub(crate) pipeline_config: Option<PipelineConfigHandle>,
+    pub(crate) voice_gate: Arc<VoiceGateOwner>,
+    pub(crate) ports: Option<SpeechPorts>,
+    pub(crate) show_speaker: Option<Arc<dyn ShowSpeaker>>,
+    pub(crate) script_requester: Option<Arc<dyn SpeakRequester>>,
 }
 
-pub async fn build_speech(
+pub(crate) async fn build_speech(
     bus: &Arc<EventBus>,
     backend: &Arc<dyn DataProvider>,
     audio_sinks: Arc<dyn AudioSinkFactory>,

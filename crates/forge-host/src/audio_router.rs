@@ -54,7 +54,7 @@ impl AudioRouter {
         Arc::clone(&self.parts.speech_sink) as Arc<dyn AudioSink>
     }
 
-    pub async fn started(parts: AudioRouterParts) -> Arc<Self> {
+    pub(crate) async fn started(parts: AudioRouterParts) -> Arc<Self> {
         let router = Arc::new(Self::new(parts));
         router.apply().await;
         router

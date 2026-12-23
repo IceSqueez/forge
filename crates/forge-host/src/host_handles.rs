@@ -8,7 +8,6 @@ use forge_runtime::{
     FollowKnowledgeHandle, IntegrationSupervisor, LatestValues, LifecycleStates,
     LiveViewerAggregatorHandle, MaterializePass, NotificationPolicyHandle, OverlaySampleSource,
     OverlayServiceHandle, QueueSchedulerHandle, RuntimeError, ScheduledRunsHandle, ScriptCatalog,
-    TimerSchedulerHandle, TriggerEvaluatorHandle,
 };
 use forge_server::ServerHandle;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
@@ -25,7 +24,7 @@ use crate::voice_gate::VoiceGateOwner;
 
 pub struct CoreHandles {
     pub bus: Arc<EventBus>,
-    pub services: TaskOwner,
+    pub(crate) services: TaskOwner,
     pub latest_values: LatestValues,
     pub notification_policy: NotificationPolicyHandle,
     pub chat_history_retention: ChatHistoryRetentionHandle,
@@ -39,9 +38,7 @@ pub struct AutomationHandles {
     pub trigger_registry: Arc<TriggerRegistry>,
     pub action_engine: ActionEngineHandle,
     pub scheduler: QueueSchedulerHandle,
-    pub trigger_evaluator: TriggerEvaluatorHandle,
     pub scheduled_runs: ScheduledRunsHandle,
-    pub timer_scheduler: TimerSchedulerHandle,
     pub live_viewers: LiveViewerAggregatorHandle,
     pub follow_knowledge: FollowKnowledgeHandle,
     pub bot_accounts: Shared<Vec<String>>,

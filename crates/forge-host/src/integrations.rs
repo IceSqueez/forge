@@ -45,7 +45,7 @@ pub struct BuiltinObject {
 }
 
 impl BuiltinObject {
-    pub fn of<T>(subject: Arc<T>) -> Self
+    pub(crate) fn of<T>(subject: Arc<T>) -> Self
     where
         T: BuiltinStatus + BuiltinHealth + BuiltinContent + QuickActions + 'static,
     {
@@ -63,32 +63,38 @@ impl BuiltinObject {
         }
     }
 
-    pub fn with_control(mut self, control: Arc<dyn BuiltinControl>) -> Self {
+    pub(crate) fn with_control(mut self, control: Arc<dyn BuiltinControl>) -> Self {
         self.control = Some(control);
         self
     }
 
-    pub fn with_collections(mut self, collections: Arc<dyn BuiltinCollections>) -> Self {
+    pub(crate) fn with_collections(mut self, collections: Arc<dyn BuiltinCollections>) -> Self {
         self.collections = Some(collections);
         self
     }
 
-    pub fn with_option_source(mut self, option_source: Arc<dyn BuiltinOptionSource>) -> Self {
+    pub(crate) fn with_option_source(
+        mut self,
+        option_source: Arc<dyn BuiltinOptionSource>,
+    ) -> Self {
         self.option_source = Some(option_source);
         self
     }
 
-    pub fn with_current_values(mut self, current_values: Arc<dyn BuiltinCurrentValues>) -> Self {
+    pub(crate) fn with_current_values(
+        mut self,
+        current_values: Arc<dyn BuiltinCurrentValues>,
+    ) -> Self {
         self.current_values = Some(current_values);
         self
     }
 
-    pub fn with_follow(mut self, follow: Arc<dyn FollowLookup>) -> Self {
+    pub(crate) fn with_follow(mut self, follow: Arc<dyn FollowLookup>) -> Self {
         self.follow = Some(follow);
         self
     }
 
-    pub fn with_ban_list(mut self, ban_list: Arc<dyn BanListSource>) -> Self {
+    pub(crate) fn with_ban_list(mut self, ban_list: Arc<dyn BanListSource>) -> Self {
         self.ban_list = Some(ban_list);
         self
     }
@@ -163,22 +169,22 @@ impl IntegrationObjects<BuiltinObject> for BuiltinRegistry {
     }
 }
 
-pub struct Integrations {
-    pub builtins: BuiltinRegistry,
-    pub factories: Vec<Arc<dyn IntegrationFactory<BuiltinObject>>>,
-    pub obs_install_seed: ObsInstallSeed,
-    pub vtube_install_seed: VTubeInstallSeed,
-    pub discord_client: Option<Arc<forge_discord::DiscordClient>>,
-    pub midi_sink: Arc<forge_midi::SwitchableMidiSink>,
-    pub hotkey_client: Option<Arc<forge_hotkey::HotkeyClient>>,
-    pub hotkey_reconciler: Arc<HotkeyReconciler>,
-    pub donation_services: DonationServices,
-    pub twitch_bot: Option<Arc<forge_platform_twitch::TwitchBotAccount>>,
-    pub twitch_sign_in: Option<forge_platform_twitch::TwitchSignIn>,
-    pub youtube_sign_in: Option<forge_platform_youtube::YouTubeSignIn>,
-    pub kick_sign_in: Option<forge_platform_kick::KickSignIn>,
-    pub sign_out_routes: SignOutRoutes,
-    pub pending_revocations: PendingRevocations,
+pub(crate) struct Integrations {
+    pub(crate) builtins: BuiltinRegistry,
+    pub(crate) factories: Vec<Arc<dyn IntegrationFactory<BuiltinObject>>>,
+    pub(crate) obs_install_seed: ObsInstallSeed,
+    pub(crate) vtube_install_seed: VTubeInstallSeed,
+    pub(crate) discord_client: Option<Arc<forge_discord::DiscordClient>>,
+    pub(crate) midi_sink: Arc<forge_midi::SwitchableMidiSink>,
+    pub(crate) hotkey_client: Option<Arc<forge_hotkey::HotkeyClient>>,
+    pub(crate) hotkey_reconciler: Arc<HotkeyReconciler>,
+    pub(crate) donation_services: DonationServices,
+    pub(crate) twitch_bot: Option<Arc<forge_platform_twitch::TwitchBotAccount>>,
+    pub(crate) twitch_sign_in: Option<forge_platform_twitch::TwitchSignIn>,
+    pub(crate) youtube_sign_in: Option<forge_platform_youtube::YouTubeSignIn>,
+    pub(crate) kick_sign_in: Option<forge_platform_kick::KickSignIn>,
+    pub(crate) sign_out_routes: SignOutRoutes,
+    pub(crate) pending_revocations: PendingRevocations,
 }
 
 pub trait SeededClient: BuiltinStatus + BuiltinControl + Send + Sync + Sized + 'static {
@@ -286,7 +292,7 @@ impl<C: SeededClient> InstallSeed<C> {
 }
 
 impl ObsInstallSeed {
-    pub fn stream_output(&self) -> forge_obs::StreamOutputActive {
+    pub(crate) fn stream_output(&self) -> forge_obs::StreamOutputActive {
         self.sink.stream_output()
     }
 
@@ -335,7 +341,7 @@ impl SeededClient for forge_vtube::VTubeClient {
     }
 }
 
-pub fn twitch_builtin_object(
+pub(crate) fn twitch_builtin_object(
     bundle: Arc<forge_platform_twitch::TwitchIntegrationBundle>,
 ) -> BuiltinObject {
     BuiltinObject::of(bundle.clone())
@@ -347,7 +353,7 @@ pub fn twitch_builtin_object(
         .with_ban_list(bundle)
 }
 
-pub fn youtube_builtin_object(
+pub(crate) fn youtube_builtin_object(
     bundle: Arc<forge_platform_youtube::YouTubeIntegrationBundle>,
 ) -> BuiltinObject {
     BuiltinObject::of(bundle.clone())
@@ -357,7 +363,7 @@ pub fn youtube_builtin_object(
         .with_ban_list(bundle)
 }
 
-pub fn kick_builtin_object(
+pub(crate) fn kick_builtin_object(
     bundle: Arc<forge_platform_kick::KickIntegrationBundle>,
 ) -> BuiltinObject {
     BuiltinObject::of(bundle.clone())
@@ -365,16 +371,16 @@ pub fn kick_builtin_object(
         .with_ban_list(bundle)
 }
 
-pub struct IntegrationInputs {
-    pub endpoints: PlatformEndpoints,
-    pub hotkey_main_thread: forge_hotkey::MainThreadLink,
-    pub platform_identities: PlatformIdentities,
-    pub chat_avatars: ChatAvatars,
-    pub chat_emotes: ChatEmotes,
-    pub files_root: std::path::PathBuf,
+pub(crate) struct IntegrationInputs {
+    pub(crate) endpoints: PlatformEndpoints,
+    pub(crate) hotkey_main_thread: forge_hotkey::MainThreadLink,
+    pub(crate) platform_identities: PlatformIdentities,
+    pub(crate) chat_avatars: ChatAvatars,
+    pub(crate) chat_emotes: ChatEmotes,
+    pub(crate) files_root: std::path::PathBuf,
 }
 
-pub async fn build_integrations(
+pub(crate) async fn build_integrations(
     sub_actions: &mut SubActionRegistry,
     triggers: &mut TriggerRegistry,
     backend: &Arc<dyn DataProvider>,

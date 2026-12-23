@@ -212,7 +212,7 @@ pub trait StoredPlatformData: Send + Sync {
     ) -> Result<ErasedRows, StorageError>;
 }
 
-pub struct ProviderPlatformData(pub Arc<dyn DataProvider>);
+pub(crate) struct ProviderPlatformData(pub Arc<dyn DataProvider>);
 
 #[async_trait]
 impl StoredPlatformData for ProviderPlatformData {
@@ -494,7 +494,7 @@ impl IntegrationSignOut {
         })
     }
 
-    pub async fn resume_pending(&self) {
+    pub(crate) async fn resume_pending(&self) {
         let Some(erasure) = &self.erasure else {
             return;
         };

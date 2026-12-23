@@ -1,7 +1,8 @@
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, KindPlatformContract,
-    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, EventRole,
+    KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
+    TriggerVariables,
 };
 use forge_types::{
     DeclaredVariable, PlatformId, SynthesisHint, TriggerConfig, Variant, VariantKind,
@@ -51,6 +52,10 @@ impl TriggerKindDescriptor for BanDescriptor {
             source: Some(EventSource::Kick),
             kind_prefix: Some(event_kinds::MODERATION_BANNED.to_owned()),
         }
+    }
+
+    fn event_role(&self) -> Option<EventRole> {
+        Some(EventRole::RestrictionChange)
     }
 
     fn matches_trigger(&self, _config: &TriggerConfig, _event: &Event) -> bool {

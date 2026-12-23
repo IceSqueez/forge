@@ -642,6 +642,9 @@ pub(crate) fn build_event(event_name: &str, payload: serde_json::Value) -> Optio
             if let Some(action) = normalize::user_removal(&payload) {
                 ChatModerationPayload { action }.attach(&mut normalized);
             }
+            if let Some(change) = normalize::restriction_change(&payload) {
+                change.attach(&mut normalized);
+            }
             (event_kinds::MODERATION_BANNED, normalized)
         }
         app_events::SUBSCRIPTION => (

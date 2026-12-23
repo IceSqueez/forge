@@ -1,7 +1,7 @@
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily, EventFilter, FormField,
-    KindPlatformContract, SubActionConfigExt, TriggerCatalogEntry, TriggerCategory,
+    COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily, EventFilter, EventRole,
+    FormField, KindPlatformContract, SubActionConfigExt, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerVariables, command_phrase_matches,
 };
 use forge_types::{PlatformId, TriggerConfig, UserText, Variant};
@@ -77,6 +77,10 @@ impl TriggerKindDescriptor for ChatCommandDescriptor {
             source: Some(EventSource::Kick),
             kind_prefix: Some(event_kinds::CHAT_MESSAGE_SENT.to_owned()),
         }
+    }
+
+    fn event_role(&self) -> Option<EventRole> {
+        Some(EventRole::ChatMessage)
     }
 
     fn matches_trigger(&self, config: &TriggerConfig, event: &Event) -> bool {

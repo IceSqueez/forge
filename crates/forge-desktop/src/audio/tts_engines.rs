@@ -1249,4 +1249,153 @@ mod tests {
             (1, Some(Vec::new()), true)
         );
     }
+
+    struct GatedListing {
+        gate: Arc<tokio::sync::Semaphore>,
+        listings: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl TtsEngine for GatedListing {
+        fn engine_id(&self) -> &EngineId {
+            static ID: std::sync::LazyLock<EngineId> =
+                std::sync::LazyLock::new(|| EngineId(ENGINE_ID_PIPER.to_owned()));
+            &ID
+        }
+
+        async fn list_voices(&self) -> Result<Vec<forge_speech_types::TtsVoice>, TtsError> {
+            let call = self
+                .listings
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call > 0 {
+                drop(self.gate.acquire().await.unwrap());
+            }
+            Ok(Vec::new())
+        }
+
+        async fn synthesize(
+            &self,
+            _request: forge_tts_core::SynthesisRequest,
+        ) -> Result<forge_speech_types::PcmBuffer, TtsError> {
+            Err(TtsError::AuthFailed {
+                reason: "the engines pane never synthesizes".to_owned(),
+            })
+        }
+    }
+
+    struct GatedListingFactory {
+        gate: Arc<tokio::sync::Semaphore>,
+        listings: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl TtsEngineFactory for GatedListingFactory {
+        fn engine_id(&self) -> EngineId {
+            EngineId(ENGINE_ID_PIPER.to_owned())
+        }
+
+        fn class(&self) -> forge_tts_core::EngineClass {
+            forge_tts_core::EngineClass::Local
+        }
+
+        fn create(&self) -> Result<Box<dyn TtsEngine>, TtsError> {
+            Ok(Box::new(GatedListing {
+                gate: Arc::clone(&self.gate),
+                listings: Arc::clone(&self.listings),
+            }))
+        }
+    }
+
+    struct GatedRefresh {
+        view: Entity<TtsEnginesView>,
+        gate: Arc<tokio::sync::Semaphore>,
+        listings: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    fn open_with_gated_refresh(rig: &EnginesRig, cx: &mut TestAppContext) -> GatedRefresh {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let listings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut registry = TtsRegistry::new();
+        registry.register(Arc::new(GatedListingFactory {
+            gate: Arc::clone(&gate),
+            listings: Arc::clone(&listings),
+        }));
+        let speak = {
+            let _runtime = rig.rt.enter();
+            spawn_speak_queue_with_registry(registry)
+        };
+        let view = rig.open(Some(speak), cx);
+        GatedRefresh {
+            view,
+            gate,
+            listings,
+        }
+    }
+
+    fn refreshing(view: &Entity<TtsEnginesView>, cx: &mut TestAppContext) -> bool {
+        view.read_with(cx, |v, _| v.refreshing_voices)
+    }
+
+    #[gpui::test]
+    fn refresh_voices_stays_busy_until_every_engine_has_answered(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let gated = open_with_gated_refresh(&rig, cx);
+
+        gated.view.update(cx, |v, cx| v.refresh_voices(cx));
+        rig.settle(cx);
+        let while_listing = refreshing(&gated.view, cx);
+        gated.gate.add_permits(1);
+        rig.settle(cx);
+
+        assert_eq!((while_listing, refreshing(&gated.view, cx)), (true, false));
+    }
+
+    #[gpui::test]
+    fn a_second_refresh_click_while_busy_starts_no_second_listing(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let gated = open_with_gated_refresh(&rig, cx);
+
+        gated.view.update(cx, |v, cx| v.refresh_voices(cx));
+        rig.settle(cx);
+        gated.view.update(cx, |v, cx| v.refresh_voices(cx));
+        rig.settle(cx);
+
+        assert_eq!(
+            gated.listings.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "startup listing plus exactly one refresh"
+        );
+    }
+
+    #[gpui::test]
+    fn refresh_voices_without_a_speak_queue_toasts_and_is_not_busy(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let credentials = rig.backend.credentials_repo();
+        let settings = rig.backend.settings_repo();
+        let handle = rig.rt.handle().clone();
+        let view = cx.update(|cx| {
+            cx.new(|cx| {
+                TtsEnginesView::new(
+                    CloudGateways::new(),
+                    credentials,
+                    settings,
+                    None,
+                    handle,
+                    cx,
+                )
+            })
+        });
+        rig.settle(cx);
+        let toasts_before = cx.update(|cx| error_toasts(cx));
+
+        view.update(cx, |v, cx| v.refresh_voices(cx));
+        rig.settle(cx);
+
+        assert_eq!(
+            (
+                cx.update(|cx| error_toasts(cx)) - toasts_before,
+                refreshing(&view, cx)
+            ),
+            (1, false)
+        );
+    }
 }

@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_speak_queue::{
-    EngineRegistration, QueueConfig, RequestId, SpeakCommand, SpeakEvent, SpeakEventStream,
-    SpeakQueueHandle,
+    EngineRegistration, QueueConfig, RequestId, SpeakCommand, SpeakError, SpeakEvent,
+    SpeakEventStream, SpeakQueueHandle,
 };
 use forge_speech_types::AssignmentStrategy;
 use forge_speech_types::PcmBuffer;
@@ -781,4 +781,85 @@ async fn a_re_enabled_engine_whose_listing_fails_has_no_voices() {
         tokio::time::sleep(ENGINE_CATALOG_TIMEOUT + QUIESCENCE).await;
         assert_eq!(voice_ids(&q.handle), vec!["alpha-1"]);
     }
+}
+
+const OVERLAP_ROUNDS: usize = 16;
+
+async fn refresh_overlapping_the_startup_listing() -> (bool, Result<(), SpeakError>) {
+    let startup_gate = gate();
+    let refresh_gate = gate();
+    let q = start(&[(
+        "gamma",
+        Listing::Calls(Arc::from([
+            Listing::GatedOnce(Arc::clone(&startup_gate)),
+            Listing::GatedAfterFirst(Arc::clone(&refresh_gate)),
+        ])),
+    )]);
+    tokio::time::sleep(QUIESCENCE).await;
+    let handle = q.handle.clone();
+
+    startup_gate.add_permits(1);
+    let refresh = tokio::spawn(async move { handle.refresh_voice_catalog().await });
+    tokio::time::sleep(QUIESCENCE).await;
+    let returned_on_the_startup_answer = refresh.is_finished();
+
+    refresh_gate.add_permits(1);
+    let result = tokio::time::timeout(QUIESCENCE, refresh)
+        .await
+        .expect("the refresh never returned")
+        .unwrap();
+    (returned_on_the_startup_answer, result)
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_voice_catalog_outlasts_the_startup_listing_it_overlaps() {
+    for _ in 0..OVERLAP_ROUNDS {
+        let (returned_on_the_startup_answer, result) =
+            refresh_overlapping_the_startup_listing().await;
+
+        assert!(!returned_on_the_startup_answer);
+        assert!(result.is_ok(), "{result:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_voice_catalog_with_no_engines_returns_at_once() {
+    let q = start(&[]);
+
+    let result = tokio::time::timeout(QUIESCENCE, q.handle.refresh_voice_catalog()).await;
+
+    assert!(matches!(result, Ok(Ok(()))), "{result:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_voice_catalog_after_shutdown_reports_the_queue_gone() {
+    let q = start(&[("beta", Listing::Ready)]);
+    q.handle.shutdown(QUIESCENCE).await;
+
+    let result = tokio::time::timeout(QUIESCENCE, q.handle.refresh_voice_catalog()).await;
+
+    assert!(
+        matches!(result, Ok(Err(SpeakError::ActorGone))),
+        "{result:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn refresh_voice_catalog_reports_the_queue_gone_when_it_stops_mid_listing() {
+    let gate = gate();
+    let q = start(&[("gamma", Listing::GatedAfterFirst(Arc::clone(&gate)))]);
+    tokio::time::sleep(QUIESCENCE).await;
+    let handle = q.handle.clone();
+    let refresh = tokio::spawn(async move { handle.refresh_voice_catalog().await });
+    tokio::time::sleep(QUIESCENCE).await;
+    let returned_while_listing = refresh.is_finished();
+
+    q.handle.shutdown(QUIESCENCE).await;
+    let result = tokio::time::timeout(QUIESCENCE, refresh)
+        .await
+        .expect("the refresh hung after the queue stopped")
+        .unwrap();
+
+    assert!(!returned_while_listing);
+    assert!(matches!(result, Err(SpeakError::ActorGone)), "{result:?}");
 }

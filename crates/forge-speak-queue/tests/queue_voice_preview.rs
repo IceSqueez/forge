@@ -13,7 +13,9 @@ use forge_speech_types::{AssignmentStrategy, EngineId, PcmBuffer, TtsVoice, Voic
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use forge_tts_pipeline::{BlocklistMode, PipelineConfig};
 
-use common::{alias, make_deps, neutral_pipeline, next_matching, outcome_of, request, voice};
+use common::{
+    alias, make_deps, neutral_pipeline, next_event, next_matching, outcome_of, request, voice,
+};
 
 const ENGINE: &str = "recording";
 const VOICE: &str = "recording-1";
@@ -309,4 +311,36 @@ async fn a_preview_plays_through_a_hold_and_held_viewers_stay_held() {
         rig.outcome(&held).await;
         assert_eq!(rig.spoken(), vec!["through the hold", "held viewer"]);
     }
+}
+
+#[tokio::test]
+async fn replay_becomes_ready_after_a_viewer_message_finishes_never_after_a_preview() {
+    let mut rig = Rig::over(neutral_pipeline());
+    let preview = rig.preview("a preview").await;
+    let viewer = rig.enqueue(request("viewer", "from a viewer")).await;
+
+    let mut until_viewer_finished = Vec::new();
+    loop {
+        let event = next_event(&mut rig.stream).await;
+        let done = matches!(&event, SpeakEvent::Finished { request_id } if *request_id == viewer);
+        until_viewer_finished.push(event);
+        if done {
+            break;
+        }
+    }
+    let next = next_event(&mut rig.stream).await;
+
+    assert!(
+        until_viewer_finished.iter().any(
+            |event| matches!(event, SpeakEvent::Finished { request_id } if *request_id == preview)
+        ),
+        "the preview never finished first"
+    );
+    assert!(
+        !until_viewer_finished
+            .iter()
+            .any(|event| matches!(event, SpeakEvent::ReplayReady)),
+        "{until_viewer_finished:?}"
+    );
+    assert!(matches!(next, SpeakEvent::ReplayReady), "{next:?}");
 }

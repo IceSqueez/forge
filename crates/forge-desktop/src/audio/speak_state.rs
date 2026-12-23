@@ -579,4 +579,16 @@ mod tests {
 
         assert_eq!(state.voice_catalog_revision(), before + 1);
     }
+
+    #[test]
+    fn replay_ready_enables_replay_and_reports_a_change_only_the_first_time() {
+        let mut state = SpeakState::new();
+
+        let changes = [
+            state.apply_event(SpeakEvent::ReplayReady),
+            state.apply_event(SpeakEvent::ReplayReady),
+        ];
+
+        assert_eq!((changes, state.replay_ready()), ([true, false], true));
+    }
 }

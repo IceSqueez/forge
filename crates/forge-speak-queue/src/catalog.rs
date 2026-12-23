@@ -178,3 +178,103 @@ async fn list_engine_voices(engine_id: &EngineId, slot: &EngineSlot) -> Option<V
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_tts_core::{EngineClass, TtsEngine, TtsEngineFactory, TtsError};
+
+    use super::*;
+
+    struct Unbuildable(&'static str);
+
+    impl TtsEngineFactory for Unbuildable {
+        fn engine_id(&self) -> EngineId {
+            EngineId(self.0.to_owned())
+        }
+
+        fn class(&self) -> EngineClass {
+            EngineClass::Local
+        }
+
+        fn create(&self) -> Result<Box<dyn TtsEngine>, TtsError> {
+            Err(TtsError::EngineUnavailable {
+                id: self.engine_id(),
+                detail: "test engine".to_owned(),
+            })
+        }
+    }
+
+    fn registry(ids: &[&'static str]) -> TtsRegistry {
+        let mut registry = TtsRegistry::new();
+        for id in ids {
+            registry.register(Arc::new(Unbuildable(id)));
+        }
+        registry
+    }
+
+    fn answer(generation: u64, engine: &str) -> CatalogUpdate {
+        CatalogUpdate {
+            generation,
+            engine_id: EngineId(engine.to_owned()),
+            voices: Some(Vec::new()),
+        }
+    }
+
+    struct Rig {
+        catalog: VoiceCatalogState,
+        tx: CatalogUpdateSender,
+        _rx: tokio::sync::mpsc::Receiver<CatalogUpdate>,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            let (tx, rx) = tokio::sync::mpsc::channel(CATALOG_UPDATE_CAPACITY);
+            Self {
+                catalog: VoiceCatalogState::owned_by(TaskOwner::new()),
+                tx,
+                _rx: rx,
+            }
+        }
+
+        fn rebuild(&mut self, registry: &TtsRegistry) -> u64 {
+            self.catalog.rebuild(registry, &HashSet::new(), &self.tx);
+            self.catalog.generation
+        }
+    }
+
+    #[tokio::test]
+    async fn listing_is_done_only_once_every_engine_of_the_rebuild_answered() {
+        let mut rig = Rig::new();
+        let generation = rig.rebuild(&registry(&["alpha", "beta"]));
+        let mut done = vec![rig.catalog.listing_done()];
+
+        for engine in ["alpha", "beta"] {
+            rig.catalog.apply(answer(generation, engine));
+            done.push(rig.catalog.listing_done());
+        }
+
+        assert_eq!(done, [false, false, true]);
+    }
+
+    #[tokio::test]
+    async fn an_answer_from_an_older_rebuild_does_not_finish_the_listing() {
+        let mut rig = Rig::new();
+        let engines = registry(&["alpha"]);
+        let stale = rig.rebuild(&engines);
+        rig.rebuild(&engines);
+
+        rig.catalog.apply(answer(stale, "alpha"));
+
+        assert!(!rig.catalog.listing_done());
+    }
+
+    #[tokio::test]
+    async fn a_rebuild_with_no_engines_is_done_at_once() {
+        let mut rig = Rig::new();
+        rig.rebuild(&registry(&["alpha"]));
+
+        rig.rebuild(&registry(&[]));
+
+        assert!(rig.catalog.listing_done());
+    }
+}

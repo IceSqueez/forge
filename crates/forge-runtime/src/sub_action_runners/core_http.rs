@@ -5,8 +5,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigReason, ConfigSpec, DurationBounds,
-    DurationField, JsonObjectField, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
-    SubActionIo, SubActionRunner, TextEditor, TextField, ToggleField, TypedField,
+    DurationField, EncodedTextField, JsonObjectField, RunContext, StepCatalogEntry, StepTimer,
+    SubActionCategory, SubActionIo, SubActionRunner, TemplateEncoding, TextEditor, TextField,
+    ToggleField, TypedField,
 };
 use forge_storage::{SettingsRepo, read_setting_or_default};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
@@ -50,6 +51,16 @@ impl ConfigChoice for ContentType {
     }
 }
 
+impl ContentType {
+    const fn body_encoding(self) -> TemplateEncoding {
+        match self {
+            Self::Json => TemplateEncoding::Json,
+            Self::FormUrlEncoded => TemplateEncoding::FormValues,
+            Self::PlainText => TemplateEncoding::Verbatim,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ParseResponseAs {
     Text,
@@ -80,12 +91,13 @@ const URL: TextField = TextField {
     required: true,
 };
 
-const BODY: TextField = TextField {
+const BODY: EncodedTextField = EncodedTextField {
     key: "body",
     label: "Body",
     editor: TextEditor::Area,
     default: "",
     required: false,
+    encoding: TemplateEncoding::Verbatim,
 };
 
 const CONTENT_TYPE: ChoiceField<ContentType> = ChoiceField {
@@ -161,7 +173,11 @@ fn read_call(
     has_body: bool,
 ) -> Result<HttpCall, ConfigProblem> {
     let payload = if has_body {
-        Some((BODY.read(config, args)?, CONTENT_TYPE.read(config, args)?))
+        let content_type = CONTENT_TYPE.read(config, args)?;
+        let body = BODY
+            .encoded_as(content_type.body_encoding())
+            .read(config, args)?;
+        Some((body, content_type))
     } else {
         None
     };

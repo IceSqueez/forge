@@ -3050,6 +3050,7 @@ dependencies = [
  "forge-events",
  "forge-registry",
  "forge-types",
+ "percent-encoding",
  "rand 0.10.5",
  "serde_json",
  "thiserror 2.0.21",

@@ -34,3 +34,4 @@ pub(crate) mod update_leftover;
 pub(crate) mod update_progress;
 pub(crate) mod update_report;
 mod update_toast;
+pub(crate) mod window_facts;

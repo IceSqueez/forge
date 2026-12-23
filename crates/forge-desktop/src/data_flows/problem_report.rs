@@ -24,14 +24,15 @@ use gpui::{
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
 
-use crate::app::crash_record::{self, CrashRecord};
-use crate::app::issue_link::{
-    CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES, IssueForm, SYSTEM_INFO_FILE_NAME,
-};
-use crate::app::system_info::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use crate::data_flows::bundle_preview::{export_statement, statement_row};
 use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
 use crate::data_flows::update_check::REPO_URL;
+use crate::data_flows::window_facts::read_window_facts;
+use crate::diagnostics::crash_record::{self, CrashRecord};
+use crate::diagnostics::issue_link::{
+    CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES, IssueForm, SYSTEM_INFO_FILE_NAME,
+};
+use crate::diagnostics::system_info::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, detached, open_path};
 use forge_host::integrations::BuiltinRegistry;
@@ -130,10 +131,10 @@ impl ProblemReport {
             return;
         }
         self.stage = ReportStage::Preparing;
-        let window_facts = WindowFacts::read(window, cx);
+        let window_facts = read_window_facts(window, cx);
         let backend = Arc::clone(&self.backend);
         let integrations = diagnostic_bundle::integration_facts(&self.builtins);
-        let env_overridden = crate::app::log_level::env_overridden();
+        let env_overridden = crate::diagnostics::log_level::env_overridden();
         async_bridge::run_async(
             &self.rt_handle,
             gather(backend, integrations, env_overridden),
@@ -157,7 +158,7 @@ impl ProblemReport {
                 level,
             }) => {
                 let info = SystemInfo::assemble(window_facts, host);
-                crate::app::crash_hook::remember_system_info(info.to_report_text());
+                crate::diagnostics::crash_hook::remember_system_info(info.to_report_text());
                 let draft = ReportDraft::new(subject, bundle, level, &info);
                 self.stage = ReportStage::Previewing {
                     draft: Box::new(draft),

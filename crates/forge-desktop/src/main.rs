@@ -6,6 +6,7 @@ mod audio;
 mod automation;
 mod binding_capture;
 mod data_flows;
+mod diagnostics;
 mod form_kit;
 mod integration_presence;
 mod integrations;
@@ -28,10 +29,10 @@ use gpui::{
     TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
 
-use crate::app::log_tail::LogTail;
 use crate::app::root::{BootInputs, RestoreWaitView, RootView, run_boot};
 use crate::app::shutdown::{RUNTIME_SHUTDOWN_BUDGET, RuntimeSlot, silence_logging};
 use crate::app::sidebar::SIDEBAR_MAX;
+use crate::diagnostics::log_tail::LogTail;
 use crate::preferences::settings::{NAV_WIDTH, PANE_MIN_WIDTH};
 use crate::ui_base::actions::register_key_bindings;
 use crate::ui_base::navigation::Screen;
@@ -138,12 +139,12 @@ fn init_tracing() -> (Option<tracing_appender::non_blocking::WorkerGuard>, LogTa
 
     let (env_filter, env_overridden) = match EnvFilter::try_from_default_env() {
         Ok(filter) => (filter, true),
-        Err(_) => (crate::app::log_level::default_filter(), false),
+        Err(_) => (crate::diagnostics::log_level::default_filter(), false),
     };
-    let filter_layer = crate::app::log_level::reloadable(env_filter, env_overridden);
+    let filter_layer = crate::diagnostics::log_level::reloadable(env_filter, env_overridden);
     let console_layer = fmt::layer()
         .with_target(false)
-        .with_writer(crate::app::log_scrub::scrubbed(std::io::stdout));
+        .with_writer(crate::diagnostics::log_scrub::scrubbed(std::io::stdout));
     let log_tail = LogTail::new();
 
     const RETAINED_LOG_FILES: usize = 14;
@@ -154,7 +155,7 @@ fn init_tracing() -> (Option<tracing_appender::non_blocking::WorkerGuard>, LogTa
         .and_then(|()| {
             tracing_appender::rolling::Builder::new()
                 .rotation(tracing_appender::rolling::Rotation::DAILY)
-                .filename_prefix(app::log_archive::LOG_PREFIX)
+                .filename_prefix(crate::diagnostics::log_archive::LOG_PREFIX)
                 .max_log_files(RETAINED_LOG_FILES)
                 .build(&log_dir)
                 .ok()
@@ -163,7 +164,9 @@ fn init_tracing() -> (Option<tracing_appender::non_blocking::WorkerGuard>, LogTa
     let (file_layer, guard) = match appender {
         Some(appender) => {
             let (writer, guard) = tracing_appender::non_blocking(appender);
-            let layer = app::log_archive::file_layer(crate::app::log_scrub::scrubbed(writer));
+            let layer = crate::diagnostics::log_archive::file_layer(
+                crate::diagnostics::log_scrub::scrubbed(writer),
+            );
             (Some(layer), Some(guard))
         }
         None => (None, None),
@@ -534,7 +537,7 @@ fn main() {
         data_flows::update_launch::StartDecision::Boot { deferred_error } => deferred_error,
         data_flows::update_launch::StartDecision::Exit(code) => std::process::exit(code),
     };
-    app::crash_hook::install(crate::ui_base::app_paths::app_paths().crashes_dir());
+    crate::diagnostics::crash_hook::install(crate::ui_base::app_paths::app_paths().crashes_dir());
 
     let Some(initial_screen) = requested_screen_or_exit() else {
         return;

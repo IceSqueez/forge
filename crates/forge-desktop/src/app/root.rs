@@ -18,12 +18,10 @@ use gpui::{
 };
 
 use crate::app::boot::{BootFailure, RuntimeInputs, build_runtime};
-use crate::app::log_tail::LogTail;
 use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
 use crate::app::shell::AppShell;
-use crate::app::system_info::WindowFacts;
 use crate::app::titlebar::TitleBar;
 use crate::app::topics::Topics;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage, DEFAULT_DISPLAY_LIMIT};
@@ -38,6 +36,9 @@ use crate::automation::globals::Globals;
 use crate::automation::queue_health::QueueHealth;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::update_flow::{GithubArtifactDownloader, UpdateFlow};
+use crate::data_flows::window_facts::read_window_facts;
+use crate::diagnostics::log_tail::LogTail;
+use crate::diagnostics::system_info::WindowFacts;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{TwitchBotPresence, start_twitch_bot_seed};
@@ -333,7 +334,7 @@ fn install_shell(
             handles.rt_handle.clone(),
         )
     });
-    let window_facts = WindowFacts::read(window, cx);
+    let window_facts = read_window_facts(window, cx);
     let topics = Topics::new(
         chat_feed,
         home_stats,
@@ -568,9 +569,10 @@ fn start_update_services(
     );
     let rt_handle_for_snapshot = handles.rt_handle.clone();
     cx.spawn(async move |_| {
-        crate::app::crash_hook::snapshot_system_info(window_facts, &rt_handle_for_snapshot).await;
+        crate::diagnostics::crash_hook::snapshot_system_info(window_facts, &rt_handle_for_snapshot)
+            .await;
         #[cfg(debug_assertions)]
-        crate::app::crash_hook::panic_if_requested();
+        crate::diagnostics::crash_hook::panic_if_requested();
     })
     .detach();
 }

@@ -18,9 +18,9 @@ use forge_storage::{
 use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::Shared;
 
-use crate::app::log_tail::LogTail;
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::window_placement::{WINDOW_PLACEMENT, WindowPlacement};
+use crate::diagnostics::log_tail::LogTail;
 use crate::preferences::settings::DENSITY;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
@@ -229,12 +229,12 @@ async fn open_backend() -> Result<Arc<dyn DataProvider>, BootFailure> {
 }
 
 async fn apply_persisted_log_level(repo: &dyn SettingsRepo) {
-    if crate::app::log_level::env_overridden() {
+    if crate::diagnostics::log_level::env_overridden() {
         return;
     }
     match forge_storage::diagnostic_log_level(repo).await {
         Ok(level) => {
-            if crate::app::log_level::apply(&level) {
+            if crate::diagnostics::log_level::apply(&level) {
                 tracing::info!(?level, "log level applied from settings");
             } else {
                 tracing::warn!("log filter is not reloadable; keeping the boot level");

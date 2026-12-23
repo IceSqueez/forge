@@ -15,7 +15,8 @@ use forge_types::{INTEGRATION_DISABLED, LogLevel, SCRIPT_LOG_TARGET};
 use forge_types::{REDACTION_STAMP, RehearsalKind};
 use time::OffsetDateTime;
 
-use crate::app::log_archive;
+use crate::data_flows::maintenance_failure::log_archive_failure;
+use crate::diagnostics::log_archive;
 use forge_host::integrations::BuiltinRegistry;
 
 pub(crate) const RUN_HISTORY_LIMIT: u32 = 25;
@@ -142,7 +143,7 @@ pub(crate) fn assemble(input: &BundleInput) -> Result<Bundle, RepoFailure> {
     let room = TOTAL_BUDGET
         .saturating_sub(out.len())
         .saturating_sub(FRAMING_RESERVE);
-    let corpus = log_archive::corpus(&input.log_dir, room)?;
+    let corpus = log_archive::corpus(&input.log_dir, room).map_err(log_archive_failure)?;
     let command_lines = corpus
         .text
         .lines()

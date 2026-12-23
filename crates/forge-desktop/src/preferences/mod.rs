@@ -1,3 +1,4 @@
+mod about_system_text;
 mod log_tail_text;
 pub(crate) mod settings;
 mod settings_about;

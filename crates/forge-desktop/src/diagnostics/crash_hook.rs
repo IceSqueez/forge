@@ -9,10 +9,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::app::crash_record::{
+use crate::diagnostics::crash_record::{
     CrashRecord, crash_file_name, without_panic_machinery, write_crash,
 };
-use crate::app::system_info::{BUILD_COMMIT, HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
+use crate::diagnostics::system_info::{
+    BUILD_COMMIT, HostFacts, IdentityScrubber, SystemInfo, WindowFacts,
+};
 
 #[cfg(debug_assertions)]
 const DEBUG_PANIC_ENV: &str = "FORGE_DEBUG_PANIC";

@@ -15,7 +15,7 @@ use forge_storage::{DataProvider, Language};
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use forge_types::Shared;
 
-use crate::app::log_tail::LogTail;
+use crate::diagnostics::log_tail::LogTail;
 use crate::ui_base::stay_awake::StayAwakeSetting;
 
 pub(crate) struct SettingsServices {

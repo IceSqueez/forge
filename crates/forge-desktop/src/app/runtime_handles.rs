@@ -7,7 +7,7 @@ use forge_host::stop::OrderedStop;
 use forge_runtime::DateNamesHandle;
 use forge_storage::{CredentialsKeyLoss, DataProvider, Language, SettingsCatalog};
 
-use crate::app::log_tail::LogTail;
+use crate::diagnostics::log_tail::LogTail;
 
 pub(crate) struct RuntimeHandles {
     pub(crate) rt_handle: tokio::runtime::Handle,

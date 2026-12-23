@@ -18,10 +18,11 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::app::log_archive;
-use crate::app::log_tail::{LogLine, LogTail};
 use crate::data_flows::bundle_preview::{export_statement, statement_row};
 use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
+use crate::data_flows::maintenance_failure::log_archive_failure;
+use crate::diagnostics::log_archive;
+use crate::diagnostics::log_tail::{LogLine, LogTail};
 use crate::preferences::log_tail_text::log_tail_text;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
@@ -98,8 +99,8 @@ impl SettingsDiagnosticsView {
             level: DEFAULT_DIAGNOSTIC_LOG_LEVEL,
             level_load: Loadable::Loading,
             level_picked: false,
-            env_overridden: crate::app::log_level::env_overridden(),
-            apply_level: Rc::new(crate::app::log_level::apply),
+            env_overridden: crate::diagnostics::log_level::env_overridden(),
+            apply_level: Rc::new(crate::diagnostics::log_level::apply),
             active: initial_active,
             clear_pending: false,
             clearing: false,
@@ -372,7 +373,7 @@ impl SettingsDiagnosticsView {
         let dir = Self::log_dir();
         async_bridge::run_blocking(
             &self.rt_handle,
-            move || log_archive::clear(&dir),
+            move || log_archive::clear(&dir).map_err(log_archive_failure),
             |this, result, cx| {
                 this.clearing = false;
                 match result {
@@ -491,7 +492,7 @@ impl SettingsDiagnosticsView {
         density: Density,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let segments = crate::app::log_level::SELECTABLE
+        let segments = crate::diagnostics::log_level::SELECTABLE
             .iter()
             .map(|level| {
                 let choice = level.clone();

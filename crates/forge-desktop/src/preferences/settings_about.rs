@@ -10,8 +10,10 @@ use forge_storage::{DataProvider, read_setting};
 use gpui::{ClickEvent, Context, Entity, Window, div, prelude::*};
 use tokio::runtime::Handle;
 
-use crate::app::system_info::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use crate::data_flows::problem_report::{ProblemReport, ReportSubject};
+use crate::data_flows::window_facts::read_window_facts;
+use crate::diagnostics::system_info::{HostFacts, InfoField, SystemInfo, WindowFacts};
+use crate::preferences::about_system_text::shown_value;
 use crate::ui_base::async_bridge;
 use crate::ui_base::clipboard::copy_to_clipboard;
 
@@ -64,7 +66,7 @@ impl SettingsAboutView {
             return;
         }
         self.state = AboutState::Collecting;
-        let window_facts = WindowFacts::read(window, cx);
+        let window_facts = read_window_facts(window, cx);
         let settings = self.backend.settings_repo();
         async_bridge::run_async(
             &self.rt_handle,
@@ -107,7 +109,7 @@ impl SettingsAboutView {
         cx: &mut Context<Self>,
     ) {
         let info = SystemInfo::assemble(window_facts, host);
-        crate::app::crash_hook::remember_system_info(info.to_report_text());
+        crate::diagnostics::crash_hook::remember_system_info(info.to_report_text());
         self.state = AboutState::Ready(Box::new(info));
         cx.notify();
     }
@@ -139,9 +141,8 @@ impl SettingsAboutView {
         InfoField::ALL
             .iter()
             .fold(setting_rows(palette), |rows, field| {
-                let value = info
-                    .shown_value(*field)
-                    .unwrap_or_else(|| tr!("settings_about_unknown"));
+                let value =
+                    shown_value(info, *field).unwrap_or_else(|| tr!("settings_about_unknown"));
                 rows.row(setting_value_row(
                     field_label(*field),
                     value,

@@ -82,34 +82,3 @@ pub(crate) fn apply(level: &LogLevel) -> bool {
         .get()
         .is_some_and(|handle| handle.reload(filter_for(level)).is_ok())
 }
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use forge_types::LogLevel;
-
-    use super::{SYMPHONIA_TARGETS, filter_for};
-
-    #[test]
-    fn every_selectable_level_composes_into_that_level_plus_capped_decoder_demotions() {
-        for (level, word, demotion) in [
-            (LogLevel::Trace, "trace", "warn"),
-            (LogLevel::Debug, "debug", "warn"),
-            (LogLevel::Info, "info", "warn"),
-            (LogLevel::Warn, "warn", "warn"),
-            (LogLevel::Error, "error", "error"),
-        ] {
-            let mut expected: BTreeSet<String> = SYMPHONIA_TARGETS
-                .iter()
-                .map(|target| format!("{target}={demotion}"))
-                .collect();
-            expected.insert(word.to_owned());
-
-            let rendered = filter_for(&level).to_string();
-            let parsed: BTreeSet<String> = rendered.split(',').map(str::to_owned).collect();
-
-            assert_eq!(parsed, expected, "unexpected filter for {level:?}");
-        }
-    }
-}

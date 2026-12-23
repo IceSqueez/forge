@@ -38,6 +38,7 @@ const TRUNCATED_FIELD: [u8; 3] = [0x0a, 0x05, 0x61];
 enum Ending {
     Quota,
     Rate,
+    LocalThrottle,
     Unauthorized,
     NotOffered,
     ChatEnded,
@@ -50,6 +51,7 @@ fn ending(outcome: &StreamOutcome) -> Ending {
     match outcome {
         StreamOutcome::QuotaExhausted => Ending::Quota,
         StreamOutcome::RateLimited { .. } => Ending::Rate,
+        StreamOutcome::LocallyThrottled { .. } => Ending::LocalThrottle,
         StreamOutcome::Unauthorized => Ending::Unauthorized,
         StreamOutcome::ProtocolNotOffered => Ending::NotOffered,
         StreamOutcome::ChatEnded => Ending::ChatEnded,
@@ -324,7 +326,7 @@ async fn an_open_refused_by_the_local_budget_is_refunded_and_sends_nothing() {
     let outcome = rig.open(None).await;
 
     assert!(
-        matches!(outcome, Err(StreamOutcome::RateLimited { .. })),
+        matches!(outcome, Err(StreamOutcome::LocallyThrottled { .. })),
         "{:?}",
         outcome.err()
     );
@@ -343,7 +345,7 @@ async fn an_open_refused_by_the_local_budget_waits_out_the_remaining_throttle() 
     assert!(
         matches!(
             outcome,
-            Err(StreamOutcome::RateLimited { retry_after }) if retry_after > DEFAULT_RETRY_AFTER
+            Err(StreamOutcome::LocallyThrottled { retry_after }) if retry_after > DEFAULT_RETRY_AFTER
         ),
         "{:?}",
         outcome.err()
@@ -419,6 +421,29 @@ async fn only_a_stream_ended_for_quota_latches_the_quota() {
             "{label}"
         );
     }
+}
+
+#[tokio::test]
+async fn an_access_token_the_local_limiter_refuses_waits_for_the_limiter() {
+    let budget_refused: TokenSource =
+        Arc::new(|| Box::pin(async { Err(PlatformError::RateLimitExhausted) }));
+    let rig = rig_with(
+        GrpcStub::serving(vec![grpc_head(), GrpcStep::Hold]).await,
+        UNREACHABLE_HTTP,
+        budget_refused,
+    )
+    .await;
+
+    let outcome = rig.open(None).await;
+
+    assert!(
+        matches!(
+            outcome,
+            Err(StreamOutcome::LocallyThrottled { retry_after }) if retry_after == DEFAULT_RETRY_AFTER
+        ),
+        "{:?}",
+        outcome.err()
+    );
 }
 
 #[tokio::test]

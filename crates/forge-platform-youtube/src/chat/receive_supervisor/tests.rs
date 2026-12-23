@@ -311,6 +311,10 @@ fn throttled(retry_after: Duration) -> StreamOutcome {
     StreamOutcome::RateLimited { retry_after }
 }
 
+fn locally_throttled(retry_after: Duration) -> StreamOutcome {
+    StreamOutcome::LocallyThrottled { retry_after }
+}
+
 struct Rig {
     poller: YouTubeChatPoller,
     checked: Arc<watch::Sender<CheckedChat>>,
@@ -685,6 +689,64 @@ async fn the_sixth_consecutive_throttle_waits_for_the_quota_reset() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn server_throttles_report_the_link_lost() {
+    let transports = Scripted::new().refuses_times(3, || throttled(Duration::from_secs(1)));
+    let mut rig = rig();
+
+    rig.receive(&mut supervisor(&transports)).await;
+
+    assert_eq!(rig.reports(), [PollLinkHealth::Lost]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_local_limiter_refusal_waits_its_hint_before_reopening() {
+    let hint = Duration::from_secs(12);
+    let transports = Scripted::new().refuses(locally_throttled(hint));
+    let mut rig = rig();
+
+    rig.receive(&mut supervisor(&transports)).await;
+
+    assert_eq!(transports.gaps(), [hint]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn local_limiter_refusals_in_a_row_never_wait_for_the_quota_reset() {
+    let transports = Scripted::new().refuses_times(7, || locally_throttled(Duration::from_secs(1)));
+    let mut rig = rig();
+
+    let exit = rig.receive(&mut supervisor(&transports)).await;
+
+    assert_eq!(
+        (exit, transports.gaps()),
+        (ReceiveExit::Stop, vec![Duration::from_secs(1); 7])
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn local_limiter_refusals_never_report_the_link_lost() {
+    let transports = Scripted::new().refuses_times(7, || locally_throttled(Duration::from_secs(1)));
+    let mut rig = rig();
+
+    rig.receive(&mut supervisor(&transports)).await;
+
+    assert_eq!(rig.reports(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn local_limiter_refusals_inside_a_throttle_streak_neither_reset_nor_extend_it() {
+    let second = Duration::from_secs(1);
+    let transports = Scripted::new()
+        .refuses_times(3, || throttled(second))
+        .refuses_times(3, || locally_throttled(second))
+        .refuses_times(3, || throttled(second));
+    let mut rig = rig();
+
+    let exit = rig.receive(&mut supervisor(&transports)).await;
+
+    assert_eq!((exit, transports.calls().len()), (ReceiveExit::Resolve, 9));
+}
+
+#[tokio::test(start_paused = true)]
 async fn an_unauthorized_stream_refreshes_the_token_and_reopens_at_once() {
     let transports = Scripted::new().refuses(StreamOutcome::Unauthorized);
     let mut rig = rig();
@@ -956,6 +1018,11 @@ async fn every_in_session_pause_resolves_as_soon_as_the_check_moves_on() {
             (
                 "throttle",
                 Scripted::new().refuses(throttled(LONG_PAUSE)),
+                vec![open(None)],
+            ),
+            (
+                "local throttle",
+                Scripted::new().refuses(locally_throttled(LONG_PAUSE)),
                 vec![open(None)],
             ),
         ]

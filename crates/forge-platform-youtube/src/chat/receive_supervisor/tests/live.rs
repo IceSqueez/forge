@@ -24,6 +24,7 @@ enum Polled {
     Page,
     Quota,
     Rate(Duration),
+    LocalThrottle(Duration),
     Unauthorized,
     ChatEnded,
     Transport,
@@ -35,6 +36,7 @@ fn polled(outcome: &Result<ChatMessagesResponse, StreamOutcome>) -> Polled {
         Ok(_) => Polled::Page,
         Err(StreamOutcome::QuotaExhausted) => Polled::Quota,
         Err(StreamOutcome::RateLimited { retry_after }) => Polled::Rate(*retry_after),
+        Err(StreamOutcome::LocallyThrottled { retry_after }) => Polled::LocalThrottle(*retry_after),
         Err(StreamOutcome::Unauthorized) => Polled::Unauthorized,
         Err(StreamOutcome::ChatEnded) => Polled::ChatEnded,
         Err(StreamOutcome::Transport(_)) => Polled::Transport,
@@ -138,11 +140,21 @@ async fn a_poll_inside_the_remote_cooldown_is_refused_at_once_with_the_remaining
         let refused = polled(&transports.poll_page(CHAT, None, &cancel).await);
 
         assert!(
-            matches!(refused, Polled::Rate(wait) if wait > at_least && wait <= cooldown),
+            matches!(refused, Polled::LocalThrottle(wait) if wait > at_least && wait <= cooldown),
             "{label}: {refused:?}"
         );
         assert_eq!(server.request_count(MESSAGES_PATH), 1, "{label}");
     }
+}
+
+#[tokio::test]
+async fn a_poll_whose_access_token_the_local_limiter_refuses_waits_for_the_limiter() {
+    let budget_refused: TokenSource =
+        Arc::new(|| Box::pin(async { Err(PlatformError::RateLimitExhausted) }));
+
+    let outcome = poll_through(data_api_at(UNREACHABLE_HTTP), budget_refused).await;
+
+    assert_eq!(outcome, Polled::LocalThrottle(DEFAULT_RETRY_AFTER));
 }
 
 #[tokio::test]

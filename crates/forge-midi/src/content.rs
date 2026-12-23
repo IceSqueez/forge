@@ -16,11 +16,11 @@ use crate::vocabulary::messages;
 
 #[derive(Default)]
 pub(crate) struct MidiContentSnapshot {
-    pub input_ports: Vec<MidiPortInfo>,
-    pub output_ports: Vec<MidiPortInfo>,
-    pub events_per_input: HashMap<String, u64>,
-    pub subscribed_inputs: HashSet<String>,
-    pub total_events: u64,
+    pub(crate) input_ports: Vec<MidiPortInfo>,
+    pub(crate) output_ports: Vec<MidiPortInfo>,
+    events_per_input: HashMap<String, u64>,
+    subscribed_inputs: HashSet<String>,
+    total_events: u64,
 }
 
 pub(crate) fn make_content_state() -> Arc<Mutex<MidiContentSnapshot>> {

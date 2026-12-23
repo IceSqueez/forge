@@ -1,6 +1,6 @@
 #[derive(Debug, Clone)]
 pub struct MidiConfig {
-    pub client_name: String,
+    pub(crate) client_name: String,
 }
 
 impl Default for MidiConfig {

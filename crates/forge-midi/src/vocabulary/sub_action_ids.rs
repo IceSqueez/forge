@@ -1,1 +1,1 @@
-pub const SEND: &str = "midi.send";
+pub(crate) const SEND: &str = "midi.send";

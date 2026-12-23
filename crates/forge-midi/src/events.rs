@@ -52,8 +52,8 @@ pub enum MidiOutMessage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MidiPortInfo {
-    pub name: String,
-    pub direction: PortDirection,
+    pub(crate) name: String,
+    pub(crate) direction: PortDirection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

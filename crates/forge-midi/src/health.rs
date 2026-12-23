@@ -31,10 +31,10 @@ pub(crate) type HealthTx = broadcast::Sender<HealthDelta>;
 
 #[derive(Default)]
 pub(crate) struct MidiHealthSnapshot {
-    pub input_count: usize,
-    pub output_count: usize,
-    pub last_note_on_at: Option<OffsetDateTime>,
-    pub event_timestamps: VecDeque<Instant>,
+    pub(crate) input_count: usize,
+    pub(crate) output_count: usize,
+    pub(crate) last_note_on_at: Option<OffsetDateTime>,
+    pub(crate) event_timestamps: VecDeque<Instant>,
 }
 
 pub(crate) fn make_health_state() -> (HealthTx, Arc<Mutex<MidiHealthSnapshot>>) {

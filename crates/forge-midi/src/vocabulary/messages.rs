@@ -9,7 +9,7 @@ use crate::vocabulary::labels;
 pub const BACKEND_UNAVAILABLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "backend_unavailable");
 
-pub const RAW_BYTES_SHAPE: MessageCode =
+pub(crate) const RAW_BYTES_SHAPE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "raw_bytes_shape");
 
 const PORT_NOT_FOUND: MessageCode = MessageCode::from_static(INTEGRATION_ID, "port_not_found");

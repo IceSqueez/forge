@@ -9,10 +9,11 @@ use forge_audio::{AudioSink, AudioSinkFactory};
 use forge_bus::DateNamesHandle;
 use forge_events::{EventObserver, EventPublisher};
 use forge_hotkey::HOTKEY_INTEGRATION;
+use forge_integration_lifecycle::IntegrationSupervisor;
 use forge_platform_core::PlatformEndpoints;
 use forge_runtime::{
-    CatchUpSettle, DonationIngest, FrozenRuntime, IntegrationSupervisor, OverlayFrameSink,
-    RuntimeWiring, RuntimeWiringParts, register_core_triggers, register_donation_sub_actions,
+    CatchUpSettle, DonationIngest, FrozenRuntime, OverlayFrameSink, RuntimeWiring,
+    RuntimeWiringParts, register_core_triggers, register_donation_sub_actions,
     register_latest_sub_actions, register_speech_sub_actions, spawn_timer_scheduler,
 };
 use forge_server::DeliveryHub;

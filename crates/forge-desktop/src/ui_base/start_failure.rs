@@ -1,5 +1,5 @@
 use forge_components::{Icon, tr};
-use forge_runtime::{IntegrationStartError, StartFailureCategory};
+use forge_integration_lifecycle::{IntegrationStartError, StartFailureCategory};
 
 use crate::shared::user_text::{ResolvedText, resolve_message};
 

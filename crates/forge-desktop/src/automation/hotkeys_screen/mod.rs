@@ -36,7 +36,7 @@ use forge_components::PushToast;
 use forge_host::integrations::BuiltinObject;
 use forge_hotkey::HotkeyReconciler;
 use forge_hotkey::{BindingRow, HotkeyEdge, conflict_count, load_bindings, registered_combos};
-use forge_runtime::IntegrationSlot;
+use forge_integration_lifecycle::IntegrationSlot;
 
 mod action_modal;
 mod app_row;

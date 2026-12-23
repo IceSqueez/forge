@@ -21,9 +21,9 @@ use tracing::warn;
 use crate::EngineTunables;
 use crate::engine::condition::ConditionGate;
 use crate::engine::engine_messages;
-use crate::integrations::integration_gate::{IntegrationGate, run_gated_step, step_owner};
 use forge_bus::DateNamesHandle;
 use forge_bus::EventBus;
+use forge_integration_lifecycle::{IntegrationGate, run_gated_step, step_owner};
 
 fn unstarted_step_telemetry(
     index: usize,

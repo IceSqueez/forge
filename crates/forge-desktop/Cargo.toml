@@ -36,6 +36,7 @@ forge-platform-youtube = { path = "../forge-platform-youtube" }
 forge-registry = { path = "../forge-registry" }
 forge-bus = { path = "../forge-bus" }
 forge-audience-state = { path = "../forge-audience-state" }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-runtime = { path = "../forge-runtime" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }

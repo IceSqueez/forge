@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use forge_audio::{alert_cue, play_on_default_output};
 use forge_components::{PushToast, ToastKind, tr};
-use forge_runtime::{
+use forge_integration_lifecycle::{
     ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,
 };
 use forge_runtime::{DesktopNotice, NotifyPort, NotifyUrgency, OsPortError};

@@ -1,6 +1,5 @@
 mod donations;
 mod engine;
-mod integrations;
 mod message_catalog;
 mod overlays;
 mod runtime_builder;
@@ -43,20 +42,6 @@ pub use engine::trigger_evaluator::{
     COMMAND_LINE_TARGET, TriggerEvaluatorHandle, spawn_trigger_evaluator,
 };
 pub use engine::triggers::register_core_triggers;
-pub use integrations::integration_gate::IntegrationGate;
-pub use integrations::integration_start_error::{IntegrationStartError, StartFailureCategory};
-pub use integrations::integration_supervisor::{
-    IntegrationFactory, IntegrationObjects, IntegrationSlot, IntegrationSupervisor, LifecycleState,
-    LifecycleStates, RunningIntegration,
-};
-pub use integrations::lifecycle_messages::LIFECYCLE_MESSAGES;
-pub use integrations::notification_policy::notification_settings::{
-    ACTION_FAILURE_OS_NOTICE, CONNECTION_LOSS_SOUND,
-};
-pub use integrations::notification_policy::{
-    ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,
-    NotificationPreferences, spawn_notification_policy,
-};
 pub use message_catalog::CORE_MESSAGES;
 pub use overlays::chat_avatars::{
     ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar, WAITING_AVATARS_CAPACITY,
@@ -121,7 +106,6 @@ pub use engine::triggers::{
     DONATION_PROVIDER_OPTIONS_KEY, DonationReceivedDescriptor, TIMER_TICK_KIND, TimerSchedule,
     TimerTickDescriptor, timer_every_message,
 };
-pub use integrations::integration_supervisor::LifecycleWatch;
 pub use overlays::overlay_service::OVERLAY_TEST_FIRE_KIND;
 pub use overlays::overlay_service::OverlaySendOptions;
 pub use overlays::overlay_wiring::{

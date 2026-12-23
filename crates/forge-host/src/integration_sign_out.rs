@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_audience_state::FollowKnowledgeHandle;
+use forge_integration_lifecycle::IntegrationSupervisor;
 use forge_platform_core::{
     BuiltinControl, ControlFailure, PlatformError, credential_storage_error,
 };
-use forge_runtime::IntegrationSupervisor;
 use forge_storage::{
     CredentialId, CredentialsRepo, DataProvider, PendingSignOut, PlatformDataErasure as ErasedRows,
     SettingsRepo, StorageError, clear_sign_out_intent, move_sign_out_instant, pending_sign_outs,

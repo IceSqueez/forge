@@ -68,6 +68,7 @@ mod core_users_get_var;
 mod core_users_increment_var;
 mod core_users_set_var;
 mod core_users_shared;
+mod egress;
 mod event_payload;
 mod file_sandbox;
 pub(crate) mod global_mutation;
@@ -173,7 +174,7 @@ use crate::engine::condition::ConditionGate;
 use crate::engine::engine_tunables::EngineTunables;
 use crate::engine::frozen_triggers::FrozenTriggers;
 use crate::engine::scheduled_runs::ScheduledRunsHandle;
-use crate::integrations::egress::{EgressClient, HttpMethod};
+use egress::{EgressClient, HttpMethod};
 use script_catalog::ScriptCatalog;
 
 pub fn register_scheduled_run_sub_actions(

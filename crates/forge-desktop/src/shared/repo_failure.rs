@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use forge_bus::BusError;
-use forge_runtime::IntegrationStartError;
+use forge_integration_lifecycle::IntegrationStartError;
 use forge_storage::StorageError;
 use forge_types::{MessageCatalog, MessageCode, MessageRef, UserText, VerbatimText};
 

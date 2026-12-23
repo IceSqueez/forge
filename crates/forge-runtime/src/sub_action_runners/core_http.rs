@@ -12,7 +12,7 @@ use forge_registry::{
 use forge_storage::{SettingsRepo, read_setting_or_default};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 
-use crate::integrations::egress::{EgressClient, EgressRequest, EgressResponse, HttpMethod};
+use super::egress::{EgressClient, EgressRequest, EgressResponse, HttpMethod};
 use crate::sub_action_runners::step_messages;
 use crate::sub_action_runners::step_settings;
 

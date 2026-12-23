@@ -8,13 +8,14 @@ use forge_events::EventPublisher;
 use forge_host::integration_sign_out::IntegrationSignOut;
 use forge_host::integrations::BuiltinObject;
 use forge_host::integrations::ObsInstallSeed;
+use forge_integration_lifecycle::IntegrationSlot;
 use forge_platform_core::{
     BuiltinCollections, BuiltinContent, BuiltinControl, BuiltinCurrentValues, BuiltinHealth,
     BuiltinOptionSource, BuiltinStatus, CapabilityFlags, ConnectionState, CredentialState,
     DetailSection, HeaderAction, HealthMetric, QuickActions,
 };
 use forge_registry::TriggerRegistry;
-use forge_runtime::{ActionEngineHandle, IntegrationSlot};
+use forge_runtime::ActionEngineHandle;
 use forge_storage::{CredentialsRepo, HistoryRepo, SettingsRepo};
 use gpui::{Entity, Subscription, Task};
 use std::collections::VecDeque;

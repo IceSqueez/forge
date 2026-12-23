@@ -29,7 +29,7 @@ use crate::pending_revocation::PendingRevocations;
 use crate::platform_credentials::PlatformCredentialManagers;
 use crate::platform_identities::PlatformIdentities;
 use forge_hotkey::HotkeyReconciler;
-use forge_runtime::{IntegrationFactory, IntegrationObjects};
+use forge_integration_lifecycle::{IntegrationFactory, IntegrationObjects};
 
 #[derive(Clone)]
 pub struct BuiltinObject {

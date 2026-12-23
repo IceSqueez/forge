@@ -20,8 +20,8 @@ use forge_components::{
     ActivePresentation, BreadcrumbCrumb, grow_cell, header_status, page_frame, scaled, tr,
 };
 use forge_host::integrations::BuiltinObject;
+use forge_integration_lifecycle::IntegrationSlot;
 use forge_midi::{MidiClient, MidiMonitorEvent, SwitchableMidiSink};
-use forge_runtime::IntegrationSlot;
 use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};
 use forge_types::{ActionId, TriggerInstanceId};
 use gpui::{

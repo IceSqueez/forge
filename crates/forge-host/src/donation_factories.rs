@@ -2,13 +2,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, TaskGroup};
+use forge_integration_lifecycle::{IntegrationFactory, IntegrationStartError, RunningIntegration};
 use forge_platform_core::{
     BuiltinContent, BuiltinControl, BuiltinHealth, BuiltinStatus, DonationProvider,
     PlatformEndpoints, QuickActions,
 };
-use forge_runtime::{
-    DonationIngest, IntegrationFactory, IntegrationStartError, RunningIntegration,
-};
+use forge_runtime::DonationIngest;
 use forge_storage::{CredentialsRepo, DataProvider, StorageError, has_credentials_for};
 use forge_types::IntegrationId;
 

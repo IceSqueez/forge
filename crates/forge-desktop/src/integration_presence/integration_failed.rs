@@ -26,7 +26,7 @@ use crate::ui_base::start_failure::{StartRemedy, start_failure_text};
 use forge_components::PushToast;
 use forge_host::integration_catalog::declaration_of;
 use forge_host::integrations::BuiltinObject;
-use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
+use forge_integration_lifecycle::{IntegrationSlot, IntegrationStartError, LifecycleState};
 
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);

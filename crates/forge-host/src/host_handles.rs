@@ -4,14 +4,16 @@ use forge_audience_state::{
     ChatHistoryRetentionHandle, FollowKnowledgeHandle, LiveViewerAggregatorHandle,
 };
 use forge_bus::EventBus;
+use forge_integration_lifecycle::{
+    IntegrationSupervisor, LifecycleStates, NotificationPolicyHandle,
+};
 use forge_net::TaskOwner;
 use forge_overlay::OverlayKindRegistry;
 use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::{
-    ActionEngineHandle, ActionsService, IntegrationSupervisor, LatestValues, LifecycleStates,
-    MaterializePass, NotificationPolicyHandle, OverlayDeliveryError, OverlaySampleSource,
-    OverlayServiceHandle, OverlayWiringService, QueueSchedulerHandle, ScheduledRunsHandle,
-    ScriptCatalog,
+    ActionEngineHandle, ActionsService, LatestValues, MaterializePass, OverlayDeliveryError,
+    OverlaySampleSource, OverlayServiceHandle, OverlayWiringService, QueueSchedulerHandle,
+    ScheduledRunsHandle, ScriptCatalog,
 };
 use forge_server::ServerHandle;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};

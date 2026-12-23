@@ -5,13 +5,12 @@ use async_trait::async_trait;
 use forge_audience_state::spawn_chat_send_router;
 use forge_bus::{EventBus, TaskGroup};
 use forge_events::Event;
+use forge_integration_lifecycle::{IntegrationFactory, IntegrationStartError, RunningIntegration};
 use forge_net::{Gateway, RateLimiter, TokenBucketRateLimiter};
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
 use forge_platform_core::{ChatPlatform, PlatformEndpoints};
 use forge_registry::SubActionRegistry;
-use forge_runtime::{
-    ChatAvatars, ChatEmotes, IntegrationFactory, IntegrationStartError, RunningIntegration,
-};
+use forge_runtime::{ChatAvatars, ChatEmotes};
 use forge_storage::{
     CredentialsRepo, DataProvider, Flag, Setting, SettingsRepo, SoundboardClipsRepo, StorageError,
     TriggerInstanceRepo, has_credentials_for, read_setting, read_setting_or_default,

@@ -1,8 +1,8 @@
 use forge_hotkey::HotkeyError;
 use forge_hotkey::vocabulary::messages as hotkey_messages;
+use forge_integration_lifecycle::{IntegrationStartError, StartFailureCategory};
 use forge_midi::MidiError;
 use forge_platform_core::PlatformError;
-use forge_runtime::{IntegrationStartError, StartFailureCategory};
 use forge_storage::StorageError;
 use forge_types::{MessageCode, MessageRef, UpstreamDetail};
 

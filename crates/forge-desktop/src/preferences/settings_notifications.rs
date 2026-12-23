@@ -3,7 +3,7 @@ use std::sync::Arc;
 use forge_components::{
     ActivePresentation, Icon, PushToast, ToastKind, setting_row, setting_rows, toggle, tr,
 };
-use forge_runtime::{NotificationPolicyHandle, NotificationPreferences};
+use forge_integration_lifecycle::{NotificationPolicyHandle, NotificationPreferences};
 use forge_storage::{Flag, Setting, SettingsRepo, StorageError, write_setting};
 use gpui::{App, ClickEvent, Context, IntoElement, ParentElement, Render, Styled, Window, div};
 use tokio::runtime::Handle;
@@ -28,8 +28,12 @@ impl NotificationToggle {
 
     fn declaration(self) -> &'static Setting<Flag> {
         match self {
-            NotificationToggle::ActionFailureNotice => &forge_runtime::ACTION_FAILURE_OS_NOTICE,
-            NotificationToggle::ConnectionLossCue => &forge_runtime::CONNECTION_LOSS_SOUND,
+            NotificationToggle::ActionFailureNotice => {
+                &forge_integration_lifecycle::ACTION_FAILURE_OS_NOTICE
+            }
+            NotificationToggle::ConnectionLossCue => {
+                &forge_integration_lifecycle::CONNECTION_LOSS_SOUND
+            }
         }
     }
 

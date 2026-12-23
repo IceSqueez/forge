@@ -27,7 +27,7 @@ use crate::ui_base::async_bridge;
 use crate::ui_base::error::DesktopError;
 use crate::ui_base::start_failure::start_failure_text;
 use forge_host::integrations::BuiltinObject;
-use forge_runtime::IntegrationStartError;
+use forge_integration_lifecycle::IntegrationStartError;
 
 mod view;
 

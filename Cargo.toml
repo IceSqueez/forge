@@ -5,6 +5,7 @@ members = [
   "crates/forge-events",
   "crates/forge-bus",
   "crates/forge-audience-state",
+  "crates/forge-integration-lifecycle",
   "crates/forge-registry",
   "crates/forge-overlay",
   "crates/forge-runtime",

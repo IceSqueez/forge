@@ -8,7 +8,7 @@ use gpui::{AnyElement, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 use super::{HotkeysScreenView, LABEL_FS};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, ErrorSink};
-use forge_runtime::LifecycleState;
+use forge_integration_lifecycle::LifecycleState;
 
 const HERO_PAD_V: Pixels = px(14.0);
 const HERO_PAD_H: Pixels = px(18.0);

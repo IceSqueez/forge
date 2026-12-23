@@ -2,6 +2,7 @@ msg-core-unknown_action = Дії { $action } не існує
 msg-core-storage_failed = Не вдалося прочитати або зберегти дані
 msg-core-condition_failed = Не вдалося обчислити умову
 msg-core-action_disabled = Дію вимкнено
+msg-core-nested_steps_unavailable = Вкладені кроки не можуть виконуватися у швидкій дії
 msg-core-run_depth_exceeded = Не запущено: подія-тригер глибша за { $limit } запусків дій (цикл між діями?)
 msg-core-action_stopped = Зупинено
 msg-core-unknown_step_kind = Невідомий тип кроку: { $kind }

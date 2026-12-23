@@ -2,7 +2,7 @@ use super::{MappingRow, MidiScreenView};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::tr;
-use forge_runtime::LifecycleState;
+use forge_integration_lifecycle::LifecycleState;
 use gpui::Context;
 
 pub(super) fn resolve_selection(known: &[String], current: Option<&str>) -> Option<String> {

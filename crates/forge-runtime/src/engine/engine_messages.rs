@@ -19,6 +19,8 @@ pub(crate) const CONDITION_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_failed");
 pub(crate) const ACTION_DISABLED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "action_disabled");
+pub(crate) const NESTED_STEPS_UNAVAILABLE: MessageCode =
+    MessageCode::from_static(CORE_NAMESPACE, "nested_steps_unavailable");
 pub(crate) const RUN_DEPTH_EXCEEDED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "run_depth_exceeded");
 pub(crate) const ACTION_STOPPED: MessageCode =
@@ -86,6 +88,10 @@ pub(crate) fn condition_failed(cause: impl Display) -> MessageRef {
 
 pub(crate) fn action_disabled() -> MessageRef {
     MessageRef::new(ACTION_DISABLED)
+}
+
+pub(crate) fn nested_steps_unavailable() -> MessageRef {
+    MessageRef::new(NESTED_STEPS_UNAVAILABLE)
 }
 
 pub(crate) fn condition_donation_service(service: &str) -> MessageRef {

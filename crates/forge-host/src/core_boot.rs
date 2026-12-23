@@ -4,10 +4,9 @@ use std::sync::Arc;
 use forge_audience_state::{FirstChatLedger, spawn_chat_history_persistence, spawn_viewer_tracker};
 use forge_bus::{EventBus, EventBusConfig, EventStamp, spawn_event_log_bridge};
 use forge_events::EventPublisher;
+use forge_integration_lifecycle::{NotificationPreferences, spawn_notification_policy};
 use forge_net::TaskOwner;
-use forge_runtime::{
-    LatestValues, NotificationPreferences, spawn_latest_projector, spawn_notification_policy,
-};
+use forge_runtime::{LatestValues, spawn_latest_projector};
 use forge_storage::{DataProvider, SettingsRepo};
 use forge_transfer::{
     ScheduledBackupParts, SystemBackupClock, TransferExclusivity, spawn_scheduled_backups,

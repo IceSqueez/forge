@@ -22,6 +22,6 @@ pub const LIFECYCLE_MESSAGES: MessageCatalog = MessageCatalog {
         SIGNED_OUT,
         START_INTERRUPTED,
     ],
-    en_ftl: include_str!("../../locales/en/lifecycle.ftl"),
-    uk_ftl: include_str!("../../locales/uk/lifecycle.ftl"),
+    en_ftl: include_str!("../locales/en/lifecycle.ftl"),
+    uk_ftl: include_str!("../locales/uk/lifecycle.ftl"),
 };

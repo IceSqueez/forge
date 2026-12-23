@@ -48,7 +48,7 @@ use crate::ui_base::start_failure::StartRemedy;
 use forge_components::PushToast;
 use forge_host::integration_catalog::{declaration_of, declarations};
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
-use forge_runtime::{IntegrationSupervisor, LifecycleState};
+use forge_integration_lifecycle::{IntegrationSupervisor, LifecycleState};
 
 mod card_parts;
 mod welcome;

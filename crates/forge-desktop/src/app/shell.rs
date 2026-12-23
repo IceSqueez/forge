@@ -64,7 +64,7 @@ use crate::ui_base::zoom_control::{ZoomStep, step_interface_zoom, zoom_indicator
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::integrations::SeededClient;
 use forge_hotkey::HotkeyReconciler;
-use forge_runtime::{LifecycleState, LifecycleStates};
+use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 
 fn settled_kinds(states: &LifecycleStates) -> HashMap<IntegrationId, Discriminant<LifecycleState>> {
     states

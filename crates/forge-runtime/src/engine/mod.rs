@@ -14,6 +14,7 @@ pub(crate) mod frozen_triggers;
 pub(crate) mod queue_depth;
 pub(crate) mod queue_scheduler;
 pub(crate) mod queue_service;
+pub(crate) mod quick_action_executor;
 pub(crate) mod run_history;
 pub(crate) mod run_watch;
 pub(crate) mod scheduled_runs;

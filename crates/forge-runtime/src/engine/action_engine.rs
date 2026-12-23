@@ -27,13 +27,14 @@ use crate::engine::action_cancel::ActionCancelRegistry;
 use crate::engine::catalog::Catalog;
 use crate::engine::chain::{ChainEngine, pick_steps};
 use crate::engine::engine_messages;
+use crate::engine::quick_action_executor::GatedLeafExecutor;
 use crate::engine::run_history::RunHistoryWriter;
 use crate::engine::run_watch::RunEnd;
 use crate::engine::scheduled_runs::ScheduledOrigin;
-use crate::integrations::integration_gate::{GatedLeafExecutor, IntegrationGate};
 use forge_bus::DateNamesHandle;
 use forge_bus::EventBus;
 use forge_bus::LineageHold;
+use forge_integration_lifecycle::IntegrationGate;
 
 const EXECUTION_INTAKE_CAPACITY: usize = 256;
 const CAUSATION_DEPTH_SKIP_REASON: &str = "causation_depth_exceeded";

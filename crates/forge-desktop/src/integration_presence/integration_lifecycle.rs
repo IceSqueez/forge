@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use forge_platform_core::ConnectionAffordance;
 use forge_types::IntegrationId;
 
-use forge_runtime::{IntegrationStartError, LifecycleState, LifecycleStates};
+use forge_integration_lifecycle::{IntegrationStartError, LifecycleState, LifecycleStates};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum CardStatus {

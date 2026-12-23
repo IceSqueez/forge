@@ -1030,6 +1030,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-integration-lifecycle"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audience-state",
+ "forge-bus",
+ "forge-events",
+ "forge-net",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-storage",
+ "forge-types",
+ "futures-util",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-monobank"
 version = "0.7.9"
 dependencies = [
@@ -1229,6 +1248,7 @@ dependencies = [
  "forge-audience-state",
  "forge-bus",
  "forge-events",
+ "forge-integration-lifecycle",
  "forge-net",
  "forge-overlay",
  "forge-paths",

@@ -2639,6 +2639,7 @@ dependencies = [
  "forge-events",
  "forge-host",
  "forge-hotkey",
+ "forge-integration-lifecycle",
  "forge-midi",
  "forge-monobank",
  "forge-net",
@@ -2791,6 +2792,7 @@ dependencies = [
  "forge-events",
  "forge-host",
  "forge-hotkey",
+ "forge-integration-lifecycle",
  "forge-midi",
  "forge-monobank",
  "forge-net",
@@ -2856,6 +2858,27 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "zbus 6.8.0",
+]
+
+[[package]]
+name = "forge-integration-lifecycle"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audience-state",
+ "forge-bus",
+ "forge-events",
+ "forge-net",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "futures-util",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -3119,6 +3142,7 @@ dependencies = [
  "forge-audience-state",
  "forge-bus",
  "forge-events",
+ "forge-integration-lifecycle",
  "forge-net",
  "forge-overlay",
  "forge-paths",

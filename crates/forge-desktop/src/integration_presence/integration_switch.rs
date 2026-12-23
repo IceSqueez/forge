@@ -11,7 +11,7 @@ use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::shared::integration_names::integration_name;
 use forge_host::integration_catalog::declarations;
 use forge_host::integrations::BuiltinObject;
-use forge_runtime::IntegrationSupervisor;
+use forge_integration_lifecycle::IntegrationSupervisor;
 
 #[derive(Clone)]
 pub(crate) struct IntegrationSwitch {

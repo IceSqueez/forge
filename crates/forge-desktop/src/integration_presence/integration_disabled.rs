@@ -38,7 +38,7 @@ use crate::shared::integration_names::integration_name;
 use crate::ui_base::async_bridge;
 use forge_components::{PushToast, ToastKind};
 use forge_host::integrations::BuiltinObject;
-use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
+use forge_integration_lifecycle::{IntegrationSlot, IntegrationStartError, LifecycleState};
 
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);

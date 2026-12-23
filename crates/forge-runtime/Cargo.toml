@@ -15,6 +15,7 @@ forge-types = { path = "../forge-types" }
 forge-events = { path = "../forge-events" }
 forge-bus = { path = "../forge-bus" }
 forge-audience-state = { path = "../forge-audience-state" }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-registry = { path = "../forge-registry" }
 forge-speech-types = { path = "../forge-speech-types" }
 forge-storage = { path = "../forge-storage" }

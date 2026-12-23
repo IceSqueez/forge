@@ -43,7 +43,7 @@ use crate::ui_base::navigation::NavRequested;
 use forge_components::PushToast;
 use forge_components::{grow_cell, stat_card};
 use forge_host::integrations::BuiltinObject;
-use forge_runtime::IntegrationSlot;
+use forge_integration_lifecycle::IntegrationSlot;
 
 const SCROLL_PAD_X: Pixels = px(22.0);
 const SCROLL_PAD_Y: Pixels = px(18.0);

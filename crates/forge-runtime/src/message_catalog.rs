@@ -2,7 +2,6 @@ use forge_types::MessageCatalog;
 
 use crate::donations::donation_messages;
 use crate::engine::engine_messages;
-use crate::integrations::gate_messages;
 use crate::overlays::overlay_messages;
 use crate::speech::speech_messages;
 use crate::sub_action_runners::step_messages;
@@ -30,7 +29,7 @@ pub const CORE_MESSAGES: MessageCatalog = MessageCatalog {
         step_messages::FIELD_REQUIRED,
         step_messages::DIRECTORY_TOO_LARGE,
         engine_messages::ACTION_DISABLED,
-        gate_messages::NESTED_STEPS_UNAVAILABLE,
+        engine_messages::NESTED_STEPS_UNAVAILABLE,
         step_messages::FILE_PATH_EMPTY,
         step_messages::FILE_PATH_ABSOLUTE,
         step_messages::FILE_PATH_PARENT,
@@ -102,7 +101,6 @@ pub const CORE_MESSAGES: MessageCatalog = MessageCatalog {
     ],
     en_ftl: concat!(
         include_str!("../locales/en/core/engine.ftl"),
-        include_str!("../locales/en/core/integrations.ftl"),
         include_str!("../locales/en/core/speech.ftl"),
         include_str!("../locales/en/core/overlays.ftl"),
         include_str!("../locales/en/core/steps.ftl"),
@@ -110,7 +108,6 @@ pub const CORE_MESSAGES: MessageCatalog = MessageCatalog {
     ),
     uk_ftl: concat!(
         include_str!("../locales/uk/core/engine.ftl"),
-        include_str!("../locales/uk/core/integrations.ftl"),
         include_str!("../locales/uk/core/speech.ftl"),
         include_str!("../locales/uk/core/overlays.ftl"),
         include_str!("../locales/uk/core/steps.ftl"),

@@ -2,10 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::EventBus;
+use forge_integration_lifecycle::IntegrationSupervisor;
 use forge_net::{TaskOwner, TaskShutdown};
 use forge_runtime::{
-    ActionEngineHandle, IntegrationSupervisor, QueueSchedulerHandle, ScheduledRunsHandle,
-    TimerSchedulerHandle, TriggerEvaluatorHandle,
+    ActionEngineHandle, QueueSchedulerHandle, ScheduledRunsHandle, TimerSchedulerHandle,
+    TriggerEvaluatorHandle,
 };
 use forge_server::ServerHandle;
 use forge_speak_queue::{SpeakCommand, SpeakQueueHandle};

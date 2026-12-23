@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 
 use forge_components::{PushToast, ToastKind, duplicate_message_ids, tr};
 use forge_host::integration_catalog::INTEGRATION_MESSAGE_CATALOGS;
+use forge_integration_lifecycle::LIFECYCLE_MESSAGES;
 use forge_registry::{CONDITION_MESSAGES, CONFIG_MESSAGES};
-use forge_runtime::{CORE_MESSAGES, LIFECYCLE_MESSAGES};
+use forge_runtime::CORE_MESSAGES;
 use forge_storage::Language;
 use forge_types::{COMMON_MESSAGES, MessageCatalog, TypesError};
 use gpui::{AppContext, Context};

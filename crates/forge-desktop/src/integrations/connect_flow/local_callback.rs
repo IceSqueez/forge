@@ -27,8 +27,8 @@ use crate::shared::user_text::resolve_message;
 use crate::ui_base::start_failure::start_failure_text;
 use forge_host::integration_catalog::loopback_authorize_endpoint;
 use forge_host::integrations::BuiltinObject;
+use forge_integration_lifecycle::IntegrationStartError;
 use forge_platform_core::{LoopbackAttempt, LoopbackSignIn};
-use forge_runtime::IntegrationStartError;
 
 mod view;
 

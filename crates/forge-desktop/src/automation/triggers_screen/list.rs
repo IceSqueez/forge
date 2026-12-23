@@ -62,7 +62,7 @@ pub(super) struct TriggerList {
     menu_focus_restore: Option<FocusHandle>,
     menu_click_pos: Option<Point<Pixels>>,
     search: SearchState,
-    platforms: Vec<Platform>,
+    platforms: Vec<TriggerPlatform>,
     usage_filter: UsageFilter,
     rename: Option<RenameForm>,
     rename_requested: Option<TriggerInstanceId>,
@@ -274,15 +274,16 @@ impl TriggerList {
         self.instances.iter().filter(|i| !i.enabled).count()
     }
 
-    fn platform_counts(&self) -> Vec<(Platform, usize)> {
-        Platform::ordered()
+    fn platform_counts(&self) -> Vec<(TriggerPlatform, usize)> {
+        TriggerPlatform::ordered()
             .into_iter()
             .filter_map(|p| {
                 let count = self
                     .instances
                     .iter()
                     .filter(|i| {
-                        Platform::from_kind_id(&i.kind_id, &self.deps.registry).as_ref() == Some(&p)
+                        TriggerPlatform::from_kind_id(&i.kind_id, &self.deps.registry).as_ref()
+                            == Some(&p)
                     })
                     .count();
                 (count > 0).then_some((p, count))
@@ -327,7 +328,7 @@ impl TriggerList {
 
     fn passes(&self, instance: &TriggerInstanceRow) -> bool {
         if !self.platforms.is_empty()
-            && !Platform::from_kind_id(&instance.kind_id, &self.deps.registry)
+            && !TriggerPlatform::from_kind_id(&instance.kind_id, &self.deps.registry)
                 .is_some_and(|p| self.platforms.contains(&p))
         {
             return false;
@@ -357,7 +358,7 @@ impl TriggerList {
         }
     }
 
-    fn toggle_platform(&mut self, platform: Platform, cx: &mut Context<Self>) {
+    fn toggle_platform(&mut self, platform: TriggerPlatform, cx: &mut Context<Self>) {
         if let Some(pos) = self.platforms.iter().position(|p| *p == platform) {
             self.platforms.remove(pos);
         } else {

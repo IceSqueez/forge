@@ -1,7 +1,7 @@
-use super::step_presentation::StepGroup;
 use super::*;
 use crate::automation::actions_screen::sub_action_modal::{SubFormLaunch, SubFormTarget};
 use crate::form_kit::picker_favorites::{bind_picker, follow_picker_event};
+use crate::form_kit::step_group::StepGroup;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GlyphArt, GridPicker, GridPickerArt, GridPickerConfig,

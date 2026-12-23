@@ -32,7 +32,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod action_modal;
 mod analyzer;
-pub(crate) mod config_problem_text;
 mod editor;
 mod files_root_note;
 mod nav;
@@ -48,7 +47,6 @@ mod tree;
 
 use action_modal::{ActionFormEvent, ActionFormModal};
 use editor::{ActionEditor, ActionEditorEvent, ActionSettings, ActionWrite};
-pub(crate) use editor::{StepGroup, UNKNOWN_STEP_ICON, parse_variable_segments, step_glyph};
 use pack_export_host::PackExportHost;
 pub(crate) use state::ActionsDeps;
 use state::{ScreenDeps, ScreenModals};

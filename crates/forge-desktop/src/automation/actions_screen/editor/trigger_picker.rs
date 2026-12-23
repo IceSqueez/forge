@@ -1,7 +1,7 @@
 use super::trigger_fill::{TriggerFillDeps, TriggerFillEvent, TriggerFillModal};
 use super::*;
-use crate::automation::triggers_screen::{platform_dot_color, platform_kind_line};
 use crate::form_kit::picker_favorites::{bind_picker, follow_picker_event};
+use crate::form_kit::trigger_platform::{platform_dot_color, platform_kind_line};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge;
 use forge_components::GridScope;
@@ -36,7 +36,7 @@ fn build_recent_group(
         let glyph = Icon::from_name(descriptor.map(|kind| kind.icon_name()).unwrap_or("bolt"));
         let kind_label = platform_kind_line(&instance.kind_id, registry);
         let condition =
-            crate::automation::triggers_screen::condition_display(descriptor, &instance.overrides);
+            crate::form_kit::trigger_condition::condition_display(descriptor, &instance.overrides);
         let desc = if condition.is_empty() {
             kind_label
         } else {
@@ -125,7 +125,7 @@ impl ActionEditor {
             .as_ref()
             .map(|d| d.action.name.clone())
             .unwrap_or_else(|| tr!("action_editor_this_action"));
-        let (mut kind_groups, picks_kind) = crate::automation::triggers_screen::build_kind_groups(
+        let (mut kind_groups, picks_kind) = crate::form_kit::trigger_kind_groups::build_kind_groups(
             &self.deps.trigger_registry,
             &palette,
         );

@@ -1,24 +1,14 @@
 use super::step_settings_detail::declared_settings_detail;
 use super::*;
-use crate::automation::globals::variant_kind_color;
 use crate::form_kit::option_choices::ChoiceOption;
-use crate::integration_presence::integration_catalog::{catalog_text, tint_color};
+use crate::form_kit::variant_kind_color::variant_kind_color;
 use crate::shared::user_text::resolve_message;
-use forge_components::{ActivePresentation, FONT_XS, ForgePalette, Icon, tr};
-use forge_host::integration_catalog::declaration_of;
-use forge_platform_core::IntegrationDeclaration;
-use forge_registry::{StepCardDetail, SubActionCategory, SubActionRegistry, SubActionRunner};
-use forge_runtime::{
-    CHAT_SEND_KIND_ID, FILE_READ_KIND_ID, GLOBAL_INCREMENT_KIND_ID, GLOBAL_SET_KIND_ID,
-    RANDOM_INT_KIND_ID,
-};
-use forge_storage::SCRIPT_RUN_NAMED_KIND;
+use forge_components::{ActivePresentation, FONT_XS, ForgePalette, tr};
+use forge_registry::{StepCardDetail, SubActionRunner};
 use forge_types::{SubActionStep, VariantKind};
 use gpui::{AnyElement, App, HighlightStyle, Hsla, Rgba, SharedString, StyledText, div};
 use std::collections::HashMap;
 use std::ops::Range;
-
-pub(crate) const UNKNOWN_STEP_ICON: &str = "bolt";
 
 pub(super) fn option_label_detail(
     options_key: &str,
@@ -62,164 +52,6 @@ pub(in crate::automation::actions_screen) fn step_card_detail(
         Some(detail) => Some(shown_card_detail(detail, select_options)),
         None => declared_settings_detail(runner, &step.config, select_options),
     }
-}
-
-struct CategoryLook {
-    slug: &'static str,
-    label: fn() -> String,
-    color: fn(&ForgePalette) -> Rgba,
-}
-
-fn category_look(cat: SubActionCategory) -> CategoryLook {
-    match cat {
-        SubActionCategory::Chat => CategoryLook {
-            slug: "chat",
-            label: || tr!("sub_cat_chat"),
-            color: |palette| palette.theme_brand,
-        },
-        SubActionCategory::Moderation => CategoryLook {
-            slug: "moderation",
-            label: || tr!("sub_cat_moderation"),
-            color: |palette| palette.danger,
-        },
-        SubActionCategory::ChannelPoints => CategoryLook {
-            slug: "channel-points",
-            label: || tr!("sub_cat_channel_points"),
-            color: |palette| palette.accent_pink_light,
-        },
-        SubActionCategory::PollsPredictions => CategoryLook {
-            slug: "polls",
-            label: || tr!("sub_cat_polls_predictions"),
-            color: |palette| palette.warning,
-        },
-        SubActionCategory::Globals => CategoryLook {
-            slug: "globals",
-            label: || tr!("sub_cat_globals"),
-            color: |palette| palette.warning,
-        },
-        SubActionCategory::Logic => CategoryLook {
-            slug: "logic",
-            label: || tr!("sub_cat_logic"),
-            color: |palette| palette.text_muted,
-        },
-        SubActionCategory::Delay => CategoryLook {
-            slug: "delay",
-            label: || tr!("sub_cat_delay"),
-            color: |palette| palette.text_muted,
-        },
-        SubActionCategory::Scripts => CategoryLook {
-            slug: "scripts",
-            label: || tr!("sub_cat_scripts"),
-            color: |palette| palette.warning,
-        },
-        SubActionCategory::Files => CategoryLook {
-            slug: "files",
-            label: || tr!("sub_cat_files"),
-            color: |palette| palette.danger,
-        },
-        SubActionCategory::Audio => CategoryLook {
-            slug: "audio",
-            label: || tr!("sub_cat_audio"),
-            color: |palette| palette.success,
-        },
-        SubActionCategory::Tts => CategoryLook {
-            slug: "tts",
-            label: || tr!("sub_cat_tts"),
-            color: |palette| palette.success,
-        },
-        SubActionCategory::Http => CategoryLook {
-            slug: "http",
-            label: || tr!("sub_cat_http"),
-            color: |palette| palette.info,
-        },
-        SubActionCategory::Server => CategoryLook {
-            slug: "server",
-            label: || tr!("sub_cat_server"),
-            color: |palette| palette.info,
-        },
-        SubActionCategory::Overlay => CategoryLook {
-            slug: "overlay",
-            label: || tr!("sub_cat_overlay"),
-            color: |palette| palette.info,
-        },
-        SubActionCategory::Util | SubActionCategory::Integration => CategoryLook {
-            slug: "util",
-            label: || tr!("sub_cat_util"),
-            color: |palette| palette.text_muted,
-        },
-    }
-}
-
-pub(crate) struct StepGroup {
-    category: SubActionCategory,
-    owner: Option<IntegrationDeclaration>,
-}
-
-impl StepGroup {
-    pub(crate) fn of(registry: &SubActionRegistry, runner: &dyn SubActionRunner) -> Self {
-        let category = runner.category();
-        let owner = (category == SubActionCategory::Integration)
-            .then(|| registry.owning_integration(runner.id()))
-            .flatten()
-            .and_then(declaration_of);
-        Self { category, owner }
-    }
-
-    pub(in crate::automation::actions_screen) fn is_files(&self) -> bool {
-        self.category == SubActionCategory::Files
-    }
-
-    pub(super) fn scope(&self) -> String {
-        match &self.owner {
-            Some(owner) => owner.id.to_string(),
-            None => category_look(self.category).slug.to_owned(),
-        }
-    }
-
-    pub(super) fn label(&self) -> String {
-        match &self.owner {
-            Some(owner) => catalog_text(owner.catalog_group.label),
-            None => (category_look(self.category).label)(),
-        }
-    }
-
-    pub(crate) fn color(&self, palette: &ForgePalette) -> Rgba {
-        match &self.owner {
-            Some(owner) => tint_color(owner.catalog_group.step_tint, palette),
-            None => (category_look(self.category).color)(palette),
-        }
-    }
-}
-
-pub(crate) fn step_glyph(
-    kind_id: &str,
-    fallback_icon: &str,
-    fallback_color: Option<Rgba>,
-    palette: &ForgePalette,
-) -> (Icon, Rgba) {
-    let (name, color) = match kind_id {
-        FILE_READ_KIND_ID => ("file-text", palette.info),
-        RANDOM_INT_KIND_ID => ("dice", palette.danger),
-        SCRIPT_RUN_NAMED_KIND => ("code", palette.success),
-        GLOBAL_INCREMENT_KIND_ID | GLOBAL_SET_KIND_ID => ("variable", palette.warning),
-        CHAT_SEND_KIND_ID => ("send", palette.theme_brand),
-        _ => {
-            return (
-                Icon::from_name(fallback_icon),
-                fallback_color.unwrap_or(palette.text_secondary),
-            );
-        }
-    };
-    (Icon::from_name(name), color)
-}
-
-pub(crate) fn parse_variable_segments(s: &str) -> Vec<(&str, bool)> {
-    forge_types::TemplatePieces::new(s)
-        .map(|piece| match piece {
-            forge_types::TemplatePiece::Literal(text) => (text, false),
-            forge_types::TemplatePiece::Reference { raw, .. } => (raw, true),
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

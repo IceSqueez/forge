@@ -2,7 +2,7 @@ use forge_events::{Event, EventSource, ManualTestRun, TypedEvent};
 use forge_runtime::{EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest, WatchedRun};
 use forge_types::{ActionId, ArgStack, QueueId};
 
-use crate::automation::engine_failure::engine_failure;
+use crate::run_kit::engine_failure::engine_failure;
 use crate::shared::repo_failure::RepoFailure;
 
 pub(super) fn manual_test_root(action_id: ActionId) -> Event {

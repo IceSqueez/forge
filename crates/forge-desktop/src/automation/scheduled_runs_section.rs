@@ -20,13 +20,13 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::automation::engine_failure::engine_failure;
 use crate::automation::queues::running_pill;
 use crate::automation::scheduled_run_labels::{
     Countdown, OutcomeTone, Span, countdown, countdown_label, outcome_badge_key, outcome_tone,
     reason_label,
 };
 use crate::integration_presence::hub_card::hub_section_header;
+use crate::run_kit::engine_failure::engine_failure;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, Loadable};

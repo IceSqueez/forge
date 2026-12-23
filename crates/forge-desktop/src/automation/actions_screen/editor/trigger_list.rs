@@ -40,9 +40,9 @@ fn trigger_card_condition(
     descriptor: Option<&dyn TriggerKindDescriptor>,
 ) -> String {
     let mut condition =
-        crate::automation::triggers_screen::condition_display(descriptor, &instance.overrides);
-    if crate::automation::triggers_screen::cooldown_applies(descriptor) {
-        condition.push_str(&crate::automation::triggers_screen::cooldown_suffix(
+        crate::form_kit::trigger_condition::condition_display(descriptor, &instance.overrides);
+    if crate::form_kit::trigger_condition::cooldown_applies(descriptor) {
+        condition.push_str(&crate::form_kit::trigger_gate_copy::cooldown_suffix(
             instance.cooldown_secs,
             instance.cooldown_global,
         ));
@@ -50,7 +50,7 @@ fn trigger_card_condition(
     if let Some(permission) = descriptor
         .and_then(TriggerKindDescriptor::chat_trigger_family)
         .and_then(|_| {
-            crate::automation::triggers_screen::permission_suffix(instance.permission_rung)
+            crate::form_kit::trigger_gate_copy::permission_suffix(instance.permission_rung)
         })
     {
         condition.push_str(&permission);

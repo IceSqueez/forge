@@ -13,10 +13,6 @@ use gpui::{
     div, prelude::*,
 };
 
-use crate::automation::trigger_form_shape::{trigger_form_defaults, trigger_form_specs};
-use crate::automation::triggers_screen::{
-    platform_dot_color, platform_kind_line, refuse_invalid_config, timer_field_hints,
-};
 use crate::form_kit::config_field_label::{config_field_labels, row_label};
 use crate::form_kit::config_form::{
     ChoiceDropdown, ChoiceSupport, CollectionChoices, ConfigField, ConfigFieldHandlers,
@@ -24,6 +20,10 @@ use crate::form_kit::config_form::{
     render_config_row, set_picked_value, set_slide_field, sparse_overrides, toggle_bool_field,
 };
 use crate::form_kit::option_choices::ChoiceOptions;
+use crate::form_kit::trigger_condition::timer_field_hints;
+use crate::form_kit::trigger_config_check::refuse_invalid_config;
+use crate::form_kit::trigger_form_shape::{trigger_form_defaults, trigger_form_specs};
+use crate::form_kit::trigger_platform::{platform_dot_color, platform_kind_line};
 
 type BackHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 

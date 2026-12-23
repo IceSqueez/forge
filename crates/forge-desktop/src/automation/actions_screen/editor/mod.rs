@@ -1,5 +1,6 @@
 use super::*;
 use crate::form_kit::option_choices::{ChoiceOption, ChoiceOptions};
+use crate::form_kit::step_group::StepGroup;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, Icon, Spacing, icon, scaled,
@@ -34,9 +35,7 @@ mod trigger_list;
 mod trigger_picker;
 
 pub(in crate::automation::actions_screen) use action_writes::{ActionSettings, ActionWrite};
-pub(crate) use step_presentation::parse_variable_segments;
 use step_presentation::step_card_detail;
-pub(crate) use step_presentation::{StepGroup, UNKNOWN_STEP_ICON, step_glyph};
 
 use cards::inline_warning_card;
 use step_drag::StepDragSession;

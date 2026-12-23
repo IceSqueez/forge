@@ -25,7 +25,7 @@ const APP_CATALOGS: &[MessageCatalog] = &[
     forge_audio::AUDIO_MESSAGES,
     forge_overlay::OVERLAY_MESSAGES,
     crate::shared::repo_failure::REPO_MESSAGES,
-    crate::automation::script_failure::SCRIPT_MESSAGES,
+    crate::run_kit::script_rejection::SCRIPT_MESSAGES,
     crate::tools::server_failure::SERVER_CONSOLE_MESSAGES,
     crate::tools::overlays_screen::delivery_failure::OVERLAY_DESIGNER_MESSAGES,
 ];

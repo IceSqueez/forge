@@ -1,7 +1,11 @@
-use crate::automation::actions_screen::config_problem_text::config_problem_text;
 use crate::form_kit::config_form::{CollectionChoices, ConfigField};
 use crate::form_kit::picker_favorites::{StoredFavorites, TRIGGER_FAVORITES};
-use crate::integration_presence::integration_catalog::{catalog_text, tint_color};
+use crate::form_kit::trigger_condition::{condition_display, cooldown_applies, timer_field_hints};
+use crate::form_kit::trigger_config_check::refuse_invalid_config;
+use crate::form_kit::trigger_gate_copy::{
+    cooldown_suffix, permission_rung_label, permission_suffix,
+};
+use crate::form_kit::trigger_platform::{TriggerPlatform, platform_dot_color, platform_kind_line};
 use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{KeyedSnapshotWriters, Loadable, WriteOutcome};
@@ -18,9 +22,7 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Confirm, ForgePalette, Icon, InlineEdit,
     SearchState, TextInput, ToastKind, page_frame, primary_button_with_icon, tr,
 };
-use forge_host::integration_catalog::{declaration_of, declarations};
 use forge_host::integrations::BuiltinRegistry;
-use forge_platform_core::IntegrationDeclaration;
 use forge_registry::TriggerRegistry;
 use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};
 use forge_types::{
@@ -39,14 +41,11 @@ mod detail;
 mod list;
 mod permission_help;
 mod shortcuts;
-mod timer;
 
 use choice_feed::{ChoiceFeed, ChoiceHost, start_option_choices};
-pub(crate) use create::build_kind_groups;
 use create::{TriggerCreateEvent, TriggerCreateFlow};
 use detail::{TriggerDetailPane, TriggerPaneEvent};
 use list::{ListedRow, TriggerList, TriggerListEvent};
-pub(crate) use timer::{condition_display, cooldown_applies, timer_field_hints};
 
 const STRIPE_W: Rems = design_rems(2.0);
 const ROW_PAD_L: Rems = design_rems(16.0);
@@ -77,109 +76,6 @@ const EMPTY_TITLE_FS: Rems = FONT_SM;
 const EMPTY_BODY_FS: Rems = FONT_XS;
 const EMPTY_BODY_MAX_W: Rems = design_rems(360.0);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Platform {
-    Owned(Box<IntegrationDeclaration>),
-    Donation,
-    Timer,
-    Script,
-    Core,
-}
-
-impl Platform {
-    fn owned(declaration: IntegrationDeclaration) -> Platform {
-        Platform::Owned(Box::new(declaration))
-    }
-
-    fn ordered() -> Vec<Platform> {
-        let mut ordered: Vec<Platform> = declarations().map(Platform::owned).to_vec();
-        ordered.extend([
-            Platform::Donation,
-            Platform::Timer,
-            Platform::Script,
-            Platform::Core,
-        ]);
-        ordered
-    }
-
-    fn from_kind_id(kind_id: &str, registry: &TriggerRegistry) -> Option<Platform> {
-        if let Some(declaration) = registry
-            .owning_integration(kind_id)
-            .and_then(declaration_of)
-        {
-            return Some(Platform::owned(declaration));
-        }
-        let prefix = kind_id.split('.').next().unwrap_or("");
-        match prefix {
-            "donation" => Some(Platform::Donation),
-            "timer" => Some(Platform::Timer),
-            "script" | "rhai" => Some(Platform::Script),
-            "core" => Some(Platform::Core),
-            _ => declaration_of(&IntegrationId::new(prefix)).map(Platform::owned),
-        }
-    }
-
-    fn element_key(&self) -> String {
-        match self {
-            Platform::Owned(declaration) => declaration.id.to_string(),
-            Platform::Donation => "donation".to_owned(),
-            Platform::Timer => "timer".to_owned(),
-            Platform::Script => "script".to_owned(),
-            Platform::Core => "core".to_owned(),
-        }
-    }
-
-    fn display(&self) -> String {
-        match self {
-            Platform::Owned(declaration) => catalog_text(declaration.catalog_group.filter_label),
-            Platform::Donation => tr!("trigger_cat_donations"),
-            Platform::Timer => tr!("triggers_platform_timer"),
-            Platform::Script => tr!("triggers_platform_script"),
-            Platform::Core => tr!("triggers_platform_core"),
-        }
-    }
-
-    fn dot(&self, palette: &ForgePalette) -> Rgba {
-        match self {
-            Platform::Owned(declaration) => {
-                tint_color(declaration.catalog_group.trigger_tint, palette)
-            }
-            Platform::Donation => palette.success,
-            Platform::Timer => palette.warning,
-            Platform::Script => palette.accent_peach,
-            Platform::Core => palette.info,
-        }
-    }
-}
-
-pub(crate) fn platform_dot_color(
-    kind_id: &str,
-    registry: &TriggerRegistry,
-    palette: &ForgePalette,
-) -> Rgba {
-    Platform::from_kind_id(kind_id, registry)
-        .map(|p| p.dot(palette))
-        .unwrap_or(palette.info)
-}
-
-pub(crate) fn platform_kind_line(kind_id: &str, registry: &TriggerRegistry) -> String {
-    let kind = registry
-        .get(kind_id)
-        .map(crate::form_kit::kind_copy::trigger_name)
-        .unwrap_or_else(|| kind_id.to_owned());
-    match Platform::from_kind_id(kind_id, registry) {
-        Some(platform) => {
-            let platform = platform.display();
-            tr!(
-                "triggers_detail_kind_line",
-                platform = platform.as_str(),
-                kind = kind.as_str()
-            )
-        }
-        None => kind,
-    }
-}
-
 #[derive(Clone)]
 struct TriggerInstanceRow {
     id: TriggerInstanceId,
@@ -206,14 +102,6 @@ struct TriggerDetail {
     _cooldown_sub: Subscription,
 }
 
-pub(crate) fn cooldown_suffix(secs: u32, global: bool) -> String {
-    if global {
-        tr!("triggers_cooldown_suffix_global", secs = secs)
-    } else {
-        tr!("triggers_cooldown_suffix_per_user", secs = secs)
-    }
-}
-
 const PERMISSION_RUNGS: [PermissionRung; 5] = [
     PermissionRung::Everyone,
     PermissionRung::Subscriber,
@@ -221,23 +109,6 @@ const PERMISSION_RUNGS: [PermissionRung; 5] = [
     PermissionRung::Moderator,
     PermissionRung::Broadcaster,
 ];
-
-fn permission_rung_label(rung: PermissionRung) -> String {
-    match rung {
-        PermissionRung::Everyone => tr!("triggers_permission_rung_everyone"),
-        PermissionRung::Subscriber => tr!("triggers_permission_rung_subscriber"),
-        PermissionRung::Vip => tr!("triggers_permission_rung_vip"),
-        PermissionRung::Moderator => tr!("triggers_permission_rung_moderator"),
-        PermissionRung::Broadcaster => tr!("triggers_permission_rung_broadcaster"),
-    }
-}
-
-pub(crate) fn permission_suffix(rung: PermissionRung) -> Option<String> {
-    (rung > PermissionRung::Everyone).then(|| {
-        let label = permission_rung_label(rung);
-        tr!("triggers_permission_suffix", rung = label.as_str())
-    })
-}
 
 struct TriggerDetailData {
     instance: TriggerInstance,
@@ -432,26 +303,6 @@ fn switched_off_owner(
     integrations?
         .off_owner(registry.owning_integration(kind_id))
         .cloned()
-}
-
-pub(crate) fn refuse_invalid_config<V: 'static>(
-    registry: &TriggerRegistry,
-    kind_id: &str,
-    config: &TriggerConfig,
-    cx: &mut Context<V>,
-) -> bool {
-    let Some(descriptor) = registry.get(kind_id) else {
-        return false;
-    };
-    let Err(problem) = descriptor.check_config(config) else {
-        return false;
-    };
-    let message = config_problem_text(&problem, kind_id, &descriptor.config_fields());
-    cx.push_toast(
-        ToastKind::Error,
-        tr!("triggers_toast_error", message = message.as_str()),
-    );
-    true
 }
 
 fn on_repo_error<V: 'static>(failure: &RepoFailure, cx: &mut Context<V>) {

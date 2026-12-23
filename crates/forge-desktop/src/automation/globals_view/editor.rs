@@ -1,4 +1,5 @@
-use crate::automation::globals::{Global, Globals, variant_kind_color};
+use crate::automation::globals::{Global, Globals};
+use crate::form_kit::variant_kind_color::variant_kind_color;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, CodeEditor, Density, FONT_XS, FONT_XXS,
     ForgePalette, Icon, InputEvent, Language, ModalSize, NAME_FIELD_LIMIT, Radius, Spacing,

@@ -1,5 +1,6 @@
 use super::GlobalsView;
-use crate::automation::globals::{Global, variant_kind_color};
+use crate::automation::globals::Global;
+use crate::form_kit::variant_kind_color::variant_kind_color;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_XS, ForgePalette, Icon, Language,

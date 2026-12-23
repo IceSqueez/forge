@@ -1,8 +1,8 @@
 use super::step_validation::StepRejection;
 use super::*;
-use crate::automation::actions_screen::editor::StepGroup;
 use crate::form_kit::config_form::{ConfigField, dependent_options, field_entries};
 use crate::form_kit::option_choices::ChoiceOption;
+use crate::form_kit::step_group::StepGroup;
 use build::{FieldBuildContext, build_step_meta_inputs, push_form_fields};
 use datetime_picker::DateTimePickerForm;
 use field::select_entries;

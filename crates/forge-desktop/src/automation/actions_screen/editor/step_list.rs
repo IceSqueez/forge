@@ -1,7 +1,8 @@
 use super::cards::{add_row_button, empty_placeholder_card};
 use super::step_presentation::variable_text;
 use super::*;
-use crate::automation::actions_screen::config_problem_text::config_problem_text;
+use crate::form_kit::config_problem_text::config_problem_text;
+use crate::form_kit::step_glyph::{UNKNOWN_STEP_ICON, step_glyph};
 use crate::integration_presence::integration_switch::ClosedGate;
 use crate::shared::integration_names::integration_name;
 use crate::shared::user_text::resolve_user_text;

@@ -1,7 +1,8 @@
 use super::rejection::rejection_note;
 use super::*;
-use crate::automation::actions_screen::editor::{StepGroup, step_glyph};
 use crate::automation::actions_screen::files_root_note::files_root_note;
+use crate::form_kit::step_glyph::step_glyph;
+use crate::form_kit::step_group::StepGroup;
 use forge_components::BORDER_THIN;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{

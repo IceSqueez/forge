@@ -1,5 +1,6 @@
 use super::{ACTION_HOVER_ALPHA, GlobalsView, ROW_DOT, RowMenu, VALUE_ICON};
-use crate::automation::globals::{Global, variant_kind_color};
+use crate::automation::globals::Global;
+use crate::form_kit::variant_kind_color::variant_kind_color;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::ui_base::navigable_list::navigable_list;
 use forge_components::design_rems;

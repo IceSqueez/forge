@@ -1,7 +1,7 @@
 use forge_registry::SubActionRunner;
 use forge_types::{SubActionConfig, Variant, variable_references};
 
-use super::config_problem_text::{config_problem_text, config_reason_text};
+use crate::form_kit::config_problem_text::{config_problem_text, config_reason_text};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StepRejection {

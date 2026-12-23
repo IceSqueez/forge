@@ -11,8 +11,9 @@ use forge_storage::OverlayDefinition;
 use forge_types::{ActionId, Queue, QueueId, Variant};
 use gpui::SharedString;
 
-use crate::automation::triggers_screen::{build_kind_groups, platform_kind_line};
 use crate::form_kit::config_field_label::{field_label, field_placeholder};
+use crate::form_kit::trigger_kind_groups::build_kind_groups;
+use crate::form_kit::trigger_platform::platform_kind_line;
 
 const SUGGESTED_SCOPE: &str = "suggested";
 

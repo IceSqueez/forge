@@ -6,9 +6,9 @@ mod subheader;
 
 pub(crate) use queue_card::running_pill;
 
-use crate::automation::engine_failure::engine_failure;
 use crate::automation::queue_health::QueueHealth;
 use crate::automation::scheduled_runs_section::ScheduledRunsView;
+use crate::run_kit::engine_failure::engine_failure;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, Loadable};

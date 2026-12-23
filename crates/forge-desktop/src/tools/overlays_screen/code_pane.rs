@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::unsaved_work::UnsavedWork;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
 
 use super::editor_state::EditorMode;
@@ -241,7 +242,7 @@ impl OverlayCodeEditor {
                 service
                     .read_source(&target, file)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(delivery_failure)
             },
             move |this, result, cx| this.apply_source(id, file, revision, result, cx),
             cx,
@@ -317,7 +318,7 @@ impl OverlayCodeEditor {
                 service
                     .write_override(&id, file, stored)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(delivery_failure)
             },
             move |this, result: Result<bool, RepoFailure>, cx| {
                 this.saving = false;
@@ -370,7 +371,7 @@ impl OverlayCodeEditor {
                 service
                     .revert_override(&id, file, samples.as_ref())
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(delivery_failure)
             },
             move |this, result: Result<Option<MaterializeReport>, RepoFailure>, cx| {
                 match result {

@@ -1,3 +1,4 @@
+pub(crate) mod audio_failure;
 mod clip_editor;
 pub(crate) mod clip_key_state;
 pub(crate) mod clip_messages;

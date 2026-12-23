@@ -7,6 +7,7 @@ use forge_transfer::{BUNDLE_EXTENSION, PackExportRequest, write_pack};
 use forge_types::ActionId;
 use gpui::{Context, Entity, Subscription, Window, div, prelude::*};
 
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_export_modal::{PackDraft, PackExportModal, PackExportModalEvent};
 use crate::data_flows::pack_services::PackServices;
 use crate::shared::repo_failure::RepoFailure;
@@ -130,7 +131,7 @@ impl PackExportFlow {
                 .await
                 .map_err(|error| {
                     tracing::warn!(%error, "pack export failed");
-                    RepoFailure::from(error)
+                    transfer_failure(error)
                 })
             },
             |this, result, cx| this.written(result, cx),

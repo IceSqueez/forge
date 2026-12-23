@@ -28,6 +28,7 @@ use gpui::{
     Subscription, UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
+use crate::audio::audio_failure::speak_failure;
 use crate::audio::engine_voice_choices::voice_row_sublabel;
 use crate::audio::tts_engine_roster::load_engine_roster;
 use crate::audio::voice_alias_form::{
@@ -618,7 +619,7 @@ impl VoiceAliasesView {
                 handle
                     .send(SpeakCommand::Preview(request))
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(speak_failure)
             },
             async_bridge::ErrorSink::Toast,
             tr!("tts_aliases_preview_failed"),

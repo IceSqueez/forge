@@ -1,4 +1,5 @@
 use super::{QueueListing, QueueRow, SERIAL_CONCURRENCY};
+use crate::automation::engine_failure::engine_failure;
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::tr;
 use forge_runtime::{QueueApplyError, QueueMode, QueueSchedulerHandle};
@@ -64,7 +65,7 @@ impl From<QueueApplyError> for LiveApplyFailure {
             QueueApplyError::Missing => Self::QueueMissing,
             QueueApplyError::SchedulerLost => Self::SchedulerLostQueue,
             QueueApplyError::Storage(error) => Self::Failed(error.into()),
-            QueueApplyError::Engine(error) => Self::Failed(error.into()),
+            QueueApplyError::Engine(error) => Self::Failed(engine_failure(error)),
         }
     }
 }

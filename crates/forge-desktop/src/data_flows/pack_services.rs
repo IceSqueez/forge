@@ -9,6 +9,7 @@ use forge_storage::{DataProvider, SettingsCatalog};
 use forge_transfer::{ClosureRegistries, PackInventory, load_pack_inventory};
 use tokio::runtime::Handle;
 
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::shared::repo_failure::RepoFailure;
 
 #[derive(Clone)]
@@ -42,7 +43,7 @@ impl PackServices {
     pub(crate) async fn load_source(&self) -> Result<PackSource, RepoFailure> {
         let inventory = load_pack_inventory(self.backend.as_ref())
             .await
-            .map_err(RepoFailure::from)?;
+            .map_err(transfer_failure)?;
         Ok(PackSource {
             inventory: Arc::new(inventory),
         })

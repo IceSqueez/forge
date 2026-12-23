@@ -1,5 +1,6 @@
 use super::super::console::{LogTag, push_line};
 use super::{ScriptDocument, ScriptDocumentEvent};
+use crate::automation::script_failure::script_catalog_failure;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge;
 use forge_components::tr;
@@ -45,7 +46,7 @@ impl ScriptDocument {
                 let reload = registry
                     .reload(record.clone(), bus.as_ref())
                     .await
-                    .map_err(RepoFailure::from);
+                    .map_err(script_catalog_failure);
                 Ok((record, reload))
             },
             |this, result, cx| this.apply_saved(result, cx),

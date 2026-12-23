@@ -11,6 +11,7 @@ use forge_transfer::{
 use gpui::{Context, Entity, EventEmitter, Subscription, Window, div, prelude::*};
 
 use crate::data_flows::import_busy::{busy_overlay, refuse_while_busy};
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_import_live::{LiveRefresh, LiveTargets, refresh_live};
 use crate::data_flows::pack_import_modal::{
     PackHeader, PackImportModal, PackImportModalEvent, carry_choices,
@@ -388,7 +389,7 @@ async fn apply_staged(
             tracing::warn!(%error, "pack import failed");
             Applied::Failed {
                 staged,
-                message: RepoFailure::from(error),
+                message: transfer_failure(error),
             }
         }
     }
@@ -405,7 +406,7 @@ async fn replan(services: &PackServices, staged: StagedPack, previous: &PackImpo
                 tracing::warn!(%error, "pack replan failed");
                 Applied::Failed {
                     staged,
-                    message: RepoFailure::from(error),
+                    message: transfer_failure(error),
                 }
             }
         },

@@ -7,7 +7,7 @@ use forge_storage::OverlayId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
 use super::{OverlayProblem, OverlaysView};
-use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 
@@ -65,12 +65,12 @@ impl OverlaysView {
                     }
                     cx.push_toast(ToastKind::Success, tr!("overlays_toast_deleted"));
                     if let Some(error) = folder_left {
-                        this.report(RepoFailure::from(error).into(), cx);
+                        this.report(delivery_failure(error).into(), cx);
                     }
                     this.load(cx);
                 }
                 Ok(OverlayRemoval::Missing) => this.report(OverlayProblem::Missing, cx),
-                Err(error) => this.report(RepoFailure::from(error).into(), cx),
+                Err(error) => this.report(delivery_failure(error).into(), cx),
             },
             cx,
         );

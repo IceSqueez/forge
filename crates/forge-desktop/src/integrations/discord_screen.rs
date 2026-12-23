@@ -28,6 +28,7 @@ use gpui::{
 use time::OffsetDateTime;
 
 use crate::app::runtime_event;
+use crate::integrations::discord_failure::discord_failure;
 use crate::integrations::discord_webhook_modal::{
     DiscordWebhookModal, DiscordWebhookModalEvent, WebhookDraft, WebhookModalLaunch,
 };
@@ -294,7 +295,7 @@ impl DiscordScreenView {
                 client
                     .webhook_url(&lookup)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(discord_failure)
                     .map(|url| (lookup, url))
             },
             |this, result, cx| match result {
@@ -362,7 +363,7 @@ impl DiscordScreenView {
                 client
                     .save_webhook(&name, &url)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(discord_failure)
             },
             |this, result, cx| {
                 this.data.saving = false;
@@ -394,7 +395,7 @@ impl DiscordScreenView {
                     .post_test(&name, &url, &content)
                     .await
                     .map(|_| ())
-                    .map_err(RepoFailure::from)
+                    .map_err(discord_failure)
             },
             |this, result, cx| {
                 if let Some(open) = &this.modal {
@@ -423,7 +424,7 @@ impl DiscordScreenView {
                     .post_text(&name, &content, forge_discord::MentionPolicy::default())
                     .await
                     .map(|_| ())
-                    .map_err(RepoFailure::from)
+                    .map_err(discord_failure)
             },
             move |this, result, cx| {
                 this.data.testing_rows.remove(&settled_name);
@@ -472,7 +473,7 @@ impl DiscordScreenView {
                     .delete_webhook(&name)
                     .await
                     .map(|_| ())
-                    .map_err(RepoFailure::from)
+                    .map_err(discord_failure)
             },
             |this, result, cx| match result {
                 Ok(()) => {

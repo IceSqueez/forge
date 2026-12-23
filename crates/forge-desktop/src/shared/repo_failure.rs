@@ -1,28 +1,11 @@
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
-use forge_audio::AudioError;
-use forge_discord::DiscordError;
-use forge_host::server_boot::ServerUnavailable;
-use forge_hotkey::HotkeyError;
-use forge_hotkey::vocabulary::messages::failure;
-use forge_overlay::OverlayError;
-use forge_runtime::{
-    BusError, EngineError, IntegrationStartError, OsPortError, OverlayDeliveryError,
-    OverlayWiringError, ScriptCatalogError, script_input_failure,
-};
-use forge_script::ScriptError;
-use forge_server::ServerError;
-use forge_speak_queue::vocabulary::messages::{audio_failure, queue_failure, tts_failure};
-use forge_speak_queue::{FilterMappingError, SpeakError, TtsError};
+use forge_runtime::{BusError, IntegrationStartError};
 use forge_storage::StorageError;
-use forge_transfer::TransferError;
-use forge_types::{
-    MessageCatalog, MessageCode, MessageRef, UpstreamDetail, UserText, VerbatimText,
-};
-use forge_update::UpdateError;
+use forge_types::{MessageCatalog, MessageCode, MessageRef, UserText, VerbatimText};
 
-use crate::data_flows::restore_problem::RestoreProblem;
 use crate::shared::user_text::resolve_user_text;
 use crate::ui_base::error::DesktopError;
 
@@ -31,33 +14,22 @@ const NAMESPACE: &str = "repo";
 const NAME_ARG: &str = "name";
 const COUNT_ARG: &str = "count";
 const PATH_ARG: &str = "path";
-const ADDRESS_ARG: &str = "address";
-const KIND_ARG: &str = "kind";
-const CAPACITY_ARG: &str = "capacity";
 
 const STORAGE_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "storage_failed");
-const ITEM_GONE: MessageCode = MessageCode::from_static(NAMESPACE, "item_gone");
+pub(crate) const ITEM_GONE: MessageCode = MessageCode::from_static(NAMESPACE, "item_gone");
 const NAME_TAKEN: MessageCode = MessageCode::from_static(NAMESPACE, "name_taken");
-const VALUE_REJECTED: MessageCode = MessageCode::from_static(NAMESPACE, "value_rejected");
+pub(crate) const VALUE_REJECTED: MessageCode =
+    MessageCode::from_static(NAMESPACE, "value_rejected");
 const STILL_REFERENCED: MessageCode = MessageCode::from_static(NAMESPACE, "still_referenced");
 const TRIGGER_GONE: MessageCode = MessageCode::from_static(NAMESPACE, "trigger_gone");
 const ACTION_GONE: MessageCode = MessageCode::from_static(NAMESPACE, "action_gone");
 const STEPS_GONE: MessageCode = MessageCode::from_static(NAMESPACE, "steps_gone");
-const OPERATION_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "operation_failed");
+pub(crate) const OPERATION_FAILED: MessageCode =
+    MessageCode::from_static(NAMESPACE, "operation_failed");
 const DATA_DIR_UNAVAILABLE: MessageCode =
     MessageCode::from_static(NAMESPACE, "data_dir_unavailable");
 const STARTUP_STOPPED: MessageCode = MessageCode::from_static(NAMESPACE, "startup_stopped");
 const FILE_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "file_failed");
-const SERVER_ADDRESS_BUSY: MessageCode = MessageCode::from_static(NAMESPACE, "server_address_busy");
-const SERVER_ADDRESS_INVALID: MessageCode =
-    MessageCode::from_static(NAMESPACE, "server_address_invalid");
-const SERVER_LAN_DISABLED: MessageCode = MessageCode::from_static(NAMESPACE, "server_lan_disabled");
-const SERVER_SWITCHED_OFF: MessageCode = MessageCode::from_static(NAMESPACE, "server_switched_off");
-const SCRIPT_REJECTED: MessageCode = MessageCode::from_static(NAMESPACE, "script_rejected");
-const OVERLAY_KIND_UNAVAILABLE: MessageCode =
-    MessageCode::from_static(NAMESPACE, "overlay_kind_unavailable");
-const OVERLAY_QUEUE_FULL: MessageCode = MessageCode::from_static(NAMESPACE, "overlay_queue_full");
-const OVERLAY_SLOT_BOUND: MessageCode = MessageCode::from_static(NAMESPACE, "overlay_slot_bound");
 
 pub(crate) const REPO_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: NAMESPACE,
@@ -74,25 +46,21 @@ pub(crate) const REPO_MESSAGES: MessageCatalog = MessageCatalog {
         DATA_DIR_UNAVAILABLE,
         STARTUP_STOPPED,
         FILE_FAILED,
-        SERVER_ADDRESS_BUSY,
-        SERVER_ADDRESS_INVALID,
-        SERVER_LAN_DISABLED,
-        SERVER_SWITCHED_OFF,
-        SCRIPT_REJECTED,
-        OVERLAY_KIND_UNAVAILABLE,
-        OVERLAY_QUEUE_FULL,
-        OVERLAY_SLOT_BOUND,
     ],
     en_ftl: include_str!("../../locales/en/repo_messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/repo_messages.ftl"),
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) trait FailureWording: fmt::Debug + Send + Sync {
+    fn text(&self) -> String;
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct RepoFailure {
     message: Box<UserText>,
     diagnostic: String,
     shows_detail: bool,
-    problem: Option<RestoreProblem>,
+    wording: Option<Arc<dyn FailureWording>>,
 }
 
 impl RepoFailure {
@@ -101,7 +69,7 @@ impl RepoFailure {
             message: Box::new(MessageRef::new(TRIGGER_GONE).into()),
             diagnostic: "trigger instance not found".to_owned(),
             shows_detail: false,
-            problem: None,
+            wording: None,
         }
     }
 
@@ -110,7 +78,7 @@ impl RepoFailure {
             message: Box::new(MessageRef::new(ACTION_GONE).into()),
             diagnostic: "action not found".to_owned(),
             shows_detail: false,
-            problem: None,
+            wording: None,
         }
     }
 
@@ -119,7 +87,7 @@ impl RepoFailure {
             message: Box::new(MessageRef::new(STEPS_GONE).into()),
             diagnostic: "step list not found".to_owned(),
             shows_detail: false,
-            problem: None,
+            wording: None,
         }
     }
 
@@ -128,7 +96,7 @@ impl RepoFailure {
             message: Box::new(MessageRef::new(OPERATION_FAILED).into()),
             diagnostic: diagnostic.to_string(),
             shows_detail: false,
-            problem: None,
+            wording: None,
         }
     }
 
@@ -142,7 +110,7 @@ impl RepoFailure {
             ),
             diagnostic: format!("could not create data directory {shown}: {cause}"),
             shows_detail: false,
-            problem: None,
+            wording: None,
         }
     }
 
@@ -151,16 +119,7 @@ impl RepoFailure {
             message: Box::new(MessageRef::new(STARTUP_STOPPED).into()),
             diagnostic: diagnostic.to_string(),
             shows_detail: false,
-            problem: None,
-        }
-    }
-
-    pub(crate) fn hotkey(error: &HotkeyError) -> Self {
-        Self {
-            message: Box::new(failure(error).into()),
-            diagnostic: error.to_string(),
-            shows_detail: false,
-            problem: None,
+            wording: None,
         }
     }
 
@@ -170,7 +129,16 @@ impl RepoFailure {
             message: Box::new(VerbatimText::new(text.as_str()).into()),
             diagnostic: text,
             shows_detail: false,
-            problem: None,
+            wording: None,
+        }
+    }
+
+    pub(crate) fn without_detail(message: impl Into<UserText>, diagnostic: impl ToString) -> Self {
+        Self {
+            message: Box::new(message.into()),
+            diagnostic: diagnostic.to_string(),
+            shows_detail: false,
+            wording: None,
         }
     }
 
@@ -179,13 +147,20 @@ impl RepoFailure {
             message: Box::new(message.into()),
             diagnostic: diagnostic.to_string(),
             shows_detail: true,
-            problem: None,
+            wording: None,
+        }
+    }
+
+    pub(crate) fn worded(self, wording: impl FailureWording + 'static) -> Self {
+        Self {
+            wording: Some(Arc::new(wording)),
+            ..self
         }
     }
 
     pub(crate) fn text(&self) -> String {
-        if let Some(problem) = &self.problem {
-            return problem.message();
+        if let Some(wording) = &self.wording {
+            return wording.text();
         }
         let resolved = resolve_user_text(&self.message);
         if self.shows_detail {
@@ -195,6 +170,18 @@ impl RepoFailure {
         }
     }
 }
+
+impl PartialEq for RepoFailure {
+    fn eq(&self, other: &Self) -> bool {
+        let wording = |failure: &Self| failure.wording.as_ref().map(|wording| wording.text());
+        self.message == other.message
+            && self.diagnostic == other.diagnostic
+            && self.shows_detail == other.shows_detail
+            && wording(self) == wording(other)
+    }
+}
+
+impl Eq for RepoFailure {}
 
 impl fmt::Display for RepoFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -210,12 +197,6 @@ impl From<std::io::Error> for RepoFailure {
 
 impl From<tokio::task::JoinError> for RepoFailure {
     fn from(error: tokio::task::JoinError) -> Self {
-        Self::operation(error)
-    }
-}
-
-impl From<UpdateError> for RepoFailure {
-    fn from(error: UpdateError) -> Self {
         Self::operation(error)
     }
 }
@@ -236,100 +217,9 @@ impl From<DesktopError> for RepoFailure {
     }
 }
 
-impl From<HotkeyError> for RepoFailure {
-    fn from(error: HotkeyError) -> Self {
-        Self::hotkey(&error)
-    }
-}
-
-impl From<TransferError> for RepoFailure {
-    fn from(error: TransferError) -> Self {
-        let problem = RestoreProblem::classified(&error);
-        Self {
-            problem,
-            ..Self::shown(error.user_message(), &error)
-        }
-    }
-}
-
-impl From<DiscordError> for RepoFailure {
-    fn from(error: DiscordError) -> Self {
-        Self::shown(error.user_message(), error)
-    }
-}
-
-impl From<AudioError> for RepoFailure {
-    fn from(error: AudioError) -> Self {
-        Self::shown(audio_failure(&error), error)
-    }
-}
-
-impl From<TtsError> for RepoFailure {
-    fn from(error: TtsError) -> Self {
-        Self::shown(tts_failure(&error), error)
-    }
-}
-
-impl From<SpeakError> for RepoFailure {
-    fn from(error: SpeakError) -> Self {
-        Self::shown(queue_failure(&error), error)
-    }
-}
-
-impl From<FilterMappingError> for RepoFailure {
-    fn from(error: FilterMappingError) -> Self {
-        Self::shown(
-            MessageRef::new(VALUE_REJECTED)
-                .with_detail(UpstreamDetail::from_redacted(error.to_string())),
-            error,
-        )
-    }
-}
-
 impl From<IntegrationStartError> for RepoFailure {
     fn from(error: IntegrationStartError) -> Self {
         Self::shown(error.message().clone(), &error)
-    }
-}
-
-impl From<ServerUnavailable> for RepoFailure {
-    fn from(reason: ServerUnavailable) -> Self {
-        match reason {
-            ServerUnavailable::Settings(error) => Self::from(error),
-            ServerUnavailable::State(error) => Self::from(error),
-        }
-    }
-}
-
-impl From<ServerError> for RepoFailure {
-    fn from(error: ServerError) -> Self {
-        let message = match &error {
-            ServerError::Storage(storage) => return Self::from_storage_ref(storage),
-            ServerError::Bind { addr, .. } => MessageRef::new(SERVER_ADDRESS_BUSY)
-                .with_arg(ADDRESS_ARG, VerbatimText::new(addr.as_str())),
-            ServerError::InvalidBindAddress { addr } => MessageRef::new(SERVER_ADDRESS_INVALID)
-                .with_arg(ADDRESS_ARG, VerbatimText::new(addr.as_str())),
-            ServerError::LanBindNotEnabled { .. } => MessageRef::new(SERVER_LAN_DISABLED),
-            ServerError::Disabled => MessageRef::new(SERVER_SWITCHED_OFF),
-            _ => MessageRef::new(OPERATION_FAILED),
-        };
-        Self::shown(message, error)
-    }
-}
-
-impl From<&ScriptError> for RepoFailure {
-    fn from(error: &ScriptError) -> Self {
-        let message = script_input_failure(error).unwrap_or_else(|| {
-            MessageRef::new(SCRIPT_REJECTED)
-                .with_detail(UpstreamDetail::from_redacted(error.to_string()))
-        });
-        Self::shown(message, error)
-    }
-}
-
-impl From<ScriptError> for RepoFailure {
-    fn from(error: ScriptError) -> Self {
-        Self::from(&error)
     }
 }
 
@@ -339,87 +229,6 @@ impl From<BusError> for RepoFailure {
             BusError::Storage(storage) => Self::from_storage_ref(storage),
             BusError::EventNotFound(_) => Self::operation(&error),
         }
-    }
-}
-
-impl From<EngineError> for RepoFailure {
-    fn from(error: EngineError) -> Self {
-        let message = match &error {
-            EngineError::Storage(storage) => return Self::from_storage_ref(storage),
-            EngineError::Script(script) => return Self::from(script),
-            EngineError::ScheduleUnknownAction => return Self::action_gone(),
-            EngineError::QueueNotFound(_) => MessageRef::new(ITEM_GONE),
-            EngineError::DelayTooShort
-            | EngineError::DueTooSoon
-            | EngineError::DelayTooLong
-            | EngineError::LateToleranceOutOfRange
-            | EngineError::KeyTooLong
-            | EngineError::ArgsTooLarge { .. }
-            | EngineError::ArgsNotStorable(_)
-            | EngineError::PendingCapReached
-            | EngineError::ActionPendingCapReached
-            | EngineError::SchedulerStopped => MessageRef::new(VALUE_REJECTED),
-            EngineError::ConditionCanceled
-            | EngineError::UndefinedVariables { .. }
-            | EngineError::SchedulerChannelClosed
-            | EngineError::QueueRefused(_)
-            | EngineError::EngineChannelClosed
-            | EngineError::EngineNoOutcome => return Self::operation(&error),
-        };
-        Self::shown(message, error)
-    }
-}
-
-impl From<OverlayDeliveryError> for RepoFailure {
-    fn from(error: OverlayDeliveryError) -> Self {
-        let message = match &error {
-            OverlayDeliveryError::Storage(storage) => return Self::from_storage_ref(storage),
-            OverlayDeliveryError::Overlay(overlay) => return Self::from(overlay),
-            OverlayDeliveryError::UnknownOverlay(_)
-            | OverlayDeliveryError::UnknownLatestSlot(_) => MessageRef::new(ITEM_GONE),
-            OverlayDeliveryError::UnavailableOverlayKind { kind_id, .. } => {
-                MessageRef::new(OVERLAY_KIND_UNAVAILABLE)
-                    .with_arg(KIND_ARG, VerbatimText::new(kind_id.as_str()))
-            }
-            OverlayDeliveryError::ShowQueueFull { capacity, .. } => {
-                MessageRef::new(OVERLAY_QUEUE_FULL)
-                    .with_arg(CAPACITY_ARG, i64::try_from(*capacity).unwrap_or(i64::MAX))
-            }
-            OverlayDeliveryError::SlotBound(_) => MessageRef::new(OVERLAY_SLOT_BOUND),
-            OverlayDeliveryError::FileWorkInterrupted => MessageRef::new(OPERATION_FAILED),
-        };
-        Self::shown(message, error)
-    }
-}
-
-impl From<OverlayWiringError> for RepoFailure {
-    fn from(error: OverlayWiringError) -> Self {
-        Self::operation(error)
-    }
-}
-
-impl From<ScriptCatalogError> for RepoFailure {
-    fn from(error: ScriptCatalogError) -> Self {
-        match &error {
-            ScriptCatalogError::Storage(storage) => Self::from_storage_ref(storage),
-            ScriptCatalogError::Compile(detail) => Self::shown(
-                MessageRef::new(SCRIPT_REJECTED)
-                    .with_detail(UpstreamDetail::from_redacted(detail.as_str())),
-                error,
-            ),
-        }
-    }
-}
-
-impl From<OsPortError> for RepoFailure {
-    fn from(error: OsPortError) -> Self {
-        Self::operation(error)
-    }
-}
-
-impl From<&OverlayError> for RepoFailure {
-    fn from(error: &OverlayError) -> Self {
-        Self::shown(MessageRef::new(VALUE_REJECTED), error)
     }
 }
 
@@ -448,7 +257,7 @@ impl RepoFailure {
             message: Box::new(message.into()),
             diagnostic: error.to_string(),
             shows_detail: false,
-            problem: None,
+            wording: None,
         }
     }
 }

@@ -8,6 +8,7 @@ use forge_transfer::{
 use gpui::{App, Context, Entity, EventEmitter, Global};
 use tokio::runtime::Handle;
 
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::update_exit::ExitHandoff;
 use crate::data_flows::update_flow::UpdateFlow;
 use crate::shared::repo_failure::RepoFailure;
@@ -165,7 +166,7 @@ impl WithdrawNotice {
 async fn withdraw(data_dir: PathBuf, staged: StagedRestore) -> Result<(), RepoFailure> {
     let cancelled = cancel_pending_restore(&data_dir).await;
     let discarded = discard_staged_restore(staged).await;
-    cancelled.and(discarded).map_err(RepoFailure::from)
+    cancelled.and(discarded).map_err(transfer_failure)
 }
 
 #[cfg(test)]

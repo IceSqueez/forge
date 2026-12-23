@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use tokio::runtime::Handle;
 
 use crate::data_flows::backup_passphrase_modal::{BackupPassphraseEvent, BackupPassphraseModal};
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, DialogFilter};
 
@@ -150,7 +151,7 @@ impl BackupFlow {
             async move {
                 backup.await.map_err(|error| {
                     tracing::warn!(%error, "data backup failed");
-                    RepoFailure::from(error)
+                    transfer_failure(error)
                 })
             },
             |this, result, cx| this.written(result, cx),

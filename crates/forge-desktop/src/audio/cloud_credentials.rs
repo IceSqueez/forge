@@ -27,6 +27,7 @@ use gpui::{
 };
 use serde::Deserialize;
 
+use crate::audio::audio_failure::tts_failure;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, Generation};
 use forge_components::PushToast;
@@ -262,8 +263,8 @@ impl CloudCreds {
             CloudCreds::OpenAi(c) => OpenAiEngineFactory::new(c, &gateways).create(),
             CloudCreds::Polly(c) => PollyEngineFactory::new(c, &gateways).create(),
         }
-        .map_err(RepoFailure::from)?;
-        engine.test_connection().await.map_err(RepoFailure::from)
+        .map_err(tts_failure)?;
+        engine.test_connection().await.map_err(tts_failure)
     }
 }
 

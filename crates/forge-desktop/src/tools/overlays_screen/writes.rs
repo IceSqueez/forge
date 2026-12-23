@@ -8,6 +8,7 @@ use gpui::Context;
 
 use super::{OverlayProblem, OverlaysView};
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
 
 #[derive(Clone, Default)]
@@ -29,7 +30,7 @@ pub(super) async fn regenerate(
             media_issues: report.media_issues,
         },
         Err(error) => Regenerated {
-            failure: Some(RepoFailure::from(error)),
+            failure: Some(delivery_failure(error)),
             missing: Vec::new(),
             media_issues: Vec::new(),
         },
@@ -82,7 +83,7 @@ impl OverlaysView {
                 let stored = service
                     .update_config(&id, &config)
                     .await
-                    .map_err(RepoFailure::from)?;
+                    .map_err(delivery_failure)?;
                 if !stored {
                     return Ok((false, Regenerated::default()));
                 }
@@ -158,7 +159,7 @@ impl OverlaysView {
                 let renamed = service
                     .rename(&id, &display_name)
                     .await
-                    .map_err(RepoFailure::from)?;
+                    .map_err(delivery_failure)?;
                 if !renamed {
                     return Ok((false, Regenerated::default()));
                 }

@@ -25,6 +25,7 @@ use gpui::{
 };
 
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge::{self, ErrorSink};
 
 use super::OverlaysView;
@@ -211,7 +212,7 @@ impl OverlaysView {
                 service
                     .test_fire_sample(&target, &sample, samples.as_ref())
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(delivery_failure)
             },
             move |this, result: Result<TestFire, RepoFailure>, cx| {
                 this.on_test_fired(epoch, result, cx)

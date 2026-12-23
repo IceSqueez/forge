@@ -10,6 +10,7 @@ use forge_components::{
 use forge_transfer::{BUNDLE_EXTENSION, SetupExportRequest, write_setup};
 use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
 
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_services::PackServices;
 use crate::data_flows::restore_confirm::statement;
 use crate::shared::repo_failure::RepoFailure;
@@ -102,7 +103,7 @@ impl SetupExportFlow {
                     destination,
                 })
                 .await
-                .map_err(RepoFailure::from)
+                .map_err(transfer_failure)
             },
             |this, result, cx| this.written(result, cx),
             cx,

@@ -1,6 +1,7 @@
 use forge_components::tr;
 use forge_transfer::{BundleKind, TransferError};
 
+use crate::shared::repo_failure::FailureWording;
 use crate::shared::user_text::resolve_message;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,6 +161,12 @@ impl RestoreProblem {
             Self::Unavailable => tr!("restore_problem_unavailable"),
             Self::Failed(error) => tr!("restore_problem_failed", error = error.as_str()),
         }
+    }
+}
+
+impl FailureWording for RestoreProblem {
+    fn text(&self) -> String {
+        self.message()
     }
 }
 

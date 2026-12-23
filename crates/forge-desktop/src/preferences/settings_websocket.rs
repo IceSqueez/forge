@@ -21,6 +21,7 @@ use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_link_token;
 use crate::tools::server_bearer;
+use crate::tools::server_failure::server_failure;
 use crate::tools::server_restart::restart_ignoring_disabled;
 use crate::ui_base::async_bridge;
 use crate::ui_base::navigation::SettingsSection;
@@ -383,7 +384,7 @@ impl SettingsWebSocketView {
                 if enabled {
                     restart_ignoring_disabled(&handle).await
                 } else {
-                    handle.stop().await.map_err(RepoFailure::from)
+                    handle.stop().await.map_err(server_failure)
                 }
             },
             |this, result: Result<(), RepoFailure>, cx| {

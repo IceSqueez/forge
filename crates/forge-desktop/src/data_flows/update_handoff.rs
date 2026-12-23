@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use crate::data_flows::maintenance_failure::update_failure;
 use crate::data_flows::update_check::CURRENT_VERSION;
 use crate::shared::repo_failure::RepoFailure;
 
@@ -137,7 +138,7 @@ async fn write_plan(
     })
     .await
     .map_err(RepoFailure::from)?
-    .map_err(RepoFailure::from)
+    .map_err(update_failure)
 }
 
 #[cfg(test)]

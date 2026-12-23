@@ -20,6 +20,7 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
+use crate::automation::engine_failure::engine_failure;
 use crate::automation::queues::running_pill;
 use crate::automation::scheduled_run_labels::{
     Countdown, OutcomeTone, Span, countdown, countdown_label, outcome_badge_key, outcome_tone,
@@ -225,7 +226,7 @@ impl ScheduledRunsView {
         let runs = self.runs.clone();
         async_bridge::run_async(
             &self.rt_handle,
-            async move { runs.run_now(id).await.map_err(RepoFailure::from) },
+            async move { runs.run_now(id).await.map_err(engine_failure) },
             move |this, result, cx| this.on_run_now_result(id, &label, result, cx),
             cx,
         );
@@ -278,7 +279,7 @@ impl ScheduledRunsView {
         let runs = self.runs.clone();
         async_bridge::run_async(
             &self.rt_handle,
-            async move { runs.cancel(id).await.map_err(RepoFailure::from) },
+            async move { runs.cancel(id).await.map_err(engine_failure) },
             move |this, result, cx| this.on_cancel_result(id, result, cx),
             cx,
         );

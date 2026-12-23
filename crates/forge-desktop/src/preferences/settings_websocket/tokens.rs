@@ -14,6 +14,7 @@ use gpui::{AnyElement, ClickEvent, Context, Rems, div};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_link_token;
 use crate::tools::server_bearer;
+use crate::tools::server_failure::server_failure;
 use crate::ui_base::async_bridge::{self, ErrorSink};
 
 const TOKEN_ACTION_GLYPH: Rems = design_rems(12.0);
@@ -37,7 +38,7 @@ impl SettingsWebSocketView {
                     Some(handle) => handle
                         .set_reads_require_auth(value)
                         .await
-                        .map_err(RepoFailure::from),
+                        .map_err(server_failure),
                     None => ServerSettings::save_auth_required_for_reads(repo.as_ref(), value)
                         .await
                         .map_err(RepoFailure::from),
@@ -123,7 +124,7 @@ impl SettingsWebSocketView {
                     Err(forge_server::ServerError::OverlayTokenRestoreFailed { token, reason }) => {
                         Ok((token, TokenRegenerateNote::RestoreFailed(reason)))
                     }
-                    Err(e) => Err(RepoFailure::from(e)),
+                    Err(e) => Err(server_failure(e)),
                 }
             },
             |this, result: Result<(Secret, TokenRegenerateNote), RepoFailure>, cx| {
@@ -199,7 +200,7 @@ impl SettingsWebSocketView {
                 handle
                     .regenerate_bearer_token()
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(server_failure)
             },
             |this, result: Result<Secret, RepoFailure>, cx| match result {
                 Ok(token) => {

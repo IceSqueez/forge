@@ -11,6 +11,7 @@ use forge_transfer::{
 use gpui::{App, ClickEvent, Context, EventEmitter, Window, div, prelude::*};
 
 use crate::data_flows::import_busy::{busy_overlay, refuse_while_busy};
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_import_live::{
     LiveRefresh, SetupLiveHandles, refresh_setup_live, voice_baseline,
 };
@@ -372,7 +373,7 @@ async fn apply_staged(
             tracing::warn!(%error, "setup import failed");
             SetupApplied::Failed {
                 staged: Box::new(staged),
-                message: RepoFailure::from(error),
+                message: transfer_failure(error),
             }
         }
     }

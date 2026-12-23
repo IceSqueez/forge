@@ -1,6 +1,7 @@
 use super::super::console::{LogTag, push_line};
 use super::ScriptDocument;
 use super::run_modal::{RunDraft, RunModal, RunModalEvent};
+use crate::automation::script_failure::script_failure;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge;
 use forge_components::tr;
@@ -95,7 +96,7 @@ impl ScriptDocument {
             async move {
                 run_inline(body, contract, args, host, script_id)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(|error| script_failure(&error))
             },
             |this, result, cx| this.apply_run_finished(result, cx),
             cx,

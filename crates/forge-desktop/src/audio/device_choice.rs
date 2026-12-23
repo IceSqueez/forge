@@ -5,6 +5,7 @@ use forge_audio::{
 use forge_components::{ForgePalette, dropdown, dropdown_list, dropdown_row, tr};
 use gpui::{AnyElement, ClickEvent, Context, ElementId, FocusHandle, prelude::*};
 
+use crate::audio::audio_failure::audio_failure;
 use crate::shared::repo_failure::RepoFailure;
 
 pub(crate) enum DeviceDirection {
@@ -50,7 +51,7 @@ pub(crate) async fn enumerate_devices(
             (DeviceDirection::Input, true) => refresh_input_devices(),
             (DeviceDirection::Input, false) => list_input_devices(),
         }
-        .map_err(RepoFailure::from)
+        .map_err(audio_failure)
     })
     .await
     .map_err(RepoFailure::from)?

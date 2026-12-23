@@ -1,6 +1,7 @@
 use super::{BindState, CONTROL_GLYPH, LINK_GLYPH, ServerConsoleView, caption};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
+use crate::tools::server_failure::server_failure;
 use crate::ui_base::async_bridge;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
@@ -75,7 +76,7 @@ impl ServerConsoleView {
                 handle
                     .regenerate_bearer_token()
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(server_failure)
             },
             |this, result: Result<Secret, RepoFailure>, cx| match result {
                 Ok(token) => {

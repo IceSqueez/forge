@@ -1,12 +1,13 @@
 use forge_server::{ServerError, ServerHandle};
 
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::server_failure::server_failure;
 
 pub(crate) async fn restart_ignoring_disabled(handle: &ServerHandle) -> Result<(), RepoFailure> {
     match handle.restart().await {
         Ok(()) => Ok(()),
         Err(ServerError::Disabled) => Ok(()),
-        Err(other) => Err(other.into()),
+        Err(other) => Err(server_failure(other)),
     }
 }
 

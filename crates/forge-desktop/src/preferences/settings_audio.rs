@@ -13,6 +13,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Window, div, prelude::*, px,
 };
 
+use crate::audio::audio_failure::audio_failure;
 use crate::audio::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
@@ -435,7 +436,7 @@ pub(crate) fn test_tone() -> PcmBuffer {
 }
 
 async fn play_test_tone(sink: Arc<DeviceSink>) -> Result<(), RepoFailure> {
-    sink.play(test_tone()).await.map_err(RepoFailure::from)
+    sink.play(test_tone()).await.map_err(audio_failure)
 }
 
 #[cfg(test)]

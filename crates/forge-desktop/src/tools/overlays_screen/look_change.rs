@@ -15,6 +15,7 @@ use super::kind_visuals::kind_text;
 use super::writes::{Regenerated, regenerate};
 use super::{OverlayProblem, OverlaysView};
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
 
 pub(super) fn look_summary(descriptor: &dyn OverlayKindDescriptor) -> LookSummary {
@@ -105,7 +106,7 @@ impl OverlaysView {
                 let changed = service
                     .change_look(&id, kind_id, carried, schema_version)
                     .await
-                    .map_err(RepoFailure::from)?;
+                    .map_err(delivery_failure)?;
                 if !changed {
                     return Ok((false, Regenerated::default()));
                 }

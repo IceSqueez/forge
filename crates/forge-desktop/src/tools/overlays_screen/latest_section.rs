@@ -23,6 +23,7 @@ use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::shared::config_form::ConfigField;
 use crate::shared::option_labels::shared_option_label;
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge::{self, BridgeFlow};
 
 const VALUE_GAP: Pixels = px(2.0);
@@ -257,7 +258,7 @@ impl OverlayPropertyPanel {
                     .values
                     .reset(&binding.slot)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(delivery_failure)
             },
             |this, result, cx| this.on_reset_done(result, cx),
             cx,

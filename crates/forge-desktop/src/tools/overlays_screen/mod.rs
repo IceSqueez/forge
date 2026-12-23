@@ -8,6 +8,7 @@ mod color_choice;
 mod color_removal;
 mod custom_accents;
 mod delete_prompt;
+pub(crate) mod delivery_failure;
 mod editor_pane;
 mod editor_state;
 mod event_wiring;

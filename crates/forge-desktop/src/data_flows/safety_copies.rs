@@ -23,6 +23,7 @@ use gpui::{
     div, prelude::*,
 };
 
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge;
 
@@ -334,11 +335,7 @@ impl SafetyCopiesView {
         let data_dir = self.data_dir.clone();
         async_bridge::run_async(
             &self.rt_handle,
-            async move {
-                safety_copy_usage(&data_dir)
-                    .await
-                    .map_err(RepoFailure::from)
-            },
+            async move { safety_copy_usage(&data_dir).await.map_err(transfer_failure) },
             |this, result, cx| this.apply_usage(result, cx),
             cx,
         );
@@ -419,7 +416,7 @@ impl SafetyCopiesView {
             async move {
                 change_safety_copy_settings(repo.as_ref(), &data_dir, &exclusivity, changed)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(transfer_failure)
             },
             |this, result, cx| this.sweep_finished(SweepOrigin::SettingChange, result, cx),
             cx,
@@ -453,7 +450,7 @@ impl SafetyCopiesView {
             async move {
                 clean_up_safety_copies(&data_dir, &exclusivity)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(transfer_failure)
             },
             |this, result, cx| {
                 this.cleaning = false;

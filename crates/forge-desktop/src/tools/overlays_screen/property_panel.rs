@@ -38,6 +38,7 @@ use crate::shared::config_form::{
     resolve_dependent_choices, set_picked_value, sparse_overrides, toggle_bool_field,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
 
 const PANE_W: Rems = design_rems(246.0);
@@ -350,12 +351,12 @@ impl OverlayPropertyPanel {
             let stored = service
                 .update_config(&id, &sparse)
                 .await
-                .map_err(RepoFailure::from)?;
+                .map_err(delivery_failure)?;
             if stored {
                 service
                     .materialize(&id, samples.as_ref())
                     .await
-                    .map_err(RepoFailure::from)?;
+                    .map_err(delivery_failure)?;
             }
             Ok::<(), RepoFailure>(())
         });

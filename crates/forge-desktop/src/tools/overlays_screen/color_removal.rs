@@ -18,6 +18,7 @@ use super::color_choice::COLOR_FIELD_KEYS;
 use super::custom_accents::{CustomAccents, normalized_accent, without_accent};
 use super::writes::{Regenerated, regenerate};
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
 
 pub(super) struct OpenConfig {
@@ -152,7 +153,7 @@ impl RemovalWrite {
             match self.service.update_config(&reset.id, &reset.after).await {
                 Ok(true) => written.push(reset),
                 Ok(false) => {}
-                Err(error) => return self.undo(&written, error.into()).await,
+                Err(error) => return self.undo(&written, delivery_failure(error)).await,
             }
         }
         if let Err(error) =

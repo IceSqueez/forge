@@ -10,6 +10,7 @@ use super::code_pane::LeaveIntent;
 use super::sound_choice;
 use super::{OverlayProblem, OverlaysView};
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge::{self, Loadable};
 use crate::ui_base::clipboard::copy_to_clipboard;
 
@@ -182,7 +183,7 @@ impl OverlaysView {
                 service
                     .set_enabled(&target, next)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(delivery_failure)
             },
             move |this, result: Result<bool, RepoFailure>, cx| {
                 let failure = match result {

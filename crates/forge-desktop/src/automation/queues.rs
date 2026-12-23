@@ -6,6 +6,7 @@ mod subheader;
 
 pub(crate) use queue_card::running_pill;
 
+use crate::automation::engine_failure::engine_failure;
 use crate::automation::queue_health::QueueHealth;
 use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
@@ -538,12 +539,7 @@ impl QueuesView {
         let scheduler = self.scheduler.clone();
         async_bridge::run_async(
             &self.rt_handle,
-            async move {
-                scheduler
-                    .set_mode(id, mode)
-                    .await
-                    .map_err(RepoFailure::from)
-            },
+            async move { scheduler.set_mode(id, mode).await.map_err(engine_failure) },
             |this, result, cx| {
                 if let Err(message) = result {
                     this.on_scheduler_error(
@@ -566,7 +562,7 @@ impl QueuesView {
                     if let Err(err) = scheduler.set_mode(id, QueueMode::PAUSED).await
                         && failure.is_none()
                     {
-                        failure = Some(RepoFailure::from(err));
+                        failure = Some(engine_failure(err));
                     }
                 }
                 match failure {
@@ -638,7 +634,7 @@ impl QueuesView {
                 scheduler
                     .clear(id, forge_runtime::ClearMode::KeepCurrent)
                     .await
-                    .map_err(RepoFailure::from)
+                    .map_err(engine_failure)
             },
             move |this, result, cx| match result {
                 Ok(dropped) => {
@@ -785,7 +781,7 @@ impl QueuesView {
             &self.rt_handle,
             async move {
                 let membership = service.save_live(queue).await.map_err(RepoFailure::from)?;
-                Ok::<_, RepoFailure>(membership.map_err(RepoFailure::from))
+                Ok::<_, RepoFailure>(membership.map_err(engine_failure))
             },
             move |this, result, cx| match result {
                 Ok(membership) => {

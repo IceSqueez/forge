@@ -1,0 +1,17 @@
+use forge_transfer::TransferError;
+use forge_update::UpdateError;
+
+use crate::data_flows::restore_problem::RestoreProblem;
+use crate::shared::repo_failure::RepoFailure;
+
+pub(crate) fn transfer_failure(error: TransferError) -> RepoFailure {
+    let failure = RepoFailure::shown(error.user_message(), &error);
+    match RestoreProblem::classified(&error) {
+        Some(problem) => failure.worded(problem),
+        None => failure,
+    }
+}
+
+pub(crate) fn update_failure(error: UpdateError) -> RepoFailure {
+    RepoFailure::operation(error)
+}

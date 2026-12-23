@@ -17,6 +17,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
+use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_services::{PackServices, PackSource};
 use crate::shared::integration_names::integration_name;
 use crate::shared::repo_failure::RepoFailure;
@@ -223,7 +224,7 @@ impl PackExportModal {
             &self.services.rt_handle,
             move || {
                 resolve_pack_closure(&source.inventory, services.registries(), &roots)
-                    .map_err(RepoFailure::from)
+                    .map_err(transfer_failure)
             },
             move |this, result, cx| this.resolved(ticket, result, cx),
             cx,

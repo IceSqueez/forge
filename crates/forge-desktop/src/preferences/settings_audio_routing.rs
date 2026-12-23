@@ -13,6 +13,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, SharedString, Window, div, prelude::*, px,
 };
 
+use crate::audio::audio_failure::audio_failure;
 use crate::preferences::settings_audio::test_tone;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
@@ -259,7 +260,7 @@ impl SettingsAudioRoutingView {
         let sink = Arc::clone(&self.speech_sink);
         async_bridge::run_async(
             &self.rt_handle,
-            async move { sink.play(test_tone()).await.map_err(RepoFailure::from) },
+            async move { sink.play(test_tone()).await.map_err(audio_failure) },
             |this, result, cx| this.apply_tested(result, cx),
             cx,
         );

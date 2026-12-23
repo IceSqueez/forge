@@ -6,7 +6,7 @@ use gpui::Context;
 
 use super::HotkeysScreenView;
 use crate::automation::hotkey_action_modal::BindingDraft;
-use crate::shared::repo_failure::RepoFailure;
+use crate::automation::hotkey_failure::hotkey_failure;
 use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_hotkey::{
     BindingUpdate, HotkeyError, do_bind, rebind_combo, set_binding_enabled, update_binding,
@@ -61,7 +61,7 @@ impl HotkeysScreenView {
             work,
             |this, result: Result<(), HotkeyError>, cx| match result {
                 Ok(()) => this.load(cx),
-                Err(error) => this.on_repo_error(&RepoFailure::hotkey(&error), cx),
+                Err(error) => this.on_repo_error(&hotkey_failure(&error), cx),
             },
             cx,
         );
@@ -90,7 +90,11 @@ impl HotkeysScreenView {
             &self.rt_handle,
             "hotkey binding write",
             previous,
-            set_binding_enabled(reconciler, backend, ids, enabled),
+            async move {
+                set_binding_enabled(reconciler, backend, ids, enabled)
+                    .await
+                    .map_err(|error| hotkey_failure(&error))
+            },
             move |this, previous, _message, cx| {
                 if let Some(row) = this.bindings.iter_mut().find(|row| row.key == key) {
                     for half in [row.press.as_mut(), row.release.as_mut()]

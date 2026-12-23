@@ -9,7 +9,7 @@ use super::capture::Capture;
 use crate::automation::combo_conflict::{
     ComboHolder, ConflictChoices, conflict_prompt, release_holder,
 };
-use crate::shared::repo_failure::RepoFailure;
+use crate::automation::hotkey_failure::hotkey_failure;
 use crate::ui_base::actions::chord_caps;
 use crate::ui_base::async_bridge;
 
@@ -63,7 +63,7 @@ impl HotkeysScreenView {
                     }
                     this.apply_capture(capture, combo, cx);
                 }
-                Err(error) => this.on_repo_error(&RepoFailure::hotkey(&error), cx),
+                Err(error) => this.on_repo_error(&hotkey_failure(&error), cx),
             },
             cx,
         );

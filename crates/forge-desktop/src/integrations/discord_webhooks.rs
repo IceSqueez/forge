@@ -7,6 +7,7 @@ use forge_discord::vocabulary::sub_action_ids;
 use forge_storage::ActionRepo;
 use forge_types::{Action, ActionId};
 
+use crate::integrations::discord_failure::discord_failure;
 use crate::shared::repo_failure::RepoFailure;
 
 pub(crate) struct WebhookRow {
@@ -19,7 +20,7 @@ pub(crate) async fn load_webhooks(
     client: Arc<DiscordClient>,
     actions: Arc<dyn ActionRepo>,
 ) -> Result<Vec<WebhookRow>, RepoFailure> {
-    let names = client.list_webhooks().await.map_err(RepoFailure::from)?;
+    let names = client.list_webhooks().await.map_err(discord_failure)?;
     let actions = actions.list().await.map_err(RepoFailure::from)?;
     Ok(names
         .into_iter()

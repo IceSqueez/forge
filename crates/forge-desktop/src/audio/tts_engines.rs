@@ -28,6 +28,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 
+use crate::audio::audio_failure::speak_failure;
 use crate::audio::cloud_credentials::{
     CloudCredentialsView, CloudEngineKind, CloudEngineRegistered, stored_region,
 };
@@ -434,7 +435,7 @@ impl TtsEnginesView {
                         speak
                             .send(SpeakCommand::SetEngineParams(eid, defaults, params.gain))
                             .await
-                            .map_err(RepoFailure::from)?;
+                            .map_err(speak_failure)?;
                     }
                     Ok::<(), RepoFailure>(())
                 },

@@ -34,6 +34,7 @@ use crate::shared::config_form::{
     ChoiceDropdown, ConfigField, ConfigFieldHandlers, render_config_control,
 };
 use crate::shared::repo_failure::RepoFailure;
+use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
 
 const LOOK_FIELD_KEY: &str = "look";
@@ -362,7 +363,7 @@ impl OverlayPropertyPanel {
                         .test_fire_sample(&id, &sample, samples.as_ref())
                         .await
                         .map(|fired| Fired::Applied(fired.delivery))
-                        .map_err(RepoFailure::from)
+                        .map_err(delivery_failure)
                 },
                 move |this, result, cx| this.on_show_fired(epoch, result, cx),
                 cx,
@@ -389,7 +390,7 @@ impl OverlayPropertyPanel {
                         Ok(Fired::Queued(delivery, ticket))
                     }
                     Ok(OverlayDispatch::Withheld) => Ok(Fired::Withheld),
-                    Err(error) => Err(RepoFailure::from(error)),
+                    Err(error) => Err(delivery_failure(error)),
                 }
             },
             move |this, result, cx| this.on_show_fired(epoch, result, cx),

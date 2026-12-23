@@ -3,6 +3,7 @@ use super::filter_options::{
     ModalStage, OutputOpt, OutputPreset, SkipPreset, SkipRule, parse_max_duration,
 };
 use super::{FilterSet, TtsFiltersView};
+use crate::audio::audio_failure::filter_mapping_failure;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::WriteOutcome;
 use forge_components::{PushToast, tr};
@@ -53,7 +54,7 @@ impl TtsFiltersView {
         let config = match build_config(&filters.rules, &filters.settings).require_valid() {
             Ok(config) => config,
             Err(e) => {
-                self.save_error = Some(RepoFailure::from(e).text());
+                self.save_error = Some(filter_mapping_failure(e).text());
                 return;
             }
         };
@@ -110,7 +111,7 @@ impl TtsFiltersView {
                 true
             }
             Err(e) => {
-                self.save_error = Some(RepoFailure::from(e).text());
+                self.save_error = Some(filter_mapping_failure(e).text());
                 cx.notify();
                 false
             }

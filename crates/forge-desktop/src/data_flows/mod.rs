@@ -4,6 +4,7 @@ pub(crate) mod backup_schedule;
 pub(crate) mod bundle_preview;
 pub(crate) mod diagnostic_bundle;
 mod import_busy;
+pub(crate) mod maintenance_failure;
 pub(crate) mod pack_export;
 mod pack_export_modal;
 pub(crate) mod pack_import_flow;

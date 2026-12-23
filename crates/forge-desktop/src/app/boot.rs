@@ -24,6 +24,7 @@ use crate::app::window_placement::{WINDOW_PLACEMENT, WindowPlacement};
 use crate::preferences::settings_catalog::DENSITY;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
+use crate::tools::server_failure::server_unavailable_failure;
 use crate::ui_base::interface_zoom::INTERFACE_ZOOM;
 use crate::ui_base::stay_awake::StayAwakeSetting;
 use crate::ui_base::window_chrome::{INTEGRATED_BY_DEFAULT, INTEGRATED_TITLEBAR};
@@ -392,7 +393,7 @@ pub(crate) async fn present_host(
         stay_awake: pre_boot.stay_awake,
         overlay_build_failure: OverlayBuildFailure::from_outcome(&overlay_pass),
         boot_warnings,
-        server_unavailable: server_unavailable.map(RepoFailure::from),
+        server_unavailable: server_unavailable.map(server_unavailable_failure),
         first_run,
         core,
         automation,

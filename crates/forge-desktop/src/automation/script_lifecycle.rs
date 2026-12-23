@@ -5,6 +5,7 @@ use forge_runtime::{EventBus, ScriptCatalog};
 use forge_storage::{ScriptReferences, ScriptReferrer, ScriptRepo};
 use forge_types::ScriptId;
 
+use crate::automation::script_failure::script_catalog_failure;
 use crate::shared::repo_failure::RepoFailure;
 
 pub(crate) struct ScriptLifecycle {
@@ -85,7 +86,7 @@ impl ScriptLifecycle {
         self.registry
             .reload(record, &self.bus)
             .await
-            .map_err(RepoFailure::from)
+            .map_err(script_catalog_failure)
     }
 }
 

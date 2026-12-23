@@ -17,6 +17,7 @@ use gpui::{
 
 use super::labels::{field_lite_label, section_label};
 use super::{LABEL_FS, SMALL_GLYPH, SoundboardHandles};
+use crate::audio::audio_failure::audio_failure;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, ErrorSink};
 
@@ -82,7 +83,7 @@ impl SoundboardRouting {
     fn reload_devices(&self, cx: &mut Context<Self>) {
         async_bridge::run_blocking(
             &self.handles.rt_handle,
-            || list_output_devices().map_err(RepoFailure::from),
+            || list_output_devices().map_err(audio_failure),
             |this, result: Result<Vec<_>, RepoFailure>, cx| {
                 if let Ok(devices) = result {
                     this.devices = devices;

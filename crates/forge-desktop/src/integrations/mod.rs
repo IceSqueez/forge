@@ -6,6 +6,7 @@ mod collection_text;
 mod connect_flow;
 mod connect_scaffold;
 pub(crate) mod detail_route;
+pub(crate) mod discord_failure;
 pub(crate) mod discord_screen;
 mod discord_webhook_modal;
 mod discord_webhooks;

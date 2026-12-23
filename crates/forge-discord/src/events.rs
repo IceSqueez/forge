@@ -1,4 +1,4 @@
-use forge_events::{Event, EventPublisher, EventSource};
+use forge_events::{Event, EventPublisher, EventSeverity, EventSource};
 use serde_json::json;
 
 use crate::error::DiscordError;
@@ -27,7 +27,7 @@ pub(crate) fn publish_failed(
     webhook_name: &str,
     err: &DiscordError,
 ) {
-    publisher.publish(Event::new(
+    let mut event = Event::new(
         EventSource::Discord,
         event_kinds::WEBHOOK_FAILED,
         json!({
@@ -36,7 +36,9 @@ pub(crate) fn publish_failed(
             (failed::DETAIL): err.detail(),
             (failed::STATUS_CODE): err.status_code(),
         }),
-    ));
+    );
+    event.severity = EventSeverity::Failure;
+    publisher.publish(event);
 }
 
 pub(crate) fn publish_rate_limited(

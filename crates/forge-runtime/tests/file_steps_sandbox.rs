@@ -32,25 +32,21 @@ const SENTINEL: &str = "qa-sentinel";
 
 struct Sandbox {
     run_root: TempDir,
-    assets_root: PathBuf,
     next: Cell<u64>,
 }
 
 impl Sandbox {
     fn new() -> io::Result<Self> {
-        let run_root = TempDir::new()?;
-        let assets_root = run_root.path().join("data").join("assets");
-        std::fs::create_dir_all(&assets_root)?;
-        let assets_root = std::fs::canonicalize(assets_root)?;
+        let run_root = TempDir::new_in(std::fs::canonicalize(std::env::temp_dir())?)?;
+        std::fs::create_dir_all(run_root.path().join("data").join("assets"))?;
         Ok(Self {
             run_root,
-            assets_root,
             next: Cell::new(0),
         })
     }
 
-    fn assets_root(&self) -> &Path {
-        &self.assets_root
+    fn assets_root(&self) -> PathBuf {
+        self.run_root.path().join("data").join("assets")
     }
 
     fn unique(&self, label: &str) -> String {
@@ -61,7 +57,7 @@ impl Sandbox {
 
     fn case_dir(&self, label: &str) -> io::Result<(PathBuf, String)> {
         let rel = self.unique(label);
-        let abs = self.assets_root.join(&rel);
+        let abs = self.assets_root().join(&rel);
         std::fs::create_dir_all(&abs)?;
         Ok((abs, rel))
     }
@@ -116,22 +112,22 @@ async fn run_with(
     let ctx = RunContext::leaf(stack, 0, EventId::new(), &NullPublisher);
     let (telemetry, produced) = match step {
         Step::Read => {
-            CoreFileReadRunner::new(sandbox.assets_root().to_path_buf())
+            CoreFileReadRunner::new(sandbox.assets_root())
                 .execute(&cfg, &ctx)
                 .await
         }
         Step::Write => {
-            CoreFileWriteRunner::new(sandbox.assets_root().to_path_buf())
+            CoreFileWriteRunner::new(sandbox.assets_root())
                 .execute(&cfg, &ctx)
                 .await
         }
         Step::List => {
-            CoreFileListRunner::new(sandbox.assets_root().to_path_buf())
+            CoreFileListRunner::new(sandbox.assets_root())
                 .execute(&cfg, &ctx)
                 .await
         }
         Step::Delete => {
-            CoreFileDeleteRunner::new(sandbox.assets_root().to_path_buf())
+            CoreFileDeleteRunner::new(sandbox.assets_root())
                 .execute(&cfg, &ctx)
                 .await
         }
@@ -174,7 +170,8 @@ async fn every_file_step_refuses_parent_traversal() {
             assert_eq!(code(&msg), TRAVERSAL, "{step:?} {path:?}");
         }
     }
-    let data_dir = sandbox.assets_root().parent().unwrap();
+    let assets_root = sandbox.assets_root();
+    let data_dir = assets_root.parent().unwrap();
     assert!(!data_dir.join("escape.txt").exists());
     assert!(!data_dir.join("x").exists());
 }

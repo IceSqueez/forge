@@ -19,7 +19,7 @@ const SCRIPT_CALL_CLASS: CallClass = CallClass::Media;
 const NO_RUNTIME: &str = "no async runtime is available to run the request";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HttpResponse {
+pub(crate) struct HttpResponse {
     pub status: u16,
     pub body: String,
     pub truncated: bool,
@@ -28,19 +28,19 @@ pub struct HttpResponse {
     pub url_normalized: String,
 }
 
-pub struct ScriptHttpClient {
+pub(crate) struct ScriptHttpClient {
     config: Arc<ScriptHttpConfig>,
     gateway: Gateway,
 }
 
 impl ScriptHttpClient {
-    pub fn new(config: Arc<ScriptHttpConfig>) -> Result<Self, ScriptError> {
+    pub(crate) fn new(config: Arc<ScriptHttpConfig>) -> Result<Self, ScriptError> {
         let gateway = Gateway::user_directed(config.allow_local)
             .map_err(|error| ScriptError::HttpNetwork(error.to_string()))?;
         Ok(Self { config, gateway })
     }
 
-    pub fn get(
+    pub(crate) fn get(
         &self,
         url_str: &str,
         counter: &Arc<AtomicU32>,
@@ -52,7 +52,7 @@ impl ScriptHttpClient {
         )
     }
 
-    pub fn post(
+    pub(crate) fn post(
         &self,
         url_str: &str,
         body: &str,

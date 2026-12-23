@@ -100,26 +100,26 @@ impl ForgeApi {
         self
     }
 
-    pub fn with_script_id(mut self, script_id: ScriptId) -> Self {
+    pub(crate) fn with_script_id(mut self, script_id: ScriptId) -> Self {
         self.script_id = Some(script_id);
         self
     }
 
-    pub fn error_count_handle(&self) -> Arc<AtomicU32> {
+    pub(crate) fn error_count_handle(&self) -> Arc<AtomicU32> {
         Arc::clone(&self.error_count)
     }
 
-    pub fn with_speak_requester(mut self, requester: Arc<dyn SpeakRequester>) -> Self {
+    pub(crate) fn with_speak_requester(mut self, requester: Arc<dyn SpeakRequester>) -> Self {
         self.speak = Some(requester);
         self
     }
 
-    pub fn with_http(mut self, client: Arc<ScriptHttpClient>) -> Self {
+    pub(crate) fn with_http(mut self, client: Arc<ScriptHttpClient>) -> Self {
         self.http = Some(client);
         self
     }
 
-    pub fn with_integration_availability(
+    pub(crate) fn with_integration_availability(
         mut self,
         integrations: Arc<dyn IntegrationAvailability>,
     ) -> Self {
@@ -127,12 +127,12 @@ impl ForgeApi {
         self
     }
 
-    pub fn with_latest_values(mut self, latest: Arc<dyn LatestValueReader>) -> Self {
+    pub(crate) fn with_latest_values(mut self, latest: Arc<dyn LatestValueReader>) -> Self {
         self.latest = Some(latest);
         self
     }
 
-    pub fn with_action_scheduler(mut self, scheduler: Arc<dyn ActionScheduler>) -> Self {
+    pub(crate) fn with_action_scheduler(mut self, scheduler: Arc<dyn ActionScheduler>) -> Self {
         self.scheduler = Some(scheduler);
         self
     }

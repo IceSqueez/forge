@@ -33,8 +33,7 @@ pub use engine::{Engine, EngineConfig, validate_syntax};
 pub use error::ScriptError;
 pub use format::format_script;
 pub use globals_port::{GlobalDeletion, GlobalIncrement, ScriptGlobals};
-pub use http_client::HttpResponse;
-pub use http_client::ScriptHttpClient;
+pub(crate) use http_client::ScriptHttpClient;
 pub use http_config::{ScriptHttpConfig, stored_script_http_allowed_domains};
 pub use math_evaluator::MathEvaluator;
 pub use runner::{

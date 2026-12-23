@@ -63,9 +63,9 @@ mod tests {
     fn reports_after(polls: &[Poll]) -> Vec<PollLinkHealth> {
         let reports = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&reports);
-        let mut tracker = PollHealthTracker::new(Some(Arc::new(move |health| {
+        let mut tracker = PollHealthTracker::new(Arc::new(move |health| {
             sink.lock().unwrap().push(health);
-        })));
+        }));
         for poll in polls {
             match poll {
                 Poll::Ok => tracker.succeeded(),

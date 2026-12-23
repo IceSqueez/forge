@@ -46,7 +46,7 @@ use support::http_status;
 use support::LOOPBACK;
 
 use forge_storage::test_support::MemoryCredentials;
-use support::{TokenSource, endpoints_from, static_token_source};
+use support::endpoints_from;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -1807,23 +1807,7 @@ fn youtube_endpoints(fake: &FakeYouTube) -> forge_platform_core::PlatformEndpoin
     endpoints_from(&fake.endpoint_overrides())
 }
 
-fn youtube_token(fake: &FakeYouTube) -> TokenSource {
-    static_token_source(fake.access_token())
-}
-
-fn youtube_data_api(
-    endpoints: &forge_platform_core::PlatformEndpoints,
-) -> forge_platform_youtube::YouTubeDataApi {
-    forge_platform_youtube::YouTubeDataApi::new(
-        endpoints,
-        forge_platform_youtube::SharedQuota::default(),
-        Arc::new(forge_events::test_support::NullPublisher),
-    )
-    .unwrap()
-}
-
 struct EchoForge {
-    _cancel: forge_platform_youtube::ChatPollerStopGuard,
     echo: tokio::task::JoinHandle<()>,
 }
 
@@ -1833,45 +1817,31 @@ impl Drop for EchoForge {
     }
 }
 
-fn forge_youtube_echo(fake: &FakeYouTube) -> EchoForge {
-    let endpoints = youtube_endpoints(fake);
-    let live_chat = forge_platform_youtube::LiveChatIdHandle::new();
-    let api = youtube_data_api(&endpoints);
-    let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel::<Event>();
-    let poller = forge_platform_youtube::YouTubeChatPoller::new(
-        api.clone(),
-        youtube_token(fake),
-        event_tx,
-        Arc::new(forge_storage::MockBanLedgerRepo::new()),
-        forge_platform_youtube::ChatPollerConfig {
-            channel_id: fake.config().channel_id.clone(),
-            live_chat_id: live_chat.clone(),
-            active_broadcast_id: forge_platform_youtube::ActiveBroadcastIdHandle::new(),
-            timings: forge_platform_youtube::ChatPollTimings::DEFAULT,
-        },
-    );
-    let sender = forge_platform_youtube::YouTubeSendChat::new(api, youtube_token(fake), live_chat);
-    let cancel = forge_platform_youtube::ChatPollerStop::new();
-    let polling = tokio::spawn(poller.run_until_stopped(cancel.clone()));
+async fn forge_youtube_echo(fake: &FakeYouTube) -> EchoForge {
+    use forge_platform_core::ChatPlatform;
+    let platform =
+        support::youtube_platform(fake, forge_platform_youtube::ChatPollTimings::DEFAULT).await;
+    let mut events = platform.events();
+    platform.connect().await.unwrap();
+    let channel_id = fake.config().channel_id.clone();
     let echo = tokio::spawn(async move {
-        while let Some(event) = event_rx.recv().await {
+        while let Ok(event) = events.recv().await {
             let text = event.payload["message_text"].as_str().unwrap_or_default();
             if event.kind == youtube_kinds::CHAT_MESSAGE && text.starts_with('!') {
-                sender.send(&format!("echo {text}")).await.ok();
+                platform
+                    .send_message(&channel_id, &format!("echo {text}"))
+                    .await
+                    .ok();
             }
         }
-        polling.abort();
     });
-    EchoForge {
-        _cancel: cancel.stop_on_drop(),
-        echo,
-    }
+    EchoForge { echo }
 }
 
 #[tokio::test]
 async fn youtube_chat_reaches_a_polling_forge_and_its_reply_satisfies_youtube_request() {
     let harness = harness_with_youtube(true).await;
-    let forge = forge_youtube_echo(harness.youtube.as_ref().unwrap());
+    let forge = forge_youtube_echo(harness.youtube.as_ref().unwrap()).await;
     let scenario = youtube_scenario(json!([
         ready(),
         { "do": { "youtube_chat_polled": { "within_ms": 10000 } } },

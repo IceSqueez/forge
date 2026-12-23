@@ -133,11 +133,16 @@ mod tests {
         ));
         let platform = Arc::new(YouTubePlatform::new(
             crate::endpoints_test_support::unreachable_data_api(),
-            broadcaster_channel_id.to_owned(),
             Arc::clone(&manager),
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             ledger,
+            crate::YouTubePlatformConfig {
+                channel_id: broadcaster_channel_id.to_owned(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                avatars: crate::AvatarBook::default(),
+                lookup_wake: crate::BroadcastLookupWake::new(),
+                timings: crate::ChatPollTimings::DEFAULT,
+            },
         ));
         let bundle = YouTubeIntegrationBundle::new(platform, manager);
         YouTubeIntegrationBundle::start_background_tasks(&bundle);

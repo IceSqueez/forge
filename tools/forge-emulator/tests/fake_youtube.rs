@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 use forge_platform_youtube::vocabulary::event_kinds as youtube_kinds;
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use forge_emulator::EmulatorError;
@@ -12,37 +11,21 @@ use forge_emulator::fakes::youtube::{
 };
 use forge_emulator::fixture::YouTubeAccount;
 use forge_emulator::vocabulary::REDACTED;
-use forge_events::Event;
-use forge_platform_core::{PlatformEndpoints, PlatformError};
-use forge_platform_youtube::{
-    ActiveBroadcastIdHandle, ChatPollTimings, ChatPollerConfig, ChatPollerStop,
-    GOOGLE_OAUTH_BUDGET_CAPACITY, GOOGLE_OAUTH_BUDGET_WINDOW, GoogleOAuthClient, LiveChatIdHandle,
-    SharedQuota, YouTubeAuthBundle, YouTubeChatPoller, YouTubeCredentialsManager, YouTubeDataApi,
-    YouTubeSendChat, google_oauth_gateway,
-};
-use forge_types::OAuthToken;
+use forge_events::{Event, EventSubscription};
+use forge_platform_core::{ChatPlatform, PlatformEndpoints, PlatformError};
+use forge_platform_youtube::{ChatPollTimings, LiveChatIdHandle, YouTubePlatform, YouTubeSendChat};
 use serde_json::{Map, Value, json};
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 mod support;
 use support::http_status;
 
-use forge_storage::test_support::MemoryCredentials;
-use support::{endpoints_from, static_token_source};
+use support::{
+    endpoints_from, static_token_source, youtube_data_api, youtube_manager, youtube_platform,
+};
 
 const WAIT: Duration = Duration::from_secs(30);
-const CLIENT_SECRET: &str = "emulator-youtube-client-secret";
 const VIDEOS_PATH: &str = "/youtube/v3/videos";
-
-struct CancelOnDrop(JoinHandle<()>);
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
 
 async fn start(setup: FakeYouTubeSetup) -> FakeYouTube {
     FakeYouTube::start(FakeYouTubeConfig::for_account(
@@ -69,27 +52,6 @@ fn data_api(fake: &FakeYouTube, route: &str) -> String {
     format!(
         "{}{route}",
         endpoints(fake).base_url(forge_platform_youtube::endpoint_surfaces::YOUTUBE_DATA_API)
-    )
-}
-
-fn youtube_data_api(endpoints: &PlatformEndpoints) -> YouTubeDataApi {
-    YouTubeDataApi::new(
-        endpoints,
-        SharedQuota::default(),
-        Arc::new(forge_events::test_support::NullPublisher),
-    )
-    .unwrap()
-}
-
-fn google_oauth(endpoints: &PlatformEndpoints) -> GoogleOAuthClient {
-    let limiter = Arc::new(forge_net::TokenBucketRateLimiter::new(
-        GOOGLE_OAUTH_BUDGET_CAPACITY,
-        GOOGLE_OAUTH_BUDGET_WINDOW,
-    ));
-    GoogleOAuthClient::new(
-        google_oauth_gateway(endpoints, limiter).unwrap(),
-        support::YOUTUBE_CLIENT_ID.to_owned(),
-        forge_types::Secret::new(CLIENT_SECRET),
     )
 }
 
@@ -148,35 +110,22 @@ async fn list_chat(fake: &FakeYouTube, page_token: Option<&str>) -> (u16, Value)
 }
 
 struct ForgePoller {
-    events: mpsc::UnboundedReceiver<Event>,
-    _task: CancelOnDrop,
+    events: EventSubscription,
+    _platform: YouTubePlatform,
 }
 
 impl ForgePoller {
-    fn start(fake: &FakeYouTube) -> Self {
-        Self::start_with(fake, ChatPollTimings::DEFAULT)
+    async fn start(fake: &FakeYouTube) -> Self {
+        Self::start_with(fake, ChatPollTimings::DEFAULT).await
     }
 
-    fn start_with(fake: &FakeYouTube, timings: ChatPollTimings) -> Self {
-        let (tx, events) = mpsc::unbounded_channel();
-        let poller = YouTubeChatPoller::new(
-            youtube_data_api(&endpoints(fake)),
-            static_token_source(fake.access_token()),
-            tx,
-            Arc::new(forge_storage::MockBanLedgerRepo::new()),
-            ChatPollerConfig {
-                channel_id: fake.config().channel_id.clone(),
-                live_chat_id: LiveChatIdHandle::new(),
-                active_broadcast_id: ActiveBroadcastIdHandle::new(),
-                timings,
-            },
-        );
-        let task = tokio::spawn(async move {
-            poller.run_until_stopped(ChatPollerStop::new()).await.ok();
-        });
+    async fn start_with(fake: &FakeYouTube, timings: ChatPollTimings) -> Self {
+        let platform = youtube_platform(fake, timings).await;
+        let events = platform.events();
+        platform.connect().await.unwrap();
         Self {
             events,
-            _task: CancelOnDrop(task),
+            _platform: platform,
         }
     }
 
@@ -206,33 +155,6 @@ async fn chat_polled(fake: &FakeYouTube) {
     })
     .await
     .unwrap();
-}
-
-async fn manager(
-    fake: &FakeYouTube,
-    expires_at: SystemTime,
-    handle: Option<&str>,
-) -> YouTubeCredentialsManager {
-    let endpoints = endpoints(fake);
-    let manager = YouTubeCredentialsManager::new(
-        Arc::new(MemoryCredentials::default()),
-        google_oauth(&endpoints),
-        youtube_data_api(&endpoints),
-    );
-    let account = YouTubeAccount::default();
-    manager
-        .save_from_bundle(YouTubeAuthBundle {
-            access_token: OAuthToken::new(account.access_token),
-            refresh_token: OAuthToken::new(account.refresh_token),
-            channel_id: account.channel_id,
-            channel_title: account.channel_title,
-            channel_handle: handle.map(ToOwned::to_owned),
-            client_id: support::YOUTUBE_CLIENT_ID.to_owned(),
-            expires_at,
-        })
-        .await
-        .unwrap();
-    manager
 }
 
 fn long_expired() -> SystemTime {
@@ -286,7 +208,7 @@ async fn blank_broadcast_or_chat_ids_are_refused_at_start() {
 #[tokio::test]
 async fn forge_poller_announces_the_live_broadcast_and_reads_an_injected_message() {
     let fake = start_live().await;
-    let mut forge = ForgePoller::start(&fake);
+    let mut forge = ForgePoller::start(&fake).await;
     let online = forge.next_of(youtube_kinds::STREAM_ONLINE).await;
     chat_polled(&fake).await;
 
@@ -311,7 +233,7 @@ async fn forge_poller_announces_the_live_broadcast_and_reads_an_injected_message
 #[tokio::test]
 async fn forge_poller_learns_the_end_from_the_chat_before_its_next_broadcast_poll() {
     let fake = start_live().await;
-    let mut forge = ForgePoller::start(&fake);
+    let mut forge = ForgePoller::start(&fake).await;
     forge.next_of(youtube_kinds::STREAM_ONLINE).await;
     chat_polled(&fake).await;
 
@@ -631,7 +553,8 @@ async fn forge_poller_checks_a_live_broadcast_with_video_list_and_no_further_bro
             broadcast_cadence: Duration::from_millis(50),
             ..ChatPollTimings::DEFAULT
         },
-    );
+    )
+    .await;
     forge.next_of(youtube_kinds::STREAM_ONLINE).await;
 
     fake.wait_for("a broadcast check", WAIT, |ledger| {
@@ -656,7 +579,7 @@ async fn forge_poller_checks_a_live_broadcast_with_video_list_and_no_further_bro
 #[tokio::test]
 async fn forge_backfills_the_channel_handle_from_its_own_channel() {
     let fake = start(FakeYouTubeSetup::default()).await;
-    let manager = manager(&fake, far_future(), None).await;
+    let manager = youtube_manager(&fake, far_future(), None).await;
 
     let creds = manager.ensure_channel_handle().await.unwrap();
 
@@ -802,7 +725,7 @@ async fn subscription_item_carries_the_seeded_date_and_both_channels() {
 #[tokio::test]
 async fn accepted_refresh_hands_forge_the_token_the_fake_now_accepts() {
     let fake = start(FakeYouTubeSetup::default()).await;
-    let manager = manager(&fake, long_expired(), Some("@forge_emulator")).await;
+    let manager = youtube_manager(&fake, long_expired(), Some("@forge_emulator")).await;
 
     let served = manager.get_valid_access_token().await.unwrap();
 
@@ -818,7 +741,7 @@ async fn accepted_refresh_hands_forge_the_token_the_fake_now_accepts() {
 #[tokio::test]
 async fn token_retired_by_a_refresh_is_unauthorized() {
     let fake = start_live().await;
-    let manager = manager(&fake, long_expired(), Some("@forge_emulator")).await;
+    let manager = youtube_manager(&fake, long_expired(), Some("@forge_emulator")).await;
     manager.get_valid_access_token().await.unwrap();
 
     let status = reqwest::Client::new()
@@ -840,7 +763,7 @@ async fn refused_refresh_requires_reauthentication() {
         ..FakeYouTubeSetup::default()
     })
     .await;
-    let manager = manager(&fake, long_expired(), Some("@forge_emulator")).await;
+    let manager = youtube_manager(&fake, long_expired(), Some("@forge_emulator")).await;
 
     let refused = manager.get_valid_access_token().await;
 
@@ -853,7 +776,7 @@ async fn refused_refresh_requires_reauthentication() {
 #[tokio::test]
 async fn refresh_ledger_keeps_the_form_but_never_the_client_secret() {
     let fake = start(FakeYouTubeSetup::default()).await;
-    let manager = manager(&fake, long_expired(), Some("@forge_emulator")).await;
+    let manager = youtube_manager(&fake, long_expired(), Some("@forge_emulator")).await;
     manager.get_valid_access_token().await.unwrap();
 
     let refresh = last_request(&fake);

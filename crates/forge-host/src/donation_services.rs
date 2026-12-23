@@ -165,6 +165,7 @@ mod tests {
             config,
             backend.credentials_repo(),
             gateway,
+            Arc::new(forge_events::test_support::NullPublisher),
         ));
 
         donatello_service(Arc::clone(&provider))

@@ -36,8 +36,8 @@ impl Progressing {
             creds_with(support::TOKEN, Some(JAR)),
             Limits::open().shared(),
             ticking_timing(),
-        )
-        .with_event_publisher(events.clone());
+            events.clone(),
+        );
         let mut stream = provider.donations();
         let drain = tokio::spawn(async move { while stream.next().await.is_some() {} });
         Self {

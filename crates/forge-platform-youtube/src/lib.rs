@@ -46,11 +46,9 @@ pub use broadcast::stream_stats::YouTubeStreamDetails;
 pub use broadcast::stream_stats::YouTubeStreamStats;
 pub use broadcast::thumbnail::YouTubeThumbnail;
 pub use builtin::YouTubeIntegrationBundle;
-pub use chat::chat_platform::YouTubePlatform;
+pub use chat::avatar_book::AvatarBook;
+pub use chat::chat_platform::{YouTubePlatform, YouTubePlatformConfig};
 pub use chat::chat_poller::ChatPollTimings;
-pub use chat::chat_poller::{ChatPollerConfig, YouTubeChatPoller};
-#[cfg(any(test, feature = "test-support"))]
-pub use chat::chat_poller::{ChatPollerStop, ChatPollerStopGuard};
 pub use chat::moderation::YouTubeModeration;
 pub use chat::send_chat::{ChatSendError, YouTubeSendChat};
 pub use integration::{YOUTUBE_CHAT_LIMITS, YOUTUBE_INTEGRATION};

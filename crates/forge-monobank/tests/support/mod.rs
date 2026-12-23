@@ -123,7 +123,13 @@ pub(crate) fn provider_on(
     creds: Arc<dyn CredentialsRepo>,
     limits: MonobankRateLimits,
 ) -> MonobankProvider {
-    provider_timed(base_url, creds, limits, MonobankTiming::default())
+    provider_timed(
+        base_url,
+        creds,
+        limits,
+        MonobankTiming::default(),
+        Arc::new(forge_events::test_support::NullPublisher),
+    )
 }
 
 pub(crate) fn provider_timed(
@@ -131,13 +137,14 @@ pub(crate) fn provider_timed(
     creds: Arc<dyn CredentialsRepo>,
     limits: MonobankRateLimits,
     timing: MonobankTiming,
+    publisher: Arc<dyn forge_events::EventPublisher>,
 ) -> MonobankProvider {
     let config = MonobankConfig {
         timing,
         ..config(base_url)
     };
     let gateways = monobank_gateways(&config, limits).unwrap();
-    MonobankProvider::new(config, creds, gateways)
+    MonobankProvider::new(config, creds, gateways, publisher)
 }
 
 pub(crate) fn ticking_timing() -> MonobankTiming {
@@ -361,7 +368,13 @@ impl Harness {
         let server = MockServer::start().await;
         mount(&server, &bank).await;
         let limits = Limits::open();
-        let provider = provider_timed(&server.uri(), creds.clone(), limits.shared(), timing);
+        let provider = provider_timed(
+            &server.uri(),
+            creds.clone(),
+            limits.shared(),
+            timing,
+            Arc::new(forge_events::test_support::NullPublisher),
+        );
         let stream = provider.donations();
         Self {
             server,

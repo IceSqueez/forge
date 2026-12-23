@@ -32,15 +32,19 @@ pub(crate) fn spawn_obs_stream_wake(
 mod tests {
     use std::ffi::OsString;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use forge_events::Event;
-    use forge_platform_core::{PlatformEndpoints, TokenSource};
+    use forge_platform_core::{ChatPlatform, PlatformEndpoints};
     use forge_platform_youtube::endpoint_surfaces::{ENDPOINT_SURFACES, YOUTUBE_DATA_API};
     use forge_platform_youtube::{
-        ActiveBroadcastIdHandle, ChatPollTimings, ChatPollerConfig, ChatPollerStop,
-        LiveChatIdHandle, SharedQuota, YouTubeChatPoller, YouTubeDataApi,
+        ActiveBroadcastIdHandle, AvatarBook, ChatPollTimings, GOOGLE_OAUTH_BUDGET_CAPACITY,
+        GOOGLE_OAUTH_BUDGET_WINDOW, GoogleOAuthClient, LiveChatIdHandle, SharedQuota,
+        YouTubeAuthBundle, YouTubeCredentialsManager, YouTubeDataApi, YouTubePlatform,
+        YouTubePlatformConfig, google_oauth_gateway,
     };
+    use forge_storage::test_support::MemoryCredentials;
+    use forge_types::{OAuthToken, Secret};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
@@ -49,6 +53,8 @@ mod tests {
     const NEVER_WITHIN_THE_TEST: Duration = Duration::from_secs(3600);
     const HEADER_END: &[u8] = b"\r\n\r\n";
     const NO_ACTIVE_BROADCAST: &str = "{\"items\":[]}";
+    const CLIENT_ID: &str = "test-client-id";
+    const CHANNEL_ID: &str = "UCtest";
 
     async fn offline_youtube() -> (String, Arc<AtomicUsize>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -81,7 +87,7 @@ mod tests {
         (base, lookups)
     }
 
-    fn poller_at(base: &str, wake: &BroadcastLookupWake) -> YouTubeChatPoller {
+    async fn signed_in_platform_at(base: &str, wake: &BroadcastLookupWake) -> YouTubePlatform {
         let endpoints = PlatformEndpoints::resolve(ENDPOINT_SURFACES, |variable| {
             (variable == YOUTUBE_DATA_API.env_var()).then(|| OsString::from(base))
         })
@@ -92,17 +98,42 @@ mod tests {
             Arc::new(forge_events::test_support::NullPublisher),
         )
         .unwrap();
-        let token: TokenSource = Arc::new(|| Box::pin(async { Ok("test-token".to_owned()) }));
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        YouTubeChatPoller::new(
+        let limiter = Arc::new(forge_net::TokenBucketRateLimiter::new(
+            GOOGLE_OAUTH_BUDGET_CAPACITY,
+            GOOGLE_OAUTH_BUDGET_WINDOW,
+        ));
+        let oauth = GoogleOAuthClient::new(
+            google_oauth_gateway(&endpoints, limiter).unwrap(),
+            CLIENT_ID.to_owned(),
+            Secret::new("test-client-secret"),
+        );
+        let manager = Arc::new(YouTubeCredentialsManager::new(
+            Arc::new(MemoryCredentials::default()),
+            oauth,
+            api.clone(),
+        ));
+        manager
+            .save_from_bundle(YouTubeAuthBundle {
+                access_token: OAuthToken::new("test-token".to_owned()),
+                refresh_token: OAuthToken::new("test-refresh".to_owned()),
+                channel_id: CHANNEL_ID.to_owned(),
+                channel_title: "Test Channel".to_owned(),
+                channel_handle: None,
+                client_id: CLIENT_ID.to_owned(),
+                expires_at: SystemTime::now() + NEVER_WITHIN_THE_TEST,
+            })
+            .await
+            .unwrap();
+        YouTubePlatform::new(
             api,
-            token,
-            tx,
+            manager,
             Arc::new(forge_storage::MockBanLedgerRepo::new()),
-            ChatPollerConfig {
-                channel_id: "UCtest".to_owned(),
+            YouTubePlatformConfig {
+                channel_id: CHANNEL_ID.to_owned(),
                 live_chat_id: LiveChatIdHandle::new(),
                 active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                avatars: AvatarBook::default(),
+                lookup_wake: wake.clone(),
                 timings: ChatPollTimings {
                     offline_cadence: NEVER_WITHIN_THE_TEST,
                     wake_follow_up_interval: NEVER_WITHIN_THE_TEST,
@@ -110,7 +141,6 @@ mod tests {
                 },
             },
         )
-        .with_lookup_wake(wake.clone())
     }
 
     async fn lookups_reach(lookups: &AtomicUsize, count: usize) -> bool {
@@ -132,8 +162,8 @@ mod tests {
             forge_runtime::EventBusConfig::default(),
         );
         let relay = spawn_obs_stream_wake(&bus, wake.clone());
-        let stop = ChatPollerStop::new();
-        let poller = tokio::spawn(poller_at(&base, &wake).run_until_stopped(stop.clone()));
+        let platform = signed_in_platform_at(&base, &wake).await;
+        let connected = platform.connect().await.is_ok();
         let first_lookup = lookups_reach(&lookups, 1).await;
 
         bus.publish(Event::new(
@@ -142,12 +172,12 @@ mod tests {
             serde_json::json!({}),
         ));
         let woken_lookup = lookups_reach(&lookups, 2).await;
-        stop.stop();
+        let disconnected = platform.disconnect().await.is_ok();
         relay.abort();
 
         assert_eq!(
-            (first_lookup, woken_lookup, poller.await.unwrap().is_ok()),
-            (true, true, true)
+            (connected, first_lookup, woken_lookup, disconnected),
+            (true, true, true, true)
         );
     }
 }

@@ -292,11 +292,16 @@ async fn platform_carries_its_override_into_the_chat_poller_and_the_sender() {
     let manager = manager_holding(&endpoints, bundle(one_hour_from_now(), Some("@override"))).await;
     let platform = YouTubePlatform::new(
         api(&endpoints),
-        "UCoverride".to_owned(),
         Arc::new(manager),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         Arc::new(MockBanLedgerRepo::new()),
+        forge_platform_youtube::YouTubePlatformConfig {
+            channel_id: "UCoverride".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            avatars: forge_platform_youtube::AvatarBook::default(),
+            lookup_wake: forge_platform_youtube::BroadcastLookupWake::new(),
+            timings: forge_platform_youtube::ChatPollTimings::DEFAULT,
+        },
     );
     let mut events = platform.events();
 

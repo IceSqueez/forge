@@ -13,7 +13,6 @@ fn idle_poller() -> YouTubeChatPoller {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     YouTubeChatPoller::new(
         crate::endpoints_test_support::unreachable_data_api(),
-        token_source(),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -21,6 +20,8 @@ fn idle_poller() -> YouTubeChatPoller {
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     )
 }

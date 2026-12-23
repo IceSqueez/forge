@@ -96,11 +96,16 @@ fn signed_out_youtube(endpoints: &PlatformEndpoints) -> Arc<dyn ChatPlatform> {
         YouTubeCredentialsManager::new(Arc::new(MemoryCredentials::default()), oauth, api.clone());
     Arc::new(YouTubePlatform::new(
         api,
-        "UCconformance".to_owned(),
         Arc::new(manager),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         ban_ledger(),
+        forge_platform_youtube::YouTubePlatformConfig {
+            channel_id: "UCconformance".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            avatars: forge_platform_youtube::AvatarBook::default(),
+            lookup_wake: forge_platform_youtube::BroadcastLookupWake::new(),
+            timings: forge_platform_youtube::ChatPollTimings::DEFAULT,
+        },
     ))
 }
 

@@ -377,11 +377,16 @@ mod tests {
         ));
         YouTubePlatform::new(
             api,
-            "UCtest".to_owned(),
             manager,
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+            crate::YouTubePlatformConfig {
+                channel_id: "UCtest".to_owned(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                avatars: crate::AvatarBook::default(),
+                lookup_wake: crate::BroadcastLookupWake::new(),
+                timings: crate::ChatPollTimings::DEFAULT,
+            },
         )
     }
 
@@ -605,11 +610,16 @@ mod tests {
         ));
         YouTubePlatform::new(
             crate::endpoints_test_support::data_api_at(&server.uri()),
-            String::new(),
             manager,
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+            crate::YouTubePlatformConfig {
+                channel_id: String::new(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                avatars: crate::AvatarBook::default(),
+                lookup_wake: crate::BroadcastLookupWake::new(),
+                timings: crate::ChatPollTimings::DEFAULT,
+            },
         )
     }
 

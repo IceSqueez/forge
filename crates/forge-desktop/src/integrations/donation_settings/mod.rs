@@ -461,6 +461,7 @@ mod tests {
             config,
             Arc::clone(vault) as Arc<dyn CredentialsRepo>,
             gateways,
+            Arc::new(forge_events::test_support::NullPublisher),
         )))
     }
 
@@ -473,6 +474,7 @@ mod tests {
             config,
             Arc::clone(vault) as Arc<dyn CredentialsRepo>,
             gateway,
+            Arc::new(forge_events::test_support::NullPublisher),
         )))
     }
 

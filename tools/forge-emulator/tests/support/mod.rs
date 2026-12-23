@@ -6,12 +6,19 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use forge_emulator::fakes::twitch::FakeTwitch;
-use forge_emulator::fixture::TwitchAccount;
+use forge_emulator::fakes::youtube::FakeYouTube;
+use forge_emulator::fixture::{TwitchAccount, YouTubeAccount};
 use forge_emulator::harness::launch::{ForgeCommand, GameGuard, HyprlandProbe, LivePaths};
 use forge_events::EventPublisher;
 use forge_platform_core::{PlatformEndpoints, PlatformError};
 use forge_platform_twitch::TwitchAssembly;
 use forge_platform_twitch::credentials::{StoredCredential, store_credential};
+use forge_platform_youtube::{
+    ActiveBroadcastIdHandle, AvatarBook, BroadcastLookupWake, ChatPollTimings,
+    GOOGLE_OAUTH_BUDGET_CAPACITY, GOOGLE_OAUTH_BUDGET_WINDOW, GoogleOAuthClient, LiveChatIdHandle,
+    SharedQuota, YouTubeAuthBundle, YouTubeCredentialsManager, YouTubeDataApi, YouTubePlatform,
+    YouTubePlatformConfig, google_oauth_gateway,
+};
 use forge_registry::SubActionRegistry;
 use forge_storage::CredentialsRepo;
 use forge_storage::test_support::MemoryCredentials;
@@ -169,6 +176,72 @@ pub mod http_status {
 }
 
 pub const YOUTUBE_CLIENT_ID: &str = "emulator-youtube-client";
+const YOUTUBE_CLIENT_SECRET: &str = "emulator-youtube-client-secret";
+
+pub fn youtube_data_api(endpoints: &PlatformEndpoints) -> YouTubeDataApi {
+    YouTubeDataApi::new(
+        endpoints,
+        SharedQuota::default(),
+        Arc::new(forge_events::test_support::NullPublisher),
+    )
+    .unwrap()
+}
+
+fn google_oauth(endpoints: &PlatformEndpoints) -> GoogleOAuthClient {
+    let limiter = Arc::new(forge_net::TokenBucketRateLimiter::new(
+        GOOGLE_OAUTH_BUDGET_CAPACITY,
+        GOOGLE_OAUTH_BUDGET_WINDOW,
+    ));
+    GoogleOAuthClient::new(
+        google_oauth_gateway(endpoints, limiter).unwrap(),
+        YOUTUBE_CLIENT_ID.to_owned(),
+        forge_types::Secret::new(YOUTUBE_CLIENT_SECRET),
+    )
+}
+
+pub async fn youtube_manager(
+    fake: &FakeYouTube,
+    expires_at: SystemTime,
+    handle: Option<&str>,
+) -> YouTubeCredentialsManager {
+    let endpoints = endpoints_from(&fake.endpoint_overrides());
+    let manager = YouTubeCredentialsManager::new(
+        Arc::new(MemoryCredentials::default()),
+        google_oauth(&endpoints),
+        youtube_data_api(&endpoints),
+    );
+    let account = YouTubeAccount::default();
+    manager
+        .save_from_bundle(YouTubeAuthBundle {
+            access_token: OAuthToken::new(account.access_token),
+            refresh_token: OAuthToken::new(account.refresh_token),
+            channel_id: account.channel_id,
+            channel_title: account.channel_title,
+            channel_handle: handle.map(ToOwned::to_owned),
+            client_id: YOUTUBE_CLIENT_ID.to_owned(),
+            expires_at,
+        })
+        .await
+        .unwrap();
+    manager
+}
+
+pub async fn youtube_platform(fake: &FakeYouTube, timings: ChatPollTimings) -> YouTubePlatform {
+    let signed_in_until = SystemTime::now() + STORED_TOKEN_LIFETIME;
+    YouTubePlatform::new(
+        youtube_data_api(&endpoints_from(&fake.endpoint_overrides())),
+        Arc::new(youtube_manager(fake, signed_in_until, None).await),
+        Arc::new(forge_storage::MockBanLedgerRepo::new()),
+        YouTubePlatformConfig {
+            channel_id: fake.config().channel_id.clone(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            avatars: AvatarBook::default(),
+            lookup_wake: BroadcastLookupWake::new(),
+            timings,
+        },
+    )
+}
 
 pub fn kick_realtime(
     endpoints: &PlatformEndpoints,

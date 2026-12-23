@@ -106,7 +106,12 @@ pub(crate) fn provider_on(
 ) -> DonatelloProvider {
     let config = config(base_url);
     let gateway = donatello_gateway(&config, limiter).unwrap();
-    let provider = DonatelloProvider::new(config, creds, gateway);
+    let provider = DonatelloProvider::new(
+        config,
+        creds,
+        gateway,
+        Arc::new(forge_events::test_support::NullPublisher),
+    );
     provider.set_poll_interval(MAX_POLL_INTERVAL);
     provider
 }
@@ -129,7 +134,12 @@ fn ticking_provider_on(
         ..config(base_url)
     };
     let gateway = donatello_gateway(&config, limiter).unwrap();
-    let provider = DonatelloProvider::new(config, creds, gateway);
+    let provider = DonatelloProvider::new(
+        config,
+        creds,
+        gateway,
+        Arc::new(forge_events::test_support::NullPublisher),
+    );
     provider.set_poll_interval(TICK);
     provider
 }

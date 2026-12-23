@@ -848,11 +848,17 @@ mod tests {
         );
         let platform = Arc::new(crate::chat::chat_platform::YouTubePlatform::new(
             data_api_with(&rig.server.uri(), rig.quota.clone(), rig.bus.clone()),
-            "UCtest123".to_owned(),
             Arc::clone(&rig.manager),
-            crate::broadcast::live_chat_id::LiveChatIdHandle::new(),
-            crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle::new(),
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+            crate::YouTubePlatformConfig {
+                channel_id: "UCtest123".to_owned(),
+                live_chat_id: crate::broadcast::live_chat_id::LiveChatIdHandle::new(),
+                active_broadcast_id:
+                    crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle::new(),
+                avatars: crate::AvatarBook::default(),
+                lookup_wake: crate::BroadcastLookupWake::new(),
+                timings: crate::ChatPollTimings::DEFAULT,
+            },
         ));
         let bundle =
             crate::builtin::YouTubeIntegrationBundle::new(platform, Arc::clone(&rig.manager));

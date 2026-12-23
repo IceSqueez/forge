@@ -190,6 +190,7 @@ async fn an_unauthorized_stream_reopens_with_a_refreshed_access_token() {
     let mut supervisor = ReceiveSupervisor::new(
         LiveTransports::new(api, token_source(manager)),
         ReceiveTimings::DEFAULT,
+        TransportModeSink::new(watch::channel(ChatTransportMode::Streaming).0),
     );
     let mut rig = rig();
     let cancel = rig.cancel.clone();

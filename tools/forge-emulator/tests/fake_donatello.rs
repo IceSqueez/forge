@@ -265,7 +265,12 @@ async fn provider_against(fake: &FakeDonatello) -> (DonatelloProvider, DonationS
     let gateway =
         forge_donatello::donatello_gateway(&config, forge_donatello::default_rate_limiter())
             .unwrap();
-    let provider = DonatelloProvider::new(config, creds, gateway);
+    let provider = DonatelloProvider::new(
+        config,
+        creds,
+        gateway,
+        Arc::new(forge_events::test_support::NullPublisher),
+    );
     let stream = provider.donations();
     (provider, stream)
 }

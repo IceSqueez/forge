@@ -269,9 +269,10 @@ mod tests {
 
     use forge_audio::AudioError;
     use forge_discord::DiscordError;
+    use forge_engine::EngineError;
     use forge_hotkey::HotkeyError;
     use forge_overlay::OverlayError;
-    use forge_runtime::{EngineError, OverlayDeliveryError, ScriptCatalogError};
+    use forge_runtime::{OverlayDeliveryError, ScriptCatalogError};
     use forge_script::ScriptError;
     use forge_server::ServerError;
     use forge_speak_queue::{FilterMappingError, SpeakError, TtsError};

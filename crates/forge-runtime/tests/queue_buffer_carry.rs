@@ -12,15 +12,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{
+    ActionCancelRegistry, Catalog, MAX_PENDING_PER_QUEUE, QueueAdmission, QueueMode,
+    QueueRuntimeState, QueueScheduler, QueueSchedulerHandle, SchedulerRequest, spawn_action_engine,
+};
 use forge_events::Event;
 use forge_events::EventSubscription;
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRegistry, SubActionRunner,
-};
-use forge_runtime::{
-    ActionCancelRegistry, Catalog, MAX_PENDING_PER_QUEUE, QueueAdmission, QueueMode,
-    QueueRuntimeState, QueueScheduler, QueueSchedulerHandle, SchedulerRequest, spawn_action_engine,
 };
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::{ActionRepo, ActionStats, CatalogRevision, HistoryRepo, StorageError};
@@ -211,7 +211,7 @@ async fn gated_queue(concurrency: u32, actions: &[ActionId]) -> GatedQueue {
     instances
         .expect_instances_by_action()
         .returning(|| Ok(Default::default()));
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: Catalog::new(
             Arc::clone(&repo),
@@ -223,7 +223,7 @@ async fn gated_queue(concurrency: u32, actions: &[ActionId]) -> GatedQueue {
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
     let sched = QueueScheduler::spawn(
         engine,
@@ -468,7 +468,7 @@ async fn clearing_with_keep_current_leaves_the_running_execution_cancellable() {
     events_until(&mut sub, start_of(a)).await;
 
     q.sched
-        .clear(q.q_id, forge_runtime::ClearMode::KeepCurrent)
+        .clear(q.q_id, forge_engine::ClearMode::KeepCurrent)
         .await
         .unwrap();
     let kept = state_of(&q.sched, q.q_id).await;
@@ -478,7 +478,7 @@ async fn clearing_with_keep_current_leaves_the_running_execution_cancellable() {
     );
 
     q.sched
-        .clear(q.q_id, forge_runtime::ClearMode::CancelCurrent)
+        .clear(q.q_id, forge_engine::ClearMode::CancelCurrent)
         .await
         .unwrap();
     q.gate.open();
@@ -596,7 +596,7 @@ async fn clearing_after_lowering_concurrency_cancels_executions_started_under_th
 
     q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
     q.sched
-        .clear(q.q_id, forge_runtime::ClearMode::CancelCurrent)
+        .clear(q.q_id, forge_engine::ClearMode::CancelCurrent)
         .await
         .unwrap();
     q.gate.open();

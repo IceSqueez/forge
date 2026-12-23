@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::EngineTunables;
 use forge_events::EventSubscription;
 use forge_events::{Event, EventSource, EventsError};
 use forge_registry::{
     ChatTriggerFamily, EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerRegistry,
 };
-use forge_runtime::{EngineTunables, FrozenRuntime, RuntimeWiring};
+use forge_runtime::{FrozenRuntime, RuntimeWiring};
 use forge_storage::DataProvider;
 use forge_types::{
     Action, ActionId, ArgStack, ChatPayload, ChatSegment, ModerationMarks, PermissionRung, Queue,

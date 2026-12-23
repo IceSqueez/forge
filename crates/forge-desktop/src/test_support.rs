@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use forge_bus::EventBus;
+use forge_engine::{ActionCancelRegistry, spawn_action_engine};
 use forge_overlay::SampleContext;
 use forge_registry::ActorRole;
 use forge_registry::{
@@ -16,10 +17,7 @@ use forge_registry::{
     LoginSlot, SubActionRegistry, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
     TriggerRegistry, TriggerVariables,
 };
-use forge_runtime::{
-    ActionCancelRegistry, OverlayFrameSink, OverlayReceivers, OverlaySampleSource,
-    spawn_action_engine,
-};
+use forge_runtime::{OverlayFrameSink, OverlayReceivers, OverlaySampleSource};
 use forge_speech_types::PcmBuffer;
 use forge_storage::{DataProvider, OverlayId, SettingsRepo, StorageError};
 use forge_types::{Action, ActionId, EventId, PlatformId, TriggerConfig};
@@ -480,8 +478,8 @@ pub(crate) fn sandboxed_over(provider: Arc<dyn DataProvider>) -> Sandboxed<Arc<d
     )
 }
 
-pub(crate) fn stub_action_engine(bus: Arc<EventBus>) -> forge_runtime::ActionEngineHandle {
-    spawn_action_engine(forge_runtime::ActionEngineParts {
+pub(crate) fn stub_action_engine(bus: Arc<EventBus>) -> forge_engine::ActionEngineHandle {
+    spawn_action_engine(forge_engine::ActionEngineParts {
         bus,
         catalog: stub_catalog(),
         actions: Arc::new(StubActions),
@@ -489,14 +487,14 @@ pub(crate) fn stub_action_engine(bus: Arc<EventBus>) -> forge_runtime::ActionEng
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     })
 }
 
 pub(crate) fn held_queue_scheduler(
     rt: &tokio::runtime::Runtime,
     queue: forge_types::Queue,
-) -> forge_runtime::QueueSchedulerHandle {
+) -> forge_engine::QueueSchedulerHandle {
     rt.block_on(async {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
@@ -504,9 +502,9 @@ pub(crate) fn held_queue_scheduler(
         );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
         let id = queue.id;
-        let scheduler = forge_runtime::QueueScheduler::spawn(engine, bus, vec![queue]);
+        let scheduler = forge_engine::QueueScheduler::spawn(engine, bus, vec![queue]);
         scheduler
-            .set_mode(id, forge_runtime::QueueMode::HOLDING)
+            .set_mode(id, forge_engine::QueueMode::HOLDING)
             .await
             .expect("the queue was registered at spawn");
         scheduler
@@ -515,18 +513,18 @@ pub(crate) fn held_queue_scheduler(
 
 pub(crate) fn hold_one_dispatch(
     rt: &tokio::runtime::Runtime,
-    scheduler: &forge_runtime::QueueSchedulerHandle,
+    scheduler: &forge_engine::QueueSchedulerHandle,
     queue_id: forge_types::QueueId,
 ) {
     scheduler
-        .dispatch(forge_runtime::SchedulerRequest {
+        .dispatch(forge_engine::SchedulerRequest {
             queue_id,
             action_id: ActionId::new(),
             trigger_event_id: EventId::new(),
             trigger_kind: None,
             manual_test: false,
             initial_args: forge_types::ArgStack::new(),
-            admission: forge_runtime::QueueAdmission::default(),
+            admission: forge_engine::QueueAdmission::default(),
         })
         .expect("the scheduler is running");
     pump(rt);

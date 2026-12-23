@@ -176,7 +176,7 @@ mod tests {
 
     use super::*;
 
-    use crate::engine::quick_action_executor::GatedLeafExecutor;
+    use forge_engine::gated_leaf_executor;
     use forge_events::test_support::CapturingPublisher;
     use forge_integration_lifecycle::IntegrationGate;
 
@@ -197,7 +197,7 @@ mod tests {
         gate: IntegrationGate,
     ) -> (SubActionOutcome, Vec<serde_json::Value>) {
         let publisher = CapturingPublisher::default();
-        let executor = GatedLeafExecutor::new(gate, CancelSignal::new());
+        let executor = gated_leaf_executor(gate, CancelSignal::new());
         let args = ArgStack::new();
         let ctx = RunContext {
             arg_stack: &args,
@@ -361,7 +361,7 @@ mod tests {
     async fn a_mixed_case_target_naming_a_disabled_platform_keeps_the_disabled_outcome() {
         let publisher = CapturingPublisher::default();
         let gate = gate_disabling(&["twitch"]);
-        let executor = GatedLeafExecutor::new(gate.clone(), CancelSignal::new());
+        let executor = gated_leaf_executor(gate.clone(), CancelSignal::new());
         let args = ArgStack::new();
         let config = config_with_target(Some("Twitch"));
         let ctx = RunContext {

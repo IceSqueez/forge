@@ -11,13 +11,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::TimerSchedule;
+use forge_engine::{QueueMode, QueueSchedulerHandle};
 use forge_events::{Event, EventSource, EventSubscription, EventsError};
 use forge_registry::{
     ChatTriggerFamily, EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor,
 };
-use forge_runtime::TimerSchedule;
-use forge_runtime::{FrozenRuntime, QueueMode, QueueSchedulerHandle, RuntimeWiring};
+use forge_runtime::{FrozenRuntime, RuntimeWiring};
 use forge_storage::DataProvider;
 use forge_types::{
     Action, ArgStack, ChatPayload, ChatSegment, ModerationMarks, PermissionRung, Queue, QueueId,
@@ -362,7 +363,7 @@ async fn queue_control_payloads_match_the_per_kind_goldens() {
         rig.scheduler.set_mode(rig.queue_id, mode).await.unwrap();
     }
     rig.scheduler
-        .clear(rig.queue_id, forge_runtime::ClearMode::KeepCurrent)
+        .clear(rig.queue_id, forge_engine::ClearMode::KeepCurrent)
         .await
         .unwrap();
     let events = collect_until(&mut rig.sub, QUEUE_CONTROL_KINDS, |seen| {

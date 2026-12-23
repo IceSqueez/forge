@@ -97,3 +97,75 @@ impl TriggerKindDescriptor for ScriptEventCustomDescriptor {
             .fold(ArgStack::new(), |stack, (k, v)| stack.set(k, v))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom_event(kind: &str) -> Event {
+        Event::new(EventSource::Server, kind, serde_json::Value::Null)
+    }
+
+    fn named(event_name: &str) -> TriggerConfig {
+        TriggerConfig::from([(
+            EVENT_NAME_KEY.to_owned(),
+            Variant::String(event_name.to_owned()),
+        )])
+    }
+
+    #[test]
+    fn a_blank_event_name_fires_on_every_custom_event() {
+        for configured in ["", "   ", "\t\n"] {
+            assert!(
+                ScriptEventCustomDescriptor
+                    .matches_trigger(&named(configured), &custom_event("custom.raid")),
+                "{configured:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_absent_event_name_fires_on_every_custom_event() {
+        assert!(
+            ScriptEventCustomDescriptor
+                .matches_trigger(&TriggerConfig::new(), &custom_event("custom.raid"))
+        );
+    }
+
+    #[test]
+    fn a_padded_event_name_fires_only_on_that_name() {
+        for (kind, fires) in [
+            ("custom.raid", true),
+            ("custom.raids", false),
+            ("custom.", false),
+        ] {
+            assert_eq!(
+                ScriptEventCustomDescriptor.matches_trigger(&named("  raid "), &custom_event(kind)),
+                fires,
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_blank_event_name_still_ignores_events_outside_the_custom_namespace() {
+        assert!(!ScriptEventCustomDescriptor.matches_trigger(&named(""), &custom_event("raid")));
+    }
+
+    #[test]
+    fn the_condition_shows_the_trimmed_name_or_any_event() {
+        for (configured, expected) in [
+            (
+                "  raid ",
+                UserText::from(engine_messages::condition_event("raid")),
+            ),
+            ("   ", engine_messages::CONDITION_ANY_EVENT.into()),
+        ] {
+            assert_eq!(
+                ScriptEventCustomDescriptor.condition_display(&named(configured)),
+                expected,
+                "{configured:?}"
+            );
+        }
+    }
+}

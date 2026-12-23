@@ -300,7 +300,7 @@ impl ActionEditor {
 
 #[cfg(test)]
 mod tests {
-    use forge_runtime::ActionsService;
+    use forge_engine::ActionsService;
     use std::sync::Mutex;
 
     use forge_components::{ToastKind, Toasts};

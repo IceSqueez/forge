@@ -141,7 +141,7 @@ mod tests {
     use forge_audience_state::VIEWER_TRACKER;
     use forge_bus::EVENT_LOG;
     use forge_bus::{ConsumerLoss, DeliveryTier, LossCount};
-    use forge_runtime::{RUN_HISTORY, TRIGGER_EVALUATOR};
+    use forge_engine::{RUN_HISTORY, TRIGGER_EVALUATOR};
 
     use forge_audience_state::{CHAT_HISTORY, FOLLOW_KNOWLEDGE};
     use forge_bus::{EVENT_TRAIL, UNNAMED_OBSERVER};

@@ -2,10 +2,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use forge_bus::EventBus;
+use forge_engine::QueueScheduler;
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_paths::{CREDENTIALS_KEY_FILE_NAME, MEDIA_DIR_NAME, OVERLAYS_DIR_NAME};
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_runtime::{OverlayServiceHandle, QueueScheduler, ScriptCatalog};
+use forge_runtime::{OverlayServiceHandle, ScriptCatalog};
 use forge_storage::settings::core_settings::SERVER_OVERLAY_ROOT;
 use forge_storage::{
     DATABASE_FILE_NAME, DataProvider, OverlayConfig, OverlayDefinition, OverlayId, write_setting,

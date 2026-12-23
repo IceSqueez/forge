@@ -129,7 +129,7 @@ mod tests {
     use crate::speech::speech_messages::*;
     use crate::sub_action_runners::step_messages::*;
 
-    const ENGINE_EN_FTL: &str = include_str!("../locales/en/core/engine.ftl");
+    const ENGINE_EN_FTL: &str = include_str!("../../forge-engine/locales/en/engine.ftl");
 
     fn every_constructor() -> Vec<MessageRef> {
         vec![

@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::register_core_triggers;
 use forge_events::EventSubscription;
 use forge_events::{Event, EventSource};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRunner,
 };
-use forge_runtime::{FrozenRuntime, RuntimeWiring, register_core_triggers};
+use forge_runtime::{FrozenRuntime, RuntimeWiring};
 use forge_storage::DataProvider;
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{

@@ -13,18 +13,18 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{
+    ActionCancelRegistry, ActionEngineHandle, Catalog, EngineError, ExecutionRequest,
+    MAX_PENDING_PER_QUEUE, PendingQuickAction, QueueAdmission, QueueMode, QueueRuntimeState,
+    QueueScheduler, QueueSchedulerHandle, RunEnd, SchedulerRequest, WatchedRun,
+    spawn_action_engine,
+};
 use forge_events::Event;
 use forge_events::EventSubscription;
 use forge_net::TaskShutdown;
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRegistry, SubActionRunner,
-};
-use forge_runtime::{
-    ActionCancelRegistry, ActionEngineHandle, Catalog, EngineError, ExecutionRequest,
-    MAX_PENDING_PER_QUEUE, PendingQuickAction, QueueAdmission, QueueMode, QueueRuntimeState,
-    QueueScheduler, QueueSchedulerHandle, RunEnd, SchedulerRequest, WatchedRun,
-    spawn_action_engine,
 };
 use forge_runtime::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
 use forge_storage::MockTriggerInstanceRepo;
@@ -312,7 +312,7 @@ async fn rig(queues: Vec<Queue>, actions: &[&Action]) -> Rig {
     instances
         .expect_instances_by_action()
         .returning(|| Ok(Default::default()));
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: Catalog::new(
             Arc::clone(&repo),
@@ -327,7 +327,7 @@ async fn rig(queues: Vec<Queue>, actions: &[&Action]) -> Rig {
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
     let sched = QueueScheduler::spawn(engine.clone(), Arc::clone(&bus), queues);
     Rig {
@@ -633,7 +633,7 @@ async fn a_long_quick_action_does_not_block_the_next_quick_action() {
     rig.engine
         .execute_quick_action(
             step(SLOW_KIND_ID, SubActionConfig::new()),
-            forge_runtime::QuickActionOrigin {
+            forge_engine::QuickActionOrigin {
                 builtin_id: "obs".to_owned(),
                 label: "slow".to_owned(),
             },
@@ -644,7 +644,7 @@ async fn a_long_quick_action_does_not_block_the_next_quick_action() {
     rig.engine
         .execute_quick_action(
             step(INSTANT_KIND_ID, SubActionConfig::new()),
-            forge_runtime::QuickActionOrigin {
+            forge_engine::QuickActionOrigin {
                 builtin_id: "obs".to_owned(),
                 label: "instant".to_owned(),
             },
@@ -694,7 +694,7 @@ async fn quick(engine: &ActionEngineHandle, kind_id: &str) -> PendingQuickAction
     engine
         .execute_quick_action(
             step(kind_id, SubActionConfig::new()),
-            forge_runtime::QuickActionOrigin {
+            forge_engine::QuickActionOrigin {
                 builtin_id: "obs".to_owned(),
                 label: kind_id.to_owned(),
             },
@@ -1183,7 +1183,7 @@ async fn clearing_discards_withheld_alongside_runs() {
     }
     settle(&rig.sched, queue_id, "two runs held", |s| s.pending == 2).await;
     rig.sched
-        .clear(queue_id, forge_runtime::ClearMode::KeepCurrent)
+        .clear(queue_id, forge_engine::ClearMode::KeepCurrent)
         .await
         .unwrap();
     rig.sched
@@ -1209,7 +1209,7 @@ async fn clearing_without_keeping_current_cancels_a_running_alongside_run() {
     rig.sched.dispatch(admitted(&waiting)).unwrap();
     events_until(&mut sub, start_of(&waiting)).await;
     rig.sched
-        .clear(queue_id, forge_runtime::ClearMode::CancelCurrent)
+        .clear(queue_id, forge_engine::ClearMode::CancelCurrent)
         .await
         .unwrap();
 
@@ -1447,7 +1447,7 @@ async fn watched_unstartable(case: Unstartable) -> RunEnd {
         })
         .await;
         rig.sched
-            .clear(queue_id, forge_runtime::ClearMode::KeepCurrent)
+            .clear(queue_id, forge_engine::ClearMode::KeepCurrent)
             .await
             .unwrap();
     }
@@ -1514,7 +1514,7 @@ async fn a_watched_run_cancelled_from_outside_reports_cancelled() {
             }
             OutsideCancel::QueueClear => {
                 rig.sched
-                    .clear(queue_id, forge_runtime::ClearMode::CancelCurrent)
+                    .clear(queue_id, forge_engine::ClearMode::CancelCurrent)
                     .await
                     .unwrap();
             }

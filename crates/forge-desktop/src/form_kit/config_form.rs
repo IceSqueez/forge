@@ -1050,7 +1050,7 @@ mod tests {
     fn the_donation_service_choice_offers_any_then_every_shipped_service() {
         use forge_registry::TriggerKindDescriptor as _;
 
-        let specs = forge_runtime::DonationReceivedDescriptor.config_fields();
+        let specs = forge_engine::DonationReceivedDescriptor.config_fields();
         let choices = CollectionChoices::for_specs(&specs);
         let mut fields = vec![choice("provider", "", None)];
 
@@ -1411,7 +1411,7 @@ mod tests {
 
     fn timer_interval_spec() -> FormField {
         use forge_registry::TriggerKindDescriptor;
-        forge_runtime::TimerTickDescriptor
+        forge_engine::TimerTickDescriptor
             .config_fields()
             .into_iter()
             .find(|field| field.key() == TIMER_INTERVAL_KEY)

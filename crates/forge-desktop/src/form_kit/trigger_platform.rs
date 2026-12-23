@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn every_registered_trigger_kind_has_a_source_chip() {
         let mut registry = forge_registry::TriggerRegistry::new();
-        forge_runtime::register_core_triggers(&mut registry).unwrap();
+        forge_engine::register_core_triggers(&mut registry).unwrap();
         forge_platform_twitch::register_twitch_triggers(&mut registry).unwrap();
         forge_obs::register_obs_triggers(&mut registry).unwrap();
         forge_vtube::register_vtube_triggers(&mut registry).unwrap();

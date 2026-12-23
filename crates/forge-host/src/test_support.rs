@@ -16,10 +16,10 @@ use std::sync::{Arc, Mutex};
 
 use forge_audio::{AudioError, AudioSink, ControlledPlayback, PlaybackControl};
 use forge_bus::EventBus;
+use forge_engine::Catalog;
 use forge_platform_core::PlatformEndpoints;
 use forge_platform_core::PlatformError;
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_runtime::Catalog;
 use forge_runtime::DonationIngest;
 use forge_server::test_support::ServerDeps;
 use forge_server::{ServerHandle, stopped_server};
@@ -1391,7 +1391,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         forge_server::DeliveryHub::new(Arc::clone(&bus) as Arc<dyn forge_events::EventObserver>);
     let mut wiring = forge_runtime::RuntimeWiring::new(forge_runtime::RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
         os: forge_runtime::OsPorts::unavailable(),
         date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
@@ -1406,7 +1406,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
     });
     wiring.register_core_sub_actions().unwrap();
     wiring.register_scheduled_run_sub_actions().unwrap();
-    forge_runtime::register_core_triggers(wiring.triggers_mut()).unwrap();
+    forge_engine::register_core_triggers(wiring.triggers_mut()).unwrap();
     let (sub_actions, triggers) = wiring.registries_mut();
     register_platform_triggers(triggers);
     wire_obs(&mut *sub_actions, &backend, &bus, Default::default());

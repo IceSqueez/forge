@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use forge_bus::EventBus;
 use forge_components::{Density, ThemeId};
+use forge_engine::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
 use forge_events::{Event, EventSource, PlatformDataErased, TypedEvent};
 use forge_platform_core::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
@@ -15,7 +16,6 @@ use forge_platform_core::{
 use forge_registry::{
     RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRegistry, SubActionRunner,
 };
-use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
 use forge_storage::Language;
 use forge_storage::MockHistoryRepo;
 use forge_types::PlatformId;
@@ -172,7 +172,7 @@ fn loaded(ids: &[&str], next: Option<&str>) -> BanGroup {
 pub(crate) fn engine_with(registry: SubActionRegistry) -> ActionEngineHandle {
     let mut history = MockHistoryRepo::new();
     history.expect_save_batch().returning(|_| Ok(()));
-    spawn_action_engine(forge_runtime::ActionEngineParts {
+    spawn_action_engine(forge_engine::ActionEngineParts {
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
@@ -183,7 +183,7 @@ pub(crate) fn engine_with(registry: SubActionRegistry) -> ActionEngineHandle {
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     })
 }
 

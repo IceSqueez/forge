@@ -909,7 +909,7 @@ impl Render for QueuesView {
 #[cfg(test)]
 mod tests {
     use forge_components::{Density, ThemeId};
-    use forge_runtime::{QueueDepth, QueueDepths};
+    use forge_engine::{QueueDepth, QueueDepths};
     use forge_storage::Language;
     use forge_storage::MockQueueRepo;
     use gpui::{Modifiers, TestAppContext, VisualTestContext, point, size};
@@ -1717,7 +1717,7 @@ mod tests {
         assert!(applied.is_ok(), "{applied:?}");
         assert!(live_mode(&rt, &scheduler, known.id).is_some());
         assert!(
-            matches!(missing, Err(forge_runtime::QueueApplyError::Missing)),
+            matches!(missing, Err(forge_engine::QueueApplyError::Missing)),
             "{missing:?}"
         );
     }
@@ -1957,7 +1957,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         health.update(cx, |health, cx| {
-            health.apply_running(forge_runtime::QueueRunning::from([(id, runs)]));
+            health.apply_running(forge_engine::QueueRunning::from([(id, runs)]));
             cx.notify();
         });
     }

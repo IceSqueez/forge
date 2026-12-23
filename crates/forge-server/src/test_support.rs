@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{ActionCancelRegistry, Catalog, spawn_action_engine};
 use forge_registry::SubActionRegistry;
-use forge_runtime::{ActionCancelRegistry, Catalog, spawn_action_engine};
 use forge_storage::test_support::{MemoryCredentials, MemorySettings};
 use forge_storage::{
     ActionRepo, CatalogRevision, CredentialsRepo, GlobalsRepo, MockActionRepo, MockGlobalsRepo,
@@ -82,7 +82,7 @@ impl ServerDeps {
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
         );
-        let engine = Arc::new(spawn_action_engine(forge_runtime::ActionEngineParts {
+        let engine = Arc::new(spawn_action_engine(forge_engine::ActionEngineParts {
             bus: Arc::clone(&bus),
             catalog: Catalog::new(
                 Arc::clone(&self.actions),
@@ -94,7 +94,7 @@ impl ServerDeps {
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_bus::DateNamesHandle::default(),
-            config: forge_runtime::EngineTunables::default(),
+            config: forge_engine::EngineTunables::default(),
         }));
         let mut config = ServerConfig::new(
             self.overlay_root.clone(),
@@ -122,8 +122,8 @@ pub(crate) mod fixtures {
 
     use async_trait::async_trait;
     use forge_bus::{EventBus, NullEventLogRepo};
+    use forge_engine::{ActionCancelRegistry, ActionEngineHandle, Catalog, spawn_action_engine};
     use forge_registry::SubActionRegistry;
-    use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, Catalog, spawn_action_engine};
     use forge_storage::CatalogRevision;
     use forge_storage::MockActionRepo;
     use forge_storage::MockBanLedgerRepo;
@@ -420,7 +420,7 @@ pub(crate) mod fixtures {
     }
 
     fn test_engine(bus: &Arc<EventBus>, dp: &dyn DataProvider) -> Arc<ActionEngineHandle> {
-        Arc::new(spawn_action_engine(forge_runtime::ActionEngineParts {
+        Arc::new(spawn_action_engine(forge_engine::ActionEngineParts {
             bus: Arc::clone(bus),
             catalog: Catalog::new(
                 dp.action_repo(),
@@ -432,7 +432,7 @@ pub(crate) mod fixtures {
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_bus::DateNamesHandle::default(),
-            config: forge_runtime::EngineTunables::default(),
+            config: forge_engine::EngineTunables::default(),
         }))
     }
 

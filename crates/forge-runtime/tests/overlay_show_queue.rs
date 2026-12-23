@@ -195,7 +195,7 @@ async fn wired_stage(definitions: Vec<OverlayDefinition>) -> (Harness, FrozenRun
     let sink = Arc::new(TimedSink::new(0));
     let runtime = common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
         date_names: forge_bus::DateNamesHandle::default(),
         overlay_frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         ..common::wiring_parts(Arc::new(provider), bus).await

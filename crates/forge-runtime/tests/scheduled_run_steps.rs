@@ -7,15 +7,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{
+    ActionEngineHandle, CatchUpSettle, EngineError, ExecutionRequest, ScheduledRunsHandle,
+};
+use forge_engine::{MAX_SCHEDULED_ARGS_BYTES, MIN_LATE_TOLERANCE};
 use forge_registry::{
     FormField, RunContext, SubActionRegistry, SubActionRunner, UnitAmountBounds, effective_config,
 };
-use forge_runtime::{
-    ActionEngineHandle, CatchUpSettle, EngineError, ExecutionRequest, RuntimeWiringParts,
-    ScheduledRunsHandle,
-};
+use forge_runtime::RuntimeWiringParts;
 use forge_runtime::{CANCEL_SCHEDULED_KIND_ID, SCHEDULE_ACTION_KIND_ID};
-use forge_runtime::{MAX_SCHEDULED_ARGS_BYTES, MIN_LATE_TOLERANCE};
 use forge_storage::{DataProvider, MissedRunPolicy, ScheduledRun};
 use forge_types::{
     Action, ActionId, ArgStack, EventId, ExecutionContext, Queue, QueueId, SubActionConfig,
@@ -109,7 +109,7 @@ impl Harness {
         );
         let runtime = common::frozen_runtime(RuntimeWiringParts {
             paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-            config: forge_runtime::EngineTunables::default(),
+            config: forge_engine::EngineTunables::default(),
             date_names: forge_bus::DateNamesHandle::default(),
             clock: Arc::new(FixedClock),
             ..common::wiring_parts(Arc::clone(&dp), Arc::clone(&bus)).await
@@ -839,7 +839,7 @@ async fn a_quick_action_schedule_has_no_scheduling_run_and_is_caused_by_its_step
         .engine
         .execute_quick_action(
             schedule_step(target),
-            forge_runtime::QuickActionOrigin {
+            forge_engine::QuickActionOrigin {
                 builtin_id: "core".to_owned(),
                 label: "Schedule".to_owned(),
             },

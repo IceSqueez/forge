@@ -133,3 +133,64 @@ pub fn script_input_failure(error: &ScriptError) -> Option<MessageRef> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use forge_test_support::ftl_variables;
+
+    use super::*;
+
+    const ENGINE_EN_FTL: &str = include_str!("../locales/en/engine.ftl");
+    const ENGINE_UK_FTL: &str = include_str!("../locales/uk/engine.ftl");
+
+    fn every_engine_message() -> Vec<MessageRef> {
+        vec![
+            unknown_action(ActionId::new()),
+            storage_failed("c"),
+            condition_failed("c"),
+            action_disabled(),
+            nested_steps_unavailable(),
+            run_depth_exceeded(8_i64),
+            action_stopped(),
+            unknown_step_kind("k"),
+            step_disabled(),
+            condition_not_met(),
+            MessageRef::new(CONDITION_ANY_DONATION_SERVICE),
+            MessageRef::new(CONDITION_ANY_EVENT),
+            MessageRef::new(CONDITION_TIMER_LIVE_ONLY),
+            condition_donation_service("s"),
+            condition_event("e"),
+            condition_timer_every(1),
+            condition_timer_min_messages(1),
+            script_input_failure(&ScriptError::MissingInput {
+                name: "n".to_owned(),
+            })
+            .unwrap(),
+            script_input_failure(&ScriptError::InputTypeMismatch {
+                name: "n".to_owned(),
+                expected: forge_types::VariantKind::String,
+                got: forge_types::VariantKind::Int,
+            })
+            .unwrap(),
+        ]
+    }
+
+    #[test]
+    fn the_engine_fragment_localizes_exactly_the_engine_messages_with_the_variables_they_pass() {
+        let expected: BTreeMap<String, BTreeSet<String>> = every_engine_message()
+            .iter()
+            .map(|message| {
+                (
+                    message.code().ftl_key(),
+                    message.args().map(|(name, _)| name.to_owned()).collect(),
+                )
+            })
+            .collect();
+
+        for (language, ftl) in [("en", ENGINE_EN_FTL), ("uk", ENGINE_UK_FTL)] {
+            assert_eq!(ftl_variables(ftl), expected, "{language}");
+        }
+    }
+}

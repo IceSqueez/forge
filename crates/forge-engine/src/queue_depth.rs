@@ -132,3 +132,196 @@ impl DepthCell {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use futures_util::FutureExt as _;
+
+    use super::*;
+
+    fn pending(depths: &QueueDepths, id: QueueId) -> Option<usize> {
+        depths.get(&id).map(|depth| depth.pending)
+    }
+
+    #[tokio::test]
+    async fn a_burst_between_reads_coalesces_into_one_change_carrying_the_final_depth() {
+        let board = DepthBoard::new();
+        let id = QueueId::new();
+        let cell = board.register(id);
+        let mut watch = board.watch();
+
+        for n in 1..=3 {
+            cell.update(|depth| depth.pending = n);
+        }
+
+        let first = watch.changed().await.map(|depths| pending(&depths, id));
+        let second = watch.changed().now_or_never();
+        assert_eq!(
+            (first, second.is_none()),
+            (Some(Some(3)), true),
+            "one read must see the last value of the burst and nothing may be left over"
+        );
+    }
+
+    #[test]
+    fn a_write_that_changes_nothing_wakes_no_watcher() {
+        let board = DepthBoard::new();
+        let id = QueueId::new();
+        let cell = board.register(id);
+        let mut watch = board.watch();
+
+        cell.update(|depth| depth.pending = 0);
+        board.deregister(&QueueId::new());
+
+        assert!(watch.changed().now_or_never().is_none());
+    }
+
+    #[test]
+    fn a_cell_from_a_replaced_registration_no_longer_writes_the_depth() {
+        let board = DepthBoard::new();
+        let id = QueueId::new();
+        let stale = board.register(id);
+        let fresh = board.register(id);
+
+        stale.update(|depth| depth.pending = 5);
+        fresh.update(|depth| depth.in_flight = 1);
+
+        assert_eq!(
+            board.watch().current().get(&id).copied(),
+            Some(QueueDepth {
+                pending: 0,
+                in_flight: 1,
+                overflowed: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn a_deregistered_queue_leaves_the_depths_and_its_cell_cannot_bring_it_back() {
+        let board = DepthBoard::new();
+        let id = QueueId::new();
+        let cell = board.register(id);
+        cell.update(|depth| depth.pending = 2);
+
+        board.deregister(&id);
+        cell.update(|depth| depth.pending = 7);
+
+        assert!(!board.watch().current().contains_key(&id));
+    }
+
+    #[tokio::test]
+    async fn the_watch_ends_once_the_board_and_every_cell_are_gone() {
+        let board = DepthBoard::new();
+        let cell = board.register(QueueId::new());
+        let mut watch = board.watch();
+
+        drop(cell);
+        drop(board);
+
+        assert!(watch.changed().await.is_none());
+    }
+
+    fn run() -> RunningAction {
+        RunningAction {
+            action_id: ActionId::new(),
+            started_at: Instant::now(),
+        }
+    }
+
+    #[test]
+    fn publishing_the_running_list_keeps_the_in_flight_depth_in_step() {
+        let board = DepthBoard::new();
+        let id = QueueId::new();
+        let cell = board.register(id);
+        let runs = vec![run(), run()];
+
+        cell.publish_running(runs.clone());
+
+        let watch = board.watch();
+        assert_eq!(
+            (
+                watch.current().get(&id).map(|depth| depth.in_flight),
+                watch.running().get(&id).cloned(),
+            ),
+            (Some(2), Some(runs))
+        );
+    }
+
+    #[test]
+    fn a_stale_registration_cannot_publish_runs_or_wake_a_watcher() {
+        let board = DepthBoard::new();
+        let id = QueueId::new();
+        let stale = board.register(id);
+        let fresh = board.register(id);
+        let live = run();
+        fresh.publish_running(vec![live]);
+        let mut watch = board.watch();
+
+        stale.publish_running(vec![run(), run()]);
+
+        assert_eq!(
+            (
+                watch.running().get(&id).cloned(),
+                watch.current().get(&id).map(|depth| depth.in_flight),
+                watch.changed().now_or_never().is_none(),
+            ),
+            (Some(vec![live]), Some(1), true)
+        );
+    }
+
+    #[test]
+    fn republishing_the_same_runs_wakes_no_watcher() {
+        let board = DepthBoard::new();
+        let cell = board.register(QueueId::new());
+        let mut idle = board.watch();
+        cell.publish_running(Vec::new());
+        assert!(
+            idle.changed().now_or_never().is_none(),
+            "an idle queue reporting no runs is not a change"
+        );
+
+        let runs = vec![run()];
+        cell.publish_running(runs.clone());
+        let mut watch = board.watch();
+        cell.publish_running(runs);
+
+        assert!(watch.changed().now_or_never().is_none());
+    }
+
+    #[tokio::test]
+    async fn swapping_one_run_for_another_wakes_the_watcher_at_the_same_depth() {
+        let board = DepthBoard::new();
+        let id = QueueId::new();
+        let cell = board.register(id);
+        cell.publish_running(vec![run()]);
+        let mut watch = board.watch();
+        let next = run();
+
+        cell.publish_running(vec![next]);
+
+        assert!(watch.changed().await.is_some());
+        assert_eq!(watch.running().get(&id).cloned(), Some(vec![next]));
+    }
+
+    #[test]
+    fn leaving_or_rejoining_the_board_forgets_the_runs() {
+        for rejoin in [false, true] {
+            let board = DepthBoard::new();
+            let id = QueueId::new();
+            let cell = board.register(id);
+            cell.publish_running(vec![run()]);
+
+            if rejoin {
+                let _fresh = board.register(id);
+            } else {
+                board.deregister(&id);
+            }
+            cell.publish_running(vec![run()]);
+
+            assert!(
+                !board.watch().running().contains_key(&id),
+                "rejoin={rejoin}"
+            );
+        }
+    }
+}

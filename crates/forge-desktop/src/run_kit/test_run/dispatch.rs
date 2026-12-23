@@ -52,8 +52,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use forge_engine::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
     use forge_registry::SubActionRegistry;
-    use forge_runtime::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
 
     use super::*;
     use crate::test_support::{NullEventLogRepo, runtime, sandboxed_provider, seed_action};
@@ -77,7 +77,7 @@ mod tests {
                 Arc::new(NullEventLogRepo),
                 forge_bus::EventBusConfig::default(),
             );
-            let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+            let engine = spawn_action_engine(forge_engine::ActionEngineParts {
                 bus: Arc::clone(&bus),
                 catalog: Catalog::new(
                     provider.action_repo(),
@@ -89,7 +89,7 @@ mod tests {
                 sub_action_registry: Arc::new(SubActionRegistry::new()),
                 cancel_registry: Arc::new(ActionCancelRegistry::new()),
                 date_names: forge_bus::DateNamesHandle::default(),
-                config: forge_runtime::EngineTunables::default(),
+                config: forge_engine::EngineTunables::default(),
             });
             let scheduler = QueueScheduler::spawn(engine, Arc::clone(&bus), vec![queue]);
             let mut sub = bus.subscribe();

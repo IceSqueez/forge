@@ -120,8 +120,8 @@ pub(crate) fn report_catalog_problems<T: 'static>(cx: &mut Context<T>) {
 #[cfg(test)]
 mod tests {
     use fluent::FluentResource;
+    use forge_engine::TIMER_TICK_KIND;
     use forge_registry::TriggerRegistry;
-    use forge_runtime::TIMER_TICK_KIND;
     use forge_types::{DatePattern, MessageCode, MessageRef, TriggerConfig, Variant, VerbatimText};
 
     use super::*;
@@ -327,7 +327,7 @@ mod tests {
 
     fn every_trigger() -> TriggerRegistry {
         let mut registry = TriggerRegistry::new();
-        forge_runtime::register_core_triggers(&mut registry).unwrap();
+        forge_engine::register_core_triggers(&mut registry).unwrap();
         forge_platform_twitch::register_twitch_triggers(&mut registry).unwrap();
         forge_platform_kick::register_kick_triggers(&mut registry).unwrap();
         forge_platform_youtube::register_youtube_triggers(&mut registry).unwrap();

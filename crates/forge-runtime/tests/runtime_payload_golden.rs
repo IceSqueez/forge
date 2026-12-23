@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{QueueAdmission, QueueMode, SchedulerRequest};
 use forge_events::{Event, EventSubscription, EventsError};
-use forge_runtime::{FrozenRuntime, QueueAdmission, QueueMode, SchedulerRequest, ScriptCatalog};
+use forge_runtime::{FrozenRuntime, ScriptCatalog};
 use forge_storage::{DataProvider, ScriptRecord};
 use forge_types::{ArgStack, EventId, Queue, ScriptContract, SubActionStep, Variant};
 use serde_json::{Value, json};
@@ -153,7 +154,7 @@ async fn run_quick_chat_sends(rig: &Rig) -> (Vec<Event>, Vec<Event>) {
             .action_engine
             .execute_quick_action(
                 step,
-                forge_runtime::QuickActionOrigin {
+                forge_engine::QuickActionOrigin {
                     builtin_id: "twitch".to_owned(),
                     label: label.to_owned(),
                 },

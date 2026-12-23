@@ -11,13 +11,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{ActionCancelRegistry, Catalog, ExecutionRequest, spawn_action_engine};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRegistry,
     SubActionRunner,
 };
-use forge_runtime::{
-    ActionCancelRegistry, Catalog, ExecutionRequest, ScriptCatalog, spawn_action_engine,
-};
+use forge_runtime::ScriptCatalog;
 use forge_runtime::{ChatSendMessageRunner, ScriptRunInlineRunner};
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::{
@@ -394,7 +393,7 @@ async fn successful_execution_records_one_success_row() {
         Arc::new(NullEventLogRepo),
         forge_bus::EventBusConfig::default(),
     );
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
         actions: repo.clone(),
@@ -402,7 +401,7 @@ async fn successful_execution_records_one_success_row() {
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
 
@@ -431,7 +430,7 @@ async fn failed_execution_records_one_error_row() {
         Arc::new(NullEventLogRepo),
         forge_bus::EventBusConfig::default(),
     );
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
         actions: repo.clone(),
@@ -439,7 +438,7 @@ async fn failed_execution_records_one_error_row() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
 
@@ -481,7 +480,7 @@ async fn cancelled_execution_records_no_row_but_saves_history() {
         Arc::new(NullEventLogRepo),
         forge_bus::EventBusConfig::default(),
     );
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
         actions: repo.clone(),
@@ -489,7 +488,7 @@ async fn cancelled_execution_records_no_row_but_saves_history() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
 
@@ -526,7 +525,7 @@ async fn a_failed_telemetry_write_does_not_stop_later_runs_from_recording() {
         Arc::new(NullEventLogRepo),
         forge_bus::EventBusConfig::default(),
     );
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
         actions: repo.clone(),
@@ -534,7 +533,7 @@ async fn a_failed_telemetry_write_does_not_stop_later_runs_from_recording() {
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
 
     engine.dispatch(request(id)).await.unwrap();
@@ -611,8 +610,8 @@ fn spawn_with(
     repo: &Arc<SpyActionRepo>,
     history: &Arc<SpyHistoryRepo>,
     reg: SubActionRegistry,
-) -> forge_runtime::ActionEngineHandle {
-    spawn_action_engine(forge_runtime::ActionEngineParts {
+) -> forge_engine::ActionEngineHandle {
+    spawn_action_engine(forge_engine::ActionEngineParts {
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
@@ -623,7 +622,7 @@ fn spawn_with(
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     })
 }
 
@@ -701,7 +700,7 @@ async fn a_quick_action_of_a_disabled_integration_reports_integration_disabled()
     let outcome = engine
         .execute_quick_action(
             action_with(vec!["test.owned"]).sub_actions.remove(0),
-            forge_runtime::QuickActionOrigin {
+            forge_engine::QuickActionOrigin {
                 builtin_id: "twitch".to_owned(),
                 label: "Quick".to_owned(),
             },
@@ -766,7 +765,7 @@ async fn a_quick_chat_send_targeted_at_a_disabled_platform_reports_integration_d
     let outcome = engine
         .execute_quick_action(
             step,
-            forge_runtime::QuickActionOrigin {
+            forge_engine::QuickActionOrigin {
                 builtin_id: "kick".to_owned(),
                 label: "Quick".to_owned(),
             },
@@ -782,7 +781,7 @@ async fn a_quick_chat_send_targeted_at_a_disabled_platform_reports_integration_d
 }
 
 struct ScriptHarness {
-    engine: forge_runtime::ActionEngineHandle,
+    engine: forge_engine::ActionEngineHandle,
     history: Arc<SpyHistoryRepo>,
     published: Arc<CapturingPublisher>,
     _backend: Arc<forge_storage_sqlite::SqliteBackend>,
@@ -828,7 +827,7 @@ impl ScriptHarness {
         self.engine
             .execute_quick_action(
                 inline_script_step(body),
-                forge_runtime::QuickActionOrigin {
+                forge_engine::QuickActionOrigin {
                     builtin_id: "twitch".to_owned(),
                     label: "Quick".to_owned(),
                 },

@@ -716,7 +716,7 @@ mod tests {
 
         assert_eq!(
             failure_message(&telemetry.outcome).code(),
-            &engine_messages::STORAGE_FAILED
+            &forge_engine::STORAGE_FAILED
         );
     }
 }

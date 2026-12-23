@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
-use forge_registry::{RunContext, SubActionRegistry, SubActionRunner};
-use forge_runtime::{
+use forge_engine::{
     ActionCancelRegistry, ConditionGate, EngineTunables, ExecutionRequest, spawn_action_engine,
 };
+use forge_registry::{RunContext, SubActionRegistry, SubActionRunner};
 use forge_runtime::{
     CoreActionCancelRunner, CoreActionRunRunner, CoreArgsSetRunner, CoreLogicIfThenElseRunner,
     CoreLogicLoopRunner, CoreLogicSwitchCaseRunner,
@@ -89,9 +89,9 @@ async fn cancel_runner_aborts_a_live_in_flight_execution() {
     .unwrap();
 
     let (history, mut runs) = observed_history();
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
-        catalog: forge_runtime::Catalog::new(
+        catalog: forge_engine::Catalog::new(
             dp.action_repo(),
             dp.trigger_instance_repo(),
             dp.catalog_revision(),
@@ -101,7 +101,7 @@ async fn cancel_runner_aborts_a_live_in_flight_execution() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
 
     let target = ActionId::new();
@@ -160,9 +160,9 @@ async fn cancel_guard_deregisters_after_a_run_completes() {
     let cancel_registry = Arc::new(ActionCancelRegistry::new());
 
     let (history, mut runs) = observed_history();
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
-        catalog: forge_runtime::Catalog::new(
+        catalog: forge_engine::Catalog::new(
             dp.action_repo(),
             dp.trigger_instance_repo(),
             dp.catalog_revision(),
@@ -172,7 +172,7 @@ async fn cancel_guard_deregisters_after_a_run_completes() {
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
 
     let id = ActionId::new();
@@ -298,9 +298,9 @@ async fn a_run_cancelled_inside_a_composite_step_is_recorded_as_cancelled() {
         forge_bus::EventBusConfig::default(),
     );
     let (history, mut runs) = observed_history();
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
-        catalog: forge_runtime::Catalog::new(
+        catalog: forge_engine::Catalog::new(
             dp.action_repo(),
             dp.trigger_instance_repo(),
             dp.catalog_revision(),
@@ -310,7 +310,7 @@ async fn a_run_cancelled_inside_a_composite_step_is_recorded_as_cancelled() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
     let child = ActionId::new();
     dp.action_repo()

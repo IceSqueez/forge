@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::QueueMode;
 use forge_events::EventSubscription;
 use forge_registry::{RunContext, SubActionRunner};
-use forge_runtime::{FrozenRuntime, QueueMode};
+use forge_runtime::FrozenRuntime;
 use forge_storage::DataProvider;
 use forge_types::{ArgStack, EventId, Queue, QueueId, SubActionConfig, SubActionOutcome, Variant};
 use tempfile::TempDir;

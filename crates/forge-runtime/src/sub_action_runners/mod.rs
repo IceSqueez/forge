@@ -377,10 +377,10 @@ mod tests {
         CoreStringLengthRunner, CoreStringTrimRunner, CoreTimeAddRunner, CoreTimeDiffRunner,
         CoreTimeNowRunner, OsPorts, SCHEDULE_ACTION_KIND_ID,
     };
-    use crate::engine::condition::ConditionGate;
-    use crate::engine::engine_tunables::EngineTunables;
-    use crate::engine::triggers::TimerTickDescriptor;
     use crate::test_support::{frozen_core_runtime, sandboxed_backend};
+    use forge_engine::ConditionGate;
+    use forge_engine::EngineTunables;
+    use forge_engine::TimerTickDescriptor;
     use forge_events::test_support::NullPublisher;
 
     use forge_registry::{

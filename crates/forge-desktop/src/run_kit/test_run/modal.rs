@@ -1151,8 +1151,8 @@ fn row_status_from_done(done: &SubActionDone) -> RowStatus {
 #[cfg(test)]
 pub(crate) mod tests {
     use forge_components::Toasts;
+    use forge_engine::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
     use forge_registry::{RunContext, StepTimer, SubActionRegistry};
-    use forge_runtime::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
     use forge_storage::DataProvider;
     use forge_types::{
         Action, IntegrationId, SubActionConfig, SubActionTelemetry, UserText,
@@ -1230,7 +1230,7 @@ pub(crate) mod tests {
     async fn engine_over(
         provider: &Arc<dyn DataProvider>,
         sub_actions: SubActionRegistry,
-    ) -> (Engine, forge_runtime::ActionEngineHandle) {
+    ) -> (Engine, forge_engine::ActionEngineHandle) {
         let queue = provider
             .queue_repo()
             .get(forge_types::DEFAULT_QUEUE_ID)
@@ -1242,7 +1242,7 @@ pub(crate) mod tests {
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
         );
-        let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+        let engine = spawn_action_engine(forge_engine::ActionEngineParts {
             bus: Arc::clone(&bus),
             catalog: Catalog::new(
                 provider.action_repo(),
@@ -1254,7 +1254,7 @@ pub(crate) mod tests {
             sub_action_registry: Arc::new(sub_actions),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_bus::DateNamesHandle::default(),
-            config: forge_runtime::EngineTunables::default(),
+            config: forge_engine::EngineTunables::default(),
         });
         let scheduler = QueueScheduler::spawn(engine.clone(), Arc::clone(&bus), vec![queue]);
         (

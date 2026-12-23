@@ -16,8 +16,8 @@ pub(super) fn sends_order_sensitive_overlay(
 mod tests {
     use std::sync::Arc;
 
+    use forge_engine::{ConditionGate, EngineTunables};
     use forge_runtime::CoreLogicIfThenElseRunner;
-    use forge_runtime::{ConditionGate, EngineTunables};
     use forge_types::{SubActionConfig, Variant};
 
     use super::*;

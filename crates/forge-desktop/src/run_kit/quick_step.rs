@@ -30,11 +30,11 @@ mod tests {
     use std::sync::Arc;
 
     use forge_bus::EventBus;
+    use forge_engine::{ActionCancelRegistry, EngineError, spawn_action_engine};
     use forge_registry::{
         FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
         SubActionRegistry, SubActionRunner,
     };
-    use forge_runtime::{ActionCancelRegistry, EngineError, spawn_action_engine};
     use forge_storage::MockHistoryRepo;
     use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
@@ -116,7 +116,7 @@ mod tests {
         }
         let mut history = MockHistoryRepo::new();
         history.expect_save_batch().returning(|_| Ok(()));
-        spawn_action_engine(forge_runtime::ActionEngineParts {
+        spawn_action_engine(forge_engine::ActionEngineParts {
             bus: EventBus::new(
                 Arc::new(NullEventLogRepo),
                 forge_bus::EventBusConfig::default(),
@@ -127,7 +127,7 @@ mod tests {
             sub_action_registry: Arc::new(registry),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_bus::DateNamesHandle::default(),
-            config: forge_runtime::EngineTunables::default(),
+            config: forge_engine::EngineTunables::default(),
         })
     }
 

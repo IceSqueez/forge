@@ -266,14 +266,14 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use forge_audience_state::{spawn_live_viewer_aggregator, spawn_stream_live_signal};
-    use forge_events::{Event, EventSource};
-    use forge_registry::{SubActionRegistry, TriggerRegistry};
-    use forge_runtime::TIMER_TICK_KIND;
-    use forge_runtime::{
+    use forge_engine::TIMER_TICK_KIND;
+    use forge_engine::{
         ActionCancelRegistry, Catalog, CatchUpSettle, EngineError, EngineTunables, HandOff,
         QueueScheduler, ScheduledRunsParts, spawn_action_engine, spawn_scheduled_runs,
         spawn_timer_scheduler, spawn_trigger_evaluator,
     };
+    use forge_events::{Event, EventSource};
+    use forge_registry::{SubActionRegistry, TriggerRegistry};
     use forge_storage::MockActionRepo;
     use forge_storage::MockHistoryRepo;
     use forge_storage::MockTriggerInstanceRepo;
@@ -690,7 +690,7 @@ mod tests {
 
     fn handles_over(bus: Arc<EventBus>, intake: Intake) -> StopSequence {
         let catalog = stub_catalog();
-        let action_engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+        let action_engine = spawn_action_engine(forge_engine::ActionEngineParts {
             bus: Arc::clone(&bus),
             catalog: Arc::clone(&catalog),
             actions: Arc::new(MockActionRepo::new()),
@@ -698,7 +698,7 @@ mod tests {
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_bus::DateNamesHandle::default(),
-            config: forge_runtime::EngineTunables::default(),
+            config: forge_engine::EngineTunables::default(),
         });
         let scheduler = QueueScheduler::spawn(action_engine.clone(), Arc::clone(&bus), Vec::new());
         let trigger_evaluator = spawn_trigger_evaluator(

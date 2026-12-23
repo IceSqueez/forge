@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::Catalog;
 use forge_events::DONATION_RECEIVED_KIND;
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_registry::SubActionRegistry;
 use forge_runtime::{
-    Catalog, DonationAudience, DonationOverlayAudience, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY,
+    DonationAudience, DonationOverlayAudience, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY,
     OverlayFrameSink, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
 };
 use forge_storage::MockActionRepo;

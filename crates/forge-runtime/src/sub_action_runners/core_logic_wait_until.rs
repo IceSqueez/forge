@@ -162,7 +162,7 @@ impl SubActionRunner for CoreLogicWaitUntilRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EngineTunables;
+    use forge_engine::EngineTunables;
     use forge_events::test_support::NullPublisher;
 
     use forge_registry::CancelSignal;
@@ -222,7 +222,7 @@ mod tests {
 
         assert_eq!(
             *crate::test_support::failure::failure_message(&telemetry.outcome).code(),
-            engine_messages::CONDITION_FAILED,
+            forge_engine::CONDITION_FAILED,
         );
         assert!(out.is_none(), "a failed wait produces no arguments");
     }

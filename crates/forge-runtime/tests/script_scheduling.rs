@@ -8,12 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{CatchUpSettle, EngineError, ScheduledRunsHandle, SchedulingContext};
+use forge_engine::{MAX_SCHEDULE_DELAY, MIN_LATE_TOLERANCE};
 use forge_registry::{RunContext, SubActionRegistry};
-use forge_runtime::{
-    CatchUpSettle, EngineError, FrozenRuntime, RuntimeWiringParts, ScheduledRunsHandle,
-    SchedulingContext, ScriptCatalog,
-};
-use forge_runtime::{MAX_SCHEDULE_DELAY, MIN_LATE_TOLERANCE};
+use forge_runtime::{FrozenRuntime, RuntimeWiringParts, ScriptCatalog};
 use forge_script::{
     ActionScheduler, ScriptError, ScriptScheduleDue, ScriptSchedulePlacement, ScriptScheduleRequest,
 };
@@ -64,7 +62,7 @@ async fn fixed_clock_runtime(dp: Arc<dyn DataProvider>) -> FrozenRuntime {
     );
     common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
         date_names: forge_bus::DateNamesHandle::default(),
         clock: Arc::new(FixedClock),
         ..common::wiring_parts(dp, bus).await

@@ -53,7 +53,7 @@ pub(crate) fn timer_field_hints(
 
 #[cfg(test)]
 mod tests {
-    use forge_runtime::TimerTickDescriptor;
+    use forge_engine::TimerTickDescriptor;
     use forge_storage::Language;
     use forge_types::Variant;
 

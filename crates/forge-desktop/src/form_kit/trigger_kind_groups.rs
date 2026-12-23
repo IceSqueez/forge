@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn every_registered_trigger_kind_can_be_picked_when_creating_a_trigger() {
         let mut registry = forge_registry::TriggerRegistry::new();
-        forge_runtime::register_core_triggers(&mut registry).unwrap();
+        forge_engine::register_core_triggers(&mut registry).unwrap();
         forge_platform_twitch::register_twitch_triggers(&mut registry).unwrap();
         forge_platform_kick::register_kick_triggers(&mut registry).unwrap();
         forge_platform_youtube::register_youtube_triggers(&mut registry).unwrap();

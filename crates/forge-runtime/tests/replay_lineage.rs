@@ -6,14 +6,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{
+    ActionEngineHandle, CatchUpSettle, QueueAdmission, QueueSchedulerHandle, ScheduledRunsHandle,
+    SchedulerRequest, TriggerEvaluatorHandle,
+};
 use forge_events::EventSubscription;
 use forge_events::{Event, EventPublisher, EventSource};
 use forge_registry::SubActionRunner;
 use forge_runtime::ScriptRunInlineRunner;
-use forge_runtime::{
-    ActionEngineHandle, CatchUpSettle, QueueAdmission, QueueSchedulerHandle, RuntimeWiringParts,
-    ScheduledRunsHandle, SchedulerRequest, ScriptCatalog, TriggerEvaluatorHandle,
-};
+use forge_runtime::{RuntimeWiringParts, ScriptCatalog};
 use forge_storage::DataProvider;
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{ActionId, ArgStack, EventId, Queue, QueueId, Variant};
@@ -63,7 +64,7 @@ impl Harness {
         );
         let runtime = common::frozen_runtime(RuntimeWiringParts {
             paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-            config: forge_runtime::EngineTunables::default(),
+            config: forge_engine::EngineTunables::default(),
             date_names: forge_bus::DateNamesHandle::default(),
             clock: Arc::new(FixedClock),
             ..common::wiring_parts(dp, Arc::clone(&bus)).await

@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex};
 use crate::audience::chat_row::ChatBody;
 use forge_bus::EventBus;
 use forge_components::{FORGE_DEFAULT, InputEvent};
+use forge_engine::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
 use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRegistry, SubActionRunner,
 };
-use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
 use forge_storage::Language;
 use forge_storage::MockChatHistoryRepo;
 use forge_storage::MockHistoryRepo;
@@ -935,7 +935,7 @@ fn reply_recording_engine(sent: SentConfigs) -> ActionEngineHandle {
         .expect("one runner in a fresh registry");
     let mut history = MockHistoryRepo::new();
     history.expect_save_batch().returning(|_| Ok(()));
-    spawn_action_engine(forge_runtime::ActionEngineParts {
+    spawn_action_engine(forge_engine::ActionEngineParts {
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
@@ -946,7 +946,7 @@ fn reply_recording_engine(sent: SentConfigs) -> ActionEngineHandle {
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     })
 }
 

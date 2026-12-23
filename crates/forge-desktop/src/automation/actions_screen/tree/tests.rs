@@ -5,7 +5,7 @@ use gpui::MouseButton;
 use std::collections::HashMap;
 
 use forge_components::ThemeId;
-use forge_runtime::{TIMER_TICK_KIND, TimerTickDescriptor};
+use forge_engine::{TIMER_TICK_KIND, TimerTickDescriptor};
 use forge_storage::MockActionRepo;
 use forge_storage::MockQueueRepo;
 use forge_storage::MockSoundboardClipsRepo;

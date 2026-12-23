@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::{QueueAdmission, QueueScheduler, SchedulerRequest, spawn_action_engine};
 use forge_events::EventSubscription;
 use forge_events::{Event, EventSource, EventsError};
 use forge_registry::SubActionRegistry;
-use forge_runtime::{QueueAdmission, QueueScheduler, SchedulerRequest, spawn_action_engine};
 use forge_storage::DataProvider;
 use forge_types::{ActionId, ArgStack, SubActionStep};
 use tempfile::TempDir;
@@ -109,9 +109,9 @@ async fn spawn_pipeline() -> PipelineFixture {
         Arc::new(NullEventLogRepo),
         forge_bus::EventBusConfig::default(),
     );
-    let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
         bus: Arc::clone(&bus),
-        catalog: forge_runtime::Catalog::new(
+        catalog: forge_engine::Catalog::new(
             dp.action_repo(),
             dp.trigger_instance_repo(),
             dp.catalog_revision(),
@@ -119,9 +119,9 @@ async fn spawn_pipeline() -> PipelineFixture {
         actions: dp.action_repo(),
         history: dp.history_repo(),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
-        cancel_registry: Arc::new(forge_runtime::ActionCancelRegistry::new()),
+        cancel_registry: Arc::new(forge_engine::ActionCancelRegistry::new()),
         date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_runtime::EngineTunables::default(),
+        config: forge_engine::EngineTunables::default(),
     });
     let scheduler = QueueScheduler::spawn(engine, Arc::clone(&bus), vec![queue]);
 

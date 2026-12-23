@@ -11,7 +11,6 @@ use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_globals_shared::{AMOUNT, GLOBAL_BY_NAME, global_name};
-use crate::engine::engine_messages;
 use crate::sub_action_runners::global_mutation::GlobalMutation;
 use crate::sub_action_runners::step_messages;
 
@@ -92,7 +91,7 @@ impl SubActionRunner for CoreGlobalsIncrementRunner {
         };
         let outcome = match mutation.increment(&name, amount).await {
             Ok(_increment) => SubActionOutcome::Success,
-            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(forge_engine::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

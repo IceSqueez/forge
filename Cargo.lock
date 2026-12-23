@@ -2593,6 +2593,7 @@ name = "forge-conformance"
 version = "0.7.9"
 dependencies = [
  "flate2",
+ "forge-engine",
  "forge-events",
  "forge-host",
  "forge-hotkey",
@@ -2636,6 +2637,7 @@ dependencies = [
  "forge-discord",
  "forge-donatello",
  "forge-durable",
+ "forge-engine",
  "forge-events",
  "forge-host",
  "forge-hotkey",
@@ -2765,6 +2767,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-engine"
+version = "0.7.9"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "forge-audience-state",
+ "forge-bus",
+ "forge-events",
+ "forge-integration-lifecycle",
+ "forge-net",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-script",
+ "forge-storage",
+ "forge-storage-sqlite",
+ "forge-test-support",
+ "forge-types",
+ "futures-util",
+ "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+]
+
+[[package]]
 name = "forge-events"
 version = "0.7.9"
 dependencies = [
@@ -2789,6 +2820,7 @@ dependencies = [
  "forge-discord",
  "forge-donatello",
  "forge-emotes",
+ "forge-engine",
  "forge-events",
  "forge-host",
  "forge-hotkey",
@@ -3136,11 +3168,11 @@ dependencies = [
 name = "forge-runtime"
 version = "0.7.9"
 dependencies = [
- "arc-swap",
  "async-trait",
  "base64 0.23.1",
  "forge-audience-state",
  "forge-bus",
+ "forge-engine",
  "forge-events",
  "forge-integration-lifecycle",
  "forge-net",
@@ -3159,13 +3191,11 @@ dependencies = [
  "rand 0.10.5",
  "regex",
  "reqwest",
- "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "time",
  "tokio",
- "tokio-stream",
  "tracing",
  "ulid",
  "wiremock",
@@ -3203,6 +3233,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "forge-bus",
+ "forge-engine",
  "forge-events",
  "forge-net",
  "forge-overlay",

@@ -9,8 +9,8 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::event_payload::PAYLOAD;
-use crate::engine::triggers::EVENT_NAME_KEY;
 use crate::sub_action_runners::step_messages;
+use forge_engine::EVENT_NAME_KEY;
 
 const EMIT_EVENT_KIND_ID: &str = "script.emit_event";
 

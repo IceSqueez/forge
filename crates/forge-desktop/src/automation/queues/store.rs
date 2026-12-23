@@ -2,7 +2,7 @@ use super::{QueueListing, QueueRow, SERIAL_CONCURRENCY};
 use crate::run_kit::engine_failure::engine_failure;
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::tr;
-use forge_runtime::{QueueApplyError, QueueMode, QueueSchedulerHandle};
+use forge_engine::{QueueApplyError, QueueMode, QueueSchedulerHandle};
 use forge_storage::{ActionRepo, QueueRepo};
 use std::sync::Arc;
 

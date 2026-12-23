@@ -23,6 +23,7 @@ forge-types = { path = "../forge-types" }
 forge-registry = { path = "../forge-registry", optional = true }
 forge-events = { path = "../forge-events" }
 forge-bus = { path = "../forge-bus" }
+forge-engine = { path = "../forge-engine" }
 forge-runtime = { path = "../forge-runtime" }
 forge-storage = { path = "../forge-storage" }
 forge-overlay = { path = "../forge-overlay" }

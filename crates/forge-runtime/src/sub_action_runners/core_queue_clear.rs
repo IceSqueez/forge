@@ -7,7 +7,7 @@ use forge_types::{ArgStack, QueueId, SubActionConfig, SubActionOutcome, SubActio
 
 use super::core_queue_shared::QUEUE;
 use crate::sub_action_runners::step_messages;
-use crate::{ClearMode, QueueSchedulerHandle};
+use forge_engine::{ClearMode, QueueSchedulerHandle};
 
 const KEEP_CURRENT: ToggleField = ToggleField {
     key: "keep_current",

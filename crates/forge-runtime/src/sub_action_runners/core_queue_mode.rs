@@ -7,7 +7,7 @@ use forge_types::{ArgStack, QueueId, SubActionConfig, SubActionOutcome, SubActio
 
 use super::core_queue_shared::{QUEUE, QUEUE_SPEC};
 use crate::sub_action_runners::step_messages;
-use crate::{QueueMode, QueueSchedulerHandle};
+use forge_engine::{QueueMode, QueueSchedulerHandle};
 
 #[derive(Clone, Copy)]
 struct StepCopy {

@@ -16,9 +16,9 @@ use forge_components::{
     KeyActivated, SearchState, TextArea, TextInput, ToastKind, fmt_display_relative, fmt_number,
     icon, overlay, page_frame, primary_button_with_icon, tr,
 };
+use forge_engine::ActionDetail;
 use forge_overlay::OverlayKindRegistry;
 use forge_registry::{SubActionRegistry, TriggerCategory, TriggerRegistry};
-use forge_runtime::ActionDetail;
 use forge_storage::{ActionRepo, ActionTelemetry, SettingsRepo, StorageError, TriggerInstanceRepo};
 use forge_types::{Action, ActionId, ExecutionOutcome, QueueId, TriggerInstanceId};
 use gpui::FocusHandle;

@@ -4,7 +4,6 @@ use forge_registry::{
 use forge_storage::{GlobalsRepo, StorageError, UserGlobalKey, UserGlobalsRepo};
 use forge_types::{ArgStack, MessageRef, PlatformId, Variant, variable_references};
 
-use crate::engine::engine_messages;
 use crate::sub_action_runners::step_messages;
 
 const SINGLE_BROADCASTER_NAMESPACE: &str = "local";
@@ -95,7 +94,7 @@ pub(super) async fn user_global_key(
             user_globals
                 .adopt_login(platform, &viewer_id, login)
                 .await
-                .map_err(engine_messages::storage_failed)?;
+                .map_err(forge_engine::storage_failed)?;
             Ok(UserGlobalKey::for_viewer(
                 broadcaster_id,
                 platform,
@@ -127,7 +126,7 @@ pub(super) async fn read_user_global(
             let stored = user_globals
                 .get(&viewer_key)
                 .await
-                .map_err(engine_messages::storage_failed)?;
+                .map_err(forge_engine::storage_failed)?;
             if stored.is_some() || !platform.issues_unique_logins() {
                 return Ok(stored);
             }
@@ -141,7 +140,7 @@ pub(super) async fn read_user_global(
     user_globals
         .get(&login_key)
         .await
-        .map_err(engine_messages::storage_failed)
+        .map_err(forge_engine::storage_failed)
 }
 
 async fn resolve_viewer(
@@ -170,7 +169,7 @@ async fn resolve_viewer(
     let found = user_globals
         .find_viewer(login, principal_platform)
         .await
-        .map_err(engine_messages::storage_failed)?;
+        .map_err(forge_engine::storage_failed)?;
     Ok(match found {
         Some((platform, viewer_id)) => ViewerResolution::Viewer {
             platform,

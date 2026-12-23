@@ -13,7 +13,6 @@ use forge_types::{
 use super::core_users_shared::{
     USER_LOGIN, VAR_NAME, read_user_global, resolve_broadcaster_id, resolve_user_login,
 };
-use crate::engine::engine_messages;
 
 const INTO_VAR_KEY: &str = "into_var";
 
@@ -130,10 +129,7 @@ impl SubActionRunner for CoreUsersGetVarRunner {
             match resolve_broadcaster_id(ctx.arg_stack, self.globals.as_ref()).await {
                 Ok(broadcaster_id) => broadcaster_id,
                 Err(e) => {
-                    return (
-                        timer.failed(engine_messages::storage_failed(e).into()),
-                        None,
-                    );
+                    return (timer.failed(forge_engine::storage_failed(e).into()), None);
                 }
             };
 

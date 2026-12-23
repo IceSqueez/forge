@@ -49,6 +49,7 @@ forge-registry = { path = "../forge-registry" }
 forge-bus = { path = "../forge-bus" }
 forge-audience-state = { path = "../forge-audience-state" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
+forge-engine = { path = "../forge-engine" }
 forge-runtime = { path = "../forge-runtime" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }

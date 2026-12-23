@@ -19,6 +19,7 @@ forge-platform-kick = { path = "../forge-platform-kick" }
 forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-platform-youtube = { path = "../forge-platform-youtube" }
 forge-registry = { path = "../forge-registry" }
+forge-engine = { path = "../forge-engine" }
 forge-runtime = { path = "../forge-runtime" }
 forge-vtube = { path = "../forge-vtube" }
 

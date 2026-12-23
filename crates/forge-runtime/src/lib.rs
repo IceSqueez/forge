@@ -1,5 +1,4 @@
 mod donations;
-mod engine;
 mod message_catalog;
 mod overlays;
 mod runtime_builder;
@@ -12,37 +11,6 @@ mod test_support;
 pub use donations::{
     DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
 };
-pub use engine::action_cancel::ActionCancelRegistry;
-pub use engine::action_engine::{
-    ActionEngineHandle, ActionEngineParts, ExecutionRequest, PendingQuickAction,
-    spawn_action_engine,
-};
-pub use engine::catalog::Catalog;
-pub use engine::chain::{ChainEngine, ChainRun};
-pub use engine::condition::ConditionGate;
-pub use engine::engine_messages::script_input_failure;
-pub use engine::engine_tunables::EngineTunables;
-pub use engine::error::EngineError;
-pub use engine::queue_depth::{
-    QueueDepth, QueueDepthWatch, QueueDepths, QueueRunning, RunningAction,
-};
-pub use engine::queue_scheduler::{
-    MAX_PENDING_PER_QUEUE, MembershipOutcome, QueueAdmission, QueueIntake, QueueMode,
-    QueueModeChanged, QueueProcessing, QueueRuntimeState, QueueScheduler, QueueSchedulerHandle,
-    SchedulerRequest,
-};
-pub use engine::run_history::RUN_HISTORY;
-pub use engine::run_watch::{RunCanceller, RunCompletion, RunEnd, WatchedRun};
-pub use engine::scheduled_runs::{
-    CatchUpSettle, HandOff, ScheduleDue, ScheduleRequest, ScheduledRunsHandle, ScheduledRunsParts,
-    SchedulingContext, WaitingForQueueWatch, WaitingRuns, spawn_scheduled_runs,
-};
-pub use engine::timer_scheduler::{TimerSchedulerHandle, spawn_timer_scheduler};
-pub use engine::trigger_evaluator::TRIGGER_EVALUATOR;
-pub use engine::trigger_evaluator::{
-    COMMAND_LINE_TARGET, TriggerEvaluatorHandle, spawn_trigger_evaluator,
-};
-pub use engine::triggers::register_core_triggers;
 pub use message_catalog::CORE_MESSAGES;
 pub use overlays::chat_avatars::{
     ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar, WAITING_AVATARS_CAPACITY,
@@ -83,29 +51,6 @@ pub use sub_action_runners::step_settings::CORE_HTTP_ALLOW_LOCAL;
 pub use sub_action_runners::{register_core_sub_actions, register_scheduled_run_sub_actions};
 
 pub use donations::CatchUpWaker;
-pub use engine::action_authoring::{ActionDetail, ActionSummary, ActionsService};
-pub use engine::action_engine::QuickActionOrigin;
-pub use engine::catalog::CatalogBinding;
-pub use engine::catalog::CatalogSnapshot;
-pub use engine::chain::ChainScope;
-pub use engine::dashboard::{DashboardStats, compute_stats};
-pub use engine::queue_scheduler::ClearMode;
-pub use engine::queue_scheduler::QueueSchedulerStart;
-pub use engine::queue_service::{QueueApplyError, QueueService};
-pub use engine::scheduled_runs::ScheduleIntent;
-pub use engine::scheduled_runs::ScheduledPlacement;
-pub use engine::scheduled_runs::ScriptScheduling;
-pub use engine::scheduled_runs::{
-    CATCH_UP_SETTLE_LIMIT, MAX_LATE_TOLERANCE, MAX_PENDING_SCHEDULED_RUNS,
-    MAX_PENDING_SCHEDULED_RUNS_PER_ACTION, MAX_SCHEDULE_DELAY, MAX_SCHEDULE_KEY_CHARS,
-    MAX_SCHEDULED_ARGS_BYTES, MIN_LATE_TOLERANCE, MIN_SCHEDULE_DELAY, SCHEDULED_AT_VARIABLE,
-    SCHEDULED_DUE_AT_VARIABLE, SCHEDULED_KEY_VARIABLE, SCHEDULED_LATE_SECONDS_VARIABLE,
-    SCHEDULED_RUN_DUE_KIND, WALL_CLOCK_RECHECK,
-};
-pub use engine::triggers::{
-    DonationReceivedDescriptor, TIMER_TICK_KIND, TimerSchedule, TimerTickDescriptor,
-    timer_every_message,
-};
 pub use overlays::overlay_service::OVERLAY_TEST_FIRE_KIND;
 pub use overlays::overlay_service::OverlaySendOptions;
 pub use overlays::overlay_wiring::{

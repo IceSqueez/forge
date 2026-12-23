@@ -1017,6 +1017,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-engine"
+version = "0.7.9"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "forge-audience-state",
+ "forge-bus",
+ "forge-events",
+ "forge-integration-lifecycle",
+ "forge-net",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-script",
+ "forge-storage",
+ "forge-types",
+ "futures-util",
+ "rand 0.10.2",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-events"
 version = "0.7.9"
 dependencies = [
@@ -1242,11 +1268,11 @@ dependencies = [
 name = "forge-runtime"
 version = "0.7.9"
 dependencies = [
- "arc-swap",
  "async-trait",
  "base64 0.23.1",
  "forge-audience-state",
  "forge-bus",
+ "forge-engine",
  "forge-events",
  "forge-integration-lifecycle",
  "forge-net",
@@ -1261,7 +1287,6 @@ dependencies = [
  "futures-util",
  "rand 0.10.2",
  "regex",
- "serde",
  "serde_json",
  "thiserror",
  "time",
@@ -1297,6 +1322,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "forge-bus",
+ "forge-engine",
  "forge-events",
  "forge-overlay",
  "forge-runtime",

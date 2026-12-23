@@ -12,10 +12,10 @@ use forge_storage::{GlobalsRepo, SettingsRepo};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 use time::OffsetDateTime;
 
-use crate::engine::scheduled_runs::SchedulingContext;
 use crate::sub_action_runners::global_mutation::RuntimeScriptGlobals;
 use crate::sub_action_runners::script_catalog::{SCRIPT_PANIC_ERROR_TYPE, ScriptCatalog};
 use crate::sub_action_runners::step_messages;
+use forge_engine::SchedulingContext;
 
 const INLINE_SCRIPT_KIND_ID: &str = "script.run.inline";
 

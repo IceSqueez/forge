@@ -21,7 +21,7 @@ use forge_components::{
     Icon, InputEvent, OverflowRevealingFocus, PushToast, SearchState, Spacing, TextInput,
     ToastKind, empty_state, fmt_uptime, focus_inside_modal, page_frame, spacing, tr,
 };
-use forge_runtime::{
+use forge_engine::{
     MembershipOutcome, QueueIntake, QueueMode, QueueProcessing, QueueSchedulerHandle, QueueService,
     RunningAction,
 };
@@ -632,7 +632,7 @@ impl QueuesView {
             &self.rt_handle,
             async move {
                 scheduler
-                    .clear(id, forge_runtime::ClearMode::KeepCurrent)
+                    .clear(id, forge_engine::ClearMode::KeepCurrent)
                     .await
                     .map_err(engine_failure)
             },

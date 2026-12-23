@@ -11,7 +11,6 @@ use forge_types::{
 };
 
 use super::core_globals_shared::{GLOBAL_BY_NAME, global_name};
-use crate::engine::engine_messages;
 
 const INTO_ARG_KEY: &str = "into_arg";
 
@@ -104,7 +103,7 @@ impl SubActionRunner for CoreGlobalsGetRunner {
                 (SubActionOutcome::Success, Some(new_stack))
             }
             Err(e) => (
-                SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
+                SubActionOutcome::Failed(forge_engine::storage_failed(e).into()),
                 None,
             ),
         };

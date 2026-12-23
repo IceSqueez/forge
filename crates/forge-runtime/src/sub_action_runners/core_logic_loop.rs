@@ -14,9 +14,8 @@ use forge_types::{
 };
 
 use super::core_logic_shared::{cancelled_child, chain_at, retag};
-use crate::ConditionGate;
-use crate::engine::engine_messages;
 use crate::sub_action_runners::step_messages;
+use forge_engine::ConditionGate;
 
 const MAX_COUNT: i64 = 1000;
 const DEFAULT_COUNT: i64 = 1;
@@ -295,7 +294,7 @@ impl SubActionRunner for CoreLogicLoopRunner {
                         Ok(false) => break,
                         Err(e) => {
                             exit_reason = "failed";
-                            failure = Some(engine_messages::condition_failed(e).into());
+                            failure = Some(forge_engine::condition_failed(e).into());
                             break;
                         }
                     }

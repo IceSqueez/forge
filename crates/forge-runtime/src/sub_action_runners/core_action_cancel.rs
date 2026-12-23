@@ -9,8 +9,8 @@ use forge_registry::{
 use forge_types::{ActionId, ArgStack, SubActionConfig, SubActionTelemetry, Variant};
 
 use super::core_action_shared::ACTION_ID_KEY;
-use crate::engine::action_cancel::ActionCancelRegistry;
 use crate::sub_action_runners::step_messages;
+use forge_engine::ActionCancelRegistry;
 
 const ACTION: BlankableSelectField<ActionId> =
     BlankableSelectField::new(ACTION_ID_KEY, "Action", ACTION_OPTIONS_KEY);

@@ -2,9 +2,10 @@ use forge_components::{
     ActivePresentation, InputEvent, Picker, PickerEvent, PickerItem, PickerLabels, TextInput,
     VariablePicker, VariablePickerEvent, VariablePickerLabels, tr,
 };
+use forge_engine::ActionSummary;
 use forge_overlay::OverlayConfig;
 use forge_registry::ScopedVariable;
-use forge_runtime::{ActionSummary, WiringTarget};
+use forge_runtime::WiringTarget;
 use forge_types::{ActionId, QueueId};
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*};
 use time::OffsetDateTime;

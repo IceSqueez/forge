@@ -1,4 +1,4 @@
-use crate::engine::error::EngineError;
+use forge_engine::EngineError;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -10,8 +10,7 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant};
 
 use super::core_logic_shared::{chain_at, propagate, retag};
-use crate::ConditionGate;
-use crate::engine::engine_messages;
+use forge_engine::ConditionGate;
 
 const BRANCH_TAKEN_VAR: &str = "branch.taken";
 
@@ -114,10 +113,7 @@ impl SubActionRunner for CoreLogicIfThenElseRunner {
             Ok(value) => value,
             Err(EngineError::UndefinedVariables { .. }) if undefined_is_false => false,
             Err(e) => {
-                return (
-                    timer.failed(engine_messages::condition_failed(e).into()),
-                    None,
-                );
+                return (timer.failed(forge_engine::condition_failed(e).into()), None);
             }
         };
 
@@ -147,10 +143,7 @@ impl SubActionRunner for CoreLogicIfThenElseRunner {
                 );
                 (timer.finish(outcome), Some(stack))
             }
-            Err(e) => (
-                timer.failed(engine_messages::condition_failed(e).into()),
-                None,
-            ),
+            Err(e) => (timer.failed(forge_engine::condition_failed(e).into()), None),
         }
     }
 }

@@ -10,7 +10,6 @@ use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_globals_shared::{AMOUNT, GLOBAL_BY_NAME, global_name};
-use crate::engine::engine_messages;
 use crate::sub_action_runners::step_messages;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&GLOBAL_BY_NAME, &AMOUNT]);
@@ -92,7 +91,7 @@ impl SubActionRunner for CoreGlobalsDecrementRunner {
                 );
                 SubActionOutcome::Success
             }
-            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(forge_engine::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use forge_engine::compute_stats;
 use forge_registry::TriggerRegistry;
-use forge_runtime::compute_stats;
 use forge_storage::{DataProvider, GlobalsRepo};
 use gpui::{AsyncApp, Entity};
 

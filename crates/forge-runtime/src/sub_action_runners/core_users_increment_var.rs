@@ -12,7 +12,6 @@ use super::core_globals_shared::AMOUNT;
 use super::core_users_shared::{
     USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login, user_global_key,
 };
-use crate::engine::engine_messages;
 use crate::sub_action_runners::step_messages;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&USER_LOGIN, &VAR_NAME, &AMOUNT]);
@@ -89,10 +88,7 @@ impl SubActionRunner for CoreUsersIncrementVarRunner {
             match resolve_broadcaster_id(ctx.arg_stack, self.globals.as_ref()).await {
                 Ok(broadcaster_id) => broadcaster_id,
                 Err(e) => {
-                    return (
-                        timer.failed(engine_messages::storage_failed(e).into()),
-                        None,
-                    );
+                    return (timer.failed(forge_engine::storage_failed(e).into()), None);
                 }
             };
 
@@ -114,7 +110,7 @@ impl SubActionRunner for CoreUsersIncrementVarRunner {
             Err(StorageError::TypeMismatch { .. }) => {
                 SubActionOutcome::Failed(step_messages::user_variable_not_numeric().into())
             }
-            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(forge_engine::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

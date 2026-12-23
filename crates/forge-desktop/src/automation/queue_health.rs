@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use forge_events::Event;
-use forge_runtime::{
+use forge_engine::{
     QueueDepth, QueueDepths, QueueMode, QueueModeChanged, QueueRunning, RunningAction,
 };
+use forge_events::Event;
 use forge_types::QueueId;
 
 pub(crate) struct QueueHealth {

@@ -6,7 +6,7 @@ use forge_components::{
     Confirm, ConfirmTone, ForgePalette, PushToast, ToastKind, confirm_modal, fmt_duration, overlay,
     tr,
 };
-use forge_runtime::ActionEngineHandle;
+use forge_engine::ActionEngineHandle;
 use forge_types::SubActionStep;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, prelude::*};
 
@@ -88,7 +88,7 @@ impl ChatModeration {
             crate::run_kit::quick_step::run_quick_step(
                 engine,
                 step,
-                forge_runtime::QuickActionOrigin { builtin_id, label },
+                forge_engine::QuickActionOrigin { builtin_id, label },
             )
             .await
         });

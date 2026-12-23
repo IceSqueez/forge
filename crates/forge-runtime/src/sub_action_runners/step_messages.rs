@@ -1,6 +1,5 @@
 use forge_script::ScriptError;
 
-use crate::engine::engine_messages;
 use forge_types::{
     MessageArg, MessageCode, MessageRef, TriggerInstanceId, UpstreamDetail, VariantKind,
     VerbatimText,
@@ -408,12 +407,12 @@ pub(crate) fn script_not_found(name: &str) -> MessageRef {
 }
 
 pub(crate) fn script_failed(name: &str, error: &ScriptError) -> MessageRef {
-    engine_messages::script_input_failure(error)
+    forge_engine::script_input_failure(error)
         .unwrap_or_else(|| with_cause(SCRIPT_FAILED, error).with_arg(NAME_ARG, verbatim(name)))
 }
 
 pub(crate) fn inline_script_failed(error: &ScriptError) -> MessageRef {
-    engine_messages::script_input_failure(error)
+    forge_engine::script_input_failure(error)
         .unwrap_or_else(|| with_cause(INLINE_SCRIPT_FAILED, error))
 }
 

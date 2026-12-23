@@ -10,7 +10,7 @@ use forge_components::{
     menu_button, menu_divider, menu_item, radius, scaled, spacing, spinner, tooltip_builder, tr,
     with_alpha, wrap_grid,
 };
-use forge_runtime::{MAX_PENDING_PER_QUEUE, QueueMode};
+use forge_engine::{MAX_PENDING_PER_QUEUE, QueueMode};
 use forge_types::DEFAULT_QUEUE_ID;
 use gpui::prelude::*;
 use gpui::{

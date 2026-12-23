@@ -11,7 +11,6 @@ use forge_types::{
 };
 
 use super::core_trigger_shared::{TRIGGER, TRIGGER_SPEC};
-use crate::engine::engine_messages;
 use crate::sub_action_runners::step_messages;
 
 #[derive(Clone, Copy)]
@@ -102,7 +101,7 @@ impl CoreTriggerStateRunner {
             Ok(false) => SubActionOutcome::Failed(
                 step_messages::unknown_trigger_instance(instance_id).into(),
             ),
-            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(forge_engine::storage_failed(e).into()),
         }
     }
 }

@@ -2,7 +2,7 @@ use super::IntegrationDetail;
 use crate::integrations::builtin_sections::StepClick;
 use crate::integrations::integration_quick_actions::enqueue_builtin_step;
 use forge_components::{PushToast, ToastKind, tr};
-use forge_runtime::QuickActionOrigin;
+use forge_engine::QuickActionOrigin;
 use gpui::Context;
 
 impl IntegrationDetail {

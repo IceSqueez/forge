@@ -9,9 +9,9 @@ use forge_components::{
     apply_interface_zoom, card, client_corners, icon, primary_button, radius, secondary_button,
     spacing, toast_layer, tr, window_frame,
 };
+use forge_engine::QueueDepthWatch;
 use forge_events::EventSubscription;
 use forge_platform_core::PlatformEndpoints;
-use forge_runtime::QueueDepthWatch;
 use forge_storage::CredentialsKeyLoss;
 use futures_util::StreamExt as _;
 use gpui::{

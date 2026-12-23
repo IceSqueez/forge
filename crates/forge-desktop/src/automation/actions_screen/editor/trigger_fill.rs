@@ -21,7 +21,7 @@ const FILL_IDS: TriggerFillIds = TriggerFillIds {
 pub(super) struct TriggerFillDeps {
     pub(super) editor: WeakEntity<ActionEditor>,
     pub(super) trigger_registry: Arc<TriggerRegistry>,
-    pub(super) actions_service: Arc<forge_runtime::ActionsService>,
+    pub(super) actions_service: Arc<forge_engine::ActionsService>,
     pub(super) rt_handle: tokio::runtime::Handle,
 }
 

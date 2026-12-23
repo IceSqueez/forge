@@ -6,8 +6,8 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 
-use crate::engine::scheduled_runs::ScheduledRunsHandle;
 use crate::sub_action_runners::step_messages;
+use forge_engine::ScheduledRunsHandle;
 
 pub const CANCEL_SCHEDULED_KIND_ID: &str = "core.action.cancel_scheduled";
 

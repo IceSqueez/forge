@@ -10,7 +10,6 @@ use forge_storage::{GlobalsRepo, StorageError};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_globals_shared::{GLOBAL_BY_NAME, global_name};
-use crate::engine::engine_messages;
 use crate::sub_action_runners::step_messages;
 
 const UNBOUNDED_LENGTH: i64 = 0;
@@ -119,7 +118,7 @@ impl SubActionRunner for CoreGlobalsArrayAppendRunner {
             Err(StorageError::TypeMismatch { actual, .. }) => {
                 SubActionOutcome::Failed(step_messages::global_not_array(&actual).into())
             }
-            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(forge_engine::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

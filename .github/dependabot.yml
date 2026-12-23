@@ -14,7 +14,9 @@ updates:
       - dependency-name: gpui_platform
 
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/setup-rust-cached
     schedule:
       interval: weekly
       day: monday

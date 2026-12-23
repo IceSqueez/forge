@@ -124,7 +124,7 @@ impl MoneyAmount {
     }
 }
 
-pub fn format_money(micros: u64, currency: &str) -> String {
+fn format_money(micros: u64, currency: &str) -> String {
     let code = currency.trim().to_ascii_uppercase();
     let units = major_units_text(micros);
     match currency_symbol(&code) {

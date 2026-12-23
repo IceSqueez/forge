@@ -1,16 +1,9 @@
 use thiserror::Error;
 
 use crate::message::MessageCode;
-use crate::variant::VariantKind;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TypesError {
-    #[error("type mismatch: expected {expected}, got {actual}")]
-    TypeMismatch {
-        expected: VariantKind,
-        actual: VariantKind,
-    },
-
     #[error("invalid float: {reason}")]
     InvalidFloat { reason: &'static str },
 

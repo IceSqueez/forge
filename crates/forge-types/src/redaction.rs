@@ -2,7 +2,7 @@ use std::fmt;
 
 pub const REDACTION_STAMP: &str = "<redacted";
 
-pub const REDACTION_MARKER: &str = "<redacted>";
+const REDACTION_MARKER: &str = "<redacted>";
 
 pub struct Redacted;
 

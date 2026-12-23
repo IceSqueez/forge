@@ -67,7 +67,7 @@ pub use message::{
     NO_CHAT_PLATFORM_ENABLED, NO_WHISPER_PLATFORM_ENABLED, UNKNOWN_CHAT_TARGET, UPSTREAM_FAILURE,
     UpstreamDetail, UserText, VerbatimText, WHISPERS_UNSUPPORTED,
 };
-pub use money::{CurrencyCode, MICROS_PER_MAJOR_UNIT, MoneyAmount, format_money};
+pub use money::{CurrencyCode, MICROS_PER_MAJOR_UNIT, MoneyAmount};
 pub use output_device::OutputDevice;
 pub use permission_rung::PermissionRung;
 pub use platform::{
@@ -76,7 +76,7 @@ pub use platform::{
 pub use platform_scope::PlatformScope;
 pub use queue::Queue;
 pub use recover_lock::{RecoverMutex, RecoverRwLock};
-pub use redaction::{REDACTION_MARKER, REDACTION_STAMP, Redacted, RedactedText};
+pub use redaction::{REDACTION_STAMP, Redacted, RedactedText};
 pub use script::{ScriptContract, ScriptInput};
 pub use secret::{ClipCapability, OAuthToken, OverlayCredential, RemoteClipId, Secret};
 pub use shared::Shared;

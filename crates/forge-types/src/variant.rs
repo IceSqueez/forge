@@ -188,10 +188,6 @@ impl Variant {
         matches!(self, Self::String(_))
     }
 
-    pub fn is_array(&self) -> bool {
-        matches!(self, Self::Array(_))
-    }
-
     pub fn is_object(&self) -> bool {
         matches!(self, Self::Object(_))
     }

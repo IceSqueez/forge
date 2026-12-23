@@ -122,3 +122,54 @@ impl TwitchError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_twitch_send_failure_is_unconfirmed_only_when_the_reply_left_its_fate_open() {
+        let detail = || "x".to_owned();
+        for (error, delivery) in [
+            (
+                TwitchError::SendUnconfirmed(detail()),
+                FailedDelivery::Unconfirmed,
+            ),
+            (
+                TwitchError::Transport(detail()),
+                FailedDelivery::Unconfirmed,
+            ),
+            (
+                TwitchError::UndecodableResponse(detail()),
+                FailedDelivery::Unconfirmed,
+            ),
+            (
+                TwitchError::Platform(PlatformError::Network { reason: detail() }),
+                FailedDelivery::Unconfirmed,
+            ),
+            (
+                TwitchError::Platform(PlatformError::QuotaExhausted),
+                FailedDelivery::NotDelivered,
+            ),
+            (
+                TwitchError::SendFailed(detail()),
+                FailedDelivery::NotDelivered,
+            ),
+            (
+                TwitchError::MessageForbidden(detail()),
+                FailedDelivery::NotDelivered,
+            ),
+            (
+                TwitchError::MessageDropped {
+                    code: detail(),
+                    message: detail(),
+                },
+                FailedDelivery::NotDelivered,
+            ),
+            (TwitchError::RateLimited, FailedDelivery::NotDelivered),
+            (TwitchError::ReauthRequired, FailedDelivery::NotDelivered),
+        ] {
+            assert_eq!(error.failed_delivery(), delivery, "{error:?}");
+        }
+    }
+}

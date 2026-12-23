@@ -463,10 +463,12 @@ mod tests {
                 role: forge_events::SenderRole::Bot,
                 login: "forgebot".to_owned(),
             }),
+            message_id: None,
         };
         let send_failed = ChatSendFailed {
             channel: "kick".to_owned(),
             error: "rate limited".to_owned(),
+            delivery: forge_events::FailedDelivery::NotDelivered,
         };
         let matched = CommandMatched {
             command: "!so".to_owned(),
@@ -850,6 +852,7 @@ mod tests {
                 RuntimeEvent::ChatSendFailed(ChatSendFailed {
                     channel: "kick".to_owned(),
                     error: "x".to_owned(),
+                    delivery: forge_events::FailedDelivery::NotDelivered,
                 }),
                 true,
             ),

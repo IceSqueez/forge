@@ -504,6 +504,7 @@ mod tests {
                     message: message.to_owned(),
                     reply_to_message_id: None,
                     sent_as: None,
+                    message_id: None,
                 }
                 .into_event(source, None),
             );

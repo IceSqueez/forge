@@ -299,14 +299,14 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_delivered_message_publishes_its_attempt_then_chat_send_caused_by_the_run() {
+    async fn run_against(
+        status: reqwest::StatusCode,
+        body: serde_json::Value,
+    ) -> (EventId, Vec<forge_events::Event>) {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/liveChat/messages"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({"kind": "x"})),
-            )
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
             .mount(&server)
             .await;
         let runner = runner_on(&server);
@@ -321,65 +321,90 @@ mod tests {
             )
             .await;
 
-        let line = json!({ "channel": "youtube", "message": "Welcome viewer42!" });
+        (parent, publisher.events())
+    }
+
+    #[tokio::test]
+    async fn a_delivered_message_publishes_its_attempt_then_chat_send_caused_by_the_attempt() {
+        let (parent, events) = run_against(
+            reqwest::StatusCode::OK,
+            json!({ "kind": "youtube#liveChatMessage", "id": "yt-msg-1" }),
+        )
+        .await;
+
+        let observed: Vec<_> = events
+            .iter()
+            .map(|event| {
+                (
+                    event.source,
+                    event.kind.as_str(),
+                    event.payload.clone(),
+                    event.caused_by,
+                )
+            })
+            .collect();
         assert_eq!(
-            published(&publisher),
+            observed,
             vec![
                 (
                     EventSource::YouTube,
-                    "chat.send.attempt".to_owned(),
-                    line.clone(),
+                    "chat.send.attempt",
+                    json!({ "channel": "youtube", "message": "Welcome viewer42!", "sent_as": "streamer" }),
                     Some(parent),
                 ),
                 (
                     EventSource::YouTube,
-                    "chat.send".to_owned(),
-                    line,
-                    Some(parent)
+                    "chat.send",
+                    json!({ "channel": "youtube", "message": "Welcome viewer42!", "message_id": "yt-msg-1" }),
+                    Some(events[0].id),
                 ),
             ]
         );
     }
 
     #[tokio::test]
-    async fn a_rejected_message_publishes_a_failure_caused_by_its_attempt() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/liveChat/messages"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN)
-                    .set_body_json(json!({"kind": "x"})),
-            )
-            .mount(&server)
-            .await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new();
-        let publisher = CapturingPublisher::default();
-        let parent = EventId::new();
+    async fn a_delivered_message_without_an_id_in_the_reply_still_counts_as_sent() {
+        let (_parent, events) =
+            run_against(reqwest::StatusCode::OK, json!({ "kind": "x", "id": 7 })).await;
 
-        runner
-            .execute(
-                &config("hello"),
-                &RunContext::leaf(&stack, 0, parent, &publisher),
-            )
-            .await;
+        assert_eq!(
+            ChatSent::from_event(&events[1]).map(|sent| sent.message_id),
+            Some(None)
+        );
+    }
 
-        let events = publisher.events();
-        let shape: Vec<_> = events
-            .iter()
-            .map(|event| (event.source, event.kind.as_str(), &event.payload["channel"]))
-            .collect();
-        assert_eq!(
-            shape,
-            [
-                (EventSource::YouTube, "chat.send.attempt", &json!("youtube")),
-                (EventSource::YouTube, "chat.send.failed", &json!("youtube")),
-            ]
-        );
-        assert_eq!(
-            (events[0].caused_by, events[1].caused_by),
-            (Some(parent), Some(events[0].id))
-        );
+    #[tokio::test]
+    async fn an_undelivered_message_publishes_a_failure_caused_by_its_attempt() {
+        for (status, delivery) in [
+            (
+                reqwest::StatusCode::FORBIDDEN,
+                forge_events::FailedDelivery::NotDelivered,
+            ),
+            (
+                reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+                forge_events::FailedDelivery::Unconfirmed,
+            ),
+        ] {
+            let (parent, events) = run_against(status, json!({ "kind": "x" })).await;
+
+            let observed: Vec<_> = events
+                .iter()
+                .map(|event| (event.source, event.kind.as_str(), event.caused_by))
+                .collect();
+            assert_eq!(
+                observed,
+                [
+                    (EventSource::YouTube, "chat.send.attempt", Some(parent)),
+                    (EventSource::YouTube, "chat.send.failed", Some(events[0].id)),
+                ],
+                "{status}"
+            );
+            assert_eq!(
+                ChatSendFailed::from_event(&events[1]).map(|failed| failed.delivery),
+                Some(delivery),
+                "{status}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -332,103 +332,149 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_delivered_message_publishes_its_attempt_then_chat_send_caused_by_the_run() {
+    async fn run_against(
+        status: reqwest::StatusCode,
+        body: serde_json::Value,
+        broadcaster_ids: Arc<
+            dyn Fn() -> BoxFuture<'static, Result<u64, PlatformError>> + Send + Sync,
+        >,
+        cfg: SubActionConfig,
+    ) -> (EventId, Vec<forge_events::Event>) {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/chat"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
             .mount(&server)
             .await;
-        let runner = runner_on(&server);
+        let client = KickSendChat::new(crate::test_support::api_at(&server.uri()));
+        let runner = SendMessageRunner::new(Arc::new(client), token_source(), broadcaster_ids);
         let stack = ArgStack::new().set("u".to_owned(), Variant::String("alice".to_owned()));
         let publisher = CapturingPublisher::default();
         let parent = EventId::new();
 
         runner
-            .execute(
-                &config("hi %u%"),
-                &RunContext::leaf(&stack, 0, parent, &publisher),
-            )
+            .execute(&cfg, &RunContext::leaf(&stack, 0, parent, &publisher))
             .await;
 
-        let line = serde_json::json!({ "channel": "kick", "message": "hi alice" });
+        (parent, publisher.events())
+    }
+
+    fn sent_body(message_id: &str) -> serde_json::Value {
+        serde_json::json!({ "data": { "is_sent": true, "message_id": message_id } })
+    }
+
+    #[tokio::test]
+    async fn a_delivered_message_publishes_its_attempt_then_chat_send_caused_by_the_attempt() {
+        let (parent, events) = run_against(
+            reqwest::StatusCode::OK,
+            sent_body("k-msg-1"),
+            broadcaster_id_source(42),
+            config("hi %u%"),
+        )
+        .await;
+
+        let observed: Vec<_> = events
+            .iter()
+            .map(|event| {
+                (
+                    event.source,
+                    event.kind.as_str(),
+                    event.payload.clone(),
+                    event.caused_by,
+                )
+            })
+            .collect();
         assert_eq!(
-            published(&publisher),
+            observed,
             vec![
                 (
                     EventSource::Kick,
-                    "chat.send.attempt".to_owned(),
-                    line.clone(),
+                    "chat.send.attempt",
+                    serde_json::json!({ "channel": "kick", "message": "hi alice", "sent_as": "streamer" }),
                     Some(parent),
                 ),
                 (
                     EventSource::Kick,
-                    "chat.send".to_owned(),
-                    line,
-                    Some(parent)
+                    "chat.send",
+                    serde_json::json!({ "channel": "kick", "message": "hi alice", "message_id": "k-msg-1" }),
+                    Some(events[0].id),
                 ),
             ]
         );
     }
 
     #[tokio::test]
+    async fn a_bot_send_announces_its_attempt_as_the_bot() {
+        let (_parent, events) = run_against(
+            reqwest::StatusCode::OK,
+            sent_body("k-msg-2"),
+            broadcaster_id_source(42),
+            bot_config("hi"),
+        )
+        .await;
+
+        assert_eq!(events[0].payload["sent_as"], serde_json::json!("bot"));
+    }
+
+    #[tokio::test]
+    async fn a_delivered_message_without_an_id_in_the_reply_still_counts_as_sent() {
+        for body in [
+            serde_json::json!({ "data": {} }),
+            serde_json::json!({ "unexpected": true }),
+        ] {
+            let (_parent, events) = run_against(
+                reqwest::StatusCode::OK,
+                body.clone(),
+                broadcaster_id_source(42),
+                config("hi"),
+            )
+            .await;
+
+            let sent = forge_events::ChatSent::from_event(&events[1]);
+            assert_eq!(sent.map(|sent| sent.message_id), Some(None), "{body}");
+        }
+    }
+
+    #[tokio::test]
     async fn an_undelivered_message_publishes_a_failure_caused_by_its_attempt() {
-        for (label, status, broadcaster_ids) in [
+        for (label, status, broadcaster_ids, delivery) in [
             (
-                "kick rejects the send",
+                "kick refuses the send",
+                reqwest::StatusCode::FORBIDDEN,
+                broadcaster_id_source(42),
+                forge_events::FailedDelivery::NotDelivered,
+            ),
+            (
+                "kick fails mid-send",
                 reqwest::StatusCode::INTERNAL_SERVER_ERROR,
                 broadcaster_id_source(42),
+                forge_events::FailedDelivery::Unconfirmed,
             ),
             (
                 "broadcaster id unresolved",
                 reqwest::StatusCode::OK,
                 failing_broadcaster_id_source(),
+                forge_events::FailedDelivery::Unconfirmed,
             ),
         ] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/chat"))
-                .respond_with(ResponseTemplate::new(status))
-                .mount(&server)
-                .await;
-            let client = KickSendChat::new(crate::test_support::api_at(&server.uri()));
-            let runner = SendMessageRunner::new(Arc::new(client), token_source(), broadcaster_ids);
-            let stack = ArgStack::new();
-            let publisher = CapturingPublisher::default();
-            let parent = EventId::new();
+            let (parent, events) =
+                run_against(status, serde_json::json!({}), broadcaster_ids, config("hi")).await;
 
-            runner
-                .execute(
-                    &config("hi"),
-                    &RunContext::leaf(&stack, 0, parent, &publisher),
-                )
-                .await;
-
-            let events = publisher.events();
-            let shape: Vec<_> = events
+            let observed: Vec<_> = events
                 .iter()
-                .map(|event| (event.source, event.kind.as_str(), &event.payload["channel"]))
+                .map(|event| (event.source, event.kind.as_str(), event.caused_by))
                 .collect();
             assert_eq!(
-                shape,
+                observed,
                 [
-                    (
-                        EventSource::Kick,
-                        "chat.send.attempt",
-                        &serde_json::json!("kick")
-                    ),
-                    (
-                        EventSource::Kick,
-                        "chat.send.failed",
-                        &serde_json::json!("kick")
-                    ),
+                    (EventSource::Kick, "chat.send.attempt", Some(parent)),
+                    (EventSource::Kick, "chat.send.failed", Some(events[0].id)),
                 ],
                 "{label}"
             );
             assert_eq!(
-                (events[0].caused_by, events[1].caused_by),
-                (Some(parent), Some(events[0].id)),
+                ChatSendFailed::from_event(&events[1]).map(|failed| failed.delivery),
+                Some(delivery),
                 "{label}"
             );
         }

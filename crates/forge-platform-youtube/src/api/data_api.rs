@@ -942,7 +942,7 @@ mod tests {
             ("channel lookup", lookup.map(drop)),
             ("metadata update", metadata),
             ("moderator add", moderator),
-            ("chat send", send),
+            ("chat send", send.map(drop)),
         ]
     }
 

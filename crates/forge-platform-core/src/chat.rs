@@ -247,12 +247,12 @@ mod tests {
         async fn disconnect(&self) -> Result<(), PlatformError> {
             Ok(())
         }
-        async fn send_message(&self, channel: &str, text: &str) -> Result<(), PlatformError> {
+        async fn send_message(&self, channel: &str, text: &str) -> Result<SentChat, PlatformError> {
             self.sent
                 .lock()
                 .unwrap()
                 .push((channel.to_owned(), text.to_owned()));
-            Ok(())
+            Ok(SentChat::default())
         }
         fn events(&self) -> EventSubscription {
             forge_events::EventChannel::new(1).subscribe()
@@ -292,8 +292,8 @@ mod tests {
             let message = platform.send_message_as("chan", "one", sender).await;
             let reply = platform.send_reply_as("chan", "msg-1", "two", sender).await;
 
-            assert_eq!(message.unwrap(), None, "{sender:?}");
-            assert_eq!(reply.unwrap(), None, "{sender:?}");
+            assert_eq!(message.unwrap(), SentChat::default(), "{sender:?}");
+            assert_eq!(reply.unwrap(), SentChat::default(), "{sender:?}");
             assert_eq!(
                 platform.sent(),
                 vec![

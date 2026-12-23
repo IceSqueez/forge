@@ -354,6 +354,37 @@ pub(crate) mod tests {
         assert_eq!(body["reply_to_message_id"], "parent-7");
     }
 
+    #[tokio::test]
+    async fn a_routed_send_reports_the_message_id_kick_answered_with() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                    serde_json::json!({ "data": { "is_sent": true, "message_id": "k-77" } }),
+                ),
+            )
+            .mount(&server)
+            .await;
+        let p = platform(
+            repo_with_valid_creds(),
+            crate::test_support::api_at(&server.uri()),
+        );
+
+        let sent = (
+            p.send_message("chan", "hello").await.unwrap(),
+            p.send_reply("chan", "parent-7", "hello").await.unwrap(),
+        );
+
+        let expected = SentChat {
+            sent_as: None,
+            message_id: Some("k-77".to_owned()),
+        };
+        assert_eq!(sent, (expected.clone(), expected));
+    }
+
     const BANNED_STEP_DEADLINE: StdDuration = StdDuration::from_secs(30);
 
     #[derive(Default)]

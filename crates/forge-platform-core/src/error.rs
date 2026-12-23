@@ -114,6 +114,62 @@ impl From<RateLimitError> for PlatformError {
 mod tests {
     use super::*;
 
+    fn http(status: u16) -> PlatformError {
+        PlatformError::Http {
+            status,
+            body: String::new(),
+        }
+    }
+
+    fn reason() -> String {
+        "x".to_owned()
+    }
+
+    #[test]
+    fn a_send_the_platform_refused_is_not_delivered() {
+        for error in [
+            http(400),
+            http(403),
+            http(429),
+            http(499),
+            PlatformError::Refused { reason: reason() },
+            PlatformError::Auth { reason: reason() },
+            PlatformError::ReauthRequired { platform: reason() },
+            PlatformError::RateLimited {
+                retry_after: Duration::from_secs(1),
+            },
+            PlatformError::RateLimitExhausted,
+            PlatformError::QuotaExhausted,
+            PlatformError::UnknownSender { raw: reason() },
+        ] {
+            assert_eq!(
+                error.failed_delivery(),
+                FailedDelivery::NotDelivered,
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_send_whose_fate_the_reply_does_not_settle_is_unconfirmed() {
+        for error in [
+            http(500),
+            http(503),
+            http(399),
+            http(0),
+            PlatformError::Network { reason: reason() },
+            PlatformError::MalformedResponse { reason: reason() },
+            PlatformError::Internal { reason: reason() },
+            PlatformError::Serialization(serde_json::from_str::<u8>("x").unwrap_err()),
+        ] {
+            assert_eq!(
+                error.failed_delivery(),
+                FailedDelivery::Unconfirmed,
+                "{error:?}"
+            );
+        }
+    }
+
     #[test]
     fn reauth_required_carries_platform_name() {
         let e = PlatformError::ReauthRequired {

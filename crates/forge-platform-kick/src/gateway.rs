@@ -226,7 +226,7 @@ mod tests {
                 self.rewards.list_pending_redemptions(TOKEN),
             );
             vec![
-                ("send", send),
+                ("send", send.map(drop)),
                 ("delete chat", delete),
                 ("categories", categories.map(drop)),
                 ("channel update", update),

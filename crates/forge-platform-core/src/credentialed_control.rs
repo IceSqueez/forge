@@ -138,8 +138,12 @@ mod tests {
                 .map_or(Ok(()), Err)
         }
 
-        async fn send_message(&self, _channel: &str, _text: &str) -> Result<(), PlatformError> {
-            Ok(())
+        async fn send_message(
+            &self,
+            _channel: &str,
+            _text: &str,
+        ) -> Result<crate::SentChat, PlatformError> {
+            Ok(crate::SentChat::default())
         }
 
         fn events(&self) -> EventSubscription {

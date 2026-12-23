@@ -289,6 +289,17 @@ mod tests {
                 |e| matches!(e, TwitchError::SendFailed(msg) if msg.contains("400")),
             ),
             (
+                TwitchError::Http {
+                    status: 503,
+                    body: "unavailable".to_owned(),
+                },
+                |e| matches!(e, TwitchError::SendUnconfirmed(msg) if msg.contains("503")),
+            ),
+            (
+                TwitchError::Transport("connection reset".to_owned()),
+                |e| matches!(e, TwitchError::SendUnconfirmed(msg) if msg == "connection reset"),
+            ),
+            (
                 TwitchError::Credentials("token store offline".to_owned()),
                 |e| matches!(e, TwitchError::NotConnected),
             ),
@@ -303,21 +314,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_empty_data_array_is_a_failed_send_not_a_delivered_one() {
+    async fn an_empty_data_array_is_an_unconfirmed_send_not_a_delivered_one() {
         let transport = MockTransport::returning(Ok(serde_json::json!({"data": []})));
 
         let err = send_chat(&transport, "100", "100", "hi").await.unwrap_err();
 
-        assert!(matches!(err, TwitchError::SendFailed(msg) if msg == EMPTY_SEND_RESPONSE));
+        assert!(matches!(err, TwitchError::SendUnconfirmed(msg) if msg == EMPTY_SEND_RESPONSE));
     }
 
     #[tokio::test]
-    async fn malformed_success_payload_maps_to_http_error() {
+    async fn a_malformed_success_payload_is_an_unconfirmed_send() {
         let transport = MockTransport::returning(Ok(serde_json::json!({"unexpected": true})));
 
         let err = send_chat(&transport, "100", "100", "hi").await.unwrap_err();
 
-        assert!(matches!(err, TwitchError::SendFailed(_)));
+        assert!(matches!(err, TwitchError::SendUnconfirmed(_)));
     }
 
     fn send_debug_line(message: &str) -> forge_test_support::log_capture::CapturedLine {

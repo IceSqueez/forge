@@ -325,6 +325,49 @@ mod tests {
         users_fixture,
     };
 
+    #[test]
+    fn a_routed_twitch_send_keeps_its_delivery_class_through_the_platform_error() {
+        let detail = || "x".to_owned();
+        for (failure, delivery) in [
+            (
+                TwitchError::SendUnconfirmed(detail()),
+                forge_events::FailedDelivery::Unconfirmed,
+            ),
+            (
+                TwitchError::Http {
+                    status: 502,
+                    body: detail(),
+                },
+                forge_events::FailedDelivery::Unconfirmed,
+            ),
+            (
+                TwitchError::MessageDropped {
+                    code: detail(),
+                    message: detail(),
+                },
+                forge_events::FailedDelivery::NotDelivered,
+            ),
+            (
+                TwitchError::Http {
+                    status: 403,
+                    body: detail(),
+                },
+                forge_events::FailedDelivery::NotDelivered,
+            ),
+            (
+                TwitchError::RateLimited,
+                forge_events::FailedDelivery::NotDelivered,
+            ),
+        ] {
+            let label = format!("{failure:?}");
+            assert_eq!(
+                map_send_failure(failure).failed_delivery(),
+                delivery,
+                "{label}"
+            );
+        }
+    }
+
     fn platform_over(transport: &Arc<MockTransport>) -> TwitchPlatform {
         let creds: Arc<dyn CredentialsRepo> = Arc::new(MockCreds::with_identity());
         let platform = TwitchPlatform::new(

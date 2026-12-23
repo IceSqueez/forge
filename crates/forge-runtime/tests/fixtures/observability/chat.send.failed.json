@@ -2,6 +2,7 @@
   {
     "payload": {
       "channel": "twitch",
+      "delivery": "not_delivered",
       "error": "unknown sender \"Bot\"; valid senders: default, streamer, bot"
     },
     "source": "twitch"
@@ -9,6 +10,7 @@
   {
     "payload": {
       "channel": "twitch",
+      "delivery": "unconfirmed",
       "error": "network failure: msg_duplicate: identical message"
     },
     "source": "twitch"

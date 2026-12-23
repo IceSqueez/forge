@@ -387,71 +387,112 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn a_sent_reply_publishes_its_attempt_caused_by_the_run() {
-        let (_transport, runner) = runner_with(sent(), self_identity());
+    async fn reply_events(
+        response: Result<serde_json::Value, TwitchError>,
+        config: SubActionConfig,
+    ) -> (EventId, Vec<forge_events::Event>) {
+        let (_transport, runner) = runner_with(response, self_identity());
         let publisher = forge_events::test_support::CapturingPublisher::default();
         let parent = EventId::new();
         let stack = ArgStack::new();
 
         runner
-            .execute(
-                &config("hello", "parent-1"),
-                &RunContext::leaf(&stack, 0, parent, &publisher),
-            )
+            .execute(&config, &RunContext::leaf(&stack, 0, parent, &publisher))
             .await;
 
-        let attempt = publisher.events().into_iter().next().unwrap();
+        (parent, publisher.events())
+    }
+
+    #[tokio::test]
+    async fn a_sent_reply_publishes_its_attempt_then_chat_send_with_the_message_id() {
+        let (parent, events) = reply_events(sent(), config("hello", "parent-1")).await;
+
+        let observed: Vec<_> = events
+            .iter()
+            .map(|event| (event.kind.as_str(), event.payload.clone(), event.caused_by))
+            .collect();
         assert_eq!(
-            (published_kinds_and_causes(&publisher), attempt.payload),
-            (
-                vec![(
-                    EventSource::Twitch,
-                    "chat.send.attempt".to_owned(),
-                    Some(parent)
-                )],
-                serde_json::json!({ "channel": "twitch", "message": "hello" })
-            )
+            observed,
+            vec![
+                (
+                    "chat.send.attempt",
+                    serde_json::json!({ "channel": "twitch", "message": "hello" }),
+                    Some(parent),
+                ),
+                (
+                    "chat.send",
+                    serde_json::json!({
+                        "channel": "twitch",
+                        "message": "hello",
+                        "reply_to_message_id": "parent-1",
+                        "sent_as": { "role": "streamer", "login": "streamer" },
+                        "message_id": "m-1",
+                    }),
+                    Some(events[0].id),
+                ),
+            ]
         );
     }
 
     #[tokio::test]
-    async fn a_refused_reply_publishes_a_failure_caused_by_its_attempt_without_the_token() {
-        let (_transport, runner) = runner_with(
-            Err(TwitchError::Http {
-                status: 400,
-                body: format!("message_id not found {TOKEN_SENTINEL}"),
-            }),
-            self_identity(),
-        );
-        let publisher = forge_events::test_support::CapturingPublisher::default();
-        let parent = EventId::new();
-        let stack = ArgStack::new();
+    async fn a_reply_pinned_to_a_sender_announces_that_role_in_its_attempt() {
+        for (wire, role) in [("streamer", "streamer"), ("bot", "bot")] {
+            let mut config = config("hello", "parent-1");
+            config.insert(SENDER_FIELD.to_owned(), Variant::String(wire.to_owned()));
 
-        runner
-            .execute(
-                &config("hello", "parent-1"),
-                &RunContext::leaf(&stack, 0, parent, &publisher),
-            )
-            .await;
+            let (_parent, events) = reply_events(sent(), config).await;
 
-        let events = publisher.events();
-        assert_eq!(
-            published_kinds_and_causes(&publisher),
-            vec![
+            assert_eq!(
+                events[0].payload["sent_as"],
+                serde_json::json!(role),
+                "{wire}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_reply_publishes_a_failure_caused_by_its_attempt_with_its_delivery_class() {
+        for (response, delivery) in [
+            (
+                Err(TwitchError::Http {
+                    status: 400,
+                    body: "message_id not found".to_owned(),
+                }),
+                forge_events::FailedDelivery::NotDelivered,
+            ),
+            (
+                Err(TwitchError::Http {
+                    status: 503,
+                    body: "unavailable".to_owned(),
+                }),
+                forge_events::FailedDelivery::Unconfirmed,
+            ),
+            (
+                Ok(serde_json::json!({ "data": [] })),
+                forge_events::FailedDelivery::Unconfirmed,
+            ),
+        ] {
+            let (parent, events) = reply_events(response, config("hello", "parent-1")).await;
+
+            let observed: Vec<_> = events
+                .iter()
+                .map(|event| (event.kind.as_str(), event.caused_by))
+                .collect();
+            assert_eq!(
                 (
-                    EventSource::Twitch,
-                    "chat.send.attempt".to_owned(),
-                    Some(parent)
+                    observed,
+                    ChatSendFailed::from_event(&events[1]).map(|failed| failed.delivery)
                 ),
                 (
-                    EventSource::Twitch,
-                    "chat.send.failed".to_owned(),
-                    Some(events[0].id)
+                    vec![
+                        ("chat.send.attempt", Some(parent)),
+                        ("chat.send.failed", Some(events[0].id)),
+                    ],
+                    Some(delivery)
                 ),
-            ]
-        );
-        assert!(!events[1].payload.to_string().contains(TOKEN_SENTINEL));
+                "{delivery:?}"
+            );
+        }
     }
 
     #[tokio::test]

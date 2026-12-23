@@ -62,13 +62,14 @@ mod tests {
 
     use crate::test_support::CapturingPublisher;
     use crate::{
-        ActingSender, ActionDone, ActionSkipped, ActionStarted, ChatSendFailed, ChatSendRequest,
-        ChatSent, CommandMatched, ConnectionState, GlobalArrayAppended, GlobalArrayRemoved,
-        GlobalDecremented, GlobalDeleted, GlobalIncremented, GlobalSet, GlobalToggled,
-        LatestChanged, ManualTestRun, NowPlaying, PlatformConnectionChanged, PlatformDataErased,
-        PlaybackState, QuickActionDone, RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall,
-        ScriptHttpMethod, ScriptLogLevel, ScriptLogged, ScriptReloaded, ScriptStarted, SenderRole,
-        SubActionDone, SubActionRun, TimerTick, WhisperSent,
+        ActingSender, ActionDone, ActionSkipped, ActionStarted, ChatSendAttempt, ChatSendFailed,
+        ChatSendRequest, ChatSent, CommandMatched, ConnectionState, FailedDelivery,
+        GlobalArrayAppended, GlobalArrayRemoved, GlobalDecremented, GlobalDeleted,
+        GlobalIncremented, GlobalSet, GlobalToggled, LatestChanged, ManualTestRun, NowPlaying,
+        PlatformConnectionChanged, PlatformDataErased, PlaybackState, QuickActionDone,
+        RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall, ScriptHttpMethod, ScriptLogLevel,
+        ScriptLogged, ScriptReloaded, ScriptStarted, SenderRole, SubActionDone, SubActionRun,
+        TimerTick, WhisperSent,
     };
 
     fn decodes_back<T: TypedEvent + Clone + PartialEq + Debug>(value: T) {
@@ -210,10 +211,17 @@ mod tests {
                 role: SenderRole::Bot,
                 login: "forgebot".to_owned(),
             }),
+            message_id: Some("m-9".to_owned()),
+        });
+        decodes_back(ChatSendAttempt {
+            channel: "twitch".to_owned(),
+            message: "hello".to_owned(),
+            sent_as: Some(SenderRole::Bot),
         });
         decodes_back(ChatSendFailed {
             channel: "kick".to_owned(),
             error: "not connected".to_owned(),
+            delivery: FailedDelivery::NotDelivered,
         });
         decodes_back(WhisperSent {
             channel: "twitch".to_owned(),
@@ -339,6 +347,20 @@ mod tests {
                 GlobalArrayRemoved::from_event(&appended),
             ),
             (None, None)
+        );
+    }
+
+    #[test]
+    fn a_send_failure_that_does_not_say_whether_it_was_delivered_counts_as_unconfirmed() {
+        let event = Event::new(
+            EventSource::Kick,
+            ChatSendFailed::KIND,
+            json!({ "channel": "kick", "error": "timed out" }),
+        );
+
+        assert_eq!(
+            ChatSendFailed::from_event(&event).map(|failed| failed.delivery),
+            Some(FailedDelivery::Unconfirmed)
         );
     }
 

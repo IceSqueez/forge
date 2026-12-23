@@ -871,11 +871,13 @@ mod tests {
         matches: bool,
         schema: Option<VariableSchema>,
         reads_the_command_line: bool,
+        source: EventSource,
     }
 
     impl CommandDescriptor {
         fn command() -> Self {
             Self {
+                source: EventSource::Twitch,
                 family: Some(ChatTriggerFamily::Command),
                 matches: true,
                 schema: Some(VariableSchema {
@@ -925,7 +927,7 @@ mod tests {
         }
         fn event_filter(&self) -> EventFilter {
             EventFilter {
-                source: Some(EventSource::Twitch),
+                source: Some(self.source),
                 kind_prefix: Some("test.chat".to_owned()),
             }
         }

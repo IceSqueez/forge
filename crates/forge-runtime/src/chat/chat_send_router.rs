@@ -306,6 +306,7 @@ mod tests {
         gate: Option<Arc<Semaphore>>,
         failure: Option<&'static str>,
         acting: Option<ActingSender>,
+        message_id: Option<&'static str>,
     }
 
     struct MockPlatform {
@@ -314,6 +315,13 @@ mod tests {
     }
 
     impl MockPlatform {
+        fn sent(&self, sent_as: Option<ActingSender>) -> SentChat {
+            SentChat {
+                sent_as,
+                message_id: self.spec.message_id.map(str::to_owned),
+            }
+        }
+
         async fn record(&self, call: PlatformCall) -> Result<Option<ActingSender>, PlatformError> {
             #[expect(
                 clippy::let_underscore_must_use,
@@ -343,21 +351,28 @@ mod tests {
         async fn disconnect(&self) -> Result<(), PlatformError> {
             Ok(())
         }
-        async fn send_message(&self, _channel: &str, _text: &str) -> Result<(), PlatformError> {
-            self.record(PlatformCall::Unrouted).await.map(|_| ())
+        async fn send_message(
+            &self,
+            _channel: &str,
+            _text: &str,
+        ) -> Result<SentChat, PlatformError> {
+            self.record(PlatformCall::Unrouted)
+                .await
+                .map(|_| SentChat::default())
         }
         async fn send_message_as(
             &self,
             channel: &str,
             text: &str,
             sender: SenderPreference,
-        ) -> Result<Option<ActingSender>, PlatformError> {
+        ) -> Result<SentChat, PlatformError> {
             self.record(PlatformCall::Message {
                 channel: channel.to_owned(),
                 text: text.to_owned(),
                 sender,
             })
             .await
+            .map(|sent_as| self.sent(sent_as))
         }
         async fn send_reply_as(
             &self,
@@ -365,7 +380,7 @@ mod tests {
             reply_parent_message_id: &str,
             text: &str,
             sender: SenderPreference,
-        ) -> Result<Option<ActingSender>, PlatformError> {
+        ) -> Result<SentChat, PlatformError> {
             self.record(PlatformCall::Reply {
                 channel: channel.to_owned(),
                 parent: reply_parent_message_id.to_owned(),
@@ -373,6 +388,7 @@ mod tests {
                 sender,
             })
             .await
+            .map(|sent_as| self.sent(sent_as))
         }
         async fn send_whisper_as(
             &self,
@@ -606,9 +622,35 @@ mod tests {
                         message: "hi".to_owned(),
                         reply_to_message_id: None,
                         sent_as: None,
+                        message_id: None,
                     })
                 ),
                 "{platform_id:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_delivered_send_carries_the_message_id_the_platform_answered_with() {
+        for request in [
+            json!({ "message": "hi" }),
+            json!({ "message": "hi", "reply_to_message_id": "parent-1" }),
+        ] {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec {
+                message_id: Some("tw-msg-1"),
+                ..MockSpec::default()
+            });
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(request.clone()));
+
+            let sent = next_of_kind(&mut observer, ChatSent::KIND).await;
+            assert_eq!(
+                ChatSent::from_event(&sent).and_then(|sent| sent.message_id),
+                Some("tw-msg-1".to_owned()),
+                "{request}"
             );
         }
     }
@@ -635,6 +677,7 @@ mod tests {
                 Some(ChatSendFailed {
                     channel: "twitch".to_owned(),
                     error: "network failure: msg_duplicate: identical message".to_owned(),
+                    delivery: FailedDelivery::Unconfirmed,
                 })
             )
         );

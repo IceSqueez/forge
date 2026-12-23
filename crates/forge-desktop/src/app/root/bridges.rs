@@ -1,4 +1,7 @@
 use super::*;
+use crate::audience::platform_erasure::erased_platform;
+use crate::audio::clip_playback::report_clip_playback_event;
+use crate::tools::overlay_speech_failure::report_overlay_speech_failure;
 
 pub(super) fn mirror_connections_into_home(
     platforms: &Entity<PlatformConnectivity>,
@@ -32,8 +35,8 @@ pub(super) fn start_bridge(
 
             platforms.update(cx, |connectivity, cx| {
                 let mut changed = false;
-                for typed in decoded.iter().flatten() {
-                    changed |= connectivity.apply_runtime_event(typed);
+                for event in batch {
+                    changed |= connectivity.apply_event(event);
                 }
                 if changed {
                     cx.notify();
@@ -42,7 +45,7 @@ pub(super) fn start_bridge(
 
             event_log.update(cx, |log, cx| {
                 for (event, typed) in batch.iter().zip(&decoded) {
-                    if let Some(platform) = runtime_event::erased_platform(event) {
+                    if let Some(platform) = erased_platform(event) {
                         log.forget_platform(platform);
                     }
                     log.record(event, typed.clone());
@@ -55,7 +58,7 @@ pub(super) fn start_bridge(
             home_stats.update(cx, |stats, cx| {
                 let mut changed = false;
                 for (event, typed) in batch.iter().zip(&decoded) {
-                    if let Some(platform) = runtime_event::erased_platform(event) {
+                    if let Some(platform) = erased_platform(event) {
                         changed |= stats.forget_platform(platform);
                     }
                     changed |= stats.record_event(event, typed.as_ref());
@@ -92,18 +95,9 @@ pub(super) fn start_bridge(
             });
 
             cx.update(|cx| {
-                for (event, typed) in batch.iter().zip(&decoded) {
-                    match typed {
-                        Some(RuntimeEvent::ClipPlayback(playback)) => {
-                            crate::audio::clip_playback::report_clip_playback(playback, cx);
-                        }
-                        Some(RuntimeEvent::OverlaySpeechFailed) => {
-                            crate::tools::overlay_speech_failure::report_overlay_speech_failure(
-                                event, cx,
-                            );
-                        }
-                        _ => {}
-                    }
+                for event in batch {
+                    report_clip_playback_event(event, cx);
+                    report_overlay_speech_failure(event, cx);
                 }
             });
 

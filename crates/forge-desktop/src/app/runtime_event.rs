@@ -3,12 +3,11 @@ use forge_events::{
     ActionDone, ActionSkipped, ActionStarted, ChatSendFailed, ChatSent, CommandMatched, Event,
     EventSource, GlobalArrayAppended, GlobalArrayRemoved, GlobalDecremented, GlobalDeleted,
     GlobalIncremented, GlobalSet, GlobalToggled, LatestChanged, PlatformConnectionChanged,
-    PlatformDataErased, QuickActionDone, RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall,
-    ScriptLogLevel, ScriptLogged, ScriptReloaded, ScriptStarted, SubActionDone, SubActionRun,
-    TimerTick, TypedEvent, WhisperSent,
+    QuickActionDone, RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall, ScriptLogLevel,
+    ScriptLogged, ScriptReloaded, ScriptStarted, SubActionDone, SubActionRun, TimerTick,
+    TypedEvent, WhisperSent,
 };
 use forge_hotkey::vocabulary::{HotkeyEnableFailed, HotkeyPressed, event_kinds as hotkey_kinds};
-use forge_midi::vocabulary::event_kinds as midi_kinds;
 use forge_obs::vocabulary::event_kinds as obs_kinds;
 use forge_platform_kick::vocabulary::event_kinds as kick_kinds;
 use forge_platform_twitch::vocabulary::{
@@ -20,9 +19,10 @@ use forge_soundboard::vocabulary::{
     ClipAdoptionSettled, PlaybackFailed, PlaybackFinished, PlaybackStarted,
 };
 use forge_speak_queue::vocabulary::SpeakFailed;
-use forge_types::{ClipId, PlatformId};
-use forge_vtube::VTubeError;
-use forge_vtube::vocabulary::{VTubeConnectionChanged, VTubeDisconnectReason};
+use forge_types::PlatformId;
+use forge_vtube::vocabulary::VTubeConnectionChanged;
+
+use crate::audio::clip_playback::ClipPlayback;
 
 const CHAT_MESSAGE_KINDS: [&str; 3] = [
     twitch_kinds::CHANNEL_CHAT_MESSAGE,
@@ -48,31 +48,6 @@ const GLOBAL_CHANGE_KINDS: [&str; 7] = [
 ];
 
 const SCRIPT_ACTIVITY_KINDS: [&str; 2] = [ScriptHttpCall::KIND, ScriptReloaded::KIND];
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ClipPlayback {
-    Started(PlaybackStarted),
-    Finished(PlaybackFinished),
-    Failed(PlaybackFailed),
-}
-
-impl ClipPlayback {
-    pub(crate) fn clip_id(&self) -> Option<ClipId> {
-        match self {
-            Self::Started(started) => started.clip_id,
-            Self::Finished(finished) => finished.clip_id,
-            Self::Failed(failed) => failed.clip_id,
-        }
-    }
-
-    pub(crate) fn play_id(&self) -> u64 {
-        match self {
-            Self::Started(started) => started.play_id,
-            Self::Finished(finished) => finished.play_id,
-            Self::Failed(failed) => failed.play_id,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ObsConnection {
@@ -247,78 +222,8 @@ pub(crate) fn viewer_ban_platform(event: &Event) -> Option<PlatformId> {
         .map(|(_, platform)| *platform)
 }
 
-pub(crate) fn erased_platform(event: &Event) -> Option<PlatformId> {
-    if event.source != EventSource::Core {
-        return None;
-    }
-    PlatformDataErased::from_event(event).map(|erased| erased.platform_id)
-}
-
-pub(crate) fn marks_chat_run(event: &Event) -> bool {
-    matches!(
-        event.kind.as_str(),
-        CommandMatched::KIND | ActionStarted::KIND
-    )
-}
-
 pub(crate) fn is_twitch_follow(event: &Event) -> bool {
     event.kind == twitch_kinds::CHANNEL_FOLLOW
-}
-
-pub(crate) fn is_hotkey_event(event: &Event) -> bool {
-    event.kind.starts_with(hotkey_kinds::PREFIX)
-}
-
-pub(crate) fn is_discord_event(event: &Event) -> bool {
-    event.kind.starts_with(discord_kinds::PREFIX)
-}
-
-pub(crate) fn is_midi_port_event(event: &Event) -> bool {
-    event.kind.starts_with(midi_kinds::PORT_PREFIX)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VTubeDisconnect {
-    AwaitingApproval,
-    Unreachable,
-    TokenRejected,
-    Denied,
-    TimedOut,
-    AuthFailed,
-    SubscribeFailed,
-    SocketClosed,
-    Unresponsive,
-    NoAnswer,
-    Unknown,
-}
-
-impl From<VTubeDisconnectReason> for VTubeDisconnect {
-    fn from(reason: VTubeDisconnectReason) -> Self {
-        match reason {
-            VTubeDisconnectReason::AwaitingApproval => Self::AwaitingApproval,
-            VTubeDisconnectReason::ConnectFailed => Self::Unreachable,
-            VTubeDisconnectReason::AuthRequired => Self::TokenRejected,
-            VTubeDisconnectReason::AuthDenied => Self::Denied,
-            VTubeDisconnectReason::AuthTimeout => Self::TimedOut,
-            VTubeDisconnectReason::AuthFailed => Self::AuthFailed,
-            VTubeDisconnectReason::SubscribeFailed => Self::SubscribeFailed,
-            VTubeDisconnectReason::SocketClosed => Self::SocketClosed,
-            VTubeDisconnectReason::Unresponsive => Self::Unresponsive,
-        }
-    }
-}
-
-impl From<&VTubeError> for VTubeDisconnect {
-    fn from(error: &VTubeError) -> Self {
-        match error {
-            VTubeError::Connect(_) => Self::Unreachable,
-            VTubeError::TokenRejected => Self::TokenRejected,
-            VTubeError::TokenDenied => Self::Denied,
-            VTubeError::TokenTimeout => Self::TimedOut,
-            VTubeError::Timeout => Self::NoAnswer,
-            _ => Self::Unknown,
-        }
-    }
 }
 
 #[cfg(test)]

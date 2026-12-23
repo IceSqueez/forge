@@ -6,7 +6,7 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     confirm_modal, field_label, ghost_button_with_icon, overlay, scaled, tr,
 };
-use forge_events::Event;
+use forge_events::{Event, LatestChanged, TypedEvent};
 use forge_overlay::config::{HEADLINE, PLACEHOLDER, PLATFORM, SLOT, SUBLINE};
 use forge_overlay::{
     LatestBinding, OverlayConfig, OverlayKindRegistry, latest_binding, latest_content,
@@ -19,7 +19,6 @@ use super::OverlaysView;
 use super::property_panel::{
     FIELD_GAP, NOTICE_LINE_H, NOTICE_PAD, NOTICE_RADIUS, OverlayPropertyPanel, SECTION_GAP,
 };
-use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::form_kit::config_form::ConfigField;
 use crate::form_kit::option_labels::shared_option_label;
 use crate::shared::repo_failure::RepoFailure;
@@ -100,10 +99,8 @@ impl LatestState {
 fn changed_slots(events: &[Event]) -> Vec<String> {
     events
         .iter()
-        .filter_map(|event| match runtime_event::decode(event) {
-            Some(RuntimeEvent::LatestChanged(changed)) => Some(changed.slot),
-            _ => None,
-        })
+        .filter_map(LatestChanged::from_event)
+        .map(|changed| changed.slot)
         .collect()
 }
 

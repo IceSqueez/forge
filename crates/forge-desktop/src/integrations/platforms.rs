@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
+use forge_events::{Event, PlatformConnectionChanged, TypedEvent};
 use forge_platform_core::{BuiltinStatus, ConnectionState, RevisionWait};
 use forge_types::IntegrationId;
 use gpui::{App, Entity};
 
-use crate::app::runtime_event::RuntimeEvent;
 use crate::integration_presence::integration_catalog::connection_roster;
 use forge_host::integrations::BuiltinRegistry;
 
@@ -25,18 +25,16 @@ impl PlatformConnectivity {
         }
     }
 
-    pub(crate) fn apply_runtime_event(&mut self, event: &RuntimeEvent) -> bool {
-        match event {
-            RuntimeEvent::PlatformConnection(change) => {
-                let id = IntegrationId::new(change.platform_id.as_str());
-                let on_the_roster = self.connections().iter().any(|(entry, _)| *entry == id);
-                if on_the_roster {
-                    self.set_connected(&id, change.state.is_connected());
-                }
-                on_the_roster
-            }
-            _ => false,
+    pub(crate) fn apply_event(&mut self, event: &Event) -> bool {
+        let Some(change) = PlatformConnectionChanged::from_event(event) else {
+            return false;
+        };
+        let id = IntegrationId::new(change.platform_id.as_str());
+        let on_the_roster = self.connections().iter().any(|(entry, _)| *entry == id);
+        if on_the_roster {
+            self.set_connected(&id, change.state.is_connected());
         }
+        on_the_roster
     }
 
     pub(crate) fn connections(&self) -> &[(IntegrationId, bool)] {

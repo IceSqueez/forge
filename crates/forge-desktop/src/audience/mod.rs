@@ -15,3 +15,4 @@ mod event_loss_card;
 pub(crate) mod home;
 pub(crate) mod home_stats;
 pub(crate) mod home_stats_refresh;
+pub(crate) mod platform_erasure;

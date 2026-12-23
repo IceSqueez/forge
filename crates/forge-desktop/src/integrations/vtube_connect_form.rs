@@ -15,7 +15,6 @@ use gpui::{
     Task, WeakEntity, Window, div, prelude::*,
 };
 
-use crate::app::runtime_event::VTubeDisconnect;
 use crate::integrations::connect_scaffold::endpoint_host_is_valid;
 use crate::integrations::connect_scaffold::{
     AttemptStatus, ConnectFlag, ConnectFlagSpec, ConnectFlags, EndpointFields, FIELD_BLOCK_GAP,
@@ -23,6 +22,7 @@ use crate::integrations::connect_scaffold::{
     flag_rows, form_buttons, mono_box_text, outcome_strip, persist_flag, read_endpoint,
     strip_frame, strip_icon,
 };
+use crate::integrations::vtube_disconnect::VTubeDisconnect;
 use crate::ui_base::async_bridge;
 use forge_host::integrations::VTubeInstallSeed;
 use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};

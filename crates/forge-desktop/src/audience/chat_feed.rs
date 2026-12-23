@@ -2,7 +2,7 @@ use crate::integration_presence::platform_visuals::BadgeKind;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use forge_components::tr;
-use forge_events::{Event, PlatformDataErased};
+use forge_events::{ActionStarted, CommandMatched, Event, PlatformDataErased, TypedEvent};
 use forge_types::{
     ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply,
     ChatViewer, EventId, PlatformId, UnifiedChatRow, UserBadge,
@@ -10,9 +10,9 @@ use forge_types::{
 use gpui::{EventEmitter, Rgba, SharedString};
 use time::OffsetDateTime;
 
-use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_row::ChatBody;
+use crate::audience::platform_erasure::erased_platform;
 
 pub(crate) use forge_storage::DEFAULT_CHAT_HISTORY_DISPLAY_LIMIT as DEFAULT_DISPLAY_LIMIT;
 
@@ -317,26 +317,24 @@ impl ChatFeed {
         let Some(caused_by) = event.caused_by else {
             return false;
         };
-        match runtime_event::decode(event) {
-            Some(RuntimeEvent::CommandMatched(matched)) => {
-                self.mark_command(caused_by, &matched.command)
-            }
-            Some(RuntimeEvent::ActionStarted(started)) => {
-                self.set_triggered(caused_by, &started.action_name)
-            }
-            _ => false,
+        if let Some(matched) = CommandMatched::from_event(event) {
+            return self.mark_command(caused_by, &matched.command);
         }
+        if let Some(started) = ActionStarted::from_event(event) {
+            return self.set_triggered(caused_by, &started.action_name);
+        }
+        false
     }
 
     pub(crate) fn annotates_rows(event: &Event) -> bool {
         let moderation = event.source.to_platform_id().is_some()
             && event.payload.get(ChatModerationPayload::KEY).is_some();
-        let run_mark = event.caused_by.is_some() && runtime_event::marks_chat_run(event);
+        let run_mark = event.caused_by.is_some() && marks_chat_run(event);
         moderation || run_mark || Self::is_erasure(event)
     }
 
     pub(crate) fn is_erasure(event: &Event) -> bool {
-        runtime_event::erased_platform(event).is_some()
+        erased_platform(event).is_some()
     }
 
     pub(crate) fn forget_platform(&mut self, platform: PlatformId) -> bool {
@@ -541,6 +539,13 @@ fn event_body(row: &UnifiedChatRow) -> ChatBody {
             triggered: None,
         },
     }
+}
+
+fn marks_chat_run(event: &Event) -> bool {
+    matches!(
+        event.kind.as_str(),
+        CommandMatched::KIND | ActionStarted::KIND
+    )
 }
 
 fn descriptor(text: String) -> SharedString {

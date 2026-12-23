@@ -18,6 +18,7 @@ use forge_components::{
     MenuPlacement, SectionLabel, ToastKind, badge, card, confirm_modal, fmt_display_relative, icon,
     menu_button, menu_divider, menu_item, overlay, pad_tile, page_frame, scaled, status_dot, tr,
 };
+use forge_discord::vocabulary::event_kinds as discord_kinds;
 use forge_discord::{DiscordClient, DiscordSendHealth, WebhookPost};
 use forge_runtime::EventBus;
 use forge_storage::ActionRepo;
@@ -27,7 +28,6 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::app::runtime_event;
 use crate::integration_presence::hub_crumb::hub_crumb;
 use crate::integrations::discord_failure::discord_failure;
 use crate::integrations::discord_webhook_modal::{
@@ -179,7 +179,10 @@ impl DiscordScreenView {
     fn spawn_bus_bridge(bus: Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             drain_events(&bus, cx, move |batch, cx| {
-                if !batch.iter().any(runtime_event::is_discord_event) {
+                if !batch
+                    .iter()
+                    .any(|event| event.kind.starts_with(discord_kinds::PREFIX))
+                {
                     return BridgeFlow::Continue;
                 }
                 match this.update(cx, |this, cx| this.refresh_from_client(cx)) {

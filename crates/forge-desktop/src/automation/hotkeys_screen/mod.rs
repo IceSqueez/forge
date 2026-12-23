@@ -7,8 +7,9 @@ use forge_components::RevealsFocusIn;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Icon, ToastKind, icon, page_frame, scaled, tr,
 };
-use forge_events::Event;
+use forge_events::{Event, EventSource, TypedEvent};
 use forge_hotkey::HotkeyClient;
+use forge_hotkey::vocabulary::{HotkeyEnableFailed, HotkeyPressed, event_kinds as hotkey_kinds};
 use forge_runtime::EventBus;
 use forge_storage::{DataProvider, SettingsRepo, StorageError};
 use forge_types::TriggerInstanceId;
@@ -17,7 +18,6 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::automation::hotkey_failure::hotkey_failure;
 use crate::binding_capture::combo_capture::ComboCapture;
 use crate::binding_capture::combo_conflict::{ClipKey, clip_keys, combo_holder};
@@ -166,7 +166,10 @@ impl HotkeysScreenView {
     fn spawn_bus_bridge(bus: Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             drain_events(&bus, cx, move |batch, cx| {
-                if !batch.iter().any(runtime_event::is_hotkey_event) {
+                if !batch
+                    .iter()
+                    .any(|event| event.kind.starts_with(hotkey_kinds::PREFIX))
+                {
                     return BridgeFlow::Continue;
                 }
                 match this.update(cx, |this, cx| this.on_hotkey_events(batch, cx)) {
@@ -179,24 +182,25 @@ impl HotkeysScreenView {
     }
 
     fn on_hotkey_events(&mut self, batch: &[Event], cx: &mut Context<Self>) {
-        for event in batch {
-            match runtime_event::decode(event) {
-                Some(RuntimeEvent::HotkeyPressed(pressed)) => {
-                    self.last_fired = Some(LastFired {
-                        combo: pressed.combo,
-                        at: event.timestamp,
-                    });
-                }
-                Some(RuntimeEvent::HotkeyEnableFailed(failed)) if !failed.combos.is_empty() => {
-                    cx.push_toast(
-                        ToastKind::Warn,
-                        tr!(
-                            "hotkeys_toast_enable_partial",
-                            count = i64::try_from(failed.combos.len()).unwrap_or(i64::MAX)
-                        ),
-                    );
-                }
-                _ => {}
+        for event in batch
+            .iter()
+            .filter(|event| event.source == EventSource::Hotkey)
+        {
+            if let Some(pressed) = HotkeyPressed::from_event(event) {
+                self.last_fired = Some(LastFired {
+                    combo: pressed.combo,
+                    at: event.timestamp,
+                });
+            } else if let Some(failed) = HotkeyEnableFailed::from_event(event)
+                && !failed.combos.is_empty()
+            {
+                cx.push_toast(
+                    ToastKind::Warn,
+                    tr!(
+                        "hotkeys_toast_enable_partial",
+                        count = i64::try_from(failed.combos.len()).unwrap_or(i64::MAX)
+                    ),
+                );
             }
         }
         self.refresh_from_client(cx);

@@ -1,7 +1,5 @@
 use super::GLYPH_ACTION;
 use super::document::diagnostics::{EditorProblem, ProblemLevel};
-use crate::app::runtime_event;
-use crate::app::runtime_event::RuntimeEvent;
 use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
@@ -10,7 +8,7 @@ use forge_components::{
     KeyActivated, ResizeEdge, ResizeRange, Spacing, badge, fmt_display, icon, install_resize,
     scaled, spacing, tr,
 };
-use forge_events::{ScriptLogLevel, ScriptLogged};
+use forge_events::{ScriptLogLevel, ScriptLogged, TypedEvent};
 use forge_runtime::EventBus;
 use forge_types::ScriptId;
 use gpui::Rems;
@@ -134,9 +132,7 @@ impl ScriptConsole {
             drain_events(&bus, cx, move |batch, cx| {
                 match this.update(cx, |this, cx| {
                     for event in batch {
-                        if let Some(RuntimeEvent::ScriptLogged(logged)) =
-                            runtime_event::decode(event)
-                        {
+                        if let Some(logged) = ScriptLogged::from_event(event) {
                             this.on_script_log(logged, cx);
                         }
                     }

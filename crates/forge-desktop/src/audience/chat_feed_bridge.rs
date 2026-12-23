@@ -8,9 +8,9 @@ use forge_runtime::EventBus;
 use gpui::{AsyncApp, Entity};
 use tokio::sync::Notify;
 
-use crate::app::runtime_event;
 use crate::audience::chat_feed::{ChatFeed, FeedGap};
 use crate::audience::event_loss::EventLoss;
+use crate::audience::platform_erasure::erased_platform;
 
 pub(crate) const UI_CHAT_FEED: &str = "ui_chat_feed";
 
@@ -181,7 +181,7 @@ impl ChatFeedBridge {
                     for item in items {
                         changed |= match item {
                             FeedItem::Message(event) | FeedItem::Annotation(event) => {
-                                match runtime_event::erased_platform(&event) {
+                                match erased_platform(&event) {
                                     Some(platform_id) => {
                                         feed.forget_platform(platform_id);
                                         cx.emit(PlatformDataErased { platform_id });

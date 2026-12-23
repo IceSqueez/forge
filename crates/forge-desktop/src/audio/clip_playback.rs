@@ -2,15 +2,51 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use forge_components::{ToastKind, tr};
-use forge_soundboard::vocabulary::PlaybackFailed;
+use forge_events::{Event, EventSource, TypedEvent};
+use forge_soundboard::vocabulary::{PlaybackFailed, PlaybackFinished, PlaybackStarted};
 use forge_types::ClipId;
 use gpui::{App, Global};
 
 use forge_components::PushToast;
 
-use crate::app::runtime_event::ClipPlayback;
-
 const PAD_CLAIM_LIFETIME: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ClipPlayback {
+    Started(PlaybackStarted),
+    Finished(PlaybackFinished),
+    Failed(PlaybackFailed),
+}
+
+impl ClipPlayback {
+    pub(crate) fn from_event(event: &Event) -> Option<Self> {
+        if event.source != EventSource::Audio {
+            return None;
+        }
+        match event.kind.as_str() {
+            PlaybackStarted::KIND => PlaybackStarted::from_event(event).map(Self::Started),
+            PlaybackFinished::KIND => PlaybackFinished::from_event(event).map(Self::Finished),
+            PlaybackFailed::KIND => PlaybackFailed::from_event(event).map(Self::Failed),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn clip_id(&self) -> Option<ClipId> {
+        match self {
+            Self::Started(started) => started.clip_id,
+            Self::Finished(finished) => finished.clip_id,
+            Self::Failed(failed) => failed.clip_id,
+        }
+    }
+
+    pub(crate) fn play_id(&self) -> u64 {
+        match self {
+            Self::Started(started) => started.play_id,
+            Self::Finished(finished) => finished.play_id,
+            Self::Failed(failed) => failed.play_id,
+        }
+    }
+}
 
 #[derive(Default)]
 struct PadPlays {
@@ -50,7 +86,13 @@ impl PadPlayClaims for App {
     }
 }
 
-pub(crate) fn report_clip_playback(playback: &ClipPlayback, cx: &mut App) {
+pub(crate) fn report_clip_playback_event(event: &Event, cx: &mut App) {
+    if let Some(playback) = ClipPlayback::from_event(event) {
+        report_clip_playback(&playback, cx);
+    }
+}
+
+fn report_clip_playback(playback: &ClipPlayback, cx: &mut App) {
     let claimed_by_pad = playback
         .clip_id()
         .is_some_and(|clip| cx.default_global::<PadPlays>().take_live_claim(&clip));

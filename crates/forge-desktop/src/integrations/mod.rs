@@ -28,4 +28,5 @@ pub(crate) mod twitch_bot_presence;
 mod twitch_bot_section;
 pub(crate) mod vtube_connect;
 pub(crate) mod vtube_connect_form;
+pub(crate) mod vtube_disconnect;
 mod youtube_consent;

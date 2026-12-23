@@ -4,8 +4,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use forge_components::{ActivePresentation, Confirm, Density, ForgePalette, Icon, SearchState, tr};
-use forge_events::Event;
+use forge_events::{Event, EventSource, TypedEvent};
+use forge_hotkey::vocabulary::event_kinds as hotkey_kinds;
 use forge_soundboard::ClipAvailability;
+use forge_soundboard::vocabulary::ClipAdoptionSettled;
 use forge_types::ClipId;
 use gpui::{
     AnyElement, App, ClickEvent, Context, EventEmitter, SharedString, Subscription, Window,
@@ -14,9 +16,9 @@ use gpui::{
 
 use super::SoundboardHandles;
 use super::adoption::SettledAdoption;
-use crate::app::runtime_event::{self, ClipPlayback, RuntimeEvent};
 use crate::audio::clip_editor::ClipEditorLaunch;
 use crate::audio::clip_key_state::{ClipKeyState, canonical_combo};
+use crate::audio::clip_playback::ClipPlayback;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::ui_base::async_bridge::{self, Loadable};
 
@@ -101,12 +103,29 @@ impl SoundboardPads {
     }
 
     pub(super) fn on_bus_event(&mut self, event: &Event, cx: &mut Context<Self>) {
-        match runtime_event::decode(event) {
-            Some(RuntimeEvent::HotkeyRegistrationsChanged) => {
-                self.keys.refresh_live();
-                cx.notify();
-            }
-            Some(RuntimeEvent::ClipPlayback(ClipPlayback::Started(started))) => {
+        if is_hotkey_registration_change(event) {
+            self.keys.refresh_live();
+            cx.notify();
+            return;
+        }
+        if let Some(playback) = ClipPlayback::from_event(event) {
+            self.on_clip_playback(playback, cx);
+            return;
+        }
+        if event.source == EventSource::Audio
+            && let Some(settled) = ClipAdoptionSettled::from_event(event)
+        {
+            self.apply_settled_adoption(
+                settled.clip_id,
+                SettledAdoption::from(&settled.verdict),
+                cx,
+            );
+        }
+    }
+
+    fn on_clip_playback(&mut self, playback: ClipPlayback, cx: &mut Context<Self>) {
+        match playback {
+            ClipPlayback::Started(started) => {
                 let Some(clip_id) = started.clip_id else {
                     return;
                 };
@@ -122,21 +141,11 @@ impl SoundboardPads {
                 self.ensure_ticker(cx);
                 cx.notify();
             }
-            Some(RuntimeEvent::ClipPlayback(
-                ended @ (ClipPlayback::Finished(_) | ClipPlayback::Failed(_)),
-            )) => {
+            ended @ (ClipPlayback::Finished(_) | ClipPlayback::Failed(_)) => {
                 if let Some(clip_id) = ended.clip_id() {
                     self.clear_ended_play(clip_id, Some(ended.play_id()), cx);
                 }
             }
-            Some(RuntimeEvent::ClipAdoptionSettled(settled)) => {
-                self.apply_settled_adoption(
-                    settled.clip_id,
-                    SettledAdoption::from(&settled.verdict),
-                    cx,
-                );
-            }
-            _ => {}
         }
     }
 
@@ -210,4 +219,12 @@ impl Render for SoundboardPads {
         let density = cx.density();
         self.render_pads(&palette, density, cx)
     }
+}
+
+fn is_hotkey_registration_change(event: &Event) -> bool {
+    event.source == EventSource::Hotkey
+        && matches!(
+            event.kind.as_str(),
+            hotkey_kinds::REGISTERED | hotkey_kinds::UNREGISTERED
+        )
 }

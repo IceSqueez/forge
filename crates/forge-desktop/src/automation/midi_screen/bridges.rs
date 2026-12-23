@@ -1,8 +1,8 @@
 use super::{Capture, MidiScreenView};
-use crate::app::runtime_event;
 use crate::automation::midi_signal::{MidiSignal, note_name};
 use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
 use forge_host::integrations::BuiltinObject;
+use forge_midi::vocabulary::event_kinds as midi_kinds;
 use forge_midi::{MidiClient, MidiMonitorEvent, MidiSignalKind};
 use forge_runtime::{EventBus, IntegrationSlot, LifecycleState};
 use futures_util::StreamExt;
@@ -115,7 +115,9 @@ impl MidiScreenView {
     pub(super) fn spawn_port_bridge(bus: Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             drain_events(&bus, cx, move |batch, cx| {
-                let touched = batch.iter().any(runtime_event::is_midi_port_event);
+                let touched = batch
+                    .iter()
+                    .any(|event| event.kind.starts_with(midi_kinds::PORT_PREFIX));
                 if !touched {
                     return BridgeFlow::Continue;
                 }

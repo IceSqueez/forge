@@ -1,11 +1,12 @@
 use std::time::Duration;
 
-use forge_events::{ChatSendRequest, Delivery, Event, EventSource, EventSubscription, TypedEvent};
+use forge_events::{
+    ChatSendFailed, ChatSendRequest, ChatSent, Delivery, Event, EventSource, EventSubscription,
+    TypedEvent,
+};
 use forge_host::integration_catalog::chat_limits;
 use forge_platform_core::SenderPreference;
 use forge_types::{EventId, PlatformId};
-
-use crate::app::runtime_event::{self, RuntimeEvent};
 
 pub(crate) const CHAT_SEND_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -150,17 +151,17 @@ fn delivery_response(event: &Event, requests: &[EventId]) -> Option<(PlatformId,
     if !requests.contains(&caused_by) {
         return None;
     }
-    match runtime_event::decode(event)? {
-        RuntimeEvent::ChatSent(sent) => Some((
+    if let Some(sent) = ChatSent::from_event(event) {
+        return Some((
             PlatformId::from_canonical(&sent.channel)?,
             DeliveryResult::Delivered,
-        )),
-        RuntimeEvent::ChatSendFailed(failed) => Some((
-            PlatformId::from_canonical(&failed.channel)?,
-            DeliveryResult::Failed(failed.error),
-        )),
-        _ => None,
+        ));
     }
+    let failed = ChatSendFailed::from_event(event)?;
+    Some((
+        PlatformId::from_canonical(&failed.channel)?,
+        DeliveryResult::Failed(failed.error),
+    ))
 }
 
 #[derive(Debug, Clone)]

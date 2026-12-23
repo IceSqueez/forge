@@ -18,7 +18,7 @@ use gpui::{
 use super::ban_labels::changed_platforms;
 use super::platform_gate::platform_is_running;
 use super::restrictions::{ListingTicket, ViewerRestrictions};
-use crate::app::runtime_event;
+use crate::audience::platform_erasure::erased_platform;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::async_bridge::{self, EventBatch};
 use crate::ui_base::navigable_list::{ListCursor, navigable_list};
@@ -140,10 +140,7 @@ impl BannedPanel {
             while let EventBatch::Ready(batch) =
                 async_bridge::recv_event_batch(&mut subscription).await
             {
-                let erased: Vec<PlatformId> = batch
-                    .iter()
-                    .filter_map(runtime_event::erased_platform)
-                    .collect();
+                let erased: Vec<PlatformId> = batch.iter().filter_map(erased_platform).collect();
                 let platforms = changed_platforms(&batch);
                 if platforms.is_empty() && erased.is_empty() {
                     continue;

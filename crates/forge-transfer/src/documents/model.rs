@@ -29,7 +29,7 @@ pub struct PackDocuments {
 }
 
 impl PackDocuments {
-    pub fn bundled_files(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn bundled_files(&self) -> impl Iterator<Item = &str> {
         let media = self.media.iter().map(|media| media.file.as_str());
         let clips = self.clips.iter().filter_map(|clip| match &clip.source {
             ClipSourceDocument::File { file, .. } => Some(file.as_str()),
@@ -151,11 +151,11 @@ impl QueueDocument {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptDocument {
-    pub id: ScriptId,
-    pub name: String,
-    pub body: String,
-    pub contract: ScriptContract,
-    pub enabled: bool,
+    pub(crate) id: ScriptId,
+    pub(crate) name: String,
+    pub(crate) body: String,
+    pub(crate) contract: ScriptContract,
+    pub(crate) enabled: bool,
 }
 
 impl ScriptDocument {
@@ -173,9 +173,9 @@ impl ScriptDocument {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GlobalDocument {
     pub name: String,
-    pub value_type: VariantKind,
-    pub default_value: Variant,
-    pub persisted: bool,
+    pub(crate) value_type: VariantKind,
+    pub(crate) default_value: Variant,
+    pub(crate) persisted: bool,
 }
 
 impl GlobalDocument {

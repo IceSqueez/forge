@@ -8,10 +8,10 @@ use crate::safety_copies::kind::{SafetyCopyKind, classify};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SafetyCopy {
-    pub path: PathBuf,
-    pub kind: SafetyCopyKind,
-    pub created_at: OffsetDateTime,
-    pub bytes: u64,
+    pub(crate) path: PathBuf,
+    pub(crate) kind: SafetyCopyKind,
+    pub(crate) created_at: OffsetDateTime,
+    pub(crate) bytes: u64,
 }
 
 pub(crate) fn inventory(data_dir: &Path) -> std::io::Result<Vec<SafetyCopy>> {

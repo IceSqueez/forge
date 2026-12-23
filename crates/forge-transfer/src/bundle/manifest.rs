@@ -44,8 +44,8 @@ impl std::fmt::Display for BundleKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EncryptionScheme {
-    pub id: String,
-    pub version: u32,
+    pub(crate) id: String,
+    pub(crate) version: u32,
 }
 
 impl EncryptionScheme {
@@ -53,8 +53,8 @@ impl EncryptionScheme {
     pub const AGE_SCRYPT_VERSION: u32 = 1;
     pub const AGE_X25519_WRAPPED_ID: &str = "age-x25519-wrapped";
     pub const AGE_X25519_WRAPPED_VERSION: u32 = 1;
-    pub const AGE_PQ_WRAPPED_ID: &str = "age-pq-wrapped";
-    pub const AGE_PQ_WRAPPED_VERSION: u32 = 1;
+    pub(crate) const AGE_PQ_WRAPPED_ID: &str = "age-pq-wrapped";
+    pub(crate) const AGE_PQ_WRAPPED_VERSION: u32 = 1;
 
     pub fn age_scrypt() -> Self {
         Self {
@@ -63,7 +63,7 @@ impl EncryptionScheme {
         }
     }
 
-    pub fn age_x25519_wrapped() -> Self {
+    pub(crate) fn age_x25519_wrapped() -> Self {
         Self {
             id: Self::AGE_X25519_WRAPPED_ID.to_owned(),
             version: Self::AGE_X25519_WRAPPED_VERSION,
@@ -77,11 +77,11 @@ impl EncryptionScheme {
         }
     }
 
-    pub fn is_supported(&self) -> bool {
+    pub(crate) fn is_supported(&self) -> bool {
         self.is_passphrase() || self.is_wrapped_recipient()
     }
 
-    pub fn is_passphrase(&self) -> bool {
+    pub(crate) fn is_passphrase(&self) -> bool {
         self.id == Self::AGE_SCRYPT_ID && self.version == Self::AGE_SCRYPT_VERSION
     }
 

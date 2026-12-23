@@ -23,15 +23,13 @@ pub use bundle::{
     TransferGuard, backup_file_stem, backups_dir, change_schedule_passphrase, create_schedule_key,
     read_bundle_kind, read_bundle_summary, renew_schedule_key, unique_suffix,
 };
-pub use documents::GlobalDocument;
-pub use documents::ScriptDocument;
 pub use documents::{
     ActionDocument, ClipDocument, ClipSourceDocument, ClosureRegistries, MediaDocument,
     OverlayDocument, OverlayFileDocument, PACK_DOCUMENTS_VERSION, PackDocuments, PackInventory,
     PackReference, PackSelection, QueueDocument, StepDocument, TriggerDocument,
     load_pack_inventory, resolve_pack_closure,
 };
-pub use documents::{RollbackFailures, UndoFailure};
+pub use documents::{GlobalDocument, RollbackFailures, ScriptDocument};
 pub use error::TransferError;
 pub use full::{
     BackupDestination, FullBackupRequest, RESTORE_JOURNAL_FILE, RESTORE_MARKER_FILE,
@@ -73,6 +71,6 @@ pub use staging_sweep::sweep_import_staging;
 #[cfg(feature = "test-support")]
 pub use test_surface::{
     INCLUDED_DIRS, MAX_DECRYPT_SCRYPT_WORK_FACTOR, OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION,
-    OverlayFallbacks, backfill_overlay_content, delivered_content_keys, overlay_content_fallback,
-    overlay_content_fallbacks, write_scheduled_backup_cancellable,
+    backfill_overlay_content, delivered_content_keys, overlay_content_fallbacks,
+    write_scheduled_backup_cancellable,
 };

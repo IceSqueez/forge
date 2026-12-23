@@ -41,11 +41,11 @@ impl StagedPack {
         &self.manifest
     }
 
-    pub fn documents(&self) -> &PackDocuments {
+    pub(crate) fn documents(&self) -> &PackDocuments {
         &self.documents
     }
 
-    pub fn file(&self, pack_path: &str) -> Option<PathBuf> {
+    pub(crate) fn file(&self, pack_path: &str) -> Option<PathBuf> {
         carried_file(
             &self.staging_dir,
             &self.manifest.contents,

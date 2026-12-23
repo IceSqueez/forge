@@ -54,7 +54,7 @@ pub struct ScheduledBackupRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScheduledWrite {
-    Written { path: PathBuf, fingerprint: String },
+    Written { fingerprint: String },
     Unchanged { fingerprint: String },
 }
 
@@ -120,8 +120,7 @@ pub(crate) async fn write_scheduled_backup_cancellable(
     unchanged_since: Option<String>,
     cancel: CancelFlag,
 ) -> Result<ScheduledWrite, TransferError> {
-    let (job, destination) = scheduled_job(request, cancel)?;
-    let path = destination.clone();
+    let (job, _) = scheduled_job(request, cancel)?;
     write_protected(job, move |input| {
         let prepared = prepare_bundle(&input)?;
         if unchanged_since.as_deref() == Some(prepared.fingerprint.as_str()) {
@@ -131,7 +130,6 @@ pub(crate) async fn write_scheduled_backup_cancellable(
         }
         emit_bundle(&input, &prepared)?;
         Ok(ScheduledWrite::Written {
-            path,
             fingerprint: prepared.fingerprint,
         })
     })

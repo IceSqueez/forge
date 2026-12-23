@@ -9,8 +9,8 @@ use crate::safety_copies::settings::SafetyRetention;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PruneExemptions {
-    pub names: HashSet<OsString>,
-    pub kinds: HashSet<SafetyCopyKind>,
+    pub(crate) names: HashSet<OsString>,
+    pub(crate) kinds: HashSet<SafetyCopyKind>,
 }
 
 impl PruneExemptions {

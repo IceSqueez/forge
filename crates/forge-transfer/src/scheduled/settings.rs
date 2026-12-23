@@ -30,12 +30,12 @@ pub(crate) enum StoredScheduleKey {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScheduleSettings {
-    pub enabled: bool,
-    pub interval_minutes: u32,
-    pub retention: RetentionPolicy,
-    pub categories: Vec<BackupCategory>,
-    pub destination: Option<PathBuf>,
-    pub key: StoredScheduleKey,
+    pub(crate) enabled: bool,
+    pub(crate) interval_minutes: u32,
+    pub(crate) retention: RetentionPolicy,
+    pub(crate) categories: Vec<BackupCategory>,
+    pub(crate) destination: Option<PathBuf>,
+    pub(crate) key: StoredScheduleKey,
 }
 
 impl Default for ScheduleSettings {
@@ -98,8 +98,8 @@ impl ScheduleSettings {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Progress {
-    pub last_success_at: Option<OffsetDateTime>,
-    pub fingerprint: Option<String>,
+    pub(crate) last_success_at: Option<OffsetDateTime>,
+    pub(crate) fingerprint: Option<String>,
 }
 
 impl Progress {

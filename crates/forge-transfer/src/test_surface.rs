@@ -21,17 +21,10 @@ pub async fn write_scheduled_backup_cancellable(
 pub const OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION: u32 =
     overlay_content_backfill::OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION;
 
-pub type OverlayFallbacks = overlay_content_backfill::OverlayFallbacks;
+type OverlayFallbacks = overlay_content_backfill::OverlayFallbacks;
 
 pub fn delivered_content_keys(descriptor: &dyn OverlayKindDescriptor) -> Vec<String> {
     overlay_content_backfill::delivered_content_keys(descriptor)
-}
-
-pub fn overlay_content_fallback(
-    descriptor: &dyn OverlayKindDescriptor,
-    stored: &OverlayConfig,
-) -> OverlayConfig {
-    overlay_content_backfill::overlay_content_fallback(descriptor, stored)
 }
 
 pub fn overlay_content_fallbacks<'o>(

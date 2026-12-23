@@ -25,7 +25,7 @@ impl BackupCategory {
         Self::ALL.to_vec()
     }
 
-    pub fn directory(self) -> Option<&'static str> {
+    pub(crate) fn directory(self) -> Option<&'static str> {
         match self {
             Self::Database => None,
             Self::Media => Some(MEDIA_DIR_NAME),

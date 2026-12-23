@@ -26,7 +26,7 @@ impl StagedSetup {
         &self.staging_dir
     }
 
-    pub fn manifest(&self) -> &SetupManifest {
+    pub(crate) fn manifest(&self) -> &SetupManifest {
         &self.manifest
     }
 
@@ -34,7 +34,7 @@ impl StagedSetup {
         &self.documents
     }
 
-    pub fn file(&self, setup_path: &str) -> Option<PathBuf> {
+    pub(crate) fn file(&self, setup_path: &str) -> Option<PathBuf> {
         carried_file(
             &self.staging_dir,
             &self.manifest.contents,

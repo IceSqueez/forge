@@ -17,8 +17,8 @@ pub(crate) enum SafetyCopyKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Classified {
-    pub kind: SafetyCopyKind,
-    pub created_at: OffsetDateTime,
+    pub(crate) kind: SafetyCopyKind,
+    pub(crate) created_at: OffsetDateTime,
 }
 
 pub(crate) fn classify(name: &OsStr, is_dir: bool) -> Option<Classified> {

@@ -17,13 +17,6 @@ pub enum BundleSummary {
 }
 
 impl BundleSummary {
-    pub fn kind(&self) -> BundleKind {
-        match self {
-            Self::Encrypted(manifest) => manifest.kind,
-            Self::LegacyUnencrypted => BundleKind::Full,
-        }
-    }
-
     pub fn needs_passphrase(&self) -> bool {
         matches!(self, Self::Encrypted(_))
     }

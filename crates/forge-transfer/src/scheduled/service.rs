@@ -25,12 +25,12 @@ pub struct ScheduledBackupParts {
 }
 
 pub(crate) struct Signals {
-    pub settings_changed: Notify,
-    pub storage_changed: Notify,
-    pub run_now: Notify,
-    pub cancel_in_flight: Notify,
-    pub suspended: watch::Receiver<bool>,
-    pub shutdown: CancellationToken,
+    pub(crate) settings_changed: Notify,
+    pub(crate) storage_changed: Notify,
+    pub(crate) run_now: Notify,
+    pub(crate) cancel_in_flight: Notify,
+    pub(crate) suspended: watch::Receiver<bool>,
+    pub(crate) shutdown: CancellationToken,
 }
 
 #[derive(Clone)]

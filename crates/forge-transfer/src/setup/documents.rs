@@ -23,8 +23,8 @@ pub struct SetupDocuments {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClipHotkeyDocument {
-    pub clip_id: ClipId,
-    pub hotkey: String,
+    pub(crate) clip_id: ClipId,
+    pub(crate) hotkey: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

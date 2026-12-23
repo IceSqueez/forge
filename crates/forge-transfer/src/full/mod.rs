@@ -18,9 +18,11 @@ pub use stage::{
     restore_staging_root, stage_full_restore,
 };
 #[cfg(feature = "test-support")]
+pub use writer::write_scheduled_backup;
+#[cfg(feature = "test-support")]
 pub(crate) use writer::write_scheduled_backup_cancellable;
+#[cfg(feature = "test-support")]
+pub use writer::write_scheduled_backup_unless_unchanged;
 pub use writer::{
     BackupDestination, FullBackupRequest, ScheduledBackupRequest, ScheduledWrite, write_full_backup,
 };
-#[cfg(feature = "test-support")]
-pub use writer::{write_scheduled_backup, write_scheduled_backup_unless_unchanged};

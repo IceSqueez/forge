@@ -5,14 +5,14 @@ use time::{Duration, OffsetDateTime, UtcOffset};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RetentionPolicy {
-    pub keep_newest: u32,
-    pub keep_daily_days: u32,
+    pub(crate) keep_newest: u32,
+    pub(crate) keep_daily_days: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BackupFile {
-    pub path: PathBuf,
-    pub created_at: OffsetDateTime,
+    pub(crate) path: PathBuf,
+    pub(crate) created_at: OffsetDateTime,
 }
 
 pub(crate) fn expired(

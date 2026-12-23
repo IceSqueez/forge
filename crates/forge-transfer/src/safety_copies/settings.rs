@@ -71,7 +71,7 @@ impl SafetyCopySettings {
     }
 
     #[must_use]
-    pub fn clamped(self) -> Self {
+    pub(crate) fn clamped(self) -> Self {
         Self {
             mode: self.mode,
             keep_newest: self

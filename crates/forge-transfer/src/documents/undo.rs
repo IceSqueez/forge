@@ -127,7 +127,7 @@ impl UndoJournal {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum UndoFailure {
+pub(crate) enum UndoFailure {
     #[error(transparent)]
     Storage(#[from] forge_storage::StorageError),
 

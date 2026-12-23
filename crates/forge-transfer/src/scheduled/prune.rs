@@ -13,8 +13,8 @@ const STALE_PARTIAL_AGE: Duration = Duration::days(1);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PruneReport {
-    pub removed: u32,
-    pub failed: u32,
+    pub(crate) removed: u32,
+    pub(crate) failed: u32,
 }
 
 struct Listing {

@@ -51,7 +51,6 @@ impl<'a> ClosureRegistries<'a> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackSelection {
-    pub roots: Vec<ActionId>,
     pub actions: BTreeSet<ActionId>,
     pub triggers: BTreeSet<TriggerInstanceId>,
     pub queues: BTreeSet<QueueId>,
@@ -85,7 +84,6 @@ pub fn resolve_pack_closure(
         registries,
         catalog: registries.catalog(&schema),
         selection: PackSelection {
-            roots: roots.to_vec(),
             ..PackSelection::default()
         },
         pending: VecDeque::new(),

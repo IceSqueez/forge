@@ -24,7 +24,7 @@ pub enum PackItemKind {
 }
 
 impl PackItemKind {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Media => "media",
             Self::Queue => "queue",

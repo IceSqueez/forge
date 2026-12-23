@@ -14,6 +14,7 @@ const STDERR_DETAIL_MAX_CHARS: usize = 200;
 const MIN_RATE: f32 = 0.25;
 const MAX_RATE: f32 = 4.0;
 const NEUTRAL_RATE: f32 = 1.0;
+const MAX_SPEAKERS_PER_MODEL: u32 = 1024;
 
 fn piper_engine_id() -> EngineId {
     EngineId(ENGINE_ID_PIPER.into())
@@ -131,6 +132,15 @@ fn scan_voices_dir(
                 .unwrap_or_default();
             let locale = bcp47_locale(&meta.language.code);
             let num = meta.num_speakers.max(1);
+            if num > MAX_SPEAKERS_PER_MODEL {
+                tracing::warn!(
+                    sidecar = %sidecar.display(),
+                    num_speakers = num,
+                    limit = MAX_SPEAKERS_PER_MODEL,
+                    "implausible speaker count, skipping voice"
+                );
+                continue;
+            }
             let speaker_names: std::collections::BTreeMap<u32, &str> = meta
                 .speaker_id_map
                 .iter()

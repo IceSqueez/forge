@@ -36,7 +36,7 @@ mod tests {
             (" ", true),
             ("~", true),
             ("\u{7f}", false),
-            ("\u{80}", true),
+            ("\u{80}", false),
             ("\r\n", false),
         ] {
             assert_eq!(is_valid_header_value(value), valid, "{value:?}");

@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use forge_events::{
-    ActingSender, ChatSendAttempt, ChatSendFailed, ChatSendRequest, ChatSent, Event, EventSource,
-    EventsError, FailedDelivery, TypedEvent, WhisperSent,
+    ActingSender, ChatSendAttempt, ChatSendFailed, ChatSendRequest, ChatSent,
+    CorrelatedChatSendAttempt, Event, EventSource, EventsError, FailedDelivery, TypedEvent,
+    WhisperSent,
 };
 use forge_platform_core::{ChatPlatform, PlatformError, SenderPreference, SentChat};
 use forge_types::{EventId, PlatformId, requested_chat_target};
@@ -72,10 +73,13 @@ impl RouteTarget {
     }
 
     fn attempt(&self, message: &str, sender: SenderPreference, caused_by: EventId) -> Event {
-        ChatSendAttempt {
-            channel: self.channel().to_owned(),
-            message: message.to_owned(),
-            sent_as: sender.fixed_role(),
+        CorrelatedChatSendAttempt {
+            attempt: ChatSendAttempt {
+                channel: self.channel().to_owned(),
+                message: message.to_owned(),
+                sent_as: sender.fixed_role(),
+            },
+            outcomes_caused_by: Some(caused_by),
         }
         .into_event(self.source, Some(caused_by))
     }
@@ -122,6 +126,43 @@ fn whispers_unsupported_reason(channel: &str) -> String {
 
 const BLANK_WHISPER_RECIPIENT: &str = "a whisper needs a recipient login";
 
+const SEND_INTERRUPTED: &str = "chat send interrupted before its outcome was known";
+
+struct PendingOutcome {
+    bus: Arc<EventBus>,
+    route: Arc<RouteTarget>,
+    caused_by: EventId,
+    armed: bool,
+}
+
+impl PendingOutcome {
+    fn armed(bus: &Arc<EventBus>, route: &Arc<RouteTarget>, caused_by: EventId) -> Self {
+        Self {
+            bus: Arc::clone(bus),
+            route: Arc::clone(route),
+            caused_by,
+            armed: true,
+        }
+    }
+
+    fn resolve(mut self, outcome: Event) {
+        self.armed = false;
+        self.bus.publish(outcome);
+    }
+}
+
+impl Drop for PendingOutcome {
+    fn drop(&mut self) {
+        if self.armed {
+            self.bus.publish(self.route.failed(
+                SEND_INTERRUPTED.to_owned(),
+                FailedDelivery::Unconfirmed,
+                Some(self.caused_by),
+            ));
+        }
+    }
+}
+
 fn sender_of(request: &ChatSendRequest) -> Result<SenderPreference, PlatformError> {
     match request.sender.as_deref() {
         None => Ok(SenderPreference::Default),
@@ -150,9 +191,10 @@ fn spawn_chat_send_worker(
                 caused_by,
                 automated,
             } = request;
-            if automated && intent.posts_to_chat() {
+            let pending = (automated && intent.posts_to_chat()).then(|| {
                 bus.publish(route.attempt(&message, sender, caused_by));
-            }
+                PendingOutcome::armed(&bus, &route, caused_by)
+            });
             let delivered = match intent {
                 ChatSendIntent::Plain => platform
                     .send_message_as(channel, &message, sender)
@@ -167,11 +209,13 @@ fn spawn_chat_send_worker(
                     .await
                     .map(|acting| route.whispered(recipient_login, acting, caused_by)),
             };
-            match delivered {
-                Ok(event) => bus.publish(event),
-                Err(e) => {
-                    bus.publish(route.failed(e.to_string(), e.failed_delivery(), Some(caused_by)))
-                }
+            let outcome = match delivered {
+                Ok(event) => event,
+                Err(e) => route.failed(e.to_string(), e.failed_delivery(), Some(caused_by)),
+            };
+            match pending {
+                Some(pending) => pending.resolve(outcome),
+                None => bus.publish(outcome),
             }
         }
     })

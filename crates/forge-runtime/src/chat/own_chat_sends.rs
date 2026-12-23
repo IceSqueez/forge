@@ -2,13 +2,17 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use forge_events::SenderRole;
-use forge_net::DEFAULT_BACKOFF_CAP;
+use forge_net::{CallClass, DEFAULT_BACKOFF_CAP, GatewayTimings};
 use forge_types::{ChatSegment, EventId, PlatformId};
 use tokio::time::Instant;
 
 use crate::chat::chat_fingerprint::{segments_fingerprint, text_fingerprint};
 
 const ECHO_WINDOW: Duration = Duration::from_secs(300);
+const CHAT_SEND_REQUEST_CEILING: Duration = GatewayTimings::DEFAULT
+    .max_throttle_wait
+    .saturating_add(CallClass::Interactive.total_budget());
+const IN_FLIGHT_CEILING: Duration = CHAT_SEND_REQUEST_CEILING.saturating_add(ECHO_WINDOW);
 const LINK_LOSS_DETECTION: Duration = Duration::from_secs(20);
 const RECONNECT_HANDSHAKE: Duration = Duration::from_secs(25);
 const LONG_POLL_INTERVAL: Duration = Duration::from_secs(60);
@@ -64,8 +68,23 @@ pub(crate) struct ChatLine<'a> {
 #[derive(Debug, Clone, Copy)]
 enum SendStage {
     Queued { since: Instant },
-    InFlight,
+    InFlight { since: Instant },
     Settled { at: Instant },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum AttemptOrigin {
+    Routed { request: EventId },
+    Direct { attempt: EventId },
+}
+
+impl AttemptOrigin {
+    fn outcome_origin(self) -> EventId {
+        match self {
+            Self::Routed { request } => request,
+            Self::Direct { attempt } => attempt,
+        }
+    }
 }
 
 struct PendingSend {
@@ -91,19 +110,19 @@ impl PendingSend {
     }
 
     fn outlived_echo_window(&self, now: Instant) -> bool {
-        let opened = match self.stage {
-            SendStage::Queued { since } => since,
-            SendStage::Settled { at } => at,
-            SendStage::InFlight => return false,
+        let (opened, lifetime) = match self.stage {
+            SendStage::Queued { since } => (since, ECHO_WINDOW),
+            SendStage::InFlight { since } => (since, IN_FLIGHT_CEILING),
+            SendStage::Settled { at } => (at, ECHO_WINDOW),
         };
-        now.saturating_duration_since(opened) > ECHO_WINDOW
+        now.saturating_duration_since(opened) > lifetime
     }
 
     fn echo_still_due(&self, now: Instant, grace: Duration) -> bool {
         !self.echoed
             && match self.stage {
                 SendStage::Settled { at } => now.saturating_duration_since(at) <= grace,
-                SendStage::Queued { .. } | SendStage::InFlight => true,
+                SendStage::Queued { .. } | SendStage::InFlight { .. } => true,
             }
     }
 }
@@ -188,8 +207,7 @@ impl OwnChatSends {
     pub(crate) fn attempted(
         &mut self,
         platform: PlatformId,
-        origin: EventId,
-        caused_by: Option<EventId>,
+        origin: AttemptOrigin,
         message: &str,
         sender: Option<SenderRole>,
         now: Instant,
@@ -199,19 +217,20 @@ impl OwnChatSends {
             return;
         }
         let sends = self.fresh(platform, now);
-        if let Some(queued) = caused_by
-            .and_then(|request| sends.resume(request))
-            .filter(|send| {
+        let queued = match origin {
+            AttemptOrigin::Routed { request } => sends.resume(request).filter(|send| {
                 matches!(send.stage, SendStage::Queued { .. }) && send.fingerprint == fingerprint
-            })
-        {
-            queued.stage = SendStage::InFlight;
+            }),
+            AttemptOrigin::Direct { .. } => None,
+        };
+        if let Some(queued) = queued {
+            queued.stage = SendStage::InFlight { since: now };
             queued.sender = sender.or(queued.sender);
             return;
         }
         sends.admit(PendingSend {
-            origin,
-            stage: SendStage::InFlight,
+            origin: origin.outcome_origin(),
+            stage: SendStage::InFlight { since: now },
             echoed: false,
             fingerprint,
             sender,

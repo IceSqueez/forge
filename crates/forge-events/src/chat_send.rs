@@ -1,3 +1,4 @@
+use forge_types::EventId;
 use serde::{Deserialize, Serialize};
 
 use crate::TypedEvent;
@@ -52,6 +53,18 @@ pub struct ChatSendAttempt {
 
 impl TypedEvent for ChatSendAttempt {
     const KIND: &'static str = "chat.send.attempt";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorrelatedChatSendAttempt {
+    #[serde(flatten)]
+    pub attempt: ChatSendAttempt,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcomes_caused_by: Option<EventId>,
+}
+
+impl TypedEvent for CorrelatedChatSendAttempt {
+    const KIND: &'static str = ChatSendAttempt::KIND;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 use forge_events::{
-    ChatSendAttempt, ChatSendFailed, ChatSendRequest, ChatSent, Event, EventSource, FailedDelivery,
-    TypedEvent,
+    ChatSendAttempt, ChatSendFailed, ChatSendRequest, ChatSent, CorrelatedChatSendAttempt, Event,
+    EventSource, FailedDelivery, TypedEvent,
 };
 use forge_types::{
     ChatPayload, EventId, PermissionRung, PlatformId, UserBadge, authored_by_connected_bot,
@@ -9,7 +9,9 @@ use forge_types::{
 use serde::Deserialize;
 use tokio::time::Instant;
 
-use crate::chat::own_chat_sends::{ChatLine, EchoSpeaker, EchoVerdict, OwnChatSends};
+use crate::chat::own_chat_sends::{
+    AttemptOrigin, ChatLine, EchoSpeaker, EchoVerdict, OwnChatSends,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChatAuthor {
@@ -52,15 +54,19 @@ impl ChatAuthorship {
         let Some(platform) = event.source.to_platform_id() else {
             return;
         };
-        if let Some(attempt) = ChatSendAttempt::from_event(event) {
-            self.sends.attempted(
-                platform,
-                event.id,
-                event.caused_by,
-                &attempt.message,
-                attempt.sent_as,
-                now,
-            );
+        if let Some(CorrelatedChatSendAttempt {
+            attempt: ChatSendAttempt {
+                message, sent_as, ..
+            },
+            outcomes_caused_by,
+        }) = CorrelatedChatSendAttempt::from_event(event)
+        {
+            let origin = match outcomes_caused_by {
+                Some(request) => AttemptOrigin::Routed { request },
+                None => AttemptOrigin::Direct { attempt: event.id },
+            };
+            self.sends
+                .attempted(platform, origin, &message, sent_as, now);
             return;
         }
         let Some(origin) = event.caused_by else {

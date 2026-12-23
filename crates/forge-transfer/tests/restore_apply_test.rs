@@ -575,6 +575,28 @@ fn update_in_flight_defers_the_restore_and_keeps_everything_in_place() {
 }
 
 #[test]
+fn a_pending_restore_sweeps_every_staging_dir_but_the_marked_one() {
+    let data = Data::with_update_state();
+    interrupted_restore(&data);
+    let leftover = restore_staging_root(data.path()).join("forge-backup-older");
+    plant(&leftover, &[("forge/forge.db", b"abandoned staging")]);
+    let mut expected = data.tree();
+    expected.retain(|path, _| !path.contains("forge-backup-older"));
+
+    let outcome = data.apply();
+
+    assert_eq!(
+        (outcome, data.tree()),
+        (
+            RestoreOutcome::Deferred {
+                reason: RestoreDeferral::UpdateInProgress
+            },
+            expected
+        )
+    );
+}
+
+#[test]
 fn unreadable_marker_abandons_the_restore_and_sweeps_staging() {
     for marker in [
         "not json".to_owned(),

@@ -168,6 +168,17 @@ mod tests {
     }
 
     #[test]
+    fn unavailable_lock_leaves_staging_the_marker_does_not_name_in_place() {
+        let data = data_dir_with_marker(r#"{"format":1,"staging":"staged"}"#);
+        let unmarked = restore_staging_root(data.path()).join("older");
+        std::fs::create_dir_all(&unmarked).unwrap();
+
+        settle_pending_restore(data.path(), false).unwrap();
+
+        assert!(unmarked.is_dir());
+    }
+
+    #[test]
     fn unavailable_lock_without_a_marker_reports_nothing_pending() {
         let data = TempDir::new().unwrap();
 

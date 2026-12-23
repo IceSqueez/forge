@@ -17,9 +17,9 @@ pub const TTS_DIR_NAME: &str = "tts";
 
 pub const BACKUPS_DIR_NAME: &str = "backups";
 
-pub const CRASHES_DIR_NAME: &str = "crashes";
+const CRASHES_DIR_NAME: &str = "crashes";
 
-pub const PROBLEM_REPORTS_DIR_NAME: &str = "reports";
+const PROBLEM_REPORTS_DIR_NAME: &str = "reports";
 
 pub const LOGS_DIR_NAME: &str = "logs";
 
@@ -101,14 +101,6 @@ pub fn overlays_dir() -> PathBuf {
     AppPaths::resolve().overlays_dir()
 }
 
-pub fn media_dir() -> PathBuf {
-    AppPaths::resolve().media_dir()
-}
-
-pub fn assets_dir() -> PathBuf {
-    AppPaths::resolve().assets_dir()
-}
-
 pub const CREDENTIALS_KEY_FILE_NAME: &str = "credentials-key";
 
 pub const CREDENTIALS_KEY_FILE_ENV: &str = "FORGE_CREDENTIAL_KEY_FILE";
@@ -118,10 +110,6 @@ pub fn credentials_key_path_in(data_dir: &std::path::Path) -> PathBuf {
         Some(overridden) => PathBuf::from(overridden),
         None => data_dir.join(CREDENTIALS_KEY_FILE_NAME),
     }
-}
-
-pub fn credentials_key_path() -> PathBuf {
-    credentials_key_path_in(&data_dir())
 }
 
 #[cfg(test)]

@@ -51,7 +51,7 @@ impl AwakeService {
 }
 
 impl AwakeError {
-    pub fn message(&self) -> MessageRef {
+    pub(crate) fn message(&self) -> MessageRef {
         match self {
             Self::ServiceMissing { service } => {
                 MessageRef::new(SERVICE_MISSING).with_arg(SERVICE_ARG, service.name())

@@ -241,7 +241,7 @@ impl RuntimeWiring {
             Arc::clone(&trigger_registry),
             Arc::clone(&catalog),
             scheduler.clone(),
-            EngineTunables::default(),
+            config,
         );
         let scheduled_runs_worker = ScheduledRunsWorker {
             start: scheduled_runs_start,

@@ -498,6 +498,29 @@ mod tests {
         request(EventSource::Rhai, payload)
     }
 
+    fn from_automation(payload: serde_json::Value) -> Event {
+        let mut event = request(EventSource::Core, payload);
+        event.caused_by = Some(EventId::new());
+        event
+    }
+
+    async fn events_until(sub: &mut EventSubscription, kind: &str) -> Vec<Event> {
+        let mut seen = Vec::new();
+        tokio::time::timeout(ARRIVAL, async {
+            loop {
+                let event = sub.recv().await.expect("observer subscription failed");
+                let done = event.kind == kind;
+                seen.push(event);
+                if done {
+                    return;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("no {kind} event was published"));
+        seen
+    }
+
     fn plain(channel: &str, text: &str) -> PlatformCall {
         PlatformCall::Message {
             channel: channel.to_owned(),
@@ -1269,5 +1292,116 @@ mod tests {
             })
             .collect();
         assert_eq!(refusals, vec![true, true]);
+    }
+
+    #[tokio::test]
+    async fn an_automation_send_announces_its_attempt_before_the_platform_takes_it() {
+        for (payload, sent_as) in [
+            (
+                json!({ "message": "m", "sender": "streamer" }),
+                Some(SenderRole::Streamer),
+            ),
+            (
+                json!({ "message": "m", "reply_to_message_id": "msg-1", "sender": "bot" }),
+                Some(SenderRole::Bot),
+            ),
+            (json!({ "message": "m" }), None),
+        ] {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, mut twitch_rx) = mock(MockSpec {
+                gate: Some(Arc::new(Semaphore::new(0))),
+                ..MockSpec::default()
+            });
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+            let req = from_automation(payload.clone());
+            let req_id = req.id;
+
+            bus.publish(req);
+            next_call(&mut twitch_rx).await;
+
+            let announced: Vec<_> = drain_of_kind(&mut observer, ChatSendAttempt::KIND)
+                .iter()
+                .map(|event| {
+                    (
+                        event.source,
+                        event.caused_by,
+                        CorrelatedChatSendAttempt::from_event(event),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                announced,
+                vec![(
+                    EventSource::Twitch,
+                    Some(req_id),
+                    Some(CorrelatedChatSendAttempt {
+                        attempt: ChatSendAttempt {
+                            channel: "twitch".to_owned(),
+                            message: "m".to_owned(),
+                            sent_as,
+                        },
+                        outcomes_caused_by: Some(req_id),
+                    })
+                )],
+                "{payload}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn composer_sends_and_whispers_announce_no_attempt() {
+        for (label, req, outcome) in [
+            ("composer", rhai(json!({ "message": "m" })), ChatSent::KIND),
+            (
+                "whisper",
+                from_automation(json!({ "message": "m", "whisper_to_login": "viewer" })),
+                WhisperSent::KIND,
+            ),
+        ] {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(req);
+
+            let attempts = events_until(&mut observer, outcome)
+                .await
+                .into_iter()
+                .filter(|event| event.kind == ChatSendAttempt::KIND)
+                .count();
+            assert_eq!(attempts, 0, "{label}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_send_aborted_after_its_attempt_reports_an_unconfirmed_outcome() {
+        let bus = bus();
+        let mut observer = bus.subscribe();
+        let (twitch, mut twitch_rx) = mock(MockSpec {
+            gate: Some(Arc::new(Semaphore::new(0))),
+            ..MockSpec::default()
+        });
+        let router = route(&bus, twitch, PlatformId::Twitch).await;
+        let req = from_automation(json!({ "message": "m" }));
+        let req_id = req.id;
+        bus.publish(req);
+        next_call(&mut twitch_rx).await;
+
+        router.abort_all();
+
+        let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
+        assert_eq!(
+            (failed.caused_by, ChatSendFailed::from_event(&failed)),
+            (
+                Some(req_id),
+                Some(ChatSendFailed {
+                    channel: "twitch".to_owned(),
+                    error: SEND_INTERRUPTED.to_owned(),
+                    delivery: FailedDelivery::Unconfirmed,
+                })
+            )
+        );
     }
 }

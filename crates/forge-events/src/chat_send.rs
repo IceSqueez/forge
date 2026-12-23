@@ -114,3 +114,42 @@ pub struct WhisperSent {
 impl TypedEvent for WhisperSent {
     const KIND: &'static str = "chat.whisper.sent";
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::EventSource;
+
+    fn attempt() -> ChatSendAttempt {
+        ChatSendAttempt {
+            channel: "kick".to_owned(),
+            message: "!scene ending".to_owned(),
+            sent_as: Some(SenderRole::Bot),
+        }
+    }
+
+    #[test]
+    fn a_correlated_attempt_reads_as_a_plain_attempt_and_a_plain_one_as_uncorrelated() {
+        let request = EventId::new();
+        let correlated = CorrelatedChatSendAttempt {
+            attempt: attempt(),
+            outcomes_caused_by: Some(request),
+        }
+        .into_event(EventSource::Kick, Some(request));
+        let plain = attempt().into_event(EventSource::Kick, None);
+
+        assert_eq!(
+            (
+                ChatSendAttempt::from_event(&correlated),
+                CorrelatedChatSendAttempt::from_event(&plain),
+            ),
+            (
+                Some(attempt()),
+                Some(CorrelatedChatSendAttempt {
+                    attempt: attempt(),
+                    outcomes_caused_by: None,
+                })
+            )
+        );
+    }
+}

@@ -204,6 +204,36 @@ mod tests {
         .into_event(EventSource::from(platform), Some(EventId::new()))
     }
 
+    fn routed(platform: PlatformId, request: &Event, sent_as: Option<SenderRole>) -> Event {
+        CorrelatedChatSendAttempt {
+            attempt: ChatSendAttempt {
+                channel: platform.as_str().to_owned(),
+                message: ECHO.to_owned(),
+                sent_as,
+            },
+            outcomes_caused_by: Some(request.id),
+        }
+        .into_event(EventSource::from(platform), Some(request.id))
+    }
+
+    fn direct(platform: PlatformId, caused_by: &Event) -> Event {
+        ChatSendAttempt {
+            channel: platform.as_str().to_owned(),
+            message: ECHO.to_owned(),
+            sent_as: None,
+        }
+        .into_event(EventSource::from(platform), Some(caused_by.id))
+    }
+
+    fn failed(platform: PlatformId, request: &Event, delivery: &str) -> Event {
+        Event::child_of(
+            EventSource::from(platform),
+            ChatSendFailed::KIND,
+            json!({ "channel": platform.as_str(), "error": "x", "delivery": delivery }),
+            request.id,
+        )
+    }
+
     fn sent(
         platform: PlatformId,
         origin: &Event,
@@ -316,7 +346,8 @@ mod tests {
 
     #[test]
     fn a_viewer_line_carrying_the_delivered_message_id_is_forge() {
-        let send = attempt(PlatformId::Twitch, ECHO, None);
+        let send = run_request(ECHO);
+        let leaving = routed(PlatformId::Twitch, &send, None);
         let delivered = sent(
             PlatformId::Twitch,
             &send,
@@ -325,7 +356,10 @@ mod tests {
         );
         let echo = chat_line_event(PlatformId::Twitch, "tw-1", "reworded", vec![]);
 
-        assert_eq!(author_after(&[send, delivered], &echo), ChatAuthor::Forge);
+        assert_eq!(
+            author_after(&[send, leaving, delivered], &echo),
+            ChatAuthor::Forge
+        );
     }
 
     #[test]
@@ -350,7 +384,8 @@ mod tests {
             (Some("unconfirmed"), ChatAuthor::Forge),
             (None, ChatAuthor::Forge),
         ] {
-            let send = attempt(PlatformId::Kick, ECHO, None);
+            let send = run_request(ECHO);
+            let leaving = routed(PlatformId::Kick, &send, None);
             let mut payload = json!({ "channel": "kick", "error": "x" });
             if let Some(delivery) = delivery {
                 payload["delivery"] = json!(delivery);
@@ -358,7 +393,10 @@ mod tests {
             let failed = Event::child_of(EventSource::Kick, ChatSendFailed::KIND, payload, send.id);
 
             assert_eq!(
-                author_after(&[send, failed], &broadcaster_line(PlatformId::Kick, ECHO)),
+                author_after(
+                    &[send, leaving, failed],
+                    &broadcaster_line(PlatformId::Kick, ECHO)
+                ),
                 author,
                 "{delivery:?}"
             );
@@ -395,17 +433,143 @@ mod tests {
         }
     }
 
+    async fn author_after_waits(steps: &[(u64, Event)], wait: u64, line: &Event) -> ChatAuthor {
+        let mut authorship = ChatAuthorship::default();
+        for (pause, event) in steps {
+            tokio::time::advance(Duration::from_secs(*pause)).await;
+            authorship.observe(event);
+        }
+        tokio::time::advance(Duration::from_secs(wait)).await;
+        authorship.observe(line);
+        authorship.author_of(line)
+    }
+
     #[tokio::test(start_paused = true)]
-    async fn a_send_whose_echo_never_arrives_stops_counting_after_five_minutes() {
-        for (wait, author) in [(300, ChatAuthor::Forge), (301, ChatAuthor::Audience)] {
-            let mut authorship = ChatAuthorship::default();
-            authorship.observe(&attempt(PlatformId::Kick, ECHO, None));
+    async fn a_queued_request_stops_counting_after_five_minutes_unless_it_left_for_the_platform() {
+        for (leaves, wait, author) in [
+            (false, 300, ChatAuthor::Forge),
+            (false, 301, ChatAuthor::Audience),
+            (true, 320, ChatAuthor::Forge),
+            (true, 321, ChatAuthor::Audience),
+        ] {
+            let send = run_request(ECHO);
+            let mut steps = vec![(0, send.clone())];
+            if leaves {
+                steps.push((0, routed(PlatformId::Kick, &send, None)));
+            }
 
-            tokio::time::advance(Duration::from_secs(wait)).await;
             let line = broadcaster_line(PlatformId::Kick, ECHO);
-            authorship.observe(&line);
 
-            assert_eq!(authorship.author_of(&line), author, "{wait} s");
+            assert_eq!(
+                author_after_waits(&steps, wait, &line).await,
+                author,
+                "leaves {leaves}, {wait} s"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_that_leaves_after_five_minutes_in_the_queue_still_claims_its_echo() {
+        let send = run_request(ECHO);
+        let steps = [
+            (0, send.clone()),
+            (400, routed(PlatformId::Kick, &send, None)),
+        ];
+
+        let line = broadcaster_line(PlatformId::Kick, ECHO);
+
+        assert_eq!(
+            author_after_waits(&steps, 1, &line).await,
+            ChatAuthor::Forge
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_past_its_echo_window_returns_when_its_outcome_arrives_without_an_attempt() {
+        for outcome in ["sent", "unconfirmed"] {
+            let send = run_request(ECHO);
+            let arrives = match outcome {
+                "sent" => sent(PlatformId::Kick, &send, None, None),
+                delivery => failed(PlatformId::Kick, &send, delivery),
+            };
+            let steps = [(0, send.clone()), (400, arrives)];
+
+            let line = broadcaster_line(PlatformId::Kick, ECHO);
+
+            assert_eq!(
+                author_after_waits(&steps, 1, &line).await,
+                ChatAuthor::Forge,
+                "{outcome}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_routed_attempt_whose_request_was_never_seen_is_closed_by_that_request() {
+        for (outcome, wait, author) in [
+            ("sent", 300, ChatAuthor::PossiblyForge),
+            ("sent", 301, ChatAuthor::Audience),
+            ("not_delivered", 0, ChatAuthor::Audience),
+        ] {
+            let unseen = run_request(ECHO);
+            let arrives = match outcome {
+                "sent" => sent(PlatformId::Kick, &unseen, None, None),
+                delivery => failed(PlatformId::Kick, &unseen, delivery),
+            };
+            let steps = [(0, routed(PlatformId::Kick, &unseen, None)), (0, arrives)];
+
+            let line = chat_line_event(PlatformId::Kick, "echo-id", ECHO, vec![]);
+
+            assert_eq!(
+                author_after_waits(&steps, wait, &line).await,
+                author,
+                "{outcome} {wait} s"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_direct_attempt_caused_by_a_request_does_not_take_over_its_record() {
+        let send = run_request(ECHO);
+        let steps = [
+            (0, send.clone()),
+            (0, direct(PlatformId::Kick, &send)),
+            (0, sent(PlatformId::Kick, &send, None, None)),
+        ];
+
+        let line = chat_line_event(PlatformId::Kick, "echo-id", ECHO, vec![]);
+
+        assert_eq!(
+            author_after_waits(&steps, 301, &line).await,
+            ChatAuthor::PossiblyForge
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_request_that_left_after_its_echo_window_is_closed_by_its_outcome() {
+        for (outcome, wait, author) in [
+            ("sent", 300, ChatAuthor::PossiblyForge),
+            ("sent", 301, ChatAuthor::Audience),
+            ("not_delivered", 0, ChatAuthor::Audience),
+        ] {
+            let send = run_request(ECHO);
+            let arrives = match outcome {
+                "sent" => sent(PlatformId::Kick, &send, None, None),
+                delivery => failed(PlatformId::Kick, &send, delivery),
+            };
+            let steps = [
+                (0, send.clone()),
+                (400, routed(PlatformId::Kick, &send, None)),
+                (0, arrives),
+            ];
+
+            let line = chat_line_event(PlatformId::Kick, "echo-id", ECHO, vec![]);
+
+            assert_eq!(
+                author_after_waits(&steps, wait, &line).await,
+                author,
+                "{outcome} {wait} s"
+            );
         }
     }
 
@@ -421,8 +585,9 @@ mod tests {
                 (grace + 1, ChatAuthor::Audience),
             ] {
                 let mut authorship = ChatAuthorship::default();
-                let send = attempt(platform, ECHO, None);
+                let send = run_request(ECHO);
                 authorship.observe(&send);
+                authorship.observe(&routed(platform, &send, None));
                 authorship.observe(&sent(platform, &send, None, None));
 
                 tokio::time::advance(Duration::from_secs(wait)).await;

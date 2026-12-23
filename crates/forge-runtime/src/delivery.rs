@@ -824,15 +824,18 @@ mod tests {
 
     #[async_trait::async_trait]
     impl forge_storage::EventLogRepo for StoredIds {
-        async fn insert(&self, event: &Event) -> Result<(), forge_storage::StorageError> {
-            self.0.lock().unwrap().push(event.id);
+        async fn insert_batch(
+            &self,
+            events: &[Arc<Event>],
+        ) -> Result<(), forge_storage::StorageError> {
+            self.0
+                .lock()
+                .unwrap()
+                .extend(events.iter().map(|event| event.id));
             Ok(())
         }
         async fn get(&self, _: EventId) -> Result<Option<Event>, forge_storage::StorageError> {
             Ok(None)
-        }
-        async fn recent(&self, _: usize) -> Result<Vec<Event>, forge_storage::StorageError> {
-            Ok(Vec::new())
         }
         async fn recent_since(
             &self,

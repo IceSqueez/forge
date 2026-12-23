@@ -92,17 +92,12 @@ async fn deleting_a_queue_moves_its_live_and_archived_actions_to_the_default_and
 }
 
 #[tokio::test]
-async fn neither_delete_path_removes_the_default_queue() {
+async fn the_reassigning_delete_never_removes_the_default_queue() {
     let db = db().await;
     let parked = db.with_action("Parked", DEFAULT_QUEUE_ID).await;
 
-    let plain = db.queues.delete(DEFAULT_QUEUE_ID).await;
     let reassigning = db.queues.delete_reassigning_actions(DEFAULT_QUEUE_ID).await;
 
-    assert!(
-        matches!(plain, Err(StorageError::DefaultQueueUndeletable)),
-        "{plain:?}"
-    );
     assert!(
         matches!(reassigning, Err(StorageError::DefaultQueueUndeletable)),
         "{reassigning:?}"

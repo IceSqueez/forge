@@ -189,9 +189,13 @@ mod tests {
     async fn record_message_creates_viewer() {
         let backend = open().await;
         let repo = backend.viewer_repo_impl();
-        repo.record_message(PlatformId::Twitch, "u1", "Alice")
-            .await
-            .unwrap();
+        repo.record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: "u1".to_owned(),
+            username: "Alice".to_owned(),
+        }])
+        .await
+        .unwrap();
         let v = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
         assert_eq!(v.username, "Alice");
     }
@@ -200,12 +204,20 @@ mod tests {
     async fn record_message_updates_username() {
         let backend = open().await;
         let repo = backend.viewer_repo_impl();
-        repo.record_message(PlatformId::Twitch, "u1", "Old")
-            .await
-            .unwrap();
-        repo.record_message(PlatformId::Twitch, "u1", "New")
-            .await
-            .unwrap();
+        repo.record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: "u1".to_owned(),
+            username: "Old".to_owned(),
+        }])
+        .await
+        .unwrap();
+        repo.record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: "u1".to_owned(),
+            username: "New".to_owned(),
+        }])
+        .await
+        .unwrap();
         let v = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
         assert_eq!(v.username, "New");
     }
@@ -215,9 +227,13 @@ mod tests {
         let backend = open().await;
         let repo = backend.viewer_repo_impl();
         for (viewer_id, last_seen_ms) in [("u1", 1_000_i64), ("u2", 2_000_i64)] {
-            repo.record_message(PlatformId::Twitch, viewer_id, viewer_id)
-                .await
-                .unwrap();
+            repo.record_messages(&[forge_storage::ViewerMessage {
+                platform: PlatformId::Twitch,
+                viewer_id: viewer_id.to_owned(),
+                username: viewer_id.to_owned(),
+            }])
+            .await
+            .unwrap();
             sqlx::query("UPDATE viewers SET last_seen_at = ? WHERE viewer_id = ?")
                 .bind(last_seen_ms)
                 .bind(viewer_id)

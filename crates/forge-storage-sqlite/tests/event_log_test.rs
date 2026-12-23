@@ -29,7 +29,7 @@ async fn insert_and_get_roundtrip() {
 
     backend
         .event_log_repo()
-        .insert(&event)
+        .insert_batch(&[std::sync::Arc::new(event.clone())])
         .await
         .expect("insert");
 
@@ -68,10 +68,18 @@ async fn recent_returns_desc_timestamp_order_with_limit() {
     for i in 0..4_i64 {
         let ts = OffsetDateTime::from_unix_timestamp(base + i).unwrap();
         let ev = make_event_at(EventSource::Core, "timer.tick", ts);
-        backend.event_log_repo().insert(&ev).await.expect("insert");
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(ev.clone())])
+            .await
+            .expect("insert");
     }
 
-    let recent = backend.event_log_repo().recent(3).await.expect("recent");
+    let recent = backend
+        .event_log_repo()
+        .recent_since(3, None)
+        .await
+        .expect("recent");
 
     assert_eq!(recent.len(), 3);
 
@@ -109,7 +117,7 @@ async fn json_payload_roundtrip_with_caused_by_and_replay() {
 
     backend
         .event_log_repo()
-        .insert(&event)
+        .insert_batch(&[std::sync::Arc::new(event.clone())])
         .await
         .expect("insert");
 

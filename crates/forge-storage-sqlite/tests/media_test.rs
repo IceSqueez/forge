@@ -427,35 +427,10 @@ async fn retain_replaces_whatever_the_slot_held() {
         fx.media().blob_of(&clip_source()).await.expect("blob_of"),
         Some(second.id.clone())
     );
-    assert!(
-        fx.media()
-            .referrers(&first.id)
-            .await
-            .expect("referrers")
-            .is_empty()
-    );
-}
-
-#[tokio::test]
-async fn referrers_lists_every_slot_pointing_at_the_blob() {
-    let fx = fixture().await;
-    let blob = fx
-        .media()
-        .store("shared.gif", TINY_GIF.to_vec())
+    fx.media()
+        .delete(&first.id)
         .await
-        .expect("store");
-
-    for referrer in [clip_source(), overlay_icon()] {
-        fx.media()
-            .retain(&referrer, &blob.id)
-            .await
-            .expect("retain");
-    }
-
-    assert_eq!(
-        fx.media().referrers(&blob.id).await.expect("referrers"),
-        vec![overlay_icon(), clip_source()]
-    );
+        .expect("the replaced blob is no longer referenced");
 }
 
 async fn stored(fx: &Fixture, label: &str, bytes: &[u8]) -> MediaBlobId {
@@ -595,10 +570,15 @@ async fn release_all_drops_every_slot_of_one_row_and_leaves_the_others() {
         .expect("release_all");
 
     assert_eq!(dropped, 2);
-    assert_eq!(
-        fx.media().referrers(&blob.id).await.expect("referrers"),
-        vec![other]
-    );
+    let mut held = Vec::new();
+    for referrer in [
+        clip_source(),
+        MediaReferrer::new(MediaReferrerKind::SoundboardClip, CLIP_ID, ICON_SLOT),
+        other,
+    ] {
+        held.push(fx.media().blob_of(&referrer).await.expect("blob_of"));
+    }
+    assert_eq!(held, vec![None, None, Some(blob.id)]);
 }
 
 #[tokio::test]

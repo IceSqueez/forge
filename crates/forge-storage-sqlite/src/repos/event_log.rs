@@ -275,7 +275,9 @@ mod tests {
             .map(|i| event_at(&format!("ev.{i}"), 1_000_000 + i))
             .collect();
         for ev in &events {
-            repo.insert(ev).await.unwrap();
+            repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
+                .await
+                .unwrap();
         }
         let result = repo.recent_since(3, None).await.unwrap();
         assert_eq!(result.len(), 3);
@@ -291,7 +293,9 @@ mod tests {
             .map(|i| event_at(&format!("ev.{i}"), 1_000_000 + i))
             .collect();
         for ev in &events {
-            repo.insert(ev).await.unwrap();
+            repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
+                .await
+                .unwrap();
         }
         let anchor_id = events[2].id;
         let result = repo.recent_since(100, Some(anchor_id)).await.unwrap();
@@ -307,7 +311,9 @@ mod tests {
             .map(|i| event_at(&format!("ev.{i}"), 1_000_000))
             .collect();
         for ev in &events {
-            repo.insert(ev).await.unwrap();
+            repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
+                .await
+                .unwrap();
         }
 
         let newest_first = repo.recent_since(100, None).await.unwrap();
@@ -332,7 +338,9 @@ mod tests {
         let repo = make_repo().await;
         let mut ev = event_at("ev", 1_700_000_000);
         ev.timestamp += time::Duration::milliseconds(789);
-        repo.insert(&ev).await.unwrap();
+        repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
+            .await
+            .unwrap();
 
         let loaded = repo.recent_since(1, None).await.unwrap();
 
@@ -343,9 +351,11 @@ mod tests {
     async fn recent_since_unknown_anchor_returns_empty() {
         let repo = make_repo().await;
         for i in 0..3i64 {
-            repo.insert(&event_at(&format!("ev.{i}"), 1_000_000 + i))
-                .await
-                .unwrap();
+            repo.insert_batch(&[std::sync::Arc::new(
+                (event_at(&format!("ev.{i}"), 1_000_000 + i)).clone(),
+            )])
+            .await
+            .unwrap();
         }
         let ghost_id = forge_types::EventId::new();
         let result = repo.recent_since(100, Some(ghost_id)).await.unwrap();
@@ -359,7 +369,9 @@ mod tests {
             .map(|i| event_at(&format!("ev.{i}"), 1_000_000 + i))
             .collect();
         for ev in &events {
-            repo.insert(ev).await.unwrap();
+            repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
+                .await
+                .unwrap();
         }
         let result = repo.recent_since(4, None).await.unwrap();
         assert_eq!(result.len(), 4);
@@ -378,9 +390,11 @@ mod tests {
         let repo = make_repo().await;
         let cutoff_secs = 1_700_000_000_i64;
         for offset in [-2_i64, -1, 0, 1] {
-            repo.insert(&event_at("ev", cutoff_secs + offset))
-                .await
-                .unwrap();
+            repo.insert_batch(&[std::sync::Arc::new(
+                (event_at("ev", cutoff_secs + offset)).clone(),
+            )])
+            .await
+            .unwrap();
         }
 
         let cutoff = OffsetDateTime::from_unix_timestamp(cutoff_secs).unwrap();
@@ -399,7 +413,9 @@ mod tests {
         let second = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
         let mut newer = event_at("ev", 0);
         newer.timestamp = second + time::Duration::milliseconds(900);
-        repo.insert(&newer).await.unwrap();
+        repo.insert_batch(&[std::sync::Arc::new(newer.clone())])
+            .await
+            .unwrap();
 
         let cutoff = second + time::Duration::milliseconds(500);
         let pruned = repo.prune_chunk_before(cutoff, 100).await.unwrap();
@@ -412,9 +428,11 @@ mod tests {
         let repo = make_repo().await;
         let cutoff_secs = 1_700_000_000_i64;
         for offset in [-1_i64, -5, -3, -2, -4, 10] {
-            repo.insert(&event_at("ev", cutoff_secs + offset))
-                .await
-                .unwrap();
+            repo.insert_batch(&[std::sync::Arc::new(
+                (event_at("ev", cutoff_secs + offset)).clone(),
+            )])
+            .await
+            .unwrap();
         }
         let cutoff = OffsetDateTime::from_unix_timestamp(cutoff_secs).unwrap();
 

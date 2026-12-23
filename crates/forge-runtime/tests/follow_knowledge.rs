@@ -267,7 +267,10 @@ impl Sqlite {
     }
 
     async fn log(&self, event: &Event) {
-        self.event_log().insert(event).await.unwrap();
+        self.event_log()
+            .insert_batch(&[std::sync::Arc::new(event.clone())])
+            .await
+            .unwrap();
     }
 
     fn spawn(&self) -> Rig {
@@ -359,18 +362,13 @@ fn unreadable() -> StorageError {
 
 #[async_trait]
 impl EventLogRepo for UnreadableEventLog {
-    async fn insert(&self, _event: &Event) -> Result<(), StorageError> {
+    async fn insert_batch(&self, _events: &[std::sync::Arc<Event>]) -> Result<(), StorageError> {
         Err(unreadable())
     }
 
     async fn get(&self, _id: EventId) -> Result<Option<Event>, StorageError> {
         Err(unreadable())
     }
-
-    async fn recent(&self, _limit: usize) -> Result<Vec<Event>, StorageError> {
-        Err(unreadable())
-    }
-
     async fn recent_since(
         &self,
         _limit: usize,
@@ -1083,18 +1081,13 @@ struct StuckSeedRead {
 
 #[async_trait]
 impl EventLogRepo for StuckSeedRead {
-    async fn insert(&self, _event: &Event) -> Result<(), StorageError> {
+    async fn insert_batch(&self, _events: &[std::sync::Arc<Event>]) -> Result<(), StorageError> {
         Ok(())
     }
 
     async fn get(&self, _id: EventId) -> Result<Option<Event>, StorageError> {
         Ok(None)
     }
-
-    async fn recent(&self, _limit: usize) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
-    }
-
     async fn recent_since(
         &self,
         _limit: usize,

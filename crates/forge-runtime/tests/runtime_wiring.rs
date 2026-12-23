@@ -188,9 +188,11 @@ async fn a_clean_freeze_reports_both_stores_and_serves_the_stored_queue() {
 async fn a_failed_queue_read_is_reported_and_the_scheduler_runs_with_no_queues() {
     let mut provider = StubProvider::idle();
     let mut queues = MockQueueRepo::new();
-    queues
-        .expect_list()
-        .returning(|| Err(StorageError::NotReady));
+    queues.expect_list().returning(|| {
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
+    });
     provider.queue_repo = Arc::new(queues);
 
     let runtime = runtime_on(provider).await;
@@ -216,7 +218,9 @@ async fn one_failed_default_is_reported_and_the_other_defaults_are_still_written
         let mut seen = seen.lock().unwrap();
         seen.push(kind.to_owned());
         if seen.len() == 1 {
-            return Err(StorageError::NotReady);
+            return Err(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            });
         }
         Ok(TriggerInstanceId::new())
     });

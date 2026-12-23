@@ -372,7 +372,12 @@ mod tests {
             excluded_voice_ids: vec![VoiceId("boring".into())],
             excluded_locales: vec!["de-DE".into()],
         };
-        repo.set_ignore_profile(&profile).await.expect("set");
+        backend
+            .commit_changes(&[forge_storage::StoreChange::SetIgnoreProfile(Box::new(
+                profile.clone(),
+            ))])
+            .await
+            .expect("set");
         let back = repo.get_ignore_profile().await.expect("get");
         assert_eq!(back.excluded_voice_ids, profile.excluded_voice_ids);
         assert_eq!(back.excluded_locales, profile.excluded_locales);

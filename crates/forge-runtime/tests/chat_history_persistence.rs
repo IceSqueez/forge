@@ -384,18 +384,13 @@ struct StuckEventLog;
 
 #[async_trait::async_trait]
 impl forge_storage::EventLogRepo for StuckEventLog {
-    async fn insert(&self, _: &Event) -> Result<(), StorageError> {
+    async fn insert_batch(&self, _events: &[std::sync::Arc<Event>]) -> Result<(), StorageError> {
         std::future::pending().await
     }
 
     async fn get(&self, _: forge_types::EventId) -> Result<Option<Event>, StorageError> {
         Ok(None)
     }
-
-    async fn recent(&self, _: usize) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
-    }
-
     async fn recent_since(
         &self,
         _: usize,

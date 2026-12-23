@@ -273,6 +273,16 @@ pub(crate) mod fixtures {
 
     #[async_trait]
     impl DataProvider for TestDataProvider {
+        async fn erase_platform_data(
+            &self,
+            _: forge_types::PlatformId,
+            _: time::OffsetDateTime,
+        ) -> Result<forge_storage::PlatformDataErasure, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
         fn globals_repo(&self) -> Arc<dyn GlobalsRepo> {
             Arc::clone(&self.globals_repo) as Arc<dyn GlobalsRepo>
         }

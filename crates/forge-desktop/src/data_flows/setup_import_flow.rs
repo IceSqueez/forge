@@ -499,7 +499,11 @@ mod tests {
             rig.world
                 .provider()
                 .viewer_repo()
-                .record_message(PlatformId::Twitch, "viewer", "viewer")
+                .record_messages(&[forge_storage::ViewerMessage {
+                    platform: PlatformId::Twitch,
+                    viewer_id: "viewer".to_owned(),
+                    username: "viewer".to_owned(),
+                }])
                 .await
                 .unwrap();
             rig.world

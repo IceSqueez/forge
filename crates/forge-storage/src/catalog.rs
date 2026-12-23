@@ -564,9 +564,6 @@ mod tests {
             self.permits.acquire().await.unwrap().forget();
             Ok(())
         }
-        async fn delete(&self, _id: QueueId) -> Result<bool, StorageError> {
-            Ok(false)
-        }
         async fn delete_reassigning_actions(
             &self,
             _id: QueueId,

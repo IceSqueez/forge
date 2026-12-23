@@ -817,30 +817,12 @@ mod tests {
         async fn save(&self, action: &Action) -> Result<(), forge_storage::StorageError> {
             StubActions.save(action).await
         }
-
-        async fn delete(&self, id: ActionId) -> Result<bool, forge_storage::StorageError> {
-            StubActions.delete(id).await
-        }
-
         async fn telemetry(
             &self,
             id: ActionId,
         ) -> Result<forge_storage::ActionTelemetry, forge_storage::StorageError> {
             StubActions.telemetry(id).await
         }
-
-        async fn record_execution(
-            &self,
-            action_id: ActionId,
-            started_at: OffsetDateTime,
-            duration_ms: u64,
-            status: forge_storage::ExecutionStatus,
-        ) -> Result<(), forge_storage::StorageError> {
-            StubActions
-                .record_execution(action_id, started_at, duration_ms, status)
-                .await
-        }
-
         async fn record_executions(
             &self,
             executions: &[forge_storage::ActionExecution],

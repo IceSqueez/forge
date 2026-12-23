@@ -323,9 +323,11 @@ mod tests {
     #[tokio::test]
     async fn prune_chunk_with_zero_max_rows_deletes_nothing() {
         let repo = make_repo().await;
-        repo.save(&run_started_at(cutoff() - time::Duration::days(1)))
-            .await
-            .unwrap();
+        repo.save_batch(std::slice::from_ref(&run_started_at(
+            cutoff() - time::Duration::days(1),
+        )))
+        .await
+        .unwrap();
 
         let pruned = repo.prune_chunk_before(cutoff(), 0).await.unwrap();
 

@@ -816,8 +816,12 @@ mod tests {
         }
         let viewer_repo = backend.viewer_repo();
         for (platform, viewer_id, username) in viewers {
-            rt.block_on(viewer_repo.record_message(*platform, viewer_id, username))
-                .expect("seed viewer");
+            rt.block_on(viewer_repo.record_messages(&[forge_storage::ViewerMessage {
+                platform: *platform,
+                viewer_id: (*viewer_id).to_owned(),
+                username: (*username).to_owned(),
+            }]))
+            .expect("seed viewer");
         }
         let (speak, _events, resolver) = rt.block_on(async { spawn_speak_queue(seeded) });
         Services {
@@ -1228,6 +1232,12 @@ mod tests {
             Ok(Vec::new())
         }
 
+        async fn list_portable(&self) -> Result<Vec<VoiceAlias>, StorageError> {
+            Err(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
         async fn upsert(&self, alias: &VoiceAlias) -> Result<VoiceAlias, StorageError> {
             Ok(alias.clone())
         }
@@ -1269,13 +1279,6 @@ mod tests {
             &self,
         ) -> Result<forge_speech_types::IgnoreProfile, StorageError> {
             Ok(forge_speech_types::IgnoreProfile::default())
-        }
-
-        async fn set_ignore_profile(
-            &self,
-            _profile: &forge_speech_types::IgnoreProfile,
-        ) -> Result<(), StorageError> {
-            Ok(())
         }
     }
 

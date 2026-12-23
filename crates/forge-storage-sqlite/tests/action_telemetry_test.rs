@@ -52,7 +52,12 @@ async fn record_execution_success_reflects_in_telemetry() {
 
     backend
         .action_repo()
-        .record_execution(action_id, at(MIDNIGHT + 5), 250, ExecutionStatus::Success)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id,
+            started_at: at(MIDNIGHT + 5),
+            duration_ms: 250,
+            status: ExecutionStatus::Success,
+        }])
         .await
         .expect("record success");
 
@@ -88,7 +93,12 @@ async fn record_execution_error_is_counted_in_errors_7d() {
 
     backend
         .action_repo()
-        .record_execution(action_id, at(NOON), 50, ExecutionStatus::Error)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id,
+            started_at: at(NOON),
+            duration_ms: 50,
+            status: ExecutionStatus::Error,
+        }])
         .await
         .expect("record error");
 
@@ -127,7 +137,12 @@ async fn telemetry_aggregates_multiple_recorded_executions() {
     for (started, dur, status) in rows {
         backend
             .action_repo()
-            .record_execution(action_id, started, dur, status)
+            .record_executions(&[forge_storage::ActionExecution {
+                action_id,
+                started_at: started,
+                duration_ms: dur,
+                status,
+            }])
             .await
             .expect("record");
     }
@@ -162,7 +177,12 @@ async fn today_starts_at_local_midnight_to_the_second() {
     for started in [MIDNIGHT - 1, MIDNIGHT] {
         backend
             .action_repo()
-            .record_execution(action_id, at(started), 10, ExecutionStatus::Success)
+            .record_executions(&[forge_storage::ActionExecution {
+                action_id,
+                started_at: at(started),
+                duration_ms: 10,
+                status: ExecutionStatus::Success,
+            }])
             .await
             .expect("record");
     }
@@ -183,18 +203,23 @@ async fn prune_executions_before_removes_older_rows_and_telemetry_excludes_them(
     let now = OffsetDateTime::now_utc();
     backend
         .action_repo()
-        .record_execution(
+        .record_executions(&[forge_storage::ActionExecution {
             action_id,
-            now - time::Duration::days(8),
-            999,
-            ExecutionStatus::Success,
-        )
+            started_at: now - time::Duration::days(8),
+            duration_ms: 999,
+            status: ExecutionStatus::Success,
+        }])
         .await
         .expect("record old");
     let recent = at(now.unix_timestamp());
     backend
         .action_repo()
-        .record_execution(action_id, recent, 100, ExecutionStatus::Success)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id,
+            started_at: recent,
+            duration_ms: 100,
+            status: ExecutionStatus::Success,
+        }])
         .await
         .expect("record recent");
 
@@ -236,17 +261,32 @@ async fn prune_executions_before_uses_second_precision_at_cutoff_boundary() {
     let base = OffsetDateTime::now_utc().unix_timestamp();
     backend
         .action_repo()
-        .record_execution(action_id, at(base - 1), 1, ExecutionStatus::Success)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id,
+            started_at: at(base - 1),
+            duration_ms: 1,
+            status: ExecutionStatus::Success,
+        }])
         .await
         .expect("record before");
     backend
         .action_repo()
-        .record_execution(action_id, at(base), 100, ExecutionStatus::Success)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id,
+            started_at: at(base),
+            duration_ms: 100,
+            status: ExecutionStatus::Success,
+        }])
         .await
         .expect("record at cutoff");
     backend
         .action_repo()
-        .record_execution(action_id, at(base + 1), 200, ExecutionStatus::Success)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id,
+            started_at: at(base + 1),
+            duration_ms: 200,
+            status: ExecutionStatus::Success,
+        }])
         .await
         .expect("record after");
 
@@ -292,12 +332,22 @@ async fn telemetry_is_scoped_per_action() {
 
     backend
         .action_repo()
-        .record_execution(action_a.id, at(midnight + 10), 50, ExecutionStatus::Success)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id: action_a.id,
+            started_at: at(midnight + 10),
+            duration_ms: 50,
+            status: ExecutionStatus::Success,
+        }])
         .await
         .expect("record a");
     backend
         .action_repo()
-        .record_execution(action_b.id, at(midnight + 20), 500, ExecutionStatus::Error)
+        .record_executions(&[forge_storage::ActionExecution {
+            action_id: action_b.id,
+            started_at: at(midnight + 20),
+            duration_ms: 500,
+            status: ExecutionStatus::Error,
+        }])
         .await
         .expect("record b");
 

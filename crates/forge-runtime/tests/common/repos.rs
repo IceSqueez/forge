@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
-use forge_storage::{ActionRepo, ActionTelemetry, ExecutionStatus, StorageError};
+use forge_storage::{ActionRepo, ActionTelemetry, StorageError};
 use forge_types::{Action, ActionId};
 use time::OffsetDateTime;
 
@@ -89,20 +89,8 @@ impl ActionRepo for InMemoryActionRepo {
         self.map.lock().unwrap().insert(action.id, action.clone());
         Ok(())
     }
-    async fn delete(&self, id: ActionId) -> Result<bool, StorageError> {
-        Ok(self.map.lock().unwrap().remove(&id).is_some())
-    }
     async fn telemetry(&self, _id: ActionId) -> Result<ActionTelemetry, StorageError> {
         Ok(ActionTelemetry::default())
-    }
-    async fn record_execution(
-        &self,
-        _action_id: ActionId,
-        _started_at: OffsetDateTime,
-        _duration_ms: u64,
-        _status: ExecutionStatus,
-    ) -> Result<(), StorageError> {
-        Ok(())
     }
     async fn prune_executions_before(
         &self,
@@ -130,17 +118,8 @@ impl ActionRepo for InMemoryActionRepo {
 
     async fn record_executions(
         &self,
-        executions: &[forge_storage::ActionExecution],
+        _executions: &[forge_storage::ActionExecution],
     ) -> Result<(), forge_storage::StorageError> {
-        for execution in executions {
-            self.record_execution(
-                execution.action_id,
-                execution.started_at,
-                execution.duration_ms,
-                execution.status,
-            )
-            .await?;
-        }
         Ok(())
     }
 
@@ -175,21 +154,27 @@ impl ActionRepo for InMemoryActionRepo {
         _new_id: forge_types::ActionId,
         _new_name: &str,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn archive_reporting_cancelled_runs(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<Option<u64>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(&self) -> Result<Vec<forge_types::Action>, forge_storage::StorageError> {

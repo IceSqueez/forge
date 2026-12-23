@@ -120,7 +120,9 @@ fn clip_source(clip_id: ClipId) -> MediaReferrer {
 #[async_trait]
 impl MediaRepo for FakeMedia {
     async fn store(&self, _label: &str, _bytes: Vec<u8>) -> Result<MediaBlob, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn import_file(&self, source: &Path) -> Result<MediaBlob, StorageError> {
@@ -186,7 +188,9 @@ impl MediaRepo for FakeMedia {
     }
 
     async fn read(&self, _id: &MediaBlobId) -> Result<Vec<u8>, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn delete(&self, id: &MediaBlobId) -> Result<bool, StorageError> {
@@ -250,11 +254,6 @@ impl MediaRepo for FakeMedia {
         }
         Ok(doomed.len() as u64)
     }
-
-    async fn referrers(&self, _id: &MediaBlobId) -> Result<Vec<MediaReferrer>, StorageError> {
-        Ok(Vec::new())
-    }
-
     async fn blob_of(&self, referrer: &MediaReferrer) -> Result<Option<MediaBlobId>, StorageError> {
         Ok(self
             .state
@@ -300,6 +299,32 @@ impl SoundboardClipsRepo for FakeClips {
 
     async fn delete(&self, id: ClipId) -> Result<bool, StorageError> {
         Ok(self.rows.lock().unwrap().remove(&id).is_some())
+    }
+
+    async fn save_with_source(
+        &self,
+        clip: &StoredClip,
+        source: &forge_storage::MediaBlobId,
+        media: std::sync::Arc<dyn forge_storage::MediaRepo>,
+    ) -> Result<(), StorageError> {
+        self.save(clip).await?;
+        media
+            .retain(&forge_storage::clip_source_referrer(clip.id), source)
+            .await
+    }
+
+    async fn delete_with_sources(
+        &self,
+        id: ClipId,
+        media: std::sync::Arc<dyn forge_storage::MediaRepo>,
+    ) -> Result<bool, StorageError> {
+        media
+            .release_all(
+                forge_storage::MediaReferrerKind::SoundboardClip,
+                &id.to_string(),
+            )
+            .await?;
+        self.delete(id).await
     }
 }
 

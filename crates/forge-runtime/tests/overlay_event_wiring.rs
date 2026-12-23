@@ -568,7 +568,7 @@ async fn a_queue_deleted_between_plan_and_commit_refuses_and_writes_no_action() 
     stored
         .provider
         .queue_repo()
-        .delete(chosen.id)
+        .delete_reassigning_actions(chosen.id)
         .await
         .expect("the queue is removed");
 

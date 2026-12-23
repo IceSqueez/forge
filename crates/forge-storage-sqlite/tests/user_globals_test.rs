@@ -139,25 +139,6 @@ async fn list_for_broadcaster_returns_all_users_of_that_broadcaster() {
 }
 
 #[tokio::test]
-async fn delete_removes_only_the_named_key() {
-    let fx = setup().await;
-    let provisional = UserGlobalKey::for_login("bc1", "u1", "temp");
-    set(&fx, &provisional, Variant::String("val".into())).await;
-    set(&fx, &twitch("u1", "temp"), Variant::Int(1)).await;
-
-    let deleted = fx.repo.delete(&provisional).await.expect("delete");
-
-    assert_eq!(
-        (
-            deleted,
-            get(&fx, &provisional).await,
-            get(&fx, &twitch("u1", "temp")).await
-        ),
-        (true, None, Some(Variant::Int(1)))
-    );
-}
-
-#[tokio::test]
 async fn set_overwrites_existing_value() {
     let fx = setup().await;
     set(&fx, &twitch("u1", "k"), Variant::Int(1)).await;

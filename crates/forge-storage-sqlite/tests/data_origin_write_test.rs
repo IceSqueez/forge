@@ -102,13 +102,14 @@ fn scheduled(label: &str, data_origin: DataOrigin) -> ScheduledRunSpec {
 async fn stored_events_keep_the_origin_they_carry_regardless_of_their_source() {
     let db = open().await;
     let repo = db.backend.event_log_repo();
-    repo.insert(&event(EventSource::Twitch, DataOrigin::Unattributed))
-        .await
-        .expect("insert");
-    repo.insert(&event(
-        EventSource::Core,
-        DataOrigin::Platform(PlatformId::Kick),
-    ))
+    repo.insert_batch(&[std::sync::Arc::new(
+        (event(EventSource::Twitch, DataOrigin::Unattributed)).clone(),
+    )])
+    .await
+    .expect("insert");
+    repo.insert_batch(&[std::sync::Arc::new(
+        (event(EventSource::Core, DataOrigin::Platform(PlatformId::Kick))).clone(),
+    )])
     .await
     .expect("insert");
     repo.insert_batch(&[
@@ -138,7 +139,9 @@ async fn stored_action_runs_keep_the_origin_they_carry() {
     let repo = db.backend.history_repo();
     let single = run(DataOrigin::Platform(PlatformId::Twitch));
     let batch = [run(DataOrigin::Local), run(DataOrigin::Unattributed)];
-    repo.save(&single).await.expect("save");
+    repo.save_batch(std::slice::from_ref(&single))
+        .await
+        .expect("save");
     repo.save_batch(&batch).await.expect("save batch");
 
     let action = |ctx: &ExecutionContext| ctx.action_id.to_string();
@@ -182,7 +185,7 @@ async fn event_and_scheduled_run_origins_read_back_as_stored() {
     let stored = event(EventSource::Core, DataOrigin::Platform(PlatformId::YouTube));
     db.backend
         .event_log_repo()
-        .insert(&stored)
+        .insert_batch(&[std::sync::Arc::new(stored.clone())])
         .await
         .expect("insert");
     db.backend
@@ -223,7 +226,7 @@ async fn a_stored_event_or_scheduled_run_with_an_unknown_origin_label_fails_to_d
     let stored = event(EventSource::Core, DataOrigin::Local);
     db.backend
         .event_log_repo()
-        .insert(&stored)
+        .insert_batch(&[std::sync::Arc::new(stored.clone())])
         .await
         .expect("insert");
     let placed = db

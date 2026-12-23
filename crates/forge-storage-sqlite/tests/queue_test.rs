@@ -71,16 +71,6 @@ async fn save_updates_existing_queue() {
 }
 
 #[tokio::test]
-async fn delete_existing_queue_returns_true() {
-    let backend = setup().await;
-    let queue = make_queue("to_delete", 8);
-    let id = queue.id;
-    backend.queue_repo().save(&queue).await.expect("save");
-    assert!(backend.queue_repo().delete(id).await.expect("delete"));
-    assert!(backend.queue_repo().get(id).await.expect("get").is_none());
-}
-
-#[tokio::test]
 async fn list_returns_all_queues_including_default() {
     let backend = setup().await;
     backend

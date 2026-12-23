@@ -644,8 +644,7 @@ mod tests {
 
         script
             .backend
-            .script_repo()
-            .delete(script.record.id)
+            .commit_changes(&[forge_storage::StoreChange::DeleteScript(script.record.id)])
             .await
             .unwrap();
 

@@ -1611,11 +1611,6 @@ impl OverlayRepo for ChangesAfterRead {
     async fn rename(&self, id: &OverlayId, display_name: &str) -> Result<bool, StorageError> {
         self.inner.rename(id, display_name).await
     }
-
-    async fn restore(&self, definition: &OverlayDefinition) -> Result<(), StorageError> {
-        self.inner.restore(definition).await
-    }
-
     async fn set_enabled(&self, id: &OverlayId, enabled: bool) -> Result<bool, StorageError> {
         self.inner.set_enabled(id, enabled).await
     }

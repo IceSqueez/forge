@@ -113,7 +113,7 @@ mod tests {
                 .expect("each fixed-outcome runner has its own id");
         }
         let mut history = MockHistoryRepo::new();
-        history.expect_save().returning(|_| Ok(()));
+        history.expect_save_batch().returning(|_| Ok(()));
         spawn_action_engine(forge_runtime::ActionEngineParts {
             bus: EventBus::new(
                 Arc::new(NullEventLogRepo),

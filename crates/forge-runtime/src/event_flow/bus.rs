@@ -532,20 +532,12 @@ mod tests {
 
     #[async_trait]
     impl EventLogRepo for BackedEventLog {
-        async fn insert(&self, event: &Event) -> Result<(), StorageError> {
-            self.0.event_log_repo().insert(event).await
-        }
-
         async fn insert_batch(&self, events: &[Arc<Event>]) -> Result<(), StorageError> {
             self.0.event_log_repo().insert_batch(events).await
         }
 
         async fn get(&self, id: EventId) -> Result<Option<Event>, StorageError> {
             self.0.event_log_repo().get(id).await
-        }
-
-        async fn recent(&self, limit: usize) -> Result<Vec<Event>, StorageError> {
-            self.0.event_log_repo().recent(limit).await
         }
 
         async fn recent_since(
@@ -711,17 +703,29 @@ mod tests {
 
         let ev1 = core_event("ev.first");
         let ev1_id = ev1.id;
-        backend.event_log_repo().insert(&ev1).await.unwrap();
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(ev1.clone())])
+            .await
+            .unwrap();
         bus.publish(ev1);
         let _ = sub.recv().await.unwrap();
 
         let ev2 = core_event("ev.second");
-        backend.event_log_repo().insert(&ev2).await.unwrap();
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(ev2.clone())])
+            .await
+            .unwrap();
         bus.publish(ev2);
         let _ = sub.recv().await.unwrap();
 
         let ev3 = core_event("ev.third");
-        backend.event_log_repo().insert(&ev3).await.unwrap();
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(ev3.clone())])
+            .await
+            .unwrap();
         bus.publish(ev3);
         let _ = sub.recv().await.unwrap();
 
@@ -765,27 +769,21 @@ mod tests {
 
     #[async_trait]
     impl EventLogRepo for FailFirstRepo {
-        async fn insert(&self, event: &Event) -> Result<(), StorageError> {
-            self.stored.lock().unwrap().push(event.clone());
-            Ok(())
-        }
-
         async fn insert_batch(&self, events: &[Arc<Event>]) -> Result<(), StorageError> {
             if self.call_count.fetch_add(1, Ordering::SeqCst) == 0 {
-                return Err(StorageError::NotReady);
+                return Err(StorageError::Connection {
+                    reason: "unavailable".to_owned(),
+                });
             }
-            for event in events {
-                self.insert(event).await?;
-            }
+            self.stored
+                .lock()
+                .unwrap()
+                .extend(events.iter().map(|event| (**event).clone()));
             Ok(())
         }
 
         async fn get(&self, _id: EventId) -> Result<Option<Event>, StorageError> {
             Ok(None)
-        }
-
-        async fn recent(&self, _limit: usize) -> Result<Vec<Event>, StorageError> {
-            Ok(self.stored.lock().unwrap().clone())
         }
 
         async fn recent_since(
@@ -832,7 +830,7 @@ mod tests {
         for _ in 0..3_000 {
             persisted = backend
                 .event_log_repo()
-                .recent(100)
+                .recent_since(100, None)
                 .await
                 .unwrap()
                 .iter()
@@ -956,9 +954,21 @@ mod tests {
         let ev2_id = ev2.id;
         let ev3_id = ev3.id;
 
-        backend.event_log_repo().insert(&ev1).await.unwrap();
-        backend.event_log_repo().insert(&ev2).await.unwrap();
-        backend.event_log_repo().insert(&ev3).await.unwrap();
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(ev1.clone())])
+            .await
+            .unwrap();
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(ev2.clone())])
+            .await
+            .unwrap();
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(ev3.clone())])
+            .await
+            .unwrap();
 
         bus.publish(ev1);
         bus.publish(ev2);
@@ -993,18 +1003,16 @@ mod tests {
 
     #[async_trait]
     impl EventLogRepo for RecordingRepo {
-        async fn insert(&self, event: &Event) -> Result<(), StorageError> {
-            tokio::task::yield_now().await;
-            self.stored.lock().unwrap().push(event.id);
+        async fn insert_batch(&self, events: &[Arc<Event>]) -> Result<(), StorageError> {
+            for event in events {
+                tokio::task::yield_now().await;
+                self.stored.lock().unwrap().push(event.id);
+            }
             Ok(())
         }
 
         async fn get(&self, _id: EventId) -> Result<Option<Event>, StorageError> {
             Ok(None)
-        }
-
-        async fn recent(&self, _limit: usize) -> Result<Vec<Event>, StorageError> {
-            Ok(Vec::new())
         }
 
         async fn recent_since(
@@ -1466,7 +1474,11 @@ mod tests {
         let mut sub = bus.subscribe();
         let mut stored = child_of(&core_event("gone.parent"), "action.start", 1);
         stored.data_origin = DataOrigin::Platform(PlatformId::Kick);
-        backend.event_log_repo().insert(&stored).await.unwrap();
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(stored.clone())])
+            .await
+            .unwrap();
 
         bus.replay_and_publish(stored.id).await.unwrap();
         let replayed = sub.recv().await.unwrap();

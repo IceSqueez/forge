@@ -471,7 +471,9 @@ mod tests {
 
     async fn seed(repo: &SqliteChatHistoryRepo, ids_and_secs: &[(&str, i64)]) {
         for (id, secs) in ids_and_secs {
-            repo.append(&row_at(id, *secs)).await.unwrap();
+            repo.append_batch(std::slice::from_ref(&row_at(id, *secs)))
+                .await
+                .unwrap();
         }
     }
 
@@ -514,7 +516,7 @@ mod tests {
             },
         };
 
-        repo.append(&row).await.unwrap();
+        repo.append_batch(std::slice::from_ref(&row)).await.unwrap();
         let got = repo.list_recent(10).await.unwrap();
 
         assert_eq!(got.len(), 1);
@@ -630,18 +632,38 @@ mod tests {
             ),
         ] {
             let repo = make_repo().await;
-            repo.append(&row_full("v1", PlatformId::Twitch, "victim", 100))
-                .await
-                .unwrap();
-            repo.append(&row_full("v2", PlatformId::Twitch, "victim", 100))
-                .await
-                .unwrap();
-            repo.append(&row_full("by", PlatformId::Twitch, "bystander", 100))
-                .await
-                .unwrap();
-            repo.append(&row_full("yt", PlatformId::YouTube, "victim", 100))
-                .await
-                .unwrap();
+            repo.append_batch(std::slice::from_ref(&row_full(
+                "v1",
+                PlatformId::Twitch,
+                "victim",
+                100,
+            )))
+            .await
+            .unwrap();
+            repo.append_batch(std::slice::from_ref(&row_full(
+                "v2",
+                PlatformId::Twitch,
+                "victim",
+                100,
+            )))
+            .await
+            .unwrap();
+            repo.append_batch(std::slice::from_ref(&row_full(
+                "by",
+                PlatformId::Twitch,
+                "bystander",
+                100,
+            )))
+            .await
+            .unwrap();
+            repo.append_batch(std::slice::from_ref(&row_full(
+                "yt",
+                PlatformId::YouTube,
+                "victim",
+                100,
+            )))
+            .await
+            .unwrap();
 
             let target = ChatModerationTarget {
                 source: PlatformId::Twitch,
@@ -680,15 +702,30 @@ mod tests {
     #[tokio::test]
     async fn clear_platform_marks_only_that_source_deleted() {
         let repo = make_repo().await;
-        repo.append(&row_full("t1", PlatformId::Twitch, "a", 100))
-            .await
-            .unwrap();
-        repo.append(&row_full("t2", PlatformId::Twitch, "b", 100))
-            .await
-            .unwrap();
-        repo.append(&row_full("y1", PlatformId::YouTube, "c", 100))
-            .await
-            .unwrap();
+        repo.append_batch(std::slice::from_ref(&row_full(
+            "t1",
+            PlatformId::Twitch,
+            "a",
+            100,
+        )))
+        .await
+        .unwrap();
+        repo.append_batch(std::slice::from_ref(&row_full(
+            "t2",
+            PlatformId::Twitch,
+            "b",
+            100,
+        )))
+        .await
+        .unwrap();
+        repo.append_batch(std::slice::from_ref(&row_full(
+            "y1",
+            PlatformId::YouTube,
+            "c",
+            100,
+        )))
+        .await
+        .unwrap();
 
         let affected = repo.clear_platform(PlatformId::Twitch).await.unwrap();
 
@@ -730,7 +767,7 @@ mod tests {
 
     async fn append_all(repo: &SqliteChatHistoryRepo, rows: &[UnifiedChatRow]) {
         for row in rows {
-            repo.append(row).await.unwrap();
+            repo.append_batch(std::slice::from_ref(row)).await.unwrap();
         }
     }
 
@@ -777,10 +814,10 @@ mod tests {
     async fn author_page_lists_newest_by_insertion_order_capped_at_limit() {
         let repo = make_repo().await;
         for (id, secs) in [("m1", 400), ("m2", 300), ("m3", 200), ("m4", 100)] {
-            repo.append(&UnifiedChatRow {
+            repo.append_batch(std::slice::from_ref(&UnifiedChatRow {
                 received_at: OffsetDateTime::from_unix_timestamp(secs).unwrap(),
                 ..authored(id, PlatformId::Twitch, Some("42"), false)
-            })
+            }))
             .await
             .unwrap();
         }
@@ -1136,10 +1173,10 @@ mod tests {
     #[tokio::test]
     async fn the_tally_newest_time_keeps_millisecond_precision_and_drops_finer_digits() {
         let repo = make_repo().await;
-        repo.append(&UnifiedChatRow {
+        repo.append_batch(std::slice::from_ref(&UnifiedChatRow {
             received_at: at_secs(100) + time::Duration::nanoseconds(1_999_999),
             ..authored("m1", PlatformId::Twitch, Some("42"), false)
-        })
+        }))
         .await
         .unwrap();
 

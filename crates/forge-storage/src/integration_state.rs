@@ -212,7 +212,9 @@ mod tests {
         let settings = MemorySettings::new();
 
         let result = resolve_integration_enabled(&settings, &id("twitch"), async {
-            Err(StorageError::NotReady)
+            Err(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         })
         .await;
 

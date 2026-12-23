@@ -1,7 +1,7 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 use std::collections::{BTreeMap, BTreeSet};
 
-use forge_storage::{DataProvider, StorageError, TriggerChanges};
+use forge_storage::{DataProvider, StorageError, StoreChange, TriggerChanges};
 use forge_storage_sqlite::SqliteBackend;
 use forge_storage_sqlite::test_support::insert_unscoped_trigger_instance;
 use forge_types::{
@@ -247,8 +247,7 @@ async fn delete_succeeds_after_action_removed() {
         .expect("join");
 
     backend
-        .action_repo()
-        .delete(action_id)
+        .commit_changes(&[StoreChange::DeleteAction(action_id)])
         .await
         .expect("delete action");
 

@@ -56,9 +56,8 @@ struct CapturingHistoryRepo {
     gate: watch::Receiver<bool>,
 }
 
-#[async_trait]
-impl HistoryRepo for CapturingHistoryRepo {
-    async fn save(&self, ctx: &ExecutionContext) -> Result<(), StorageError> {
+impl CapturingHistoryRepo {
+    async fn save_one(&self, ctx: &ExecutionContext) -> Result<(), StorageError> {
         let mut gate = self.gate.clone();
         #[expect(
             clippy::let_underscore_must_use,
@@ -72,6 +71,10 @@ impl HistoryRepo for CapturingHistoryRepo {
         let _ = self.saved.send(ctx.clone());
         Ok(())
     }
+}
+
+#[async_trait]
+impl HistoryRepo for CapturingHistoryRepo {
     async fn recent_for_action(
         &self,
         _action_id: ActionId,
@@ -98,7 +101,7 @@ impl HistoryRepo for CapturingHistoryRepo {
         contexts: &[forge_types::ExecutionContext],
     ) -> Result<(), forge_storage::StorageError> {
         for ctx in contexts {
-            forge_storage::HistoryRepo::save(self, ctx).await?;
+            self.save_one(ctx).await?;
         }
         Ok(())
     }

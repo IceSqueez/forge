@@ -179,8 +179,14 @@ async fn a_duplicate_chat_id_is_dropped_by_the_single_and_the_batch_path() {
     let store = store().await;
     let row = chat_row("one", PlatformId::Twitch, VIEWER);
 
-    chats(&store).append(&row).await.unwrap();
-    chats(&store).append(&row).await.unwrap();
+    chats(&store)
+        .append_batch(std::slice::from_ref(&row))
+        .await
+        .unwrap();
+    chats(&store)
+        .append_batch(std::slice::from_ref(&row))
+        .await
+        .unwrap();
     chats(&store)
         .append_batch(&[row.clone(), chat_row("two", PlatformId::Twitch, VIEWER)])
         .await
@@ -195,15 +201,21 @@ async fn a_duplicate_event_id_is_dropped_by_the_single_and_the_batch_path() {
     let event = logged_event();
     let other = logged_event();
 
-    events(&store).insert(&event).await.unwrap();
-    events(&store).insert(&event).await.unwrap();
+    events(&store)
+        .insert_batch(&[std::sync::Arc::new(event.clone())])
+        .await
+        .unwrap();
+    events(&store)
+        .insert_batch(&[std::sync::Arc::new(event.clone())])
+        .await
+        .unwrap();
     events(&store)
         .insert_batch(&[Arc::new(event.clone()), Arc::new(other.clone())])
         .await
         .unwrap();
 
     let logged: Vec<EventId> = events(&store)
-        .recent(10)
+        .recent_since(10, None)
         .await
         .unwrap()
         .into_iter()
@@ -223,7 +235,11 @@ async fn an_unknown_event_reads_as_nothing() {
 async fn moderating_chat_that_is_not_stored_touches_no_row() {
     let store = store().await;
     chats(&store)
-        .append(&chat_row("one", PlatformId::Twitch, VIEWER))
+        .append_batch(std::slice::from_ref(&chat_row(
+            "one",
+            PlatformId::Twitch,
+            VIEWER,
+        )))
         .await
         .unwrap();
 
@@ -453,15 +469,27 @@ async fn a_returning_viewer_stays_one_row_per_platform() {
     let store = store().await;
     let repo = viewers(&store);
 
-    repo.record_message(PlatformId::Twitch, VIEWER, "first")
-        .await
-        .unwrap();
-    repo.record_message(PlatformId::Twitch, VIEWER, "renamed")
-        .await
-        .unwrap();
-    repo.record_message(PlatformId::Kick, VIEWER, "other")
-        .await
-        .unwrap();
+    repo.record_messages(&[forge_storage::ViewerMessage {
+        platform: PlatformId::Twitch,
+        viewer_id: VIEWER.to_owned(),
+        username: "first".to_owned(),
+    }])
+    .await
+    .unwrap();
+    repo.record_messages(&[forge_storage::ViewerMessage {
+        platform: PlatformId::Twitch,
+        viewer_id: VIEWER.to_owned(),
+        username: "renamed".to_owned(),
+    }])
+    .await
+    .unwrap();
+    repo.record_messages(&[forge_storage::ViewerMessage {
+        platform: PlatformId::Kick,
+        viewer_id: VIEWER.to_owned(),
+        username: "other".to_owned(),
+    }])
+    .await
+    .unwrap();
 
     assert_eq!(repo.count().await.unwrap(), 2);
     assert_eq!(
@@ -470,18 +498,6 @@ async fn a_returning_viewer_stays_one_row_per_platform() {
             .unwrap()
             .map(|viewer| viewer.username),
         Some("renamed".to_owned())
-    );
-}
-
-#[tokio::test]
-async fn deleting_an_absent_user_global_reports_nothing() {
-    let store = store().await;
-
-    assert!(
-        !user_globals(&store)
-            .delete(&counter_key(VIEWER, COUNTER))
-            .await
-            .unwrap()
     );
 }
 
@@ -566,7 +582,7 @@ async fn every_scheduled_run_write_on_a_missing_id_reports_that_nothing_matched(
     assert!(!repo.cancel_by_key("absent", at(0)).await.unwrap());
     assert!(
         !repo
-            .settle(missing, ScheduledRunOutcome::Dispatched, None, at(0))
+            .settle(missing, ScheduledRunOutcome::Failed, None, at(0))
             .await
             .unwrap()
     );

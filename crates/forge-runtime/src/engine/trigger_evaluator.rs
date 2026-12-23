@@ -1806,7 +1806,10 @@ mod tests {
                     actions.set_enabled(target, false).await.unwrap();
                 }
                 CatalogWrite::DeleteTargetAction => {
-                    actions.delete(target).await.unwrap();
+                    self.dp
+                        .commit_changes(&[forge_storage::StoreChange::DeleteAction(target)])
+                        .await
+                        .unwrap();
                 }
                 CatalogWrite::DisableTargetInstance => {
                     instances.set_enabled(instance, false).await.unwrap();

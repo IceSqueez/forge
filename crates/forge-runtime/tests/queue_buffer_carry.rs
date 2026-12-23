@@ -41,9 +41,6 @@ struct NullHistoryRepo;
 
 #[async_trait]
 impl HistoryRepo for NullHistoryRepo {
-    async fn save(&self, _ctx: &ExecutionContext) -> Result<(), StorageError> {
-        Ok(())
-    }
     async fn recent_for_action(
         &self,
         _action_id: ActionId,
@@ -67,11 +64,8 @@ impl HistoryRepo for NullHistoryRepo {
 
     async fn save_batch(
         &self,
-        contexts: &[forge_types::ExecutionContext],
+        _contexts: &[forge_types::ExecutionContext],
     ) -> Result<(), forge_storage::StorageError> {
-        for ctx in contexts {
-            forge_storage::HistoryRepo::save(self, ctx).await?;
-        }
         Ok(())
     }
 

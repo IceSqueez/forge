@@ -134,20 +134,6 @@ async fn list_returns_all_ordered_by_name() {
 }
 
 #[tokio::test]
-async fn delete_existing_returns_true_and_removes() {
-    let backend = setup().await;
-    let record = make_record("to_delete", true);
-    let id = record.id;
-    backend.script_repo().save(record).await.expect("save");
-
-    let deleted = backend.script_repo().delete(id).await.expect("delete");
-    assert!(deleted);
-
-    let all = backend.script_repo().list().await.expect("list");
-    assert!(all.is_empty());
-}
-
-#[tokio::test]
 async fn contract_roundtrip_with_inputs_and_return() {
     let backend = setup().await;
     let contract = ScriptContract {

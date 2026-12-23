@@ -31,7 +31,11 @@ async fn save_then_recent_for_action_roundtrips() {
     let event_id = EventId::new();
     let ctx = make_ctx(action_id, event_id);
 
-    backend.history_repo().save(&ctx).await.expect("save");
+    backend
+        .history_repo()
+        .save_batch(std::slice::from_ref(&ctx))
+        .await
+        .expect("save");
 
     let records = backend
         .history_repo()
@@ -66,7 +70,11 @@ async fn recent_for_action_keeps_the_newest_runs_newest_first() {
     for hour in [2, 0, 4, 1, 3] {
         let mut ctx = make_ctx(action_id, EventId::new());
         ctx.started_at = base + time::Duration::hours(hour);
-        backend.history_repo().save(&ctx).await.expect("save");
+        backend
+            .history_repo()
+            .save_batch(std::slice::from_ref(&ctx))
+            .await
+            .expect("save");
         saved.push((hour, ctx.metadata.clone()));
     }
     saved.sort_by_key(|(hour, _)| std::cmp::Reverse(*hour));
@@ -90,17 +98,17 @@ async fn recent_for_action_scoped_to_action() {
 
     backend
         .history_repo()
-        .save(&make_ctx(action_a, EventId::new()))
+        .save_batch(std::slice::from_ref(&make_ctx(action_a, EventId::new())))
         .await
         .expect("save a");
     backend
         .history_repo()
-        .save(&make_ctx(action_a, EventId::new()))
+        .save_batch(std::slice::from_ref(&make_ctx(action_a, EventId::new())))
         .await
         .expect("save a2");
     backend
         .history_repo()
-        .save(&make_ctx(action_b, EventId::new()))
+        .save_batch(std::slice::from_ref(&make_ctx(action_b, EventId::new())))
         .await
         .expect("save b");
 
@@ -175,35 +183,35 @@ async fn recent_for_builtin_returns_only_that_builtins_quick_runs_newest_first()
     let backend = setup().await;
     let repo = backend.history_repo();
 
-    repo.save(&make_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_ctx_at(
         ActionId::new(),
         EventId::new(),
         fixed_instant(0),
-    ))
+    )))
     .await
     .expect("save trigger run");
-    repo.save(&make_quick_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
         ActionId::new(),
         "twitch",
         "Send message",
         fixed_instant(10),
-    ))
+    )))
     .await
     .expect("save twitch older");
-    repo.save(&make_quick_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
         ActionId::new(),
         "obs",
         "Send message",
         fixed_instant(20),
-    ))
+    )))
     .await
     .expect("save obs");
-    repo.save(&make_quick_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
         ActionId::new(),
         "twitch",
         "Run ad",
         fixed_instant(30),
-    ))
+    )))
     .await
     .expect("save twitch newer");
 
@@ -224,12 +232,12 @@ async fn recent_for_builtin_limit_caps_result_to_the_newest_rows() {
     let backend = setup().await;
     let repo = backend.history_repo();
     for (label, secs) in [("a", 10), ("b", 20), ("c", 30)] {
-        repo.save(&make_quick_ctx_at(
+        repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
             ActionId::new(),
             "twitch",
             label,
             fixed_instant(secs),
-        ))
+        )))
         .await
         .expect("save quick run");
     }
@@ -254,12 +262,12 @@ async fn recent_for_builtin_returns_empty_for_unknown_builtin() {
     let backend = setup().await;
     backend
         .history_repo()
-        .save(&make_quick_ctx_at(
+        .save_batch(std::slice::from_ref(&make_quick_ctx_at(
             ActionId::new(),
             "twitch",
             "Run ad",
             fixed_instant(0),
-        ))
+        )))
         .await
         .expect("save quick run");
 
@@ -275,23 +283,27 @@ async fn seed_mixed_runs(backend: &SqliteBackend) -> ActionId {
     let repo = backend.history_repo();
     let triggered = ActionId::new();
 
-    repo.save(&make_quick_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
         ActionId::new(),
         "twitch",
         "oldest",
         fixed_instant(10),
-    ))
+    )))
     .await
     .expect("save quick run");
-    repo.save(&make_ctx_at(triggered, EventId::new(), fixed_instant(20)))
-        .await
-        .expect("save trigger run");
-    repo.save(&make_quick_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_ctx_at(
+        triggered,
+        EventId::new(),
+        fixed_instant(20),
+    )))
+    .await
+    .expect("save trigger run");
+    repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
         ActionId::new(),
         "obs",
         "newest",
         fixed_instant(30),
-    ))
+    )))
     .await
     .expect("save quick run");
 
@@ -345,15 +357,19 @@ async fn stats_summary_omits_actions_whose_only_runs_are_quick_actions() {
     let triggered = ActionId::new();
     let quick_only = ActionId::new();
 
-    repo.save(&make_ctx_at(triggered, EventId::new(), fixed_instant(10)))
-        .await
-        .expect("save trigger run");
-    repo.save(&make_quick_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_ctx_at(
+        triggered,
+        EventId::new(),
+        fixed_instant(10),
+    )))
+    .await
+    .expect("save trigger run");
+    repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
         quick_only,
         "twitch",
         "Run ad",
         fixed_instant(20),
-    ))
+    )))
     .await
     .expect("save quick run");
 
@@ -374,29 +390,33 @@ async fn stats_summary_omits_actions_whose_only_runs_are_quick_actions() {
 }
 
 #[tokio::test]
-async fn stats_summary_excludes_quick_runs_from_an_actions_counts_and_last_run() {
+async fn stats_summary_excludes_quick_runs_from_an_actions_counts() {
     let backend = setup().await;
     let repo = backend.history_repo();
     let action_id = ActionId::new();
 
-    repo.save(&make_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_ctx_at(
         action_id,
         EventId::new(),
         fixed_instant(-3_600),
-    ))
+    )))
     .await
     .expect("save trigger run before window");
     for secs in [60, 120] {
-        repo.save(&make_ctx_at(action_id, EventId::new(), fixed_instant(secs)))
-            .await
-            .expect("save trigger run in window");
+        repo.save_batch(std::slice::from_ref(&make_ctx_at(
+            action_id,
+            EventId::new(),
+            fixed_instant(secs),
+        )))
+        .await
+        .expect("save trigger run in window");
     }
-    repo.save(&make_quick_ctx_at(
+    repo.save_batch(std::slice::from_ref(&make_quick_ctx_at(
         action_id,
         "twitch",
         "Run ad",
         fixed_instant(600),
-    ))
+    )))
     .await
     .expect("save quick run");
 
@@ -407,11 +427,6 @@ async fn stats_summary_excludes_quick_runs_from_an_actions_counts_and_last_run()
     let entry = stats.get(&action_id).expect("action present");
 
     assert_eq!(entry.runs_24h, 2, "the quick run is not counted");
-    assert_eq!(
-        entry.last_ran_at,
-        fixed_instant(120),
-        "last run is the newest trigger run, not the newer quick run"
-    );
 }
 
 #[tokio::test]
@@ -421,7 +436,11 @@ async fn save_failed_outcome_roundtrips() {
     let mut ctx = make_ctx(action_id, EventId::new());
     ctx.outcome = ExecutionOutcome::Failed(forge_types::VerbatimText::new("rhai error").into());
 
-    backend.history_repo().save(&ctx).await.expect("save");
+    backend
+        .history_repo()
+        .save_batch(std::slice::from_ref(&ctx))
+        .await
+        .expect("save");
 
     let records = backend
         .history_repo()
@@ -446,7 +465,11 @@ async fn a_scheduled_run_reads_back_with_its_scheduled_origin() {
         scheduled_by_run: Some(forge_types::EventId::new()),
     };
 
-    backend.history_repo().save(&ctx).await.expect("save");
+    backend
+        .history_repo()
+        .save_batch(std::slice::from_ref(&ctx))
+        .await
+        .expect("save");
 
     let records = backend
         .history_repo()
@@ -475,42 +498,29 @@ fn make_rehearsal_ctx_at(
 }
 
 #[tokio::test]
-async fn stats_summary_counts_no_test_or_replay_run_whichever_way_it_was_saved() {
-    for batched in [false, true] {
-        let backend = setup().await;
-        let repo = backend.history_repo();
-        let action_id = ActionId::new();
-        let runs = [
-            make_ctx_at(action_id, EventId::new(), fixed_instant(60)),
-            make_rehearsal_ctx_at(
-                action_id,
-                forge_types::RehearsalKind::TestRun,
-                fixed_instant(120),
-            ),
-            make_rehearsal_ctx_at(
-                action_id,
-                forge_types::RehearsalKind::Replay,
-                fixed_instant(180),
-            ),
-        ];
-        if batched {
-            repo.save_batch(&runs).await.expect("save batch");
-        } else {
-            for run in &runs {
-                repo.save(run).await.expect("save run");
-            }
-        }
+async fn stats_summary_counts_no_test_or_replay_run() {
+    let backend = setup().await;
+    let repo = backend.history_repo();
+    let action_id = ActionId::new();
+    let runs = [
+        make_ctx_at(action_id, EventId::new(), fixed_instant(60)),
+        make_rehearsal_ctx_at(
+            action_id,
+            forge_types::RehearsalKind::TestRun,
+            fixed_instant(120),
+        ),
+        make_rehearsal_ctx_at(
+            action_id,
+            forge_types::RehearsalKind::Replay,
+            fixed_instant(180),
+        ),
+    ];
+    repo.save_batch(&runs).await.expect("save batch");
 
-        let stats = repo
-            .stats_summary(fixed_instant(0))
-            .await
-            .expect("stats_summary");
-        let entry = stats.get(&action_id).expect("action present");
+    let stats = repo
+        .stats_summary(fixed_instant(0))
+        .await
+        .expect("stats_summary");
 
-        assert_eq!(
-            (entry.runs_24h, entry.last_ran_at),
-            (1, fixed_instant(60)),
-            "batched {batched}"
-        );
-    }
+    assert_eq!(stats.get(&action_id).map(|entry| entry.runs_24h), Some(1));
 }

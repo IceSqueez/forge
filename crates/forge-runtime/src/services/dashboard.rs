@@ -172,15 +172,7 @@ mod tests {
             .returning(move |_| outcome_of(COMMANDS, Repo::Triggers, failing));
         let summary: HashMap<ActionId, ActionStats> = runs
             .iter()
-            .map(|&runs_24h| {
-                (
-                    ActionId::new(),
-                    ActionStats {
-                        last_ran_at: SINCE,
-                        runs_24h,
-                    },
-                )
-            })
+            .map(|&runs_24h| (ActionId::new(), ActionStats { runs_24h }))
             .collect();
         let mut history = MockHistoryRepo::new();
         history

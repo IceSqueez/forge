@@ -72,7 +72,11 @@ impl Fixture {
 async fn an_alias_keyed_by_a_known_viewer_id_is_stored_as_mapped() {
     let fx = setup().await;
     fx.viewers
-        .record_message(PlatformId::Twitch, "42", "ann")
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: "42".to_owned(),
+            username: "ann".to_owned(),
+        }])
         .await
         .expect("viewer");
 
@@ -122,7 +126,11 @@ async fn moving_a_provisional_alias_to_another_unknown_key_restarts_its_unmapped
 async fn moving_a_provisional_alias_onto_a_known_viewer_id_clears_its_unmapped_since() {
     let fx = setup().await;
     fx.viewers
-        .record_message(PlatformId::Kick, "7", "ann")
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Kick,
+            viewer_id: "7".to_owned(),
+            username: "ann".to_owned(),
+        }])
         .await
         .expect("viewer");
     fx.upsert("ann").await;
@@ -135,7 +143,11 @@ async fn moving_a_provisional_alias_onto_a_known_viewer_id_clears_its_unmapped_s
 impl Fixture {
     async fn sight(&self, platform: PlatformId, viewer_id: &str, username: &str) {
         self.viewers
-            .record_message(platform, viewer_id, username)
+            .record_messages(&[forge_storage::ViewerMessage {
+                platform,
+                viewer_id: viewer_id.to_owned(),
+                username: username.to_owned(),
+            }])
             .await
             .expect("viewer");
     }

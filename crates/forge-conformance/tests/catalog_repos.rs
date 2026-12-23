@@ -62,7 +62,6 @@ async fn every_action_write_on_a_missing_id_reports_that_nothing_matched() {
     assert!(repo.get(missing).await.unwrap().is_none());
     assert!(!repo.set_enabled(missing, true).await.unwrap());
     assert_eq!(repo.toggle_enabled(missing).await.unwrap(), None);
-    assert!(!repo.delete(missing).await.unwrap());
     assert!(!repo.archive(missing).await.unwrap());
     assert!(!repo.restore(missing).await.unwrap());
 }
@@ -90,7 +89,6 @@ async fn every_script_write_on_a_missing_id_reports_that_nothing_matched() {
 
     assert!(repo.get(missing).await.unwrap().is_none());
     assert!(repo.get_by_name("absent").await.unwrap().is_none());
-    assert!(!repo.delete(missing).await.unwrap());
     assert!(!repo.archive_script(missing).await.unwrap());
     assert!(!repo.restore_script(missing).await.unwrap());
 }
@@ -103,7 +101,6 @@ async fn every_queue_write_on_a_missing_id_reports_that_nothing_matched() {
 
     assert!(repo.get(missing).await.unwrap().is_none());
     assert!(repo.get_by_name("absent").await.unwrap().is_none());
-    assert!(!repo.delete(missing).await.unwrap());
     assert_eq!(
         repo.delete_reassigning_actions(missing).await.unwrap(),
         None

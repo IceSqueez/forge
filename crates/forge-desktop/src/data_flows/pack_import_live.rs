@@ -583,12 +583,9 @@ mod tests {
         world: &PackWorld,
         profile: &IgnoreProfile,
     ) {
-        rt.block_on(
-            world
-                .provider()
-                .voice_alias_repo()
-                .set_ignore_profile(profile),
-        )
+        rt.block_on(world.provider().commit_changes(&[
+            forge_storage::StoreChange::SetIgnoreProfile(Box::new(profile.clone())),
+        ]))
         .unwrap();
     }
 

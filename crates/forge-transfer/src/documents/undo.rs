@@ -179,13 +179,15 @@ mod tests {
     fn rollback_failures_read_as_one_line_joined_in_the_order_they_happened() {
         let failures = RollbackFailures(vec![
             UndoFailure::File(io::Error::other("overlay file is locked")),
-            UndoFailure::Storage(StorageError::NotReady),
+            UndoFailure::Storage(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            }),
             UndoFailure::File(io::Error::other("overlay folder is locked")),
         ]);
 
         assert_eq!(
             failures.to_string(),
-            "overlay file is locked; operation not ready: implementation pending; overlay folder is locked"
+            "overlay file is locked; connection failed: unavailable; overlay folder is locked"
         );
     }
 

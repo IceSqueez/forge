@@ -151,6 +151,32 @@ impl SoundboardClipsRepo for ProbeClips {
     async fn delete(&self, _id: ClipId) -> Result<bool, StorageError> {
         Ok(false)
     }
+
+    async fn save_with_source(
+        &self,
+        clip: &StoredClip,
+        source: &forge_storage::MediaBlobId,
+        media: std::sync::Arc<dyn forge_storage::MediaRepo>,
+    ) -> Result<(), StorageError> {
+        self.save(clip).await?;
+        media
+            .retain(&forge_storage::clip_source_referrer(clip.id), source)
+            .await
+    }
+
+    async fn delete_with_sources(
+        &self,
+        id: ClipId,
+        media: std::sync::Arc<dyn forge_storage::MediaRepo>,
+    ) -> Result<bool, StorageError> {
+        media
+            .release_all(
+                forge_storage::MediaReferrerKind::SoundboardClip,
+                &id.to_string(),
+            )
+            .await?;
+        self.delete(id).await
+    }
 }
 
 fn triggers_listing(instances: Vec<TriggerInstance>) -> Arc<dyn TriggerInstanceRepo> {

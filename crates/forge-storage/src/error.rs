@@ -187,7 +187,6 @@ mod tests {
             (StorageError::Parse(text()), false),
             (StorageError::UndecodableSetting { key: text() }, false),
             (StorageError::Io(std::io::Error::other("disk")), false),
-            (StorageError::NotReady, false),
         ];
         for (error, expected) in cases {
             assert_eq!(

@@ -90,24 +90,8 @@ impl SpyActionRepo {
     }
 }
 
-#[async_trait]
-impl ActionRepo for SpyActionRepo {
-    async fn list(&self) -> Result<Vec<Action>, StorageError> {
-        Ok(self.actions.lock().unwrap().values().cloned().collect())
-    }
-    async fn get(&self, id: ActionId) -> Result<Option<Action>, StorageError> {
-        Ok(self.actions.lock().unwrap().get(&id).cloned())
-    }
-    async fn save(&self, _action: &Action) -> Result<(), StorageError> {
-        Ok(())
-    }
-    async fn delete(&self, _id: ActionId) -> Result<bool, StorageError> {
-        Ok(false)
-    }
-    async fn telemetry(&self, _id: ActionId) -> Result<ActionTelemetry, StorageError> {
-        Ok(ActionTelemetry::default())
-    }
-    async fn record_execution(
+impl SpyActionRepo {
+    async fn record_one(
         &self,
         action_id: ActionId,
         _started_at: OffsetDateTime,
@@ -125,6 +109,22 @@ impl ActionRepo for SpyActionRepo {
             });
         }
         Ok(())
+    }
+}
+
+#[async_trait]
+impl ActionRepo for SpyActionRepo {
+    async fn list(&self) -> Result<Vec<Action>, StorageError> {
+        Ok(self.actions.lock().unwrap().values().cloned().collect())
+    }
+    async fn get(&self, id: ActionId) -> Result<Option<Action>, StorageError> {
+        Ok(self.actions.lock().unwrap().get(&id).cloned())
+    }
+    async fn save(&self, _action: &Action) -> Result<(), StorageError> {
+        Ok(())
+    }
+    async fn telemetry(&self, _id: ActionId) -> Result<ActionTelemetry, StorageError> {
+        Ok(ActionTelemetry::default())
     }
     async fn prune_executions_before(
         &self,
@@ -155,7 +155,7 @@ impl ActionRepo for SpyActionRepo {
         executions: &[forge_storage::ActionExecution],
     ) -> Result<(), forge_storage::StorageError> {
         for execution in executions {
-            self.record_execution(
+            self.record_one(
                 execution.action_id,
                 execution.started_at,
                 execution.duration_ms,
@@ -171,14 +171,18 @@ impl ActionRepo for SpyActionRepo {
         _id: forge_types::ActionId,
         _enabled: bool,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn toggle_enabled(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<Option<bool>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn duplicate(
@@ -187,21 +191,27 @@ impl ActionRepo for SpyActionRepo {
         _new_id: forge_types::ActionId,
         _new_name: &str,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn archive_reporting_cancelled_runs(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<Option<u64>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(&self) -> Result<Vec<forge_types::Action>, forge_storage::StorageError> {
@@ -227,9 +237,8 @@ impl SpyHistoryRepo {
     }
 }
 
-#[async_trait]
-impl HistoryRepo for SpyHistoryRepo {
-    async fn save(&self, ctx: &ExecutionContext) -> Result<(), StorageError> {
+impl SpyHistoryRepo {
+    async fn save_one(&self, ctx: &ExecutionContext) -> Result<(), StorageError> {
         self.saved
             .lock()
             .unwrap()
@@ -237,6 +246,10 @@ impl HistoryRepo for SpyHistoryRepo {
         self.written.bump();
         Ok(())
     }
+}
+
+#[async_trait]
+impl HistoryRepo for SpyHistoryRepo {
     async fn recent_for_action(
         &self,
         _action_id: ActionId,
@@ -263,7 +276,7 @@ impl HistoryRepo for SpyHistoryRepo {
         contexts: &[forge_types::ExecutionContext],
     ) -> Result<(), forge_storage::StorageError> {
         for ctx in contexts {
-            forge_storage::HistoryRepo::save(self, ctx).await?;
+            self.save_one(ctx).await?;
         }
         Ok(())
     }

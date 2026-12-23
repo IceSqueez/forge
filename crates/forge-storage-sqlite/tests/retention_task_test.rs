@@ -152,7 +152,7 @@ impl Db {
             .await
             .unwrap()
             .id;
-        repo.settle(id, ScheduledRunOutcome::Dispatched, None, resolved_at)
+        repo.settle(id, ScheduledRunOutcome::Failed, None, resolved_at)
             .await
             .unwrap();
         id
@@ -185,7 +185,7 @@ impl Db {
         let action_id = ActionId::new();
         self.backend
             .history_repo()
-            .save(&ExecutionContext {
+            .save_batch(std::slice::from_ref(&ExecutionContext {
                 action_id,
                 metadata: ExecutionMetadata::Trigger {
                     event_id: EventId::new(),
@@ -197,17 +197,17 @@ impl Db {
                 telemetry: vec![],
                 outcome: ExecutionOutcome::Success,
                 data_origin: forge_types::DataOrigin::Unattributed,
-            })
+            }))
             .await
             .expect("save run");
         self.backend
             .action_repo()
-            .record_execution(
+            .record_executions(&[forge_storage::ActionExecution {
                 action_id,
                 started_at,
-                RUN_DURATION_MS,
-                ExecutionStatus::Success,
-            )
+                duration_ms: RUN_DURATION_MS,
+                status: ExecutionStatus::Success,
+            }])
             .await
             .expect("record execution");
     }

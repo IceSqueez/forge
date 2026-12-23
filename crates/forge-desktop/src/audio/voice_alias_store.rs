@@ -158,7 +158,11 @@ mod tests {
     async fn seen(viewers: &dyn ViewerRepo, seen: &[(PlatformId, &str, &str)]) {
         for (platform, viewer_id, username) in seen {
             viewers
-                .record_message(*platform, viewer_id, username)
+                .record_messages(&[forge_storage::ViewerMessage {
+                    platform: *platform,
+                    viewer_id: (*viewer_id).to_owned(),
+                    username: (*username).to_owned(),
+                }])
                 .await
                 .expect("seed viewer");
         }

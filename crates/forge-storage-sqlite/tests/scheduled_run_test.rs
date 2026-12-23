@@ -6,7 +6,7 @@ use std::time::Duration;
 use forge_storage::{
     CatalogRevision, DataProvider, MissedRunPolicy, RevisingScheduledRunRepo, RunRefusal,
     ScheduledRun, ScheduledRunId, ScheduledRunOutcome, ScheduledRunRepo, ScheduledRunSpec,
-    ScheduledRunState, StorageError,
+    ScheduledRunState, StorageError, StoreChange,
 };
 use forge_storage_sqlite::{
     MIGRATIONS, SqliteBackend, SqlitePools, SqliteScheduledRunRepo, apply_migrations, connect,
@@ -410,11 +410,6 @@ async fn settle_records_each_outcome_with_its_reason() {
     let backend = setup().await;
     let repo = backend.scheduled_run_repo();
     for (outcome, state) in [
-        (
-            ScheduledRunOutcome::Dispatched,
-            ScheduledRunState::Dispatched,
-        ),
-        (ScheduledRunOutcome::Cancelled, ScheduledRunState::Cancelled),
         (ScheduledRunOutcome::Skipped, ScheduledRunState::Skipped),
         (ScheduledRunOutcome::Failed, ScheduledRunState::Failed),
     ] {
@@ -475,7 +470,7 @@ async fn settle_refuses_terminal_and_missing_runs() {
         let settled = repo
             .settle(
                 id,
-                ScheduledRunOutcome::Dispatched,
+                ScheduledRunOutcome::Failed,
                 Some(RunRefusal::Missed),
                 at_min(9),
             )
@@ -604,8 +599,8 @@ async fn recent_resolved_runs_list_newest_resolution_first_within_the_limit() {
     let repo = backend.scheduled_run_repo();
     let oldest = resolved(&repo, ScheduledRunOutcome::Failed, 1_000).await;
     let tie_first = resolved(&repo, ScheduledRunOutcome::Skipped, 3_000).await;
-    let middle = resolved(&repo, ScheduledRunOutcome::Dispatched, 2_000).await;
-    let tie_second = resolved(&repo, ScheduledRunOutcome::Cancelled, 3_000).await;
+    let middle = resolved(&repo, ScheduledRunOutcome::Failed, 2_000).await;
+    let tie_second = resolved(&repo, ScheduledRunOutcome::Skipped, 3_000).await;
     place(&repo, &spec(ActionId::new(), 1, None)).await;
 
     for (limit, expected) in [
@@ -630,7 +625,7 @@ async fn prune_removes_only_resolved_runs_strictly_before_the_cutoff() {
     let repo = backend.scheduled_run_repo();
     let before = resolved(&repo, ScheduledRunOutcome::Failed, 4_999).await;
     let on_cutoff = resolved(&repo, ScheduledRunOutcome::Skipped, 5_000).await;
-    let after = resolved(&repo, ScheduledRunOutcome::Dispatched, 5_001).await;
+    let after = resolved(&repo, ScheduledRunOutcome::Failed, 5_001).await;
     let mut long_overdue = spec(ActionId::new(), 0, None);
     long_overdue.due_at = at_ms(-1_000_000);
     long_overdue.scheduled_at = at_ms(-2_000_000);
@@ -667,7 +662,10 @@ async fn deleting_an_action_drops_its_pending_runs_and_keeps_its_history_and_oth
     repo.claim(doomed_dispatched, at_min(1)).await.unwrap();
     let kept_pending = place(&repo, &spec(kept, 10, None)).await;
 
-    assert!(backend.action_repo().delete(doomed).await.unwrap());
+    backend
+        .commit_changes(&[StoreChange::DeleteAction(doomed)])
+        .await
+        .unwrap();
 
     assert_eq!(
         (
@@ -818,25 +816,15 @@ async fn deleting_an_archived_action_keeps_the_runs_its_archive_cancelled() {
     let run = place(&repo, &spec(archived, 10, None)).await;
     assert!(backend.action_repo().archive(archived).await.unwrap());
 
-    assert!(backend.action_repo().delete(archived).await.unwrap());
+    backend
+        .commit_changes(&[StoreChange::DeleteAction(archived)])
+        .await
+        .unwrap();
 
     assert_eq!(
         fetch(&repo, run).await.outcome_reason.map(RunRefusal::code),
         Some("action_removed")
     );
-}
-
-#[tokio::test]
-async fn deleting_an_action_advances_the_schedule_revision_only_when_a_row_went() {
-    let backend = setup().await;
-    let (doomed, _) = saved_actions(&backend).await;
-    let revision = backend.scheduled_run_revision();
-
-    for (id, expect_advance) in [(ActionId::new(), false), (doomed, true)] {
-        let before = revision.current();
-        backend.action_repo().delete(id).await.unwrap();
-        assert_eq!(revision.current() > before, expect_advance, "{id:?}");
-    }
 }
 
 async fn bumps<T, E: std::fmt::Debug>(

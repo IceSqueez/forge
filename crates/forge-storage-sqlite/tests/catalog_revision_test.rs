@@ -104,7 +104,6 @@ async fn every_catalog_write_through_the_provider_advances_its_revision() {
     );
     advances!(revision, "action archive", actions.archive(copy));
     advances!(revision, "action restore", actions.restore(copy));
-    advances!(revision, "action delete", actions.delete(copy));
 
     let i = instance();
     advances!(revision, "instance save", instances.save(&i));
@@ -144,9 +143,6 @@ async fn every_catalog_write_through_the_provider_advances_its_revision() {
         instances.upsert_default("twitch.raid", "raid")
     );
 
-    advances!(revision, "action delete", actions.delete(a.id));
-    advances!(revision, "queue delete", queues.delete(q.id));
-
     let reassigned = queue();
     queues.save(&reassigned).await.unwrap();
     actions.save(&action(reassigned.id)).await.unwrap();
@@ -184,7 +180,12 @@ async fn reads_and_execution_telemetry_leave_the_revision_unchanged() {
     holds!(
         revision,
         "action record_execution",
-        actions.record_execution(a.id, OffsetDateTime::now_utc(), 5, ExecutionStatus::Success)
+        actions.record_executions(&[forge_storage::ActionExecution {
+            action_id: a.id,
+            started_at: OffsetDateTime::now_utc(),
+            duration_ms: 5,
+            status: ExecutionStatus::Success
+        }])
     );
     holds!(
         revision,

@@ -71,15 +71,15 @@ struct StoredEvents(Mutex<Vec<Event>>);
 
 #[async_trait]
 impl EventLogRepo for StoredEvents {
-    async fn insert(&self, event: &Event) -> Result<(), StorageError> {
-        self.0.lock().unwrap().push(event.clone());
+    async fn insert_batch(&self, events: &[std::sync::Arc<Event>]) -> Result<(), StorageError> {
+        for event in events {
+            let event: &Event = event;
+            self.0.lock().unwrap().push(event.clone());
+        }
         Ok(())
     }
     async fn get(&self, _: EventId) -> Result<Option<Event>, StorageError> {
         Ok(None)
-    }
-    async fn recent(&self, _: usize) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
     }
     async fn recent_since(&self, _: usize, _: Option<EventId>) -> Result<Vec<Event>, StorageError> {
         Ok(Vec::new())

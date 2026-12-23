@@ -37,17 +37,6 @@ async fn save_updates_existing_action() {
 }
 
 #[tokio::test]
-async fn delete_existing_action_returns_true() {
-    let backend = setup().await;
-    let queue_id = default_queue_id(&backend).await;
-    let action = action_named("to_delete", queue_id);
-    let id = action.id;
-    backend.action_repo().save(&action).await.expect("save");
-    assert!(backend.action_repo().delete(id).await.expect("delete"));
-    assert!(backend.action_repo().get(id).await.expect("get").is_none());
-}
-
-#[tokio::test]
 async fn list_returns_all_actions() {
     let backend = setup().await;
     let queue_id = default_queue_id(&backend).await;

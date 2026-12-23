@@ -282,7 +282,9 @@ mod tests {
             _name: &str,
             _persisted: bool,
         ) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn rename(
@@ -290,7 +292,9 @@ mod tests {
             _old_name: &str,
             _new_name: &str,
         ) -> Result<(), forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn rename_and_set(
@@ -300,7 +304,9 @@ mod tests {
             _value: Variant,
             _persisted: bool,
         ) -> Result<(), forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn count(&self) -> Result<usize, forge_storage::StorageError> {
@@ -308,11 +314,15 @@ mod tests {
         }
 
         async fn archive(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn restore(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn list_archived(
@@ -327,7 +337,9 @@ mod tests {
             _item: forge_types::Variant,
             _max_len: Option<usize>,
         ) -> Result<usize, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn array_remove(
@@ -336,11 +348,15 @@ mod tests {
             _item: &forge_types::Variant,
             _remove_all: bool,
         ) -> Result<usize, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn toggle(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
     }
 
@@ -390,7 +406,9 @@ mod tests {
             _name: &str,
             _persisted: bool,
         ) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn rename(
@@ -398,7 +416,9 @@ mod tests {
             _old_name: &str,
             _new_name: &str,
         ) -> Result<(), forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn rename_and_set(
@@ -408,7 +428,9 @@ mod tests {
             _value: Variant,
             _persisted: bool,
         ) -> Result<(), forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn count(&self) -> Result<usize, forge_storage::StorageError> {
@@ -416,11 +438,15 @@ mod tests {
         }
 
         async fn archive(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn restore(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn list_archived(
@@ -435,7 +461,9 @@ mod tests {
             _item: forge_types::Variant,
             _max_len: Option<usize>,
         ) -> Result<usize, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn array_remove(
@@ -444,11 +472,15 @@ mod tests {
             _item: &forge_types::Variant,
             _remove_all: bool,
         ) -> Result<usize, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn toggle(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
     }
 

@@ -731,7 +731,7 @@ mod tests {
 
         let (_client, mut rx) = adapter.register_client(wildcard_filter()).await;
 
-        assert!(!adapter.kick_client(ClientId::new(u64::MAX)).await);
+        assert!(!adapter.kick_client(ClientId(u64::MAX)).await);
 
         bus.publish(Event::new(
             EventSource::Twitch,

@@ -319,32 +319,23 @@ async fn concurrent_user_variable_increments_sum_exactly() {
 #[tokio::test]
 async fn user_variable_increment_by_stored_kind() {
     let (_dir, backend) = file_backed().await;
-    for (seed, amount, expected) in [
+    for (slot, (seed, amount, expected)) in [
         (None, 3, Variant::Int(3)),
         (Some(Variant::Int(i64::MAX - 1)), 5, Variant::Int(i64::MAX)),
         (Some(Variant::Int(i64::MIN + 1)), -5, Variant::Int(i64::MIN)),
         (Some(Variant::Float(1.5)), 2, Variant::Float(3.5)),
-    ] {
-        users(&backend)
-            .delete(&UserGlobalKey::for_login("bc", "u", "v"))
-            .await
-            .expect("reset");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = UserGlobalKey::for_login("bc", "u", &format!("v{slot}"));
         if let Some(seed) = seed.clone() {
-            users(&backend)
-                .set(&UserGlobalKey::for_login("bc", "u", "v"), seed)
-                .await
-                .expect("seed");
+            users(&backend).set(&key, seed).await.expect("seed");
         }
-        let got = users(&backend)
-            .incr(&UserGlobalKey::for_login("bc", "u", "v"), amount)
-            .await
-            .expect("incr");
+        let got = users(&backend).incr(&key, amount).await.expect("incr");
         assert_eq!(got, expected, "{seed:?} + {amount}");
         assert_eq!(
-            users(&backend)
-                .get(&UserGlobalKey::for_login("bc", "u", "v"))
-                .await
-                .expect("get"),
+            users(&backend).get(&key).await.expect("get"),
             Some(expected),
         );
     }

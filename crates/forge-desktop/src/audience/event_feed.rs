@@ -1040,7 +1040,10 @@ mod tests {
 
     #[async_trait::async_trait]
     impl EventLogRepo for GatedEventLog {
-        async fn insert(&self, _: &Event) -> Result<(), StorageError> {
+        async fn insert_batch(
+            &self,
+            _events: &[std::sync::Arc<Event>],
+        ) -> Result<(), StorageError> {
             Ok(())
         }
 
@@ -1049,11 +1052,6 @@ mod tests {
             self.gate.notified().await;
             Ok(None)
         }
-
-        async fn recent(&self, _: usize) -> Result<Vec<Event>, StorageError> {
-            Ok(Vec::new())
-        }
-
         async fn recent_since(
             &self,
             _: usize,

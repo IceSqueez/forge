@@ -205,7 +205,9 @@ async fn an_event_already_stored_keeps_its_row_and_the_rest_of_the_batch_lands()
     let repo = SqliteEventLogRepo::new(pools.clone());
     let mut stored = Event::new(EventSource::Core, "original", serde_json::Value::Null);
     stored.timestamp = OffsetDateTime::from_unix_timestamp(1_000_000).unwrap();
-    repo.insert(&stored).await.unwrap();
+    repo.insert_batch(&[std::sync::Arc::new(stored.clone())])
+        .await
+        .unwrap();
     let mut duplicate = stored.clone();
     duplicate.kind = "overwrite".to_string();
     let fresh = Event::new(EventSource::Core, "fresh", serde_json::Value::Null);
@@ -228,7 +230,9 @@ async fn an_event_already_stored_keeps_its_row_and_the_rest_of_the_batch_lands()
 async fn a_chat_message_already_stored_keeps_its_row_and_the_rest_of_the_batch_lands() {
     let pools = common::migrated_pools().await;
     let repo = SqliteChatHistoryRepo::new(pools.clone());
-    repo.append(&chat_row("m1", "original")).await.unwrap();
+    repo.append_batch(std::slice::from_ref(&chat_row("m1", "original")))
+        .await
+        .unwrap();
 
     repo.append_batch(&[chat_row("m1", "overwrite"), chat_row("m2", "fresh")])
         .await
@@ -255,9 +259,13 @@ async fn a_chat_message_already_stored_keeps_its_row_and_the_rest_of_the_batch_l
 async fn a_viewer_batch_keeps_the_latest_name_and_the_first_seen_time() {
     let pools = common::migrated_pools().await;
     let repo = SqliteViewerRepo::new(pools.clone());
-    repo.record_message(PlatformId::Twitch, "v1", "old-name")
-        .await
-        .unwrap();
+    repo.record_messages(&[forge_storage::ViewerMessage {
+        platform: PlatformId::Twitch,
+        viewer_id: "v1".to_owned(),
+        username: "old-name".to_owned(),
+    }])
+    .await
+    .unwrap();
     let first_seen = repo
         .get(PlatformId::Twitch, "v1")
         .await

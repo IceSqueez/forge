@@ -501,11 +501,6 @@ mod tests {
                 .insert(definition.id.as_str().to_owned(), definition.clone());
             Ok(())
         }
-
-        async fn restore(&self, _: &OverlayDefinition) -> Result<(), StorageError> {
-            unreachable!("removing a color never restores an overlay")
-        }
-
         async fn set_enabled(&self, _: &OverlayId, _: bool) -> Result<bool, StorageError> {
             unreachable!("removing a color never toggles an overlay")
         }

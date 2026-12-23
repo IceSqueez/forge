@@ -367,7 +367,7 @@ mod tests {
         tdp.action()
             .expect_get()
             .returning(move |_| Ok(Some(action_clone.clone())));
-        tdp.history().expect_save().returning(|_| Ok(()));
+        tdp.history().expect_save_batch().returning(|_| Ok(()));
         let dp: Arc<dyn DataProvider> = Arc::new(tdp);
         let ctx = make_ctx_with_dp(true, dp);
         let req = WsEnvelope {
@@ -424,7 +424,7 @@ mod tests {
         tdp.trigger_instance()
             .expect_instances_by_action()
             .returning(|| Ok(Default::default()));
-        tdp.history().expect_save().returning(|_| Ok(()));
+        tdp.history().expect_save_batch().returning(|_| Ok(()));
         let dp: Arc<dyn DataProvider> = Arc::new(tdp);
         let ctx = make_ctx_with_dp(true, dp);
         let mut sub = ctx.services.bus.observe("ws_dispatch_test");

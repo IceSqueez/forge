@@ -261,9 +261,11 @@ async fn a_name_shared_by_several_actions_is_ambiguous_with_their_count() {
 async fn a_failing_action_list_makes_name_lookup_unavailable() {
     let mut provider = StubProvider::idle();
     let mut actions = MockActionRepo::new();
-    actions
-        .expect_ids_named()
-        .returning(|_| Err(StorageError::NotReady));
+    actions.expect_ids_named().returning(|_| {
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
+    });
     provider.action_repo = Arc::new(actions);
     let runtime = fixed_clock_runtime(Arc::new(provider)).await;
     let scheduler = script_scheduler(&runtime.scripts, ArgStack::new());
@@ -272,7 +274,13 @@ async fn a_failing_action_list_makes_name_lookup_unavailable() {
 
     assert_eq!(
         shown(result),
-        Err(ScriptError::ActionsUnavailable(StorageError::NotReady.to_string()).to_string())
+        Err(ScriptError::ActionsUnavailable(
+            StorageError::Connection {
+                reason: "unavailable".to_owned()
+            }
+            .to_string()
+        )
+        .to_string())
     );
 }
 

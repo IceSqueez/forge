@@ -321,7 +321,11 @@ async fn a_single_message_sighting_adopts_like_a_batch() {
     fx.user_global("", "alice", 10, 100).await;
 
     fx.viewers
-        .record_message(PlatformId::Kick, "k-1", "alice")
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Kick,
+            viewer_id: "k-1".to_owned(),
+            username: "alice".to_owned(),
+        }])
         .await
         .expect("record message");
 

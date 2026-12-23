@@ -530,7 +530,6 @@ mod tests {
                 member: text(),
             },
             StorageError::Io(std::io::Error::other("disk gone")),
-            StorageError::NotReady,
         ]
     }
 

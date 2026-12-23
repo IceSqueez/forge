@@ -276,9 +276,9 @@ mod tests {
     use forge_storage::MockHistoryRepo;
     use forge_storage::MockTriggerInstanceRepo;
     use forge_storage::{
-        ActionRepo, ActionTelemetry, CatalogRevision, EventLogRepo, ExecutionStatus,
-        MockScheduledRunRepo, ScheduledRun, ScheduledRunId, ScheduledRunPlacement,
-        ScheduledRunRepo, ScheduledRunSpec, StorageError,
+        ActionRepo, ActionTelemetry, CatalogRevision, EventLogRepo, MockScheduledRunRepo,
+        ScheduledRun, ScheduledRunId, ScheduledRunPlacement, ScheduledRunRepo, ScheduledRunSpec,
+        StorageError,
     };
     use forge_types::{
         Action, ActionId, EventId, ExecutionMode, PermissionRung, PlatformScope, QueueId,
@@ -295,18 +295,16 @@ mod tests {
 
     #[async_trait::async_trait]
     impl EventLogRepo for StuckEventLog {
-        async fn insert(&self, _: &Event) -> Result<(), StorageError> {
+        async fn insert_batch(
+            &self,
+            _events: &[std::sync::Arc<Event>],
+        ) -> Result<(), StorageError> {
             std::future::pending().await
         }
 
         async fn get(&self, _: EventId) -> Result<Option<Event>, StorageError> {
             Ok(None)
         }
-
-        async fn recent(&self, _: usize) -> Result<Vec<Event>, StorageError> {
-            Ok(Vec::new())
-        }
-
         async fn recent_since(
             &self,
             _: usize,
@@ -360,19 +358,17 @@ mod tests {
 
     #[async_trait::async_trait]
     impl EventLogRepo for RecordedEventLog {
-        async fn insert(&self, event: &Event) -> Result<(), StorageError> {
-            self.0.lock().unwrap().push(event.kind.clone());
+        async fn insert_batch(&self, events: &[std::sync::Arc<Event>]) -> Result<(), StorageError> {
+            for event in events {
+                let event: &Event = event;
+                self.0.lock().unwrap().push(event.kind.clone());
+            }
             Ok(())
         }
 
         async fn get(&self, _: EventId) -> Result<Option<Event>, StorageError> {
             Ok(None)
         }
-
-        async fn recent(&self, _: usize) -> Result<Vec<Event>, StorageError> {
-            Ok(Vec::new())
-        }
-
         async fn recent_since(
             &self,
             _: usize,
@@ -405,25 +401,9 @@ mod tests {
         async fn save(&self, _: &Action) -> Result<(), StorageError> {
             std::future::pending().await
         }
-
-        async fn delete(&self, _: ActionId) -> Result<bool, StorageError> {
-            std::future::pending().await
-        }
-
         async fn telemetry(&self, _: ActionId) -> Result<ActionTelemetry, StorageError> {
             std::future::pending().await
         }
-
-        async fn record_execution(
-            &self,
-            _: ActionId,
-            _: OffsetDateTime,
-            _: u64,
-            _: ExecutionStatus,
-        ) -> Result<(), StorageError> {
-            std::future::pending().await
-        }
-
         async fn prune_executions_before(
             &self,
             _: OffsetDateTime,
@@ -452,14 +432,8 @@ mod tests {
             &self,
             executions: &[forge_storage::ActionExecution],
         ) -> Result<(), forge_storage::StorageError> {
-            for execution in executions {
-                self.record_execution(
-                    execution.action_id,
-                    execution.started_at,
-                    execution.duration_ms,
-                    execution.status,
-                )
-                .await?;
+            if !executions.is_empty() {
+                std::future::pending::<()>().await;
             }
             Ok(())
         }
@@ -469,14 +443,18 @@ mod tests {
             _id: forge_types::ActionId,
             _enabled: bool,
         ) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn toggle_enabled(
             &self,
             _id: forge_types::ActionId,
         ) -> Result<Option<bool>, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn duplicate(
@@ -485,21 +463,27 @@ mod tests {
             _new_id: forge_types::ActionId,
             _new_name: &str,
         ) -> Result<(), forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn archive_reporting_cancelled_runs(
             &self,
             _id: forge_types::ActionId,
         ) -> Result<Option<u64>, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn restore(
             &self,
             _id: forge_types::ActionId,
         ) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn list_archived(

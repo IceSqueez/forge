@@ -147,8 +147,8 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use async_trait::async_trait;
+    use forge_storage::ActionTelemetry;
     use forge_storage::MockTriggerInstanceRepo;
-    use forge_storage::{ActionTelemetry, ExecutionStatus};
     use forge_types::{PermissionRung, QueueId, TriggerConfig, TriggerInstanceId};
     use time::OffsetDateTime;
     use tokio::sync::{Notify, Semaphore};
@@ -205,20 +205,8 @@ mod tests {
         async fn save(&self, _action: &Action) -> Result<(), StorageError> {
             Ok(())
         }
-        async fn delete(&self, _id: ActionId) -> Result<bool, StorageError> {
-            Ok(false)
-        }
         async fn telemetry(&self, _id: ActionId) -> Result<ActionTelemetry, StorageError> {
             Ok(ActionTelemetry::default())
-        }
-        async fn record_execution(
-            &self,
-            _action_id: ActionId,
-            _started_at: OffsetDateTime,
-            _duration_ms: u64,
-            _status: ExecutionStatus,
-        ) -> Result<(), StorageError> {
-            Ok(())
         }
         async fn prune_executions_before(
             &self,
@@ -246,17 +234,8 @@ mod tests {
 
         async fn record_executions(
             &self,
-            executions: &[forge_storage::ActionExecution],
+            _executions: &[forge_storage::ActionExecution],
         ) -> Result<(), forge_storage::StorageError> {
-            for execution in executions {
-                self.record_execution(
-                    execution.action_id,
-                    execution.started_at,
-                    execution.duration_ms,
-                    execution.status,
-                )
-                .await?;
-            }
             Ok(())
         }
 
@@ -265,14 +244,18 @@ mod tests {
             _id: forge_types::ActionId,
             _enabled: bool,
         ) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn toggle_enabled(
             &self,
             _id: forge_types::ActionId,
         ) -> Result<Option<bool>, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn duplicate(
@@ -281,21 +264,27 @@ mod tests {
             _new_id: forge_types::ActionId,
             _new_name: &str,
         ) -> Result<(), forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn archive_reporting_cancelled_runs(
             &self,
             _id: forge_types::ActionId,
         ) -> Result<Option<u64>, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn restore(
             &self,
             _id: forge_types::ActionId,
         ) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn list_archived(

@@ -102,7 +102,6 @@ async fn reads_and_writes_on_an_unknown_blob_report_it_missing() {
 
     assert!(repo.get(&unknown).await.unwrap().is_none());
     assert!(!repo.delete(&unknown).await.unwrap());
-    assert!(repo.referrers(&unknown).await.unwrap().is_empty());
     assert!(matches!(
         repo.read(&unknown).await,
         Err(StorageError::NotFound { .. })
@@ -193,7 +192,11 @@ async fn aliases_are_listed_by_display_name_ignoring_case() {
     store
         .backend
         .viewer_repo()
-        .record_message(PlatformId::Twitch, "1", "zed")
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: "1".to_owned(),
+            username: "zed".to_owned(),
+        }])
         .await
         .unwrap();
     let repo = aliases(&store);
@@ -216,11 +219,19 @@ async fn an_alias_shows_its_viewers_current_name_or_else_the_handle_in_its_key()
     let store = store().await;
     let viewers = store.backend.viewer_repo();
     viewers
-        .record_message(PlatformId::Twitch, "42", "old")
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: "42".to_owned(),
+            username: "old".to_owned(),
+        }])
         .await
         .unwrap();
     viewers
-        .record_message(PlatformId::Twitch, "42", "renamed")
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: "42".to_owned(),
+            username: "renamed".to_owned(),
+        }])
         .await
         .unwrap();
     let repo = aliases(&store);

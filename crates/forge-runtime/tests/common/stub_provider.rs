@@ -173,6 +173,16 @@ impl Default for StubProvider {
 
 #[async_trait]
 impl DataProvider for StubProvider {
+    async fn erase_platform_data(
+        &self,
+        _: forge_types::PlatformId,
+        _: time::OffsetDateTime,
+    ) -> Result<forge_storage::PlatformDataErasure, forge_storage::StorageError> {
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
+    }
+
     fn globals_repo(&self) -> Arc<dyn GlobalsRepo> {
         Arc::clone(&self.globals_repo) as Arc<dyn GlobalsRepo>
     }
@@ -287,6 +297,8 @@ impl DataProvider for StubProvider {
         &self,
         _changes: &[forge_storage::StoreChange],
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 }

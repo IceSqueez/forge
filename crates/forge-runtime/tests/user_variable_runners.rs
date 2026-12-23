@@ -59,7 +59,9 @@ impl GlobalsRepo for EmptyGlobals {
         _name: &str,
         _persisted: bool,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn rename(
@@ -67,7 +69,9 @@ impl GlobalsRepo for EmptyGlobals {
         _old_name: &str,
         _new_name: &str,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn rename_and_set(
@@ -77,7 +81,9 @@ impl GlobalsRepo for EmptyGlobals {
         _value: Variant,
         _persisted: bool,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn count(&self) -> Result<usize, forge_storage::StorageError> {
@@ -85,11 +91,15 @@ impl GlobalsRepo for EmptyGlobals {
     }
 
     async fn archive(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(
@@ -104,7 +114,9 @@ impl GlobalsRepo for EmptyGlobals {
         _item: forge_types::Variant,
         _max_len: Option<usize>,
     ) -> Result<usize, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn array_remove(
@@ -113,11 +125,15 @@ impl GlobalsRepo for EmptyGlobals {
         _item: &forge_types::Variant,
         _remove_all: bool,
     ) -> Result<usize, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn toggle(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 }
 
@@ -214,7 +230,9 @@ impl UserGlobalsRepo for MapUserGlobals {
         self.calls.lock().unwrap().push("get");
         self.get_keys.lock().unwrap().push(tuple_of(key));
         if self.fail {
-            return Err(StorageError::NotReady);
+            return Err(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            });
         }
         Ok(self.store.lock().unwrap().get(&tuple_of(key)).cloned())
     }
@@ -222,16 +240,13 @@ impl UserGlobalsRepo for MapUserGlobals {
     async fn set(&self, key: &UserGlobalKey, value: Variant) -> Result<(), StorageError> {
         self.calls.lock().unwrap().push("set");
         if self.fail {
-            return Err(StorageError::NotReady);
+            return Err(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            });
         }
         self.store.lock().unwrap().insert(tuple_of(key), value);
         Ok(())
     }
-
-    async fn delete(&self, key: &UserGlobalKey) -> Result<bool, StorageError> {
-        Ok(self.store.lock().unwrap().remove(&tuple_of(key)).is_some())
-    }
-
     async fn list_for_user(
         &self,
         _broadcaster_id: &str,
@@ -269,7 +284,9 @@ impl UserGlobalsRepo for MapUserGlobals {
             .unwrap()
             .push((login.to_owned(), platform));
         if self.failing_lookup {
-            return Err(StorageError::NotReady);
+            return Err(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            });
         }
         Ok(self.directory.clone())
     }
@@ -286,7 +303,9 @@ impl UserGlobalsRepo for MapUserGlobals {
             .unwrap()
             .push((platform, viewer_id.to_owned(), login.to_owned()));
         if self.failing_adoption {
-            return Err(StorageError::NotReady);
+            return Err(StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            });
         }
         Ok(0)
     }

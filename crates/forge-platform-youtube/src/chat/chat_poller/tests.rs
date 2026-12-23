@@ -1135,6 +1135,11 @@ fn empty_chat_page() -> StubReply {
     StubReply::ok(&chat_response(json!([]), ONE_POLL_PER_BROADCAST_CHECK_MS))
 }
 
+fn answer_one_check_then_hold(server: &StubServer, verdict: StubReply) {
+    server.reply_times(VIDEOS, verdict, 1);
+    server.reply_always(VIDEOS, StubReply::held());
+}
+
 fn one_chat_page_only() -> StubReply {
     const BEYOND_THE_TEST: u64 = 600_000;
     StubReply::ok(&chat_response(json!([]), BEYOND_THE_TEST))
@@ -1211,13 +1216,44 @@ async fn title_diff_across_intervening_offline_clear_does_not_fire() {
         BROADCASTS,
         StubReply::ok(&broadcast_response_titled("lc-2", "Title B")),
     );
-    server.reply_always(CHAT_MESSAGES, empty_chat_page());
-    server.reply_always(VIDEOS, StubReply::ok(&ended_video()));
+    server.reply_always(CHAT_MESSAGES, live_chat_ended());
+    server.reply_always(VIDEOS, StubReply::held());
     let (poller, _resolved, rx) = stub_poller_with_quota(&server, make_quota());
 
-    let events = events_once_requests_reach(poller, rx, &server, BROADCASTS, 4).await;
+    let events = events_once_online_count_reaches(poller, rx, 2).await;
 
     assert_eq!(titles_changed(&events), Vec::new());
+}
+
+async fn events_once_online_count_reaches(
+    poller: YouTubeChatPoller,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<Event>,
+    onlines: usize,
+) -> Vec<Event> {
+    let cancel = CancellationToken::new();
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
+    let mut events = Vec::new();
+    let reached = tokio::time::timeout(crate::endpoints_test_support::HANG_GUARD, async {
+        while events
+            .iter()
+            .filter(|e: &&Event| e.kind == "youtube.stream.online")
+            .count()
+            < onlines
+        {
+            match rx.recv().await {
+                Some(event) => events.push(event),
+                None => return false,
+            }
+        }
+        true
+    })
+    .await
+    .unwrap_or(false);
+    cancel.cancel();
+    join.await.unwrap().unwrap();
+    events.extend(std::iter::from_fn(|| rx.try_recv().ok()));
+    assert!(reached, "the poller went online fewer than {onlines} times");
+    events
 }
 
 fn chat_ended_item(id: &str) -> serde_json::Value {
@@ -1277,8 +1313,8 @@ async fn going_offline_emits_single_offline_with_last_broadcast_id() {
         &broadcast_response("lc-live"),
         &empty_broadcast_response(),
     );
-    server.reply_always(CHAT_MESSAGES, empty_chat_page());
-    server.reply_always(VIDEOS, StubReply::ok(&ended_video()));
+    server.reply_always(CHAT_MESSAGES, live_chat_ended());
+    server.reply_always(VIDEOS, StubReply::held());
 
     let (poller, resolved, rx) = stub_poller_with_quota(&server, make_quota());
     let events = drain_events_over_broadcast_cycles(poller, rx, &resolved, 2).await;
@@ -1424,15 +1460,20 @@ async fn ended_chat_is_not_repolled_and_next_discovery_waits_for_the_cadence() {
         let discoveries = server.arrivals_of(BROADCASTS);
         assert_eq!(
             (
-                server.answered_paths().get(..3).map(<[String]>::to_vec),
+                server
+                    .answered_paths()
+                    .into_iter()
+                    .filter(|answered| answered != VIDEOS)
+                    .take(3)
+                    .collect::<Vec<_>>(),
                 discoveries[1] - discoveries[0] >= cadence
             ),
             (
-                Some(vec![
+                vec![
                     BROADCASTS.to_owned(),
                     CHAT_MESSAGES.to_owned(),
                     BROADCASTS.to_owned()
-                ]),
+                ],
                 true
             ),
             "{label}: (request order, next discovery a full cadence after the first)"
@@ -1445,8 +1486,8 @@ async fn a_check_naming_a_new_chat_moves_receive_there_without_another_lookup_or
     let server = StubServer::start().await;
     server.reply_always(BROADCASTS, StubReply::ok(&broadcast_response("lc-1")));
     server.reply_always(CHAT_MESSAGES, empty_chat_page());
-    server.reply_always(
-        VIDEOS,
+    answer_one_check_then_hold(
+        &server,
         StubReply::ok(&checked_video("lc-2", "Test Stream", "5")),
     );
     let live = LiveChatIdHandle::new();
@@ -2662,7 +2703,7 @@ async fn a_check_reporting_the_broadcast_ended_clears_both_ids_before_the_next_l
         StubReply::held(),
     );
     server.reply_always(CHAT_MESSAGES, empty_chat_page());
-    server.reply_always(VIDEOS, StubReply::ok(&ended_video()));
+    answer_one_check_then_hold(&server, StubReply::ok(&ended_video()));
     let live = LiveChatIdHandle::new();
     let broadcast = ActiveBroadcastIdHandle::new();
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
@@ -2772,12 +2813,10 @@ async fn a_wake_during_a_live_session_does_not_shorten_the_next_offline_wait() {
     );
     server.reply_always(CHAT_MESSAGES, empty_chat_page());
     let check_in_flight = Arc::new(ReplyGate::default());
-    server.reply_times(
-        VIDEOS,
+    answer_one_check_then_hold(
+        &server,
         StubReply::ok(&ended_video()).gated_by(&check_in_flight),
-        1,
     );
-    server.reply_always(VIDEOS, StubReply::ok(&ended_video()));
     let wake = BroadcastLookupWake::new();
     let run = offline_poller(
         &server,

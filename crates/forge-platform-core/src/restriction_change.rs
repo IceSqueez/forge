@@ -46,3 +46,76 @@ impl fmt::Debug for RestrictionChange {
             .finish()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const VIEWER_ID: &str = "viewer-4001";
+
+    #[test]
+    fn every_term_survives_attach_and_read_alongside_the_event_fields() {
+        let ends_at = OffsetDateTime::from_unix_timestamp(1_793_298_600).unwrap();
+        for term in [
+            RestrictionTerm::Lifted,
+            RestrictionTerm::Permanent,
+            RestrictionTerm::Until { ends_at },
+            RestrictionTerm::Unknown,
+        ] {
+            let change = RestrictionChange {
+                viewer_id: VIEWER_ID.to_owned(),
+                term,
+            };
+            let mut payload = json!({"reason": "spam"});
+
+            change.attach(&mut payload);
+
+            assert_eq!(
+                (RestrictionChange::read(&payload), &payload["reason"]),
+                (Some(change), &json!("spam")),
+                "{term:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_envelope_with_an_empty_viewer_id_reads_as_none() {
+        let mut payload = json!({});
+        RestrictionChange {
+            viewer_id: String::new(),
+            term: RestrictionTerm::Permanent,
+        }
+        .attach(&mut payload);
+
+        assert_eq!(RestrictionChange::read(&payload), None);
+    }
+
+    #[test]
+    fn a_missing_or_malformed_envelope_reads_as_none() {
+        for payload in [
+            json!({}),
+            json!({RestrictionChange::KEY: {"viewer_id": VIEWER_ID, "term": {"state": "forever"}}}),
+            json!({RestrictionChange::KEY: "permanent"}),
+        ] {
+            assert_eq!(RestrictionChange::read(&payload), None, "{payload}");
+        }
+    }
+
+    #[test]
+    fn debug_output_hides_the_viewer_id_but_keeps_the_term() {
+        let rendered = format!(
+            "{:?}",
+            RestrictionChange {
+                viewer_id: VIEWER_ID.to_owned(),
+                term: RestrictionTerm::Permanent,
+            }
+        );
+
+        assert!(
+            !rendered.contains(VIEWER_ID) && rendered.contains("Permanent"),
+            "{rendered}"
+        );
+    }
+}

@@ -194,6 +194,7 @@ mod tests {
     use crate::chat_event::ChatEventKind;
     use crate::descriptor::TriggerCatalogEntry;
     use crate::event_filter::EventFilter;
+    use crate::event_role::EventRole;
     use crate::form::FormField;
     use crate::kind_platform_contract::KindPlatformContract;
     use crate::run_context::RunContext;
@@ -403,6 +404,122 @@ mod tests {
         reg.register(Box::new(StubDescriptor { kind_id: "b" }))
             .unwrap();
         assert_eq!(reg.all().count(), 2);
+    }
+
+    struct RoleStub {
+        kind_id: &'static str,
+        kind_prefix: &'static str,
+        role: Option<EventRole>,
+    }
+
+    impl TriggerCatalogEntry for RoleStub {
+        fn category(&self) -> TriggerCategory {
+            TriggerCategory::Core
+        }
+
+        fn label(&self) -> &str {
+            "Stub"
+        }
+
+        fn summary(&self) -> &str {
+            "stub"
+        }
+
+        fn search_text(&self) -> &str {
+            ""
+        }
+
+        fn icon_name(&self) -> &str {
+            "bolt"
+        }
+    }
+
+    impl TriggerKindDescriptor for RoleStub {
+        fn id(&self) -> &str {
+            self.kind_id
+        }
+        fn platform_contract(&self) -> KindPlatformContract {
+            KindPlatformContract::Universal
+        }
+        fn event_role(&self) -> Option<EventRole> {
+            self.role
+        }
+        fn default_config(&self) -> TriggerConfig {
+            TriggerConfig::new()
+        }
+        fn config_fields(&self) -> Vec<FormField> {
+            vec![]
+        }
+        fn event_filter(&self) -> EventFilter {
+            EventFilter {
+                source: Some(forge_events::EventSource::Twitch),
+                kind_prefix: Some(self.kind_prefix.to_owned()),
+            }
+        }
+        fn matches_trigger(&self, _config: &TriggerConfig, _event: &Event) -> bool {
+            false
+        }
+        fn build_arg_stack(&self, _event: &Event) -> ArgStack {
+            ArgStack::new()
+        }
+    }
+
+    fn register_roles(
+        declarations: &[(&'static str, &'static str, Option<EventRole>)],
+    ) -> (TriggerRegistry, Vec<Result<(), RegistryError>>) {
+        let mut reg = TriggerRegistry::new();
+        let outcomes = declarations
+            .iter()
+            .map(|(kind_id, kind_prefix, role)| {
+                reg.register(Box::new(RoleStub {
+                    kind_id,
+                    kind_prefix,
+                    role: *role,
+                }))
+            })
+            .collect();
+        (reg, outcomes)
+    }
+
+    #[test]
+    fn a_role_contradicting_one_declared_for_the_same_events_is_refused() {
+        let (reg, outcomes) = register_roles(&[
+            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
+            (
+                "a.ban",
+                "a.chat.message",
+                Some(EventRole::RestrictionChange),
+            ),
+        ]);
+
+        assert!(matches!(
+            &outcomes[1],
+            Err(RegistryError::ConflictingEventRole { kind_id, conflicting_with })
+                if kind_id == "a.ban" && conflicting_with == "a.chat"
+        ));
+        assert!(reg.get("a.ban").is_none());
+    }
+
+    #[test]
+    fn roles_agreeing_or_filtering_different_events_all_register() {
+        let (_, outcomes) = register_roles(&[
+            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
+            ("a.command", "a.chat.message", Some(EventRole::ChatMessage)),
+            ("a.ban", "a.channel.ban", Some(EventRole::RestrictionChange)),
+        ]);
+
+        assert!(outcomes.iter().all(Result::is_ok), "{outcomes:?}");
+    }
+
+    #[test]
+    fn an_undeclared_role_never_conflicts_with_a_declared_one() {
+        let (_, outcomes) = register_roles(&[
+            ("a.raw", "a.chat.message", None),
+            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
+            ("a.other", "a.chat.message", None),
+        ]);
+
+        assert!(outcomes.iter().all(Result::is_ok), "{outcomes:?}");
     }
 
     fn registry_of(contracts: &[(&'static str, KindPlatformContract)]) -> TriggerRegistry {

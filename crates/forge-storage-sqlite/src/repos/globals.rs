@@ -5,7 +5,6 @@ use forge_storage::incremented;
 use forge_storage::{GlobalEntry, GlobalsRepo, StorageError};
 use forge_storage::{append_bounded, remove_matching, type_mismatch};
 use forge_types::Variant;
-use time::OffsetDateTime;
 
 use crate::codec::epoch::{epoch_ms_now, from_epoch_ms};
 use crate::error::SqliteStorageError;
@@ -341,30 +340,6 @@ impl GlobalsRepo for SqliteGlobalsRepo {
         .map_err(SqliteStorageError::Sqlx)?;
 
         Ok(result.rows_affected() > 0)
-    }
-
-    async fn storage_bytes(&self) -> Result<u64, StorageError> {
-        let bytes: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(LENGTH(name) + LENGTH(value)), 0) FROM globals",
-        )
-        .fetch_one(self.db.reader())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        Ok(bytes as u64)
-    }
-
-    async fn last_save_at(&self) -> Result<Option<OffsetDateTime>, StorageError> {
-        let ms: Option<i64> =
-            sqlx::query_scalar("SELECT MAX(last_modified) FROM globals WHERE persisted = 1")
-                .fetch_one(self.db.reader())
-                .await
-                .map_err(SqliteStorageError::Sqlx)?;
-
-        match ms {
-            None => Ok(None),
-            Some(ms) => from_epoch_ms(ms).map(Some).map_err(StorageError::from),
-        }
     }
 
     async fn incr(&self, name: &str, amount: i64) -> Result<Variant, StorageError> {

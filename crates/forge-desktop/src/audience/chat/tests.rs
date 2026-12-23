@@ -44,7 +44,6 @@ fn stored_viewer(platform: PlatformId, viewer_id: &str, last_seen_at: i64) -> Vi
         username: viewer_id.to_owned(),
         first_seen_at: at(0),
         last_seen_at: at(last_seen_at),
-        custom_greeting: false,
     }
 }
 

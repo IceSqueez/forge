@@ -13,7 +13,6 @@ pub struct Viewer {
     pub username: String,
     pub first_seen_at: OffsetDateTime,
     pub last_seen_at: OffsetDateTime,
-    pub custom_greeting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,10 +45,4 @@ pub trait ViewerRepo: Send + Sync {
         }
         Ok(())
     }
-    async fn set_custom_greeting(
-        &self,
-        platform: PlatformId,
-        viewer_id: &str,
-        enabled: bool,
-    ) -> Result<bool, StorageError>;
 }

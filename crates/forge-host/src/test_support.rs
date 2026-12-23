@@ -422,14 +422,6 @@ impl GlobalsRepo for TestRepos {
         unreachable!("this TestBackend was built without globals")
     }
 
-    async fn storage_bytes(&self) -> Result<u64, StorageError> {
-        unreachable!("this TestBackend was built without globals")
-    }
-
-    async fn last_save_at(&self) -> Result<Option<OffsetDateTime>, StorageError> {
-        unreachable!("this TestBackend was built without globals")
-    }
-
     async fn incr(&self, _: &str, _: i64) -> Result<Variant, StorageError> {
         unreachable!("this TestBackend was built without globals")
     }

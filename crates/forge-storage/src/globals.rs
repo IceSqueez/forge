@@ -52,10 +52,6 @@ pub trait GlobalsRepo: Send + Sync {
 
     async fn list_archived(&self) -> Result<Vec<GlobalEntry>, StorageError>;
 
-    async fn storage_bytes(&self) -> Result<u64, StorageError>;
-
-    async fn last_save_at(&self) -> Result<Option<OffsetDateTime>, StorageError>;
-
     async fn incr(&self, name: &str, amount: i64) -> Result<Variant, StorageError>;
 
     async fn array_append(

@@ -11,11 +11,11 @@ use crate::error::SqliteStorageError;
 use crate::pool::SqlitePools;
 use crate::repos::provisional_adoption::{adopt_sighting, any_provisional};
 
-const VIEWER_COLUMNS: usize = 6;
+const VIEWER_COLUMNS: usize = 5;
 
 macro_rules! viewer_columns {
     () => {
-        "platform, viewer_id, username, first_seen_at, last_seen_at, custom_greeting"
+        "platform, viewer_id, username, first_seen_at, last_seen_at"
     };
 }
 
@@ -50,7 +50,6 @@ struct ViewerRow {
     username: String,
     first_seen_at: i64,
     last_seen_at: i64,
-    custom_greeting: i64,
 }
 
 fn row_to_viewer(row: ViewerRow) -> Result<Viewer, StorageError> {
@@ -66,7 +65,6 @@ fn row_to_viewer(row: ViewerRow) -> Result<Viewer, StorageError> {
         username: row.username,
         first_seen_at: from_epoch_ms(row.first_seen_at)?,
         last_seen_at: from_epoch_ms(row.last_seen_at)?,
-        custom_greeting: row.custom_greeting != 0,
     })
 }
 
@@ -135,7 +133,7 @@ impl ViewerRepo for SqliteViewerRepo {
         sqlx::query(concat!(
             "INSERT INTO viewers (",
             viewer_columns!(),
-            ") VALUES (?, ?, ?, ?, ?, 0)",
+            ") VALUES (?, ?, ?, ?, ?)",
             viewer_upsert_on_conflict!()
         ))
         .bind(platform.as_str())
@@ -196,8 +194,7 @@ impl ViewerRepo for SqliteViewerRepo {
                     .push_bind(tally.viewer_id)
                     .push_bind(tally.username)
                     .push_bind(now_ms)
-                    .push_bind(now_ms)
-                    .push_bind(0_i64);
+                    .push_bind(now_ms);
             },
         )
         .await?;
@@ -208,26 +205,6 @@ impl ViewerRepo for SqliteViewerRepo {
         }
         tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
         Ok(())
-    }
-
-    async fn set_custom_greeting(
-        &self,
-        platform: PlatformId,
-        viewer_id: &str,
-        enabled: bool,
-    ) -> Result<bool, StorageError> {
-        let flag = i64::from(enabled);
-        let result = sqlx::query(
-            "UPDATE viewers SET custom_greeting = ?
-             WHERE platform = ? AND viewer_id = ?",
-        )
-        .bind(flag)
-        .bind(platform.as_str())
-        .bind(viewer_id)
-        .execute(self.db.writer())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-        Ok(result.rows_affected() > 0)
     }
 }
 

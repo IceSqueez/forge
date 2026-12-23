@@ -96,14 +96,6 @@ impl GlobalsRepo for MemoryGlobals {
             .collect())
     }
 
-    async fn storage_bytes(&self) -> Result<u64, StorageError> {
-        Ok(0)
-    }
-
-    async fn last_save_at(&self) -> Result<Option<OffsetDateTime>, StorageError> {
-        Ok(None)
-    }
-
     async fn incr(&self, name: &str, amount: i64) -> Result<Variant, StorageError> {
         let mut rows = self.rows();
         let Some((current, persisted)) = rows.get(name).cloned() else {

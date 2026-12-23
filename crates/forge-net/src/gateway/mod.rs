@@ -680,6 +680,7 @@ fn multipart_form(multipart: &MultipartBody) -> Result<Form, GatewayFailure> {
 mod tests {
     use super::*;
     use crate::test_support::RecordingRateLimiter;
+    use crate::throttle_hint::ThrottleHintFamily;
     use wiremock::matchers::any;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -700,9 +701,9 @@ mod tests {
         (server, response)
     }
 
-    fn public_hop() -> Hop {
+    fn hop_from(url: &str) -> Hop {
         Hop {
-            url: Url::parse("https://public.example/start").unwrap(),
+            url: Url::parse(url).unwrap(),
             method: Method::Get,
             keep_body: true,
             forward_request_headers: true,
@@ -710,44 +711,136 @@ mod tests {
         }
     }
 
+    fn gateway_for(profile: GatewayProfile) -> Gateway {
+        let limiter = Arc::new(RecordingRateLimiter::granting());
+        if profile.accepts_absolute_urls() {
+            Gateway::without_base(limiter, profile, None).unwrap()
+        } else {
+            Gateway::new("https://api.example", limiter, profile, None).unwrap()
+        }
+    }
+
+    fn every_profile() -> [GatewayProfile; 4] {
+        [
+            GatewayProfile::platform_api(
+                CallClass::Interactive,
+                ThrottleHintFamily::RetryAfter,
+                Duration::from_secs(1),
+            ),
+            GatewayProfile::absolute_https(
+                CallClass::Interactive,
+                ThrottleHintFamily::RetryAfter,
+                Duration::from_secs(1),
+            ),
+            GatewayProfile::user_directed(false),
+            GatewayProfile::user_directed(true),
+        ]
+    }
+
+    fn refusal_of(next: Result<Option<Hop>, GatewayFailure>) -> GatewayFailure {
+        match next {
+            Err(failure) => failure,
+            Ok(_) => panic!("the redirect was followed"),
+        }
+    }
+
+    fn followed(next: Result<Option<Hop>, GatewayFailure>) -> Hop {
+        match next {
+            Ok(Some(hop)) => hop,
+            Ok(None) => panic!("the response was not read as a redirect"),
+            Err(failure) => panic!("the redirect was refused: {failure:?}"),
+        }
+    }
+
+    fn redirect_refusal(failure: &GatewayFailure) -> Option<RedirectRefusal> {
+        match failure {
+            GatewayFailure::Transport(transport) => transport.redirect_refusal(),
+            _ => None,
+        }
+    }
+
     #[tokio::test]
-    async fn every_redirect_hop_is_screened_by_the_literal_guard_only_when_local_is_refused() {
-        for (allow_local, location, refused) in [
-            (false, "http://10.0.0.1/x", true),
-            (false, "http://127.0.0.1/x", true),
-            (false, "http://[::ffff:127.0.0.1]/x", true),
-            (false, "https://[64:ff9b::a00:1]/x", true),
-            (false, "https://203.0.113.9/x", false),
-            (false, "http://localhost/x", false),
-            (true, "http://10.0.0.1/x", false),
-            (true, "http://[::ffff:127.0.0.1]/x", false),
-            (true, "https://[64:ff9b::a00:1]/x", false),
-        ] {
-            let gateway = Gateway::without_base(
-                Arc::new(RecordingRateLimiter::granting()),
-                GatewayProfile::user_directed(allow_local),
-                None,
-            )
-            .unwrap();
-            let (_server, response) = redirect_answer(location).await;
+    async fn redirect_from_a_public_hop_into_a_local_literal_is_refused_on_every_profile() {
+        for profile in every_profile() {
+            for location in [
+                "https://10.0.0.1/x",
+                "http://127.0.0.1/x",
+                "https://[::ffff:127.0.0.1]/x",
+                "https://[64:ff9b::a00:1]/x",
+                "https://localhost/x",
+            ] {
+                let (_server, response) = redirect_answer(location).await;
 
-            let next = gateway.redirect_hop(&public_hop(), &response);
+                let next = gateway_for(profile)
+                    .redirect_hop(&hop_from("https://public.example/start"), &response);
 
-            match next {
-                Err(failure) => {
-                    assert!(refused, "{allow_local} {location}: {failure:?}");
-                    assert_eq!(
-                        failure,
-                        GatewayFailure::AddressRefused(crate::HostRejection::PrivateOrSpecial),
-                        "{location}"
-                    );
-                }
-                Ok(hop) => {
-                    assert!(!refused, "{allow_local} {location} was followed");
-                    let hop = hop.unwrap();
-                    assert!(!hop.forward_request_headers, "{location}");
-                }
+                assert_eq!(
+                    refusal_of(next),
+                    GatewayFailure::AddressRefused(crate::HostRejection::PrivateOrSpecial),
+                    "{:?} {location}",
+                    profile.egress
+                );
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn redirect_from_a_public_hop_to_another_public_host_is_followed_without_headers() {
+        for profile in every_profile() {
+            let (_server, response) = redirect_answer("https://203.0.113.9/x").await;
+
+            let hop = followed(
+                gateway_for(profile)
+                    .redirect_hop(&hop_from("https://public.example/start"), &response),
+            );
+
+            assert!(!hop.forward_request_headers, "{:?}", profile.egress);
+        }
+    }
+
+    #[tokio::test]
+    async fn redirect_from_https_to_plain_http_is_refused_even_where_plain_http_is_allowed() {
+        for allow_local in [false, true] {
+            let (_server, response) = redirect_answer("http://203.0.113.9/x").await;
+
+            let next = gateway_for(GatewayProfile::user_directed(allow_local))
+                .redirect_hop(&hop_from("https://public.example/start"), &response);
+
+            assert_eq!(
+                redirect_refusal(&refusal_of(next)),
+                Some(RedirectRefusal::UnsupportedScheme),
+                "allow_local {allow_local}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn redirect_from_plain_http_to_plain_http_is_followed_on_a_user_directed_gateway() {
+        let (_server, response) = redirect_answer("http://203.0.113.9/x").await;
+
+        let next = gateway_for(GatewayProfile::user_directed(false))
+            .redirect_hop(&hop_from("http://public.example/start"), &response);
+
+        assert_eq!(followed(next).url.as_str(), "http://203.0.113.9/x");
+    }
+
+    #[tokio::test]
+    async fn redirect_from_a_loopback_hop_to_another_loopback_port_is_followed() {
+        for profile in every_profile()
+            .into_iter()
+            .filter(|p| !p.guards_addresses())
+        {
+            let (_server, response) = redirect_answer("http://127.0.0.1:9/next").await;
+
+            let next =
+                gateway_for(profile).redirect_hop(&hop_from("http://127.0.0.1:8/start"), &response);
+
+            assert_eq!(
+                followed(next).url.as_str(),
+                "http://127.0.0.1:9/next",
+                "{:?}",
+                profile.egress
+            );
         }
     }
 }

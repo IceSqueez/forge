@@ -13,7 +13,9 @@ use crate::chat::chat_poller::{
     ChatMessagesResponse, ChatSession, FetchFailure, PageEffect, ReceiveExit, YouTubeChatPoller,
     fetch_chat_page,
 };
-use crate::chat::stream_transport::{ChatStream, ChatStreamTransport, StreamEvent, StreamOutcome};
+use crate::chat::stream_transport::{
+    ChatStream, ChatStreamTransport, StreamEvent, StreamOutcome, token_failure,
+};
 use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
 
 const RECONNECT_PAUSE_SECS: u64 = 5;
@@ -132,7 +134,7 @@ impl ChatTransports for LiveTransports {
         let token = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(StreamOutcome::Cancelled),
-            token = self.access_tokens.current() => token.map_err(StreamOutcome::Transport)?,
+            token = self.access_tokens.current() => token.map_err(token_failure)?,
         };
         fetch_chat_page(&self.api, &token, live_chat_id, page_token, cancel)
             .await
@@ -140,7 +142,7 @@ impl ChatTransports for LiveTransports {
                 FetchFailure::Cancelled => StreamOutcome::Cancelled,
                 FetchFailure::QuotaExhausted => StreamOutcome::QuotaExhausted,
                 FetchFailure::ChatEnded => StreamOutcome::ChatEnded,
-                FetchFailure::LocallyThrottled { retry_after } => StreamOutcome::RateLimited {
+                FetchFailure::LocallyThrottled { retry_after } => StreamOutcome::LocallyThrottled {
                     retry_after: retry_after.unwrap_or(DEFAULT_RETRY_AFTER),
                 },
                 FetchFailure::Failed(error) => outcome_of(error),
@@ -174,9 +176,6 @@ fn outcome_of(error: PlatformError) -> StreamOutcome {
     match error {
         PlatformError::RateLimited { retry_after } => StreamOutcome::RateLimited { retry_after },
         PlatformError::QuotaExhausted => StreamOutcome::QuotaExhausted,
-        PlatformError::RateLimitExhausted => StreamOutcome::RateLimited {
-            retry_after: DEFAULT_RETRY_AFTER,
-        },
         PlatformError::Http { status, .. } if status == forge_net::status::UNAUTHORIZED => {
             StreamOutcome::Unauthorized
         }
@@ -399,6 +398,13 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
                 tracing::warn!(
                     retry_after_secs = retry_after.as_secs(),
                     "youtube chat receive throttled"
+                );
+                pause_in_session(retry_after, session).await
+            }
+            StreamOutcome::LocallyThrottled { retry_after } => {
+                tracing::debug!(
+                    retry_after_ms = retry_after.as_millis(),
+                    "youtube chat receive waiting for the local rate limiter"
                 );
                 pause_in_session(retry_after, session).await
             }

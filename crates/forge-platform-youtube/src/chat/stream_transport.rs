@@ -28,6 +28,7 @@ const LIVE_CHAT_ENDED_STATUS: u16 = forge_net::status::FORBIDDEN;
 pub(crate) enum StreamOutcome {
     QuotaExhausted,
     RateLimited { retry_after: Duration },
+    LocallyThrottled { retry_after: Duration },
     Unauthorized,
     ProtocolNotOffered,
     ChatEnded,
@@ -64,7 +65,7 @@ impl ChatStreamTransport {
         let token = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(StreamOutcome::Cancelled),
-            token = (self.access_token_source)() => token.map_err(StreamOutcome::Transport)?,
+            token = (self.access_token_source)() => token.map_err(token_failure)?,
         };
         let message = encode_request(live_chat_id, page_token);
         let request = GrpcRequest::new(STREAM_LIST_PATH, message, MESSAGE_CAP_BYTES)
@@ -174,6 +175,15 @@ fn chat_has_ended(body: &Value, page: &ChatMessagesResponse) -> bool {
     offline || ended_item || empty_token
 }
 
+pub(crate) fn token_failure(error: PlatformError) -> StreamOutcome {
+    match error {
+        PlatformError::RateLimitExhausted => StreamOutcome::LocallyThrottled {
+            retry_after: DEFAULT_RETRY_AFTER,
+        },
+        other => StreamOutcome::Transport(other),
+    }
+}
+
 fn classify(failure: GatewayFailure) -> StreamOutcome {
     match failure {
         GatewayFailure::Cancelled => StreamOutcome::Cancelled,
@@ -186,7 +196,7 @@ fn classify(failure: GatewayFailure) -> StreamOutcome {
         GatewayFailure::RateLimited { retry_after, .. } => {
             StreamOutcome::RateLimited { retry_after }
         }
-        GatewayFailure::BudgetExhausted { retry_after } => StreamOutcome::RateLimited {
+        GatewayFailure::BudgetExhausted { retry_after } => StreamOutcome::LocallyThrottled {
             retry_after: retry_after.unwrap_or(DEFAULT_RETRY_AFTER),
         },
         other => StreamOutcome::Transport(

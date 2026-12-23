@@ -834,11 +834,7 @@ mod tests {
         );
     }
 
-    async fn closed_port() -> u16 {
-        let (listener, port) = listening_but_silent_port().await;
-        drop(listener);
-        port
-    }
+    const NEVER_LISTENING_PORT: u16 = 1;
 
     #[tokio::test]
     async fn an_obs_seed_reports_the_live_clients_connect_failure_until_cleared() {
@@ -847,12 +843,14 @@ mod tests {
             BuiltinRegistry::default(),
         );
         assert!(seed.connect_failure().is_none());
-        let port = closed_port().await;
         let client = Arc::new(
             forge_obs::ObsClient::connect(
                 forge_obs::ObsConnectConfig {
-                    endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "")
-                        .unwrap(),
+                    endpoint: forge_obs::ObsEndpoint::parse(
+                        &format!("127.0.0.1:{NEVER_LISTENING_PORT}"),
+                        "",
+                    )
+                    .unwrap(),
                     timing: forge_obs::ObsTiming::default(),
                 },
                 Arc::new(forge_events::test_support::NullPublisher),
@@ -880,11 +878,10 @@ mod tests {
             BuiltinRegistry::default(),
         );
         assert!(seed.connect_failure().is_none());
-        let port = closed_port().await;
         let (backend, _writes) = crate::test_support::test_backend();
         let client = Arc::new(forge_vtube::VTubeClient::connect(
             forge_vtube::VTubeConfig {
-                endpoint: format!("ws://127.0.0.1:{port}/"),
+                endpoint: format!("ws://127.0.0.1:{NEVER_LISTENING_PORT}/"),
                 ..forge_vtube::VTubeConfig::default()
             },
             Arc::new(forge_events::test_support::NullPublisher),

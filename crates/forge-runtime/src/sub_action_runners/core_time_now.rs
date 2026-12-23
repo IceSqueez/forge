@@ -328,10 +328,14 @@ mod tests {
     #[tokio::test]
     async fn now_custom_rejected_patterns_fail_the_run_naming_the_cause() {
         for (pattern, code, named) in [
-            ("yyyy qqq", crate::core_messages::TIME_PATTERN_INVALID, None),
+            (
+                "yyyy qqq",
+                crate::sub_action_runners::step_messages::TIME_PATTERN_INVALID,
+                None,
+            ),
             (
                 "",
-                crate::core_messages::TIME_PATTERN_INVALID,
+                crate::sub_action_runners::step_messages::TIME_PATTERN_INVALID,
                 Some("empty"),
             ),
         ] {

@@ -301,7 +301,10 @@ mod tests {
             vec![0xFF]
         );
         let err = encode_content("\u{0100}", Encoding::Latin1).unwrap_err();
-        assert_eq!(err.code(), &crate::core_messages::FILE_CHAR_NOT_LATIN1);
+        assert_eq!(
+            err.code(),
+            &crate::sub_action_runners::step_messages::FILE_CHAR_NOT_LATIN1
+        );
         assert_eq!(
             err.arg("char"),
             Some(&forge_types::MessageArg::Verbatim(
@@ -322,7 +325,10 @@ mod tests {
     #[test]
     fn encode_content_base64_rejects_invalid_payload() {
         let err = encode_content("not base64!", Encoding::RawBase64).unwrap_err();
-        assert_eq!(err.code(), &crate::core_messages::FILE_NOT_BASE64);
+        assert_eq!(
+            err.code(),
+            &crate::sub_action_runners::step_messages::FILE_NOT_BASE64
+        );
         assert!(err.detail().is_some());
     }
 }

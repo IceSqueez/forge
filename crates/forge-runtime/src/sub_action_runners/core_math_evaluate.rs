@@ -293,7 +293,7 @@ mod tests {
             let refusal = ResultType::Int.coerce(Variant::Float(float)).unwrap_err();
             assert_eq!(
                 refusal.code(),
-                &core_messages::OUTPUT_NOT_CONVERTIBLE,
+                &step_messages::OUTPUT_NOT_CONVERTIBLE,
                 "{float}"
             );
         }

@@ -172,8 +172,8 @@ impl SubActionRunner for SpeakRunner {
 
 #[cfg(test)]
 mod tests {
-    use crate::core_messages;
     use crate::speech::speak_dispatcher::{SpeechVoice, VoiceDescriptor};
+    use crate::speech::speech_messages;
     use forge_events::test_support::NullPublisher;
     use forge_registry::CancelSignal;
     use std::sync::Mutex;
@@ -595,13 +595,17 @@ mod tests {
     #[tokio::test]
     async fn an_unusable_voice_fails_the_step_naming_it_and_speaks_nothing() {
         for (stored, code, named_voice) in [
-            ("amy", &core_messages::VOICE_NOT_ENGINE_VOICE, "amy"),
+            ("amy", &speech_messages::VOICE_NOT_ENGINE_VOICE, "amy"),
             (
                 "piper/ghost",
-                &core_messages::VOICE_NOT_INSTALLED,
+                &speech_messages::VOICE_NOT_INSTALLED,
                 "piper/ghost",
             ),
-            ("sapi/amy", &core_messages::VOICE_NOT_INSTALLED, "sapi/amy"),
+            (
+                "sapi/amy",
+                &speech_messages::VOICE_NOT_INSTALLED,
+                "sapi/amy",
+            ),
         ] {
             let speaker = Arc::new(VoicedSpeaker::with_installed("piper", "amy"));
             let runner = SpeakRunner::new(speaker.clone());

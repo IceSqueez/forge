@@ -256,7 +256,7 @@ mod tests {
     async fn parse_unreadable_source_fails_naming_the_source_and_pattern() {
         let (outcome, out) = run(&utc_cfg("not-a-date", "yyyy-MM-dd")).await;
         let reason = failure_message(&outcome);
-        assert_eq!(reason.code(), &core_messages::TIME_TEXT_UNREADABLE);
+        assert_eq!(reason.code(), &step_messages::TIME_TEXT_UNREADABLE);
         assert_eq!(verbatim_arg(reason, "text"), Some("not-a-date"));
         assert_eq!(verbatim_arg(reason, "pattern"), Some("yyyy-MM-dd"));
         assert!(reason.detail().is_some());
@@ -267,7 +267,10 @@ mod tests {
     async fn parse_with_invalid_pattern_yields_failed() {
         let (outcome, out) = run(&cfg("2024-01-15", "yyyy qqq")).await;
         let problem = pattern_problem(&outcome);
-        assert_eq!(problem.code(), &crate::core_messages::TIME_PATTERN_INVALID);
+        assert_eq!(
+            problem.code(),
+            &crate::sub_action_runners::step_messages::TIME_PATTERN_INVALID
+        );
         assert_eq!(
             crate::test_support::failure::verbatim_arg(&problem, "pattern"),
             Some("yyyy qqq")
@@ -286,7 +289,7 @@ mod tests {
                     field: Some(field),
                     reason: ConfigReason::Coded(message),
                 })) if field == PARSE_PATTERN_KEY
-                    && message.code() == &core_messages::TIME_PATTERN_INVALID
+                    && message.code() == &step_messages::TIME_PATTERN_INVALID
                     && message.arg("pattern")
                         == Some(&forge_types::MessageArg::Verbatim(
                             forge_types::VerbatimText::new(fmt)

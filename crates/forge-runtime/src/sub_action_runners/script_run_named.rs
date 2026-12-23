@@ -416,7 +416,7 @@ mod tests {
         let payload = error
             .expect("failing named run must emit script.error")
             .payload;
-        assert_eq!(message.code(), &core_messages::SCRIPT_FAILED);
+        assert_eq!(message.code(), &step_messages::SCRIPT_FAILED);
         assert_eq!(verbatim_arg(message, "name"), Some("greet"));
         assert!(detail_of(message).is_some_and(|d| d.starts_with("runtime error:")));
         assert!(
@@ -457,7 +457,7 @@ mod tests {
         let NamedRun { outcome, stack, .. } = run_named_into("[1, ()]", "result").await;
 
         let message = failure_message(&outcome);
-        assert_eq!(message.code(), &core_messages::SCRIPT_FAILED);
+        assert_eq!(message.code(), &step_messages::SCRIPT_FAILED);
         assert_eq!(verbatim_arg(message, "name"), Some("greet"));
         assert!(stack.is_none());
     }
@@ -531,7 +531,7 @@ mod tests {
             let (outcome, produced) = self.run().await;
             assert_eq!(
                 failure_message(&outcome).code(),
-                &core_messages::SCRIPT_NOT_FOUND
+                &step_messages::SCRIPT_NOT_FOUND
             );
             assert!(produced.is_none());
             assert!(self.registry.get_by_name("greet").await.is_none());
@@ -708,7 +708,7 @@ mod tests {
 
         assert_eq!(
             failure_message(&telemetry.outcome).code(),
-            &core_messages::STORAGE_FAILED
+            &engine_messages::STORAGE_FAILED
         );
     }
 }

@@ -155,7 +155,7 @@ mod tests {
         let globals = Arc::new(MapGlobals::with([("flag", Variant::Int(7))]));
         let outcome = run(globals.clone(), &cfg("flag")).await;
         let reason = failure_message(&outcome);
-        assert_eq!(reason.code(), &core_messages::GLOBAL_NOT_BOOL);
+        assert_eq!(reason.code(), &step_messages::GLOBAL_NOT_BOOL);
         assert_eq!(
             reason.arg("actual"),
             Some(&forge_types::MessageArg::ValueKind(

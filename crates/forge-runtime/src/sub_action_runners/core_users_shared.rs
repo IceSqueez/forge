@@ -577,7 +577,10 @@ mod tests {
     #[test]
     fn user_login_fails_naming_the_variable_when_it_is_not_in_scope() {
         let reason = resolve_user_login("%user_login%", &ArgStack::new()).unwrap_err();
-        assert_eq!(reason.code(), &crate::core_messages::USER_LOGIN_UNSET);
+        assert_eq!(
+            reason.code(),
+            &crate::sub_action_runners::step_messages::USER_LOGIN_UNSET
+        );
         assert_eq!(
             reason.arg("variable"),
             Some(&forge_types::MessageArg::Verbatim(
@@ -598,7 +601,7 @@ mod tests {
             let reason = resolve_user_login(template, &stack).unwrap_err();
             assert_eq!(
                 reason.code(),
-                &crate::core_messages::USER_LOGIN_EMPTY,
+                &crate::sub_action_runners::step_messages::USER_LOGIN_EMPTY,
                 "{template:?}"
             );
         }

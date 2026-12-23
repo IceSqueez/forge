@@ -167,7 +167,7 @@ mod tests {
         let globals = Arc::new(MapGlobals::with([("counter", Variant::Int(5))]));
         let outcome = run(globals.clone(), &cfg("counter", i64::MIN)).await;
         let reason = failure_message(&outcome);
-        assert_eq!(reason.code(), &core_messages::AMOUNT_NOT_NEGATABLE);
+        assert_eq!(reason.code(), &step_messages::AMOUNT_NOT_NEGATABLE);
         assert_eq!(
             reason.arg("amount"),
             Some(&forge_types::MessageArg::Int(i64::MIN))

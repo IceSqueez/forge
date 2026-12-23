@@ -226,7 +226,7 @@ mod tests {
 
         assert_eq!(
             *crate::test_support::failure::failure_message(&telemetry.outcome).code(),
-            core_messages::CONDITION_FAILED,
+            engine_messages::CONDITION_FAILED,
         );
         assert!(out.is_none(), "a failed wait produces no arguments");
     }

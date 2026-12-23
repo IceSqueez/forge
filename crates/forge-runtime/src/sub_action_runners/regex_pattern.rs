@@ -51,7 +51,7 @@ mod tests {
             problem("search", "(ab"),
             ConfigProblem::field(
                 "search",
-                ConfigReason::Coded(core_messages::regex_invalid("unclosed group"))
+                ConfigReason::Coded(step_messages::regex_invalid("unclosed group"))
             )
         );
     }

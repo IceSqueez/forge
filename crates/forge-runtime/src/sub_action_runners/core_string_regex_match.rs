@@ -239,7 +239,7 @@ mod tests {
             Some(forge_registry::ConfigProblem {
                 field: Some(field),
                 reason: ConfigReason::Coded(message),
-            }) if field == "pattern" && message.code() == &crate::core_messages::REGEX_INVALID
+            }) if field == "pattern" && message.code() == &crate::sub_action_runners::step_messages::REGEX_INVALID
         ));
     }
 

@@ -441,3 +441,50 @@ pub fn script_input_failure(error: &ScriptError) -> Option<MessageRef> {
 pub(crate) fn script_panicked(cause: impl Display) -> MessageRef {
     with_cause(SCRIPT_PANICKED, cause)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_contract_kind_is_a_value_kind_and_any_other_text_stays_verbatim() {
+        for (actual, expected) in [
+            ("int", MessageArg::ValueKind(VariantKind::Int)),
+            (
+                "someday",
+                MessageArg::Verbatim(VerbatimText::new("someday")),
+            ),
+        ] {
+            assert_eq!(
+                global_not_array(actual).arg(ACTUAL_ARG),
+                Some(&expected),
+                "{actual}"
+            );
+            assert_eq!(
+                global_not_bool(actual).arg(ACTUAL_ARG),
+                Some(&expected),
+                "{actual}"
+            );
+        }
+    }
+
+    #[test]
+    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
+        let failure = script_failed(
+            "greet",
+            &ScriptError::Runtime {
+                reason: "boom".to_owned(),
+            },
+        );
+
+        assert_eq!(
+            failure.detail().map(|d| d.as_str()),
+            Some("runtime error: boom")
+        );
+        assert!(
+            failure
+                .args()
+                .all(|(_, v)| !format!("{v:?}").contains("boom"))
+        );
+    }
+}

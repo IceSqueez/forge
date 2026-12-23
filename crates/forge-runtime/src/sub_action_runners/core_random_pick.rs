@@ -354,7 +354,9 @@ mod tests {
                     "core.random.pick",
                     &ConfigProblem::field(
                         "weights",
-                        ConfigReason::Coded(crate::core_messages::weight_not_a_number(2))
+                        ConfigReason::Coded(
+                            crate::sub_action_runners::step_messages::weight_not_a_number(2)
+                        )
                     )
                 )),
                 "{label}"
@@ -415,7 +417,9 @@ mod tests {
     fn weight_problem(position: usize) -> Result<(), ConfigProblem> {
         Err(ConfigProblem::field(
             "weights",
-            ConfigReason::Coded(crate::core_messages::weight_not_a_number(position)),
+            ConfigReason::Coded(
+                crate::sub_action_runners::step_messages::weight_not_a_number(position),
+            ),
         ))
     }
 

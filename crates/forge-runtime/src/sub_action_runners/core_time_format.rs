@@ -235,7 +235,7 @@ mod tests {
                     field: Some(field),
                     reason: ConfigReason::Coded(message),
                 })) if field == FORMAT_PATTERN_KEY
-                    && message.code() == &crate::core_messages::TIME_PATTERN_INVALID
+                    && message.code() == &crate::sub_action_runners::step_messages::TIME_PATTERN_INVALID
                     && message.arg("pattern")
                         == Some(&forge_types::MessageArg::Verbatim(
                             forge_types::VerbatimText::new(fmt)
@@ -250,7 +250,10 @@ mod tests {
         let dt = utc(2024, Month::January, 15, 0, 0, 0);
         let (outcome, out) = run(&cfg(Variant::Datetime(dt), "yyyy qqq")).await;
         let problem = pattern_problem(&outcome);
-        assert_eq!(problem.code(), &crate::core_messages::TIME_PATTERN_INVALID);
+        assert_eq!(
+            problem.code(),
+            &crate::sub_action_runners::step_messages::TIME_PATTERN_INVALID
+        );
         assert_eq!(
             crate::test_support::failure::verbatim_arg(&problem, "pattern"),
             Some("yyyy qqq")

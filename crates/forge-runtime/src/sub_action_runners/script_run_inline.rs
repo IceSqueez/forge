@@ -182,7 +182,7 @@ impl SubActionRunner for ScriptRunInlineRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core_messages;
+    use crate::sub_action_runners::step_messages;
     use crate::test_support::failure::{detail_of, failure_message};
     use crate::test_support::{Sandboxed, sandboxed_backend};
     use crate::{EventBus, NullEventLogRepo, ScriptCatalog};
@@ -258,7 +258,7 @@ mod tests {
         let (outcome, _, _) = run_inline(r#"forge::http::get("https://nope.invalid")"#).await;
 
         let msg = failure_message(&outcome);
-        assert_eq!(msg.code(), &core_messages::INLINE_SCRIPT_FAILED);
+        assert_eq!(msg.code(), &step_messages::INLINE_SCRIPT_FAILED);
         assert!(
             detail_of(msg).is_some_and(|d| d.contains("domain not allowed")),
             "expected domain-not-allowed error from wired http module, got: {msg:?}"
@@ -348,7 +348,7 @@ mod tests {
             assert_eq!(payload["error_type"].as_str(), Some(error_type));
             assert_eq!(
                 message.code(),
-                &core_messages::INLINE_SCRIPT_FAILED,
+                &step_messages::INLINE_SCRIPT_FAILED,
                 "{error_type}"
             );
             assert!(

@@ -458,7 +458,7 @@ mod tests {
 
         assert_eq!(
             outcome.signal,
-            ChainSignal::Error(core_messages::nested_steps_unavailable().into())
+            ChainSignal::Error(gate_messages::nested_steps_unavailable().into())
         );
         assert!(outcome.telemetry.is_empty(), "no child step may run");
         assert_eq!(outcome.arg_stack.snapshot(), stack.snapshot());

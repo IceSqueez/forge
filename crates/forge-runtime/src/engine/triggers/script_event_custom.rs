@@ -157,9 +157,9 @@ mod tests {
         for (configured, expected) in [
             (
                 "  raid ",
-                UserText::from(core_messages::condition_event("raid")),
+                UserText::from(engine_messages::condition_event("raid")),
             ),
-            ("   ", core_messages::CONDITION_ANY_EVENT.into()),
+            ("   ", engine_messages::CONDITION_ANY_EVENT.into()),
         ] {
             assert_eq!(
                 ScriptEventCustomDescriptor.condition_display(&named(configured)),

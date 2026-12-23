@@ -102,7 +102,7 @@ mod tests {
 
             assert_eq!(
                 result,
-                Err(core_messages::voice_not_engine_voice(encoded)),
+                Err(speech_messages::voice_not_engine_voice(encoded)),
                 "{encoded:?}"
             );
         }
@@ -116,7 +116,7 @@ mod tests {
 
             assert_eq!(
                 result,
-                Err(core_messages::voice_not_installed(encoded)),
+                Err(speech_messages::voice_not_installed(encoded)),
                 "{encoded:?}"
             );
         }
@@ -126,6 +126,9 @@ mod tests {
     fn no_voice_is_installed_while_the_catalog_is_empty() {
         let result = EngineVoiceRef::installed("piper/amy", &[]);
 
-        assert_eq!(result, Err(core_messages::voice_not_installed("piper/amy")));
+        assert_eq!(
+            result,
+            Err(speech_messages::voice_not_installed("piper/amy"))
+        );
     }
 }

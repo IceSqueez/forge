@@ -172,7 +172,7 @@ mod tests {
 
         assert_eq!(
             crate::test_support::failure::failure_message(&outcome).code(),
-            &core_messages::FIELD_REQUIRED
+            &step_messages::FIELD_REQUIRED
         );
         assert!(!untouched.is_cancelled());
     }

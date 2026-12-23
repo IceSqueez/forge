@@ -52,7 +52,7 @@ version = "0.7.9"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/IceSqueez/forge"
-rust-version = "1.99"
+rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]

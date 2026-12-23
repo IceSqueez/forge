@@ -15,7 +15,7 @@ use forge_registry::{
     ChatTriggerFamily, EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerRegistry,
 };
-use forge_runtime::{EventBus, FrozenRuntime, NullEventLogRepo, RuntimeWiring};
+use forge_runtime::{EngineTunables, EventBus, FrozenRuntime, NullEventLogRepo, RuntimeWiring};
 use forge_storage::DataProvider;
 use forge_types::{
     Action, ActionId, ArgStack, ChatPayload, ChatSegment, ModerationMarks, PermissionRung, Queue,
@@ -181,6 +181,13 @@ struct Harness {
 }
 
 async fn harness(instances: &[(&TriggerInstance, ActionId)]) -> Harness {
+    harness_tuned(instances, EngineTunables::default()).await
+}
+
+async fn harness_tuned(
+    instances: &[(&TriggerInstance, ActionId)],
+    tunables: EngineTunables,
+) -> Harness {
     let (backend, media) = common::sqlite_backend().await;
     let backend = Arc::new(backend);
     let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
@@ -218,7 +225,9 @@ async fn harness(instances: &[(&TriggerInstance, ActionId)]) -> Harness {
         forge_runtime::EventBusConfig::default(),
     );
     let sub = bus.subscribe();
-    let mut wiring = RuntimeWiring::new(common::wiring_parts(dp, Arc::clone(&bus)).await);
+    let mut parts = common::wiring_parts(dp, Arc::clone(&bus)).await;
+    parts.config = tunables;
+    let mut wiring = RuntimeWiring::new(parts);
     wiring.register_core_sub_actions().unwrap();
     register_fake_triggers(wiring.triggers_mut());
     let runtime = wiring.freeze().await;
@@ -247,6 +256,20 @@ async fn next_kind(sub: &mut EventSubscription, target: &str) -> Option<Event> {
     .await
     .ok()
     .flatten()
+}
+
+async fn next_outcome(sub: &mut EventSubscription) -> Event {
+    tokio::time::timeout(HANG_GUARD, async {
+        loop {
+            match sub.recv().await {
+                Ok(ev) if ev.kind == "action.done" || ev.kind == "trigger.blocked" => return ev,
+                Ok(_) | Err(EventsError::LaggingReceiver) => {}
+                Err(e) => panic!("bus failed: {e:?}"),
+            }
+        }
+    })
+    .await
+    .expect("the invocation never reached an outcome")
 }
 
 fn count(seen: &[Event], kind: &str) -> usize {
@@ -493,4 +516,31 @@ async fn the_broadcaster_passes_permission_but_is_still_cooldown_gated() {
         "a cooldown refusal makes no rung assertion"
     );
     assert_eq!(blocked.caused_by, Some(cause));
+}
+
+#[tokio::test]
+async fn the_runtime_cooldown_capacity_reaches_the_trigger_evaluator() {
+    let plain = instance(PLAIN_KIND, PermissionRung::Everyone, 30);
+    let chat = instance(CHAT_COMMAND_KIND, PermissionRung::Everyone, 30);
+    let tunables = EngineTunables {
+        max_cooldown_entries: 1,
+        ..EngineTunables::default()
+    };
+    let mut h = harness_tuned(
+        &[(&plain, ActionId::new()), (&chat, ActionId::new())],
+        tunables,
+    )
+    .await;
+
+    h.bus.publish(plain_event("rando"));
+    assert_eq!(next_outcome(&mut h.sub).await.kind, "action.done");
+    h.bus.publish(chat_event("rando", Vec::new()));
+    assert_eq!(next_outcome(&mut h.sub).await.kind, "action.done");
+
+    h.bus.publish(plain_event("rando"));
+    assert_eq!(
+        next_outcome(&mut h.sub).await.kind,
+        "action.done",
+        "a one-entry cooldown map evicts the first window when the second is stamped"
+    );
 }

@@ -408,6 +408,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_message_with_no_live_chat_to_go_to_fails_as_not_delivered() {
+        let sender = YouTubeSendChat::new(
+            crate::endpoints_test_support::unreachable_data_api(),
+            token_source(),
+            LiveChatIdHandle::new(),
+        );
+        let runner = SendMessageRunner::new(Arc::new(sender));
+        let stack = ArgStack::new();
+        let publisher = CapturingPublisher::default();
+
+        runner
+            .execute(
+                &config("hello"),
+                &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+            )
+            .await;
+
+        let failed = publisher
+            .events()
+            .iter()
+            .find_map(ChatSendFailed::from_event);
+        assert_eq!(
+            failed.map(|failed| failed.delivery),
+            Some(forge_events::FailedDelivery::NotDelivered)
+        );
+    }
+
+    #[tokio::test]
     async fn a_message_empty_after_interpolation_publishes_nothing() {
         let server = MockServer::start().await;
         let runner = runner_on(&server);

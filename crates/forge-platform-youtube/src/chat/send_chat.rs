@@ -235,7 +235,7 @@ mod tests {
     async fn send_and_create_poll_are_unsupported_without_a_live_chat() {
         let sender = YouTubeSendChat::new(unreachable_data_api(), token_source(), live_chat(None));
 
-        let send = sender.send("hello").await.unwrap_err();
+        let send = sender.send("hello").await.unwrap_err().into_cause();
         let poll = sender
             .create_poll("Q?", &["A".to_owned(), "B".to_owned()])
             .await
@@ -251,6 +251,63 @@ mod tests {
             ),
             "{send} / {poll}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_send_that_never_left_forge_is_not_delivered() {
+        let failing_token: TokenSource = Arc::new(|| {
+            Box::pin(async {
+                Err(PlatformError::Network {
+                    reason: "token refresh failed".to_owned(),
+                })
+            })
+        });
+        for (label, sender) in [
+            (
+                "no live chat",
+                YouTubeSendChat::new(unreachable_data_api(), token_source(), live_chat(None)),
+            ),
+            (
+                "no access token",
+                YouTubeSendChat::new(
+                    unreachable_data_api(),
+                    failing_token,
+                    live_chat(Some("lc-test")),
+                ),
+            ),
+        ] {
+            let error = sender.send("hello").await.unwrap_err();
+
+            assert_eq!(error.delivery(), FailedDelivery::NotDelivered, "{label}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_send_the_api_answered_takes_the_delivery_class_of_its_failure() {
+        for (response, delivery) in [
+            (
+                ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+                FailedDelivery::Unconfirmed,
+            ),
+            (
+                google_refusal("quotaExceeded"),
+                FailedDelivery::NotDelivered,
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/messages"))
+                .respond_with(response)
+                .mount(&server)
+                .await;
+
+            let error = sender_on(&server, &SharedQuota::default())
+                .send("hi")
+                .await
+                .unwrap_err();
+
+            assert_eq!(error.delivery(), delivery, "{error}");
+        }
     }
 
     #[tokio::test]
@@ -307,7 +364,8 @@ mod tests {
         let err = sender_on(&server, &SharedQuota::default())
             .send("hi")
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .into_cause();
 
         assert!(matches!(err, PlatformError::QuotaExhausted), "{err}");
     }
@@ -324,7 +382,8 @@ mod tests {
         let err = sender_on(&server, &SharedQuota::default())
             .send("hi")
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .into_cause();
 
         assert!(
             matches!(&err, PlatformError::Auth { reason } if reason == MISSING_SCOPE),

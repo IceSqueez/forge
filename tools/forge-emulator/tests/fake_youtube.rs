@@ -474,7 +474,10 @@ async fn forge_send_into_an_ended_chat_is_refused_as_live_chat_ended() {
         live_chat,
     );
 
-    let refused = sender.send("too late").await;
+    let refused = sender
+        .send("too late")
+        .await
+        .map_err(forge_platform_youtube::ChatSendError::into_cause);
 
     assert!(
         matches!(&refused, Err(PlatformError::Http { status: http_status::FORBIDDEN, body }) if body.contains("liveChatEnded")),

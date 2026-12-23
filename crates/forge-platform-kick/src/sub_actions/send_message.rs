@@ -468,7 +468,7 @@ mod tests {
                 "broadcaster id unresolved",
                 reqwest::StatusCode::OK,
                 failing_broadcaster_id_source(),
-                forge_events::FailedDelivery::Unconfirmed,
+                forge_events::FailedDelivery::NotDelivered,
             ),
         ] {
             let (parent, events) =
@@ -492,6 +492,42 @@ mod tests {
                 "{label}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_message_with_no_token_to_send_with_fails_as_not_delivered() {
+        let failing_token: Arc<
+            dyn Fn() -> BoxFuture<'static, Result<String, PlatformError>> + Send + Sync,
+        > = Arc::new(|| {
+            Box::pin(async {
+                Err(PlatformError::Network {
+                    reason: "token refresh failed".to_owned(),
+                })
+            })
+        });
+        let runner = SendMessageRunner::new(
+            Arc::new(KickSendChat::new(crate::test_support::unreachable_api())),
+            failing_token,
+            broadcaster_id_source(42),
+        );
+        let stack = ArgStack::new();
+        let publisher = CapturingPublisher::default();
+
+        runner
+            .execute(
+                &config("hi"),
+                &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+            )
+            .await;
+
+        let failed = publisher
+            .events()
+            .iter()
+            .find_map(ChatSendFailed::from_event);
+        assert_eq!(
+            failed.map(|failed| failed.delivery),
+            Some(forge_events::FailedDelivery::NotDelivered)
+        );
     }
 
     #[tokio::test]

@@ -942,7 +942,10 @@ mod tests {
             ("channel lookup", lookup.map(drop)),
             ("metadata update", metadata),
             ("moderator add", moderator),
-            ("chat send", send.map(drop)),
+            (
+                "chat send",
+                send.map(drop).map_err(crate::ChatSendError::into_cause),
+            ),
         ]
     }
 
@@ -954,7 +957,11 @@ mod tests {
         let api = data_api_charging(&server.uri(), quota.clone());
         let clients = clients(&api, &token_source());
         let image = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
-        let first = clients.send.send("hi").await;
+        let first = clients
+            .send
+            .send("hi")
+            .await
+            .map_err(crate::ChatSendError::into_cause);
         let charged_by_throttled_call = used_today(&quota).await;
 
         let outcomes = every_client_outcome(&clients, image.path().to_str().unwrap()).await;

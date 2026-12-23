@@ -12,9 +12,6 @@ mod current_values;
 mod donation;
 mod donation_poll;
 mod donation_setup;
-#[cfg(test)]
-#[path = "../test_support/emitted_codes.rs"]
-mod emitted_codes;
 mod endpoints;
 mod error;
 mod follow_lookup;

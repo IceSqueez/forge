@@ -110,9 +110,9 @@ mod tests {
 
     #[test]
     fn every_code_the_client_shows_is_catalogued_in_both_languages() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
         use crate::vocabulary::messages::HOTKEY_MESSAGES;
         use forge_platform_core::QuickActions;
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         let client = HotkeyClient::new_for_test(crate::backend::BackendTier::Unavailable);
         let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));

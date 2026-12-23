@@ -2709,6 +2709,7 @@ dependencies = [
  "forge-platform-core",
  "forge-registry",
  "forge-storage",
+ "forge-test-support",
  "forge-types",
  "reqwest",
  "serde",
@@ -2876,6 +2877,7 @@ dependencies = [
  "forge-registry",
  "forge-storage",
  "forge-storage-sqlite",
+ "forge-test-support",
  "forge-types",
  "global-hotkey",
  "libc",
@@ -2923,6 +2925,7 @@ dependencies = [
  "forge-net",
  "forge-platform-core",
  "forge-registry",
+ "forge-test-support",
  "forge-types",
  "midir",
  "serde",
@@ -3366,6 +3369,8 @@ dependencies = [
 name = "forge-test-support"
 version = "0.7.9"
 dependencies = [
+ "forge-types",
+ "serde_json",
  "time",
  "tokio",
  "tracing",

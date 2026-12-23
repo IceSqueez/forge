@@ -1365,8 +1365,8 @@ mod tests {
 
     #[tokio::test]
     async fn every_code_the_bundle_shows_is_catalogued_in_both_languages() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
         use crate::vocabulary::messages::YOUTUBE_MESSAGES;
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         let (bundle, _platform) = make_bundle(signed_in_repo());
         let emitted = emitted_codes(&serde_json::json!((

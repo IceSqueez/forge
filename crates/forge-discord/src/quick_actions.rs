@@ -147,9 +147,9 @@ mod tests {
 
     #[test]
     fn every_code_shown_with_and_without_webhooks_is_catalogued_in_both_languages() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
         use crate::vocabulary::messages::DISCORD_MESSAGES;
         use forge_platform_core::BuiltinContent;
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         let bare = DiscordClient::new_for_test(Arc::new(
             forge_storage::test_support::MemoryCredentials::default(),

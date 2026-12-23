@@ -98,8 +98,8 @@ mod tests {
     use forge_types::COMMON_MESSAGES;
 
     use super::*;
-    use crate::emitted_codes::{emitted_codes, uncatalogued};
     use crate::messages::DONATELLO_MESSAGES;
+    use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
     #[test]
     fn every_banner_and_card_code_is_catalogued_in_both_languages() {

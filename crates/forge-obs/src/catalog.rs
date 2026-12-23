@@ -707,9 +707,9 @@ mod tests {
 
     #[test]
     fn every_code_shown_empty_and_populated_is_catalogued_in_both_languages() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
         use crate::vocabulary::messages::OBS_MESSAGES;
         use forge_platform_core::QuickActions;
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         let empty = ObsClient::new_for_test("localhost:4455".to_owned());
         let populated = ObsClient::new_for_test("localhost:4455".to_owned());

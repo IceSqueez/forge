@@ -5,9 +5,6 @@ mod connect_settings;
 mod content;
 mod control;
 pub mod credentials;
-#[cfg(test)]
-#[path = "../../forge-platform-core/test_support/emitted_codes.rs"]
-mod emitted_codes;
 mod error;
 mod events;
 mod health;

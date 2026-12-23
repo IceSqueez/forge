@@ -1,5 +1,6 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
+pub mod catalog_coverage;
 mod ftl;
 mod instant;
 mod local_path;

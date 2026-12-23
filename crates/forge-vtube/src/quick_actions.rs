@@ -485,9 +485,9 @@ mod tests {
 
     #[test]
     fn every_code_the_client_shows_is_catalogued_in_both_languages() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
         use crate::vocabulary::messages::VTUBE_MESSAGES;
         use forge_platform_core::BuiltinContent;
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
         let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));

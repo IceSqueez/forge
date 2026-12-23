@@ -5,9 +5,6 @@ mod broadcast;
 mod builtin;
 mod chat;
 pub(crate) mod control;
-#[cfg(test)]
-#[path = "../../forge-platform-core/test_support/emitted_codes.rs"]
-mod emitted_codes;
 pub mod endpoint_surfaces;
 #[cfg(test)]
 mod endpoints_test_support;

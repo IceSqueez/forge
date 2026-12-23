@@ -236,9 +236,9 @@ mod tests {
 
     #[test]
     fn every_code_shown_with_and_without_ports_is_catalogued_in_both_languages() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
         use crate::vocabulary::messages::MIDI_MESSAGES;
         use forge_platform_core::BuiltinContent;
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         for client in [MidiClient::new_for_test().0, client_with_output_port()] {
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));

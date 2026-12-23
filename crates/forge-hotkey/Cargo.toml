@@ -39,6 +39,7 @@ rustix = { workspace = true }
 global-hotkey = { workspace = true }
 
 [dev-dependencies]
+forge-test-support = { path = "../forge-test-support" }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-hotkey = { path = ".", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }

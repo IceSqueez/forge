@@ -5,9 +5,6 @@ mod client;
 mod connect_failure;
 mod connect_settings;
 pub mod credentials;
-#[cfg(test)]
-#[path = "../../forge-platform-core/test_support/emitted_codes.rs"]
-mod emitted_codes;
 mod endpoint;
 mod error;
 mod event_dispatch;

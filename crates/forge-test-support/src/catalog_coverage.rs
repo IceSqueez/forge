@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use forge_types::MessageCatalog;
 use serde_json::Value;
 
-pub(crate) fn emitted_codes(payload: &Value) -> BTreeSet<String> {
+pub fn emitted_codes(payload: &Value) -> BTreeSet<String> {
     let mut codes = BTreeSet::new();
     collect(payload, &mut codes);
     codes
@@ -29,7 +29,7 @@ fn declares(ftl: &str, key: &str) -> bool {
     })
 }
 
-pub(crate) fn uncatalogued(emitted: &BTreeSet<String>, catalogs: &[MessageCatalog]) -> Vec<String> {
+pub fn uncatalogued(emitted: &BTreeSet<String>, catalogs: &[MessageCatalog]) -> Vec<String> {
     emitted
         .iter()
         .filter(|code| {

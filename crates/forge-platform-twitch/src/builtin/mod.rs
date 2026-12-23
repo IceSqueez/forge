@@ -2158,8 +2158,8 @@ mod tests {
 
     #[test]
     fn every_code_shown_in_any_tier_and_connection_state_is_catalogued_in_both_languages() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
         use crate::vocabulary::messages::TWITCH_MESSAGES;
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         let dropped = SubscriptionTracker::default();
         dropped.reset(vec![

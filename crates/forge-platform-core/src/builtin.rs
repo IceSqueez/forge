@@ -1219,7 +1219,7 @@ mod tests {
 
     #[test]
     fn a_code_missing_from_the_catalog_or_one_language_is_reported() {
-        use crate::emitted_codes::{emitted_codes, uncatalogued};
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
         use forge_types::{MessageCatalog, MessageCode};
 
         const KNOWN: MessageCode = MessageCode::from_static("demo", "known");

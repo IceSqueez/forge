@@ -962,8 +962,8 @@ mod tests {
 
         #[test]
         fn every_code_a_disconnected_bundle_shows_is_catalogued_in_both_languages() {
-            use crate::emitted_codes::{emitted_codes, uncatalogued};
             use crate::vocabulary::messages::KICK_MESSAGES;
+            use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
             let bundle = disconnected_bundle();
             let emitted = emitted_codes(&serde_json::json!((bundle.actions(), bundle.sections())));

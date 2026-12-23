@@ -16,9 +16,6 @@ pub mod credentials;
 mod credentials_manager;
 mod current_values;
 mod custom_rewards;
-#[cfg(test)]
-#[path = "../../forge-platform-core/test_support/emitted_codes.rs"]
-mod emitted_codes;
 pub mod endpoint_surfaces;
 mod error;
 mod follow_lookup;

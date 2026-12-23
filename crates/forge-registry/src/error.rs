@@ -23,12 +23,8 @@ pub enum RegistryError {
 }
 
 impl RegistryError {
-    pub fn invalid_field(field: impl Into<String>, reason: ConfigReason) -> Self {
+    pub(crate) fn invalid_field(field: impl Into<String>, reason: ConfigReason) -> Self {
         Self::InvalidConfig(ConfigProblem::field(field, reason))
-    }
-
-    pub fn invalid_config(reason: ConfigReason) -> Self {
-        Self::InvalidConfig(ConfigProblem::whole(reason))
     }
 
     pub fn into_config_problem(self) -> ConfigProblem {

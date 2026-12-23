@@ -58,9 +58,7 @@ pub use chat_author_look::{
     message_badge_images,
 };
 pub use chat_event::{CHAT_EVENT_VARIABLE, ChatEventKind};
-pub use command_phrase::{
-    COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, command_name_of, command_phrase_matches,
-};
+pub use command_phrase::{COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, command_phrase_matches};
 pub use condition_messages::{
     CONDITION_MESSAGES, any_condition, chat_command_condition, joined_condition,
 };
@@ -102,9 +100,7 @@ pub use form::{AmountUnit, CodeKind, CodeLanguage, FormField, UnitAmountBounds};
 pub use integration_references::{IntegrationReferences, ReferencingAction, tally_references};
 pub use kind_platform_contract::KindPlatformContract;
 pub use merge::effective_config;
-pub use message_emotes::{
-    chat_emote_codes, chat_emote_ids, message_emote_codes, message_emote_ids,
-};
+pub use message_emotes::{chat_emote_codes, message_emote_codes, message_emote_ids};
 pub use references::{
     ConfigReference, InternalNamespace, ReferenceCatalog, ReferenceField, ReferenceListing,
     ReferenceNamespace, ReferenceRemap, ReferenceScope, UnknownKind,
@@ -117,10 +113,10 @@ pub use scope::{ScopeLevel, ScopeOrigin, ScopedVariable, variables_in_scope};
 pub use scope_io::{ProducedVariable, SubActionIo};
 pub use step_card::{StepCardDetail, card_int, card_scalar, card_text, card_variable};
 pub use step_tree::{
-    CASE_CHAIN_KEY, CASE_MATCH_KEY, ChainEntry, STEP_CONDITION_KEY, STEP_CONFIG_KEY, STEP_KIND_KEY,
-    StepNode, StepReach, UndecodableReason, UndecodableStep, decode_chain, decode_step,
-    decode_steps, encode_chain, encode_step, encode_step_onto, nested_chains, rename_step_kinds,
-    rewrite_steps, walk_steps,
+    CASE_CHAIN_KEY, CASE_MATCH_KEY, ChainEntry, STEP_CONFIG_KEY, STEP_KIND_KEY, StepNode,
+    StepReach, UndecodableReason, UndecodableStep, decode_chain, decode_step, decode_steps,
+    encode_chain, encode_step, encode_step_onto, nested_chains, rename_step_kinds, rewrite_steps,
+    walk_steps,
 };
 pub use synthesis::{SynthesisSample, synthesize_args};
 pub use telemetry::StepTimer;

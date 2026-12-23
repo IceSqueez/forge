@@ -822,10 +822,6 @@ pub struct StepChainField {
 }
 
 impl crate::declared_config::DeclaredField for StepChainField {
-    fn key(&self) -> &'static str {
-        self.key
-    }
-
     fn form_field(&self) -> FormField {
         match self.layout {
             ChainLayout::Steps => FormField::SubChain {

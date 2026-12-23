@@ -86,7 +86,7 @@ fn configured_phrase(config: &TriggerConfig) -> &str {
     }
 }
 
-pub fn command_name_of(phrase: &str) -> String {
+fn command_name_of(phrase: &str) -> String {
     let word = phrase.split_whitespace().next().unwrap_or_default();
     let bare = word.trim_start_matches(|character: char| !character.is_alphanumeric());
     if bare.is_empty() { word } else { bare }.to_owned()

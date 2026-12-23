@@ -18,7 +18,7 @@ pub struct SeedVariable {
     pub kind: VariantKind,
     pub superseded: bool,
     pub some_triggers_only: bool,
-    pub may_hold_datetime: bool,
+    pub(crate) may_hold_datetime: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

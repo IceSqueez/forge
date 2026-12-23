@@ -72,10 +72,6 @@ impl UnitAmountField {
 }
 
 impl DeclaredField for UnitAmountField {
-    fn key(&self) -> &'static str {
-        self.key
-    }
-
     fn form_field(&self) -> FormField {
         FormField::UnitAmount {
             key: self.key,

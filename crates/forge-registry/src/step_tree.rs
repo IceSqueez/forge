@@ -9,7 +9,7 @@ pub const STEP_KIND_KEY: &str = "kind_id";
 pub const STEP_CONFIG_KEY: &str = "config";
 pub(crate) const STEP_ENABLED_KEY: &str = "enabled";
 pub(crate) const STEP_CONTINUE_ON_ERROR_KEY: &str = "continue_on_error";
-pub const STEP_CONDITION_KEY: &str = "condition";
+const STEP_CONDITION_KEY: &str = "condition";
 pub(crate) const STEP_LABEL_KEY: &str = "label";
 
 const DEFAULT_ENABLED: bool = true;

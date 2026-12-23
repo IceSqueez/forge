@@ -398,7 +398,7 @@ impl TriggerVariables {
         self.arg_stack_of_match(event, &TriggerConfig::new())
     }
 
-    pub fn arg_stack_of_match(&self, event: &Event, matched: &TriggerConfig) -> ArgStack {
+    pub(crate) fn arg_stack_of_match(&self, event: &Event, matched: &TriggerConfig) -> ArgStack {
         let read_directly = self
             .entries
             .iter()

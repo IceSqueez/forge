@@ -58,7 +58,7 @@ fn is_cheer(id: &str, name: &str) -> bool {
         .is_some_and(|amount| !amount.is_empty() && amount.chars().all(|c| c.is_ascii_digit()))
 }
 
-pub fn chat_emote_ids(event: &Event) -> BTreeMap<String, String> {
+pub(crate) fn chat_emote_ids(event: &Event) -> BTreeMap<String, String> {
     let Some(envelope) = event.payload.get(ChatPayload::KEY) else {
         return BTreeMap::new();
     };

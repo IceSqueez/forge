@@ -23,8 +23,4 @@ impl ReferenceRemap {
     pub fn get(&self, namespace: InternalNamespace, from: &str) -> Option<&str> {
         self.entries.get(&namespace)?.get(from).map(String::as_str)
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
 }

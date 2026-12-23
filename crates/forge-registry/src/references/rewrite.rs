@@ -18,7 +18,7 @@ impl ReferenceCatalog<'_> {
         apply(&listing.references, config, remap)
     }
 
-    pub fn rewrite_trigger_config(
+    fn rewrite_trigger_config(
         &self,
         kind_id: &str,
         config: &mut TriggerConfig,

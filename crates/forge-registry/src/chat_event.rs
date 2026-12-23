@@ -48,7 +48,7 @@ impl ChatEventKind {
         }
     }
 
-    pub fn from_wire_id(wire: &str) -> Option<Self> {
+    fn from_wire_id(wire: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.wire_id() == wire)
     }
 

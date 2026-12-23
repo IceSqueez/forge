@@ -109,7 +109,6 @@ fn problem<F: TypedField + ?Sized>(field: &F, reason: ConfigReason) -> ConfigPro
 }
 
 pub trait DeclaredField: Sync {
-    fn key(&self) -> &'static str;
     fn form_field(&self) -> FormField;
     fn write_default(&self, config: &mut SubActionConfig);
     fn check(
@@ -120,10 +119,6 @@ pub trait DeclaredField: Sync {
 }
 
 impl<F: TypedField> DeclaredField for F {
-    fn key(&self) -> &'static str {
-        TypedField::key(self)
-    }
-
     fn form_field(&self) -> FormField {
         TypedField::form_field(self)
     }

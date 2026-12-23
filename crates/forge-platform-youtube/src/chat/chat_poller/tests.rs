@@ -1566,9 +1566,8 @@ async fn failures_from_both_fetches(poller: &YouTubeChatPoller) -> [PlatformErro
 
 #[tokio::test]
 async fn refused_connection_reports_a_network_reason_stripped_of_the_request_url() {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let host = closed.local_addr().unwrap().to_string();
-    drop(closed);
+    const NEVER_LISTENING_PORT: u16 = 1;
+    let host = format!("127.0.0.1:{NEVER_LISTENING_PORT}");
     let poller = poller_at(format!("http://{host}/{URL_SENTINEL}"));
 
     for failure in failures_from_both_fetches(&poller).await {

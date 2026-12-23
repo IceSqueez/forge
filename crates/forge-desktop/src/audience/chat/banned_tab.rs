@@ -502,8 +502,14 @@ mod tests {
             Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
-        let (view, vcx) =
-            mount_under_root(cx, &rt, |view, cx| view.with_ban_list(builtins, bus, cx));
+        let (view, vcx) = mount_under_root(cx, &rt, |view, cx| {
+            view.with_ban_list(
+                builtins,
+                bus,
+                crate::audience::event_categories::EventCategories::default(),
+                cx,
+            )
+        });
 
         click_tab(vcx, &view, ChatTab::Banned);
         settle(vcx, &rt);

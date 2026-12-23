@@ -79,6 +79,7 @@ mod tests {
 
     use super::{RestrictionSignal, restriction_signals};
     use crate::audience::chat::restrictions::book::Restriction;
+    use crate::audience::event_categories::EventCategories;
 
     fn user(id: &str) -> TwitchUser {
         TwitchUser {
@@ -172,14 +173,17 @@ mod tests {
                 reread(PlatformId::Twitch, "42"),
             ),
         ] {
-            assert_eq!(restriction_signals(&[event]), [expected]);
+            assert_eq!(
+                restriction_signals(&[event], &EventCategories::default()),
+                [expected]
+            );
         }
     }
 
     #[test]
     fn a_twitch_unban_clears_the_viewer() {
         assert_eq!(
-            restriction_signals(&[twitch_unban("42")]),
+            restriction_signals(&[twitch_unban("42")], &EventCategories::default()),
             [RestrictionSignal::Set {
                 platform: PlatformId::Twitch,
                 viewer_id: "42".to_owned(),
@@ -195,7 +199,10 @@ mod tests {
             (youtube_kinds::CHANNEL_USER_BANNED, PlatformId::YouTube),
         ] {
             assert_eq!(
-                restriction_signals(&[removal(kind, removed(Some("42")))]),
+                restriction_signals(
+                    &[removal(kind, removed(Some("42")))],
+                    &EventCategories::default()
+                ),
                 [reread(platform, "42")],
                 "{kind}"
             );
@@ -226,7 +233,7 @@ mod tests {
             Event::new(EventSource::Kick, ledger_ban, json!({"user_id": "42"})),
         ] {
             assert_eq!(
-                restriction_signals(std::slice::from_ref(&event)),
+                restriction_signals(std::slice::from_ref(&event), &EventCategories::default()),
                 [],
                 "{}",
                 event.kind
@@ -238,7 +245,10 @@ mod tests {
     fn a_removal_on_an_event_that_is_not_a_ban_change_yields_no_signal() {
         let event = removal(kick_kinds::CHAT_MESSAGE_DELETED, removed(Some("42")));
 
-        assert_eq!(restriction_signals(&[event]), []);
+        assert_eq!(
+            restriction_signals(&[event], &EventCategories::default()),
+            []
+        );
     }
 
     #[test]
@@ -251,7 +261,7 @@ mod tests {
         ];
 
         assert_eq!(
-            restriction_signals(&batch),
+            restriction_signals(&batch, &EventCategories::default()),
             [
                 twitch_restricted("1", BanDuration::Permanent),
                 RestrictionSignal::Set {

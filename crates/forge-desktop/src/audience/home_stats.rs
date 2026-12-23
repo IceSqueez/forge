@@ -625,8 +625,13 @@ mod tests {
     fn run_bookkeeping_never_reaches_the_feed() {
         let mut stats = HomeStats::new();
 
-        assert!(!stats.record_event(&notable("hidden"), Some(&RuntimeEvent::GlobalChanged)));
-        assert!(stats.record_event(&notable("shown"), None));
+        let global_change = Event::new(
+            EventSource::Core,
+            <forge_events::GlobalSet as forge_events::TypedEvent>::KIND,
+            serde_json::json!({}),
+        );
+        assert!(!stats.record_event(&global_change));
+        assert!(stats.record_event(&notable("shown")));
 
         assert_eq!(names(&stats, RECENT_CAP), ["shown"]);
     }
@@ -635,7 +640,7 @@ mod tests {
     fn the_feed_is_newest_first_and_the_event_past_the_cap_evicts_the_oldest() {
         let mut stats = HomeStats::new();
         for i in 0..=RECENT_CAP {
-            stats.record_event(&notable(&format!("event-{i}")), None);
+            stats.record_event(&notable(&format!("event-{i}")));
         }
 
         let feed = names(&stats, RECENT_CAP + 1);
@@ -660,7 +665,7 @@ mod tests {
                 forge_types::EventId::new(),
             ),
         ] {
-            stats.record_event(&event, None);
+            stats.record_event(&event);
         }
 
         let changed = stats.forget_platform(PlatformId::Twitch);
@@ -674,10 +679,11 @@ mod tests {
     #[test]
     fn forgetting_a_platform_with_no_recent_event_reports_no_change() {
         let mut stats = HomeStats::new();
-        stats.record_event(
-            &Event::new(EventSource::Core, "local", serde_json::json!({})),
-            None,
-        );
+        stats.record_event(&Event::new(
+            EventSource::Core,
+            "local",
+            serde_json::json!({}),
+        ));
 
         assert!(!stats.forget_platform(PlatformId::Twitch));
     }

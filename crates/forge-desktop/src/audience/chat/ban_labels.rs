@@ -94,6 +94,7 @@ mod tests {
     };
     use crate::app::i18n::install_language;
     use crate::audience::chat_drawer::DASH;
+    use crate::audience::event_categories::EventCategories;
 
     const MAR_15_2026_2330_UTC: i64 = 1_773_617_400;
 
@@ -112,7 +113,7 @@ mod tests {
         ];
 
         assert_eq!(
-            changed_platforms(&batch),
+            changed_platforms(&batch, &EventCategories::default()),
             [PlatformId::Kick, PlatformId::Twitch]
         );
     }
@@ -121,8 +122,8 @@ mod tests {
     fn changed_platforms_is_empty_for_a_batch_without_ban_changes() {
         let batch = [event("twitch.chat.message"), event("obs.scene.changed")];
 
-        assert!(changed_platforms(&batch).is_empty());
-        assert!(changed_platforms(&[]).is_empty());
+        assert!(changed_platforms(&batch, &EventCategories::default()).is_empty());
+        assert!(changed_platforms(&[], &EventCategories::default()).is_empty());
     }
 
     #[test]

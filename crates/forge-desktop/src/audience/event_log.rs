@@ -370,11 +370,11 @@ mod tests {
     }
 
     fn item(event: &Event) -> EventItem {
-        EventLog::item_from_event(event, runtime_event::decode(event), EventClasses::default())
+        EventLog::item_from_event(event, EventClasses::default())
     }
 
     fn summary(event: &Event) -> String {
-        EventLog::summarize(event, runtime_event::decode(event).as_ref())
+        EventLog::summarize(event, FeedKind::of(event, None).as_ref())
     }
 
     fn action_done(outcome: RunOutcome) -> Event {
@@ -634,7 +634,7 @@ mod tests {
         log.set_categories(feed_categories());
         let feed = mixed_feed();
         for (_, event) in &feed {
-            log.record(event, runtime_event::decode(event));
+            log.record(event);
         }
         let names_matching = |filter: EventFilter| -> Vec<&str> {
             log.items()
@@ -688,7 +688,7 @@ mod tests {
     }
 
     fn logged(log: &mut EventLog, event: &Event) {
-        log.record(event, runtime_event::decode(event));
+        log.record(event);
     }
 
     fn logged_noise(log: &mut EventLog, count: usize) {

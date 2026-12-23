@@ -840,7 +840,13 @@ mod tests {
             let bus = quiet_bus(&rt);
             let link = lifecycle.clone();
             restrictions.update(cx, |restrictions, cx| {
-                restrictions.connect(builtins, &bus, Some(link), cx)
+                restrictions.connect(
+                    builtins,
+                    &bus,
+                    crate::audience::event_categories::EventCategories::default(),
+                    Some(link),
+                    cx,
+                )
             });
             settle_runtime_work(cx, &rt);
             Self {

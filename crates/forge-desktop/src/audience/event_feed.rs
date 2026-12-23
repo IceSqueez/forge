@@ -1079,13 +1079,14 @@ mod tests {
             sub_action_count: None,
             total_ms: None,
             is_error: false,
+            severity: EventSeverity::Neutral,
             replay: false,
             user_login: "".into(),
             user_platform: "".into(),
             payload: serde_json::Value::Null,
-            typed: None,
+            feed_kind: None,
             categories: Vec::new(),
-            owners: Vec::new(),
+            obs_owned: false,
             data_origin: DataOrigin::Local,
         }
     }
@@ -1260,7 +1261,6 @@ mod tests {
         let event = Event::new(source, kind, payload);
         EventLog::item_from_event(
             &event,
-            crate::app::runtime_event::decode(&event),
             crate::audience::event_categories::EventClasses::default(),
         )
     }

@@ -241,6 +241,7 @@ impl Mount {
                 self.builtins,
                 self.lifecycle,
                 self.bus,
+                crate::audience::event_categories::EventCategories::default(),
                 rt.handle().clone(),
                 engine,
                 cx,
@@ -262,7 +263,17 @@ impl Mount {
         let (builtins, lifecycle, bus) = (self.builtins, self.lifecycle, self.bus);
         crate::test_support::install_presentation(cx);
         let (panel, vcx) = open_under_root(cx, |cx| {
-            cx.new(|cx| BannedPanel::new(builtins, lifecycle, bus, rt.handle().clone(), engine, cx))
+            cx.new(|cx| {
+                BannedPanel::new(
+                    builtins,
+                    lifecycle,
+                    bus,
+                    crate::audience::event_categories::EventCategories::default(),
+                    rt.handle().clone(),
+                    engine,
+                    cx,
+                )
+            })
         });
         settle(vcx, rt);
         (panel, vcx)
@@ -1809,6 +1820,7 @@ impl Ticketed {
                 builtins,
                 None,
                 None,
+                crate::audience::event_categories::EventCategories::default(),
                 rt.handle().clone(),
                 engine_with(SubActionRegistry::new()),
                 cx,

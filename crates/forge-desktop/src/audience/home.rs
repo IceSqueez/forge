@@ -511,7 +511,7 @@ mod tests {
                 "twitch.channel.follow",
                 serde_json::Value::Null,
             );
-            stats.record_event(&event, None);
+            stats.record_event(&event);
             cx.notify();
         });
         settle_focus(vcx);

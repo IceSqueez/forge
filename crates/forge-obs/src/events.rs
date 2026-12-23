@@ -1,4 +1,4 @@
-use forge_events::{Event, EventSource};
+use forge_events::{Event, EventSeverity, EventSource};
 use forge_platform_core::HealthDelta;
 use serde_json::json;
 
@@ -37,11 +37,13 @@ pub(crate) fn make_connection_disconnected(reason: &str, detail: Option<&str>) -
 }
 
 pub(crate) fn make_connection_auth_failed(message: &str) -> Event {
-    Event::new(
+    let mut event = Event::new(
         EventSource::Obs,
         event_kinds::CONNECTION_AUTH_FAILED,
         json!({ (connection_fields::ERROR_MESSAGE): message }),
-    )
+    );
+    event.severity = EventSeverity::Failure;
+    event
 }
 
 pub(crate) fn make_scene_changed_event(from_scene: Option<&str>, to_scene: &str) -> Event {
@@ -49,7 +51,9 @@ pub(crate) fn make_scene_changed_event(from_scene: Option<&str>, to_scene: &str)
         (scene_fields::FROM_SCENE): from_scene.unwrap_or(""),
         (scene_fields::TO_SCENE): to_scene,
     });
-    Event::new(EventSource::Obs, event_kinds::SCENE_CHANGED, payload)
+    let mut event = Event::new(EventSource::Obs, event_kinds::SCENE_CHANGED, payload);
+    event.severity = EventSeverity::Positive;
+    event
 }
 
 pub(crate) fn make_record_event(active: bool, path: Option<&str>) -> Event {

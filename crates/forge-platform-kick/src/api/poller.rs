@@ -20,7 +20,7 @@ pub(crate) const REDEMPTION_POLL_INTERVAL: Duration = Duration::from_secs(12);
 pub(crate) use forge_platform_core::TokenSource;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PollerAuth {
+pub(crate) enum PollerAuth {
     Authorized,
     AuthRequired,
 }

@@ -57,7 +57,6 @@ pub use api::categories::CategoryMatch;
 pub use api::channel::ChannelSnapshot;
 pub use api::poller::KickPollerHandle;
 pub use api::poller::KickViewerSource;
-pub use api::poller::PollerAuth;
 pub use api::rewards::CreateRewardParams;
 pub use api::rewards::RedemptionRecord;
 pub use api::rewards::UpdateRewardParams;

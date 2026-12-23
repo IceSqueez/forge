@@ -118,7 +118,7 @@ impl KickAuthFlow {
         Self::with_callback_port(oauth, api, Some(KICK_OAUTH_CALLBACK_PORT))
     }
 
-    pub fn with_callback_port(
+    fn with_callback_port(
         oauth: KickOAuthClient,
         api: Gateway,
         preferred_port: Option<u16>,

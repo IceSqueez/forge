@@ -80,7 +80,7 @@ impl KickChannel {
         Self { api }
     }
 
-    pub async fn update_info(
+    pub(crate) async fn update_info(
         &self,
         token: &str,
         title: Option<String>,

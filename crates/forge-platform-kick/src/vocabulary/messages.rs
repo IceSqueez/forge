@@ -19,20 +19,18 @@ pub const HEALTH_EVENTS: MessageCode = MessageCode::from_static(INTEGRATION_ID, 
 pub const HEALTH_API_CALLS: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_api_calls");
 
-pub const HEALTH_POLLER_ACTIVE: MessageCode =
+const HEALTH_POLLER_ACTIVE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_poller_active");
-pub const HEALTH_POLLER_INTERVALS: MessageCode =
+const HEALTH_POLLER_INTERVALS: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_poller_intervals");
-pub const HEALTH_POLLER_AUTH_REQUIRED: MessageCode =
+const HEALTH_POLLER_AUTH_REQUIRED: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_poller_auth_required");
-pub const HEALTH_POLLER_SIGN_IN_AGAIN: MessageCode =
+const HEALTH_POLLER_SIGN_IN_AGAIN: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_poller_sign_in_again");
 pub const HEALTH_VIEWERS_LIVE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_viewers_live");
-pub const HEALTH_RESETS_IN: MessageCode =
-    MessageCode::from_static(INTEGRATION_ID, "health_resets_in");
-pub const HEALTH_NO_USAGE: MessageCode =
-    MessageCode::from_static(INTEGRATION_ID, "health_no_usage");
+const HEALTH_RESETS_IN: MessageCode = MessageCode::from_static(INTEGRATION_ID, "health_resets_in");
+const HEALTH_NO_USAGE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "health_no_usage");
 
 const RATE_LIMITED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "rate_limited");
 const RATE_BUDGET_EXHAUSTED: MessageCode =

@@ -36,8 +36,8 @@ const SUBSCRIPTION_ACK_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy, Debug)]
 pub struct PusherTiming {
     pub connect_timeout: Duration,
-    pub subscription_ack_timeout: Duration,
-    pub session_stop_grace: Duration,
+    pub(crate) subscription_ack_timeout: Duration,
+    pub(crate) session_stop_grace: Duration,
     pub reconnect_backoff_base: Duration,
     pub reconnect_backoff_cap: Duration,
 }

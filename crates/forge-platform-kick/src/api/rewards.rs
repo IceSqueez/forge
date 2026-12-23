@@ -61,8 +61,8 @@ pub struct RedemptionRecord {
     pub id: String,
     pub reward_id: String,
     pub reward_title: String,
-    pub redeemer_user_id: u64,
-    pub redeemer_username: String,
+    pub(crate) redeemer_user_id: u64,
+    pub(crate) redeemer_username: String,
     pub user_input: String,
 }
 
@@ -146,7 +146,7 @@ impl KickRewards {
         self.send(request).await.map(drop)
     }
 
-    pub async fn accept_redemptions(
+    pub(crate) async fn accept_redemptions(
         &self,
         ids: &[String],
         token: &str,
@@ -156,7 +156,7 @@ impl KickRewards {
             .await
     }
 
-    pub async fn reject_redemptions(
+    pub(crate) async fn reject_redemptions(
         &self,
         ids: &[String],
         token: &str,

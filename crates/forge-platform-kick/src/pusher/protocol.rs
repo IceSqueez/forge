@@ -8,9 +8,9 @@ const CONNECTION_PARAMS: &str = "protocol=7&client=js&version=7.6.0&flash=false"
 
 pub const SUBSCRIBE: &str = "pusher:subscribe";
 pub const PING: &str = "pusher:ping";
-pub const PONG: &str = "pusher:pong";
+pub(crate) const PONG: &str = "pusher:pong";
 pub const ERROR: &str = "pusher:error";
-pub const INTERNAL_EVENT_PREFIX: &str = "pusher_internal:";
+pub(crate) const INTERNAL_EVENT_PREFIX: &str = "pusher_internal:";
 pub(crate) const SUBSCRIPTION_SUCCEEDED: &str = "pusher_internal:subscription_succeeded";
 pub(crate) const ERROR_CODE_KEY: &str = "code";
 
@@ -23,16 +23,16 @@ const CHANNEL_KEY: &str = "channel";
 const CHATROOM_CHANNEL_PREFIX: &str = "chatrooms.";
 const CHATROOM_CHANNEL_SUFFIX: &str = ".v2";
 
-pub mod app_events {
-    pub const CHAT_MESSAGE: &str = "App\\Events\\ChatMessageEvent";
-    pub const MESSAGE_DELETED: &str = "App\\Events\\MessageDeletedEvent";
-    pub const USER_BANNED: &str = "App\\Events\\UserBannedEvent";
-    pub const SUBSCRIPTION: &str = "App\\Events\\SubscriptionEvent";
-    pub const GIFTED_SUBSCRIPTIONS: &str = "App\\Events\\GiftedSubscriptionsEvent";
-    pub const STREAM_HOST: &str = "App\\Events\\StreamHostEvent";
+pub(crate) mod app_events {
+    pub(crate) const CHAT_MESSAGE: &str = "App\\Events\\ChatMessageEvent";
+    pub(crate) const MESSAGE_DELETED: &str = "App\\Events\\MessageDeletedEvent";
+    pub(crate) const USER_BANNED: &str = "App\\Events\\UserBannedEvent";
+    pub(crate) const SUBSCRIPTION: &str = "App\\Events\\SubscriptionEvent";
+    pub(crate) const GIFTED_SUBSCRIPTIONS: &str = "App\\Events\\GiftedSubscriptionsEvent";
+    pub(crate) const STREAM_HOST: &str = "App\\Events\\StreamHostEvent";
 }
 
-pub fn chatroom_channel(chatroom: impl Display) -> String {
+fn chatroom_channel(chatroom: impl Display) -> String {
     format!("{CHATROOM_CHANNEL_PREFIX}{chatroom}{CHATROOM_CHANNEL_SUFFIX}")
 }
 

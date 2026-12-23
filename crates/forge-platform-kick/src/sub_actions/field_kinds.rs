@@ -118,7 +118,7 @@ pub(super) struct CommaListField {
     pub label: &'static str,
     pub placeholder: &'static str,
     pub default: &'static str,
-    pub max_items: usize,
+    pub(crate) max_items: usize,
     pub required: bool,
 }
 

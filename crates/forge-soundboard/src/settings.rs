@@ -10,7 +10,7 @@ use forge_storage::{
 };
 use tokio::sync::watch;
 
-pub const ENABLED: Setting<Flag> = Setting::new(
+const ENABLED: Setting<Flag> = Setting::new(
     "soundboard.enabled",
     Flag { default: true },
     Portable,
@@ -24,7 +24,7 @@ pub const OUTPUT_DEVICE: Setting<OptionalText> = Setting::new(
     Presence,
 );
 
-pub const MASTER_VOLUME: Setting<Level> = Setting::new(
+pub(crate) const MASTER_VOLUME: Setting<Level> = Setting::new(
     "soundboard.master_volume",
     Level {
         default: FULL_LEVEL,
@@ -35,7 +35,7 @@ pub const MASTER_VOLUME: Setting<Level> = Setting::new(
     Verbatim,
 );
 
-pub const ALSO_HEADPHONES: Setting<Flag> = Setting::new(
+const ALSO_HEADPHONES: Setting<Flag> = Setting::new(
     "soundboard.also_headphones",
     Flag { default: false },
     Portable,
@@ -69,7 +69,7 @@ impl Default for SoundboardSettings {
 }
 
 impl SoundboardSettings {
-    pub fn output_device(&self) -> OutputDevice {
+    pub(crate) fn output_device(&self) -> OutputDevice {
         match &self.output_device_id {
             Some(id) => OutputDevice::ById { id: id.clone() },
             None => OutputDevice::Default,
@@ -108,7 +108,10 @@ impl SoundboardSettingsHandle {
         SoundboardSettingsChanges(self.revision.subscribe())
     }
 
-    pub fn update(&self, change: impl FnOnce(&mut SoundboardSettings)) -> Arc<SoundboardSettings> {
+    pub(crate) fn update(
+        &self,
+        change: impl FnOnce(&mut SoundboardSettings),
+    ) -> Arc<SoundboardSettings> {
         let next = {
             let mut guard = self.current.write_recover();
             let mut next = (**guard).clone();

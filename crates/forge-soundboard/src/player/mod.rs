@@ -30,7 +30,7 @@ const PLAYBACK_TAIL_MS: u64 = 200;
 const LOOP_MIN_CYCLE_MS: u64 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClipToggle {
+pub(crate) enum ClipToggle {
     Started,
     Stopped,
     Ignored,
@@ -125,7 +125,7 @@ impl SoundboardPlayer {
         })
     }
 
-    pub fn set_master_volume(&self, gain: f32) -> f32 {
+    fn set_master_volume(&self, gain: f32) -> f32 {
         self.update_settings(|settings| settings.master_volume = gain)
             .master_volume
     }
@@ -149,7 +149,7 @@ impl SoundboardPlayer {
             .filter(|plays| !plays.is_empty())
     }
 
-    pub async fn toggle(
+    pub(crate) async fn toggle(
         &self,
         clip_id: ClipId,
         override_device: Option<OutputDevice>,

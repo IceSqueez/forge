@@ -34,14 +34,14 @@ pub enum ClipSource {
 }
 
 impl ClipSource {
-    pub fn path(&self) -> Option<&Path> {
+    pub(crate) fn path(&self) -> Option<&Path> {
         match self {
             Self::Managed(path) | Self::Legacy(path) => Some(path),
             Self::Missing => None,
         }
     }
 
-    pub fn availability(&self, refusal: Option<MediaRefusal>) -> ClipAvailability {
+    fn availability(&self, refusal: Option<MediaRefusal>) -> ClipAvailability {
         match self {
             Self::Managed(_) => ClipAvailability::Managed,
             Self::Legacy(_) => ClipAvailability::Unadopted { refusal },
@@ -263,7 +263,7 @@ impl ClipLibrary {
         }
     }
 
-    pub async fn record_probed_duration(
+    pub(crate) async fn record_probed_duration(
         &self,
         id: ClipId,
         probed_file: &Path,

@@ -139,13 +139,13 @@ pub(crate) fn breakdown(loss: &LossCount) -> String {
 
 #[cfg(test)]
 mod tests {
-    use forge_runtime::delivery::{EVENT_LOG, RUN_HISTORY, TRIGGER_EVALUATOR, VIEWER_TRACKER};
     use forge_runtime::{ConsumerLoss, DeliveryTier, LossCount};
+    use forge_runtime::{EVENT_LOG, RUN_HISTORY, TRIGGER_EVALUATOR, VIEWER_TRACKER};
 
     use forge_host::integration_factories::{
         KICK_EVENT_RELAY, TWITCH_EVENT_RELAY, YOUTUBE_EVENT_RELAY,
     };
-    use forge_runtime::delivery::{
+    use forge_runtime::{
         CHAT_HISTORY, EVENT_TRAIL, FOLLOW_KNOWLEDGE, LATEST_OVERLAYS, LATEST_VALUES,
         UNNAMED_OBSERVER,
     };

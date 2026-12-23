@@ -524,8 +524,7 @@ mod tests {
 
     use super::*;
     use crate::harness::scenario::parse_scenario;
-    use forge_events::{ActionStarted, TypedEvent};
-    use forge_runtime::TRIGGER_BLOCKED_KIND;
+    use forge_events::{ActionStarted, TRIGGER_BLOCKED_KIND, TypedEvent};
 
     fn step(status: StepStatus) -> StepOutcome {
         StepOutcome {

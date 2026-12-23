@@ -7,9 +7,9 @@ use forge_net::TokenBucketRateLimiter;
 use forge_platform_core::PlatformEndpoints;
 use forge_platform_twitch::credentials::{StoredCredential, store_credential};
 use forge_platform_twitch::{
-    BroadcasterTier, DeviceTiming, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW,
-    TWITCH_OAUTH_BUDGET_CAPACITY, TWITCH_OAUTH_BUDGET_WINDOW, TwitchAuthFlow, TwitchAuthFlowConfig,
-    TwitchCredentialsManager, TwitchOAuthClient, helix_gateway, twitch_oauth_gateway,
+    DeviceTiming, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW, TWITCH_OAUTH_BUDGET_CAPACITY,
+    TWITCH_OAUTH_BUDGET_WINDOW, TwitchAuthFlow, TwitchAuthFlowConfig, TwitchCredentialsManager,
+    TwitchOAuthClient, helix_gateway, twitch_oauth_gateway,
 };
 use forge_storage::test_support::MemoryCredentials;
 use forge_types::OAuthToken;
@@ -172,10 +172,7 @@ async fn overrides_carry_the_whole_sign_in_through_the_oauth_and_helix_hosts() {
         .await
         .unwrap();
 
-    assert_eq!(
-        bundle.user_info.broadcaster_type,
-        BroadcasterTier::Affiliate
-    );
+    assert_eq!(bundle.user_info.login, "streamer");
     assert_eq!(
         received_routes(&server).await,
         routes(&[

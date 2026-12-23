@@ -110,10 +110,7 @@ mod tests {
 
     #[test]
     fn bad_response_display_names_status_and_class_but_not_the_body() {
-        let e = DiscordError::BadResponse {
-            status: 404,
-            body: "unknown webhook".to_owned(),
-        };
+        let e = DiscordError::BadResponse { status: 404 };
         assert_eq!(e.to_string(), "HTTP 404 (client error)");
         assert_eq!(e.detail(), "HTTP 404");
     }
@@ -151,10 +148,7 @@ mod tests {
                 None,
             ),
             (
-                DiscordError::BadResponse {
-                    status: 503,
-                    body: "b".to_owned(),
-                },
+                DiscordError::BadResponse { status: 503 },
                 "http_status",
                 Some(503),
             ),

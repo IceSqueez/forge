@@ -282,7 +282,7 @@ fn verbatim_debug_is_redacted_and_serde_is_transparent() {
     assert!(!shown.contains("s3cr3t"));
     assert_eq!(to_json(&text), json!(FAKE_TOKEN));
     assert_eq!(round_trip(&text), text);
-    assert_eq!(text.into_string(), FAKE_TOKEN);
+    assert_eq!(text.as_str(), FAKE_TOKEN);
 }
 
 fn sample_code() -> MessageCode {

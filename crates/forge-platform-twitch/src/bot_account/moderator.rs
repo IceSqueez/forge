@@ -215,10 +215,7 @@ mod tests {
             user_info: crate::auth::UserInfo {
                 id: BOT_USER_ID.to_owned(),
                 login: BOT_LOGIN.to_owned(),
-                display_name: BOT_LOGIN.to_owned(),
-                broadcaster_type: Default::default(),
             },
-            client_id: crate::test_support::bot_account::CLIENT_ID.to_owned(),
             expires_at: None,
         };
 

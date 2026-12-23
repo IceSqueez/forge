@@ -790,8 +790,6 @@ mod tests {
             user_info: UserInfo {
                 id: "1234".to_owned(),
                 login: "streamer".to_owned(),
-                display_name: "Streamer".to_owned(),
-                broadcaster_type: forge_platform_twitch::BroadcasterTier::Standard,
             },
         };
 

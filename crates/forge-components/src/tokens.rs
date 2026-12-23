@@ -262,7 +262,6 @@ mod tests {
     #[test]
     fn spacing_is_the_scaled_base_of_each_step() {
         for step in [
-            (Spacing::None, 0.0),
             (Spacing::Xxs, 4.0),
             (Spacing::Xs, 6.0),
             (Spacing::Sm, 10.0),

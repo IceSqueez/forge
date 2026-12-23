@@ -586,7 +586,7 @@ mod tests {
         ReportDraft, ReportFolderContents, ReportSubject, SYSTEM_INFO_FILE_NAME,
         report_folder_name, write_report_folder,
     };
-    use crate::app::crash_record::{CrashRecord, PendingCrash};
+    use crate::app::crash_record::CrashRecord;
     use crate::app::issue_link::{CRASH_REPORT_FILE_NAME, FIELD_VERSION, ISSUE_URL_MAX_BYTES};
     use crate::app::system_info::{HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
     use crate::data_flows::diagnostic_bundle::{BUNDLE_FILE_NAME, Bundle};
@@ -717,19 +717,16 @@ mod tests {
             .map(|frame| format!("{frame:>4}: forge::module_{frame}::function_{frame}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let pending = PendingCrash {
-            path: PathBuf::from("crash.json"),
-            record: CrashRecord {
-                message: "boom".to_owned(),
-                location: None,
-                thread: None,
-                backtrace,
-                forge_version: "0.6.2".to_owned(),
-                build_commit: "abc1234".to_owned(),
-                occurred_at_utc: "2026-10-16T10:00:00Z".to_owned(),
-                process_id: 7,
-                system_info: None,
-            },
+        let pending = CrashRecord {
+            message: "boom".to_owned(),
+            location: None,
+            thread: None,
+            backtrace,
+            forge_version: "0.6.2".to_owned(),
+            build_commit: "abc1234".to_owned(),
+            occurred_at_utc: "2026-10-16T10:00:00Z".to_owned(),
+            process_id: 7,
+            system_info: None,
         };
         let draft = ReportDraft::new(
             ReportSubject::Crash(Box::new(pending)),

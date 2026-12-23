@@ -157,10 +157,7 @@ mod tests {
         ) -> Result<(), DiscordError> {
             *self.deleted_id.lock().unwrap() = Some(message_id.to_owned());
             if self.should_fail {
-                Err(DiscordError::BadResponse {
-                    status: 404,
-                    body: "unknown message".to_owned(),
-                })
+                Err(DiscordError::BadResponse { status: 404 })
             } else {
                 Ok(())
             }

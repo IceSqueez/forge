@@ -458,7 +458,6 @@ pub(crate) mod test_support {
             CloudTtsError::VoiceNotFound(_) => "VoiceNotFound".into(),
             CloudTtsError::Rejected(_) => "Rejected".into(),
             CloudTtsError::Decode(_) => "Decode".into(),
-            CloudTtsError::Io(_) => "Io".into(),
         }
     }
 

@@ -43,13 +43,11 @@ mod tests {
             (AvSpeechError::NoCatalog, "EngineUnavailable"),
             (AvSpeechError::Timeout, "Timeout"),
             (AvSpeechError::NoAudio, "SynthesisFailed"),
-            (AvSpeechError::Io(std::io::Error::other("pipe")), "Io"),
         ] {
             let mapped = match TtsError::from(error) {
                 TtsError::EngineUnavailable { .. } => "EngineUnavailable",
                 TtsError::SynthesisFailed { .. } => "SynthesisFailed",
                 TtsError::Timeout { .. } => "Timeout",
-                TtsError::Io(_) => "Io",
                 _ => "other",
             };
             assert_eq!(mapped, expected);

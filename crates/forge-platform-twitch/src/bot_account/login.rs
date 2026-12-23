@@ -301,10 +301,7 @@ mod tests {
             user_info: crate::auth::UserInfo {
                 id: user_id.to_owned(),
                 login: login.to_owned(),
-                display_name: login.to_owned(),
-                broadcaster_type: Default::default(),
             },
-            client_id: crate::test_support::bot_account::CLIENT_ID.to_owned(),
             expires_at: None,
         }
     }

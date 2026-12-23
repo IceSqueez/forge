@@ -1245,7 +1245,6 @@ mod tests {
             let labels = PickerLabels {
                 placeholder: "".into(),
                 empty: "".into(),
-                loading: "".into(),
             };
             let picker = cx.new(|cx| Picker::new(labels, Vec::new(), cx));
             let sub = cx.subscribe(&picker, |_, _, _: &PickerEvent, _| {});

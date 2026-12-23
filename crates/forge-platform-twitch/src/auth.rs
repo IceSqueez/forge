@@ -658,10 +658,8 @@ mod tests {
             (
                 bundle.user_info.id.as_str(),
                 bundle.user_info.login.as_str(),
-                bundle.user_info.display_name.as_str(),
-                bundle.user_info.broadcaster_type,
             ),
-            (USER_ID, "streamer", "Streamer", BroadcasterTier::Partner)
+            (USER_ID, "streamer")
         );
     }
 
@@ -1215,10 +1213,7 @@ mod tests {
             user_info: UserInfo {
                 id: USER_ID.to_owned(),
                 login: "streamer".to_owned(),
-                display_name: "Streamer".to_owned(),
-                broadcaster_type: BroadcasterTier::Standard,
             },
-            client_id: CLIENT.to_owned(),
             expires_at: None,
         };
 

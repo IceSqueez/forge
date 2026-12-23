@@ -57,16 +57,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn credential_and_configuration_failures_open_the_detail_while_the_rest_offer_a_retry() {
+    fn credential_failures_open_the_detail_while_the_rest_offer_a_retry() {
         for (category, remedy, opens_detail) in [
             (StartFailureCategory::Credentials, StartRemedy::SignIn, true),
-            (
-                StartFailureCategory::NotConfigured,
-                StartRemedy::OpenSettings,
-                true,
-            ),
             (StartFailureCategory::Unreachable, StartRemedy::Retry, false),
-            (StartFailureCategory::RateLimited, StartRemedy::Retry, false),
             (StartFailureCategory::Refused, StartRemedy::Retry, false),
             (StartFailureCategory::Internal, StartRemedy::Retry, false),
         ] {

@@ -441,7 +441,7 @@ mod tests {
         write(&dir, 9, OTHER_PROCESS + 1, "oldest");
         write(&dir, 11, OTHER_PROCESS + 2, "newest");
         let pending = latest_pending(&dir, CURRENT_PROCESS).unwrap();
-        assert_eq!(pending.record, record("newest", OTHER_PROCESS + 2));
+        assert_eq!(pending, record("newest", OTHER_PROCESS + 2));
     }
 
     #[test]
@@ -450,7 +450,7 @@ mod tests {
         write(temp.path(), 1, OTHER_PROCESS, "previous run");
         write(temp.path(), 2, CURRENT_PROCESS, "this run");
         let pending = latest_pending(temp.path(), CURRENT_PROCESS).unwrap();
-        assert_eq!(pending.record.message, "previous run");
+        assert_eq!(pending.message, "previous run");
     }
 
     #[test]
@@ -477,7 +477,7 @@ mod tests {
         )
         .unwrap();
         let pending = latest_pending(temp.path(), CURRENT_PROCESS).unwrap();
-        assert_eq!(pending.record.message, "readable");
+        assert_eq!(pending.message, "readable");
     }
 
     #[test]
@@ -515,7 +515,7 @@ mod tests {
 
         let kept = latest_pending(temp.path(), CURRENT_PROCESS).unwrap();
         assert_eq!(
-            (replaced.is_err(), kept.record.message.as_str()),
+            (replaced.is_err(), kept.message.as_str()),
             (true, "the first record")
         );
     }

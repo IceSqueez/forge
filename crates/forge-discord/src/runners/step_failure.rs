@@ -110,10 +110,7 @@ mod tests {
                 Some("keystore locked".to_owned()),
             ),
             (
-                DiscordError::BadResponse {
-                    status: 400,
-                    body: "Invalid Form Body".to_owned(),
-                },
+                DiscordError::BadResponse { status: 400 },
                 "msg-discord-http_rejected",
                 None,
             ),
@@ -240,11 +237,8 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_response_keeps_the_status_and_drops_the_upstream_body() {
-        let mapped = message(&DiscordError::BadResponse {
-            status: 502,
-            body: "Invalid Form Body: secret-name".to_owned(),
-        });
+    fn a_bad_response_carries_its_status_without_detail() {
+        let mapped = message(&DiscordError::BadResponse { status: 502 });
 
         assert!(mapped.detail().is_none());
         assert_eq!(mapped.arg("status"), Some(&MessageArg::Int(502)));

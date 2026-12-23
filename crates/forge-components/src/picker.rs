@@ -384,7 +384,6 @@ mod tests {
         PickerLabels {
             placeholder: "search".into(),
             empty: "empty".into(),
-            loading: "loading".into(),
         }
     }
 

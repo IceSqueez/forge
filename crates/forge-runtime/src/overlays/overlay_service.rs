@@ -39,8 +39,8 @@ use crate::overlays::overlay_shows::{
     ShowTicket,
 };
 use crate::overlays::show_media_holds::{ShowMediaHolds, ShowMediaLease};
-use crate::speech::speak_dispatcher::{ShowSpeaker, ShowSpeech, SpeechOrigin, SpeechStartSignal};
 use forge_bus::EventBus;
+use forge_speech_dispatch::{ShowSpeaker, ShowSpeech, SpeechOrigin, SpeechStartSignal};
 
 use forge_overlay::kinds::chat::KIND_ID as CHAT_KIND_ID;
 

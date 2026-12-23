@@ -1,7 +1,7 @@
 use crate::form_kit::alphabet_order::alphabet_key;
 use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::{PickerItem, tr};
-use forge_runtime::EngineVoiceRef;
+use forge_speech_types::EngineVoiceRef;
 use forge_speech_types::TtsVoice;
 use forge_tts_core::engine_display_name;
 use gpui::SharedString;

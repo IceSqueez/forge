@@ -3,7 +3,6 @@ mod message_catalog;
 mod overlays;
 mod runtime_builder;
 pub mod settings;
-mod speech;
 mod sub_action_runners;
 #[cfg(test)]
 mod test_support;
@@ -39,12 +38,6 @@ pub use overlays::overlay_shows::{
     SHOW_CEILING, SHOW_QUEUE_CAPACITY, SHOW_SPEECH_START_WAIT, ShowDepthWatch, ShowEnd, ShowTicket,
 };
 pub use runtime_builder::{FrozenRuntime, RuntimeWiring, RuntimeWiringParts};
-pub use speech::audio_runners::register_speech_sub_actions;
-pub use speech::engine_voice_ref::EngineVoiceRef;
-pub use speech::speak_dispatcher::{
-    ShowSpeaker, ShowSpeech, SpeakDispatcher, SpeakQueueControl, SpeakingViewer, SpeechOrigin,
-    SpeechPorts, SpeechRequest, SpeechStartSignal, SpeechVoice, VoiceAliasWriter, VoiceDescriptor,
-};
 pub use sub_action_runners::global_mutation::RuntimeScriptGlobals;
 pub use sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
 pub use sub_action_runners::step_settings::CORE_HTTP_ALLOW_LOCAL;
@@ -59,9 +52,6 @@ pub use overlays::overlay_wiring::{
     PlannedAction, PlannedTrigger, WiringTarget, suggest_overlay_content,
 };
 pub use runtime_builder::ScheduledRunsWorker;
-pub use speech::audio_runners::{
-    ALIAS_OPTIONS_KEY, ENGINE_OPTIONS_KEY, SpeakRunner, VOICE_OPTIONS_PREFIX,
-};
 pub use sub_action_runners::CoreSubActionDeps;
 pub use sub_action_runners::script_catalog::LoadedScript;
 pub use sub_action_runners::{

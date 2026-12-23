@@ -5,12 +5,12 @@ use forge_audio::{
 };
 use forge_bus::EventBus;
 use forge_events::EventPublisher;
-use forge_runtime::{ShowSpeaker, SpeechPorts};
 use forge_script::SpeakRequester;
 use forge_speak_queue::{
     PipelineConfigHandle, QueueConfig, QueueDeps, SpeakEventStream, VoiceAliasResolver,
     build_config, repeat_window,
 };
+use forge_speech_dispatch::{ShowSpeaker, SpeechPorts};
 use forge_speech_types::EngineId;
 use forge_speech_types::{AssignmentStrategy, IgnoreProfile, SynthesisDefaults};
 use forge_storage::settings::core_settings::AUDIO_OUTPUT_DEVICE_ID;

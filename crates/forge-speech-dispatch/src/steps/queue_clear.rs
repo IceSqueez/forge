@@ -7,7 +7,7 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, MessageRef, SubActionConfig, SubActionTelemetry};
 
-use crate::speech::speak_dispatcher::SpeakQueueControl;
+use crate::speak_dispatcher::SpeakQueueControl;
 
 const QUEUE_CLEAR_KIND_ID: &str = "tts.queue.clear";
 
@@ -74,8 +74,7 @@ impl SubActionRunner for QueueClearRunner {
             Ok(keep_current) => keep_current,
             Err(problem) => return (timer.invalid_config(&problem), None),
         };
-        let outcome =
-            crate::speech::speak_dispatcher::dispatch_outcome(&self.clear(keep_current).await);
+        let outcome = crate::speak_dispatcher::dispatch_outcome(&self.clear(keep_current).await);
         (timer.finish(outcome), None)
     }
 }

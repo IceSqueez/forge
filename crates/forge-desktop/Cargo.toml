@@ -86,6 +86,7 @@ forge-awake = { path = "../forge-awake", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
+forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }
 forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }

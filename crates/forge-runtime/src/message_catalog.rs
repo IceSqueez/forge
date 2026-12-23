@@ -2,8 +2,8 @@ use forge_types::MessageCatalog;
 
 use crate::donations::donation_messages::DONATION_MESSAGES;
 use crate::overlays::overlay_messages::OVERLAY_DELIVERY_MESSAGES;
-use crate::speech::speech_messages::SPEECH_MESSAGES;
 use crate::sub_action_runners::step_messages::STEP_MESSAGES;
+use forge_speech_dispatch::SPEECH_MESSAGES;
 
 pub const CORE_MESSAGE_CATALOGS: &[MessageCatalog] = &[
     forge_engine::ENGINE_MESSAGES,

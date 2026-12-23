@@ -5,14 +5,15 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_audio::{PlaybackCorrelation, RemoteDestinationId};
 use forge_registry::CancelSignal;
-use forge_runtime::{
-    EngineVoiceRef, ShowSpeaker, ShowSpeech, SpeakDispatcher, SpeakQueueControl, SpeakingViewer,
-    SpeechOrigin, SpeechRequest, SpeechStartSignal, SpeechVoice, VoiceAliasWriter, VoiceDescriptor,
-};
 use forge_script::{ScriptError, SpeakRequester};
 use forge_speak_queue::{
     PlaybackTarget, Priority, RequestId, SpeakCommand, SpeakError, SpeakEvent, SpeakEventStream,
     SpeakQueueHandle, SpeakRequest,
+};
+use forge_speech_dispatch::{
+    ShowSpeaker, ShowSpeech, SpeakDispatcher, SpeakQueueControl, SpeakingViewer, SpeechOrigin,
+    SpeechRequest, SpeechStartSignal, SpeechVoice, VoiceAliasWriter, VoiceDescriptor,
+    installed_engine_voice,
 };
 use forge_speech_types::{AliasId, AliasState, VoiceAlias};
 use forge_speech_types::{EngineId, VoiceId};
@@ -90,7 +91,7 @@ impl SpeakBridge {
         let Some(encoded) = voice else {
             return Ok((None, None));
         };
-        let voice = EngineVoiceRef::installed(encoded, &self.voice_descriptors())?;
+        let voice = installed_engine_voice(encoded, &self.voice_descriptors())?;
         Ok((
             Some(EngineId(voice.engine_id)),
             Some(VoiceId(voice.voice_id)),

@@ -14,10 +14,11 @@ use forge_integration_lifecycle::IntegrationSupervisor;
 use forge_platform_core::PlatformEndpoints;
 use forge_runtime::{
     DonationIngest, FrozenRuntime, OverlayFrameSink, RuntimeWiring, RuntimeWiringParts,
-    register_donation_sub_actions, register_latest_sub_actions, register_speech_sub_actions,
+    register_donation_sub_actions, register_latest_sub_actions,
 };
 use forge_server::DeliveryHub;
 use forge_soundboard::spawn_clip_hotkey_dispatcher;
+use forge_speech_dispatch::register_speech_sub_actions;
 use forge_storage::DataProvider;
 use forge_types::{LatestValueReader, Shared, SystemWallClock};
 

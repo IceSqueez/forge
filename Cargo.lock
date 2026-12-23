@@ -2658,6 +2658,7 @@ dependencies = [
  "forge-server",
  "forge-soundboard",
  "forge-speak-queue",
+ "forge-speech-dispatch",
  "forge-speech-types",
  "forge-storage",
  "forge-storage-sqlite",
@@ -2842,6 +2843,7 @@ dependencies = [
  "forge-server",
  "forge-soundboard",
  "forge-speak-queue",
+ "forge-speech-dispatch",
  "forge-speech-types",
  "forge-storage",
  "forge-storage-sqlite",
@@ -3185,7 +3187,7 @@ dependencies = [
  "forge-registry",
  "forge-runtime",
  "forge-script",
- "forge-speech-types",
+ "forge-speech-dispatch",
  "forge-storage",
  "forge-storage-sqlite",
  "forge-test-support",
@@ -3307,6 +3309,21 @@ dependencies = [
  "tokio",
  "tracing",
  "ulid",
+]
+
+[[package]]
+name = "forge-speech-dispatch"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audience-state",
+ "forge-events",
+ "forge-registry",
+ "forge-speech-types",
+ "forge-test-support",
+ "forge-types",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -14,7 +14,6 @@ use crate::overlays::overlay_send::register_overlay_sub_actions;
 use crate::overlays::overlay_service::{
     OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts,
 };
-use crate::speech::speak_dispatcher::ShowSpeaker;
 use crate::sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog};
 use crate::sub_action_runners::{
     CoreSubActionDeps, OsPorts, register_core_sub_actions, register_scheduled_run_sub_actions,
@@ -33,6 +32,7 @@ use forge_engine::{
 use forge_engine::{QueueScheduler, QueueSchedulerHandle, QueueSchedulerStart};
 use forge_engine::{TriggerEvaluatorHandle, spawn_trigger_evaluator};
 use forge_paths::AppPaths;
+use forge_speech_dispatch::ShowSpeaker;
 
 pub struct RuntimeWiringParts {
     pub bus: Arc<EventBus>,

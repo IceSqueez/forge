@@ -6,42 +6,42 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
-use crate::speech::speak_dispatcher::SpeakQueueControl;
+use crate::speak_dispatcher::SpeakQueueControl;
 
-const QUEUE_PAUSE_KIND_ID: &str = "tts.queue.pause";
+const QUEUE_SKIP_KIND_ID: &str = "tts.queue.skip_current";
 
-pub(crate) struct QueuePauseRunner {
+pub(crate) struct QueueSkipRunner {
     speak: Arc<dyn SpeakQueueControl>,
 }
 
-impl QueuePauseRunner {
+impl QueueSkipRunner {
     pub(crate) fn new(speak: Arc<dyn SpeakQueueControl>) -> Self {
         Self { speak }
     }
 }
 
-impl StepCatalogEntry for QueuePauseRunner {
+impl StepCatalogEntry for QueueSkipRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Tts
     }
     fn label(&self) -> &str {
-        "Pause TTS Queue"
+        "Skip Current TTS"
     }
     fn summary(&self) -> &str {
-        "Pause processing of the TTS speak queue"
+        "Skip the current TTS item and advance to the next in the queue"
     }
     fn search_text(&self) -> &str {
-        "tts queue pause hold"
+        "tts queue skip next advance"
     }
     fn icon_name(&self) -> &str {
-        "pause-circle"
+        "skip-forward"
     }
 }
 
 #[async_trait]
-impl SubActionRunner for QueuePauseRunner {
+impl SubActionRunner for QueueSkipRunner {
     fn id(&self) -> &str {
-        QUEUE_PAUSE_KIND_ID
+        QUEUE_SKIP_KIND_ID
     }
 
     fn config_spec(&self) -> Option<ConfigSpec> {
@@ -53,8 +53,8 @@ impl SubActionRunner for QueuePauseRunner {
         _config: &SubActionConfig,
         ctx: &RunContext<'_>,
     ) -> (SubActionTelemetry, Option<ArgStack>) {
-        let timer = StepTimer::start(ctx, QUEUE_PAUSE_KIND_ID);
-        let outcome = crate::speech::speak_dispatcher::dispatch_outcome(&self.speak.pause().await);
+        let timer = StepTimer::start(ctx, QUEUE_SKIP_KIND_ID);
+        let outcome = crate::speak_dispatcher::dispatch_outcome(&self.speak.skip_current().await);
         (timer.finish(outcome), None)
     }
 }

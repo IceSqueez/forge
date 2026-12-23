@@ -51,6 +51,7 @@ forge-audience-state = { path = "../forge-audience-state" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-engine = { path = "../forge-engine" }
 forge-runtime = { path = "../forge-runtime" }
+forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }
 forge-soundboard = { path = "../forge-soundboard" }

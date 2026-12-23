@@ -8,7 +8,7 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
 use super::{ENGINE, SPEECH_TEXT, WAIT_FOR_COMPLETION};
-use crate::speech::speak_dispatcher::{SpeakDispatcher, SpeechOrigin, SpeechRequest};
+use crate::speak_dispatcher::{SpeakDispatcher, SpeechOrigin, SpeechRequest};
 
 const SPEAK_WITH_ENGINE_KIND_ID: &str = "tts.speak.text_with_engine";
 const DEFAULT_ENGINE_ID: &str = "piper";
@@ -96,9 +96,7 @@ impl SubActionRunner for SpeakWithEngineRunner {
         };
 
         (
-            timer.finish(crate::speech::speak_dispatcher::dispatch_outcome(
-                &dispatch_result,
-            )),
+            timer.finish(crate::speak_dispatcher::dispatch_outcome(&dispatch_result)),
             None,
         )
     }

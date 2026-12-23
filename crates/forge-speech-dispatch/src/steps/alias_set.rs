@@ -6,47 +6,47 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
-use super::{AliasTarget, KNOWN_ALIAS_SPEC, read_alias};
-use crate::speech::speak_dispatcher::{VoiceAliasWriter, platform_scoped_alias_key};
+use super::{ALIAS_SPEC, AliasTarget, read_alias};
+use crate::speak_dispatcher::{VoiceAliasWriter, platform_scoped_alias_key};
 
-const ALIAS_SWITCH_KIND_ID: &str = "tts.alias.switch_active";
+const ALIAS_SET_KIND_ID: &str = "tts.alias.set";
 
-pub(crate) struct AliasSwitchRunner {
+pub(crate) struct AliasSetRunner {
     speak: Arc<dyn VoiceAliasWriter>,
 }
 
-impl AliasSwitchRunner {
+impl AliasSetRunner {
     pub(crate) fn new(speak: Arc<dyn VoiceAliasWriter>) -> Self {
         Self { speak }
     }
 }
 
-impl StepCatalogEntry for AliasSwitchRunner {
+impl StepCatalogEntry for AliasSetRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Tts
     }
     fn label(&self) -> &str {
-        "Switch Active Voice Alias"
+        "Set Voice Alias"
     }
     fn summary(&self) -> &str {
-        "Repoint an existing viewer alias to a different engine and voice; no-op if the viewer has no alias"
+        "Assign a specific engine and voice to a viewer alias"
     }
     fn search_text(&self) -> &str {
-        "tts alias voice switch change viewer engine"
+        "tts alias voice set assign viewer engine"
     }
     fn icon_name(&self) -> &str {
-        "refresh-cw"
+        "user-check"
     }
 }
 
 #[async_trait]
-impl SubActionRunner for AliasSwitchRunner {
+impl SubActionRunner for AliasSetRunner {
     fn id(&self) -> &str {
-        ALIAS_SWITCH_KIND_ID
+        ALIAS_SET_KIND_ID
     }
 
     fn config_spec(&self) -> Option<ConfigSpec> {
-        Some(KNOWN_ALIAS_SPEC)
+        Some(ALIAS_SPEC)
     }
 
     async fn execute(
@@ -54,7 +54,7 @@ impl SubActionRunner for AliasSwitchRunner {
         config: &SubActionConfig,
         ctx: &RunContext<'_>,
     ) -> (SubActionTelemetry, Option<ArgStack>) {
-        let timer = StepTimer::start(ctx, ALIAS_SWITCH_KIND_ID);
+        let timer = StepTimer::start(ctx, ALIAS_SET_KIND_ID);
         let AliasTarget {
             alias_name,
             engine_id,
@@ -67,11 +67,11 @@ impl SubActionRunner for AliasSwitchRunner {
         let alias_key = platform_scoped_alias_key(ctx.arg_stack, &alias_name);
         let result = self
             .speak
-            .alias_switch(alias_key, engine_id, voice_id)
+            .alias_set(alias_key, alias_name, engine_id, voice_id)
             .await;
 
         (
-            timer.finish(crate::speech::speak_dispatcher::dispatch_outcome(&result)),
+            timer.finish(crate::speak_dispatcher::dispatch_outcome(&result)),
             None,
         )
     }

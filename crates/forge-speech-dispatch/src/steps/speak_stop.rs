@@ -6,42 +6,42 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
-use crate::speech::speak_dispatcher::SpeakQueueControl;
+use crate::speak_dispatcher::SpeakQueueControl;
 
-const QUEUE_RESUME_KIND_ID: &str = "tts.queue.resume";
+const SPEAK_STOP_KIND_ID: &str = "tts.speak.stop";
 
-pub(crate) struct QueueResumeRunner {
+pub(crate) struct SpeakStopRunner {
     speak: Arc<dyn SpeakQueueControl>,
 }
 
-impl QueueResumeRunner {
+impl SpeakStopRunner {
     pub(crate) fn new(speak: Arc<dyn SpeakQueueControl>) -> Self {
         Self { speak }
     }
 }
 
-impl StepCatalogEntry for QueueResumeRunner {
+impl StepCatalogEntry for SpeakStopRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Tts
     }
     fn label(&self) -> &str {
-        "Resume TTS Queue"
+        "Stop Speaking"
     }
     fn summary(&self) -> &str {
-        "Resume processing of the TTS speak queue after a pause"
+        "Interrupt the current TTS utterance"
     }
     fn search_text(&self) -> &str {
-        "tts queue resume unpause continue"
+        "tts stop speaking interrupt current"
     }
     fn icon_name(&self) -> &str {
-        "play-circle"
+        "stop-circle"
     }
 }
 
 #[async_trait]
-impl SubActionRunner for QueueResumeRunner {
+impl SubActionRunner for SpeakStopRunner {
     fn id(&self) -> &str {
-        QUEUE_RESUME_KIND_ID
+        SPEAK_STOP_KIND_ID
     }
 
     fn config_spec(&self) -> Option<ConfigSpec> {
@@ -53,8 +53,8 @@ impl SubActionRunner for QueueResumeRunner {
         _config: &SubActionConfig,
         ctx: &RunContext<'_>,
     ) -> (SubActionTelemetry, Option<ArgStack>) {
-        let timer = StepTimer::start(ctx, QUEUE_RESUME_KIND_ID);
-        let outcome = crate::speech::speak_dispatcher::dispatch_outcome(&self.speak.resume().await);
+        let timer = StepTimer::start(ctx, SPEAK_STOP_KIND_ID);
+        let outcome = crate::speak_dispatcher::dispatch_outcome(&self.speak.stop_current().await);
         (timer.finish(outcome), None)
     }
 }

@@ -1281,7 +1281,7 @@ dependencies = [
  "forge-platform-core",
  "forge-registry",
  "forge-script",
- "forge-speech-types",
+ "forge-speech-dispatch",
  "forge-storage",
  "forge-types",
  "futures-util",
@@ -1337,6 +1337,18 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "forge-speech-dispatch"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audience-state",
+ "forge-registry",
+ "forge-speech-types",
+ "forge-types",
+ "tokio",
 ]
 
 [[package]]

@@ -376,7 +376,6 @@ mod tests {
             TtsError::InvalidVoice {
                 id: VoiceId("nope".into()),
             },
-            TtsError::SsmlUnsupported { id: engine() },
         ] {
             let label = failure.to_string();
             let script = Script::new(vec![Err(failure)]);

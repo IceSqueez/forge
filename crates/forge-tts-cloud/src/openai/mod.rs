@@ -118,21 +118,13 @@ mod tests {
         .unwrap()
     }
 
-    fn request(ssml: bool) -> SynthesisRequest {
+    fn request() -> SynthesisRequest {
         SynthesisRequest {
-            text: SpeechText::new("hello".to_owned(), ssml),
+            text: SpeechText::plain("hello".to_owned()),
             voice_id: VoiceId("alloy".into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.0,
         }
-    }
-
-    #[tokio::test]
-    async fn synthesize_refuses_ssml_without_a_request() {
-        let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let result = engine_at(&server.uri()).synthesize(request(true)).await;
-        assert!(matches!(result, Err(TtsError::SsmlUnsupported { .. })));
-        assert_eq!(request_count(&server).await, 0);
     }
 
     #[test]
@@ -155,7 +147,7 @@ mod tests {
             ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST).set_body_string("malformed"),
         )
         .await;
-        let result = engine_at(&server.uri()).synthesize(request(false)).await;
+        let result = engine_at(&server.uri()).synthesize(request()).await;
         assert!(
             matches!(result, Err(TtsError::SynthesisFailed { .. })),
             "{result:?}"
@@ -170,7 +162,7 @@ mod tests {
                 .set_body_string(r#"{"error":{"code":"insufficient_quota"}}"#),
         )
         .await;
-        let result = engine_at(&server.uri()).synthesize(request(false)).await;
+        let result = engine_at(&server.uri()).synthesize(request()).await;
         assert!(
             matches!(result, Err(TtsError::QuotaExceeded { .. })),
             "{result:?}"
@@ -181,7 +173,7 @@ mod tests {
     #[tokio::test]
     async fn a_throttle_hint_past_the_wait_threshold_fails_at_once() {
         let server = serving(throttled(61)).await;
-        let result = engine_at(&server.uri()).synthesize(request(false)).await;
+        let result = engine_at(&server.uri()).synthesize(request()).await;
         assert!(matches!(
             result,
             Err(TtsError::RateLimited {
@@ -198,7 +190,7 @@ mod tests {
         let gateways = CloudGateways::new();
         let factory = OpenAiEngineFactory::new(credentials(API_KEY, &throttling.uri()), &gateways);
         let first = factory.create().unwrap();
-        assert!(first.synthesize(request(false)).await.is_err());
+        assert!(first.synthesize(request()).await.is_err());
 
         let re_registered = OpenAiEngineFactory::new(
             credentials(OTHER_API_KEY, &healthy.uri()),
@@ -206,7 +198,7 @@ mod tests {
         );
         for engine in [factory.create().unwrap(), re_registered.create().unwrap()] {
             for result in [
-                engine.synthesize(request(false)).await.map(|_| ()),
+                engine.synthesize(request()).await.map(|_| ()),
                 engine.test_connection().await,
             ] {
                 assert!(

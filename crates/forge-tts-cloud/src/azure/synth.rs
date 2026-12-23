@@ -173,18 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn synthesize_passes_ssml_input_through_unchanged() {
-        let input = r#"<speak version="1.0"><voice name="Aria">test</voice></speak>"#;
-        let req = SynthesisRequest {
-            text: SpeechText::ssml(input.into()),
-            voice_id: VoiceId("en-US-AriaNeural".into()),
-            pitch_semitones: 0.0,
-            rate_multiplier: 1.0,
-        };
-        assert_eq!(build_ssml(&req), input);
-    }
-
-    #[test]
     fn synthesize_wraps_prosody_when_rate_differs() {
         let req = SynthesisRequest {
             text: SpeechText::plain("hello".into()),
@@ -229,30 +217,6 @@ mod tests {
             let expected = format!(r#"<speak version="1.0" xml:lang="{lang}">"#);
             assert!(build_ssml(&req).starts_with(&expected), "{voice}");
         }
-    }
-
-    #[test]
-    fn ssml_input_without_a_speak_element_is_wrapped_in_the_voice_document() {
-        let req = SynthesisRequest {
-            text: SpeechText::ssml("hello <break time=\"1s\"/> world".into()),
-            ..plain_req("")
-        };
-        assert_eq!(
-            build_ssml(&req),
-            r#"<speak version="1.0" xml:lang="en-US"><voice name="en-US-AriaNeural">hello <break time="1s"/> world</voice></speak>"#
-        );
-    }
-
-    #[test]
-    fn ssml_input_ignores_rate_and_pitch() {
-        let input = r#"<speak version="1.0"><voice name="Aria">test</voice></speak>"#;
-        let req = SynthesisRequest {
-            text: SpeechText::ssml(input.into()),
-            rate_multiplier: 2.0,
-            pitch_semitones: 5.0,
-            ..plain_req("")
-        };
-        assert_eq!(build_ssml(&req), input);
     }
 
     fn outcome(error: &CloudTtsError) -> String {

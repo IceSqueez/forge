@@ -196,11 +196,10 @@ mod tests {
         EngineId(ENGINE.into())
     }
 
-    fn spec(ssml_input: SsmlInput, synthesis_budget: Duration) -> ThreadEngineSpec {
+    fn spec(synthesis_budget: Duration) -> ThreadEngineSpec {
         ThreadEngineSpec {
             engine_id: engine_id(),
             thread_name: WORKER_THREAD,
-            ssml_input,
             synthesis_budget,
         }
     }
@@ -269,7 +268,7 @@ mod tests {
         released: oneshot::Receiver<String>,
     }
 
-    fn spawn_gated(ssml_input: SsmlInput, budget: Duration) -> (ThreadEngine, GatedWorker) {
+    fn spawn_gated(budget: Duration) -> (ThreadEngine, GatedWorker) {
         let (entered_tx, entered) = mpsc::unbounded_channel();
         let (permits, gate) = blocking_mpsc::channel::<()>();
         let (abandoned_tx, abandoned_seen) = mpsc::unbounded_channel();
@@ -278,7 +277,7 @@ mod tests {
         let served_by_worker = Arc::clone(&served);
 
         let engine = ThreadEngine::spawn(
-            spec(ssml_input, budget),
+            spec(budget),
             move || {
                 let state = GatedState {
                     released: Some(released_tx),
@@ -316,7 +315,7 @@ mod tests {
     async fn engine_with_busy_worker() -> (ThreadEngine, GatedWorker, Duration) {
         let mut budget = SHORT_BUDGET;
         loop {
-            let (engine, mut worker) = spawn_gated(SsmlInput::Refused, budget);
+            let (engine, mut worker) = spawn_gated(budget);
             let mut busy = engine.synthesize(plain(BUSY));
             let worker_entered = tokio::select! {
                 biased;
@@ -350,7 +349,7 @@ mod tests {
         let threads_at_open = Arc::clone(&threads);
         let threads_at_synthesis = Arc::clone(&threads);
         let engine = ThreadEngine::spawn(
-            spec(SsmlInput::Refused, LONG_BUDGET),
+            spec(LONG_BUDGET),
             move || {
                 threads_at_open
                     .lock()
@@ -379,7 +378,7 @@ mod tests {
     #[test]
     fn spawn_returns_the_error_open_failed_with() {
         let spawned = ThreadEngine::spawn(
-            spec(SsmlInput::Refused, LONG_BUDGET),
+            spec(LONG_BUDGET),
             || -> Result<((), Vec<TtsVoice>), TtsError> {
                 Err(TtsError::AuthFailed {
                     reason: "no licence".into(),
@@ -397,7 +396,7 @@ mod tests {
     #[test]
     fn a_panic_in_open_reports_the_engine_unavailable_from_spawn() {
         let spawned = ThreadEngine::spawn(
-            spec(SsmlInput::Refused, LONG_BUDGET),
+            spec(LONG_BUDGET),
             || -> Result<((), Vec<TtsVoice>), TtsError> { panic!("voice list crashed") },
             |_state, _request, _watch| Ok(pcm_of_len(0)),
         );
@@ -410,7 +409,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_synthesis_past_the_budget_times_out_with_the_budget_in_ms() {
-        let (engine, _worker) = spawn_gated(SsmlInput::Refused, SHORT_BUDGET);
+        let (engine, _worker) = spawn_gated(SHORT_BUDGET);
 
         let outcome = guarded(engine.synthesize(plain("stuck"))).await;
 
@@ -422,7 +421,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_zero_budget_times_out_without_reaching_synthesize() {
-        let (engine, worker) = spawn_gated(SsmlInput::Refused, Duration::ZERO);
+        let (engine, worker) = spawn_gated(Duration::ZERO);
 
         let outcome = guarded(engine.synthesize(plain("late"))).await;
 
@@ -435,7 +434,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_budget_past_the_clock_range_still_serves_the_request() {
-        let (engine, worker) = spawn_gated(SsmlInput::Refused, Duration::MAX);
+        let (engine, worker) = spawn_gated(Duration::MAX);
         drop(worker.permits);
 
         let outcome = guarded(engine.synthesize(plain("abc"))).await;
@@ -513,7 +512,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_request_dropped_in_the_queue_never_reaches_synthesize() {
-        let (engine, mut worker) = spawn_gated(SsmlInput::Refused, LONG_BUDGET);
+        let (engine, mut worker) = spawn_gated(LONG_BUDGET);
         let mut busy = engine.synthesize(plain(BUSY));
         assert!(poll_once(&mut busy));
         guarded(worker.entered.recv())
@@ -543,7 +542,7 @@ mod tests {
 
     #[tokio::test]
     async fn aborting_the_caller_abandons_the_running_synthesis_and_the_next_request_succeeds() {
-        let (engine, mut worker) = spawn_gated(SsmlInput::Refused, LONG_BUDGET);
+        let (engine, mut worker) = spawn_gated(LONG_BUDGET);
         let engine = Arc::new(engine);
         let caller = tokio::spawn({
             let engine = Arc::clone(&engine);
@@ -569,7 +568,7 @@ mod tests {
     #[tokio::test]
     async fn a_panic_in_synthesize_reports_the_engine_unavailable_to_every_later_request() {
         let engine = ThreadEngine::spawn(
-            spec(SsmlInput::Refused, LONG_BUDGET),
+            spec(LONG_BUDGET),
             || Ok(((), vec![voice(KNOWN_VOICE)])),
             |_state, _request, _watch| -> SynthesisOutcome { panic!("speech driver crashed") },
         )
@@ -587,7 +586,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_an_idle_engine_releases_the_state_on_the_worker_thread() {
-        let (engine, worker) = spawn_gated(SsmlInput::Refused, LONG_BUDGET);
+        let (engine, worker) = spawn_gated(LONG_BUDGET);
 
         drop(engine);
         let released_on = guarded(worker.released).await;
@@ -597,7 +596,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_the_engine_mid_synthesis_releases_the_state_after_it_returns() {
-        let (engine, mut worker) = spawn_gated(SsmlInput::Refused, LONG_BUDGET);
+        let (engine, mut worker) = spawn_gated(LONG_BUDGET);
         let mut running = engine.synthesize(plain("running"));
         poll_once(&mut running);
         guarded(worker.entered.recv())
@@ -613,7 +612,7 @@ mod tests {
 
     #[tokio::test]
     async fn requests_over_the_queue_limit_wait_and_are_served_in_order_once_room_opens() {
-        let (engine, mut worker) = spawn_gated(SsmlInput::Refused, LONG_BUDGET);
+        let (engine, mut worker) = spawn_gated(LONG_BUDGET);
         let texts: Vec<String> = (1..=QUEUED_REQUEST_LIMIT + 2)
             .map(|len| "x".repeat(len))
             .collect();
@@ -667,44 +666,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_engine_refuses_ssml_and_unknown_voices_before_the_thread() {
-        #[derive(Debug)]
-        enum Expected {
-            Served,
-            RefusedSsml,
-            RefusedVoice,
-        }
+    async fn the_engine_refuses_unknown_voices_before_the_thread() {
         const UNKNOWN_VOICE: &str = "unknown";
-        for (ssml_input, is_ssml, voice_id, expected) in [
-            (SsmlInput::Refused, false, KNOWN_VOICE, Expected::Served),
-            (SsmlInput::Accepted, false, KNOWN_VOICE, Expected::Served),
-            (SsmlInput::Accepted, true, KNOWN_VOICE, Expected::Served),
-            (SsmlInput::Refused, true, KNOWN_VOICE, Expected::RefusedSsml),
-            (
-                SsmlInput::Refused,
-                true,
-                UNKNOWN_VOICE,
-                Expected::RefusedSsml,
-            ),
-            (
-                SsmlInput::Refused,
-                false,
-                UNKNOWN_VOICE,
-                Expected::RefusedVoice,
-            ),
-            (
-                SsmlInput::Accepted,
-                true,
-                UNKNOWN_VOICE,
-                Expected::RefusedVoice,
-            ),
-        ] {
-            let (engine, worker) = spawn_gated(ssml_input, LONG_BUDGET);
+        for (voice_id, known) in [(KNOWN_VOICE, true), (UNKNOWN_VOICE, false)] {
+            let (engine, worker) = spawn_gated(LONG_BUDGET);
             for _ in 0..GATE_STOPS {
                 worker.permits.send(()).expect("worker alive");
             }
             let request = SynthesisRequest::new(
-                SpeechText::new("<speak>hi</speak>".into(), is_ssml),
+                SpeechText::plain("hi".into()),
                 VoiceId(voice_id.into()),
                 0.0,
                 1.0,
@@ -712,30 +682,18 @@ mod tests {
 
             let outcome = guarded(engine.synthesize(request)).await;
 
-            let case = format!("{ssml_input:?} ssml={is_ssml} {voice_id}: {outcome:?}");
-            let reaches_thread = match expected {
-                Expected::Served => {
-                    assert!(outcome.is_ok(), "{case}");
-                    true
-                }
-                Expected::RefusedSsml => {
-                    assert!(
-                        matches!(&outcome, Err(TtsError::SsmlUnsupported { id }) if *id == engine_id()),
-                        "{case}"
-                    );
-                    false
-                }
-                Expected::RefusedVoice => {
-                    assert!(
-                        matches!(&outcome, Err(TtsError::InvalidVoice { id }) if id.0 == voice_id),
-                        "{case}"
-                    );
-                    false
-                }
-            };
+            let case = format!("{voice_id}: {outcome:?}");
+            if known {
+                assert!(outcome.is_ok(), "{case}");
+            } else {
+                assert!(
+                    matches!(&outcome, Err(TtsError::InvalidVoice { id }) if id.0 == voice_id),
+                    "{case}"
+                );
+            }
             assert_eq!(
                 served_after_worker_exit(engine, worker).await.len(),
-                usize::from(reaches_thread),
+                usize::from(known),
                 "{case}"
             );
         }

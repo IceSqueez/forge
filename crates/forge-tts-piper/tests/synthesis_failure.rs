@@ -179,23 +179,6 @@ async fn the_text_reaches_stdin_ending_in_exactly_one_newline() {
 }
 
 #[tokio::test]
-async fn ssml_is_refused_before_the_process_starts() {
-    let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
-    let rig = rig("touch $OUT/started");
-
-    let result = rig
-        .engine
-        .synthesize(SynthesisRequest {
-            text: SpeechText::ssml("hello".to_owned()),
-            ..request()
-        })
-        .await;
-
-    assert!(matches!(result, Err(TtsError::SsmlUnsupported { .. })));
-    assert!(!rig.tmp.path().join("started").exists());
-}
-
-#[tokio::test]
 async fn a_voice_outside_the_catalog_is_refused_before_the_process_starts() {
     let _exclusive = ONE_FAKE_BINARY_AT_A_TIME.lock().await;
     let rig = rig("touch $OUT/started");

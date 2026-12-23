@@ -342,7 +342,6 @@ mod tests {
                 id: VoiceId("v".into()),
             },
             TtsError::NetworkFailed("n".into()),
-            TtsError::SsmlUnsupported { id: engine() },
             TtsError::Io(io_error()),
             TtsError::QuotaExceeded {
                 id: engine(),
@@ -537,14 +536,6 @@ mod tests {
             (
                 TtsError::NetworkFailed("n".into()),
                 expected("speak.network_failed", &[], Some("n")),
-            ),
-            (
-                TtsError::SsmlUnsupported { id: engine() },
-                expected(
-                    "speak.ssml_unsupported",
-                    &[("engine", verbatim("piper"))],
-                    None,
-                ),
             ),
             (
                 TtsError::Io(io_error()),

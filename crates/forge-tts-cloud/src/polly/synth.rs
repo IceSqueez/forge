@@ -166,21 +166,6 @@ mod tests {
     }
 
     #[test]
-    fn synthesize_passes_ssml_input_through() {
-        let input = "<speak>hello</speak>";
-        let req = SynthesisRequest {
-            text: SpeechText::ssml(input.into()),
-            voice_id: VoiceId("Joanna".into()),
-            pitch_semitones: 0.0,
-            rate_multiplier: 1.0,
-        };
-        let body = build_polly_body(&req);
-        let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(parsed["TextType"], "ssml");
-        assert_eq!(parsed["Text"], input);
-    }
-
-    #[test]
     fn synthesize_wraps_plain_text_in_ssml_when_prosody_differs() {
         let req = SynthesisRequest {
             text: SpeechText::plain("hello".into()),
@@ -275,19 +260,15 @@ mod tests {
     }
 
     #[test]
-    fn every_body_requests_the_neural_engine_and_ssml_input_ignores_rate_and_pitch() {
-        let ssml = SynthesisRequest {
-            text: SpeechText::ssml("<speak>hi</speak>".into()),
+    fn every_body_requests_the_neural_engine() {
+        let wrapped = SynthesisRequest {
             rate_multiplier: 1.8,
-            pitch_semitones: 3.0,
-            ..plain_req("")
+            ..plain_req("b")
         };
-        for req in [plain_req("a"), ssml.clone()] {
+        for req in [plain_req("a"), wrapped] {
             let parsed: serde_json::Value = serde_json::from_str(&build_polly_body(&req)).unwrap();
             assert_eq!(parsed["Engine"], "neural");
         }
-        let parsed: serde_json::Value = serde_json::from_str(&build_polly_body(&ssml)).unwrap();
-        assert_eq!(parsed["Text"], "<speak>hi</speak>");
     }
 
     #[tokio::test]

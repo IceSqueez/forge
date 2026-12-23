@@ -229,28 +229,24 @@ mod tests {
     }
 
     #[test]
-    fn prepare_speak_text_picks_plain_or_ssml_per_pitch_language_and_input_kind() {
-        let caller_ssml = r#"<speak version="1.0">hi & bye</speak>"#;
-        for (text, semitones, is_ssml, language, expected_ssml, expected_text) in [
-            ("a < b", 0.0, false, Some("en-US"), false, "a < b"),
-            ("a < b", 0.01, false, Some("en-US"), false, "a < b"),
+    fn prepare_speak_text_picks_plain_or_ssml_per_pitch_and_language() {
+        for (text, semitones, language, expected_ssml, expected_text) in [
+            ("a < b", 0.0, Some("en-US"), false, "a < b"),
+            ("a < b", 0.01, Some("en-US"), false, "a < b"),
             (
                 "hi",
                 12.0,
-                false,
                 Some("uk-UA"),
                 true,
                 r#"<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="uk-UA"><prosody pitch="+100%">hi</prosody></speak>"#,
             ),
-            ("a < b", 12.0, false, None, false, "a < b"),
-            (caller_ssml, 0.0, true, None, true, caller_ssml),
-            (caller_ssml, 12.0, true, Some("en-US"), true, caller_ssml),
+            ("a < b", 12.0, None, false, "a < b"),
         ] {
-            let (is_xml, spoken) = unpack(prepare_speak_text(text, semitones, is_ssml, language));
+            let (is_xml, spoken) = unpack(prepare_speak_text(text, semitones, language));
             assert_eq!(
                 (is_xml, spoken.as_str()),
                 (expected_ssml, expected_text),
-                "text={text:?} semitones={semitones} is_ssml={is_ssml} language={language:?}"
+                "text={text:?} semitones={semitones} language={language:?}"
             );
         }
     }

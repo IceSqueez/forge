@@ -300,7 +300,6 @@ mod tests {
             text,
             rate_wpm: DEFAULT_RATE_WPM,
             pitch_0_99: DEFAULT_PITCH,
-            ssml: false,
         }
     }
 
@@ -340,25 +339,18 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn synthesis_passes_only_the_non_default_prosody_and_ssml_flags() {
+    async fn synthesis_passes_only_the_non_default_prosody_flags() {
         let dir = tempfile::tempdir().expect("tmpdir");
         let binary = fake_espeak(dir.path(), "cat > /dev/null; printf '%s ' \"$@\"");
-        for (rate_wpm, pitch_0_99, ssml, expected) in [
-            (DEFAULT_RATE_WPM, DEFAULT_PITCH, false, "--stdout -v en-us "),
-            (200, DEFAULT_PITCH, false, "--stdout -v en-us -s 200 "),
-            (DEFAULT_RATE_WPM, 0, false, "--stdout -v en-us -p 0 "),
-            (
-                DEFAULT_RATE_WPM,
-                DEFAULT_PITCH,
-                true,
-                "--stdout -v en-us -m ",
-            ),
-            (88, 99, true, "--stdout -v en-us -s 88 -p 99 -m "),
+        for (rate_wpm, pitch_0_99, expected) in [
+            (DEFAULT_RATE_WPM, DEFAULT_PITCH, "--stdout -v en-us "),
+            (200, DEFAULT_PITCH, "--stdout -v en-us -s 200 "),
+            (DEFAULT_RATE_WPM, 0, "--stdout -v en-us -p 0 "),
+            (88, 99, "--stdout -v en-us -s 88 -p 99 "),
         ] {
             let call = SynthesisInvocation {
                 rate_wpm,
                 pitch_0_99,
-                ssml,
                 ..invocation("hi")
             };
 

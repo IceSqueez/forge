@@ -47,7 +47,7 @@ pub(crate) enum QuickActionModalEvent {
     Cancel,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum ResolveMode {
     Load,
     Refresh,

@@ -36,7 +36,7 @@ const TRIGGER_FILTERS: [(ActionsFilter, TriggerCategory); 3] = [
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum ActionsFilter {
+enum ActionsFilter {
     All,
     Chat,
     Timers,
@@ -393,7 +393,7 @@ impl ActionTree {
             .find(|a| a.id == id)
     }
 
-    pub(super) fn total_actions(&self) -> usize {
+    fn total_actions(&self) -> usize {
         self.groups.iter().map(|g| g.actions.len()).sum()
     }
 
@@ -503,13 +503,13 @@ impl ActionTree {
         cx.notify();
     }
 
-    pub(super) fn set_enabled(&mut self, id: ActionId, enabled: bool, cx: &mut Context<Self>) {
+    fn set_enabled(&mut self, id: ActionId, enabled: bool, cx: &mut Context<Self>) {
         self.row_open = None;
         cx.emit(ActionTreeEvent::Write(id, ActionWrite::SetEnabled(enabled)));
         cx.notify();
     }
 
-    pub(super) fn duplicate(&mut self, id: ActionId, cx: &mut Context<Self>) {
+    fn duplicate(&mut self, id: ActionId, cx: &mut Context<Self>) {
         self.row_open = None;
         cx.emit(ActionTreeEvent::Write(id, ActionWrite::duplicate_copy()));
         cx.notify();

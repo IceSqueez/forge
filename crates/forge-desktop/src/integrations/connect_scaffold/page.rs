@@ -51,18 +51,18 @@ const RIGHT_COLUMN_GROW: f32 = 12.0;
 pub(crate) type GuideStep = Vec<Vec<AnyElement>>;
 
 pub(crate) struct ConnectPage {
-    pub scroll_id: &'static str,
-    pub crumb_id: &'static str,
-    pub hero_glyph: Icon,
-    pub hero_tint: Rgba,
-    pub step_number_tint: Rgba,
-    pub title: String,
-    pub subtitle: String,
-    pub guide_title: String,
-    pub guide_intro: String,
-    pub settings_title: String,
-    pub steps: Vec<GuideStep>,
-    pub form: AnyView,
+    pub(crate) scroll_id: &'static str,
+    pub(crate) crumb_id: &'static str,
+    pub(crate) hero_glyph: Icon,
+    pub(crate) hero_tint: Rgba,
+    pub(crate) step_number_tint: Rgba,
+    pub(crate) title: String,
+    pub(crate) subtitle: String,
+    pub(crate) guide_title: String,
+    pub(crate) guide_intro: String,
+    pub(crate) settings_title: String,
+    pub(crate) steps: Vec<GuideStep>,
+    pub(crate) form: AnyView,
 }
 
 impl ConnectPage {

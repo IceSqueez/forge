@@ -76,12 +76,7 @@ impl NavigableList for ScriptList {
 }
 
 impl ScriptList {
-    pub(in super::super) fn open_row_menu(
-        &mut self,
-        id: ScriptId,
-        position: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_row_menu(&mut self, id: ScriptId, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.row_menu = Some(RowMenu { id, position });
         cx.emit(ScriptListEvent::RowMenuOpened);
         cx.notify();

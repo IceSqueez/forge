@@ -181,7 +181,7 @@ impl TriggerCreateFlow {
         }
     }
 
-    pub(super) fn cancel_create(&mut self, cx: &mut Context<Self>) {
+    fn cancel_create(&mut self, cx: &mut Context<Self>) {
         self.stage = None;
         cx.notify();
     }

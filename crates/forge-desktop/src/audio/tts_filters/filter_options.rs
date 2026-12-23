@@ -51,7 +51,7 @@ impl OutputOpt {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum ModalStage {
     Skip,
     Blocklist,
@@ -59,7 +59,7 @@ pub(super) enum ModalStage {
     Output,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum SkipPreset {
     Url,
     Prefix,
@@ -129,7 +129,7 @@ impl SkipPreset {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum OutputPreset {
     Name,
     Emote,

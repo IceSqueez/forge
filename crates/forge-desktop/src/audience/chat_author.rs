@@ -10,8 +10,8 @@ pub(crate) enum AuthorHandle {
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct AuthorKey {
-    pub platform: PlatformId,
-    pub handle: AuthorHandle,
+    pub(crate) platform: PlatformId,
+    pub(crate) handle: AuthorHandle,
 }
 
 impl AuthorKey {

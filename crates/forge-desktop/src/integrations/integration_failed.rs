@@ -43,7 +43,7 @@ pub(crate) struct IntegrationFailedView {
     _lifecycle_observer: Subscription,
 }
 
-pub(crate) struct LiveDetailRequested(pub IntegrationId);
+pub(crate) struct LiveDetailRequested(pub(crate) IntegrationId);
 
 impl EventEmitter<NavRequested> for IntegrationFailedView {}
 
@@ -68,7 +68,7 @@ impl IntegrationFailedView {
         }
     }
 
-    pub(crate) fn retry(&mut self, cx: &mut Context<Self>) {
+    fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(slot) = self.slot.clone() else {
             return;
         };
@@ -80,7 +80,7 @@ impl IntegrationFailedView {
         );
     }
 
-    pub(crate) fn apply_retry_outcome(
+    fn apply_retry_outcome(
         &mut self,
         outcome: Result<LifecycleState, IntegrationStartError>,
         cx: &mut Context<Self>,
@@ -94,11 +94,11 @@ impl IntegrationFailedView {
         }
     }
 
-    pub(crate) fn open_live_detail(&mut self, cx: &mut Context<Self>) {
+    fn open_live_detail(&mut self, cx: &mut Context<Self>) {
         cx.emit(LiveDetailRequested(self.id.clone()));
     }
 
-    pub(crate) fn offers_sign_in(&self) -> bool {
+    fn offers_sign_in(&self) -> bool {
         self.declaration
             .as_ref()
             .is_some_and(|d| d.connection == ConnectionAffordance::Connectable)

@@ -14,7 +14,6 @@ use forge_types::PlatformId;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;
 
-#[derive(Clone, Copy)]
 enum CredentialRelease {
     SignOut,
     Reauthorize,

@@ -26,7 +26,6 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone)]
 pub(super) struct ListedRow {
     pub(super) id: TriggerInstanceId,
     pub(super) name: String,
@@ -260,7 +259,7 @@ impl TriggerList {
             .position(|&idx| self.instances.get(idx).map(|r| r.id) == Some(id))
     }
 
-    pub(super) fn find(&self, id: TriggerInstanceId) -> Option<&TriggerInstanceRow> {
+    fn find(&self, id: TriggerInstanceId) -> Option<&TriggerInstanceRow> {
         self.instances.iter().find(|i| i.id == id)
     }
 
@@ -305,7 +304,7 @@ impl TriggerList {
             .unwrap_or_else(|| kind_id.to_owned())
     }
 
-    pub(super) fn rebuild_visible(&mut self) {
+    fn rebuild_visible(&mut self) {
         let visible: Vec<usize> = self
             .instances
             .iter()
@@ -346,7 +345,7 @@ impl TriggerList {
             || self.search.matches(&self.kind_label(&instance.kind_id))
     }
 
-    pub(super) fn on_search_event(
+    fn on_search_event(
         &mut self,
         _field: Entity<TextInput>,
         event: &InputEvent,

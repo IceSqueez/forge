@@ -29,15 +29,15 @@ const FOOTER_GAP: Pixels = px(8.0);
 const TEST_HEIGHT: Rems = design_rems(32.0);
 
 pub(crate) struct WebhookModalLaunch {
-    pub original_name: Option<String>,
-    pub name: String,
-    pub url: String,
+    pub(crate) original_name: Option<String>,
+    pub(crate) name: String,
+    pub(crate) url: String,
 }
 
 pub(crate) struct WebhookDraft {
-    pub original_name: Option<String>,
-    pub name: String,
-    pub url: String,
+    pub(crate) original_name: Option<String>,
+    pub(crate) name: String,
+    pub(crate) url: String,
 }
 
 pub(crate) enum DiscordWebhookModalEvent {

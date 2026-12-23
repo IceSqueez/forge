@@ -31,7 +31,7 @@ use forge_runtime::IntegrationStartError;
 
 mod view;
 
-pub(super) type TwitchFlowHandle = Arc<tokio::sync::Mutex<Option<TwitchAuthFlow>>>;
+type TwitchFlowHandle = Arc<tokio::sync::Mutex<Option<TwitchAuthFlow>>>;
 
 const CLIENT_ID_LOG_PREFIX_CHARS: usize = 6;
 const COPY_FLIP: Duration = Duration::from_millis(1400);
@@ -73,11 +73,11 @@ impl DeviceCodeData {
     }
 }
 
-pub(super) struct TwitchDeviceState {
+struct TwitchDeviceState {
     phase: TwitchDevicePhase,
     code: Option<DeviceCodeData>,
     copied: bool,
-    pub(super) cancel: CancellationToken,
+    cancel: CancellationToken,
     error: Option<String>,
 }
 

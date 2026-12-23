@@ -55,8 +55,8 @@ impl ScreenShortcutsHandle {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ToggleReturn {
-    pub toggled: Screen,
-    pub back_to: Screen,
+    pub(crate) toggled: Screen,
+    pub(crate) back_to: Screen,
 }
 
 pub(crate) fn toggle_destination(

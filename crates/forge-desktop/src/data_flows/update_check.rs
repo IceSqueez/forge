@@ -25,7 +25,7 @@ pub(crate) enum UpdatePlan {
     Offer,
 }
 
-pub(crate) fn plan_update(
+fn plan_update(
     current: &str,
     latest: &str,
     installable: bool,
@@ -52,19 +52,19 @@ pub(crate) fn plan_update(
     })
 }
 
-pub(crate) fn display_version(raw: &str) -> String {
+fn display_version(raw: &str) -> String {
     let trimmed = raw.trim();
     trimmed.strip_prefix('v').unwrap_or(trimmed).to_owned()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FoundUpdate {
+#[derive(Debug)]
+enum FoundUpdate {
     Signed(UpdateOffer),
     Unsigned(PublishedRelease),
 }
 
 impl FoundUpdate {
-    pub(crate) fn version(&self) -> String {
+    fn version(&self) -> String {
         match self {
             FoundUpdate::Signed(offer) => offer.version.to_string(),
             FoundUpdate::Unsigned(release) => display_version(&release.tag),
@@ -72,7 +72,7 @@ impl FoundUpdate {
     }
 }
 
-pub(crate) fn update_candidate(
+fn update_candidate(
     found: FoundUpdate,
     install: &InstallKind,
     platform: Option<Platform>,
@@ -102,8 +102,8 @@ pub(crate) fn update_candidate(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CheckOutcome {
+#[derive(Debug)]
+enum CheckOutcome {
     Found(FoundUpdate),
     UpToDate,
     Failed,

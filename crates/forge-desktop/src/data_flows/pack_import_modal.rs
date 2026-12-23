@@ -46,11 +46,11 @@ pub(crate) enum PackImportModalEvent {
     Cancelled,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct PackHeader {
-    pub name: String,
-    pub author: String,
-    pub description: String,
+    name: String,
+    author: String,
+    description: String,
 }
 
 impl PackHeader {
@@ -63,12 +63,12 @@ impl PackHeader {
     }
 }
 
-pub(crate) struct KindGroup<'a> {
-    pub kind: PackItemKind,
-    pub items: Vec<(usize, &'a PackPlanItem)>,
+struct KindGroup<'a> {
+    kind: PackItemKind,
+    items: Vec<(usize, &'a PackPlanItem)>,
 }
 
-pub(crate) fn grouped_items(plan: &PackImportPlan) -> Vec<KindGroup<'_>> {
+fn grouped_items(plan: &PackImportPlan) -> Vec<KindGroup<'_>> {
     KIND_ORDER
         .iter()
         .filter_map(|kind| {
@@ -270,12 +270,7 @@ impl PackImportModal {
         self.applying
     }
 
-    pub(crate) fn choose(
-        &mut self,
-        key: &PackItemKey,
-        resolution: PackResolution,
-        cx: &mut Context<Self>,
-    ) {
+    fn choose(&mut self, key: &PackItemKey, resolution: PackResolution, cx: &mut Context<Self>) {
         if self.applying {
             return;
         }

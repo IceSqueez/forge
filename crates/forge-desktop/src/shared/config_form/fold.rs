@@ -341,11 +341,11 @@ pub(crate) fn fold_config_field<V: 'static>(
     out.push(field);
 }
 
-pub(crate) fn optional_shares_key(key: &str, inner: &FormField) -> bool {
+fn optional_shares_key(key: &str, inner: &FormField) -> bool {
     key == inner.key()
 }
 
-pub(crate) fn optional_gate_seed(key: &str, inner: &FormField, config: &FieldConfig) -> bool {
+fn optional_gate_seed(key: &str, inner: &FormField, config: &FieldConfig) -> bool {
     let stored = config.get(key);
     if optional_shares_key(key, inner) {
         stored.is_some_and(|value| !matches!(value, Variant::Bool(_)))
@@ -368,7 +368,7 @@ fn optional_inner_seed<'a>(
     }
 }
 
-pub(super) fn read_int(config: &FieldConfig, key: &str) -> Option<i64> {
+fn read_int(config: &FieldConfig, key: &str) -> Option<i64> {
     match config.get(key) {
         Some(Variant::Int(number)) => Some(*number),
         _ => None,
@@ -476,7 +476,7 @@ fn subscribe_input<V: 'static>(
     }
 }
 
-pub(super) fn integer_text_invalid(text: &str, range: &RangeInclusive<i64>) -> bool {
+fn integer_text_invalid(text: &str, range: &RangeInclusive<i64>) -> bool {
     int_entry_invalid(text, *range.start(), *range.end(), false)
 }
 
@@ -634,7 +634,7 @@ fn build_config_code<V: 'static>(
     }
 }
 
-pub(crate) fn code_field_editor<V: 'static>(
+fn code_field_editor<V: 'static>(
     language: CodeLanguage,
     kind: CodeKind,
     seed: String,

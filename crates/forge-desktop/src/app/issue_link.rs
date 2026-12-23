@@ -3,12 +3,12 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use crate::app::crash_record::CrashRecord;
 
 pub(crate) const ISSUE_URL_MAX_BYTES: usize = 8 * 1024;
-pub(crate) const CRASH_TEMPLATE: &str = "crash.yml";
-pub(crate) const BUG_TEMPLATE: &str = "bug_report.yml";
+const CRASH_TEMPLATE: &str = "crash.yml";
+const BUG_TEMPLATE: &str = "bug_report.yml";
 pub(crate) const FIELD_VERSION: &str = "version";
-pub(crate) const FIELD_CRASH: &str = "crash";
-pub(crate) const FIELD_SYSTEM_INFO: &str = "system-info";
-pub(crate) const FIELD_BACKTRACE: &str = "backtrace";
+const FIELD_CRASH: &str = "crash";
+const FIELD_SYSTEM_INFO: &str = "system-info";
+const FIELD_BACKTRACE: &str = "backtrace";
 pub(crate) const CRASH_REPORT_FILE_NAME: &str = "crash.txt";
 pub(crate) const SYSTEM_INFO_FILE_NAME: &str = "system-info.txt";
 
@@ -20,15 +20,15 @@ const TRIM_ORDER: [(&str, &str); 2] = [
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct IssueField {
-    pub id: &'static str,
-    pub value: String,
+    pub(crate) id: &'static str,
+    pub(crate) value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct IssueForm {
-    pub template: &'static str,
-    pub title: Option<String>,
-    pub fields: Vec<IssueField>,
+    template: &'static str,
+    title: Option<String>,
+    pub(crate) fields: Vec<IssueField>,
 }
 
 impl IssueForm {
@@ -180,17 +180,17 @@ fn trim_to_free(value: &mut String, excess_encoded_bytes: usize, full_text_file:
     value.push_str(&marker);
 }
 
-pub(crate) fn field_truncated_marker(full_text_file: &str) -> String {
+fn field_truncated_marker(full_text_file: &str) -> String {
     format!("... [truncated - the full text is in {full_text_file} in the saved report folder]")
 }
 
-pub(crate) fn backtrace_truncated_marker() -> String {
+fn backtrace_truncated_marker() -> String {
     format!(
         "... [backtrace truncated - the full text is in {CRASH_REPORT_FILE_NAME} in the saved report folder]"
     )
 }
 
-pub(crate) fn encode(text: &str) -> String {
+fn encode(text: &str) -> String {
     utf8_percent_encode(text, NON_ALPHANUMERIC).to_string()
 }
 

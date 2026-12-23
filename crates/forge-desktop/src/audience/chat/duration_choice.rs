@@ -8,13 +8,13 @@ use forge_host::integration_catalog::timeout_range;
 use forge_types::PlatformId;
 use gpui::{AnyElement, App, Context, FocusHandle, Pixels, Point, Window, prelude::*};
 
-pub(super) struct DurationRequest {
-    pub(super) target: ViewerTarget,
-    pub(super) position: Point<Pixels>,
+struct DurationRequest {
+    target: ViewerTarget,
+    position: Point<Pixels>,
 }
 
 pub(super) struct DurationChoice {
-    pub(super) request: Option<DurationRequest>,
+    request: Option<DurationRequest>,
     focus: FocusHandle,
     focus_restore: Option<FocusHandle>,
 }
@@ -57,7 +57,7 @@ fn timeout_ceiling(target: &ViewerTarget) -> Option<i64> {
         .then_some(max_seconds)
 }
 
-pub(super) fn timeout_limit_hint(platform: PlatformId) -> String {
+fn timeout_limit_hint(platform: PlatformId) -> String {
     let limit = fmt_duration(timeout_range(platform).max_seconds());
     match platform {
         PlatformId::YouTube => tr!("chat_timeout_limit_forge", limit = limit),
@@ -80,7 +80,7 @@ impl ChatModeration {
         cx.notify();
     }
 
-    pub(super) fn close_duration(&mut self, cx: &mut Context<Self>) {
+    fn close_duration(&mut self, cx: &mut Context<Self>) {
         if self.duration.request.take().is_some() {
             cx.notify();
         }

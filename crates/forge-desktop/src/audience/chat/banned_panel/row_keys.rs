@@ -9,7 +9,7 @@ use super::BannedPanel;
 use super::ban_group::{BanRow, GroupStatus};
 use crate::app::navigable_list::{ListStep, NavigableList};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum BanCursor {
     Viewer {
         platform: PlatformId,
@@ -60,7 +60,7 @@ impl NavigableList for BannedPanel {
 }
 
 impl BannedPanel {
-    pub(super) fn cursor_rows(&self) -> Vec<BanCursor> {
+    fn cursor_rows(&self) -> Vec<BanCursor> {
         let mut rows = Vec::new();
         for group in &self.groups {
             let platform = group.platform;

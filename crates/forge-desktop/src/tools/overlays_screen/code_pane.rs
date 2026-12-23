@@ -74,15 +74,15 @@ pub(super) enum CodeEvent {
 }
 
 #[derive(Default)]
-pub(super) struct CodeTarget {
-    pub(super) selected: Option<OverlayId>,
-    pub(super) overrides: Vec<String>,
-    pub(super) active: bool,
+struct CodeTarget {
+    selected: Option<OverlayId>,
+    overrides: Vec<String>,
+    active: bool,
 }
 
-pub(super) struct CodeStageFacts {
-    pub(super) accent: Rgba,
-    pub(super) served_path: String,
+struct CodeStageFacts {
+    accent: Rgba,
+    served_path: String,
 }
 
 pub(super) struct CodeServices {
@@ -166,7 +166,7 @@ fn element_id(prefix: &str, file: &str) -> SharedString {
 }
 
 impl OverlayCodeEditor {
-    pub(super) fn file(&self) -> &'static str {
+    fn file(&self) -> &'static str {
         self.file
     }
 
@@ -174,7 +174,7 @@ impl OverlayCodeEditor {
         self.editor.read(cx).content().to_owned()
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
+    fn is_dirty(&self, cx: &App) -> bool {
         let editor = self.editor.read(cx);
         self.open
             .as_ref()
@@ -208,7 +208,7 @@ impl OverlayCodeEditor {
         self.revision += 1;
     }
 
-    pub(super) fn retarget(&mut self, target: CodeTarget, cx: &mut Context<Self>) {
+    fn retarget(&mut self, target: CodeTarget, cx: &mut Context<Self>) {
         self.target = target;
         self.sync_source(cx);
     }
@@ -394,7 +394,7 @@ impl OverlayCodeEditor {
         cx.notify();
     }
 
-    pub(super) fn request_leave(&mut self, intent: LeaveIntent, cx: &mut Context<Self>) {
+    fn request_leave(&mut self, intent: LeaveIntent, cx: &mut Context<Self>) {
         self.pending_leave.request(intent);
         cx.notify();
     }
@@ -425,7 +425,7 @@ impl OverlayCodeEditor {
         }
     }
 
-    pub(super) fn render_code_stage(
+    fn render_code_stage(
         &self,
         facts: CodeStageFacts,
         palette: &ForgePalette,
@@ -686,7 +686,7 @@ impl OverlayCodeEditor {
             .into_any_element()
     }
 
-    pub(super) fn render_code_confirms(
+    fn render_code_confirms(
         &self,
         palette: &ForgePalette,
         cx: &mut Context<Self>,

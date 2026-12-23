@@ -12,9 +12,9 @@ use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 
 pub(crate) struct Chrome {
-    pub titlebar: Entity<TitleBar>,
-    pub sidebar: Entity<SidebarNav>,
-    pub footer: Entity<Footer>,
+    pub(crate) titlebar: Entity<TitleBar>,
+    pub(crate) sidebar: Entity<SidebarNav>,
+    pub(crate) footer: Entity<Footer>,
 }
 
 impl Chrome {

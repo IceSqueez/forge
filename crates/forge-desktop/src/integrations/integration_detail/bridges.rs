@@ -19,8 +19,8 @@ const VIEWER_RING_CAP: usize = 256;
 const VIEWER_RING_SLACK: Duration = Duration::from_secs(60);
 const TOKEN_COUNTDOWN_REPAINT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum DetailChange {
+#[derive(Debug, Clone, Copy)]
+enum DetailChange {
     Content,
     Status,
     QuickActions,
@@ -114,7 +114,7 @@ impl IntegrationDetail {
         })
     }
 
-    pub(super) fn apply_change(&mut self, change: DetailChange, cx: &mut Context<Self>) {
+    fn apply_change(&mut self, change: DetailChange, cx: &mut Context<Self>) {
         match change {
             DetailChange::Content => self.refresh_content(cx),
             DetailChange::Status | DetailChange::QuickActions => self.reload(cx),
@@ -168,7 +168,7 @@ impl IntegrationDetail {
         self.refresh_health_display();
     }
 
-    pub(super) fn push_viewer_sample(&mut self, count: u64, now: Instant) {
+    fn push_viewer_sample(&mut self, count: u64, now: Instant) {
         self.live.viewer_samples.push_back((now, count));
         while self.live.viewer_samples.len() > VIEWER_RING_CAP {
             self.live.viewer_samples.pop_front();

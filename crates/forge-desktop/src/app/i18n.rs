@@ -83,7 +83,7 @@ pub(crate) fn catalog_language(lang: Language) -> CatalogLanguage {
     language_profile(lang).catalog
 }
 
-pub(crate) fn startup_region(os_locale: Option<&str>, lang: Language) -> Region {
+fn startup_region(os_locale: Option<&str>, lang: Language) -> Region {
     os_locale
         .and_then(Region::from_locale_tag)
         .unwrap_or_else(|| Region::for_language(catalog_language(lang)))

@@ -19,7 +19,7 @@ use super::property_panel::{
 use crate::app::async_bridge;
 use crate::audio::engine_voice_choices::engine_voice_options;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum EditorMode {
     Design,
     Code,

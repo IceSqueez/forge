@@ -9,14 +9,14 @@ use tokio::runtime::Handle;
 
 use crate::app::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 
-pub(super) const MAX_CUSTOM_ACCENTS: usize = 24;
+const MAX_CUSTOM_ACCENTS: usize = 24;
 
 pub(super) fn normalized_accent(typed: &str) -> Option<String> {
     let color = typed.trim().to_ascii_lowercase();
     hex_color_channels(&color).map(|_| color)
 }
 
-pub(super) fn with_accent(colors: &[String], color: &str) -> Vec<String> {
+fn with_accent(colors: &[String], color: &str) -> Vec<String> {
     let kept = colors.iter().filter(|known| *known != color).cloned();
     let mut next: Vec<String> = kept.collect();
     next.push(color.to_owned());
@@ -33,7 +33,7 @@ pub(super) fn without_accent(colors: &[String], color: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn known_accents(stored: Vec<String>) -> Vec<String> {
+fn known_accents(stored: Vec<String>) -> Vec<String> {
     stored.iter().fold(Vec::new(), |known, typed| {
         normalized_accent(typed).map_or(known.clone(), |color| with_accent(&known, &color))
     })

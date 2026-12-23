@@ -138,7 +138,7 @@ pub(super) fn offered_colors(key: &str, saved: &[String], selected: &str) -> Vec
     offered
 }
 
-pub(super) fn background_choice(stored: &str) -> String {
+fn background_choice(stored: &str) -> String {
     normalized_accent(stored).unwrap_or_else(|| DEFAULT_BACKGROUND_COLOR.to_owned())
 }
 
@@ -196,7 +196,7 @@ impl OverlayPropertyPanel {
         }
     }
 
-    pub(super) fn add_typed_color(&mut self, key: &'static str, cx: &mut Context<Self>) {
+    fn add_typed_color(&mut self, key: &'static str, cx: &mut Context<Self>) {
         let Some(input) = self.colors.entry(key).map(|entry| entry.input.clone()) else {
             return;
         };
@@ -213,7 +213,7 @@ impl OverlayPropertyPanel {
         }
     }
 
-    pub(super) fn remove_color(&mut self, key: &str, color: &str, cx: &mut Context<Self>) {
+    fn remove_color(&mut self, key: &str, color: &str, cx: &mut Context<Self>) {
         if self.removable_color(key, color) {
             cx.emit(AccentListEdit::Remove(color.to_owned()));
         }
@@ -238,7 +238,7 @@ impl OverlayPropertyPanel {
         cx.notify();
     }
 
-    pub(super) fn removable_color(&self, key: &str, color: &str) -> bool {
+    fn removable_color(&self, key: &str, color: &str) -> bool {
         self.colors.is_saved(color) && !is_preset(key, color)
     }
 

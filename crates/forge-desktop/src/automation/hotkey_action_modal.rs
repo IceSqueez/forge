@@ -42,18 +42,18 @@ const FOOTER_GAP: Pixels = px(8.0);
 const FOOTER_HINT_FS: Rems = FONT_META;
 
 pub(crate) struct ActionModalLaunch {
-    pub instance_id: Option<TriggerInstanceId>,
-    pub combo: String,
-    pub edge: HotkeyEdge,
-    pub locked_edge: Option<HotkeyEdge>,
-    pub linked_action: Option<ActionId>,
+    pub(crate) instance_id: Option<TriggerInstanceId>,
+    pub(crate) combo: String,
+    pub(crate) edge: HotkeyEdge,
+    pub(crate) locked_edge: Option<HotkeyEdge>,
+    pub(crate) linked_action: Option<ActionId>,
 }
 
 pub(crate) struct BindingDraft {
-    pub instance_id: Option<TriggerInstanceId>,
-    pub combo: String,
-    pub edge: HotkeyEdge,
-    pub action_id: ActionId,
+    pub(crate) instance_id: Option<TriggerInstanceId>,
+    pub(crate) combo: String,
+    pub(crate) edge: HotkeyEdge,
+    pub(crate) action_id: ActionId,
 }
 
 pub(crate) enum HotkeyActionModalEvent {

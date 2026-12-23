@@ -38,7 +38,7 @@ use crate::audience::chat_feed::ChatFeed;
 use crate::audience::home_stats::HomeStats;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::limitation_banners::LimitationBanners;
-pub(crate) use composer::ChatComposer;
+use composer::ChatComposer;
 use forge_components::drive_overlay_focus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ForgePalette, Spacing, TextInput, page_frame, spacing, tr,
@@ -54,13 +54,12 @@ const DRAWER_WIDTH: Pixels = px(320.0);
 const VIEWER_REFRESH: Duration = Duration::from_secs(15);
 const INFINITY_GLYPH: &str = "\u{221e}";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum PlatformFilter {
     All,
     Single(PlatformId),
 }
 
-#[derive(Clone)]
 struct UserMenuTarget {
     position: Point<Pixels>,
     viewer: ViewerTarget,

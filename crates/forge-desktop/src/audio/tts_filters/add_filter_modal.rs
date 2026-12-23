@@ -25,7 +25,7 @@ const REPLACE_TABS_PAD: gpui::Rems = design_rems(2.0);
 
 const MODAL_W: gpui::Rems = design_rems(480.0);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum ReplaceKind {
     Text,
     Regex,
@@ -58,12 +58,12 @@ pub(super) enum AddFilterEvent {
 }
 
 pub(super) struct AddFilterModal {
-    pub(super) stage: ModalStage,
+    stage: ModalStage,
     skip_preset: SkipPreset,
     output_preset: OutputPreset,
-    pub(super) param: Entity<TextInput>,
+    param: Entity<TextInput>,
     blocklist_words: Entity<TextArea>,
-    pub(super) blocklist_mode: BlocklistMode,
+    blocklist_mode: BlocklistMode,
     replace_kind: ReplaceKind,
     pub(super) replace_from: Entity<TextInput>,
     replace_to: Entity<TextInput>,
@@ -140,7 +140,7 @@ impl AddFilterModal {
         cx.notify();
     }
 
-    pub(super) fn set_blocklist_mode(&mut self, mode: BlocklistMode, cx: &mut Context<Self>) {
+    fn set_blocklist_mode(&mut self, mode: BlocklistMode, cx: &mut Context<Self>) {
         self.blocklist_mode = mode;
         cx.notify();
     }

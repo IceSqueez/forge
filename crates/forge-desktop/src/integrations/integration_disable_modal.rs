@@ -46,9 +46,9 @@ const CONFIRM_SIZE: Rems = FONT_XS;
 const CONFIRM_ICON: Rems = design_rems(12.0);
 
 pub(crate) struct DisablePrompt {
-    pub name: &'static str,
-    pub references: IntegrationReferences,
-    pub references_known: bool,
+    pub(crate) name: &'static str,
+    pub(crate) references: IntegrationReferences,
+    pub(crate) references_known: bool,
 }
 
 struct Emphasis {

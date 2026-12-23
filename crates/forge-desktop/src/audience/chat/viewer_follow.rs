@@ -13,12 +13,12 @@ use crate::audience::chat_drawer::{DASH, displayed_viewer};
 use forge_host::integration_catalog::chat_limits;
 use forge_host::integrations::BuiltinRegistry;
 
-pub(crate) struct FollowRequest {
-    pub builtin: IntegrationId,
-    pub viewer_id: SharedString,
+struct FollowRequest {
+    builtin: IntegrationId,
+    viewer_id: SharedString,
 }
 
-pub(crate) fn follow_request(key: &AuthorKey) -> Option<FollowRequest> {
+fn follow_request(key: &AuthorKey) -> Option<FollowRequest> {
     let AuthorHandle::ViewerId(viewer_id) = &key.handle else {
         return None;
     };
@@ -28,7 +28,7 @@ pub(crate) fn follow_request(key: &AuthorKey) -> Option<FollowRequest> {
     })
 }
 
-pub(crate) fn shows_follow(platform: PlatformId) -> bool {
+fn shows_follow(platform: PlatformId) -> bool {
     chat_limits(platform).follow_lookup
 }
 
@@ -81,7 +81,7 @@ impl DisplayedFollow {
         }
     }
 
-    pub(crate) fn retarget(&mut self, viewer: Option<AuthorKey>) -> bool {
+    fn retarget(&mut self, viewer: Option<AuthorKey>) -> bool {
         if self.viewer == viewer {
             return false;
         }
@@ -90,7 +90,7 @@ impl DisplayedFollow {
         true
     }
 
-    pub(crate) fn settle(&mut self, key: &AuthorKey, status: Option<FollowStatus>) -> bool {
+    fn settle(&mut self, key: &AuthorKey, status: Option<FollowStatus>) -> bool {
         if self.viewer.as_ref() != Some(key) || self.status == status {
             return false;
         }

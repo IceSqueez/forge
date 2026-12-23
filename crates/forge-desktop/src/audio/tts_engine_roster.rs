@@ -4,9 +4,9 @@ use forge_speech_types::{TtsVoice, VoiceGender};
 use forge_tts_core::{EngineClass, engine_display_name};
 
 pub(crate) struct RosterEngine {
-    pub id: String,
-    pub name: String,
-    pub class: EngineClass,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) class: EngineClass,
 }
 
 pub(crate) fn load_engine_roster(speak: Option<&SpeakQueueHandle>) -> Vec<RosterEngine> {

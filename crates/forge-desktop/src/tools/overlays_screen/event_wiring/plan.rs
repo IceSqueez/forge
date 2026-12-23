@@ -17,10 +17,10 @@ use crate::shared::config_field_label::{field_label, field_placeholder};
 const SUGGESTED_SCOPE: &str = "suggested";
 
 pub(super) struct FeedRow {
-    pub action_id: ActionId,
-    pub action_name: String,
-    pub action_enabled: bool,
-    pub trigger_labels: Vec<String>,
+    pub(crate) action_id: ActionId,
+    pub(crate) action_name: String,
+    pub(crate) action_enabled: bool,
+    trigger_labels: Vec<String>,
 }
 
 pub(super) enum ActionRecord {
@@ -34,16 +34,16 @@ pub(super) enum TriggerRecord {
 }
 
 pub(super) struct WiringDraft {
-    pub action: ActionRecord,
-    pub trigger: TriggerRecord,
-    pub plan: OverlayWiringPlan,
+    pub(crate) action: ActionRecord,
+    pub(crate) trigger: TriggerRecord,
+    pub(crate) plan: OverlayWiringPlan,
 }
 
 pub(super) struct WordingSpec {
-    pub key: String,
-    pub label: String,
-    pub placeholder: String,
-    pub seed: String,
+    pub(crate) key: String,
+    pub(crate) label: String,
+    pub(crate) placeholder: String,
+    pub(crate) seed: String,
 }
 
 pub(super) fn feed_rows(feeds: Vec<OverlayFeed>, registry: &TriggerRegistry) -> Vec<FeedRow> {

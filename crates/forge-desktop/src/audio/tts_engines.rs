@@ -68,7 +68,7 @@ struct ParamsSave {
     params: EngineParams,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 enum Selection {
     None,
     Engine(usize),

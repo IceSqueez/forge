@@ -9,15 +9,15 @@ use crate::app::i18n::{
 };
 
 pub(crate) struct LocaleState {
-    pub language: Language,
-    pub formats: DisplayFormatChoices,
+    pub(crate) language: Language,
+    pub(crate) formats: DisplayFormatChoices,
 }
 
 impl Global for LocaleState {}
 
 pub(crate) struct LanguageSinks<'a> {
-    pub anonymous_donor: &'a Shared<String>,
-    pub date_names: &'a DateNamesHandle,
+    pub(crate) anonymous_donor: &'a Shared<String>,
+    pub(crate) date_names: &'a DateNamesHandle,
 }
 
 fn locale_state(cx: &mut App) -> &mut LocaleState {

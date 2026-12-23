@@ -51,9 +51,9 @@ const RAIL_DISABLED_GLYPH: Rems = design_rems(10.0);
 
 pub(crate) struct RunHistoryDismissed;
 
-pub(crate) struct RunHistoryOpenIntegration(pub IntegrationId);
+pub(crate) struct RunHistoryOpenIntegration(pub(crate) IntegrationId);
 
-pub(crate) fn disabled_integration_of(ctx: &ExecutionContext) -> Option<&IntegrationId> {
+fn disabled_integration_of(ctx: &ExecutionContext) -> Option<&IntegrationId> {
     ctx.telemetry.iter().find_map(|step| match &step.outcome {
         SubActionOutcome::IntegrationDisabled(integration) => Some(integration),
         _ => None,
@@ -653,7 +653,6 @@ impl RunHistoryModal {
         cx: &mut Context<Self>,
     ) -> Div {
         let density = cx.density();
-        let _nested = step.is_nested();
         let marker = step.position.top_level().map_or_else(
             || tr!("action_editor_run_history_step_nested"),
             |index| format!("#{}", index + 1),

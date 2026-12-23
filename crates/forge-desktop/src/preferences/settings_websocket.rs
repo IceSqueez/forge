@@ -42,7 +42,7 @@ enum TokenRegenerateNote {
     RestoreFailed(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 enum AfterSave {
     Nothing,
     ReloadServer,

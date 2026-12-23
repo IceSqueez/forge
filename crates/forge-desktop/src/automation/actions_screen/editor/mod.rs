@@ -29,13 +29,13 @@ mod step_scope;
 mod step_settings_detail;
 mod sub_form;
 mod test_launch;
-pub(in crate::automation::actions_screen) mod trigger_fill;
+mod trigger_fill;
 mod trigger_list;
 mod trigger_picker;
 
 pub(in crate::automation::actions_screen) use action_writes::{ActionSettings, ActionWrite};
 pub(crate) use step_presentation::parse_variable_segments;
-pub(super) use step_presentation::step_card_detail;
+use step_presentation::step_card_detail;
 pub(crate) use step_presentation::{StepGroup, UNKNOWN_STEP_ICON, step_glyph};
 
 use cards::inline_warning_card;
@@ -268,18 +268,14 @@ impl ActionEditor {
             .collect()
     }
 
-    pub(super) fn current_chain(&self) -> Vec<nav::ChainItem> {
+    fn current_chain(&self) -> Vec<nav::ChainItem> {
         match &self.detail {
             Some(detail) => nav::resolve_chain(&detail.action.sub_actions, &self.nav_path),
             None => Vec::new(),
         }
     }
 
-    pub(super) fn render_editor_pane(
-        &self,
-        palette: &ForgePalette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_editor_pane(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
         let density = cx.density();
         match (self.selected, self.detail.as_ref()) {
             (Some(sel), Some(detail)) if detail.action.id == sel => {
@@ -338,7 +334,7 @@ impl ActionEditor {
             .into_any_element()
     }
 
-    pub(super) fn overlay_order_at_risk(&self, action: &Action) -> bool {
+    fn overlay_order_at_risk(&self, action: &Action) -> bool {
         (action.concurrent
             || self
                 .concurrent_queue_ids

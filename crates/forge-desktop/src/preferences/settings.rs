@@ -64,7 +64,7 @@ pub(crate) const NAV_WIDTH: Pixels = px(210.0);
 pub(crate) const PANE_MIN_WIDTH: Pixels = px(360.0);
 const NAV_RAIL_BELOW: Pixels = px(720.0);
 
-pub(crate) fn settings_nav_uses_rail(viewport_design_width: Pixels) -> bool {
+fn settings_nav_uses_rail(viewport_design_width: Pixels) -> bool {
     viewport_design_width < NAV_RAIL_BELOW
 }
 
@@ -196,7 +196,7 @@ pub(crate) struct SettingsView {
     font_picker: Option<FontPicker>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum FontTarget {
     Body,
     Mono,

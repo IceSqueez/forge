@@ -18,19 +18,19 @@ pub(crate) use forge_storage::DEFAULT_CHAT_HISTORY_DISPLAY_LIMIT as DEFAULT_DISP
 
 #[derive(Clone, Debug)]
 pub(crate) struct ChatMessage {
-    pub id: SharedString,
-    pub event_id: EventId,
-    pub received_at: OffsetDateTime,
-    pub platform: PlatformId,
-    pub badges: Vec<BadgeKind>,
-    pub username: SharedString,
-    pub author_id: Option<SharedString>,
-    pub author_color: Option<Rgba>,
-    pub body: ChatBody,
-    pub is_event: bool,
-    pub is_bot: bool,
-    pub moderated: bool,
-    pub reply: Option<(SharedString, SharedString)>,
+    pub(crate) id: SharedString,
+    pub(crate) event_id: EventId,
+    pub(crate) received_at: OffsetDateTime,
+    pub(crate) platform: PlatformId,
+    pub(crate) badges: Vec<BadgeKind>,
+    pub(crate) username: SharedString,
+    pub(crate) author_id: Option<SharedString>,
+    pub(crate) author_color: Option<Rgba>,
+    pub(crate) body: ChatBody,
+    pub(crate) is_event: bool,
+    pub(crate) is_bot: bool,
+    pub(crate) moderated: bool,
+    pub(crate) reply: Option<(SharedString, SharedString)>,
 }
 
 impl ChatMessage {
@@ -76,11 +76,11 @@ impl ChatMessage {
 
 #[derive(Clone, Debug)]
 pub(crate) struct AuthorActivity {
-    pub name: SharedString,
-    pub message_count: usize,
-    pub last_seq: u64,
-    pub role: Option<BadgeKind>,
-    pub last_received_at: OffsetDateTime,
+    pub(crate) name: SharedString,
+    pub(crate) message_count: usize,
+    pub(crate) last_seq: u64,
+    pub(crate) role: Option<BadgeKind>,
+    pub(crate) last_received_at: OffsetDateTime,
 }
 
 #[derive(Default)]
@@ -156,8 +156,8 @@ impl AuthorIndex {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FeedGap {
-    pub messages: u64,
-    pub events: u64,
+    pub(crate) messages: u64,
+    pub(crate) events: u64,
 }
 
 impl FeedGap {
@@ -364,7 +364,7 @@ impl ChatFeed {
         event.source.to_platform_id().is_some() && event.payload.get(ChatPayload::KEY).is_some()
     }
 
-    pub(crate) fn set_triggered(&mut self, event_id: EventId, action_name: &str) -> bool {
+    fn set_triggered(&mut self, event_id: EventId, action_name: &str) -> bool {
         let Some(message) = self
             .messages
             .iter_mut()
@@ -384,7 +384,7 @@ impl ChatFeed {
         }
     }
 
-    pub(crate) fn mark_command(&mut self, event_id: EventId, command: &str) -> bool {
+    fn mark_command(&mut self, event_id: EventId, command: &str) -> bool {
         let Some(message) = self
             .messages
             .iter_mut()
@@ -411,17 +411,13 @@ impl ChatFeed {
         self.moderate_where(|m| m.platform == platform && m.id == msg_id)
     }
 
-    pub(crate) fn mark_user(
-        &mut self,
-        platform: PlatformId,
-        removal: &ChatModerationAction,
-    ) -> bool {
+    fn mark_user(&mut self, platform: PlatformId, removal: &ChatModerationAction) -> bool {
         self.moderate_where(|m| {
             m.platform == platform && removal.removes_author(m.author_id.as_deref(), &m.username)
         })
     }
 
-    pub(crate) fn clear_platform(&mut self, platform: PlatformId) -> bool {
+    fn clear_platform(&mut self, platform: PlatformId) -> bool {
         self.moderate_where(|m| m.platform == platform)
     }
 
@@ -436,7 +432,7 @@ impl ChatFeed {
         changed
     }
 
-    pub(crate) fn message_from_event(event: &Event) -> Option<ChatMessage> {
+    fn message_from_event(event: &Event) -> Option<ChatMessage> {
         let source = event.source.to_platform_id()?;
         let chat_value = event.payload.get(ChatPayload::KEY)?;
         let payload: ChatPayload = serde_json::from_value(chat_value.clone()).ok()?;

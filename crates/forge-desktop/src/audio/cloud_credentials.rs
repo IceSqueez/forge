@@ -84,7 +84,7 @@ impl CloudEngineKind {
         }
     }
 
-    pub(crate) fn credential_id(self) -> &'static str {
+    fn credential_id(self) -> &'static str {
         match self {
             CloudEngineKind::Azure => AZURE_CREDENTIAL_ID,
             CloudEngineKind::ElevenLabs => ELEVENLABS_CREDENTIAL_ID,
@@ -131,7 +131,7 @@ impl CloudEngineKind {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum CredentialSlot {
     ApiKey,
     SecretKey,
@@ -236,7 +236,7 @@ pub(crate) async fn stored_region(
     Ok(parsed.region)
 }
 
-pub(crate) struct CloudEngineRegistered(pub EngineId);
+pub(crate) struct CloudEngineRegistered(pub(crate) EngineId);
 
 enum CloudCreds {
     Azure(AzureCredentials),

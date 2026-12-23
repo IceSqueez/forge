@@ -72,7 +72,6 @@ pub(crate) fn outline_icon_button(
         )
 }
 
-#[derive(Clone)]
 pub(crate) struct QuickActionServices {
     pub(crate) rt_handle: tokio::runtime::Handle,
     pub(crate) action_engine: ActionEngineHandle,

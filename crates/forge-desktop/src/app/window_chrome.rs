@@ -16,7 +16,7 @@ pub(crate) const INTEGRATED_TITLEBAR: Setting<Flag> = Setting::new(
     Verbatim,
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct TitlebarChoice {
     chosen_integrated: bool,
     launched_integrated: bool,

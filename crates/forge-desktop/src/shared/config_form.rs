@@ -60,7 +60,7 @@ const AREA_FIELD_H: Rems = design_rems(150.0);
 
 type FieldConfig = BTreeMap<String, Variant>;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(PartialEq)]
 pub(crate) enum InputFlavor {
     Text,
     Integer(RangeInclusive<i64>),
@@ -80,7 +80,7 @@ impl InputFlavor {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum EntryPolicy {
     Inline,
     OnSubmit,
@@ -88,12 +88,12 @@ pub(crate) enum EntryPolicy {
 
 #[derive(Clone, Copy)]
 pub(crate) struct FieldCapabilities<'a> {
-    pub(crate) choices: ChoiceSupport<'a>,
-    pub(crate) entry: EntryPolicy,
-    pub(crate) text_areas: bool,
-    pub(crate) sliders: bool,
-    pub(crate) swatches: bool,
-    pub(crate) output_name_keys: &'a [String],
+    choices: ChoiceSupport<'a>,
+    entry: EntryPolicy,
+    text_areas: bool,
+    sliders: bool,
+    swatches: bool,
+    output_name_keys: &'a [String],
 }
 
 impl<'a> FieldCapabilities<'a> {
@@ -256,7 +256,7 @@ impl ConfigField {
     }
 }
 
-pub(crate) type ConfigCommitHandler<V> = fn(&mut V, &InputEvent, &mut Context<V>);
+type ConfigCommitHandler<V> = fn(&mut V, &InputEvent, &mut Context<V>);
 
 type ChoiceOpener<V> = fn(&mut V, String, &mut Window, &mut Context<V>);
 

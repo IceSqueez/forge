@@ -64,7 +64,7 @@ impl ChatView {
         self
     }
 
-    pub(crate) fn platform_enabled(&self, platform: PlatformId, cx: &App) -> bool {
+    fn platform_enabled(&self, platform: PlatformId, cx: &App) -> bool {
         platform_switched_on(self.lifecycle.as_ref().map(|l| l.read(cx)), platform)
     }
 

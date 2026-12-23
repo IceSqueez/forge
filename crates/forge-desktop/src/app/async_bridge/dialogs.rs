@@ -29,8 +29,8 @@ pub(crate) fn open_external<V>(
 }
 
 pub(crate) struct DialogFilter {
-    pub name: String,
-    pub extensions: Vec<&'static str>,
+    pub(crate) name: String,
+    pub(crate) extensions: Vec<&'static str>,
 }
 
 fn file_dialog(filter: Option<DialogFilter>) -> rfd::AsyncFileDialog {

@@ -28,7 +28,7 @@ const CAPTURE_PAD_V: Pixels = px(11.0);
 const CAPTURE_GAP: Pixels = px(8.0);
 const CAPTURE_GLYPH: Rems = design_rems(14.0);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Capture {
     Off,
     Add,

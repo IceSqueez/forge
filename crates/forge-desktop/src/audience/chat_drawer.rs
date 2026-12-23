@@ -20,16 +20,15 @@ pub(crate) enum SubStatus {
     None,
 }
 
-#[derive(Clone)]
 pub(crate) struct ViewerSummary {
-    pub key: AuthorKey,
-    pub username: String,
-    pub role: Option<BadgeKind>,
-    pub message_count: u64,
-    pub last_seen_at: OffsetDateTime,
-    pub avatar_letter: char,
-    pub avatar_color: Rgba,
-    pub sub: SubStatus,
+    pub(crate) key: AuthorKey,
+    pub(crate) username: String,
+    pub(crate) role: Option<BadgeKind>,
+    pub(crate) message_count: u64,
+    last_seen_at: OffsetDateTime,
+    pub(crate) avatar_letter: char,
+    pub(crate) avatar_color: Rgba,
+    pub(crate) sub: SubStatus,
 }
 
 impl ViewerSummary {
@@ -114,7 +113,7 @@ impl ViewerDirectory {
         true
     }
 
-    pub(crate) fn get(&self, key: &AuthorKey) -> Option<&Viewer> {
+    fn get(&self, key: &AuthorKey) -> Option<&Viewer> {
         self.by_key.get(key).and_then(|ix| self.viewers.get(*ix))
     }
 }
@@ -142,10 +141,7 @@ pub(crate) fn summary_from_activity(
     }
 }
 
-pub(crate) fn enrich_with_storage(
-    mut summary: ViewerSummary,
-    viewer: Option<&Viewer>,
-) -> ViewerSummary {
+fn enrich_with_storage(mut summary: ViewerSummary, viewer: Option<&Viewer>) -> ViewerSummary {
     if let Some(v) = viewer {
         summary.last_seen_at = v.last_seen_at;
     }

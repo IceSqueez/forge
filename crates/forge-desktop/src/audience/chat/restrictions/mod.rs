@@ -267,7 +267,7 @@ impl ViewerRestrictions {
         self._reads.insert(platform, read);
     }
 
-    pub(crate) fn apply_read(
+    fn apply_read(
         &mut self,
         platform: PlatformId,
         ticket: &ReadTicket,
@@ -319,7 +319,7 @@ impl ViewerRestrictions {
         self._retries.insert(platform, retry);
     }
 
-    pub(crate) fn on_retry_due(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+    fn on_retry_due(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         self.book.keep_wanted(platform, |viewer_id| {
             self.attention.wants(platform, viewer_id)
         });
@@ -331,11 +331,7 @@ impl ViewerRestrictions {
         }
     }
 
-    pub(crate) fn apply_signals(
-        &mut self,
-        signals: Vec<RestrictionSignal>,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_signals(&mut self, signals: Vec<RestrictionSignal>, cx: &mut Context<Self>) {
         let now = self.clock.now();
         let mut reread: Vec<PlatformId> = Vec::new();
         for signal in signals {
@@ -430,7 +426,7 @@ impl ViewerRestrictions {
         self.changed(cx);
     }
 
-    pub(crate) fn forget_platform(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
+    fn forget_platform(&mut self, platform: PlatformId, cx: &mut Context<Self>) {
         self.book.forget(platform);
         self._reads.remove(&platform);
         self._retries.remove(&platform);
@@ -458,7 +454,7 @@ impl ViewerRestrictions {
         }));
     }
 
-    pub(crate) fn on_tick(&mut self, cx: &mut Context<Self>) -> bool {
+    fn on_tick(&mut self, cx: &mut Context<Self>) -> bool {
         self.book.prune(self.clock.now());
         self.ticking = self.book.counts_down();
         cx.notify();

@@ -71,7 +71,6 @@ fn push_choice_options_key(spec: &FormField, out: &mut Vec<ChoiceOptionsKey>) {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct CollectionChoices {
     options_keys: Vec<ChoiceOptionsKey>,
     popover: Option<ChoicePopover>,

@@ -15,13 +15,13 @@ const UNKNOWN_FACT: &str = "-";
 const PART_SEPARATOR: &str = ", ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RestoreScope {
-    pub replaced: Vec<BackupCategory>,
-    pub kept: Vec<BackupCategory>,
+struct RestoreScope {
+    replaced: Vec<BackupCategory>,
+    kept: Vec<BackupCategory>,
 }
 
 impl RestoreScope {
-    pub(crate) fn of(included: &[BackupCategory]) -> Option<Self> {
+    fn of(included: &[BackupCategory]) -> Option<Self> {
         let (replaced, kept): (Vec<_>, Vec<_>) = BackupCategory::ALL
             .into_iter()
             .partition(|category| included.contains(category));
@@ -37,12 +37,12 @@ fn joined_labels(categories: &[BackupCategory]) -> String {
         .join(PART_SEPARATOR)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct ConfirmFacts {
-    pub created: String,
-    pub forge_version: String,
-    pub schema: String,
-    pub scope: Option<RestoreScope>,
+    created: String,
+    forge_version: String,
+    schema: String,
+    scope: Option<RestoreScope>,
 }
 
 impl ConfirmFacts {
@@ -65,9 +65,9 @@ impl ConfirmFacts {
 }
 
 pub(crate) struct ConfirmCard<'a> {
-    pub facts: &'a ConfirmFacts,
-    pub recording: bool,
-    pub problem: Option<&'a RestoreProblem>,
+    pub(crate) facts: &'a ConfirmFacts,
+    pub(crate) recording: bool,
+    pub(crate) problem: Option<&'a RestoreProblem>,
 }
 
 pub(crate) fn fact(label: String, value: &str, palette: &ForgePalette, cx: &App) -> AnyElement {

@@ -53,7 +53,7 @@ impl Restriction {
         }
     }
 
-    pub(crate) fn of(restriction: &ViewerRestriction) -> Self {
+    fn of(restriction: &ViewerRestriction) -> Self {
         Self::Restricted {
             duration: restriction.duration,
             unban: restriction.unban,
@@ -81,11 +81,11 @@ impl Restriction {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct ReadTicket {
-    pub viewer_ids: Vec<String>,
-    pub generation: u64,
-    pub revision: u64,
+    pub(crate) viewer_ids: Vec<String>,
+    generation: u64,
+    revision: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +94,7 @@ pub(crate) struct ListingTicket {
     revision: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 struct Known {
     restriction: Restriction,
     revision: u64,

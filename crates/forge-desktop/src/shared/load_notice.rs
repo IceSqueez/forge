@@ -8,7 +8,6 @@ use gpui::{
 
 use crate::app::async_bridge::Loadable;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NoticeWidth {
     Pane,
     NarrowColumn,

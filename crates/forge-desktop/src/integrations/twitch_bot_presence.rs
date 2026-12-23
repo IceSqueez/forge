@@ -11,12 +11,6 @@ pub(crate) struct TwitchBotPresence {
     heard_live_status: bool,
 }
 
-impl Default for TwitchBotPresence {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl TwitchBotPresence {
     pub(crate) fn new() -> Self {
         Self {
@@ -35,7 +29,7 @@ impl TwitchBotPresence {
         self.moderator
     }
 
-    pub(crate) fn connected_login(&self) -> Option<&str> {
+    fn connected_login(&self) -> Option<&str> {
         match &self.status {
             BotStatus::Connected { login } => Some(login),
             BotStatus::NotConnected | BotStatus::ReauthRequired { .. } => None,
@@ -77,7 +71,7 @@ impl TwitchBotPresence {
         self.apply(status, changed.moderator)
     }
 
-    pub(crate) fn apply_seed(&mut self, status: BotStatus, moderator: BotModerator) -> bool {
+    fn apply_seed(&mut self, status: BotStatus, moderator: BotModerator) -> bool {
         !self.heard_live_status && self.apply(status, moderator)
     }
 }

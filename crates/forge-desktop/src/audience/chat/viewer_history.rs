@@ -34,7 +34,7 @@ enum HistoryState {
     Loaded,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct ListedRows {
     unsaved: usize,
     total: usize,

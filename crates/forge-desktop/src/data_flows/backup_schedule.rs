@@ -164,7 +164,7 @@ impl BackupScheduleView {
         }
     }
 
-    pub(crate) fn apply_snapshot(&mut self, snapshot: ScheduleSnapshot, cx: &mut Context<Self>) {
+    fn apply_snapshot(&mut self, snapshot: ScheduleSnapshot, cx: &mut Context<Self>) {
         self.settings = Loadable::Loaded(snapshot.settings);
         for (number, value) in snapshot.numbers {
             if let Some(field) = self.numbers.iter_mut().find(|f| f.number == number) {
@@ -196,7 +196,7 @@ impl BackupScheduleView {
         }));
     }
 
-    pub(crate) fn apply_status(&mut self, status: ScheduledBackupStatus, cx: &mut Context<Self>) {
+    fn apply_status(&mut self, status: ScheduledBackupStatus, cx: &mut Context<Self>) {
         if let Some(watch) = self.manual_run.as_mut() {
             match watch.observe(&status) {
                 ManualRunProgress::Pending => {}
@@ -271,12 +271,7 @@ impl BackupScheduleView {
         }
     }
 
-    pub(crate) fn commit_number(
-        &mut self,
-        number: ScheduleNumber,
-        text: &str,
-        cx: &mut Context<Self>,
-    ) {
+    fn commit_number(&mut self, number: ScheduleNumber, text: &str, cx: &mut Context<Self>) {
         if !self.settings.is_loaded() {
             return;
         }
@@ -321,7 +316,7 @@ impl BackupScheduleView {
         );
     }
 
-    pub(crate) fn toggle_enabled(&mut self, cx: &mut Context<Self>) {
+    fn toggle_enabled(&mut self, cx: &mut Context<Self>) {
         let Some(settings) = self.settings.loaded() else {
             return;
         };
@@ -348,7 +343,7 @@ impl BackupScheduleView {
         );
     }
 
-    pub(crate) fn toggle_category(&mut self, category: BackupCategory, cx: &mut Context<Self>) {
+    fn toggle_category(&mut self, category: BackupCategory, cx: &mut Context<Self>) {
         let Some(setting) = include_setting(category) else {
             return;
         };
@@ -382,7 +377,7 @@ impl BackupScheduleView {
         );
     }
 
-    pub(crate) fn folder_chosen(&mut self, chosen: Option<PathBuf>, cx: &mut Context<Self>) {
+    fn folder_chosen(&mut self, chosen: Option<PathBuf>, cx: &mut Context<Self>) {
         if let Some(path) = chosen {
             let Some(settings) = self.settings.loaded_mut() else {
                 return;
@@ -401,7 +396,7 @@ impl BackupScheduleView {
         cx.notify();
     }
 
-    pub(crate) fn reset_folder(&mut self, cx: &mut Context<Self>) {
+    fn reset_folder(&mut self, cx: &mut Context<Self>) {
         let Some(settings) = self.settings.loaded_mut() else {
             return;
         };
@@ -445,7 +440,7 @@ impl BackupScheduleView {
         }
     }
 
-    pub(crate) fn key_outdated(&self) -> bool {
+    fn key_outdated(&self) -> bool {
         self.settings
             .loaded()
             .and_then(|settings| settings.key.as_ref())
@@ -461,7 +456,7 @@ impl BackupScheduleView {
         }
     }
 
-    pub(crate) fn key_renewed(&mut self, key: ScheduleKey, cx: &mut Context<Self>) {
+    fn key_renewed(&mut self, key: ScheduleKey, cx: &mut Context<Self>) {
         if let Some(settings) = self.settings.loaded_mut() {
             settings.key = Some(key);
         }
@@ -515,7 +510,7 @@ impl BackupScheduleView {
         );
     }
 
-    pub(crate) fn key_finished(
+    fn key_finished(
         &mut self,
         purpose: PassphrasePurpose,
         result: Result<ScheduleKey, KeyFailure>,

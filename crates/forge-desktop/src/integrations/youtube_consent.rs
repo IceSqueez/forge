@@ -7,7 +7,7 @@ use gpui::{
     prelude::*,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum PolicyLink {
     YouTubeTerms,
     ForgePrivacy,
@@ -24,12 +24,12 @@ impl PolicyLink {
     }
 }
 
-pub(crate) struct ConsentText {
-    pub(crate) text: String,
-    pub(crate) link_ranges: [Range<usize>; 2],
+struct ConsentText {
+    text: String,
+    link_ranges: [Range<usize>; 2],
 }
 
-pub(crate) fn consent_text(
+fn consent_text(
     prefix: &str,
     terms: &str,
     joiner: &str,

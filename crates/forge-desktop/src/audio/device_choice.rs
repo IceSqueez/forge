@@ -7,13 +7,12 @@ use gpui::{AnyElement, ClickEvent, Context, ElementId, FocusHandle, prelude::*};
 
 use crate::shared::repo_failure::RepoFailure;
 
-#[derive(Clone, Copy)]
 pub(crate) enum DeviceDirection {
     Output,
     Input,
 }
 
-pub(crate) fn device_label(device: &DeviceInfo) -> String {
+fn device_label(device: &DeviceInfo) -> String {
     if device.is_default {
         tr!("widget_device_default_label", name = device.name.as_str())
     } else {

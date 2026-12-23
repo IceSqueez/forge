@@ -26,7 +26,7 @@ impl EditSubActionForm {
         self.content_watch = watched;
     }
 
-    pub(super) fn delivered_content_is_blank(&self, cx: &App) -> Option<bool> {
+    fn delivered_content_is_blank(&self, cx: &App) -> Option<bool> {
         if self.kind_id != OVERLAY_SEND_KIND_ID {
             return None;
         }

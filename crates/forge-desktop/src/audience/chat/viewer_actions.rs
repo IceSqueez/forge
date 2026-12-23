@@ -9,9 +9,9 @@ use crate::audience::chat_author::{AuthorHandle, AuthorKey};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ViewerTarget {
-    pub platform: PlatformId,
-    pub name: String,
-    pub viewer_id: Option<String>,
+    pub(crate) platform: PlatformId,
+    pub(crate) name: String,
+    pub(crate) viewer_id: Option<String>,
 }
 
 impl ViewerTarget {

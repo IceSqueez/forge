@@ -35,32 +35,32 @@ pub(super) enum SubFormTarget {
 }
 
 pub(super) struct SubFormLaunch {
-    pub kind_id: String,
-    pub target: SubFormTarget,
-    pub specs: Vec<FormField>,
-    pub output_name_keys: Vec<String>,
-    pub config: SubActionConfig,
-    pub name_value: String,
-    pub condition_value: String,
-    pub continue_on_error: bool,
-    pub kind_label: String,
-    pub icon_name: String,
-    pub group: Option<StepGroup>,
-    pub chain_len: usize,
-    pub options_seed: HashMap<String, Vec<ChoiceOption>>,
-    pub refinement: Option<FormRefinement>,
-    pub schema: Arc<dyn FormSchemaSource>,
+    pub(crate) kind_id: String,
+    pub(crate) target: SubFormTarget,
+    pub(crate) specs: Vec<FormField>,
+    pub(crate) output_name_keys: Vec<String>,
+    pub(crate) config: SubActionConfig,
+    pub(crate) name_value: String,
+    pub(crate) condition_value: String,
+    pub(crate) continue_on_error: bool,
+    pub(crate) kind_label: String,
+    pub(crate) icon_name: String,
+    pub(crate) group: Option<StepGroup>,
+    pub(crate) chain_len: usize,
+    pub(crate) options_seed: HashMap<String, Vec<ChoiceOption>>,
+    pub(crate) refinement: Option<FormRefinement>,
+    pub(crate) schema: Arc<dyn FormSchemaSource>,
 }
 
 #[derive(Clone)]
 pub(super) struct SubFormCommit {
-    pub target: SubFormTarget,
-    pub kind_id: String,
-    pub overrides: Vec<(String, Variant)>,
-    pub cleared: Vec<String>,
-    pub continue_on_error: bool,
-    pub condition: Option<String>,
-    pub label: Option<String>,
+    pub(crate) target: SubFormTarget,
+    pub(crate) kind_id: String,
+    pub(crate) overrides: Vec<(String, Variant)>,
+    pub(crate) cleared: Vec<String>,
+    pub(crate) continue_on_error: bool,
+    pub(crate) condition: Option<String>,
+    pub(crate) label: Option<String>,
 }
 
 pub(super) enum SubFormEvent {

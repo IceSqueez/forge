@@ -13,7 +13,7 @@ use crate::app::runtime_event::ClipPlayback;
 const PAD_CLAIM_LIFETIME: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
-pub(crate) struct PadPlays {
+struct PadPlays {
     awaiting_outcome: HashMap<ClipId, Instant>,
 }
 

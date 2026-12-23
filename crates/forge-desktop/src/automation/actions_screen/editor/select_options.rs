@@ -8,7 +8,7 @@ use forge_components::tr;
 use forge_host::integration_catalog::declaration_of;
 use forge_overlay::clip_reference;
 use forge_registry::FormSchemaSource;
-pub(super) use forge_registry::SOUNDBOARD_CLIP_OPTIONS_KEY as CLIP_OPTIONS_KEY;
+use forge_registry::SOUNDBOARD_CLIP_OPTIONS_KEY as CLIP_OPTIONS_KEY;
 use forge_registry::{
     ACTION_OPTIONS_KEY, GLOBAL_OPTIONS_KEY, OVERLAY_OPTIONS_KEY, OVERLAY_SOUND_OPTIONS_KEY,
     QUEUE_OPTIONS_KEY, SCRIPT_OPTIONS_KEY, TRIGGER_INSTANCE_OPTIONS_KEY,

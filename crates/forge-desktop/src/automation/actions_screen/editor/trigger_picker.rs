@@ -202,10 +202,7 @@ impl ActionEditor {
         }
     }
 
-    pub(in crate::automation::actions_screen) fn cancel_trigger_picker(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
+    fn cancel_trigger_picker(&mut self, cx: &mut Context<Self>) {
         self.modals.add_trigger = None;
         cx.notify();
     }

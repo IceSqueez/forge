@@ -57,9 +57,9 @@ pub(crate) enum FieldControl {
 pub(crate) struct QuickField {
     pub(crate) key: String,
     pub(crate) label: String,
-    pub(crate) hint: Option<String>,
-    pub(crate) required: bool,
-    pub(crate) max_chars: Option<usize>,
+    hint: Option<String>,
+    required: bool,
+    max_chars: Option<usize>,
     pub(crate) error: Option<String>,
     pub(crate) touched: bool,
     pub(crate) awaiting_current: bool,
@@ -83,7 +83,6 @@ pub(crate) struct OpenChoice {
     pub(crate) _sub: Subscription,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct QuickFieldIds {
     pub(crate) toggle: &'static str,
     pub(crate) choice: &'static str,
@@ -182,7 +181,7 @@ impl QuickFieldControls {
         false
     }
 
-    pub(crate) fn choice_is_open(&self, index: usize) -> bool {
+    fn choice_is_open(&self, index: usize) -> bool {
         self.open_choice
             .as_ref()
             .is_some_and(|open| open.index == index)

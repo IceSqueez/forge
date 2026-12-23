@@ -34,8 +34,8 @@ mod view;
 
 type AttemptHandle = Arc<tokio::sync::Mutex<Option<Box<dyn LoopbackAttempt>>>>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum LocalCallbackFlowPhase {
+#[derive(Debug, Clone, Copy)]
+enum LocalCallbackFlowPhase {
     Idle,
     Starting,
     Waiting,
@@ -43,7 +43,6 @@ pub(super) enum LocalCallbackFlowPhase {
     Failed,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum StepState {
     Pending,
     Active,

@@ -10,9 +10,9 @@ use gpui::{AnyElement, App, div, prelude::*};
 
 use crate::audio::clip_messages::{failure_message, refusal_message};
 
-pub(super) const NO_SOUND: &str = "";
+const NO_SOUND: &str = "";
 
-pub(super) type AdoptionResult = Result<Option<(String, AdoptionVerdict)>, SoundboardError>;
+type AdoptionResult = Result<Option<(String, AdoptionVerdict)>, SoundboardError>;
 
 pub(super) enum PickOutcome {
     Accepted,
@@ -65,7 +65,7 @@ pub(super) fn pick_outcome(result: AdoptionResult) -> PickOutcome {
     }
 }
 
-pub(super) fn issue_message(issue: &MediaIssue) -> String {
+fn issue_message(issue: &MediaIssue) -> String {
     match (media_slot(issue.key()), issue) {
         (Some(MediaSlot::Image), MediaIssue::UnknownImage { .. }) => {
             tr!("overlays_image_issue_unknown_image")

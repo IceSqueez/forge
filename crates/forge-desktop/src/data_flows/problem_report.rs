@@ -42,7 +42,7 @@ const LAST_COLLISION_SUFFIX: u32 = 99;
 const PREVIEW_WIDTH: Rems = design_rems(600.0);
 const ISSUE_TEXT_MAX_HEIGHT: Rems = design_rems(220.0);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum ReportSubject {
     Crash(Box<PendingCrash>),
     Problem,
@@ -57,21 +57,16 @@ impl ReportSubject {
     }
 }
 
-pub(crate) struct ReportDraft {
-    pub subject: ReportSubject,
-    pub bundle: Bundle,
-    pub level: LogLevel,
-    pub system_info: String,
-    pub form: IssueForm,
+struct ReportDraft {
+    subject: ReportSubject,
+    bundle: Bundle,
+    level: LogLevel,
+    system_info: String,
+    form: IssueForm,
 }
 
 impl ReportDraft {
-    pub(crate) fn new(
-        subject: ReportSubject,
-        bundle: Bundle,
-        level: LogLevel,
-        info: &SystemInfo,
-    ) -> Self {
+    fn new(subject: ReportSubject, bundle: Bundle, level: LogLevel, info: &SystemInfo) -> Self {
         let system_info = info.to_report_text();
         let form = match &subject {
             ReportSubject::Crash(pending) => IssueForm::crash(&pending.record, &system_info),
@@ -467,13 +462,13 @@ async fn gather(
     .map_err(RepoFailure::from)?
 }
 
-pub(crate) struct ReportFolderContents {
-    pub bundle_text: String,
-    pub system_info: String,
-    pub crash_text: Option<String>,
+struct ReportFolderContents {
+    bundle_text: String,
+    system_info: String,
+    crash_text: Option<String>,
 }
 
-pub(crate) fn report_folder_name(now: OffsetDateTime) -> String {
+fn report_folder_name(now: OffsetDateTime) -> String {
     format!(
         "{REPORT_FOLDER_PREFIX}{:04}{:02}{:02}-{:02}{:02}{:02}",
         now.year(),
@@ -508,10 +503,7 @@ fn claim_report_folder(folder: &Path) -> io::Result<PathBuf> {
     }
 }
 
-pub(crate) fn write_report_folder(
-    folder: &Path,
-    contents: &ReportFolderContents,
-) -> io::Result<PathBuf> {
+fn write_report_folder(folder: &Path, contents: &ReportFolderContents) -> io::Result<PathBuf> {
     let folder = claim_report_folder(folder)?;
     let folder = folder.as_path();
     fs::write(folder.join(BUNDLE_FILE_NAME), &contents.bundle_text)?;

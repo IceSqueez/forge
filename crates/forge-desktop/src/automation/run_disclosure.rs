@@ -20,7 +20,7 @@ pub(crate) enum DisclosedValue {
 }
 
 impl DisclosedValue {
-    pub(crate) fn text(value: &str) -> Self {
+    fn text(value: &str) -> Self {
         Self::Text {
             chars: value.chars().count(),
         }
@@ -161,7 +161,7 @@ impl From<&SubActionOutcome> for DisclosedStepOutcome {
 pub(crate) struct DisclosedStep {
     pub(crate) index: Option<usize>,
     pub(crate) kind: String,
-    pub(crate) started_at: OffsetDateTime,
+    started_at: OffsetDateTime,
     pub(crate) duration_ms: u64,
     pub(crate) outcome: DisclosedStepOutcome,
     pub(crate) args_in: BTreeMap<String, DisclosedValue>,

@@ -43,7 +43,7 @@ enum SubscriptionChipKind {
     Unknown,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct OwnedSubscriptionChip {
     label: String,
     kind: SubscriptionChipKind,
@@ -62,7 +62,7 @@ enum BindState {
     Stopped,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct OwnedClientRow {
     id: ClientId,
     key: String,
@@ -80,7 +80,7 @@ enum OwnedOverlayKind {
     Dir { overlay: bool },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct OwnedOverlayEntry {
     name: String,
     kind: OwnedOverlayKind,
@@ -106,7 +106,7 @@ impl OwnedOverlayEntry {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct ServerStats {
     events_per_second: f32,
     http_requests: u64,

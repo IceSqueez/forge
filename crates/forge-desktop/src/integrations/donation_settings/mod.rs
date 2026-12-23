@@ -12,13 +12,13 @@ use forge_host::donation_services::DonationService;
 mod problem;
 mod render;
 
-pub(crate) use problem::{TokenProblem, problem_message};
+use problem::{TokenProblem, problem_message};
 pub(crate) use render::remove_confirm;
 
 const TOKEN_FONT_SIZE: gpui::Rems = forge_components::FONT_XS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Busy {
+enum Busy {
     Checking,
     Saving,
     LoadingJars,
@@ -26,22 +26,22 @@ pub(crate) enum Busy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Outcome {
+enum Outcome {
     Success(String),
     Problem(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum JarSource {
+enum JarSource {
     Pasted,
     Stored,
 }
 
 pub(crate) struct DonationSettingsLaunch {
-    pub service: DonationService,
-    pub credentials: Arc<dyn CredentialsRepo>,
-    pub settings: Arc<dyn SettingsRepo>,
-    pub rt_handle: tokio::runtime::Handle,
+    pub(crate) service: DonationService,
+    pub(crate) credentials: Arc<dyn CredentialsRepo>,
+    pub(crate) settings: Arc<dyn SettingsRepo>,
+    pub(crate) rt_handle: tokio::runtime::Handle,
 }
 
 pub(crate) struct DonationSettingsView {
@@ -96,11 +96,11 @@ impl DonationSettingsView {
         view
     }
 
-    pub(crate) fn service_name(&self) -> &'static str {
+    fn service_name(&self) -> &'static str {
         self.launch.service.setup().brand_name()
     }
 
-    pub(crate) fn picks_a_target(&self) -> bool {
+    fn picks_a_target(&self) -> bool {
         self.launch.service.setup().picks_a_target()
     }
 
@@ -135,11 +135,11 @@ impl DonationSettingsView {
         );
     }
 
-    pub(crate) fn draft_token(&self, cx: &gpui::App) -> String {
+    fn draft_token(&self, cx: &gpui::App) -> String {
         self.token.read(cx).content().trim().to_owned()
     }
 
-    pub(crate) fn can_check(&self, cx: &gpui::App) -> bool {
+    fn can_check(&self, cx: &gpui::App) -> bool {
         if self.busy.is_some() {
             return false;
         }
@@ -151,7 +151,7 @@ impl DonationSettingsView {
         }
     }
 
-    pub(crate) fn can_save(&self, cx: &gpui::App) -> bool {
+    fn can_save(&self, cx: &gpui::App) -> bool {
         if self.busy.is_some() {
             return false;
         }
@@ -171,7 +171,7 @@ impl DonationSettingsView {
         }
     }
 
-    pub(crate) fn shown_jar(&self) -> Option<&String> {
+    fn shown_jar(&self) -> Option<&String> {
         self.picked_jar.as_ref().or(self.saved_jar.as_ref())
     }
 
@@ -257,12 +257,7 @@ impl DonationSettingsView {
         );
     }
 
-    pub(crate) fn apply_jars(
-        &mut self,
-        source: JarSource,
-        jars: Vec<AccountTarget>,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_jars(&mut self, source: JarSource, jars: Vec<AccountTarget>, cx: &mut Context<Self>) {
         self.busy = None;
         self.outcome = jars
             .is_empty()
@@ -349,12 +344,12 @@ impl DonationSettingsView {
         cx.notify();
     }
 
-    pub(crate) fn cancel_remove(&mut self, cx: &mut Context<Self>) {
+    fn cancel_remove(&mut self, cx: &mut Context<Self>) {
         self.remove_pending = false;
         cx.notify();
     }
 
-    pub(crate) fn confirm_remove(&mut self, cx: &mut Context<Self>) {
+    fn confirm_remove(&mut self, cx: &mut Context<Self>) {
         if !self.remove_pending {
             return;
         }
@@ -400,12 +395,12 @@ impl DonationSettingsView {
         cx.notify();
     }
 
-    pub(crate) fn is_remove_pending(&self) -> bool {
+    fn is_remove_pending(&self) -> bool {
         self.remove_pending
     }
 }
 
-pub(crate) fn jar_title(jar: &AccountTarget) -> String {
+fn jar_title(jar: &AccountTarget) -> String {
     jar.title
         .clone()
         .unwrap_or_else(|| tr!("donation_jar_untitled"))

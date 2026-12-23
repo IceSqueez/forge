@@ -15,18 +15,18 @@ use crate::preferences::settings_catalog::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NotificationToggle {
+enum NotificationToggle {
     ActionFailureNotice,
     ConnectionLossCue,
 }
 
 impl NotificationToggle {
-    pub(crate) const ALL: [NotificationToggle; 2] = [
+    const ALL: [NotificationToggle; 2] = [
         NotificationToggle::ActionFailureNotice,
         NotificationToggle::ConnectionLossCue,
     ];
 
-    pub(crate) fn declaration(self) -> &'static Setting<Flag> {
+    fn declaration(self) -> &'static Setting<Flag> {
         match self {
             NotificationToggle::ActionFailureNotice => {
                 &forge_runtime::settings::ACTION_FAILURE_OS_NOTICE
@@ -37,14 +37,14 @@ impl NotificationToggle {
         }
     }
 
-    pub(crate) fn read(self, preferences: &NotificationPreferences) -> bool {
+    fn read(self, preferences: &NotificationPreferences) -> bool {
         match self {
             NotificationToggle::ActionFailureNotice => preferences.action_failure_notice,
             NotificationToggle::ConnectionLossCue => preferences.connection_loss_cue,
         }
     }
 
-    pub(crate) fn write(self, preferences: &mut NotificationPreferences, value: bool) {
+    fn write(self, preferences: &mut NotificationPreferences, value: bool) {
         match self {
             NotificationToggle::ActionFailureNotice => preferences.action_failure_notice = value,
             NotificationToggle::ConnectionLossCue => preferences.connection_loss_cue = value,
@@ -52,8 +52,8 @@ impl NotificationToggle {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NotificationSetting {
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum NotificationSetting {
     Policy(NotificationToggle),
     ScheduledBackupFailureNotice,
 }
@@ -65,14 +65,14 @@ impl From<NotificationToggle> for NotificationSetting {
 }
 
 impl NotificationSetting {
-    pub(crate) fn all() -> impl Iterator<Item = NotificationSetting> {
+    fn all() -> impl Iterator<Item = NotificationSetting> {
         NotificationToggle::ALL
             .into_iter()
             .map(NotificationSetting::from)
             .chain([NotificationSetting::ScheduledBackupFailureNotice])
     }
 
-    pub(crate) fn declaration(self) -> &'static Setting<Flag> {
+    fn declaration(self) -> &'static Setting<Flag> {
         match self {
             NotificationSetting::Policy(toggle) => toggle.declaration(),
             NotificationSetting::ScheduledBackupFailureNotice => {
@@ -173,7 +173,7 @@ impl SettingsNotificationsView {
         self
     }
 
-    pub(crate) fn shown(&self, setting: NotificationSetting) -> bool {
+    fn shown(&self, setting: NotificationSetting) -> bool {
         match setting {
             NotificationSetting::Policy(toggle) => toggle.read(&self.preferences),
             NotificationSetting::ScheduledBackupFailureNotice => self.backup_failure_notice,
@@ -209,7 +209,7 @@ impl SettingsNotificationsView {
         }
     }
 
-    pub(crate) fn flip(&mut self, setting: impl Into<NotificationSetting>, cx: &mut Context<Self>) {
+    fn flip(&mut self, setting: impl Into<NotificationSetting>, cx: &mut Context<Self>) {
         let setting = setting.into();
         let value = !self.shown(setting);
         self.show(setting, value);
@@ -231,7 +231,7 @@ impl SettingsNotificationsView {
         );
     }
 
-    pub(crate) fn finish_write(
+    fn finish_write(
         &mut self,
         setting: NotificationSetting,
         written: bool,

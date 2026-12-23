@@ -32,20 +32,20 @@ const ROW_FS: Rems = FONT_XS;
 const ROW_CHECK: Rems = design_rems(12.0);
 const EMPTY_PAD_V: Pixels = px(20.0);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct ActionChoice {
-    pub id: ActionId,
-    pub name: String,
+    pub(crate) id: ActionId,
+    pub(crate) name: String,
 }
 
 pub(crate) struct ActionPickerCopy {
-    pub id_prefix: &'static str,
-    pub section: String,
-    pub filter: String,
-    pub loading: String,
-    pub none: String,
-    pub no_match: String,
-    pub failed: fn(&str) -> String,
+    pub(crate) id_prefix: &'static str,
+    pub(crate) section: String,
+    pub(crate) filter: String,
+    pub(crate) loading: String,
+    pub(crate) none: String,
+    pub(crate) no_match: String,
+    pub(crate) failed: fn(&str) -> String,
 }
 
 pub(crate) enum ActionPickerEvent {

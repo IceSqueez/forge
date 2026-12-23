@@ -27,23 +27,23 @@ const GPU_BACKEND: &str = "wgpu (Vulkan or OpenGL)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GpuFacts {
-    pub device: String,
-    pub driver: String,
-    pub driver_info: String,
-    pub software_emulated: bool,
+    device: String,
+    driver: String,
+    driver_info: String,
+    software_emulated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DisplaySize {
-    pub width: u32,
-    pub height: u32,
+    width: u32,
+    height: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct WindowFacts {
-    pub gpu: Option<GpuFacts>,
-    pub displays: Vec<DisplaySize>,
-    pub scale_factor: Option<f32>,
+    pub(crate) gpu: Option<GpuFacts>,
+    pub(crate) displays: Vec<DisplaySize>,
+    pub(crate) scale_factor: Option<f32>,
 }
 
 impl WindowFacts {
@@ -74,7 +74,7 @@ impl WindowFacts {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SpeechOutput {
+enum SpeechOutput {
     SystemDefault { device: Option<String> },
     Chosen { device: String },
     ChosenMissing { fallback: Option<String> },
@@ -82,7 +82,7 @@ pub(crate) enum SpeechOutput {
 }
 
 impl SpeechOutput {
-    pub(crate) fn resolve(preference: Option<&OutputDevice>, devices: &[DeviceInfo]) -> Self {
+    fn resolve(preference: Option<&OutputDevice>, devices: &[DeviceInfo]) -> Self {
         let Some(preference) = preference else {
             return SpeechOutput::Unknown;
         };
@@ -135,22 +135,22 @@ fn system_default_label(device: Option<&str>) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AudioOutputs {
-    pub device_count: usize,
-    pub speech: SpeechOutput,
+    device_count: usize,
+    speech: SpeechOutput,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct HostFacts {
-    pub install: Option<InstallKind>,
-    pub os_name: Option<String>,
-    pub os_version: Option<String>,
-    pub kernel: Option<String>,
-    pub cpu_model: Option<String>,
-    pub logical_cores: Option<usize>,
-    pub total_memory_bytes: Option<u64>,
-    pub audio_outputs: Option<AudioOutputs>,
-    pub data_dir_bytes: Option<u64>,
-    pub identity: IdentityScrubber,
+    pub(crate) install: Option<InstallKind>,
+    pub(crate) os_name: Option<String>,
+    pub(crate) os_version: Option<String>,
+    pub(crate) kernel: Option<String>,
+    pub(crate) cpu_model: Option<String>,
+    pub(crate) logical_cores: Option<usize>,
+    pub(crate) total_memory_bytes: Option<u64>,
+    pub(crate) audio_outputs: Option<AudioOutputs>,
+    pub(crate) data_dir_bytes: Option<u64>,
+    pub(crate) identity: IdentityScrubber,
 }
 
 impl HostFacts {
@@ -279,7 +279,7 @@ fn case_folded_prefix_len(text: &str, folded_needle: &str) -> Option<usize> {
     None
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum InfoField {
     Forge,
     Build,
@@ -309,7 +309,7 @@ impl InfoField {
         InfoField::DataDir,
     ];
 
-    pub(crate) fn report_label(self) -> &'static str {
+    fn report_label(self) -> &'static str {
         match self {
             InfoField::Forge => "forge",
             InfoField::Build => "Build",
@@ -326,13 +326,13 @@ impl InfoField {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct SystemInfo {
-    pub forge_version: String,
-    pub build_commit: String,
-    pub release_build: bool,
-    pub window: WindowFacts,
-    pub host: HostFacts,
+    pub(crate) forge_version: String,
+    pub(crate) build_commit: String,
+    pub(crate) release_build: bool,
+    pub(crate) window: WindowFacts,
+    pub(crate) host: HostFacts,
 }
 
 impl SystemInfo {
@@ -457,7 +457,7 @@ fn gpu_value(gpu: &GpuFacts) -> String {
     value
 }
 
-pub(crate) fn install_label(install: &InstallKind) -> &'static str {
+fn install_label(install: &InstallKind) -> &'static str {
     match install {
         InstallKind::Updatable(updatable) => match updatable.layout {
             InstallLayout::MacAppBundle => "macOS app bundle",
@@ -477,7 +477,7 @@ pub(crate) fn install_label(install: &InstallKind) -> &'static str {
     }
 }
 
-pub(crate) fn format_bytes(bytes: u64) -> String {
+fn format_bytes(bytes: u64) -> String {
     let divisor = BYTES_PER_KIB as f64;
     let mut value = bytes as f64;
     let mut unit = 0;
@@ -496,7 +496,7 @@ fn rounded_to_one_decimal(value: f64) -> f64 {
     (value * ONE_DECIMAL_SCALE).round() / ONE_DECIMAL_SCALE
 }
 
-pub(crate) fn directory_size(root: &Path) -> Option<u64> {
+fn directory_size(root: &Path) -> Option<u64> {
     if !fs::metadata(root).ok()?.is_dir() {
         return None;
     }

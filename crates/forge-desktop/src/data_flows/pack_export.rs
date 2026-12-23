@@ -32,7 +32,7 @@ pub(crate) struct PackExportFlow {
     step: PackExportStep,
 }
 
-pub(crate) fn pack_file_name(pack_name: &str) -> String {
+fn pack_file_name(pack_name: &str) -> String {
     let mut stem = String::new();
     let mut pending_dash = false;
     for ch in pack_name.chars() {

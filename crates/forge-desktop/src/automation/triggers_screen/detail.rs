@@ -21,7 +21,7 @@ pub(super) mod tests;
 pub(super) const DETAIL_SHEET_W: Pixels = px(420.0);
 const CFG_VAL_FS: Rems = FONT_LABEL;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 enum DetailAfterSave {
     Keep,
     Rebuild,
@@ -158,7 +158,7 @@ impl TriggerDetailPane {
         }
     }
 
-    pub(super) fn load_detail(&self, id: TriggerInstanceId, cx: &mut Context<Self>) {
+    fn load_detail(&self, id: TriggerInstanceId, cx: &mut Context<Self>) {
         let repo = Arc::clone(&self.deps.repo);
         let action_repo = Arc::clone(&self.deps.action_repo);
         async_bridge::run_async(
@@ -470,7 +470,7 @@ impl TriggerDetailPane {
         }
     }
 
-    pub(super) fn persist_detail_on_release(&mut self, cx: &mut App) {
+    fn persist_detail_on_release(&mut self, cx: &mut App) {
         let Some(instance) = self.pending_instance(cx) else {
             return;
         };

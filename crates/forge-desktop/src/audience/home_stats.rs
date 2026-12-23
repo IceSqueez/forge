@@ -17,7 +17,7 @@ const NO_DATA: &str = "-";
 
 const RECENT_CAP: usize = 50;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct SourceHue(Option<PlatformId>);
 
 impl SourceHue {
@@ -34,12 +34,12 @@ impl SourceHue {
 
 #[derive(Clone, Debug)]
 pub(crate) struct HomeEvent {
-    pub id: SharedString,
-    pub at: OffsetDateTime,
-    pub source: SharedString,
-    pub name: SharedString,
-    pub desc: SharedString,
-    pub hue: SourceHue,
+    pub(crate) id: SharedString,
+    pub(crate) at: OffsetDateTime,
+    pub(crate) source: SharedString,
+    pub(crate) name: SharedString,
+    pub(crate) desc: SharedString,
+    pub(crate) hue: SourceHue,
     data_origin: DataOrigin,
 }
 
@@ -103,15 +103,15 @@ impl ThroughputWindow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ObsHealth {
-    pub live_for: Option<String>,
-    pub bitrate: String,
-    pub bitrate_known: bool,
-    pub dropped: String,
-    pub dropped_pct: Option<String>,
-    pub dropped_ok: bool,
-    pub fps: String,
-    pub cpu: String,
-    pub throughput: Vec<f32>,
+    pub(crate) live_for: Option<String>,
+    pub(crate) bitrate: String,
+    pub(crate) bitrate_known: bool,
+    pub(crate) dropped: String,
+    pub(crate) dropped_pct: Option<String>,
+    pub(crate) dropped_ok: bool,
+    pub(crate) fps: String,
+    pub(crate) cpu: String,
+    pub(crate) throughput: Vec<f32>,
 }
 
 impl ObsHealth {
@@ -145,9 +145,9 @@ impl ObsHealth {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ConnectionsTally {
-    pub connections: Vec<(IntegrationId, bool)>,
-    pub connected: usize,
-    pub total: usize,
+    pub(crate) connections: Vec<(IntegrationId, bool)>,
+    pub(crate) connected: usize,
+    pub(crate) total: usize,
 }
 
 impl ConnectionsTally {

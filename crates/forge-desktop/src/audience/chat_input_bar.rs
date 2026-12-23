@@ -33,7 +33,7 @@ pub(crate) struct InputBarSwitch {
     pub(crate) selected: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) enum InputBarEvent {
     Send {
         text: SharedString,
@@ -217,7 +217,7 @@ impl InputBar {
         }
     }
 
-    pub(crate) fn char_count(&self, cx: &App) -> usize {
+    fn char_count(&self, cx: &App) -> usize {
         self.field.read(cx).content().trim().chars().count()
     }
 

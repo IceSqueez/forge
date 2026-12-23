@@ -15,19 +15,19 @@ use tokio::time::Instant;
 use crate::data_flows::update_check::CURRENT_VERSION;
 use crate::shared::repo_failure::RepoFailure;
 
-pub(crate) const HANDOFF_PREPARE_BUDGET: Duration = Duration::from_secs(30);
+const HANDOFF_PREPARE_BUDGET: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub(crate) struct HandoffInput {
-    pub install: UpdatableInstall,
-    pub staged: StagedArtifact,
-    pub to_version: String,
-    pub mode: ApplyMode,
-    pub data_dir: PathBuf,
-    pub exclusivity: TransferExclusivity,
+    pub(crate) install: UpdatableInstall,
+    pub(crate) staged: StagedArtifact,
+    pub(crate) to_version: String,
+    pub(crate) mode: ApplyMode,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) exclusivity: TransferExclusivity,
 }
 
-pub(crate) fn update_snapshot_path(data_dir: &Path, now: OffsetDateTime, suffix: &str) -> PathBuf {
+fn update_snapshot_path(data_dir: &Path, now: OffsetDateTime, suffix: &str) -> PathBuf {
     backups_dir(data_dir).join(format!(
         "{}.{PRE_UPDATE_SNAPSHOT_EXTENSION}",
         backup_file_stem(now, suffix)

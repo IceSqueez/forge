@@ -36,7 +36,7 @@ pub(crate) mod config_problem_text;
 mod editor;
 mod files_root_note;
 mod nav;
-pub(crate) mod overlay_schema;
+mod overlay_schema;
 mod pack_export_host;
 mod run_history;
 mod shortcuts;

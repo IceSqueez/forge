@@ -40,19 +40,19 @@ pub(super) enum ViewerDrawerEvent {
 }
 
 #[derive(Default)]
-pub(super) struct ListWindow {
+struct ListWindow {
     latest: Vec<AuthorKey>,
     reported: Vec<AuthorKey>,
     report_pending: bool,
 }
 
 impl ListWindow {
-    pub(super) fn note(&mut self, rows: Vec<AuthorKey>) -> bool {
+    fn note(&mut self, rows: Vec<AuthorKey>) -> bool {
         self.latest = rows;
         !std::mem::replace(&mut self.report_pending, true)
     }
 
-    pub(super) fn take_changed(&mut self) -> Option<&[AuthorKey]> {
+    fn take_changed(&mut self) -> Option<&[AuthorKey]> {
         self.report_pending = false;
         if self.latest == self.reported {
             return None;
@@ -85,7 +85,7 @@ pub(super) struct ViewerDrawer {
     pub(super) drawer_keys: Vec<AuthorKey>,
     pub(super) drawer_list_keys: ListCursor<AuthorKey>,
     pub(super) drawer_list_scroll: UniformListScrollHandle,
-    pub(super) list_window: ListWindow,
+    list_window: ListWindow,
     pub(super) whisper_open: bool,
     pub(super) whisper_input: Entity<TextInput>,
     pub(super) feed_changed: tokio::sync::watch::Sender<()>,
@@ -363,7 +363,7 @@ impl ViewerDrawer {
         });
     }
 
-    pub(super) fn report_list_window(&mut self, cx: &mut Context<Self>) {
+    fn report_list_window(&mut self, cx: &mut Context<Self>) {
         let Some(rows) = self.list_window.take_changed() else {
             return;
         };
@@ -384,7 +384,7 @@ impl Render for ViewerDrawer {
     }
 }
 
-pub(super) fn selection_changes(current: Option<&AuthorKey>, next: &AuthorKey) -> bool {
+fn selection_changes(current: Option<&AuthorKey>, next: &AuthorKey) -> bool {
     current != Some(next)
 }
 

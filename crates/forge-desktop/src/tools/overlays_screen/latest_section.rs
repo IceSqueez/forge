@@ -36,7 +36,7 @@ pub(super) struct LatestSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CurrentValue {
+enum CurrentValue {
     Filled {
         headline: String,
         subline: String,
@@ -48,7 +48,7 @@ pub(super) enum CurrentValue {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ResetStage {
+enum ResetStage {
     Idle,
     Confirming,
     Resetting,
@@ -78,15 +78,15 @@ impl Default for LatestState {
 }
 
 impl LatestState {
-    pub(super) fn is_bound(&self) -> bool {
+    fn is_bound(&self) -> bool {
         self.source.is_some()
     }
 
-    pub(super) fn current(&self) -> Option<&CurrentValue> {
+    fn current(&self) -> Option<&CurrentValue> {
         self.current.as_ref()
     }
 
-    pub(super) fn reset_stage(&self) -> &ResetStage {
+    fn reset_stage(&self) -> &ResetStage {
         &self.reset
     }
 
@@ -96,7 +96,7 @@ impl LatestState {
     }
 }
 
-pub(super) fn changed_slots(events: &[Event]) -> Vec<String> {
+fn changed_slots(events: &[Event]) -> Vec<String> {
     events
         .iter()
         .filter_map(|event| match runtime_event::decode(event) {
@@ -106,7 +106,7 @@ pub(super) fn changed_slots(events: &[Event]) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn current_value(content: &OverlayConfig, platform: Option<String>) -> CurrentValue {
+fn current_value(content: &OverlayConfig, platform: Option<String>) -> CurrentValue {
     let text = |key: &str| {
         content
             .get(key)
@@ -230,7 +230,7 @@ impl OverlayPropertyPanel {
         cx.notify();
     }
 
-    pub(super) fn cancel_reset(&mut self, cx: &mut Context<Self>) {
+    fn cancel_reset(&mut self, cx: &mut Context<Self>) {
         if self.latest.reset != ResetStage::Confirming {
             return;
         }
@@ -238,7 +238,7 @@ impl OverlayPropertyPanel {
         cx.notify();
     }
 
-    pub(super) fn confirm_reset(&mut self, cx: &mut Context<Self>) {
+    fn confirm_reset(&mut self, cx: &mut Context<Self>) {
         if self.latest.reset != ResetStage::Confirming {
             return;
         }
@@ -274,7 +274,7 @@ impl OverlayPropertyPanel {
         cx.notify();
     }
 
-    pub(super) fn reset_prompt(&self) -> Option<String> {
+    fn reset_prompt(&self) -> Option<String> {
         if self.latest.reset != ResetStage::Confirming {
             return None;
         }

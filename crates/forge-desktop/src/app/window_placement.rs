@@ -26,7 +26,7 @@ const FIRST_LAUNCH_SIZE: gpui::Size<Pixels> = size(px(1080.0), px(720.0));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum WindowMode {
+enum WindowMode {
     Windowed,
     Maximized,
     Fullscreen,
@@ -44,16 +44,16 @@ impl WindowMode {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct WindowPlacement {
-    pub mode: WindowMode,
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub display_uuid: Option<String>,
+    mode: WindowMode,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    display_uuid: Option<String>,
 }
 
 impl WindowPlacement {
-    pub(crate) fn capture(bounds: WindowBounds, display_uuid: Option<String>) -> Self {
+    fn capture(bounds: WindowBounds, display_uuid: Option<String>) -> Self {
         let (mode, rect) = match bounds {
             WindowBounds::Windowed(rect) => (WindowMode::Windowed, rect),
             WindowBounds::Maximized(rect) => (WindowMode::Maximized, rect),
@@ -82,11 +82,11 @@ impl WindowPlacement {
     }
 }
 
-pub(crate) struct DisplayArea {
-    pub id: DisplayId,
-    pub uuid: Option<String>,
-    pub bounds: Bounds<Pixels>,
-    pub visible: Bounds<Pixels>,
+struct DisplayArea {
+    id: DisplayId,
+    uuid: Option<String>,
+    bounds: Bounds<Pixels>,
+    visible: Bounds<Pixels>,
 }
 
 impl DisplayArea {
@@ -101,12 +101,12 @@ impl DisplayArea {
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) struct RestoredPlacement {
-    pub bounds: WindowBounds,
-    pub display_id: Option<DisplayId>,
+struct RestoredPlacement {
+    bounds: WindowBounds,
+    display_id: Option<DisplayId>,
 }
 
-pub(crate) fn restore_placement(
+fn restore_placement(
     saved: &WindowPlacement,
     displays: &[DisplayArea],
     origin_honored: bool,
@@ -201,7 +201,7 @@ pub(crate) fn track_window_placement(
     });
 }
 
-pub(crate) struct WindowPlacementRecorder {
+struct WindowPlacementRecorder {
     settings: Arc<dyn SettingsRepo>,
     rt_handle: Handle,
     latest: Option<WindowPlacement>,

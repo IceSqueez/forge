@@ -21,8 +21,8 @@ use crate::audio::clip_messages::storage_refusal_message;
 use crate::shared::config_form::{CHOICE_GLYPH, CHOICE_PAD_H, CHOICE_PAD_V, FILL_VAL_FS};
 use crate::shared::picker_favorites::FavoritesList;
 
-pub(super) const NO_ICON_ID: &str = "forge-icon-none";
-pub(super) const IMPORT_ICON_ID: &str = "forge-icon-import";
+const NO_ICON_ID: &str = "forge-icon-none";
+const IMPORT_ICON_ID: &str = "forge-icon-import";
 
 const IMPORTED_SCOPE: &str = "imported";
 const WORD_SEPARATOR: &str = ", ";
@@ -34,7 +34,7 @@ const FIELD_ART: Rems = design_rems(13.0);
 pub(super) const PICK_TILE: Rems = design_rems(44.0);
 pub(super) const PICK_ART: Rems = design_rems(22.0);
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct IconImage {
     pub(super) id: String,
     pub(super) label: String,
@@ -74,7 +74,7 @@ fn glyph_label(glyph: &CuratedIcon) -> String {
     super::kind_visuals::kind_text(glyph.label_code())
 }
 
-pub(super) fn icon_label(choice: &IconChoice<'_>) -> String {
+fn icon_label(choice: &IconChoice<'_>) -> String {
     match choice {
         IconChoice::None => tr!("overlays_icon_none"),
         IconChoice::Glyph(glyph) => glyph_label(glyph),
@@ -93,7 +93,7 @@ pub(crate) const ICON_FAVORITES: FavoritesList = FavoritesList {
     from_stored: known_icon_favorites,
 };
 
-pub(super) fn known_icon_favorites(stored: Vec<String>) -> HashSet<SharedString> {
+fn known_icon_favorites(stored: Vec<String>) -> HashSet<SharedString> {
     stored
         .into_iter()
         .filter(|id| names_a_card(id))
@@ -224,11 +224,7 @@ fn image_groups(
     ]
 }
 
-pub(super) fn icon_groups(
-    images: &[IconImage],
-    accent: Rgba,
-    palette: &ForgePalette,
-) -> Vec<GridPickerGroup> {
+fn icon_groups(images: &[IconImage], accent: Rgba, palette: &ForgePalette) -> Vec<GridPickerGroup> {
     let mut groups = vec![empty_group(
         tr!("overlays_icon_none"),
         tr!("overlays_icon_none_desc"),

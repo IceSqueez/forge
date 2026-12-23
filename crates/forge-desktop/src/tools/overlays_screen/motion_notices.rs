@@ -14,10 +14,10 @@ use super::OverlaysView;
 use super::property_panel::OverlayPropertyPanel;
 use crate::app::async_bridge;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub(super) struct MotionNotices {
-    pub(super) issues: Vec<MotionIssue>,
-    pub(super) reveal_target: String,
+    issues: Vec<MotionIssue>,
+    reveal_target: String,
 }
 
 impl MotionNotices {
@@ -143,7 +143,7 @@ impl OverlaysView {
 }
 
 impl OverlayPropertyPanel {
-    pub(super) fn set_motion_notices(&mut self, notices: MotionNotices, cx: &mut Context<Self>) {
+    fn set_motion_notices(&mut self, notices: MotionNotices, cx: &mut Context<Self>) {
         if self.motion_notices == notices {
             return;
         }

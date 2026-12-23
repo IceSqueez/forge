@@ -69,7 +69,7 @@ pub(crate) struct PlatformMark {
     pub(crate) color: Rgba,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct RoleBadge {
     pub(crate) label: SharedString,
     pub(crate) color: Rgba,
@@ -100,7 +100,7 @@ pub(crate) enum ChatBody {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct ChatRow {
     pub(crate) id: SharedString,
     pub(crate) timestamp: SharedString,

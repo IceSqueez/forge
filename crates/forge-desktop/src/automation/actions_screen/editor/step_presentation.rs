@@ -150,7 +150,6 @@ fn category_look(cat: SubActionCategory) -> CategoryLook {
     }
 }
 
-#[derive(Clone)]
 pub(crate) struct StepGroup {
     category: SubActionCategory,
     owner: Option<IntegrationDeclaration>,
@@ -224,13 +223,13 @@ pub(crate) fn parse_variable_segments(s: &str) -> Vec<(&str, bool)> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum VariableSegment<'a> {
+enum VariableSegment<'a> {
     Text(&'a str),
     Variable(&'a str),
     FormattedVariable { name: &'a str, pattern: &'a str },
 }
 
-pub(super) fn variable_segments(s: &str) -> Vec<VariableSegment<'_>> {
+fn variable_segments(s: &str) -> Vec<VariableSegment<'_>> {
     forge_types::TemplatePieces::new(s)
         .map(|piece| match piece {
             forge_types::TemplatePiece::Literal(text) => VariableSegment::Text(text),

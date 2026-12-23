@@ -92,7 +92,7 @@ fn supervise(data_dir: &Path) -> i32 {
     }
 }
 
-pub(crate) fn supervisor_exit_code(outcome: SupervisorOutcome) -> i32 {
+fn supervisor_exit_code(outcome: SupervisorOutcome) -> i32 {
     match outcome {
         SupervisorOutcome::NothingPending
         | SupervisorOutcome::Updated

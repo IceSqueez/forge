@@ -69,15 +69,15 @@ const KEPT_ROW_GAP: Pixels = px(8.0);
 const KEPT_ICON: Rems = design_rems(12.0);
 
 pub(crate) struct DisabledLaunch {
-    pub slot: Option<IntegrationSlot<BuiltinObject>>,
-    pub backend: Arc<dyn DataProvider>,
-    pub sub_actions: Arc<SubActionRegistry>,
-    pub triggers: Arc<TriggerRegistry>,
-    pub rt_handle: tokio::runtime::Handle,
+    pub(crate) slot: Option<IntegrationSlot<BuiltinObject>>,
+    pub(crate) backend: Arc<dyn DataProvider>,
+    pub(crate) sub_actions: Arc<SubActionRegistry>,
+    pub(crate) triggers: Arc<TriggerRegistry>,
+    pub(crate) rt_handle: tokio::runtime::Handle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kept {
+enum Kept {
     Credentials,
 }
 
@@ -150,11 +150,7 @@ impl IntegrationDisabledView {
         );
     }
 
-    pub(crate) fn apply_loaded(
-        &mut self,
-        references: IntegrationReferences,
-        has_credentials: bool,
-    ) {
+    fn apply_loaded(&mut self, references: IntegrationReferences, has_credentials: bool) {
         self.references = references;
         self.kept = if has_credentials {
             vec![Kept::Credentials]
@@ -163,7 +159,7 @@ impl IntegrationDisabledView {
         };
     }
 
-    pub(crate) fn enable(&mut self, cx: &mut Context<Self>) {
+    fn enable(&mut self, cx: &mut Context<Self>) {
         let Some(slot) = self.launch.slot.clone() else {
             return;
         };

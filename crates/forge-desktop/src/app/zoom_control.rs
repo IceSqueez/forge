@@ -17,7 +17,7 @@ use crate::app::titlebar::titlebar_extent;
 const PERSIST_DEBOUNCE: Duration = Duration::from_millis(400);
 const INDICATOR_LINGER: Duration = Duration::from_millis(1200);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum ZoomStep {
     In,
     Out,
@@ -25,7 +25,7 @@ pub(crate) enum ZoomStep {
 }
 
 impl ZoomStep {
-    pub(crate) fn applied_to(self, current: InterfaceZoom) -> InterfaceZoom {
+    fn applied_to(self, current: InterfaceZoom) -> InterfaceZoom {
         match self {
             ZoomStep::In => current.zoomed_in(),
             ZoomStep::Out => current.zoomed_out(),
@@ -34,7 +34,7 @@ impl ZoomStep {
     }
 }
 
-pub(crate) struct ZoomControl {
+struct ZoomControl {
     settings: Arc<dyn SettingsRepo>,
     rt_handle: Handle,
     persisted: InterfaceZoom,

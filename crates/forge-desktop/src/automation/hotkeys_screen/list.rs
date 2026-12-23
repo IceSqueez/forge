@@ -25,7 +25,7 @@ const KBD_PAD_V: Pixels = px(1.0);
 const KBD_RADIUS: Rems = design_rems(4.0);
 const TOGGLE_ROW_KEY: &str = "space";
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum RowKey {
     Global(TriggerInstanceId),
     RetryShortcuts,
@@ -77,7 +77,7 @@ impl HotkeysScreenView {
         self.capture == Capture::Off
     }
 
-    pub(super) fn cursor_rows(&self) -> Vec<RowKey> {
+    fn cursor_rows(&self) -> Vec<RowKey> {
         let mut rows: Vec<RowKey> = self
             .bindings
             .iter()
@@ -91,7 +91,7 @@ impl HotkeysScreenView {
         rows
     }
 
-    pub(super) fn point_at_row(&mut self, key: RowKey, cx: &mut Context<Self>) {
+    fn point_at_row(&mut self, key: RowKey, cx: &mut Context<Self>) {
         self.row_keys.move_to(key);
         cx.notify();
     }

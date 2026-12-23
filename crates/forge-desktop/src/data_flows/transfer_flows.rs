@@ -23,12 +23,12 @@ use crate::data_flows::setup_export::SetupExportFlow;
 use crate::data_flows::setup_import_flow::{SetupImportFlow, SetupImported};
 
 pub(crate) struct TransferFlows {
-    pub restore: Entity<RestoreFlow>,
-    pub backup: Entity<BackupFlow>,
-    pub pack_export: Entity<PackExportFlow>,
-    pub pack_import: Entity<PackImportFlow>,
-    pub setup_export: Entity<SetupExportFlow>,
-    pub setup_import: Entity<SetupImportFlow>,
+    pub(crate) restore: Entity<RestoreFlow>,
+    pub(crate) backup: Entity<BackupFlow>,
+    pub(crate) pack_export: Entity<PackExportFlow>,
+    pub(crate) pack_import: Entity<PackImportFlow>,
+    pub(crate) setup_export: Entity<SetupExportFlow>,
+    pub(crate) setup_import: Entity<SetupImportFlow>,
     rt_handle: tokio::runtime::Handle,
     routing: bool,
     exclusivity: TransferExclusivity,
@@ -37,7 +37,7 @@ pub(crate) struct TransferFlows {
     _subs: [Subscription; 8],
 }
 
-pub(crate) struct TransferRoute(pub Entity<TransferFlows>);
+pub(crate) struct TransferRoute(pub(crate) Entity<TransferFlows>);
 
 impl Global for TransferRoute {}
 
@@ -213,7 +213,7 @@ impl TransferFlows {
         self.settle_guard(cx);
     }
 
-    pub(crate) fn route_import(
+    fn route_import(
         &mut self,
         path: PathBuf,
         kind: Result<BundleKind, TransferError>,

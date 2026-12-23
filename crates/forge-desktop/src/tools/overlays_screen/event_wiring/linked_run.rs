@@ -13,12 +13,12 @@ use crate::automation::test_run::{
 use crate::shared::repo_failure::RepoFailure;
 
 pub(in crate::tools::overlays_screen) struct LinkedRunLaunch {
-    pub actions: Arc<ActionsService>,
-    pub triggers: Arc<TriggerRegistry>,
-    pub sub_actions: Arc<SubActionRegistry>,
-    pub bus: Arc<EventBus>,
-    pub scheduler: QueueSchedulerHandle,
-    pub rt_handle: tokio::runtime::Handle,
+    pub(crate) actions: Arc<ActionsService>,
+    pub(crate) triggers: Arc<TriggerRegistry>,
+    pub(crate) sub_actions: Arc<SubActionRegistry>,
+    pub(crate) bus: Arc<EventBus>,
+    pub(crate) scheduler: QueueSchedulerHandle,
+    pub(crate) rt_handle: tokio::runtime::Handle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +39,6 @@ impl LinkedActions {
     }
 }
 
-#[derive(Clone, Copy)]
 enum TriggerPick {
     FirstEnabled,
     Chosen(Option<usize>),

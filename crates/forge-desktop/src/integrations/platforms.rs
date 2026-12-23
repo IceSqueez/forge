@@ -13,12 +13,6 @@ pub(crate) struct PlatformConnectivity {
     roster_len: usize,
 }
 
-impl Default for PlatformConnectivity {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PlatformConnectivity {
     pub(crate) fn new() -> Self {
         let connections: Vec<(IntegrationId, bool)> = connection_roster()

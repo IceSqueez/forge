@@ -214,7 +214,7 @@ pub(crate) fn cooldown_suffix(secs: u32, global: bool) -> String {
     }
 }
 
-pub(crate) const PERMISSION_RUNGS: [PermissionRung; 5] = [
+const PERMISSION_RUNGS: [PermissionRung; 5] = [
     PermissionRung::Everyone,
     PermissionRung::Subscriber,
     PermissionRung::Vip,
@@ -222,7 +222,7 @@ pub(crate) const PERMISSION_RUNGS: [PermissionRung; 5] = [
     PermissionRung::Broadcaster,
 ];
 
-pub(crate) fn permission_rung_label(rung: PermissionRung) -> String {
+fn permission_rung_label(rung: PermissionRung) -> String {
     match rung {
         PermissionRung::Everyone => tr!("triggers_permission_rung_everyone"),
         PermissionRung::Subscriber => tr!("triggers_permission_rung_subscriber"),
@@ -244,7 +244,7 @@ struct TriggerDetailData {
     used_in: Vec<(ActionId, String)>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 enum UsageFilter {
     All,
     Used,
@@ -258,7 +258,7 @@ struct RenameForm {
 }
 
 #[derive(Clone)]
-pub(super) struct TriggerScreenDeps {
+struct TriggerScreenDeps {
     repo: Arc<dyn TriggerInstanceRepo>,
     action_repo: Arc<dyn ActionRepo>,
     registry: Arc<TriggerRegistry>,

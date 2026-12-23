@@ -28,7 +28,7 @@ const COPY_GAP: Pixels = px(3.0);
 const COPY_GLYPH: Rems = design_rems(12.0);
 const HALF: f32 = 0.5;
 
-pub(super) fn obs_controls_audio(config: &OverlayConfig, receiver: bool) -> bool {
+fn obs_controls_audio(config: &OverlayConfig, receiver: bool) -> bool {
     let carries = |key: &str| {
         config
             .get(key)

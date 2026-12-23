@@ -27,15 +27,15 @@ const PANIC_MACHINERY_FRAMES: [&str; 8] = [
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct CrashRecord {
-    pub message: String,
-    pub location: Option<String>,
-    pub thread: Option<String>,
-    pub backtrace: String,
-    pub forge_version: String,
-    pub build_commit: String,
-    pub occurred_at_utc: String,
-    pub process_id: u32,
-    pub system_info: Option<String>,
+    pub(crate) message: String,
+    pub(crate) location: Option<String>,
+    pub(crate) thread: Option<String>,
+    pub(crate) backtrace: String,
+    pub(crate) forge_version: String,
+    pub(crate) build_commit: String,
+    pub(crate) occurred_at_utc: String,
+    pub(crate) process_id: u32,
+    pub(crate) system_info: Option<String>,
 }
 
 impl CrashRecord {
@@ -111,7 +111,7 @@ pub(crate) fn without_panic_machinery(backtrace: &str) -> String {
     }
 }
 
-pub(crate) fn capped(text: &str, max_chars: usize) -> String {
+fn capped(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.to_owned();
     }
@@ -122,15 +122,15 @@ pub(crate) fn capped(text: &str, max_chars: usize) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PendingCrash {
-    pub path: PathBuf,
-    pub record: CrashRecord,
+    pub(crate) path: PathBuf,
+    pub(crate) record: CrashRecord,
 }
 
 pub(crate) fn crash_file_name(unix_millis: u128, process_id: u32) -> String {
     format!("{CRASH_FILE_PREFIX}{unix_millis:020}-{process_id}.{CRASH_FILE_EXTENSION}")
 }
 
-pub(crate) fn is_crash_file_name(name: &str) -> bool {
+fn is_crash_file_name(name: &str) -> bool {
     name.starts_with(CRASH_FILE_PREFIX)
         && Path::new(name)
             .extension()

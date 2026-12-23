@@ -23,7 +23,6 @@ const RECORD_LABEL_W: Rems = design_rems(64.0);
 const NOTE_GLYPH: Rems = design_rems(12.0);
 const TAG_FS: Rems = FONT_XXS;
 
-#[derive(Clone, Copy)]
 enum FooterAction {
     Create { enabled: bool },
     Open(ActionId),

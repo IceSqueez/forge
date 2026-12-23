@@ -31,13 +31,13 @@ pub(crate) enum PackExportModalEvent {
 }
 
 pub(crate) struct PackDraft {
-    pub inventory: PackInventory,
-    pub selection: PackSelection,
-    pub metadata: PackMetadata,
+    pub(crate) inventory: PackInventory,
+    pub(crate) selection: PackSelection,
+    pub(crate) metadata: PackMetadata,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PackItemCount {
+#[derive(Clone, Copy, Debug)]
+enum PackItemCount {
     Actions,
     Triggers,
     Queues,
@@ -60,7 +60,7 @@ impl PackItemCount {
         PackItemCount::Media,
     ];
 
-    pub(crate) fn count(self, selection: &PackSelection) -> usize {
+    fn count(self, selection: &PackSelection) -> usize {
         match self {
             Self::Actions => selection.actions.len(),
             Self::Triggers => selection.triggers.len(),
@@ -87,7 +87,7 @@ impl PackItemCount {
     }
 }
 
-pub(crate) fn action_choices(inventory: &PackInventory) -> Vec<ActionChoice> {
+fn action_choices(inventory: &PackInventory) -> Vec<ActionChoice> {
     let mut choices: Vec<ActionChoice> = inventory
         .actions()
         .map(|action| ActionChoice {
@@ -99,10 +99,7 @@ pub(crate) fn action_choices(inventory: &PackInventory) -> Vec<ActionChoice> {
     choices
 }
 
-pub(crate) fn ordered_roots(
-    choices: &[ActionChoice],
-    selected: &BTreeSet<ActionId>,
-) -> Vec<ActionId> {
+fn ordered_roots(choices: &[ActionChoice], selected: &BTreeSet<ActionId>) -> Vec<ActionId> {
     choices
         .iter()
         .filter(|choice| selected.contains(&choice.id))
@@ -197,7 +194,7 @@ impl PackExportModal {
         cx.notify();
     }
 
-    pub(crate) fn toggle(&mut self, id: ActionId, cx: &mut Context<Self>) {
+    fn toggle(&mut self, id: ActionId, cx: &mut Context<Self>) {
         if !self.selected.remove(&id) {
             self.selected.insert(id);
         }
@@ -257,7 +254,7 @@ impl PackExportModal {
         self.name.read(cx).content().trim().to_owned()
     }
 
-    pub(crate) fn can_export(&self, cx: &Context<Self>) -> bool {
+    fn can_export(&self, cx: &Context<Self>) -> bool {
         self.resolving.is_none() && self.closure.is_some() && !self.pack_name(cx).is_empty()
     }
 

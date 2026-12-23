@@ -31,31 +31,31 @@ const MILLIS_PER_TENTH: u128 = MILLIS_PER_SEC / TENTHS_PER_SEC;
 const HALF_TENTH_MILLIS: u128 = MILLIS_PER_TENTH / 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TimedPreset {
-    pub(super) preset: String,
-    pub(super) duration: Option<Duration>,
+struct TimedPreset {
+    preset: String,
+    duration: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TextUnit {
+enum TextUnit {
     Letter,
     Word,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TextPreset {
-    pub(super) preset: String,
-    pub(super) unit: Option<TextUnit>,
-    pub(super) stagger: Option<Duration>,
+struct TextPreset {
+    preset: String,
+    unit: Option<TextUnit>,
+    stagger: Option<Duration>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct MotionTimeline {
-    pub(super) entrance: Option<TimedPreset>,
-    pub(super) text: Option<TextPreset>,
-    pub(super) on_screen: Option<Duration>,
-    pub(super) exit: Option<TimedPreset>,
-    pub(super) total: Option<Duration>,
+#[derive(Debug)]
+struct MotionTimeline {
+    entrance: Option<TimedPreset>,
+    text: Option<TextPreset>,
+    on_screen: Option<Duration>,
+    exit: Option<TimedPreset>,
+    total: Option<Duration>,
 }
 
 fn preset_of(config: &OverlayConfig, key: &str) -> String {
@@ -133,7 +133,7 @@ fn exit_of(config: &OverlayConfig, timing: ShowTiming) -> TimedPreset {
     TimedPreset { preset, duration }
 }
 
-pub(super) fn motion_timeline(
+fn motion_timeline(
     descriptor: &dyn OverlayKindDescriptor,
     stored: &OverlayConfig,
 ) -> Option<MotionTimeline> {
@@ -154,7 +154,7 @@ pub(super) fn motion_timeline(
     })
 }
 
-pub(super) fn span_text(span: Duration) -> String {
+fn span_text(span: Duration) -> String {
     let millis = span.as_millis();
     if millis < MILLIS_PER_SEC {
         let value = millis.to_string();
@@ -211,7 +211,7 @@ fn text_preset_text(text: &TextPreset) -> String {
 }
 
 impl MotionTimeline {
-    pub(super) fn parts(&self) -> Vec<(String, String)> {
+    fn parts(&self) -> Vec<(String, String)> {
         let mut parts = Vec::new();
         if let Some(entrance) = &self.entrance {
             parts.push((

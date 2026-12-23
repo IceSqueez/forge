@@ -13,8 +13,8 @@ use crate::app::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 
 #[derive(Clone, Copy)]
 pub(crate) struct FavoritesList {
-    pub setting: &'static Setting<JsonDocument<Vec<String>>>,
-    pub from_stored: fn(Vec<String>) -> HashSet<SharedString>,
+    pub(crate) setting: &'static Setting<JsonDocument<Vec<String>>>,
+    pub(crate) from_stored: fn(Vec<String>) -> HashSet<SharedString>,
 }
 
 pub(crate) const SUB_ACTION_FAVORITES: FavoritesList = FavoritesList {
@@ -27,11 +27,11 @@ pub(crate) const TRIGGER_FAVORITES: FavoritesList = FavoritesList {
     from_stored: to_set,
 };
 
-pub(crate) fn to_set(ids: Vec<String>) -> HashSet<SharedString> {
+fn to_set(ids: Vec<String>) -> HashSet<SharedString> {
     ids.into_iter().map(SharedString::from).collect()
 }
 
-pub(crate) fn to_ids(favorites: &HashSet<SharedString>) -> Vec<String> {
+fn to_ids(favorites: &HashSet<SharedString>) -> Vec<String> {
     favorites.iter().map(|s| s.to_string()).collect()
 }
 
@@ -84,7 +84,7 @@ impl StoredFavorites {
         store
     }
 
-    pub(crate) fn load(&mut self, cx: &mut Context<Self>) {
+    fn load(&mut self, cx: &mut Context<Self>) {
         self.ids = Loadable::Loading;
         let repo = Arc::clone(&self.repo);
         let list = self.list;
@@ -111,7 +111,7 @@ impl StoredFavorites {
         self.ids.loaded()
     }
 
-    pub(crate) fn status(&self) -> FavoritesStatus {
+    fn status(&self) -> FavoritesStatus {
         match &self.ids {
             Loadable::Loaded(_) => FavoritesStatus::Ready,
             Loadable::Loading => FavoritesStatus::Pending,
@@ -121,7 +121,7 @@ impl StoredFavorites {
         }
     }
 
-    pub(crate) fn toggle(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+    fn toggle(&mut self, id: &SharedString, cx: &mut Context<Self>) {
         let Some(ids) = self.ids.loaded_mut() else {
             return;
         };

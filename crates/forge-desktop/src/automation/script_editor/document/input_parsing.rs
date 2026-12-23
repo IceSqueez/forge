@@ -16,8 +16,8 @@ pub(in super::super) fn input_syntax_example(kind: VariantKind) -> Option<&'stat
 
 #[derive(Debug)]
 pub(in super::super) struct ScriptInputRejection {
-    pub(super) name: String,
-    pub(super) reason: ScriptInputReason,
+    name: String,
+    reason: ScriptInputReason,
 }
 
 #[derive(Debug)]

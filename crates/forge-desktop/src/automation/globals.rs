@@ -17,12 +17,12 @@ pub(crate) fn variant_kind_color(kind: VariantKind, palette: &ForgePalette) -> R
 
 #[derive(Clone, Debug)]
 pub(crate) struct Global {
-    pub name: SharedString,
-    pub value: Variant,
-    pub persisted: bool,
-    pub reads: u64,
-    pub writes: u64,
-    pub modified_at: OffsetDateTime,
+    pub(crate) name: SharedString,
+    pub(crate) value: Variant,
+    pub(crate) persisted: bool,
+    pub(crate) reads: u64,
+    pub(crate) writes: u64,
+    pub(crate) modified_at: OffsetDateTime,
 }
 
 impl Global {

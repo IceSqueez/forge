@@ -31,7 +31,7 @@ pub(crate) async fn recv_event_batch(sub: &mut EventSubscription) -> EventBatch 
     EventBatch::Ready(batch)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 pub(crate) enum BridgeFlow {
     Continue,
     Stop,

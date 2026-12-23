@@ -26,19 +26,19 @@ const APP_CATALOGS: &[MessageCatalog] = &[
     crate::shared::repo_failure::REPO_MESSAGES,
 ];
 
-pub(crate) fn registered_catalogs() -> Vec<MessageCatalog> {
+fn registered_catalogs() -> Vec<MessageCatalog> {
     [APP_CATALOGS, INTEGRATION_MESSAGE_CATALOGS].concat()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CatalogProblem {
+enum CatalogProblem {
     Malformed(TypesError),
     DuplicateNamespace(&'static str),
     DuplicateMessageId { language: Language, id: String },
 }
 
 impl CatalogProblem {
-    pub(crate) fn diagnostic(&self) -> String {
+    fn diagnostic(&self) -> String {
         match self {
             Self::Malformed(error) => error.to_string(),
             Self::DuplicateNamespace(namespace) => {
@@ -58,7 +58,7 @@ pub(crate) fn fragments(lang: Language) -> impl Iterator<Item = &'static str> {
         })
 }
 
-pub(crate) fn catalog_problems(catalogs: &[MessageCatalog]) -> Vec<CatalogProblem> {
+fn catalog_problems(catalogs: &[MessageCatalog]) -> Vec<CatalogProblem> {
     let mut problems: Vec<CatalogProblem> = catalogs
         .iter()
         .filter_map(|catalog| catalog.check().err())
@@ -74,7 +74,7 @@ pub(crate) fn catalog_problems(catalogs: &[MessageCatalog]) -> Vec<CatalogProble
     problems
 }
 
-pub(crate) fn registered_catalog_problems() -> Vec<CatalogProblem> {
+fn registered_catalog_problems() -> Vec<CatalogProblem> {
     let mut problems = catalog_problems(&registered_catalogs());
     for lang in [Language::En, Language::Uk] {
         problems.extend(

@@ -63,10 +63,10 @@ fn bind_list_keys(cx: &mut App) {
 }
 
 pub(crate) struct ShortcutEntry {
-    pub id: &'static str,
-    pub default_chord: &'static str,
-    pub label_key: &'static str,
-    pub default_aliases: &'static [&'static str],
+    pub(crate) id: &'static str,
+    pub(crate) default_chord: &'static str,
+    pub(crate) label_key: &'static str,
+    default_aliases: &'static [&'static str],
 }
 
 pub(crate) const SHORTCUTS: &[ShortcutEntry] = &[

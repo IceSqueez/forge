@@ -15,8 +15,8 @@ use crate::app::navigation::{Navigator, Screen, SettingsSection};
 use crate::app::system_notices::{FallbackLog, NoticeText, show_off_thread};
 use crate::data_flows::backup_schedule::failure_reason;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct BackupFailureNoticePreference(pub bool);
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BackupFailureNoticePreference(pub(crate) bool);
 
 impl Default for BackupFailureNoticePreference {
     fn default() -> Self {
@@ -33,19 +33,19 @@ impl BackupFailureNoticePreference {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StreakChange {
+enum StreakChange {
     Started(FailureStreak),
     Ended,
     Unchanged,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct FailureStreakWatch {
+struct FailureStreakWatch {
     announced: Option<OffsetDateTime>,
 }
 
 impl FailureStreakWatch {
-    pub(crate) fn observe(&mut self, failure: Option<FailureStreak>) -> StreakChange {
+    fn observe(&mut self, failure: Option<FailureStreak>) -> StreakChange {
         match failure {
             Some(streak) if self.announced != Some(streak.since) => {
                 self.announced = Some(streak.since);
@@ -58,7 +58,7 @@ impl FailureStreakWatch {
     }
 }
 
-pub(crate) fn failure_notice_text(streak: &FailureStreak) -> NoticeText {
+fn failure_notice_text(streak: &FailureStreak) -> NoticeText {
     NoticeText {
         title: tr!("system_notice_backup_failed_title"),
         body: tr!(
@@ -94,7 +94,7 @@ async fn load_preference(rt: &Handle, settings: Arc<dyn SettingsRepo>) -> bool {
         .unwrap_or(DEFAULT_NOTIFICATIONS_SCHEDULED_BACKUP_FAILURE_OS_NOTICE)
 }
 
-pub(crate) async fn drain_failures(
+async fn drain_failures(
     mut status: ScheduledBackupStatusWatch,
     port: Arc<dyn NotifyPort>,
     rt: Handle,

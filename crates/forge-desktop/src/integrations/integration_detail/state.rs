@@ -45,9 +45,9 @@ pub(super) struct BuiltinPorts {
     pub(super) content: Arc<dyn BuiltinContent>,
     pub(super) quick: Arc<dyn QuickActions>,
     pub(super) control: Option<Arc<dyn BuiltinControl>>,
-    pub(super) collections: Option<Arc<dyn BuiltinCollections>>,
+    collections: Option<Arc<dyn BuiltinCollections>>,
     pub(super) option_source: Option<Arc<dyn BuiltinOptionSource>>,
-    pub(super) current_values: Option<Arc<dyn BuiltinCurrentValues>>,
+    current_values: Option<Arc<dyn BuiltinCurrentValues>>,
 }
 
 impl BuiltinPorts {

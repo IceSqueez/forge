@@ -19,15 +19,15 @@ pub(super) enum InsertTarget {
     Code(Entity<CodeEditor>),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum InsertMode {
+#[derive(Clone, Copy, PartialEq)]
+enum InsertMode {
     AtCaret,
     AtCaretUnformatted,
     WholeValue,
 }
 
 impl InsertMode {
-    pub(super) fn offers_formats(self) -> bool {
+    fn offers_formats(self) -> bool {
         self == Self::AtCaret
     }
 }
@@ -89,7 +89,7 @@ impl EditSubActionForm {
         self
     }
 
-    pub(super) fn open_variable_picker(
+    fn open_variable_picker(
         &mut self,
         key: String,
         target: InsertTarget,
@@ -138,7 +138,7 @@ impl EditSubActionForm {
         cx.notify();
     }
 
-    pub(super) fn insert_mode_for(&self, key: &str) -> InsertMode {
+    fn insert_mode_for(&self, key: &str) -> InsertMode {
         let field = self.fields.iter().find(|field| match field {
             ConfigField::Input { key: k, .. } | ConfigField::Code { key: k, .. } => k == key,
             _ => false,
@@ -166,12 +166,7 @@ impl EditSubActionForm {
         }
     }
 
-    pub(super) fn insert_variable(
-        &mut self,
-        token: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn insert_variable(&mut self, token: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(open) = self.variables.open.take() {
             open.target.insert(token, open.mode, cx);
             open.target.focus(window, cx);
@@ -236,14 +231,14 @@ impl EditSubActionForm {
     }
 }
 
-pub(super) fn datetime_presets(language: NamesLanguage) -> [&'static str; 4] {
+fn datetime_presets(language: NamesLanguage) -> [&'static str; 4] {
     match language {
         NamesLanguage::Uk => UK_DATETIME_PRESETS,
         NamesLanguage::En => EN_DATETIME_PRESETS,
     }
 }
 
-pub(super) fn datetime_formats(
+fn datetime_formats(
     name: &str,
     language: NamesLanguage,
     now: OffsetDateTime,
@@ -300,7 +295,7 @@ pub(crate) fn variable_groups(
         .collect()
 }
 
-pub(super) fn without_formats(groups: Vec<VariableGroup>) -> Vec<VariableGroup> {
+fn without_formats(groups: Vec<VariableGroup>) -> Vec<VariableGroup> {
     groups
         .into_iter()
         .map(|group| VariableGroup {
@@ -317,7 +312,7 @@ pub(super) fn without_formats(groups: Vec<VariableGroup>) -> Vec<VariableGroup> 
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 enum Section {
     AllTriggers,
     SomeTriggers,

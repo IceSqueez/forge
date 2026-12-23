@@ -16,7 +16,7 @@ use crate::app::async_bridge::{detached, open_path};
 use crate::app::error::DesktopError;
 use forge_components::PushToast;
 
-pub(crate) const INSTALLED_APPS_SETTINGS: &str = "ms-settings:appsfeatures";
+const INSTALLED_APPS_SETTINGS: &str = "ms-settings:appsfeatures";
 
 pub(crate) const LEFTOVER_INSTALL_NOTICED: Setting<Flag> = Setting::new(
     "updates.leftover_install_noticed",
@@ -26,11 +26,11 @@ pub(crate) const LEFTOVER_INSTALL_NOTICED: Setting<Flag> = Setting::new(
 );
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LeftoverNotice {
-    pub install_dir: PathBuf,
+struct LeftoverNotice {
+    install_dir: PathBuf,
 }
 
-pub(crate) fn leftover_notice(leftover: Option<PathBuf>, noticed: bool) -> Option<LeftoverNotice> {
+fn leftover_notice(leftover: Option<PathBuf>, noticed: bool) -> Option<LeftoverNotice> {
     let install_dir = leftover?;
     (!noticed).then_some(LeftoverNotice { install_dir })
 }

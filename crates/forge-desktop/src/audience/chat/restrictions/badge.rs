@@ -12,16 +12,16 @@ use time::OffsetDateTime;
 use super::book::Restriction;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RestrictionTone {
+enum RestrictionTone {
     TimedOut,
     Banned,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RestrictionBadge {
-    pub tone: RestrictionTone,
-    pub label: String,
-    pub detail: String,
+    tone: RestrictionTone,
+    label: String,
+    detail: String,
 }
 
 impl RestrictionBadge {

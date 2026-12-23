@@ -226,7 +226,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(super) fn nav_row(
+    fn nav_row(
         &self,
         section: SettingsSection,
         palette: &ForgePalette,
@@ -301,7 +301,7 @@ impl SettingsView {
             .child(content)
     }
 
-    pub(super) fn appearance_pane(
+    fn appearance_pane(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -408,7 +408,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(super) fn accent_swatches(
+    fn accent_swatches(
         &self,
         palette: &ForgePalette,
         cx: &mut Context<Self>,
@@ -452,7 +452,7 @@ impl SettingsView {
         row
     }
 
-    pub(super) fn theme_card(
+    fn theme_card(
         &self,
         theme: ThemeId,
         active: bool,
@@ -525,7 +525,7 @@ impl SettingsView {
             )
     }
 
-    pub(super) fn interface_scale_row(
+    fn interface_scale_row(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -569,7 +569,7 @@ impl SettingsView {
         .stacked()
     }
 
-    pub(super) fn density_row(
+    fn density_row(
         &self,
         option: Density,
         active: bool,
@@ -590,7 +590,7 @@ impl SettingsView {
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.select_density(option, cx)))
     }
 
-    pub(super) fn language_pane(
+    fn language_pane(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -620,7 +620,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(super) fn language_option_row(
+    fn language_option_row(
         &self,
         native_label: &'static str,
         bcp47: &'static str,
@@ -642,7 +642,7 @@ impl SettingsView {
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.select_language(lang, cx)))
     }
 
-    pub(super) fn about_pane(
+    fn about_pane(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -737,7 +737,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    pub(super) fn general_pane(
+    fn general_pane(
         &self,
         palette: &ForgePalette,
         density: Density,

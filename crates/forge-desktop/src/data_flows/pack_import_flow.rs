@@ -23,7 +23,7 @@ use crate::shared::repo_failure::RepoFailure;
 const PACK_TOAST_DURATION: Duration = Duration::from_secs(10);
 const DISCARD_CONTEXT: &str = "staged pack discard";
 
-pub(crate) struct Planned {
+struct Planned {
     staged: StagedPack,
     plan: PackImportPlan,
 }
@@ -42,7 +42,7 @@ impl PlanFailure {
     }
 }
 
-pub(crate) enum Applied {
+enum Applied {
     Done {
         outcome: PackImportOutcome,
         live: LiveRefresh,
@@ -61,14 +61,14 @@ pub(crate) enum Applied {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ImportCounts {
-    pub written: usize,
-    pub skipped: usize,
+#[derive(Debug)]
+struct ImportCounts {
+    written: usize,
+    skipped: usize,
 }
 
 impl ImportCounts {
-    pub(crate) fn of(outcome: &PackImportOutcome) -> Self {
+    fn of(outcome: &PackImportOutcome) -> Self {
         Self {
             written: outcome.written.len(),
             skipped: outcome.skipped.len(),
@@ -76,7 +76,7 @@ impl ImportCounts {
     }
 }
 
-pub(crate) fn success_message(counts: &ImportCounts, live: LiveRefresh) -> String {
+fn success_message(counts: &ImportCounts, live: LiveRefresh) -> String {
     let written = counts.written.to_string();
     let skipped = counts.skipped.to_string();
     match live {

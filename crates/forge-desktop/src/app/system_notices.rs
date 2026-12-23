@@ -11,16 +11,16 @@ use tokio::runtime::Handle;
 
 use crate::shared::user_text::resolve_user_text;
 
-pub(crate) const NOTICE_REASON_MAX_CHARS: usize = 160;
-pub(crate) const NOTICE_DISPLAY_MS: u32 = 8000;
+const NOTICE_REASON_MAX_CHARS: usize = 160;
+const NOTICE_DISPLAY_MS: u32 = 8000;
 const FLUENT_ISOLATE_START: char = '\u{2068}';
 const FLUENT_ISOLATE_END: char = '\u{2069}';
 const TRUNCATION_MARK: &str = "...";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NoticeText {
-    pub title: String,
-    pub body: String,
+    pub(crate) title: String,
+    pub(crate) body: String,
 }
 
 impl NoticeText {
@@ -44,12 +44,12 @@ impl NoticeText {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum NoticePlan {
+enum NoticePlan {
     Show(NoticeText),
     PlayCue,
 }
 
-pub(crate) fn plan_for(intent: &NotificationIntent) -> NoticePlan {
+fn plan_for(intent: &NotificationIntent) -> NoticePlan {
     match intent {
         NotificationIntent::ActionFailed(notice) => NoticePlan::Show(action_failed_text(notice)),
         NotificationIntent::ActionFailuresFolded { count } => NoticePlan::Show(NoticeText {
@@ -83,7 +83,7 @@ fn action_failed_text(notice: &ActionFailureNotice) -> NoticeText {
     }
 }
 
-pub(crate) fn truncate_reason(reason: &str, max_chars: usize) -> String {
+fn truncate_reason(reason: &str, max_chars: usize) -> String {
     if reason.chars().count() <= max_chars {
         return reason.to_owned();
     }
@@ -126,7 +126,7 @@ pub(crate) fn start_system_notices(
         .detach();
 }
 
-pub(crate) async fn drain_intents(
+async fn drain_intents(
     mut intents: NotificationIntents,
     port: Arc<dyn NotifyPort>,
     rt: Handle,

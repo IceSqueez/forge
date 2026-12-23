@@ -49,9 +49,9 @@ const SECTION_BADGE: Rems = FONT_MICRO;
 const RAIL_BRAND_TILE: Rems = design_rems(16.0);
 const RAIL_BRAND_RADIUS: Rems = design_rems(4.0);
 
-pub(crate) const SIDEBAR_RAIL_BELOW: Pixels = px(960.0);
+const SIDEBAR_RAIL_BELOW: Pixels = px(960.0);
 
-pub(crate) fn sidebar_uses_rail(viewport_design_width: Pixels) -> bool {
+fn sidebar_uses_rail(viewport_design_width: Pixels) -> bool {
     viewport_design_width < SIDEBAR_RAIL_BELOW
 }
 
@@ -78,7 +78,6 @@ impl NavText {
     }
 }
 
-#[derive(Clone, Copy)]
 struct NavStatus {
     color: Rgba,
     pulse: bool,

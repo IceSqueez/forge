@@ -9,7 +9,7 @@ use gpui::{
     FocusHandle, FontWeight, Half, MouseUpEvent, Pixels, Rgba, SharedString, Window, canvas, div,
 };
 
-pub(super) struct StepDrag {
+struct StepDrag {
     action_id: ActionId,
     path: Vec<nav::NavFrame>,
     from: usize,
@@ -56,7 +56,7 @@ impl Render for StepDragGhost {
     }
 }
 
-pub(super) fn drop_slot_for_pointer(index: usize, pointer_y: Pixels, row: Bounds<Pixels>) -> usize {
+fn drop_slot_for_pointer(index: usize, pointer_y: Pixels, row: Bounds<Pixels>) -> usize {
     if pointer_y < row.center().y {
         index
     } else {
@@ -64,7 +64,7 @@ pub(super) fn drop_slot_for_pointer(index: usize, pointer_y: Pixels, row: Bounds
     }
 }
 
-pub(super) fn moved_step_index(from: usize, slot: usize, len: usize) -> Option<usize> {
+fn moved_step_index(from: usize, slot: usize, len: usize) -> Option<usize> {
     if from >= len || slot > len {
         return None;
     }
@@ -87,14 +87,14 @@ impl ActionEditor {
             && !self.step_drag_blocked()
     }
 
-    pub(in crate::automation::actions_screen) fn step_drop_indicator_slot(&self) -> Option<usize> {
+    fn step_drop_indicator_slot(&self) -> Option<usize> {
         let session = self.step_drag.as_ref()?;
         let slot = session.slot?;
         let len = self.current_chain().len();
         moved_step_index(session.from, slot, len).map(|_| slot)
     }
 
-    pub(in crate::automation::actions_screen) fn is_step_dragged(&self, i: usize) -> bool {
+    fn is_step_dragged(&self, i: usize) -> bool {
         self.step_drag
             .as_ref()
             .is_some_and(|session| session.from == i)

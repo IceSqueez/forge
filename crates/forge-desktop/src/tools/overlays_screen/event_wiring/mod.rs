@@ -44,13 +44,13 @@ pub(super) use readout::{entry_button, render_readout};
 const TOAST_WITH_ACTION: Duration = Duration::from_secs(8);
 
 pub(super) struct WiringLaunch {
-    pub actions: Arc<ActionsService>,
-    pub queues: Arc<dyn QueueRepo>,
-    pub triggers: Arc<TriggerRegistry>,
-    pub sub_actions: Arc<SubActionRegistry>,
-    pub kinds: Arc<OverlayKindRegistry>,
-    pub settings: Arc<dyn SettingsRepo>,
-    pub rt_handle: tokio::runtime::Handle,
+    pub(crate) actions: Arc<ActionsService>,
+    pub(crate) queues: Arc<dyn QueueRepo>,
+    pub(crate) triggers: Arc<TriggerRegistry>,
+    pub(crate) sub_actions: Arc<SubActionRegistry>,
+    pub(crate) kinds: Arc<OverlayKindRegistry>,
+    pub(crate) settings: Arc<dyn SettingsRepo>,
+    pub(crate) rt_handle: tokio::runtime::Handle,
 }
 
 enum Preview {
@@ -97,7 +97,6 @@ enum Landing {
     Failed(RepoFailure),
 }
 
-#[derive(Clone)]
 struct PlanContext {
     actions: Arc<ActionsService>,
     sub_actions: Arc<SubActionRegistry>,

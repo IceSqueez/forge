@@ -15,28 +15,28 @@ use crate::automation::actions_screen::variable_groups;
 
 const NO_QUEUE_ITEM: &str = "none";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 pub(super) enum TargetMode {
     New,
     Existing,
 }
 
 pub(super) struct WordingField {
-    pub key: String,
-    pub label: String,
-    pub input: Entity<TextInput>,
+    pub(crate) key: String,
+    pub(crate) label: String,
+    pub(crate) input: Entity<TextInput>,
 }
 
 pub(super) struct ActionOption {
-    pub id: ActionId,
-    pub name: String,
-    pub queue_name: String,
+    pub(crate) id: ActionId,
+    pub(crate) name: String,
+    queue_name: String,
 }
 
 #[derive(Default)]
 pub(super) struct WiringChoices {
-    pub actions: Vec<ActionOption>,
-    pub queues: Vec<(QueueId, String)>,
+    pub(crate) actions: Vec<ActionOption>,
+    pub(crate) queues: Vec<(QueueId, String)>,
 }
 
 pub(super) enum Popover {
@@ -56,14 +56,14 @@ pub(super) enum Popover {
 }
 
 pub(super) struct WiringForm {
-    pub mode: TargetMode,
-    pub name: Entity<TextInput>,
-    pub queue: Option<QueueId>,
-    pub existing: Option<ActionId>,
-    pub wording: Vec<WordingField>,
-    pub choices: WiringChoices,
-    pub scope: Vec<ScopedVariable>,
-    pub popover: Option<Popover>,
+    pub(crate) mode: TargetMode,
+    pub(crate) name: Entity<TextInput>,
+    queue: Option<QueueId>,
+    pub(crate) existing: Option<ActionId>,
+    pub(crate) wording: Vec<WordingField>,
+    pub(crate) choices: WiringChoices,
+    pub(crate) scope: Vec<ScopedVariable>,
+    pub(crate) popover: Option<Popover>,
     _subs: Vec<Subscription>,
 }
 
@@ -170,7 +170,7 @@ impl EventWiringView {
         }
     }
 
-    pub(super) fn form_mut(&mut self) -> Option<&mut WiringForm> {
+    fn form_mut(&mut self) -> Option<&mut WiringForm> {
         match self.stage.as_mut() {
             Some(WiringStage::Confirm(stage)) => Some(&mut stage.form),
             _ => None,

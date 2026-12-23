@@ -17,7 +17,7 @@ const FOOTER_DOT: gpui::Rems = design_rems(6.0);
 pub(super) const FOOTER_PAD_Y: gpui::Pixels = px(7.0);
 pub(super) const FOOTER_PAD_X: gpui::Pixels = px(14.0);
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Default, PartialEq)]
 pub(super) struct FooterFacts {
     pub(super) sounds: usize,
     pub(super) categories: usize,

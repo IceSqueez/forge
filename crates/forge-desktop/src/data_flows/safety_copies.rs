@@ -36,13 +36,13 @@ const MODES: [SafetyCopyMode; 3] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SafetyCopyNumber {
+enum SafetyCopyNumber {
     KeepNewest,
     DeleteAfterDays,
 }
 
 impl SafetyCopyNumber {
-    pub(crate) fn for_mode(mode: SafetyCopyMode) -> Option<Self> {
+    fn for_mode(mode: SafetyCopyMode) -> Option<Self> {
         match mode {
             SafetyCopyMode::KeepNewest => Some(Self::KeepNewest),
             SafetyCopyMode::DeleteAfterDays => Some(Self::DeleteAfterDays),
@@ -50,7 +50,7 @@ impl SafetyCopyNumber {
         }
     }
 
-    pub(crate) fn range(self) -> RangeInclusive<u32> {
+    fn range(self) -> RangeInclusive<u32> {
         match self {
             Self::KeepNewest => MIN_SAFETY_COPIES_KEEP_NEWEST..=MAX_SAFETY_COPIES_KEEP_NEWEST,
             Self::DeleteAfterDays => {
@@ -59,21 +59,21 @@ impl SafetyCopyNumber {
         }
     }
 
-    pub(crate) fn parse(self, text: &str) -> Option<u32> {
+    fn parse(self, text: &str) -> Option<u32> {
         text.trim()
             .parse::<u32>()
             .ok()
             .filter(|value| self.range().contains(value))
     }
 
-    pub(crate) fn value_in(self, settings: &SafetyCopySettings) -> u32 {
+    fn value_in(self, settings: &SafetyCopySettings) -> u32 {
         match self {
             Self::KeepNewest => settings.keep_newest,
             Self::DeleteAfterDays => settings.delete_after_days,
         }
     }
 
-    pub(crate) fn with_value(self, settings: SafetyCopySettings, value: u32) -> SafetyCopySettings {
+    fn with_value(self, settings: SafetyCopySettings, value: u32) -> SafetyCopySettings {
         match self {
             Self::KeepNewest => SafetyCopySettings {
                 keep_newest: value,
@@ -112,13 +112,13 @@ fn mode_label(mode: SafetyCopyMode) -> String {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SweepOrigin {
+enum SweepOrigin {
     SettingChange,
     CleanUp,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum SafetyCopyNotice {
+enum SafetyCopyNotice {
     Deferred(SweepOrigin),
     Failed(SweepOrigin, String),
     NotDeleted {
@@ -134,7 +134,7 @@ pub(crate) enum SafetyCopyNotice {
     NothingToRemove,
 }
 
-pub(crate) fn notices(
+fn notices(
     origin: SweepOrigin,
     result: &Result<SafetyCopyReport, RepoFailure>,
 ) -> Vec<SafetyCopyNotice> {
@@ -317,7 +317,7 @@ impl SafetyCopiesView {
         );
     }
 
-    pub(crate) fn apply_settings(&mut self, settings: SafetyCopySettings, cx: &mut Context<Self>) {
+    fn apply_settings(&mut self, settings: SafetyCopySettings, cx: &mut Context<Self>) {
         self.settings = settings;
         for field in &mut self.numbers {
             field.invalid = false;
@@ -330,7 +330,7 @@ impl SafetyCopiesView {
         cx.notify();
     }
 
-    pub(crate) fn refresh_usage(&mut self, cx: &mut Context<Self>) {
+    fn refresh_usage(&mut self, cx: &mut Context<Self>) {
         let data_dir = self.data_dir.clone();
         async_bridge::run_async(
             &self.rt_handle,
@@ -344,7 +344,7 @@ impl SafetyCopiesView {
         );
     }
 
-    pub(crate) fn apply_usage(
+    fn apply_usage(
         &mut self,
         result: Result<SafetyCopyUsage, RepoFailure>,
         cx: &mut Context<Self>,
@@ -371,7 +371,7 @@ impl SafetyCopiesView {
         }
     }
 
-    pub(crate) fn pick_mode(&mut self, mode: SafetyCopyMode, cx: &mut Context<Self>) {
+    fn pick_mode(&mut self, mode: SafetyCopyMode, cx: &mut Context<Self>) {
         self.menu_open = false;
         if mode != self.settings.mode {
             self.change_settings(
@@ -385,7 +385,7 @@ impl SafetyCopiesView {
         cx.notify();
     }
 
-    pub(crate) fn commit_number(&mut self, number: SafetyCopyNumber, cx: &mut Context<Self>) {
+    fn commit_number(&mut self, number: SafetyCopyNumber, cx: &mut Context<Self>) {
         let Some(index) = self.numbers.iter().position(|f| f.number == number) else {
             return;
         };
@@ -439,7 +439,7 @@ impl SafetyCopiesView {
         cx.notify();
     }
 
-    pub(crate) fn clean_up(&mut self, cx: &mut Context<Self>) {
+    fn clean_up(&mut self, cx: &mut Context<Self>) {
         self.clean_up_pending = false;
         if self.cleaning {
             cx.notify();
@@ -464,7 +464,7 @@ impl SafetyCopiesView {
         cx.notify();
     }
 
-    pub(crate) fn sweep_finished(
+    fn sweep_finished(
         &mut self,
         origin: SweepOrigin,
         result: Result<SafetyCopyReport, RepoFailure>,
@@ -494,7 +494,7 @@ impl SafetyCopiesView {
         cx.notify();
     }
 
-    pub(crate) fn clean_up_blocked(&self) -> bool {
+    fn clean_up_blocked(&self) -> bool {
         self.cleaning
             || self.exclusivity.is_held()
             || self.usage.is_some_and(|usage| usage.count == 0)

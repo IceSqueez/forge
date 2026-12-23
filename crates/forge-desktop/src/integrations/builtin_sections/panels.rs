@@ -1,6 +1,5 @@
 use super::*;
 
-#[derive(Clone, Copy)]
 pub(crate) struct PanelIcon<'a> {
     name: &'a str,
     tint: Option<&'a Tone>,
@@ -18,7 +17,7 @@ impl<'a> PanelIcon<'a> {
         Self { name, tint: None }
     }
 
-    pub(super) fn color(self, palette: &ForgePalette) -> Rgba {
+    fn color(self, palette: &ForgePalette) -> Rgba {
         self.tint.map_or(palette.text_secondary, |tint| {
             token_color_value(tint, palette)
         })

@@ -24,7 +24,7 @@ use forge_components::{
     Button, Icon, ghost_button_with_icon, icon, primary_button_with_icon, spinner,
 };
 
-pub(crate) const HUB_CARD_HEIGHT: Rems = design_rems(158.0);
+const HUB_CARD_HEIGHT: Rems = design_rems(158.0);
 const CARD_PAD_TOP: Pixels = px(14.0);
 const CARD_PAD_BOTTOM: Pixels = px(12.0);
 
@@ -428,7 +428,6 @@ impl RenderOnce for HubCard {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompactTone {
     Ghost,
     Primary,

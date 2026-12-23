@@ -114,10 +114,10 @@ impl NavigationGuard {
 }
 
 pub(crate) struct LeaveDialogHandlers<C, S, D, X> {
-    pub cancel: C,
-    pub save: S,
-    pub discard: D,
-    pub dismiss: X,
+    pub(crate) cancel: C,
+    pub(crate) save: S,
+    pub(crate) discard: D,
+    pub(crate) dismiss: X,
 }
 
 pub(crate) fn leave_dialog<C, S, D, X>(

@@ -222,10 +222,7 @@ impl ResolvePlan {
     }
 }
 
-pub(crate) fn collection_choices(
-    items: &[CollectionItem],
-    manageable_only: bool,
-) -> Vec<ChoiceOption> {
+fn collection_choices(items: &[CollectionItem], manageable_only: bool) -> Vec<ChoiceOption> {
     items
         .iter()
         .filter(|item| !manageable_only || item.access == CollectionItemAccess::Manageable)

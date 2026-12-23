@@ -20,9 +20,9 @@ use crate::data_flows::pack_services::PackServices;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LiveTargets {
-    pub queues: Vec<String>,
-    pub scripts: bool,
-    pub overlays: Vec<OverlayId>,
+    queues: Vec<String>,
+    scripts: bool,
+    overlays: Vec<OverlayId>,
 }
 
 impl LiveTargets {
@@ -44,7 +44,7 @@ impl LiveTargets {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LiveRefresh {
     Applied,
     NeedsRestart,
@@ -129,10 +129,10 @@ async fn refresh_overlays(services: &PackServices, ids: &[OverlayId]) -> bool {
 
 #[derive(Clone, Default)]
 pub(crate) struct SetupLiveHandles {
-    pub hotkeys: Option<Arc<HotkeyReconciler>>,
-    pub speak: Option<SpeakQueueHandle>,
-    pub pipeline_config: Option<PipelineConfigHandle>,
-    pub bot_accounts: Option<Shared<Vec<String>>>,
+    hotkeys: Option<Arc<HotkeyReconciler>>,
+    speak: Option<SpeakQueueHandle>,
+    pipeline_config: Option<PipelineConfigHandle>,
+    bot_accounts: Option<Shared<Vec<String>>>,
 }
 
 impl SetupLiveHandles {
@@ -146,10 +146,10 @@ impl SetupLiveHandles {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct VoiceBaseline {
-    pub alias_ids: Vec<AliasId>,
-    pub ignore_profile: IgnoreProfile,
+    alias_ids: Vec<AliasId>,
+    ignore_profile: IgnoreProfile,
 }
 
 pub(crate) async fn voice_baseline(provider: &dyn DataProvider) -> Option<VoiceBaseline> {

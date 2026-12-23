@@ -46,7 +46,6 @@ nav_item_soundboard = Soundboard
 nav_item_tts = Text-to-Speech
 nav_item_overlays = Overlays
 nav_item_ws_server = WebSocket server
-nav_item_hotkey = Hotkeys
 nav_item_settings = Settings
 
 ## Home - hero section
@@ -593,7 +592,6 @@ backup_schedule_folder_label = Backup folder
 backup_schedule_folder_hint = Scheduled backups are written here. Only the default folder is created when missing.
 backup_schedule_folder_choose = Choose...
 backup_schedule_folder_reset = Use default
-backup_schedule_folder_failed = Could not open the folder picker: { $error }
 backup_schedule_persist_failed_reason = Could not save the backup schedule setting: { $reason }
 backup_schedule_load_failed = Could not load the backup schedule settings, so editing is off to protect them: { $reason }
 backup_schedule_key_failed = Could not set the schedule passphrase: { $error }
@@ -2723,7 +2721,6 @@ widget_confirm_esc_to_cancel = to cancel
 ## Widget - destructive confirm modal
 
 widget_confirm_delete_title = Delete { $kind }?
-widget_confirm_delete_hint = This item will be permanently removed. This action cannot be undone.
 widget_confirm_delete_kind_script = script
 
 ## Widget - date time picker
@@ -3748,7 +3745,6 @@ overlays_icon_issue_bytes_missing = The library copy of the chosen image is gone
 overlays_icon_issue_kind_mismatch = The chosen icon is stored as { $format }, which is not an image, so this overlay shows no icon.
 overlays_icon_none = No icon
 overlays_icon_none_desc = The alert shows text only.
-overlays_icon_group_none = No icon
 overlays_icon_group_imported = Imported
 overlays_icon_import = Import image...
 overlays_icon_import_desc = Pick a file from this machine ({ $formats }).

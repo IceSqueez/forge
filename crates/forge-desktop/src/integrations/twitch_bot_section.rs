@@ -29,7 +29,7 @@ const VALUE_LABEL_W: Rems = design_rems(110.0);
 const NOTE_WASH: f32 = 0.08;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum BotLogin {
+enum BotLogin {
     Idle,
     Requesting,
     Waiting {
@@ -40,13 +40,13 @@ pub(crate) enum BotLogin {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BotTask {
+enum BotTask {
     Disconnecting,
     Promoting,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum BotProblem {
+enum BotProblem {
     Disconnect(String),
     Moderator(String),
     StreamerSignIn(String),
@@ -55,9 +55,9 @@ pub(crate) enum BotProblem {
 pub(crate) struct StreamerSignInRequested;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SentAs {
-    pub login: String,
-    pub as_bot: bool,
+struct SentAs {
+    login: String,
+    as_bot: bool,
 }
 
 pub(crate) struct TwitchBotSection {
@@ -147,7 +147,7 @@ impl TwitchBotSection {
         }
     }
 
-    pub(crate) fn sent_as(&self, cx: &Context<Self>) -> Option<SentAs> {
+    fn sent_as(&self, cx: &Context<Self>) -> Option<SentAs> {
         default_sender(
             self.presence.read(cx).status(),
             self.streamer_login.as_deref(),
@@ -662,7 +662,7 @@ impl Render for TwitchBotSection {
     }
 }
 
-pub(crate) fn default_sender(status: &BotStatus, streamer_login: Option<&str>) -> Option<SentAs> {
+fn default_sender(status: &BotStatus, streamer_login: Option<&str>) -> Option<SentAs> {
     match status {
         BotStatus::Connected { login } => Some(SentAs {
             login: login.clone(),
@@ -677,7 +677,7 @@ pub(crate) fn default_sender(status: &BotStatus, streamer_login: Option<&str>) -
     }
 }
 
-pub(crate) fn login_failure(error: &TwitchError) -> BotLogin {
+fn login_failure(error: &TwitchError) -> BotLogin {
     match error {
         TwitchError::BotLoginCancelled => BotLogin::Idle,
         TwitchError::SameAsBroadcaster => BotLogin::Failed(tr!("twitch_bot_error_same_account")),
@@ -690,7 +690,7 @@ pub(crate) fn login_failure(error: &TwitchError) -> BotLogin {
     }
 }
 
-pub(crate) fn moderator_failure(error: &TwitchError) -> String {
+fn moderator_failure(error: &TwitchError) -> String {
     match error {
         TwitchError::BotNotSignedIn => tr!("twitch_bot_mod_error_not_connected"),
         TwitchError::BroadcasterReauthRequired => tr!("twitch_bot_mod_error_streamer_reauth"),

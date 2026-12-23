@@ -15,19 +15,19 @@ pub(crate) enum UpdateCommand {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ToastButton {
-    pub label: String,
-    pub command: UpdateCommand,
+struct ToastButton {
+    label: String,
+    command: UpdateCommand,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UpdateToast {
-    pub kind: ToastKind,
-    pub message: String,
-    pub icon: Option<Icon>,
-    pub progress: Option<f32>,
-    pub primary: Option<ToastButton>,
-    pub secondary: Option<ToastButton>,
+    kind: ToastKind,
+    message: String,
+    icon: Option<Icon>,
+    progress: Option<f32>,
+    primary: Option<ToastButton>,
+    secondary: Option<ToastButton>,
 }
 
 fn button(label: String, command: UpdateCommand) -> Option<ToastButton> {

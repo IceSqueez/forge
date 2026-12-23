@@ -3,7 +3,7 @@ use std::future::Future;
 use gpui::{App, Context, Entity, Window};
 use tokio::runtime::Handle;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 #[error("the runtime stopped before the work finished")]
 pub(crate) struct RuntimeGone;
 

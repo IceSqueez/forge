@@ -12,8 +12,8 @@ pub(crate) enum AwakeTone {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AwakeIndicator {
-    pub tone: AwakeTone,
-    pub details: Vec<String>,
+    pub(crate) tone: AwakeTone,
+    pub(crate) details: Vec<String>,
 }
 
 #[derive(Default)]

@@ -7,7 +7,6 @@ use forge_types::ScriptId;
 
 use crate::shared::repo_failure::RepoFailure;
 
-#[derive(Clone)]
 pub(crate) struct ScriptLifecycle {
     repo: Arc<dyn ScriptRepo>,
     registry: Arc<ScriptCatalog>,
@@ -15,9 +14,9 @@ pub(crate) struct ScriptLifecycle {
 }
 
 pub(crate) struct ScriptRenamed {
-    pub id: ScriptId,
-    pub name: String,
-    pub references: ScriptReferences,
+    pub(crate) id: ScriptId,
+    pub(crate) name: String,
+    pub(crate) references: ScriptReferences,
 }
 
 impl ScriptLifecycle {
@@ -98,7 +97,7 @@ pub(crate) fn referrer_count(referrers: &[ScriptReferrer]) -> i64 {
     i64::try_from(referrers.len()).unwrap_or(i64::MAX)
 }
 
-pub(crate) fn referrer_names(referrers: &[ScriptReferrer]) -> String {
+fn referrer_names(referrers: &[ScriptReferrer]) -> String {
     referrers
         .iter()
         .map(|r| r.action_name.as_str())

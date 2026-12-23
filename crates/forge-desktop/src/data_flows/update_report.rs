@@ -18,19 +18,19 @@ use crate::data_flows::update_check::{CURRENT_VERSION, REPO_URL};
 use forge_components::PushToast;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ReportOffer {
+enum ReportOffer {
     Nothing,
     Download { version: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ReportNotice {
-    pub kind: ToastKind,
-    pub message: String,
-    pub offer: ReportOffer,
+#[derive(Debug)]
+struct ReportNotice {
+    kind: ToastKind,
+    message: String,
+    offer: ReportOffer,
 }
 
-pub(crate) fn report_notice(report: &UpdateReport) -> ReportNotice {
+fn report_notice(report: &UpdateReport) -> ReportNotice {
     match report {
         UpdateReport::Updated { version, .. } => ReportNotice {
             kind: ToastKind::Info,
@@ -99,7 +99,7 @@ pub(crate) fn report_notice(report: &UpdateReport) -> ReportNotice {
     }
 }
 
-pub(crate) fn rolled_back_version(report: &UpdateReport) -> Option<&str> {
+fn rolled_back_version(report: &UpdateReport) -> Option<&str> {
     match report {
         UpdateReport::RolledBack { failed_version, .. }
         | UpdateReport::RollbackFailed { failed_version, .. } => Some(failed_version),

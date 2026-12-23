@@ -2,7 +2,7 @@ use super::*;
 use crate::app::screen_shortcuts::ScreenShortcuts;
 
 impl ScreenActionsView {
-    pub(super) fn has_open_modal(&self, cx: &App) -> bool {
+    fn has_open_modal(&self, cx: &App) -> bool {
         self.screen_modal_open(cx) || self.editor.read(cx).has_open_modal()
     }
 }

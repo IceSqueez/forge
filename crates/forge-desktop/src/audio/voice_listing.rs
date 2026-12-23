@@ -6,7 +6,7 @@ use forge_components::{contains_folded, tr, tr_find, ui_names_language};
 use forge_speech_types::{LanguageCode, TtsVoice, VoiceGender};
 use forge_types::NamesLanguage;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum GenderFilter {
     #[default]
     All,
@@ -34,7 +34,7 @@ impl GenderFilter {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct VoiceFilter {
     pub(crate) folded_name: String,
     pub(crate) language: Option<String>,
@@ -47,14 +47,14 @@ impl VoiceFilter {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct VoiceLanguage {
     pub(crate) key: String,
     pub(crate) name: String,
     pub(crate) count: usize,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct VoiceGroup {
     pub(crate) name: String,
     voice_indices: Vec<usize>,

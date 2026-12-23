@@ -6,11 +6,11 @@ use forge_types::{SubActionConfig, SubActionStep, Variant};
 
 pub(super) const UI_MAX_NESTING_DEPTH: usize = 8;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct NavFrame {
-    pub step_index: usize,
-    pub chain_key: String,
-    pub case_index: Option<usize>,
+    pub(crate) step_index: usize,
+    pub(crate) chain_key: String,
+    pub(crate) case_index: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,7 +85,7 @@ fn encode_items(items: &[ChainItem]) -> Variant {
     Variant::Array(items.iter().map(ChainItem::encode).collect())
 }
 
-pub(super) fn chain_value_at<'a>(
+fn chain_value_at<'a>(
     config: &'a SubActionConfig,
     chain_key: &str,
     case_index: Option<usize>,

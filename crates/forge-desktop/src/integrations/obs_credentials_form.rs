@@ -21,7 +21,7 @@ use crate::shared::repo_failure::RepoFailure;
 use forge_host::integrations::ObsInstallSeed;
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
 
-pub(crate) const DEFAULT_HOST: &str = "localhost";
+const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 4455;
 
 const EYE_GLYPH: Rems = design_rems(13.0);
@@ -46,7 +46,7 @@ const FLAGS: ConnectFlagSpec = ConnectFlagSpec {
 
 pub(crate) struct ObsConnected;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(crate) enum ObsSubmit {
     Connect,
     SaveAndReconnect,

@@ -8,7 +8,7 @@ use forge_transfer::{
 };
 use gpui::{App, Global};
 
-pub(crate) struct BootRestore(pub RestoreOutcome);
+pub(crate) struct BootRestore(pub(crate) RestoreOutcome);
 
 impl Global for BootRestore {}
 
@@ -54,7 +54,7 @@ pub(crate) fn raise_boot_restore_toast(cx: &mut App) {
     }
 }
 
-pub(crate) fn rollback_reason(reason: &RestoreRollback) -> String {
+fn rollback_reason(reason: &RestoreRollback) -> String {
     match reason {
         RestoreRollback::Interrupted => tr!("restore_rollback_interrupted"),
         RestoreRollback::StagingMissing => tr!("restore_rollback_staging_missing"),
@@ -63,7 +63,7 @@ pub(crate) fn rollback_reason(reason: &RestoreRollback) -> String {
     }
 }
 
-pub(crate) fn deferral_reason(reason: RestoreDeferral) -> String {
+fn deferral_reason(reason: RestoreDeferral) -> String {
     match reason {
         RestoreDeferral::UpdateInProgress => tr!("restore_deferral_update"),
         RestoreDeferral::InstanceLockUnavailable => tr!("restore_deferral_instance_lock"),

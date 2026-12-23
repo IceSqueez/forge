@@ -32,7 +32,6 @@ pub(crate) enum TriggerFillFormEvent {
     SubmitRequested,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct TriggerFillIds {
     pub(crate) field: &'static str,
     pub(crate) back: &'static str,

@@ -284,18 +284,18 @@ impl StatusLine {
 }
 
 pub(crate) struct ScheduleSettings {
-    pub enabled: bool,
-    pub key: Option<ScheduleKey>,
-    pub included: Vec<BackupCategory>,
-    pub destination: Option<String>,
+    pub(crate) enabled: bool,
+    pub(crate) key: Option<ScheduleKey>,
+    pub(crate) included: Vec<BackupCategory>,
+    pub(crate) destination: Option<String>,
 }
 
 pub(crate) struct ScheduleSnapshot {
-    pub settings: ScheduleSettings,
-    pub numbers: Vec<(ScheduleNumber, u32)>,
+    pub(crate) settings: ScheduleSettings,
+    pub(crate) numbers: Vec<(ScheduleNumber, u32)>,
 }
 
-pub(super) async fn stored_text(
+async fn stored_text(
     repo: &dyn SettingsRepo,
     setting: &Setting<OptionalText>,
 ) -> Result<Option<String>, StorageError> {
@@ -400,7 +400,7 @@ pub(crate) enum ManualRunProgress {
     Ended,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct ManualRunWatch {
     baseline: Option<OffsetDateTime>,
     started: bool,

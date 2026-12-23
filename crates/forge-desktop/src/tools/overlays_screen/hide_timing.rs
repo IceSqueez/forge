@@ -7,7 +7,7 @@ use crate::app::async_bridge;
 
 const OWN_TIMERS: [&str; 2] = ["setTimeout", "setInterval"];
 
-pub(super) fn times_own_hide(behavior: &str) -> bool {
+fn times_own_hide(behavior: &str) -> bool {
     OWN_TIMERS.iter().any(|timer| behavior.contains(timer))
 }
 

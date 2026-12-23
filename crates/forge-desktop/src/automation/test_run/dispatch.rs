@@ -9,12 +9,12 @@ pub(super) fn manual_test_root(action_id: ActionId) -> Event {
 }
 
 pub(super) struct TestRunRequest {
-    pub root: Event,
-    pub action_id: ActionId,
-    pub queue_id: QueueId,
-    pub admission: QueueAdmission,
-    pub trigger_kind: Option<String>,
-    pub initial_args: ArgStack,
+    pub(crate) root: Event,
+    pub(crate) action_id: ActionId,
+    pub(crate) queue_id: QueueId,
+    pub(crate) admission: QueueAdmission,
+    pub(crate) trigger_kind: Option<String>,
+    pub(crate) initial_args: ArgStack,
 }
 
 pub(super) async fn dispatch_test_run(

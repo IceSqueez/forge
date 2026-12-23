@@ -10,16 +10,16 @@ use gpui::{
     prelude::*, px,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PassphraseCheck {
-    pub too_short: bool,
-    pub mismatch: bool,
-    pub passphrase_entered: bool,
-    pub confirmation_entered: bool,
+#[derive(Clone, Copy, Debug)]
+struct PassphraseCheck {
+    too_short: bool,
+    mismatch: bool,
+    passphrase_entered: bool,
+    confirmation_entered: bool,
 }
 
 impl PassphraseCheck {
-    pub(crate) fn of(passphrase: &str, confirmation: &str) -> Self {
+    fn of(passphrase: &str, confirmation: &str) -> Self {
         Self {
             too_short: passphrase.chars().count() < MIN_PASSPHRASE_CHARS,
             mismatch: passphrase != confirmation,
@@ -28,15 +28,15 @@ impl PassphraseCheck {
         }
     }
 
-    pub(crate) fn is_valid(self) -> bool {
+    fn is_valid(self) -> bool {
         !self.too_short && !self.mismatch
     }
 
-    pub(crate) fn shows_too_short(self) -> bool {
+    fn shows_too_short(self) -> bool {
         self.passphrase_entered && self.too_short
     }
 
-    pub(crate) fn shows_mismatch(self) -> bool {
+    fn shows_mismatch(self) -> bool {
         self.confirmation_entered && self.mismatch
     }
 }
@@ -95,11 +95,11 @@ impl PassphrasePurpose {
         }
     }
 
-    pub(crate) fn asks_current(self) -> bool {
+    fn asks_current(self) -> bool {
         matches!(self, Self::ScheduleChange | Self::ScheduleRenew)
     }
 
-    pub(crate) fn asks_new(self) -> bool {
+    fn asks_new(self) -> bool {
         self != Self::ScheduleRenew
     }
 }
@@ -167,7 +167,7 @@ impl BackupPassphraseModal {
         }
     }
 
-    pub(crate) fn check(&self, cx: &Context<Self>) -> PassphraseCheck {
+    fn check(&self, cx: &Context<Self>) -> PassphraseCheck {
         PassphraseCheck::of(
             self.passphrase.read(cx).content(),
             self.confirmation.read(cx).content(),
@@ -180,7 +180,7 @@ impl BackupPassphraseModal {
             .is_none_or(|current| !current.read(cx).content().is_empty())
     }
 
-    pub(crate) fn ready(&self, cx: &Context<Self>) -> bool {
+    fn ready(&self, cx: &Context<Self>) -> bool {
         !self.working
             && self.current_entered(cx)
             && (!self.purpose.asks_new() || self.check(cx).is_valid())

@@ -48,7 +48,7 @@ impl SoundboardPads {
         cx.notify();
     }
 
-    pub(super) fn on_load_error(&mut self, failure: RepoFailure, cx: &mut Context<Self>) {
+    fn on_load_error(&mut self, failure: RepoFailure, cx: &mut Context<Self>) {
         self.error = Some(failure.text().into());
         self.list_load = Loadable::Failed(failure);
         cx.notify();
@@ -66,7 +66,7 @@ impl SoundboardPads {
     }
 }
 
-pub(super) fn stored_to_clip(c: StoredClip) -> SoundClip {
+fn stored_to_clip(c: StoredClip) -> SoundClip {
     let glyph = c
         .builtin_id
         .as_deref()

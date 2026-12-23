@@ -34,7 +34,7 @@ impl ViewerDrawer {
         cx.notify();
     }
 
-    pub(super) fn send_whisper(&mut self, cx: &mut Context<Self>) {
+    fn send_whisper(&mut self, cx: &mut Context<Self>) {
         let Some(target) = self.displayed_target(cx) else {
             return;
         };

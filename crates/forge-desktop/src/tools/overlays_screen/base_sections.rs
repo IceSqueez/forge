@@ -131,7 +131,6 @@ pub(super) fn base_hint(key: &str) -> Option<String> {
     }
 }
 
-#[derive(Clone)]
 pub(super) struct LookSummary {
     pub(super) kind_id: String,
     pub(super) label: String,

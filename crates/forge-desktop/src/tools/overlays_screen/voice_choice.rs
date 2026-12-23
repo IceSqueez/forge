@@ -1,7 +1,7 @@
 use crate::shared::option_choices::ChoiceOption;
 use forge_components::tr;
 
-pub(super) const DEFAULT_VOICE: &str = "";
+const DEFAULT_VOICE: &str = "";
 
 pub(super) fn speech_voice_choices(voices: &[ChoiceOption], selected: &str) -> Vec<ChoiceOption> {
     let mut options = vec![ChoiceOption::new(

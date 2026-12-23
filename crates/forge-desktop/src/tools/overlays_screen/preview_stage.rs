@@ -87,8 +87,8 @@ struct TestFireRun {
     phase: TestFirePhase,
 }
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PreviewScale {
+#[derive(Default, Clone, Copy, PartialEq)]
+enum PreviewScale {
     #[default]
     Zoom,
     True,

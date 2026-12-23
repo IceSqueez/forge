@@ -20,8 +20,8 @@ use crate::app::presentation::apply_display_formats;
 
 const SELECT_WIDTH: Rems = design_rems(240.0);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RegionRow {
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum RegionRow {
     Region,
     DateFormat,
     TimeFormat,
@@ -56,18 +56,18 @@ impl RegionRow {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RegionPick {
+enum RegionPick {
     Region(Region),
     DateFormat(FormatChoice<DateFormatChoice>),
     TimeFormat(FormatChoice<ClockStyle>),
     FirstDay(FormatChoice<FirstWeekday>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RegionOption {
-    pub label: String,
-    pub sample: Option<String>,
-    pub pick: RegionPick,
+#[derive(Debug)]
+struct RegionOption {
+    label: String,
+    sample: Option<String>,
+    pick: RegionPick,
 }
 
 pub(crate) struct SettingsRegionView {
@@ -111,7 +111,7 @@ impl SettingsRegionView {
         }
     }
 
-    pub(crate) fn apply_pick(
+    fn apply_pick(
         &mut self,
         pick: RegionPick,
     ) -> Option<(&'static Setting<OptionalText>, &'static str)> {
@@ -223,7 +223,7 @@ impl SettingsRegionView {
         }
     }
 
-    pub(crate) fn options(&self, row: RegionRow, now: OffsetDateTime) -> Vec<RegionOption> {
+    fn options(&self, row: RegionRow, now: OffsetDateTime) -> Vec<RegionOption> {
         Self::picks(row)
             .into_iter()
             .map(|pick| RegionOption {

@@ -52,18 +52,18 @@ const FOOTER_GAP: Pixels = px(8.0);
 const FOOTER_HINT_FS: Rems = FONT_META;
 
 pub(crate) struct MappingModalLaunch {
-    pub instance_id: Option<TriggerInstanceId>,
-    pub signal: MidiSignal,
-    pub linked_action: Option<ActionId>,
-    pub devices: Vec<String>,
-    pub input_enabled: bool,
+    pub(crate) instance_id: Option<TriggerInstanceId>,
+    pub(crate) signal: MidiSignal,
+    pub(crate) linked_action: Option<ActionId>,
+    pub(crate) devices: Vec<String>,
+    pub(crate) input_enabled: bool,
 }
 
 pub(crate) struct MappingDraft {
-    pub instance_id: Option<TriggerInstanceId>,
-    pub signal: MidiSignal,
-    pub action_id: ActionId,
-    pub name: String,
+    pub(crate) instance_id: Option<TriggerInstanceId>,
+    pub(crate) signal: MidiSignal,
+    pub(crate) action_id: ActionId,
+    pub(crate) name: String,
 }
 
 pub(crate) enum MidiMappingModalEvent {
@@ -73,7 +73,7 @@ pub(crate) enum MidiMappingModalEvent {
     Cancel,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq)]
 enum OpenPanel {
     Type,
     Device,

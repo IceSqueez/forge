@@ -18,7 +18,7 @@ use crate::shared::repo_failure::RepoFailure;
 
 const BACKUP_TOAST_DURATION: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum BackupTarget {
     BackupsDir,
     ChosenFile,
@@ -44,7 +44,7 @@ pub(crate) struct BackupFlow {
     step: BackupStep,
 }
 
-pub(crate) fn default_bundle_name(now: OffsetDateTime, suffix: &str) -> String {
+fn default_bundle_name(now: OffsetDateTime, suffix: &str) -> String {
     format!("{}.{BUNDLE_EXTENSION}", backup_file_stem(now, suffix))
 }
 

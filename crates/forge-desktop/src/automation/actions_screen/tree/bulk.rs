@@ -36,7 +36,7 @@ impl ActionTree {
         cx.notify();
     }
 
-    pub(super) fn cancel_bulk_delete(&mut self, cx: &mut Context<Self>) {
+    fn cancel_bulk_delete(&mut self, cx: &mut Context<Self>) {
         self.pending_bulk_delete.cancel();
         cx.emit(ActionTreeEvent::DeletePromptChanged);
         cx.notify();

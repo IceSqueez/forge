@@ -23,7 +23,7 @@ impl OverlayBuildFailure {
         }
     }
 
-    pub(crate) fn message(&self) -> String {
+    fn message(&self) -> String {
         match self {
             Self::Pages(failed) => tr!(
                 "overlays_toast_build_failed_pages",

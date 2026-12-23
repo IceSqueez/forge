@@ -63,7 +63,7 @@ pub(crate) fn health_grid(
     row.into_any_element()
 }
 
-pub(super) fn health_metric_card(
+fn health_metric_card(
     metric: &HealthMetric,
     loading: bool,
     palette: &ForgePalette,
@@ -97,7 +97,7 @@ pub(super) fn health_metric_card(
         .into_any_element()
 }
 
-pub(super) fn health_value_col(
+fn health_value_col(
     value: &HealthValue,
     palette: &ForgePalette,
     density: Density,

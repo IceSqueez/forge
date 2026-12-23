@@ -32,7 +32,7 @@ const TAB_GLYPH_GAP: Pixels = px(5.0);
 
 struct ConsoleResizeDrag;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 enum ConsoleTab {
     Output,
     Problems,
@@ -49,7 +49,7 @@ pub(super) enum LogTag {
 }
 
 impl LogTag {
-    pub(super) fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
             LogTag::Run => "[run]",
             LogTag::Ok => "[ok]",
@@ -60,7 +60,7 @@ impl LogTag {
         }
     }
 
-    pub(super) fn color(self, palette: &ForgePalette) -> Rgba {
+    fn color(self, palette: &ForgePalette) -> Rgba {
         match self {
             LogTag::Run => palette.info,
             LogTag::Ok => palette.success,
@@ -75,7 +75,7 @@ impl LogTag {
 pub(super) struct ConsoleLine {
     at: OffsetDateTime,
     pub(super) tag: LogTag,
-    pub(super) text: SharedString,
+    text: SharedString,
 }
 
 pub(super) struct ScriptConsole {

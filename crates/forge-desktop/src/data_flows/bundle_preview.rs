@@ -18,8 +18,8 @@ pub(crate) enum StatementTone {
 }
 
 pub(crate) struct Statement {
-    pub text: SharedString,
-    pub tone: StatementTone,
+    pub(crate) text: SharedString,
+    pub(crate) tone: StatementTone,
 }
 
 fn plain(text: impl Into<SharedString>) -> Statement {

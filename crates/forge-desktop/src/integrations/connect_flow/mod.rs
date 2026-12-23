@@ -35,12 +35,12 @@ pub(crate) enum ConnectSignIn {
 }
 
 pub(crate) struct ConnectFlowLaunch {
-    pub platform: PlatformId,
-    pub display_name: String,
-    pub rt_handle: tokio::runtime::Handle,
-    pub credentials: Arc<dyn CredentialsRepo>,
-    pub slot: Option<IntegrationSlot<BuiltinObject>>,
-    pub sign_in: ConnectSignIn,
+    pub(crate) platform: PlatformId,
+    pub(crate) display_name: String,
+    pub(crate) rt_handle: tokio::runtime::Handle,
+    pub(crate) credentials: Arc<dyn CredentialsRepo>,
+    pub(crate) slot: Option<IntegrationSlot<BuiltinObject>>,
+    pub(crate) sign_in: ConnectSignIn,
 }
 
 enum FlowState {

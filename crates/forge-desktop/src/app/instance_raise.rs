@@ -12,7 +12,7 @@ const RAISE_REQUEST: &[u8] = b"forge-raise\n";
 const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
 const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub(crate) type RaiseRequests = mpsc::UnboundedReceiver<()>;
+type RaiseRequests = mpsc::UnboundedReceiver<()>;
 
 pub(crate) fn ask_running_instance(data_dir: &Path) -> io::Result<()> {
     let data_dir = data_dir.to_owned();

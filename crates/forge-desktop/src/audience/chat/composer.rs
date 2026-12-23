@@ -94,7 +94,7 @@ impl ChatComposer {
         self.refresh_sender_switch(cx);
     }
 
-    pub(crate) fn twitch_sender(&self, cx: &Context<Self>) -> Option<SenderPreference> {
+    fn twitch_sender(&self, cx: &Context<Self>) -> Option<SenderPreference> {
         let presence = self.twitch_bot.as_ref()?.read(cx);
         if !presence.is_connected() || !self.reach.selectable().contains(&PlatformId::Twitch) {
             return None;
@@ -129,7 +129,7 @@ impl ChatComposer {
         });
     }
 
-    pub(crate) fn is_sending(&self) -> bool {
+    fn is_sending(&self) -> bool {
         self.in_flight.is_some()
     }
 

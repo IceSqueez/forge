@@ -41,13 +41,13 @@ const KEY_LISTEN_GLYPH: gpui::Rems = design_rems(12.0);
 const KEY_BUTTON_HEIGHT: gpui::Rems = design_rems(32.0);
 
 pub(crate) struct ClipDraft {
-    pub edit_id: Option<ClipId>,
-    pub name: String,
-    pub file_path: PathBuf,
-    pub category: String,
-    pub loop_playback: bool,
-    pub hotkey: Option<String>,
-    pub release: Option<ComboHolder>,
+    pub(crate) edit_id: Option<ClipId>,
+    pub(crate) name: String,
+    pub(crate) file_path: PathBuf,
+    pub(crate) category: String,
+    pub(crate) loop_playback: bool,
+    pub(crate) hotkey: Option<String>,
+    pub(crate) release: Option<ComboHolder>,
 }
 
 pub(crate) enum ClipEditorEvent {
@@ -56,12 +56,12 @@ pub(crate) enum ClipEditorEvent {
 }
 
 pub(crate) struct ClipEditorLaunch {
-    pub edit_id: Option<ClipId>,
-    pub name: String,
-    pub category: String,
-    pub file_path: Option<PathBuf>,
-    pub loop_playback: bool,
-    pub hotkey: Option<String>,
+    pub(crate) edit_id: Option<ClipId>,
+    pub(crate) name: String,
+    pub(crate) category: String,
+    pub(crate) file_path: Option<PathBuf>,
+    pub(crate) loop_playback: bool,
+    pub(crate) hotkey: Option<String>,
 }
 
 struct PendingConflict {

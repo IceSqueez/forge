@@ -58,7 +58,7 @@ const PARALLEL_CONCURRENCY: u32 = 8;
 const MIN_CONCURRENCY: u32 = 1;
 const MAX_CONCURRENCY: u32 = 16;
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Default)]
 enum QueueFilter {
     #[default]
     All,
@@ -195,7 +195,7 @@ struct QueueRow {
     running: Vec<RunningEntry>,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(PartialEq)]
 struct RunningEntry {
     name: String,
     started_at: Instant,

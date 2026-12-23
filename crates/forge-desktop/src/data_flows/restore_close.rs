@@ -30,7 +30,7 @@ pub(crate) struct RestoreClose {
     scheduled: Option<ScheduledBackupHandle>,
 }
 
-pub(crate) struct RestoreRoute(pub Entity<RestoreClose>);
+pub(crate) struct RestoreRoute(pub(crate) Entity<RestoreClose>);
 
 impl Global for RestoreRoute {}
 

@@ -31,10 +31,10 @@ impl SetupPart {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct SetupCount {
-    pub part: SetupPart,
-    pub count: usize,
+    pub(crate) part: SetupPart,
+    pub(crate) count: usize,
 }
 
 pub(crate) fn setup_counts(documents: &SetupDocuments) -> Vec<SetupCount> {
@@ -83,10 +83,10 @@ pub(crate) fn setup_counts(documents: &SetupDocuments) -> Vec<SetupCount> {
 }
 
 pub(crate) struct SetupConfirmCard<'a> {
-    pub counts: &'a [SetupCount],
-    pub executable: &'a [ExecutableContent],
-    pub applying: bool,
-    pub failure: Option<&'a str>,
+    pub(crate) counts: &'a [SetupCount],
+    pub(crate) executable: &'a [ExecutableContent],
+    pub(crate) applying: bool,
+    pub(crate) failure: Option<&'a str>,
 }
 
 fn count_column(

@@ -5,14 +5,14 @@ use forge_types::ExecutionMode;
 
 #[derive(Clone)]
 pub(in crate::automation::actions_screen) struct ActionSettings {
-    pub name: String,
-    pub group: Option<String>,
-    pub queue_id: QueueId,
-    pub enabled: bool,
-    pub concurrent: bool,
-    pub bypass_pause: bool,
-    pub execution_mode: ExecutionMode,
-    pub description: Option<String>,
+    pub(crate) name: String,
+    pub(crate) group: Option<String>,
+    pub(crate) queue_id: QueueId,
+    pub(crate) enabled: bool,
+    pub(crate) concurrent: bool,
+    pub(crate) bypass_pause: bool,
+    pub(crate) execution_mode: ExecutionMode,
+    pub(crate) description: Option<String>,
 }
 
 #[derive(Clone)]
@@ -110,7 +110,7 @@ struct WriteBatchOutcome {
     listed: Result<Vec<Action>, RepoFailure>,
 }
 
-pub(super) fn apply_action_edit(action: &mut Action, write: &ActionWrite) -> bool {
+fn apply_action_edit(action: &mut Action, write: &ActionWrite) -> bool {
     match write {
         ActionWrite::Settings(settings) => {
             action.name = settings.name.clone();
@@ -372,7 +372,7 @@ impl ActionEditor {
         self.action_writes.get(&id)?.latest.as_ref()
     }
 
-    pub(super) fn raise_undo_toast(&self, id: ActionId, name: String, cx: &mut Context<Self>) {
+    fn raise_undo_toast(&self, id: ActionId, name: String, cx: &mut Context<Self>) {
         let view = cx.entity();
         let message = tr!("actions_deleted_toast", name = name.as_str());
         cx.push_undo_toast(message, move |_window, app: &mut App| {

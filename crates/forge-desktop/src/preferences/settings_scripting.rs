@@ -35,7 +35,7 @@ const HTTP_TIMEOUT_MS_RANGE: RangeInclusive<u64> = 100..=30_000;
 const MAX_RESPONSE_KIB_RANGE: RangeInclusive<u64> = 1..=10_240;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum NumericSetting {
+enum NumericSetting {
     OpLimit,
     EngineTimeoutMs,
     MaxCalls,
@@ -52,7 +52,7 @@ impl NumericSetting {
         NumericSetting::MaxResponseKib,
     ];
 
-    pub(crate) fn range(self) -> RangeInclusive<u64> {
+    fn range(self) -> RangeInclusive<u64> {
         match self {
             NumericSetting::OpLimit => OP_LIMIT_RANGE,
             NumericSetting::EngineTimeoutMs => ENGINE_TIMEOUT_MS_RANGE,
@@ -62,7 +62,7 @@ impl NumericSetting {
         }
     }
 
-    pub(crate) fn declaration(self) -> &'static Setting<Count> {
+    fn declaration(self) -> &'static Setting<Count> {
         match self {
             NumericSetting::OpLimit => &forge_script::settings::OP_LIMIT,
             NumericSetting::EngineTimeoutMs => &forge_script::settings::TIMEOUT_MS,
@@ -72,7 +72,7 @@ impl NumericSetting {
         }
     }
 
-    pub(crate) fn stored_value_from_text(self, text: &str) -> Option<u64> {
+    fn stored_value_from_text(self, text: &str) -> Option<u64> {
         let value = text
             .trim()
             .parse::<u64>()
@@ -84,7 +84,7 @@ impl NumericSetting {
         })
     }
 
-    pub(crate) fn display_from_stored(self, stored: u64) -> u64 {
+    fn display_from_stored(self, stored: u64) -> u64 {
         match self {
             NumericSetting::MaxResponseKib => stored / BYTES_PER_KIB,
             _ => stored,

@@ -60,7 +60,7 @@ pub(crate) struct StoredShortcuts {
     unreadable: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct ShortcutsCodec;
 
 impl SettingCodec for ShortcutsCodec {
@@ -175,7 +175,7 @@ impl ShortcutOverrides {
                 && platform_default_aliases(entry).any(|alias| alias == chord))
     }
 
-    pub(crate) fn owner_of(&self, chord: &str, exclude: &str) -> Option<&'static str> {
+    fn owner_of(&self, chord: &str, exclude: &str) -> Option<&'static str> {
         SHORTCUTS
             .iter()
             .find(|entry| entry.id != exclude && self.claims(entry, chord))

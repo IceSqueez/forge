@@ -4,7 +4,7 @@ use gpui::App;
 
 use super::screen::Screen;
 
-pub(crate) struct NavRequested(pub Screen);
+pub(crate) struct NavRequested(pub(crate) Screen);
 
 type OpenScreen = dyn Fn(Screen, &mut App);
 

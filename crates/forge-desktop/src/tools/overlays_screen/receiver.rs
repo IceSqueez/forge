@@ -69,7 +69,7 @@ impl OverlaysView {
     }
 }
 
-pub(super) async fn route_audio_to(
+async fn route_audio_to(
     settings: &dyn SettingsRepo,
     destination: Option<&OverlayId>,
 ) -> Result<(), StorageError> {
@@ -106,7 +106,7 @@ async fn claim_and_set_destination(
     set_destination(settings, destination).await
 }
 
-pub(super) fn route_for_receiver(route: AudioRoute) -> AudioRoute {
+fn route_for_receiver(route: AudioRoute) -> AudioRoute {
     if route.plays_overlay() {
         route
     } else {

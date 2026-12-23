@@ -314,7 +314,7 @@ fn unadopted_ids(
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Debug)]
 enum AdoptionOutcome {
     Copied,
     Refused,

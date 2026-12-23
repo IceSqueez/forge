@@ -16,7 +16,7 @@ pub(super) struct GlanceCounts {
 }
 
 impl HomeView {
-    pub(super) fn health_stat(
+    fn health_stat(
         label: String,
         value: String,
         unit: Option<String>,
@@ -216,7 +216,7 @@ impl HomeView {
             )
     }
 
-    pub(super) fn connection_cell(
+    fn connection_cell(
         &self,
         integ: IntegrationId,
         connected: bool,
@@ -359,7 +359,7 @@ impl HomeView {
             .child(cells_card)
     }
 
-    pub(super) fn event_row(
+    fn event_row(
         &self,
         ev: HomeEvent,
         has_border: bool,
@@ -523,7 +523,7 @@ impl HomeView {
             .padding(spacing(Spacing::Sm, density))
     }
 
-    pub(super) fn glance_row(
+    fn glance_row(
         label: String,
         value: String,
         value_color: Rgba,

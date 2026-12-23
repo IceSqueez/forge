@@ -11,15 +11,14 @@ use gpui::Rgba;
 use crate::app::navigation::Screen;
 use crate::integrations::hub_card::HubTileGlyph;
 
-#[derive(Clone)]
 pub(crate) struct CoreFeature {
-    pub key: &'static str,
-    pub category: IntegrationCategory,
-    pub name_key: &'static str,
-    pub description_key: &'static str,
-    pub glyph: Icon,
-    pub tint: IntegrationTint,
-    pub screen: Screen,
+    pub(crate) key: &'static str,
+    pub(crate) category: IntegrationCategory,
+    pub(crate) name_key: &'static str,
+    pub(crate) description_key: &'static str,
+    pub(crate) glyph: Icon,
+    pub(crate) tint: IntegrationTint,
+    pub(crate) screen: Screen,
 }
 
 pub(crate) fn core_features() -> [CoreFeature; 4] {
@@ -64,9 +63,9 @@ pub(crate) fn core_features() -> [CoreFeature; 4] {
 }
 
 pub(crate) struct IntegrationLook {
-    pub letter: Option<&'static str>,
-    pub glyph: Icon,
-    pub tint: Rgba,
+    pub(crate) letter: Option<&'static str>,
+    pub(crate) glyph: Icon,
+    pub(crate) tint: Rgba,
 }
 
 impl IntegrationLook {

@@ -8,7 +8,7 @@ use super::HotkeysScreenView;
 use forge_hotkey::{HotkeyEdge, delete_binding, delete_binding_half};
 
 #[derive(Clone, Copy)]
-pub(super) enum DeleteScope {
+enum DeleteScope {
     Row,
     Half(TriggerInstanceId, HotkeyEdge),
 }

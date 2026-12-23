@@ -43,13 +43,13 @@ fn default_db_path() -> PathBuf {
 const APPEARANCE_READ_BUDGET: Duration = Duration::from_secs(2);
 
 pub(crate) struct PersistedAppearance {
-    pub theme: ThemeId,
-    pub accent: AccentColor,
-    pub density: Density,
-    pub body_font: Option<String>,
-    pub mono_font: Option<String>,
-    pub integrated_titlebar: bool,
-    pub zoom: InterfaceZoom,
+    pub(crate) theme: ThemeId,
+    pub(crate) accent: AccentColor,
+    pub(crate) density: Density,
+    pub(crate) body_font: Option<String>,
+    pub(crate) mono_font: Option<String>,
+    pub(crate) integrated_titlebar: bool,
+    pub(crate) zoom: InterfaceZoom,
 }
 
 impl Default for PersistedAppearance {
@@ -68,9 +68,9 @@ impl Default for PersistedAppearance {
 
 #[derive(Default)]
 pub(crate) struct BootPresentation {
-    pub appearance: PersistedAppearance,
-    pub window_placement: Option<WindowPlacement>,
-    pub backend: Option<Arc<dyn DataProvider>>,
+    pub(crate) appearance: PersistedAppearance,
+    pub(crate) window_placement: Option<WindowPlacement>,
+    pub(crate) backend: Option<Arc<dyn DataProvider>>,
 }
 
 pub(crate) struct PresentationRead(tokio::task::JoinHandle<BootPresentation>);
@@ -93,8 +93,8 @@ impl PresentationRead {
 }
 
 pub(crate) struct BootStorage {
-    pub presentation: PresentationRead,
-    pub opening: BackendOpening,
+    pub(crate) presentation: PresentationRead,
+    pub(crate) opening: BackendOpening,
 }
 
 pub(crate) struct BackendOpening(
@@ -239,13 +239,13 @@ async fn apply_persisted_log_level(repo: &dyn SettingsRepo) {
 }
 
 pub(crate) struct RuntimeInputs {
-    pub log_tail: LogTail,
-    pub endpoints: PlatformEndpoints,
-    pub hotkey_main_thread: forge_hotkey::MainThreadLink,
-    pub preopened: Option<Arc<dyn DataProvider>>,
-    pub audio_sinks: Arc<dyn AudioSinkFactory>,
-    pub local_tts_engines: Vec<LocalTtsEngine>,
-    pub platform_identities: PlatformIdentities,
+    pub(crate) log_tail: LogTail,
+    pub(crate) endpoints: PlatformEndpoints,
+    pub(crate) hotkey_main_thread: forge_hotkey::MainThreadLink,
+    pub(crate) preopened: Option<Arc<dyn DataProvider>>,
+    pub(crate) audio_sinks: Arc<dyn AudioSinkFactory>,
+    pub(crate) local_tts_engines: Vec<LocalTtsEngine>,
+    pub(crate) platform_identities: PlatformIdentities,
 }
 
 pub(crate) fn database_file_schema() -> Arc<dyn DatabaseFileSchema> {

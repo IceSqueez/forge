@@ -4,7 +4,7 @@ use gpui::{AnyElement, App, Global, IntoElement};
 
 use crate::shared::repo_failure::RepoFailure;
 
-pub(crate) struct ServerUnavailable(pub RepoFailure);
+pub(crate) struct ServerUnavailable(pub(crate) RepoFailure);
 
 impl Global for ServerUnavailable {}
 

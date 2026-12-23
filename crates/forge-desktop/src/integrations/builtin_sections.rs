@@ -78,15 +78,15 @@ const LINE_HEIGHT_RATIO: f32 = std::f32::consts::GOLDEN_RATIO;
 pub(crate) type SectionRefresh = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 pub(crate) struct StepClick {
-    pub row: SharedString,
-    pub step: SubActionStep,
+    pub(crate) row: SharedString,
+    pub(crate) step: SubActionStep,
 }
 
 pub(crate) type SectionStepRun = Rc<dyn Fn(&StepClick, &mut Window, &mut App)>;
 
 pub(crate) struct SectionHooks {
-    pub refresh: Option<SectionRefresh>,
-    pub run_step: Option<SectionStepRun>,
+    pub(crate) refresh: Option<SectionRefresh>,
+    pub(crate) run_step: Option<SectionStepRun>,
 }
 
 struct RowHooks {

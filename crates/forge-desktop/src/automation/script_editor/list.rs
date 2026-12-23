@@ -64,14 +64,14 @@ pub(super) struct ScriptList {
     console: Entity<ScriptConsole>,
 
     pub(super) scripts: Vec<ScriptEntry>,
-    pub(super) selected: Option<ScriptId>,
+    selected: Option<ScriptId>,
     pub(super) list_load: Loadable<()>,
 
     list_width: Pixels,
-    pub(super) list_keys: ListCursor<ScriptId>,
-    pub(super) list_scroll: ScrollHandle,
+    list_keys: ListCursor<ScriptId>,
+    list_scroll: ScrollHandle,
 
-    pub(super) search: SearchState,
+    search: SearchState,
     _search_sub: Subscription,
 
     rename: Option<RenameState>,
@@ -157,7 +157,7 @@ impl ScriptList {
         }
     }
 
-    pub(super) fn load_scripts(&mut self, cx: &mut Context<Self>) {
+    fn load_scripts(&mut self, cx: &mut Context<Self>) {
         self.list_load = Loadable::Loading;
         let repo = self.deps.backend.script_repo();
         let action_repo = self.deps.backend.action_repo();

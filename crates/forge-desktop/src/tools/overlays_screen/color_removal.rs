@@ -21,13 +21,12 @@ use super::writes::{Regenerated, regenerate};
 use crate::app::async_bridge;
 use crate::shared::repo_failure::RepoFailure;
 
-#[derive(Clone)]
 pub(super) struct OpenConfig {
     pub(super) id: OverlayId,
     pub(super) config: OverlayConfig,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug)]
 struct ConfigReset {
     id: OverlayId,
     before: OverlayConfig,
@@ -76,7 +75,6 @@ fn color_resets(
         .collect()
 }
 
-#[derive(Clone)]
 pub(super) struct CommittedReset {
     pub(super) id: OverlayId,
     pub(super) config: OverlayConfig,
@@ -248,12 +246,12 @@ impl ColorRemoval {
         cx.notify();
     }
 
-    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn cancel(&mut self, cx: &mut Context<Self>) {
         self.pending.cancel();
         cx.notify();
     }
 
-    pub(super) fn confirm(&mut self, cx: &mut Context<Self>) {
+    fn confirm(&mut self, cx: &mut Context<Self>) {
         let Some(prompt) = self.pending.take() else {
             return;
         };

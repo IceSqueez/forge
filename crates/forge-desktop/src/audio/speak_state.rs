@@ -6,30 +6,30 @@ use forge_types::UserText;
 
 #[derive(Clone)]
 pub(crate) struct NowSpeaking {
-    pub request_id: RequestId,
-    pub viewer_name: String,
-    pub engine_id: String,
-    pub voice_id: String,
-    pub text: String,
-    pub elapsed_secs: u32,
-    pub total_secs: u32,
+    request_id: RequestId,
+    pub(crate) viewer_name: String,
+    pub(crate) engine_id: String,
+    pub(crate) voice_id: String,
+    pub(crate) text: String,
+    pub(crate) elapsed_secs: u32,
+    pub(crate) total_secs: u32,
 }
 
 #[derive(Clone)]
 pub(crate) struct QueueItem {
-    pub request_id: RequestId,
-    pub viewer_name: String,
-    pub engine_voice: String,
-    pub text: String,
-    pub duration_secs: u32,
-    pub is_high_priority: bool,
+    pub(crate) request_id: RequestId,
+    pub(crate) viewer_name: String,
+    pub(crate) engine_voice: String,
+    pub(crate) text: String,
+    pub(crate) duration_secs: u32,
+    pub(crate) is_high_priority: bool,
 }
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SessionStats {
-    pub spoken: u32,
-    pub skipped: u32,
-    pub filtered: u32,
+    pub(crate) spoken: u32,
+    pub(crate) skipped: u32,
+    pub(crate) filtered: u32,
 }
 
 fn replace_flag(flag: &mut bool, value: bool) -> bool {

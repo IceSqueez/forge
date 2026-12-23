@@ -150,10 +150,7 @@ impl AppShell {
         view.into()
     }
 
-    pub(super) fn obs_connect_screen(
-        handles: &Arc<RuntimeHandles>,
-        cx: &mut Context<Self>,
-    ) -> AnyView {
+    fn obs_connect_screen(handles: &Arc<RuntimeHandles>, cx: &mut Context<Self>) -> AnyView {
         let credentials = handles.backend.credentials_repo();
         let settings = handles.backend.settings_repo();
         let bus = Arc::clone(&handles.core.bus) as Arc<dyn EventPublisher>;
@@ -170,7 +167,7 @@ impl AppShell {
         connect.into()
     }
 
-    pub(super) fn hotkeys_screen(
+    fn hotkeys_screen(
         handles: &Arc<RuntimeHandles>,
         reconciler: Arc<HotkeyReconciler>,
         cx: &mut Context<Self>,
@@ -189,7 +186,7 @@ impl AppShell {
         Self::routed(view, cx)
     }
 
-    pub(super) fn discord_screen(
+    fn discord_screen(
         handles: &Arc<RuntimeHandles>,
         client: Arc<forge_discord::DiscordClient>,
         cx: &mut Context<Self>,
@@ -206,7 +203,7 @@ impl AppShell {
         Self::routed(view, cx)
     }
 
-    pub(super) fn midi_screen(handles: &Arc<RuntimeHandles>, cx: &mut Context<Self>) -> AnyView {
+    fn midi_screen(handles: &Arc<RuntimeHandles>, cx: &mut Context<Self>) -> AnyView {
         let sink = Arc::clone(&handles.integrations.midi_sink);
         let integration = handles
             .integrations
@@ -232,10 +229,7 @@ impl AppShell {
         Self::routed(view, cx)
     }
 
-    pub(super) fn vtube_connect_screen(
-        handles: &Arc<RuntimeHandles>,
-        cx: &mut Context<Self>,
-    ) -> AnyView {
+    fn vtube_connect_screen(handles: &Arc<RuntimeHandles>, cx: &mut Context<Self>) -> AnyView {
         let credentials = handles.backend.credentials_repo();
         let settings = handles.backend.settings_repo();
         let bus = Arc::clone(&handles.core.bus) as Arc<dyn EventPublisher>;

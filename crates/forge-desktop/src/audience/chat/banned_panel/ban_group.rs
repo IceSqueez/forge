@@ -18,10 +18,10 @@ pub(crate) enum UnbanState {
     Failed(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct BanRow {
-    pub entry: BanEntry,
-    pub unban: UnbanState,
+    pub(crate) entry: BanEntry,
+    pub(crate) unban: UnbanState,
 }
 
 impl BanRow {
@@ -110,14 +110,14 @@ pub(crate) async fn list_pages(
 }
 
 pub(crate) struct BanGroup {
-    pub platform: PlatformId,
-    pub status: GroupStatus,
-    pub rows: Vec<BanRow>,
-    pub next: Option<BanPageToken>,
-    pub loading_more: bool,
-    pub more_failed: Option<BanListUnavailable>,
-    pub pages: usize,
-    pub recently_unbanned: Vec<(String, Instant)>,
+    pub(crate) platform: PlatformId,
+    pub(crate) status: GroupStatus,
+    pub(crate) rows: Vec<BanRow>,
+    pub(crate) next: Option<BanPageToken>,
+    pub(crate) loading_more: bool,
+    pub(crate) more_failed: Option<BanListUnavailable>,
+    pub(crate) pages: usize,
+    pub(crate) recently_unbanned: Vec<(String, Instant)>,
     pub(super) row_scroll: UniformListScrollHandle,
     pub(super) request_id: u64,
     pub(super) request_since: Option<ListingTicket>,

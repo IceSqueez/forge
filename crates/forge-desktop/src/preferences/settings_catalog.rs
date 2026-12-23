@@ -29,7 +29,7 @@ pub(crate) const SCHEDULED_BACKUP_FAILURE_OS_NOTICE: Setting<Flag> = Setting::ne
     Withheld,
 );
 
-pub(crate) const SETTING_SPECS: &[SettingSpec] = &[
+const SETTING_SPECS: &[SettingSpec] = &[
     DENSITY.spec(),
     KEYBOARD_SHORTCUTS.spec(),
     SPEECH_ROUTE.spec(),

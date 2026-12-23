@@ -23,15 +23,15 @@ use forge_transfer::{ScheduleState, ScheduledBackupHandle, TransferExclusivity, 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InstallTarget {
-    pub install: UpdatableInstall,
-    pub artifact: Artifact,
+    pub(crate) install: UpdatableInstall,
+    pub(crate) artifact: Artifact,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UpdateCandidate {
-    pub version: String,
-    pub release_page: String,
-    pub install: Option<InstallTarget>,
+    pub(crate) version: String,
+    pub(crate) release_page: String,
+    pub(crate) install: Option<InstallTarget>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +109,7 @@ impl ArtifactDownloader for GithubArtifactDownloader {
     }
 }
 
-pub(crate) fn failure_of(error: &UpdateError) -> UpdateFailure {
+fn failure_of(error: &UpdateError) -> UpdateFailure {
     match error {
         UpdateError::ArtifactHashMismatch
         | UpdateError::ArtifactSizeMismatch { .. }
@@ -146,7 +146,7 @@ pub(crate) fn failure_of(error: &UpdateError) -> UpdateFailure {
     }
 }
 
-pub(crate) fn apply_mode(restart_requested: bool) -> ApplyMode {
+fn apply_mode(restart_requested: bool) -> ApplyMode {
     if restart_requested {
         ApplyMode::Restart
     } else {
@@ -228,7 +228,7 @@ impl UpdateFlow {
         self.start_download(candidate, cx);
     }
 
-    pub(crate) fn run(&mut self, command: UpdateCommand, cx: &mut Context<Self>) {
+    fn run(&mut self, command: UpdateCommand, cx: &mut Context<Self>) {
         match command {
             UpdateCommand::OpenReleasePage => self.open_release_page(cx),
             UpdateCommand::Restart => self.request_restart(cx),
@@ -273,7 +273,7 @@ impl UpdateFlow {
         cx.notify();
     }
 
-    pub(crate) fn finish_download(
+    fn finish_download(
         &mut self,
         ticket: u64,
         result: Result<StagedArtifact, UpdateError>,
@@ -302,7 +302,7 @@ impl UpdateFlow {
         cx.notify();
     }
 
-    pub(crate) fn download_task_lost(&mut self, ticket: u64, cx: &mut Context<Self>) {
+    fn download_task_lost(&mut self, ticket: u64, cx: &mut Context<Self>) {
         if ticket != self.ticket {
             return;
         }
@@ -344,7 +344,7 @@ impl UpdateFlow {
         self.start_download(candidate, cx);
     }
 
-    pub(crate) fn open_release_page(&mut self, cx: &mut Context<Self>) {
+    fn open_release_page(&mut self, cx: &mut Context<Self>) {
         let Some(candidate) = self.candidate() else {
             return;
         };
@@ -369,7 +369,7 @@ impl UpdateFlow {
         )
     }
 
-    pub(crate) fn request_restart(&mut self, cx: &mut Context<Self>) {
+    fn request_restart(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.stage, UpdateStage::Ready { .. }) {
             return;
         }
@@ -387,7 +387,7 @@ impl UpdateFlow {
         cx.notify();
     }
 
-    pub(crate) fn retry(&mut self, cx: &mut Context<Self>) {
+    fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(UpdateStage::Failed {
             candidate, staged, ..
         }) = self.take_stage(|stage| matches!(stage, UpdateStage::Failed { .. }))
@@ -571,11 +571,7 @@ impl UpdateFlow {
         }
     }
 
-    pub(crate) fn handoff_settled(
-        &mut self,
-        result: Result<(), RepoFailure>,
-        cx: &mut Context<Self>,
-    ) {
+    fn handoff_settled(&mut self, result: Result<(), RepoFailure>, cx: &mut Context<Self>) {
         let Some(UpdateStage::HandingOff {
             candidate,
             staged,

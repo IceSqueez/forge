@@ -15,7 +15,7 @@ pub(crate) enum UpdateCheckStatus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StatusTone {
+enum StatusTone {
     Muted,
     Success,
     Accent,
@@ -42,7 +42,7 @@ impl UpdateCheckStatus {
         matches!(self, UpdateCheckStatus::Failed)
     }
 
-    pub(crate) fn tone(&self) -> StatusTone {
+    fn tone(&self) -> StatusTone {
         match self {
             UpdateCheckStatus::Idle | UpdateCheckStatus::Checking => StatusTone::Muted,
             UpdateCheckStatus::UpToDate { .. } => StatusTone::Success,
@@ -51,7 +51,7 @@ impl UpdateCheckStatus {
         }
     }
 
-    pub(crate) fn label(&self) -> Option<String> {
+    fn label(&self) -> Option<String> {
         match self {
             UpdateCheckStatus::Idle => None,
             UpdateCheckStatus::Checking => Some(tr!("settings_version_checking")),

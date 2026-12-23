@@ -16,19 +16,19 @@ const MINUTES_PER_HOUR: u64 = 60;
 const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Limitation {
-    pub(crate) integration: String,
-    pub(crate) reason: String,
-    pub(crate) ends_at: SystemTime,
+struct Limitation {
+    integration: String,
+    reason: String,
+    ends_at: SystemTime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ResetClock {
+enum ResetClock {
     In { hours: u64, minutes: u64 },
     Resetting,
 }
 
-pub(crate) fn declared_limitation(status: &dyn BuiltinStatus) -> Option<Limitation> {
+fn declared_limitation(status: &dyn BuiltinStatus) -> Option<Limitation> {
     let flags = status.capability_flags();
     if !flags.limited {
         return None;
@@ -52,7 +52,7 @@ fn time_left(ends_at: SystemTime, now: SystemTime) -> Option<Duration> {
         .filter(|left| !left.is_zero())
 }
 
-pub(crate) fn reset_clock(ends_at: SystemTime, now: SystemTime) -> ResetClock {
+fn reset_clock(ends_at: SystemTime, now: SystemTime) -> ResetClock {
     let Some(left) = time_left(ends_at, now) else {
         return ResetClock::Resetting;
     };
@@ -64,7 +64,7 @@ pub(crate) fn reset_clock(ends_at: SystemTime, now: SystemTime) -> ResetClock {
     }
 }
 
-pub(crate) fn next_clock_change(ends_at: SystemTime, now: SystemTime) -> Option<Duration> {
+fn next_clock_change(ends_at: SystemTime, now: SystemTime) -> Option<Duration> {
     let left = time_left(ends_at, now)?;
     let into_minute = left.as_nanos() % MINUTE.as_nanos();
     if into_minute == 0 {
@@ -73,7 +73,7 @@ pub(crate) fn next_clock_change(ends_at: SystemTime, now: SystemTime) -> Option<
     Some(u64::try_from(into_minute).map_or(MINUTE, Duration::from_nanos))
 }
 
-pub(crate) fn limitation_title(limitation: &Limitation) -> String {
+fn limitation_title(limitation: &Limitation) -> String {
     tr!(
         "integration_limitation_title",
         integration = limitation.integration.clone(),
@@ -81,7 +81,7 @@ pub(crate) fn limitation_title(limitation: &Limitation) -> String {
     )
 }
 
-pub(crate) fn limitation_detail(limitation: &Limitation, now: SystemTime) -> String {
+fn limitation_detail(limitation: &Limitation, now: SystemTime) -> String {
     match reset_clock(limitation.ends_at, now) {
         ResetClock::In { hours, minutes } => tr!(
             "integration_limitation_resets_in",
@@ -193,7 +193,7 @@ impl LimitationBanners {
             .collect();
     }
 
-    pub(crate) fn refresh_at(&mut self, now: SystemTime, cx: &mut Context<Self>) {
+    fn refresh_at(&mut self, now: SystemTime, cx: &mut Context<Self>) {
         self.shown = self
             .sources
             .statuses()
@@ -203,13 +203,13 @@ impl LimitationBanners {
         self.tick_at(now, cx);
     }
 
-    pub(crate) fn tick_at(&mut self, now: SystemTime, cx: &mut Context<Self>) {
+    fn tick_at(&mut self, now: SystemTime, cx: &mut Context<Self>) {
         self.observed_at = now;
         self.sync_clock(cx);
         cx.notify();
     }
 
-    pub(crate) fn next_tick(&self) -> Option<Duration> {
+    fn next_tick(&self) -> Option<Duration> {
         self.shown
             .iter()
             .filter_map(|limitation| next_clock_change(limitation.ends_at, self.observed_at))

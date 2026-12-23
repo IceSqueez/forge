@@ -15,19 +15,19 @@ use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
 
 pub(crate) struct Topics {
-    pub chat_feed: Entity<ChatFeed>,
-    pub home_stats: Entity<HomeStats>,
-    pub event_log: Entity<EventLog>,
-    pub globals: Entity<Globals>,
-    pub platforms: Entity<PlatformConnectivity>,
-    pub speak: Entity<SpeakState>,
-    pub queue_health: Entity<QueueHealth>,
-    pub event_loss: Entity<EventLoss>,
-    pub awake: Entity<AwakeState>,
-    pub integration_lifecycle: Entity<IntegrationLifecycle>,
-    pub update_flow: Entity<UpdateFlow>,
-    pub problem_report: Entity<ProblemReport>,
-    pub twitch_bot: Entity<TwitchBotPresence>,
+    pub(crate) chat_feed: Entity<ChatFeed>,
+    pub(crate) home_stats: Entity<HomeStats>,
+    pub(crate) event_log: Entity<EventLog>,
+    pub(crate) globals: Entity<Globals>,
+    pub(crate) platforms: Entity<PlatformConnectivity>,
+    pub(crate) speak: Entity<SpeakState>,
+    pub(crate) queue_health: Entity<QueueHealth>,
+    pub(crate) event_loss: Entity<EventLoss>,
+    pub(crate) awake: Entity<AwakeState>,
+    pub(crate) integration_lifecycle: Entity<IntegrationLifecycle>,
+    pub(crate) update_flow: Entity<UpdateFlow>,
+    pub(crate) problem_report: Entity<ProblemReport>,
+    pub(crate) twitch_bot: Entity<TwitchBotPresence>,
 }
 
 impl Topics {

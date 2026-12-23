@@ -46,7 +46,6 @@ nav_item_soundboard = Звукова панель
 nav_item_tts = Синтез мовлення
 nav_item_overlays = Оверлеї
 nav_item_ws_server = WebSocket-сервер
-nav_item_hotkey = Гарячі клавіші
 nav_item_settings = Налаштування
 
 ## Головна - секція привітання
@@ -609,7 +608,6 @@ backup_schedule_folder_label = Тека резервних копій
 backup_schedule_folder_hint = Сюди записуються заплановані копії. Якщо теки немає, створюється лише тека за замовчуванням.
 backup_schedule_folder_choose = Вибрати...
 backup_schedule_folder_reset = За замовчуванням
-backup_schedule_folder_failed = Не вдалося відкрити вибір теки: { $error }
 backup_schedule_persist_failed_reason = Не вдалося зберегти налаштування розкладу копій: { $reason }
 backup_schedule_load_failed = Не вдалося завантажити налаштування розкладу копій, тому редагування вимкнено, щоб їх зберегти: { $reason }
 backup_schedule_key_failed = Не вдалося встановити пароль розкладу: { $error }
@@ -2788,7 +2786,6 @@ widget_confirm_esc_to_cancel = щоб скасувати
 ## Widget - destructive confirm modal
 
 widget_confirm_delete_title = Видалити { $kind }?
-widget_confirm_delete_hint = Цей елемент буде остаточно видалено. Дію не можна скасувати.
 widget_confirm_delete_kind_script = скрипт
 
 ## Widget - date time picker
@@ -3850,7 +3847,6 @@ overlays_icon_issue_bytes_missing = Копія обраного зображен
 overlays_icon_issue_kind_mismatch = Обране зображення збережено як { $format }, а це не зображення, тож цей оверлей не покаже іконку.
 overlays_icon_none = Без іконки
 overlays_icon_none_desc = Сповіщення покаже лише текст.
-overlays_icon_group_none = Без іконки
 overlays_icon_group_imported = Імпортовані
 overlays_icon_import = Імпортувати зображення...
 overlays_icon_import_desc = Обери файл на цьому комп'ютері ({ $formats }).

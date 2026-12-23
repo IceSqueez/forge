@@ -26,17 +26,17 @@ const LOCKED_GLYPH: Rems = design_rems(15.0);
 const FOOTER_GAP: Pixels = px(8.0);
 
 pub(crate) struct OverlayTypeChoice {
-    pub kind_id: String,
-    pub label: String,
-    pub summary: String,
-    pub icon: Icon,
+    pub(crate) kind_id: String,
+    pub(crate) label: String,
+    pub(crate) summary: String,
+    pub(crate) icon: Icon,
 }
 
 pub(crate) struct OverlayFormLaunch {
-    pub target: Option<OverlayId>,
-    pub display_name: String,
-    pub kind_id: String,
-    pub types: Vec<OverlayTypeChoice>,
+    pub(crate) target: Option<OverlayId>,
+    pub(crate) display_name: String,
+    pub(crate) kind_id: String,
+    pub(crate) types: Vec<OverlayTypeChoice>,
 }
 
 pub(crate) enum OverlayFormEvent {

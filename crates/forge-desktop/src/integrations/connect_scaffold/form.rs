@@ -47,26 +47,26 @@ const BUSY_OPACITY: f32 = 0.6;
 const HOST_CELL_GROW: f32 = 16.0;
 const PORT_CELL_GROW: f32 = 10.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum ConnectFlag {
     AutoReconnect,
     ConnectOnLaunch,
 }
 
 pub(crate) struct ConnectFlagSpec {
-    pub auto_reconnect: &'static Setting<Flag>,
-    pub connect_on_launch: &'static Setting<Flag>,
-    pub auto_reconnect_id: &'static str,
-    pub connect_on_launch_id: &'static str,
-    pub auto_reconnect_label: fn() -> String,
-    pub auto_reconnect_hint: fn() -> String,
-    pub connect_on_launch_label: fn() -> String,
-    pub connect_on_launch_hint: fn() -> String,
-    pub save_failed: fn() -> String,
+    pub(crate) auto_reconnect: &'static Setting<Flag>,
+    pub(crate) connect_on_launch: &'static Setting<Flag>,
+    pub(crate) auto_reconnect_id: &'static str,
+    pub(crate) connect_on_launch_id: &'static str,
+    pub(crate) auto_reconnect_label: fn() -> String,
+    pub(crate) auto_reconnect_hint: fn() -> String,
+    pub(crate) connect_on_launch_label: fn() -> String,
+    pub(crate) connect_on_launch_hint: fn() -> String,
+    pub(crate) save_failed: fn() -> String,
 }
 
 impl ConnectFlagSpec {
-    pub(crate) fn declaration(&self, flag: ConnectFlag) -> &'static Setting<Flag> {
+    fn declaration(&self, flag: ConnectFlag) -> &'static Setting<Flag> {
         match flag {
             ConnectFlag::AutoReconnect => self.auto_reconnect,
             ConnectFlag::ConnectOnLaunch => self.connect_on_launch,
@@ -83,8 +83,8 @@ impl ConnectFlagSpec {
 
 #[derive(Clone, Copy)]
 pub(crate) struct ConnectFlags {
-    pub auto_reconnect: bool,
-    pub connect_on_launch: bool,
+    pub(crate) auto_reconnect: bool,
+    pub(crate) connect_on_launch: bool,
 }
 
 impl Default for ConnectFlags {
@@ -181,12 +181,12 @@ pub(crate) fn read_endpoint(
 }
 
 pub(crate) struct EndpointFields<'a> {
-    pub host_label: String,
-    pub port_label: String,
-    pub host: &'a Entity<TextInput>,
-    pub port: &'a Entity<TextInput>,
-    pub host_focused: bool,
-    pub port_focused: bool,
+    pub(crate) host_label: String,
+    pub(crate) port_label: String,
+    pub(crate) host: &'a Entity<TextInput>,
+    pub(crate) port: &'a Entity<TextInput>,
+    pub(crate) host_focused: bool,
+    pub(crate) port_focused: bool,
 }
 
 pub(crate) fn endpoint_row(
@@ -394,18 +394,17 @@ pub(crate) enum AttemptStatus {
     Failure { title: String, detail: String },
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct StripLook {
-    pub gap: Rems,
-    pub pad_v: Rems,
-    pub pad_h: Rems,
+    pub(crate) gap: Rems,
+    pub(crate) pad_v: Rems,
+    pub(crate) pad_h: Rems,
 }
 
 pub(crate) struct StripContent {
-    pub accent: Rgba,
-    pub indicator: AnyElement,
-    pub title: String,
-    pub detail: Option<(String, Rgba)>,
+    pub(crate) accent: Rgba,
+    pub(crate) indicator: AnyElement,
+    pub(crate) title: String,
+    pub(crate) detail: Option<(String, Rgba)>,
 }
 
 impl AttemptStatus {
@@ -492,13 +491,13 @@ pub(crate) fn outcome_strip(
 }
 
 pub(crate) struct FormButtons {
-    pub test_id: &'static str,
-    pub submit_id: &'static str,
-    pub test_label: String,
-    pub submit_glyph: Icon,
-    pub submit_label: String,
-    pub test_disabled: bool,
-    pub submit_disabled: bool,
+    pub(crate) test_id: &'static str,
+    pub(crate) submit_id: &'static str,
+    pub(crate) test_label: String,
+    pub(crate) submit_glyph: Icon,
+    pub(crate) submit_label: String,
+    pub(crate) test_disabled: bool,
+    pub(crate) submit_disabled: bool,
 }
 
 pub(crate) fn form_buttons<V: 'static>(

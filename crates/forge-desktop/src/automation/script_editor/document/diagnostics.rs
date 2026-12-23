@@ -5,7 +5,6 @@ use gpui::prelude::*;
 use gpui::{Context, SharedString};
 use std::time::Duration;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(in super::super) enum ProblemLevel {
     Error,
     Info,

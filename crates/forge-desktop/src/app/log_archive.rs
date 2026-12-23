@@ -31,7 +31,7 @@ pub(crate) fn line_target(line: &str) -> Option<&str> {
     fields.next()?.strip_suffix(':')
 }
 
-pub(crate) fn files(dir: &Path) -> Result<Vec<PathBuf>, RepoFailure> {
+fn files(dir: &Path) -> Result<Vec<PathBuf>, RepoFailure> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -49,9 +49,9 @@ pub(crate) fn files(dir: &Path) -> Result<Vec<PathBuf>, RepoFailure> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Corpus {
-    pub text: String,
-    pub elided_bytes: u64,
-    pub files_kept: usize,
+    pub(crate) text: String,
+    pub(crate) elided_bytes: u64,
+    pub(crate) files_kept: usize,
 }
 
 pub(crate) fn corpus(dir: &Path, budget: usize) -> Result<Corpus, RepoFailure> {

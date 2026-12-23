@@ -27,7 +27,7 @@ use crate::integrations::connect_scaffold::{
 use forge_host::integrations::VTubeInstallSeed;
 use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 
-pub(crate) const DEFAULT_HOST: &str = "localhost";
+const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 8001;
 
 const IDLE_TEXT_SIZE: Rems = FONT_META;

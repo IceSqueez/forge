@@ -15,7 +15,7 @@ use crate::data_flows::backup_passphrase_modal::{
 };
 use crate::data_flows::backup_schedule::{KeyFailure, KeyWork, outdated_schedule_key, store_key};
 
-pub(crate) struct ScheduleKeyRenewed(pub ScheduleKey);
+pub(crate) struct ScheduleKeyRenewed(pub(crate) ScheduleKey);
 
 struct RenewPrompt {
     modal: Entity<BackupPassphraseModal>,
@@ -63,7 +63,7 @@ pub(crate) fn look_for_outdated_schedule_key(cx: &mut App) {
 }
 
 impl ScheduleKeyRenewal {
-    pub(crate) fn new(
+    fn new(
         settings: Arc<dyn SettingsRepo>,
         rt_handle: Handle,
         service: ScheduledBackupHandle,
@@ -78,7 +78,7 @@ impl ScheduleKeyRenewal {
         }
     }
 
-    pub(crate) fn look_for_outdated_key(&mut self, cx: &mut Context<Self>) {
+    fn look_for_outdated_key(&mut self, cx: &mut Context<Self>) {
         async_bridge::run_async(
             &self.rt_handle,
             outdated_schedule_key(Arc::clone(&self.settings)),
@@ -196,11 +196,7 @@ impl ScheduleKeyRenewal {
         );
     }
 
-    pub(crate) fn renew_finished(
-        &mut self,
-        result: Result<ScheduleKey, KeyFailure>,
-        cx: &mut Context<Self>,
-    ) {
+    fn renew_finished(&mut self, result: Result<ScheduleKey, KeyFailure>, cx: &mut Context<Self>) {
         match result {
             Ok(key) => {
                 self.key_replaced(cx);

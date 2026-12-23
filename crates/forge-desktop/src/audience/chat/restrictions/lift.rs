@@ -7,15 +7,15 @@ use crate::audience::chat::ban_labels::refusal_label;
 use crate::shared::repo_failure::RepoFailure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LiftKind {
+enum LiftKind {
     RemoveTimeout,
     Unban,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RestrictionLift {
-    pub kind: LiftKind,
-    pub refusal: Option<UnbanRefusal>,
+    kind: LiftKind,
+    pub(crate) refusal: Option<UnbanRefusal>,
 }
 
 impl RestrictionLift {

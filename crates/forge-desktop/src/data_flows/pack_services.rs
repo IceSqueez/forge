@@ -14,21 +14,21 @@ use crate::shared::repo_failure::RepoFailure;
 
 #[derive(Clone)]
 pub(crate) struct PackServices {
-    pub backend: Arc<dyn DataProvider>,
-    pub settings_catalog: Arc<SettingsCatalog>,
-    pub sub_actions: Arc<SubActionRegistry>,
-    pub triggers: Arc<TriggerRegistry>,
-    pub overlay_kinds: Arc<OverlayKindRegistry>,
-    pub overlays: OverlayServiceHandle,
-    pub overlay_samples: Arc<dyn OverlaySampleSource>,
-    pub scheduler: QueueSchedulerHandle,
-    pub scripts: Arc<ScriptCatalog>,
-    pub rt_handle: Handle,
+    pub(crate) backend: Arc<dyn DataProvider>,
+    pub(crate) settings_catalog: Arc<SettingsCatalog>,
+    pub(crate) sub_actions: Arc<SubActionRegistry>,
+    pub(crate) triggers: Arc<TriggerRegistry>,
+    pub(crate) overlay_kinds: Arc<OverlayKindRegistry>,
+    pub(crate) overlays: OverlayServiceHandle,
+    pub(crate) overlay_samples: Arc<dyn OverlaySampleSource>,
+    pub(crate) scheduler: QueueSchedulerHandle,
+    pub(crate) scripts: Arc<ScriptCatalog>,
+    pub(crate) rt_handle: Handle,
 }
 
 #[derive(Clone)]
 pub(crate) struct PackSource {
-    pub inventory: Arc<PackInventory>,
+    pub(crate) inventory: Arc<PackInventory>,
 }
 
 impl PackServices {

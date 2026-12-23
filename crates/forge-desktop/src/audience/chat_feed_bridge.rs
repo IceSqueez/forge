@@ -17,7 +17,7 @@ pub(crate) const UI_CHAT_FEED: &str = "ui_chat_feed";
 const INBOX_CAPACITY: usize = 4096;
 const REPAINT_INTERVAL: Duration = Duration::from_millis(50);
 
-pub(crate) enum FeedItem {
+enum FeedItem {
     Message(Arc<Event>),
     Annotation(Arc<Event>),
     Gap(FeedGap),
@@ -35,14 +35,14 @@ impl FeedItem {
     }
 }
 
-pub(crate) struct FeedInbox {
+struct FeedInbox {
     items: VecDeque<FeedItem>,
     queued: usize,
     capacity: usize,
 }
 
 impl FeedInbox {
-    pub(crate) fn new(capacity: usize) -> Self {
+    fn new(capacity: usize) -> Self {
         Self {
             items: VecDeque::new(),
             queued: 0,
@@ -50,7 +50,7 @@ impl FeedInbox {
         }
     }
 
-    pub(crate) fn push(&mut self, item: FeedItem) {
+    fn push(&mut self, item: FeedItem) {
         match item {
             FeedItem::Gap(gap) => self.push_gap(gap),
             event => {
@@ -61,7 +61,7 @@ impl FeedInbox {
         }
     }
 
-    pub(crate) fn take(&mut self) -> Vec<FeedItem> {
+    fn take(&mut self) -> Vec<FeedItem> {
         self.queued = 0;
         self.items.drain(..).collect()
     }

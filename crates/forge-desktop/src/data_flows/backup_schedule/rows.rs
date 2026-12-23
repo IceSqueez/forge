@@ -3,7 +3,7 @@ use forge_components::ActivePresentation;
 use gpui::App;
 
 impl BackupScheduleView {
-    pub(super) fn schedule_row(
+    fn schedule_row(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -55,7 +55,7 @@ impl BackupScheduleView {
         }
     }
 
-    pub(super) fn number_row(
+    fn number_row(
         &self,
         number: ScheduleNumber,
         palette: &ForgePalette,
@@ -103,7 +103,7 @@ impl BackupScheduleView {
         })
     }
 
-    pub(super) fn category_item(
+    fn category_item(
         &self,
         category: BackupCategory,
         palette: &ForgePalette,
@@ -159,7 +159,7 @@ impl BackupScheduleView {
         item
     }
 
-    pub(super) fn contents_row(
+    fn contents_row(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -184,7 +184,7 @@ impl BackupScheduleView {
         .stacked()
     }
 
-    pub(super) fn folder_row(
+    fn folder_row(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -247,12 +247,7 @@ impl BackupScheduleView {
         .stacked()
     }
 
-    pub(super) fn storage_used_row(
-        &self,
-        palette: &ForgePalette,
-        density: Density,
-        cx: &App,
-    ) -> SettingRow {
+    fn storage_used_row(&self, palette: &ForgePalette, density: Density, cx: &App) -> SettingRow {
         let mut items = div()
             .w_full()
             .flex()

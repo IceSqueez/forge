@@ -29,14 +29,14 @@ pub(crate) enum AliasScope {
 }
 
 impl AliasScope {
-    pub(crate) const ALL: [AliasScope; 4] = [
+    const ALL: [AliasScope; 4] = [
         AliasScope::Any,
         AliasScope::Twitch,
         AliasScope::YouTube,
         AliasScope::Kick,
     ];
 
-    pub(crate) fn token(self) -> Option<&'static str> {
+    fn token(self) -> Option<&'static str> {
         match self {
             AliasScope::Any => None,
             AliasScope::Twitch => Some(PlatformId::Twitch.as_str()),
@@ -80,10 +80,7 @@ pub(crate) fn format_optional_number(value: Option<f32>) -> String {
     value.map(|v| format!("{v}")).unwrap_or_default()
 }
 
-pub(crate) fn alias_engine_choices(
-    roster: Vec<RosterEngine>,
-    stored: Option<&str>,
-) -> Vec<ChoiceOption> {
+fn alias_engine_choices(roster: Vec<RosterEngine>, stored: Option<&str>) -> Vec<ChoiceOption> {
     let mut choices: Vec<ChoiceOption> = roster
         .into_iter()
         .map(|engine| ChoiceOption::new(engine.id, engine.name))
@@ -100,18 +97,18 @@ pub(crate) fn alias_engine_choices(
 }
 
 pub(crate) struct AliasIdentity {
-    pub key: String,
-    pub name: String,
-    pub platform: AliasScope,
+    pub(crate) key: String,
+    pub(crate) name: String,
+    pub(crate) platform: AliasScope,
 }
 
 #[derive(Default)]
 pub(crate) struct AliasValues {
-    pub engine: Option<String>,
-    pub voice: String,
-    pub pitch: String,
-    pub rate: String,
-    pub blocked: bool,
+    pub(crate) engine: Option<String>,
+    pub(crate) voice: String,
+    pub(crate) pitch: String,
+    pub(crate) rate: String,
+    pub(crate) blocked: bool,
 }
 
 impl AliasValues {
@@ -128,7 +125,7 @@ impl AliasValues {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct InvalidTuning;
+struct InvalidTuning;
 
 fn parse_tuning(raw: &str) -> Result<Option<f32>, InvalidTuning> {
     let raw = raw.trim();
@@ -143,11 +140,11 @@ fn parse_tuning(raw: &str) -> Result<Option<f32>, InvalidTuning> {
         .ok_or(InvalidTuning)
 }
 
-pub(crate) fn parse_pitch(raw: &str) -> Result<Option<f32>, InvalidTuning> {
+fn parse_pitch(raw: &str) -> Result<Option<f32>, InvalidTuning> {
     parse_tuning(raw)
 }
 
-pub(crate) fn parse_rate(raw: &str) -> Result<Option<f32>, InvalidTuning> {
+fn parse_rate(raw: &str) -> Result<Option<f32>, InvalidTuning> {
     parse_tuning(raw).and_then(|rate| match rate {
         Some(value) if value <= 0.0 => Err(InvalidTuning),
         accepted => Ok(accepted),

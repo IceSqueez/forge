@@ -7,10 +7,10 @@ use gpui::{Context, Entity, Pixels, Point, Subscription, Window};
 pub(super) struct InputRename {
     pub(super) index: usize,
     pub(super) editor: Entity<InlineEdit>,
-    pub(super) _sub: Subscription,
+    _sub: Subscription,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum KindTarget {
     Input(usize),
     Returns,
@@ -29,7 +29,7 @@ enum InputNameError {
 }
 
 impl InputNameError {
-    pub(super) fn message(&self, name: &str) -> String {
+    fn message(&self, name: &str) -> String {
         match self {
             InputNameError::Empty => tr!("script_editor_input_name_empty"),
             InputNameError::NotIdentifier => tr!("script_editor_input_name_invalid", name = name),

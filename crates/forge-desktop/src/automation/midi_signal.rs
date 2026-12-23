@@ -76,7 +76,7 @@ fn config_int(config: &TriggerConfig, key: &str) -> Option<i64> {
     }
 }
 
-pub(crate) fn config_text(config: &TriggerConfig, key: &str) -> Option<String> {
+fn config_text(config: &TriggerConfig, key: &str) -> Option<String> {
     match config.get(key) {
         Some(Variant::String(s)) if !s.is_empty() => Some(s.clone()),
         _ => None,
@@ -85,10 +85,10 @@ pub(crate) fn config_text(config: &TriggerConfig, key: &str) -> Option<String> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MidiSignal {
-    pub kind_id: String,
-    pub selector: Option<i64>,
-    pub channel: Option<i64>,
-    pub device: Option<String>,
+    pub(crate) kind_id: String,
+    pub(crate) selector: Option<i64>,
+    pub(crate) channel: Option<i64>,
+    pub(crate) device: Option<String>,
 }
 
 impl MidiSignal {

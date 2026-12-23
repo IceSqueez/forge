@@ -11,7 +11,7 @@ use crate::shared::config_form::{ConfigField, InputFlavor, render_config_control
 
 const PAIR_GAP: Pixels = px(8.0);
 
-pub(super) fn bounded_design_px(typed: &str, current: i64) -> i64 {
+fn bounded_design_px(typed: &str, current: i64) -> i64 {
     typed
         .trim()
         .parse::<i64>()

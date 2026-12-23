@@ -10,15 +10,15 @@ use super::restrictions::{IssuedRestriction, RestrictionLift, ViewerRestrictions
 use super::viewer_actions::ViewerTarget;
 use forge_host::integrations::BuiltinRegistry;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum ChatTab {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum ChatTab {
     #[default]
     Feed,
     Banned,
 }
 
 pub(crate) struct BannedHost {
-    pub tab: ChatTab,
+    tab: ChatTab,
     builtins: BuiltinRegistry,
     bus: Option<Arc<EventBus>>,
     panel: Option<Entity<BannedPanel>>,
@@ -119,7 +119,7 @@ impl ChatView {
             });
     }
 
-    pub(crate) fn set_tab(&mut self, tab: ChatTab, cx: &mut Context<Self>) {
+    fn set_tab(&mut self, tab: ChatTab, cx: &mut Context<Self>) {
         self.banned.tab = tab;
         if let Some(panel) = &self.banned.panel {
             panel.update(cx, |panel, cx| {

@@ -38,7 +38,7 @@ impl Span {
         }
     }
 
-    pub(crate) fn label(self) -> String {
+    fn label(self) -> String {
         match self {
             Span::Minutes(minutes) => tr!("scheduled_span_minutes", minutes = minutes),
             Span::Hours { hours, minutes } => {
@@ -71,7 +71,7 @@ pub(crate) fn countdown_label(countdown: Countdown) -> String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum OutcomeTone {
     Ran,
     Cancelled,
@@ -97,7 +97,7 @@ pub(crate) fn outcome_badge_key(tone: OutcomeTone) -> &'static str {
     }
 }
 
-pub(crate) fn reason_key(reason: RunRefusal) -> &'static str {
+fn reason_key(reason: RunRefusal) -> &'static str {
     match reason {
         RunRefusal::Missed => "queues_scheduled_reason_missed",
         RunRefusal::Superseded => "queues_scheduled_reason_superseded",

@@ -39,7 +39,7 @@ impl Scale {
         Self { canvas, text }
     }
 
-    pub(super) fn at(self, metric: f32) -> Pixels {
+    fn at(self, metric: f32) -> Pixels {
         px(metric * self.canvas)
     }
 
@@ -80,13 +80,13 @@ impl ElementPlan {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct CardExtent {
-    pub(super) least: Pixels,
-    pub(super) most: Option<Pixels>,
+#[derive(Debug)]
+struct CardExtent {
+    least: Pixels,
+    most: Option<Pixels>,
 }
 
-pub(super) fn card_extent(least: u32, most: Option<u32>, room: Pixels, scale: Scale) -> CardExtent {
+fn card_extent(least: u32, most: Option<u32>, room: Pixels, scale: Scale) -> CardExtent {
     let least = scale.at(least as f32).min(room);
     CardExtent {
         least,
@@ -179,7 +179,6 @@ pub(super) fn render_composition(
     }
 }
 
-#[derive(Clone, Copy)]
 struct Inks {
     main: Rgba,
     text: Rgba,

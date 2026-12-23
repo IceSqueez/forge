@@ -9,8 +9,8 @@ const LEVEL_COLUMN_CHARS: usize = 5;
 
 #[derive(Default)]
 pub(crate) struct LogTailText {
-    pub text: String,
-    pub tints: Vec<TextTint>,
+    pub(crate) text: String,
+    pub(crate) tints: Vec<TextTint>,
 }
 
 impl LogTailText {

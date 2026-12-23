@@ -26,7 +26,7 @@ use crate::shared::repo_failure::RepoFailure;
 
 const DISCARD_CONTEXT: &str = "staged setup discard";
 
-pub(crate) enum SetupApplied {
+enum SetupApplied {
     Done {
         outcome: SetupImportOutcome,
         live: LiveRefresh,
@@ -76,7 +76,7 @@ pub(crate) struct SetupImportFlow {
 
 impl EventEmitter<SetupImported> for SetupImportFlow {}
 
-pub(crate) fn needs_restart(outcome: &SetupImportOutcome, live: LiveRefresh) -> bool {
+fn needs_restart(outcome: &SetupImportOutcome, live: LiveRefresh) -> bool {
     outcome.restart_recommended || live == LiveRefresh::NeedsRestart
 }
 

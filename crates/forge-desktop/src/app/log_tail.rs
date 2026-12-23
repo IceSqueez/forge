@@ -16,10 +16,10 @@ const BRIDGED_FIELD_PREFIX: &str = "log.";
 
 #[derive(Clone, Debug)]
 pub(crate) struct LogLine {
-    pub at: OffsetDateTime,
-    pub level: Level,
-    pub target: Cow<'static, str>,
-    pub message: String,
+    pub(crate) at: OffsetDateTime,
+    pub(crate) level: Level,
+    pub(crate) target: Cow<'static, str>,
+    pub(crate) message: String,
 }
 
 #[derive(Clone)]

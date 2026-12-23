@@ -52,14 +52,14 @@ mod card_parts;
 mod welcome;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ConnectFollowUp {
+enum ConnectFollowUp {
     Done,
     OpenSignIn,
     Report,
 }
 
 impl ConnectFollowUp {
-    pub(crate) fn resolve(connect: bool, outcome: &ControlOutcome) -> Self {
+    fn resolve(connect: bool, outcome: &ControlOutcome) -> Self {
         match outcome {
             Ok(()) => Self::Done,
             Err(ControlFailure::NotConnected) if connect => Self::OpenSignIn,
@@ -85,14 +85,14 @@ const OPEN_GAP: Pixels = px(3.0);
 const OPEN_CHEVRON: Rems = design_rems(12.0);
 
 pub(crate) struct HubLaunch {
-    pub supervisor: IntegrationSupervisor<BuiltinObject>,
-    pub builtins: BuiltinRegistry,
-    pub backend: Arc<dyn DataProvider>,
-    pub sub_actions: Arc<SubActionRegistry>,
-    pub triggers: Arc<TriggerRegistry>,
-    pub rt_handle: tokio::runtime::Handle,
-    pub obs_install_seed: ObsInstallSeed,
-    pub vtube_install_seed: VTubeInstallSeed,
+    pub(crate) supervisor: IntegrationSupervisor<BuiltinObject>,
+    pub(crate) builtins: BuiltinRegistry,
+    pub(crate) backend: Arc<dyn DataProvider>,
+    pub(crate) sub_actions: Arc<SubActionRegistry>,
+    pub(crate) triggers: Arc<TriggerRegistry>,
+    pub(crate) rt_handle: tokio::runtime::Handle,
+    pub(crate) obs_install_seed: ObsInstallSeed,
+    pub(crate) vtube_install_seed: VTubeInstallSeed,
 }
 
 pub(crate) struct IntegrationsHubView {
@@ -192,7 +192,7 @@ impl IntegrationsHubView {
         .detach();
     }
 
-    pub(crate) fn apply_refresh(
+    fn apply_refresh(
         &mut self,
         references: Option<HashMap<IntegrationId, IntegrationReferences>>,
         activity: HashMap<IntegrationId, usize>,
@@ -204,16 +204,11 @@ impl IntegrationsHubView {
         self.activity = activity;
     }
 
-    pub(crate) fn references_of(&self, id: &IntegrationId) -> IntegrationReferences {
+    fn references_of(&self, id: &IntegrationId) -> IntegrationReferences {
         self.references.get(id).cloned().unwrap_or_default()
     }
 
-    pub(crate) fn request_enabled(
-        &mut self,
-        id: IntegrationId,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn request_enabled(&mut self, id: IntegrationId, enabled: bool, cx: &mut Context<Self>) {
         let may_be_referenced = !self.references_loaded || self.references_of(&id).total() > 0;
         if !enabled && !self.welcome && may_be_referenced {
             self.pending_disable = Some(id);
@@ -276,7 +271,7 @@ impl IntegrationsHubView {
         );
     }
 
-    pub(crate) fn apply_connect_outcome(
+    fn apply_connect_outcome(
         &mut self,
         id: IntegrationId,
         connect: bool,

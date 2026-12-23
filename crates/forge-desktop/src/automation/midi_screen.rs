@@ -42,7 +42,7 @@ struct MappingRow {
     action: Option<(ActionId, String)>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Capture {
     Off,
     Learn,

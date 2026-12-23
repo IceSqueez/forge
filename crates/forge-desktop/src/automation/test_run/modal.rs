@@ -39,7 +39,6 @@ const SELECT_PAD_V: Pixels = px(5.0);
 const TRIGGER_TIMEOUT: Duration = Duration::from_secs(3);
 const FAIL_TINT_ALPHA: f32 = 0.09;
 
-#[derive(Clone)]
 pub(super) enum RowStatus {
     Queued,
     Running,
@@ -109,7 +108,7 @@ enum RunControl {
     Refused,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq)]
 enum AfterClose {
     Stop,
     Report,

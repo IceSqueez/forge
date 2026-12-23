@@ -28,7 +28,7 @@ impl SoundboardView {
         self.integrations.as_ref().map(SwitchWatch::switch)
     }
 
-    pub(crate) fn hotkeys_switched_off(&self) -> bool {
+    fn hotkeys_switched_off(&self) -> bool {
         self.integrations
             .as_ref()
             .is_some_and(|integrations| integrations.is_off(&hotkeys_integration()))

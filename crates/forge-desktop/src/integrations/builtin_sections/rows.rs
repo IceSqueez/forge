@@ -256,7 +256,7 @@ pub(super) fn scope_row_elem(
     plain_row_wrapper(row.into_any_element(), STANDARD_ROW_PAD_Y, palette, density)
 }
 
-pub(super) fn active_row_wrapper(
+fn active_row_wrapper(
     content: AnyElement,
     pad_y: f32,
     palette: &ForgePalette,
@@ -277,7 +277,7 @@ pub(super) fn active_row_wrapper(
         .into_any_element()
 }
 
-pub(super) fn row_surface(pad_y: f32, palette: &ForgePalette, density: Density) -> Div {
+fn row_surface(pad_y: f32, palette: &ForgePalette, density: Density) -> Div {
     div()
         .w_full()
         .py(design_rems(pad_y))
@@ -285,7 +285,7 @@ pub(super) fn row_surface(pad_y: f32, palette: &ForgePalette, density: Density) 
         .bg(palette.elevated)
 }
 
-pub(super) fn plain_row_wrapper(
+fn plain_row_wrapper(
     content: AnyElement,
     pad_y: f32,
     palette: &ForgePalette,
@@ -296,12 +296,7 @@ pub(super) fn plain_row_wrapper(
         .into_any_element()
 }
 
-pub(super) fn active_badge(
-    label: &str,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
+fn active_badge(label: &str, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
     div()
         .flex_none()
         .py(BADGE_PAD_V)
@@ -317,7 +312,7 @@ pub(super) fn active_badge(
         .into_any_element()
 }
 
-pub(super) fn trailing_token_elem(
+fn trailing_token_elem(
     token: &TrailingToken,
     dim: f32,
     site: &TokenSite,

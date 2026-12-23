@@ -33,33 +33,33 @@ const RULE: &str =
 
 #[derive(Debug)]
 pub(crate) struct IntegrationFacts {
-    pub id: String,
-    pub connection: &'static str,
-    pub limited: bool,
-    pub version: Option<String>,
-    pub uptime_secs: Option<u64>,
-    pub endpoint_present: bool,
-    pub token_expires_in_secs: Option<i64>,
-    pub health: Vec<(String, String)>,
-    pub quick_actions: usize,
+    id: String,
+    connection: &'static str,
+    limited: bool,
+    version: Option<String>,
+    uptime_secs: Option<u64>,
+    endpoint_present: bool,
+    token_expires_in_secs: Option<i64>,
+    health: Vec<(String, String)>,
+    quick_actions: usize,
 }
 
 #[derive(Debug)]
 pub(crate) struct BundleInput {
-    pub log_dir: PathBuf,
-    pub level: LogLevel,
-    pub env_overridden: bool,
-    pub integrations: Vec<IntegrationFacts>,
-    pub config: BTreeMap<String, String>,
-    pub runs: Vec<DisclosedRun>,
+    log_dir: PathBuf,
+    level: LogLevel,
+    env_overridden: bool,
+    integrations: Vec<IntegrationFacts>,
+    pub(crate) config: BTreeMap<String, String>,
+    runs: Vec<DisclosedRun>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Bundle {
-    pub text: String,
-    pub script_lines: usize,
-    pub command_lines: usize,
-    pub elided_bytes: u64,
+    pub(crate) text: String,
+    pub(crate) script_lines: usize,
+    pub(crate) command_lines: usize,
+    pub(crate) elided_bytes: u64,
 }
 
 pub(crate) fn integration_facts(builtins: &BuiltinRegistry) -> Vec<IntegrationFacts> {

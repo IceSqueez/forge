@@ -9,8 +9,8 @@ const LIST_JOINER: &str = ", ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedText {
-    pub primary: String,
-    pub secondary: Option<String>,
+    pub(crate) primary: String,
+    pub(crate) secondary: Option<String>,
 }
 
 impl ResolvedText {

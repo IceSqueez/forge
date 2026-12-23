@@ -5,8 +5,8 @@ use forge_storage::{StorageError, ViewerRepo, VoiceAliasRepo};
 use forge_types::PlatformId;
 
 pub(crate) struct ListedAlias {
-    pub alias: VoiceAlias,
-    pub known_viewer: bool,
+    pub(crate) alias: VoiceAlias,
+    pub(crate) known_viewer: bool,
 }
 
 pub(crate) async fn list_aliases(

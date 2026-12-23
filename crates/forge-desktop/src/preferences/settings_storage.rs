@@ -37,13 +37,13 @@ const LIMIT_INPUT_W: Rems = design_rems(120.0);
 const PER_VIEWER_PRESETS: [u32; 3] = [25, 50, 100];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PerViewerChoice {
+enum PerViewerChoice {
     Preset(u32),
     Unlimited,
     Custom,
 }
 
-pub(crate) fn per_viewer_choice(limit: u32, custom_selected: bool) -> PerViewerChoice {
+fn per_viewer_choice(limit: u32, custom_selected: bool) -> PerViewerChoice {
     if custom_selected {
         PerViewerChoice::Custom
     } else if limit == UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT {
@@ -55,7 +55,7 @@ pub(crate) fn per_viewer_choice(limit: u32, custom_selected: bool) -> PerViewerC
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Limit {
     PerViewer,
     Display,

@@ -10,7 +10,7 @@ use gpui::{
     Window, div,
 };
 
-pub(super) struct RunInput {
+struct RunInput {
     name: SharedString,
     label: SharedString,
     kind: VariantKind,
@@ -30,10 +30,10 @@ pub(super) enum RunModalEvent {
 }
 
 pub(super) struct RunModal {
-    pub(super) title: SharedString,
-    pub(super) script_id: ScriptId,
-    pub(super) script_name: String,
-    pub(super) inputs: Vec<RunInput>,
+    title: SharedString,
+    script_id: ScriptId,
+    script_name: String,
+    inputs: Vec<RunInput>,
     pub(super) error: Option<SharedString>,
     pub(super) running: bool,
 }
@@ -127,7 +127,7 @@ impl RunModal {
         }));
     }
 
-    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn cancel(&mut self, cx: &mut Context<Self>) {
         cx.emit(RunModalEvent::Cancel);
     }
 }

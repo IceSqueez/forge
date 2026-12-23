@@ -88,7 +88,7 @@ impl TtsEnginesView {
         clippy::too_many_arguments,
         reason = "render helper takes each displayed value and handler separately"
     )]
-    pub(super) fn engine_entry(
+    fn engine_entry(
         &self,
         index: usize,
         engine: &RosterEngine,
@@ -155,7 +155,7 @@ impl TtsEnginesView {
             .into_any_element()
     }
 
-    pub(super) fn add_engine_button(
+    fn add_engine_button(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -189,7 +189,7 @@ impl TtsEnginesView {
             .into_any_element()
     }
 
-    pub(super) fn add_picker(
+    fn add_picker(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -280,7 +280,7 @@ impl TtsEnginesView {
             .into_any_element()
     }
 
-    pub(super) fn detail_hint(&self, palette: &ForgePalette, cx: &App) -> AnyElement {
+    fn detail_hint(&self, palette: &ForgePalette, cx: &App) -> AnyElement {
         div()
             .size_full()
             .flex()
@@ -296,7 +296,7 @@ impl TtsEnginesView {
             .into_any_element()
     }
 
-    pub(super) fn engine_detail(
+    fn engine_detail(
         &self,
         engine: &RosterEngine,
         voices: &VoiceListing,
@@ -325,7 +325,7 @@ impl TtsEnginesView {
             .into_any_element()
     }
 
-    pub(super) fn adding_detail(
+    fn adding_detail(
         &self,
         kind: CloudEngineKind,
         palette: &ForgePalette,
@@ -354,7 +354,7 @@ impl TtsEnginesView {
         clippy::too_many_arguments,
         reason = "render helper takes each displayed value and handler separately"
     )]
-    pub(super) fn detail_header(
+    fn detail_header(
         &self,
         name: &str,
         class: EngineClass,
@@ -446,7 +446,7 @@ impl TtsEnginesView {
             .into_any_element()
     }
 
-    pub(super) fn voices_section(
+    fn voices_section(
         &self,
         engine: &RosterEngine,
         voices: &VoiceListing,
@@ -549,7 +549,7 @@ impl TtsEnginesView {
         grid.into_any_element()
     }
 
-    pub(super) fn voice_cell(
+    fn voice_cell(
         &self,
         engine_id: &str,
         voice: &TtsVoice,
@@ -621,7 +621,7 @@ impl TtsEnginesView {
             .into_any_element()
     }
 
-    pub(super) fn params_section(
+    fn params_section(
         &self,
         palette: &ForgePalette,
         density: Density,

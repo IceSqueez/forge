@@ -5,8 +5,8 @@ use super::config_problem_text::{config_problem_text, config_reason_text};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StepRejection {
-    pub field_key: Option<String>,
-    pub message: String,
+    pub(crate) field_key: Option<String>,
+    pub(crate) message: String,
 }
 
 pub(super) fn step_rejection(

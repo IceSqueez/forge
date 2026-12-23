@@ -32,7 +32,7 @@ pub(crate) struct SetupExportFlow {
     step: SetupExportStep,
 }
 
-pub(crate) fn setup_file_name() -> String {
+fn setup_file_name() -> String {
     format!("{SETUP_FILE_STEM}.{BUNDLE_EXTENSION}")
 }
 

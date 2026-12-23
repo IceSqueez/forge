@@ -184,7 +184,7 @@ impl ActionTree {
         rows
     }
 
-    pub(super) fn render_tree(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tree(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
         let density = cx.density();
         let mut rows: Vec<AnyElement> = Vec::new();
 

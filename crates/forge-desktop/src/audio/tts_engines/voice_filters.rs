@@ -14,7 +14,7 @@ const LANGUAGE_SELECT_W: gpui::Rems = design_rems(200.0);
 pub(super) struct VoiceBrowser {
     pub(super) search: SearchState,
     pub(super) filter: VoiceFilter,
-    pub(super) language_menu_open: bool,
+    language_menu_open: bool,
     pub(super) cache: VoiceListingCache,
 }
 

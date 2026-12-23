@@ -9,10 +9,10 @@ struct CategorizedPrefix {
     owner: Option<IntegrationId>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub(crate) struct EventClasses {
-    pub categories: Vec<TriggerCategory>,
-    pub owners: Vec<IntegrationId>,
+    pub(crate) categories: Vec<TriggerCategory>,
+    pub(crate) owners: Vec<IntegrationId>,
 }
 
 #[derive(Default)]

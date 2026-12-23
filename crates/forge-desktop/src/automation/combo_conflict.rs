@@ -9,11 +9,11 @@ use forge_hotkey::HotkeyReconciler;
 use forge_hotkey::{BindingRow, HotkeyError, delete_binding};
 use forge_hotkey::{HotkeySyncedClipsRepo, clear_clip_combo, stored_combo};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct ClipKey {
-    pub id: ClipId,
-    pub name: String,
-    pub combo: String,
+    pub(crate) id: ClipId,
+    pub(crate) name: String,
+    pub(crate) combo: String,
 }
 
 pub(crate) fn clip_keys(clips: &[StoredClip]) -> Vec<ClipKey> {
@@ -96,8 +96,8 @@ pub(crate) fn holder_of_combo(
 
 #[derive(Clone, Default)]
 pub(crate) struct ComboHolders {
-    pub rows: Arc<Vec<BindingRow>>,
-    pub clips: Vec<ClipKey>,
+    pub(crate) rows: Arc<Vec<BindingRow>>,
+    pub(crate) clips: Vec<ClipKey>,
 }
 
 impl ComboHolders {

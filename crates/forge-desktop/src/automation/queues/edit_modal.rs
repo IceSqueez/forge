@@ -33,11 +33,11 @@ pub(super) enum EditQueueEvent {
 }
 
 pub(super) struct EditQueueModal {
-    pub(super) editing: Option<QueueId>,
+    editing: Option<QueueId>,
     original_name: String,
     name_input: Entity<TextInput>,
     desc_input: Entity<TextInput>,
-    pub(super) concurrency: u32,
+    concurrency: u32,
     pub(super) saving: bool,
     _name_sub: Subscription,
     _desc_sub: Subscription,
@@ -121,7 +121,7 @@ impl EditQueueModal {
         cx.emit(EditQueueEvent::Submit(draft));
     }
 
-    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn cancel(&mut self, cx: &mut Context<Self>) {
         cx.emit(EditQueueEvent::Cancel);
     }
 }

@@ -80,7 +80,7 @@ impl TtsDashboardView {
         clippy::too_many_arguments,
         reason = "render helper takes each displayed value and handler separately"
     )]
-    pub(super) fn ghost_strip_button(
+    fn ghost_strip_button(
         &self,
         id: &'static str,
         glyph: Icon,
@@ -281,7 +281,7 @@ impl TtsDashboardView {
             .into_any_element()
     }
 
-    pub(super) fn queue_item_row(
+    fn queue_item_row(
         &self,
         index: usize,
         is_last: bool,

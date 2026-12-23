@@ -23,7 +23,7 @@ impl PadKey {
     }
 }
 
-pub(crate) fn pad_key(
+fn pad_key(
     available: bool,
     live: &HashSet<String>,
     holders: &ComboHolders,

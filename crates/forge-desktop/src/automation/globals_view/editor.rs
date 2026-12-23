@@ -34,15 +34,15 @@ pub(super) enum GlobalEditorEvent {
 
 pub(super) struct GlobalEditor {
     pub(super) mode: EditorMode,
-    pub(super) kind: VariantKind,
-    pub(super) persisted: bool,
+    kind: VariantKind,
+    persisted: bool,
     bool_value: bool,
     name_input: Entity<TextInput>,
     value_input: Entity<TextInput>,
     value_area: Entity<CodeEditor>,
     pub(super) error: Option<SharedString>,
     pub(super) saving: bool,
-    pub(super) globals: Entity<Globals>,
+    globals: Entity<Globals>,
     _name_sub: Subscription,
     _value_sub: Subscription,
     _area_sub: Subscription,
@@ -160,7 +160,7 @@ impl GlobalEditor {
         cx.notify();
     }
 
-    pub(super) fn toggle_persist(&mut self, cx: &mut Context<Self>) {
+    fn toggle_persist(&mut self, cx: &mut Context<Self>) {
         self.persisted = !self.persisted;
         cx.notify();
     }
@@ -236,7 +236,7 @@ impl GlobalEditor {
         }));
     }
 
-    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
+    fn cancel(&mut self, cx: &mut Context<Self>) {
         cx.emit(GlobalEditorEvent::Cancel);
     }
 
@@ -279,7 +279,7 @@ impl GlobalEditor {
         }
     }
 
-    pub(super) fn name(&self, cx: &gpui::App) -> String {
+    fn name(&self, cx: &gpui::App) -> String {
         self.name_input.read(cx).content().trim().to_owned()
     }
 

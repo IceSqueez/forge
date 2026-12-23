@@ -319,7 +319,7 @@ impl BannedPanel {
         cx.notify();
     }
 
-    pub(crate) fn apply_listed(
+    fn apply_listed(
         &mut self,
         platform: PlatformId,
         request_id: u64,

@@ -7,7 +7,6 @@ use tokio::runtime::Handle;
 
 use super::tasks::on_runtime;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ErrorSink {
     Toast,
 }

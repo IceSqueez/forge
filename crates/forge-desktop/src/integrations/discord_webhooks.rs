@@ -10,9 +10,9 @@ use forge_types::{Action, ActionId};
 use crate::shared::repo_failure::RepoFailure;
 
 pub(crate) struct WebhookRow {
-    pub name: String,
-    pub linked_actions: Vec<String>,
-    pub linked_action_ids: Vec<ActionId>,
+    pub(crate) name: String,
+    pub(crate) linked_actions: Vec<String>,
+    linked_action_ids: Vec<ActionId>,
 }
 
 pub(crate) async fn load_webhooks(
@@ -31,7 +31,7 @@ pub(crate) async fn load_webhooks(
         .collect())
 }
 
-pub(crate) fn linked_action_names(actions: &[Action], webhook_name: &str) -> Vec<String> {
+fn linked_action_names(actions: &[Action], webhook_name: &str) -> Vec<String> {
     actions
         .iter()
         .filter(|action| posts_to(action, webhook_name))

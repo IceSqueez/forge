@@ -226,7 +226,7 @@ impl DiscordScreenView {
             .into_any_element()
     }
 
-    pub(super) fn render_binding(
+    fn render_binding(
         &self,
         index: usize,
         row: &WebhookRow,
@@ -278,7 +278,7 @@ impl DiscordScreenView {
             .into_any_element()
     }
 
-    pub(super) fn render_row_menu(
+    fn render_row_menu(
         &self,
         index: usize,
         name: &str,
@@ -339,11 +339,7 @@ impl DiscordScreenView {
             .into_any_element()
     }
 
-    pub(super) fn render_add_bar(
-        &self,
-        palette: &ForgePalette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_add_bar(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
         pad_tile(
             "discord-add-webhook",
             icon(Icon::Plus, ADD_BAR_GLYPH, palette.brand),
@@ -506,7 +502,7 @@ impl DiscordScreenView {
     }
 }
 
-pub(super) fn render_post(
+fn render_post(
     post: &WebhookPost,
     palette: &ForgePalette,
     density: Density,
@@ -569,7 +565,7 @@ pub(super) fn render_post(
         .into_any_element()
 }
 
-pub(super) fn row_accent(index: usize, palette: &ForgePalette) -> Rgba {
+fn row_accent(index: usize, palette: &ForgePalette) -> Rgba {
     let wheel = [
         palette.danger,
         palette.brand,
@@ -581,7 +577,7 @@ pub(super) fn row_accent(index: usize, palette: &ForgePalette) -> Rgba {
     wheel[index % wheel.len()]
 }
 
-pub(super) fn empty_row(
+fn empty_row(
     message: String,
     palette: &ForgePalette,
     density: Density,
@@ -596,7 +592,7 @@ pub(super) fn empty_row(
         .child(message)
 }
 
-pub(super) fn footer_text(text: String, palette: &ForgePalette, cx: &App) -> impl IntoElement {
+fn footer_text(text: String, palette: &ForgePalette, cx: &App) -> impl IntoElement {
     div()
         .font_family(cx.mono_family())
         .text_size(FOOTER_FS)

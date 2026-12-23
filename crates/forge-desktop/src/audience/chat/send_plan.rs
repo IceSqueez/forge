@@ -9,14 +9,14 @@ use crate::app::runtime_event::{self, RuntimeEvent};
 
 pub(crate) const CHAT_SEND_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub(crate) const fn max_message_chars(platform: PlatformId) -> usize {
+const fn max_message_chars(platform: PlatformId) -> usize {
     chat_limits(platform).max_message_chars
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PlatformReach {
-    pub enabled: Vec<PlatformId>,
-    pub connected: Vec<PlatformId>,
+    pub(crate) enabled: Vec<PlatformId>,
+    pub(crate) connected: Vec<PlatformId>,
 }
 
 impl PlatformReach {
@@ -28,7 +28,7 @@ impl PlatformReach {
             .collect()
     }
 
-    pub(crate) fn route(&self, effective: &[PlatformId]) -> SendRoute {
+    fn route(&self, effective: &[PlatformId]) -> SendRoute {
         let selectable = self.selectable();
         let chosen: Vec<PlatformId> = effective
             .iter()
@@ -44,7 +44,7 @@ impl PlatformReach {
         }
     }
 
-    pub(crate) fn recipients(&self, route: &SendRoute) -> Vec<PlatformId> {
+    fn recipients(&self, route: &SendRoute) -> Vec<PlatformId> {
         match route {
             SendRoute::Broadcast => self.selectable(),
             SendRoute::Targeted(platforms) => platforms.clone(),
@@ -60,16 +60,16 @@ impl PlatformReach {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SendRoute {
+enum SendRoute {
     Broadcast,
     Targeted(Vec<PlatformId>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SendPlan {
-    pub message: String,
-    pub route: SendRoute,
-    pub recipients: Vec<PlatformId>,
+    pub(crate) message: String,
+    route: SendRoute,
+    pub(crate) recipients: Vec<PlatformId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,10 +145,7 @@ pub(crate) enum DeliveryResult {
     NoResponse,
 }
 
-pub(crate) fn delivery_response(
-    event: &Event,
-    requests: &[EventId],
-) -> Option<(PlatformId, DeliveryResult)> {
+fn delivery_response(event: &Event, requests: &[EventId]) -> Option<(PlatformId, DeliveryResult)> {
     let caused_by = event.caused_by?;
     if !requests.contains(&caused_by) {
         return None;
@@ -166,10 +163,10 @@ pub(crate) fn delivery_response(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct SendReport {
-    pub message: String,
-    pub results: Vec<(PlatformId, DeliveryResult)>,
+    pub(crate) message: String,
+    pub(crate) results: Vec<(PlatformId, DeliveryResult)>,
 }
 
 impl SendReport {
@@ -183,7 +180,7 @@ impl SendReport {
         }
     }
 
-    pub(crate) fn record(&mut self, platform: PlatformId, result: DeliveryResult) -> bool {
+    fn record(&mut self, platform: PlatformId, result: DeliveryResult) -> bool {
         match self.results.iter_mut().find(|(recipient, current)| {
             *recipient == platform && *current == DeliveryResult::NoResponse
         }) {
@@ -195,7 +192,7 @@ impl SendReport {
         }
     }
 
-    pub(crate) fn is_settled(&self) -> bool {
+    fn is_settled(&self) -> bool {
         self.results
             .iter()
             .all(|(_, result)| *result != DeliveryResult::NoResponse)

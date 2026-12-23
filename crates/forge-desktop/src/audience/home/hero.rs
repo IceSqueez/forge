@@ -3,11 +3,7 @@ use forge_components::ActivePresentation;
 use gpui::App;
 
 impl HomeView {
-    pub(super) fn render_export_menu(
-        &self,
-        palette: &ForgePalette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_export_menu(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity();
         let rows = dropdown_surface(palette)
             .w(EXPORT_MENU_W)
@@ -141,7 +137,7 @@ impl HomeView {
             .radius(Radius::Lg)
     }
 
-    pub(super) fn jump_card(
+    fn jump_card(
         &self,
         spec: JumpCard,
         palette: &ForgePalette,

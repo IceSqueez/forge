@@ -7,7 +7,7 @@ struct BulkTally {
     failure: Option<RepoFailure>,
 }
 
-pub(super) struct SettledBulk {
+struct SettledBulk {
     archived: Vec<ActionId>,
     failure: Option<RepoFailure>,
 }

@@ -21,7 +21,7 @@ pub(in super::super) struct PendingRename {
 pub(super) struct RenameState {
     pub(super) target: ScriptId,
     pub(super) editor: Entity<InlineEdit>,
-    pub(super) _sub: Subscription,
+    _sub: Subscription,
 }
 
 impl ScriptList {

@@ -19,10 +19,7 @@ pub(super) enum CredentialRecovery {
     ReplaceCredentials,
 }
 
-pub(super) fn credential_recovery(
-    route: SignInRoute,
-    state: CredentialState,
-) -> Option<CredentialRecovery> {
+fn credential_recovery(route: SignInRoute, state: CredentialState) -> Option<CredentialRecovery> {
     if state == CredentialState::Valid {
         return None;
     }

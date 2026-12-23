@@ -24,7 +24,7 @@ pub(crate) enum FirstRun {
 }
 
 impl FirstRun {
-    pub(crate) fn decide(completed: bool, any_enabled: bool) -> (Self, bool) {
+    fn decide(completed: bool, any_enabled: bool) -> (Self, bool) {
         match (completed, any_enabled) {
             (true, _) => (FirstRun::Completed, false),
             (false, true) => (FirstRun::Completed, true),
@@ -40,7 +40,7 @@ impl FirstRun {
     }
 }
 
-pub(crate) fn any_enabled(states: &LifecycleStates) -> bool {
+fn any_enabled(states: &LifecycleStates) -> bool {
     states.values().any(is_desired_on)
 }
 

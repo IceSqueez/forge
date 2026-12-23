@@ -18,7 +18,7 @@ impl ActionEditor {
         self.recompute_step_health();
     }
 
-    pub(super) fn switched_off_step_owner(&self, step: &SubActionStep) -> Option<IntegrationId> {
+    fn switched_off_step_owner(&self, step: &SubActionStep) -> Option<IntegrationId> {
         if !step.enabled {
             return None;
         }
@@ -67,7 +67,7 @@ impl ActionEditor {
             .cloned()
     }
 
-    pub(super) fn enable_integration(&mut self, owner: &IntegrationId, cx: &mut Context<Self>) {
+    fn enable_integration(&mut self, owner: &IntegrationId, cx: &mut Context<Self>) {
         if let Some(integrations) = &self.integrations {
             integrations.enable(owner);
         }

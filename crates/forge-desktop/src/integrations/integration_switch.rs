@@ -50,7 +50,7 @@ impl IntegrationSwitch {
         }
     }
 
-    pub(crate) fn enable(&self, id: &IntegrationId) {
+    fn enable(&self, id: &IntegrationId) {
         if let Some(slot) = self.supervisor.slot(id) {
             slot.request_enable();
         }
@@ -83,7 +83,7 @@ impl SwitchWatch {
         self.sync_failed(cx);
     }
 
-    pub(crate) fn sync_failed(&mut self, cx: &App) {
+    fn sync_failed(&mut self, cx: &App) {
         self.failed = self.switch.lifecycle.read(cx).failed();
     }
 
@@ -156,7 +156,7 @@ pub(crate) fn inactive_badge(
     )
 }
 
-pub(crate) fn required_category(kind_id: &str) -> Option<IntegrationCategory> {
+fn required_category(kind_id: &str) -> Option<IntegrationCategory> {
     (kind_id == DONATION_RECEIVED_KIND).then_some(IntegrationCategory::DONATIONS)
 }
 

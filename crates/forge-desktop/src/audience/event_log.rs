@@ -30,28 +30,28 @@ pub(crate) enum EventFilter {
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct EventItem {
-    pub id: SharedString,
+    pub(crate) id: SharedString,
     #[serde(with = "time::serde::rfc3339")]
-    pub timestamp: OffsetDateTime,
-    pub source: EventSource,
-    pub kind: SharedString,
-    pub summary: SharedString,
-    pub caused_by: Option<SharedString>,
-    pub sub_action_count: Option<u32>,
-    pub total_ms: Option<f64>,
-    pub is_error: bool,
-    pub replay: bool,
-    pub user_login: SharedString,
-    pub user_platform: SharedString,
-    pub payload: serde_json::Value,
+    pub(crate) timestamp: OffsetDateTime,
+    pub(crate) source: EventSource,
+    pub(crate) kind: SharedString,
+    pub(crate) summary: SharedString,
+    pub(crate) caused_by: Option<SharedString>,
+    pub(crate) sub_action_count: Option<u32>,
+    pub(crate) total_ms: Option<f64>,
+    pub(crate) is_error: bool,
+    pub(crate) replay: bool,
+    pub(crate) user_login: SharedString,
+    pub(crate) user_platform: SharedString,
+    pub(crate) payload: serde_json::Value,
     #[serde(skip)]
-    pub typed: Option<RuntimeEvent>,
+    pub(crate) typed: Option<RuntimeEvent>,
     #[serde(skip)]
-    pub categories: Vec<TriggerCategory>,
+    pub(crate) categories: Vec<TriggerCategory>,
     #[serde(skip)]
-    pub owners: Vec<IntegrationId>,
+    pub(crate) owners: Vec<IntegrationId>,
     #[serde(skip)]
-    pub data_origin: DataOrigin,
+    pub(crate) data_origin: DataOrigin,
 }
 
 impl EventItem {

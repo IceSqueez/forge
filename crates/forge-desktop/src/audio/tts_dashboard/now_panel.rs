@@ -10,7 +10,7 @@ pub(super) fn strip_divider(palette: &ForgePalette, density: Density) -> impl In
         .bg(palette.border_regular)
 }
 
-pub(super) fn eq_bars(animate: bool, color: Rgba) -> impl IntoElement {
+fn eq_bars(animate: bool, color: Rgba) -> impl IntoElement {
     let mut bars = div().flex().items_end().gap(EQ_BAR_GAP).h(EQ_BAR_MAX_H);
     for (i, base) in EQ_BAR_HEIGHTS.iter().enumerate() {
         let base = *base;

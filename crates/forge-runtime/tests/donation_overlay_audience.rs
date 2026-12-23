@@ -7,12 +7,13 @@ use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_engine::Catalog;
 use forge_events::DONATION_RECEIVED_KIND;
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_registry::SubActionRegistry;
-use forge_runtime::{
-    DonationAudience, DonationOverlayAudience, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY,
+use forge_overlay_delivery::{
     OverlayFrameSink, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
 };
+use forge_registry::SubActionRegistry;
+use forge_runtime::{DonationAudience, DonationOverlayAudience};
 use forge_storage::MockActionRepo;
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::test_support::MemorySettings;

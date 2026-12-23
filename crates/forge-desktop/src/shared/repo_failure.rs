@@ -272,7 +272,8 @@ mod tests {
     use forge_engine::EngineError;
     use forge_hotkey::HotkeyError;
     use forge_overlay::OverlayError;
-    use forge_runtime::{OverlayDeliveryError, ScriptCatalogError};
+    use forge_overlay_delivery::OverlayDeliveryError;
+    use forge_runtime::ScriptCatalogError;
     use forge_script::ScriptError;
     use forge_server::ServerError;
     use forge_speak_queue::{FilterMappingError, SpeakError, TtsError};

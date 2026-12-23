@@ -1032,22 +1032,23 @@ mod tests {
         cx.update(install_test_presentation);
         let (backend, _writes) = test_backend();
         let _entered = rt.enter();
-        let overlay_service = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
-            default_root: std::path::PathBuf::new(),
-            date_names: forge_bus::DateNamesHandle::default(),
-            tasks: forge_net::TaskOwner::new(),
-            repo: Arc::new(StubOverlays),
-            settings: backend.settings_repo(),
-            kinds: Arc::new(forge_overlay::OverlayKindRegistry::new()),
-            bus: forge_bus::EventBus::new(
-                Arc::new(NullEventLogRepo),
-                forge_bus::EventBusConfig::default(),
-            ),
-            frames: Arc::new(NoOverlayPages),
-            media: None,
-            speaker: None,
-            latest: None,
-        });
+        let overlay_service =
+            OverlayServiceHandle::new(forge_overlay_delivery::OverlayServiceParts {
+                default_root: std::path::PathBuf::new(),
+                date_names: forge_bus::DateNamesHandle::default(),
+                tasks: forge_net::TaskOwner::new(),
+                repo: Arc::new(StubOverlays),
+                settings: backend.settings_repo(),
+                kinds: Arc::new(forge_overlay::OverlayKindRegistry::new()),
+                bus: forge_bus::EventBus::new(
+                    Arc::new(NullEventLogRepo),
+                    forge_bus::EventBusConfig::default(),
+                ),
+                frames: Arc::new(NoOverlayPages),
+                media: None,
+                speaker: None,
+                latest: None,
+            });
         let local = RecordingSink::new();
         let player = SoundboardPlayer::with_settings(
             Arc::new(forge_audio::CpalSinkFactory),

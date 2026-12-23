@@ -15,15 +15,16 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::SPEECH;
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use forge_overlay::{OverlayKindRegistry, SAMPLE_FILE, register_builtin_kinds};
+use forge_overlay_delivery::OverlayWiringService;
+use forge_overlay_delivery::{
+    OverlayDispatch, OverlayFrameSink, OverlayReceivers, OverlaySampleSource, OverlaySamples,
+    OverlayServiceHandle, OverlayServiceParts,
+};
 use forge_registry::{
     CancelSignal, EventFilter, KindPlatformContract, SubActionRegistry, TriggerCatalogEntry,
     TriggerCategory, TriggerKindDescriptor, TriggerRegistry, TriggerVariables,
-};
-use forge_runtime::OverlayWiringService;
-use forge_runtime::{
-    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayDispatch, OverlayFrameSink, OverlayReceivers,
-    OverlaySampleSource, OverlaySamples, OverlayServiceHandle, OverlayServiceParts,
 };
 use forge_speech_dispatch::{ShowSpeaker, ShowSpeech, SpeechStartSignal};
 use forge_storage::MockActionRepo;
@@ -457,7 +458,7 @@ async fn a_page_built_from_the_real_samples_then_plays_a_spoken_show_from_the_sa
             &wired.overlay,
             &show,
             &ArgStack::new(),
-            forge_runtime::OverlaySendOptions::default(),
+            forge_overlay_delivery::OverlaySendOptions::default(),
         )
         .await
         .expect("a stored overlay accepts a send");

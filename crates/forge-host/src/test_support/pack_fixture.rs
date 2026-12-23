@@ -480,8 +480,8 @@ pub async fn seed(store: &Store) -> Fixture {
                 config(&[("clip_id", text(&clip.id.to_string()))]),
             ),
             step(
-                forge_runtime::OVERLAY_SEND_KIND_ID,
-                config(&[(forge_runtime::OVERLAY_TARGET_KEY, text(overlay.id.as_str()))]),
+                forge_overlay::OVERLAY_SEND_KIND_ID,
+                config(&[(forge_overlay::OVERLAY_TARGET_KEY, text(overlay.id.as_str()))]),
             ),
             step(SCENE_STEP, config(&[("scene", text(SCENE))])),
             step(

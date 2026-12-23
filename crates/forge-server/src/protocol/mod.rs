@@ -1762,14 +1762,14 @@ mod tests {
         for (preview_connection, expected) in [
             (
                 false,
-                forge_runtime::OverlayReceivers {
+                forge_overlay_delivery::OverlayReceivers {
                     sources: 1,
                     preview_tabs: 0,
                 },
             ),
             (
                 true,
-                forge_runtime::OverlayReceivers {
+                forge_overlay_delivery::OverlayReceivers {
                     sources: 0,
                     preview_tabs: 1,
                 },

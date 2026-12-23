@@ -7,17 +7,18 @@ use forge_events::Event;
 use forge_overlay::config::HEADLINE;
 use forge_overlay::kinds::alert::{self, AlertOverlayKind};
 use forge_overlay::kinds::blank::BlankOverlayKind;
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use forge_overlay::{OverlayConfig, OverlayKindDescriptor};
+use forge_overlay_delivery::{
+    OverlayWiringError, OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview,
+    OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest, OverlayWiringService,
+    PlannedTrigger, WiringTarget,
+};
 use forge_registry::{
     EventFilter, KindPlatformContract, SubActionRegistry, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerVariables,
 };
-use forge_runtime::{
-    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayWiringError, OverlayWiringOutcome,
-    OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal,
-    OverlayWiringRequest, OverlayWiringService, PlannedTrigger, WAIT_KIND_ID, WAIT_MS_KEY,
-    WiringTarget,
-};
+use forge_runtime::{WAIT_KIND_ID, WAIT_MS_KEY};
 use forge_storage::{DataProvider, OverlayDefinition};
 use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{

@@ -933,15 +933,15 @@ mod tests {
     struct RecordedPage(std::sync::Mutex<Vec<serde_json::Value>>);
 
     #[async_trait::async_trait]
-    impl forge_runtime::OverlayFrameSink for RecordedPage {
+    impl forge_overlay_delivery::OverlayFrameSink for RecordedPage {
         async fn deliver_content(
             &self,
             _: &forge_storage::OverlayId,
             content: serde_json::Value,
             _: Option<u64>,
-        ) -> forge_runtime::OverlayReceivers {
+        ) -> forge_overlay_delivery::OverlayReceivers {
             self.0.lock().unwrap().push(content);
-            forge_runtime::OverlayReceivers {
+            forge_overlay_delivery::OverlayReceivers {
                 sources: 1,
                 preview_tabs: 0,
             }
@@ -1006,8 +1006,8 @@ mod tests {
         let mut kinds = forge_overlay::OverlayKindRegistry::new();
         forge_overlay::register_builtin_kinds(&mut kinds).unwrap();
         panel_launch.overlay_id = forge_storage::OverlayId::new(CARD_OVERLAY);
-        panel_launch.service =
-            forge_runtime::OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
+        panel_launch.service = forge_overlay_delivery::OverlayServiceHandle::new(
+            forge_overlay_delivery::OverlayServiceParts {
                 default_root: std::path::PathBuf::new(),
                 date_names: forge_bus::DateNamesHandle::default(),
                 tasks: forge_net::TaskOwner::new(),
@@ -1019,11 +1019,12 @@ mod tests {
                     forge_bus::EventBusConfig::default(),
                 ),
                 frames: std::sync::Arc::clone(&page)
-                    as std::sync::Arc<dyn forge_runtime::OverlayFrameSink>,
+                    as std::sync::Arc<dyn forge_overlay_delivery::OverlayFrameSink>,
                 media: None,
                 speaker: None,
                 latest: None,
-            });
+            },
+        );
         let panel = cx.update(|cx| {
             cx.new(|cx| super::super::property_panel::OverlayPropertyPanel::new(panel_launch, cx))
         });

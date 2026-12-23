@@ -48,9 +48,9 @@ mod tests {
 
     fn send(identity: &str) -> SubActionStep {
         step(
-            forge_runtime::OVERLAY_SEND_KIND_ID,
+            forge_overlay::OVERLAY_SEND_KIND_ID,
             SubActionConfig::from([(
-                forge_runtime::OVERLAY_TARGET_KEY.to_owned(),
+                forge_overlay::OVERLAY_TARGET_KEY.to_owned(),
                 Variant::String(identity.to_owned()),
             )]),
             true,

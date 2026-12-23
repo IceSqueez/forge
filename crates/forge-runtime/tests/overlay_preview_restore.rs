@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::HEADLINE;
-use forge_runtime::{
+use forge_overlay_delivery::{
     OverlayFrameSink, OverlayReceivers, OverlaySendOptions, OverlayServiceHandle,
     OverlayServiceParts,
 };

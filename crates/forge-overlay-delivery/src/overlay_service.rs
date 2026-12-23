@@ -1169,3 +1169,199 @@ where
         .await
         .map_err(|_| OverlayDeliveryError::FileWorkInterrupted)
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::MockOverlayRepo;
+    use forge_storage::test_support::MemorySettings;
+
+    use super::*;
+    use forge_bus::NullEventLogRepo;
+
+    const STAGE: &str = "stage-audio";
+
+    struct CountingSink {
+        identity: OverlayId,
+        connected: OverlayReceivers,
+    }
+
+    #[async_trait]
+    impl OverlayFrameSink for CountingSink {
+        async fn deliver_content(
+            &self,
+            _: &OverlayId,
+            _: serde_json::Value,
+            _: Option<u64>,
+        ) -> OverlayReceivers {
+            unreachable!("counting the connected pages must never push a frame")
+        }
+
+        async fn deliver_reload(&self, _: &OverlayId) {
+            unreachable!("counting the connected pages must never reload one")
+        }
+
+        async fn revoke(&self, _: &OverlayId) {
+            unreachable!("counting the connected pages must never close one")
+        }
+
+        async fn receivers(&self, identity: &OverlayId) -> OverlayReceivers {
+            if identity == &self.identity {
+                self.connected
+            } else {
+                OverlayReceivers::default()
+            }
+        }
+    }
+
+    struct SilentSink;
+
+    #[async_trait]
+    impl OverlayFrameSink for SilentSink {
+        async fn deliver_content(
+            &self,
+            _: &OverlayId,
+            _: serde_json::Value,
+            _: Option<u64>,
+        ) -> OverlayReceivers {
+            OverlayReceivers::default()
+        }
+
+        async fn deliver_reload(&self, _: &OverlayId) {}
+
+        async fn revoke(&self, _: &OverlayId) {}
+    }
+
+    fn handle_with(frames: Arc<dyn OverlayFrameSink>) -> OverlayServiceHandle {
+        OverlayServiceHandle::new(OverlayServiceParts {
+            default_root: std::path::PathBuf::new(),
+            date_names: DateNamesHandle::default(),
+            tasks: forge_net::TaskOwner::new(),
+            repo: Arc::new(MockOverlayRepo::new()),
+            settings: Arc::new(MemorySettings::new()),
+            kinds: Arc::new(OverlayKindRegistry::new()),
+            bus: EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            ),
+            frames,
+            media: None,
+            speaker: None,
+            latest: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn the_connected_page_count_comes_from_the_sink_for_the_identity_asked() {
+        let connected = OverlayReceivers {
+            sources: 2,
+            preview_tabs: 1,
+        };
+        let handle = handle_with(Arc::new(CountingSink {
+            identity: OverlayId::new(STAGE),
+            connected,
+        }));
+
+        assert_eq!(handle.receivers(&OverlayId::new(STAGE)).await, connected);
+        assert_eq!(
+            handle.receivers(&OverlayId::new("alert-box")).await,
+            OverlayReceivers::default(),
+            "the handle asked the sink about an identity the caller never named"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_pages_are_reported_when_the_sink_does_not_count_its_connections() {
+        let handle = handle_with(Arc::new(SilentSink));
+
+        assert_eq!(
+            handle.receivers(&OverlayId::new(STAGE)).await,
+            OverlayReceivers::default()
+        );
+    }
+
+    #[derive(Default)]
+    struct RevokeLog(std::sync::Mutex<Vec<OverlayId>>);
+
+    impl RevokeLog {
+        fn revoked(&self) -> Vec<OverlayId> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl OverlayFrameSink for RevokeLog {
+        async fn deliver_content(
+            &self,
+            _: &OverlayId,
+            _: serde_json::Value,
+            _: Option<u64>,
+        ) -> OverlayReceivers {
+            unreachable!("deleting an overlay must never push content")
+        }
+
+        async fn deliver_reload(&self, _: &OverlayId) {
+            unreachable!("deleting an overlay must never reload a page")
+        }
+
+        async fn revoke(&self, identity: &OverlayId) {
+            self.0.lock().unwrap().push(identity.clone());
+        }
+    }
+
+    fn handle_deleting(
+        outcome: fn() -> Result<bool, forge_storage::StorageError>,
+        log: &Arc<RevokeLog>,
+    ) -> OverlayServiceHandle {
+        let mut repo = MockOverlayRepo::new();
+        repo.expect_delete().times(1).returning(move |_| outcome());
+        OverlayServiceHandle::new(OverlayServiceParts {
+            default_root: std::path::PathBuf::new(),
+            date_names: DateNamesHandle::default(),
+            tasks: forge_net::TaskOwner::new(),
+            repo: Arc::new(repo),
+            settings: Arc::new(MemorySettings::new()),
+            kinds: Arc::new(OverlayKindRegistry::new()),
+            bus: EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            ),
+            frames: Arc::clone(log) as Arc<dyn OverlayFrameSink>,
+            media: None,
+            speaker: None,
+            latest: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn deleting_an_overlay_revokes_its_live_pages_exactly_once() {
+        let log = Arc::new(RevokeLog::default());
+        let handle = handle_deleting(|| Ok(true), &log);
+
+        assert!(handle.delete(&OverlayId::new(STAGE)).await.unwrap());
+
+        assert_eq!(log.revoked(), [OverlayId::new(STAGE)]);
+    }
+
+    #[tokio::test]
+    async fn a_delete_that_removes_no_row_revokes_nothing() {
+        for (case, outcome) in [
+            (
+                "an identity the store does not hold",
+                (|| Ok(false)) as fn() -> Result<bool, forge_storage::StorageError>,
+            ),
+            ("a store that failed the delete", || {
+                Err(forge_storage::StorageError::Connection {
+                    reason: "overlay store offline".to_owned(),
+                })
+            }),
+        ] {
+            let log = Arc::new(RevokeLog::default());
+            let handle = handle_deleting(outcome, &log);
+
+            let result = handle.delete(&OverlayId::new(STAGE)).await;
+
+            assert!(!matches!(result, Ok(true)), "{case} reported a removal");
+            assert!(log.revoked().is_empty(), "{case} closed live pages");
+        }
+    }
+}

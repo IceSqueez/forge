@@ -725,7 +725,7 @@ mod tests {
             [(IDENTITY.to_owned(), "overlay.alert".to_owned())].into();
         let content_fields = |view: &ActionEditor| {
             view.overlay_schema
-                .fields_for(forge_runtime::CONTENT_SCHEMA_KEY, IDENTITY)
+                .fields_for(forge_overlay::CONTENT_SCHEMA_KEY, IDENTITY)
                 .len()
         };
         let before = listing.view.update(cx, |view, _| {

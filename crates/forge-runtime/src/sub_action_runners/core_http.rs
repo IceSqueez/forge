@@ -544,7 +544,7 @@ mod tests {
         let (tel, stack) = run(&runner(HttpMethod::Post, &dp), &cfg).await;
 
         assert!(
-            matches!(&tel.outcome, SubActionOutcome::Failed(reason) if crate::test_support::failure::rejected_field(reason) == Some("content_type")),
+            matches!(&tel.outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some("content_type")),
             "{:?}",
             tel.outcome
         );
@@ -827,7 +827,7 @@ mod tests {
             cfg.insert(key.to_owned(), Variant::String(value.to_owned()));
             let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
             assert!(
-                matches!(&tel.outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::rejected_field(m) == Some(key)),
+                matches!(&tel.outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some(key)),
                 "{key}={value}: {:?}",
                 tel.outcome
             );
@@ -851,7 +851,7 @@ mod tests {
             let (tel, _) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
 
             assert!(
-                matches!(&tel.outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::rejected_field(m) == Some(key)),
+                matches!(&tel.outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some(key)),
                 "{key}: {:?}",
                 tel.outcome
             );
@@ -1034,7 +1034,7 @@ mod tests {
                 panic!("{template} was not refused: {:?}", tel.outcome);
             };
             assert_eq!(
-                crate::test_support::failure::rejected_field(reason),
+                forge_test_support::rejected_field(reason),
                 Some(URL.key),
                 "{template}"
             );

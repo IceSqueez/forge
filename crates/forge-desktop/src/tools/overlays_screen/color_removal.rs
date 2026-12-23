@@ -365,7 +365,7 @@ mod tests {
         ACCENT, BACKGROUND_COLOR, BORDER_COLOR, HEADLINE, MAIN_TEXT_COLOR, TEXT_COLOR,
     };
     use forge_overlay::kinds::alert::KIND_ID;
-    use forge_runtime::{OverlayFrameSink, OverlayReceivers, OverlayServiceParts};
+    use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers, OverlayServiceParts};
     use forge_storage::{StorageError, read_stored_setting};
     use forge_types::OverlayCredential;
     use gpui::{AppContext, Subscription, TestAppContext};

@@ -651,7 +651,7 @@ mod tests {
         backend: Arc<TestBackend>,
         server: Option<ServerHandle>,
     ) -> Entity<SettingsWebSocketView> {
-        let overlays = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
+        let overlays = OverlayServiceHandle::new(forge_overlay_delivery::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
             date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),

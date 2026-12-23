@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use forge_bus::{BusTunables, EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource, LatestChanged, TypedEvent};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_runtime::{
+use forge_overlay_delivery::{
     OverlayConnectListener, OverlayDeliveryError, OverlayFrameSink, OverlayPage, OverlayReceivers,
     OverlayServiceHandle, OverlayServiceParts, spawn_latest_overlay_feed,
 };
@@ -331,7 +331,7 @@ async fn an_action_sending_content_to_a_latest_overlay_is_refused_and_nothing_re
         &OverlayId::new("last-donation"),
         &supplied,
         &ArgStack::new(),
-        forge_runtime::OverlaySendOptions::default(),
+        forge_overlay_delivery::OverlaySendOptions::default(),
     ))
     .await;
 

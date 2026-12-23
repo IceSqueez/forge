@@ -16,7 +16,7 @@ use forge_overlay::motion::{EXIT, NO_MOTION};
 use forge_overlay::{
     SHOW_IMAGE, SHOW_MEDIA_DIRECTORY, SHOW_SOUND, clip_reference, image_reference,
 };
-use forge_runtime::{
+use forge_overlay_delivery::{
     OverlayDispatch, OverlayFrameSink, OverlayMediaLibrary, OverlayReceivers, OverlaySendOptions,
     OverlayServiceHandle, OverlayServiceParts, ShowEnd,
 };

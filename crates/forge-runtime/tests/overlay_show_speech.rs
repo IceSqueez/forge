@@ -16,14 +16,16 @@ use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::Event;
 use forge_overlay::config::{SHOW, SPEECH, SPEECH_VOICE};
 use forge_overlay::motion::{EXIT, EXIT_MS, NO_MOTION};
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_registry::{CancelSignal, RunContext, SubActionRunner};
-use forge_runtime::{
-    FrozenRuntime, OVERLAY_NAME_KEY, OVERLAY_SEND_KIND_ID, OVERLAY_SPEECH_FAILED_KIND,
-    OVERLAY_TARGET_KEY, OverlayDispatch, OverlayFrameSink, OverlayReceivers, OverlayServiceHandle,
-    OverlayServiceParts, RuntimeWiringParts, SHOW_CEILING, SHOW_SPEECH_START_WAIT,
-    SPEECH_FAILURE_ERROR_KEY, SPEECH_FAILURE_MESSAGE_KEY, ShowEnd, ShowTicket,
+use forge_overlay_delivery::{
+    OVERLAY_NAME_KEY, OVERLAY_SPEECH_FAILED_KIND, OverlayDispatch, OverlayFrameSink,
+    OverlayReceivers, OverlayServiceHandle, OverlayServiceParts, SHOW_CEILING,
+    SHOW_SPEECH_START_WAIT, SPEECH_FAILURE_ERROR_KEY, SPEECH_FAILURE_MESSAGE_KEY, ShowEnd,
+    ShowTicket,
 };
+use forge_registry::{CancelSignal, RunContext, SubActionRunner};
+use forge_runtime::{FrozenRuntime, RuntimeWiringParts};
 use forge_speech_dispatch::{
     ShowSpeaker, ShowSpeech, SpeakingViewer, SpeechOrigin, SpeechStartSignal,
 };
@@ -367,7 +369,7 @@ impl Harness {
                 &OverlayId::new(STAGE),
                 &spoken_show(text),
                 &ArgStack::new(),
-                forge_runtime::OverlaySendOptions::default(),
+                forge_overlay_delivery::OverlaySendOptions::default(),
             )
             .await
             .expect("a stored overlay of a shipped look accepts a send")
@@ -712,7 +714,7 @@ async fn a_show_whose_voice_is_not_installed_is_shown_silently_and_its_failure_i
                 &OverlayId::new(STAGE),
                 &spoken_show("tip"),
                 &ArgStack::new(),
-                forge_runtime::OverlaySendOptions {
+                forge_overlay_delivery::OverlaySendOptions {
                     duration_ms: None,
                     caused_by: Some(trigger),
                 },

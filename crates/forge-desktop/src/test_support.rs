@@ -11,13 +11,13 @@ use std::sync::{Arc, Mutex};
 use forge_bus::EventBus;
 use forge_engine::{ActionCancelRegistry, spawn_action_engine};
 use forge_overlay::SampleContext;
+use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers, OverlaySampleSource};
 use forge_registry::ActorRole;
 use forge_registry::{
     ActorBlock, ActorIdentity, ChatTriggerFamily, EventFilter, FormField, KindPlatformContract,
     LoginSlot, SubActionRegistry, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
     TriggerRegistry, TriggerVariables,
 };
-use forge_runtime::{OverlayFrameSink, OverlayReceivers, OverlaySampleSource};
 use forge_speech_types::PcmBuffer;
 use forge_storage::{DataProvider, OverlayId, SettingsRepo, StorageError};
 use forge_types::{Action, ActionId, EventId, PlatformId, TriggerConfig};

@@ -302,7 +302,7 @@ pub(crate) mod tests {
         MemoryCredentials, app_state, bearer_creds, log_capture, mem_settings, server_config,
         test_dp,
     };
-    use forge_runtime::OverlayFrameSink;
+    use forge_overlay_delivery::OverlayFrameSink;
     use forge_storage::test_support::MemorySettings;
 
     async fn make_server(
@@ -1109,11 +1109,11 @@ pub(crate) mod tests {
     struct RecordingListener(Mutex<Vec<forge_storage::OverlayId>>);
 
     #[async_trait]
-    impl forge_runtime::OverlayConnectListener for RecordingListener {
+    impl forge_overlay_delivery::OverlayConnectListener for RecordingListener {
         async fn overlay_connected(
             &self,
             identity: &forge_storage::OverlayId,
-            _: forge_runtime::OverlayPage,
+            _: forge_overlay_delivery::OverlayPage,
         ) {
             self.0.lock().expect("mutex").push(identity.clone());
         }

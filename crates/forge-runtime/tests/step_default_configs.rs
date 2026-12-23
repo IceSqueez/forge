@@ -8,10 +8,9 @@ use async_trait::async_trait;
 use forge_audience_state::TwitchEmoteLexicon;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
+use forge_overlay_delivery::register_latest_sub_actions;
 use forge_registry::{CancelSignal, SubActionRegistry};
-use forge_runtime::{
-    DonationIngest, RuntimeWiring, register_donation_sub_actions, register_latest_sub_actions,
-};
+use forge_runtime::{DonationIngest, RuntimeWiring, register_donation_sub_actions};
 use forge_speech_dispatch::{
     SpeakDispatcher, SpeakQueueControl, SpeechPorts, SpeechRequest, VoiceAliasWriter,
     VoiceDescriptor, register_speech_sub_actions,

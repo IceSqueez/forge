@@ -376,8 +376,8 @@ async fn importing_an_overlay_copies_its_source_override_file_and_retargets_the_
     assert_eq!(
         step_value(
             &root,
-            forge_runtime::OVERLAY_SEND_KIND_ID,
-            forge_runtime::OVERLAY_TARGET_KEY
+            forge_overlay::OVERLAY_SEND_KIND_ID,
+            forge_overlay::OVERLAY_TARGET_KEY
         ),
         overlay.id.as_str()
     );
@@ -543,8 +543,8 @@ async fn keep_both_rewrites_every_internal_step_reference_to_the_copies() {
             step_value(&root, "soundboard.sound.play", "clip_id"),
             step_value(
                 &root,
-                forge_runtime::OVERLAY_SEND_KIND_ID,
-                forge_runtime::OVERLAY_TARGET_KEY
+                forge_overlay::OVERLAY_SEND_KIND_ID,
+                forge_overlay::OVERLAY_TARGET_KEY
             ),
             root.queue_id.to_string(),
         ],

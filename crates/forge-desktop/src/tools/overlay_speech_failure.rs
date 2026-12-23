@@ -45,7 +45,7 @@ fn overlay_speech_failure_text(event: &Event) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use forge_runtime::OVERLAY_SPEECH_FAILED_KIND;
+    use forge_overlay_delivery::OVERLAY_SPEECH_FAILED_KIND;
     use forge_types::{MessageCode, VerbatimText};
 
     use super::*;

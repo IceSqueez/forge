@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_runtime::{
+use forge_overlay_delivery::{
     OverlayConnectListener, OverlayFrameSink, OverlayPage, OverlayReceivers, OverlayServiceHandle,
     OverlayServiceParts,
 };
@@ -113,7 +113,7 @@ impl Harness {
                     &id,
                     &content,
                     &ArgStack::new(),
-                    forge_runtime::OverlaySendOptions::default(),
+                    forge_overlay_delivery::OverlaySendOptions::default(),
                 )
                 .await
                 .expect("a bound overlay accepts content");
@@ -260,7 +260,7 @@ async fn a_push_held_on_one_overlay_does_not_hold_up_a_push_to_another() {
             &other,
             &content("free"),
             &ArgStack::new(),
-            forge_runtime::OverlaySendOptions::default(),
+            forge_overlay_delivery::OverlaySendOptions::default(),
         ),
     )
     .await;
@@ -286,7 +286,7 @@ async fn pushes_to_an_overlay_that_retains_nothing_are_not_serialised() {
             &alert,
             &content("free"),
             &ArgStack::new(),
-            forge_runtime::OverlaySendOptions::default(),
+            forge_overlay_delivery::OverlaySendOptions::default(),
         ),
     )
     .await;

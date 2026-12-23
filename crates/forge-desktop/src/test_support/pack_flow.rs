@@ -4,9 +4,10 @@ use std::sync::Arc;
 use forge_bus::EventBus;
 use forge_engine::QueueScheduler;
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
+use forge_overlay_delivery::OverlayServiceHandle;
 use forge_paths::{CREDENTIALS_KEY_FILE_NAME, MEDIA_DIR_NAME, OVERLAYS_DIR_NAME};
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_runtime::{OverlayServiceHandle, ScriptCatalog};
+use forge_runtime::ScriptCatalog;
 use forge_storage::settings::core_settings::SERVER_OVERLAY_ROOT;
 use forge_storage::{
     DATABASE_FILE_NAME, DataProvider, OverlayConfig, OverlayDefinition, OverlayId, write_setting,
@@ -80,7 +81,7 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
         );
-        let overlays = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
+        let overlays = OverlayServiceHandle::new(forge_overlay_delivery::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
             date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),

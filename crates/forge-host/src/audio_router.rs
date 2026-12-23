@@ -132,7 +132,7 @@ mod tests {
     use forge_overlay::kinds::alert::KIND_ID as ALERT_KIND;
     use forge_overlay::kinds::blank::KIND_ID as BLANK_KIND;
     use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-    use forge_runtime::{OverlayFrameSink, OverlayReceivers};
+    use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers};
     use forge_soundboard::NullAudioEventSink;
     use forge_soundboard::{ClipLibrary, SoundboardSettingsHandle};
     use forge_storage::MockSoundboardClipsRepo;
@@ -314,7 +314,7 @@ mod tests {
             let mut kinds = OverlayKindRegistry::new();
             register_builtin_kinds(&mut kinds).expect("the builtin overlay kinds register");
             let (tx, announced) = unbounded_channel();
-            let service = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
+            let service = OverlayServiceHandle::new(forge_overlay_delivery::OverlayServiceParts {
                 default_root: std::path::PathBuf::new(),
                 date_names: forge_bus::DateNamesHandle::default(),
                 tasks: forge_net::TaskOwner::new(),

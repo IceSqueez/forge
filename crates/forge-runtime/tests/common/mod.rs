@@ -12,11 +12,11 @@ use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
 use forge_overlay::{OverlayConfig, OverlayKindRegistry, SampleContext, register_builtin_kinds};
-use forge_registry::SubActionRegistry;
-use forge_runtime::{
-    FrozenRuntime, LatestValues, OverlayFrameSink, OverlayReceivers, OverlaySampleSource,
-    RuntimeWiring, RuntimeWiringParts,
+use forge_overlay_delivery::{
+    LatestValues, OverlayFrameSink, OverlayReceivers, OverlaySampleSource,
 };
+use forge_registry::SubActionRegistry;
+use forge_runtime::{FrozenRuntime, RuntimeWiring, RuntimeWiringParts};
 use forge_storage::{DataProvider, OverlayDefinition, OverlayId};
 use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{

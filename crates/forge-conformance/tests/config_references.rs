@@ -296,8 +296,8 @@ async fn a_step_referencing_each_internal_entity_lists_it_in_its_namespace_at_it
             InternalNamespace::SoundboardClip,
         ),
         (
-            forge_runtime::OVERLAY_SEND_KIND_ID,
-            forge_runtime::OVERLAY_TARGET_KEY,
+            forge_overlay::OVERLAY_SEND_KIND_ID,
+            forge_overlay::OVERLAY_TARGET_KEY,
             InternalNamespace::Overlay,
         ),
     ] {
@@ -749,7 +749,7 @@ impl FormSchemaSource for OneActionField {
 async fn fields_refined_by_a_schema_are_walked_only_when_the_schema_is_supplied() {
     let (triggers, sub_actions) = every_registry_entry().await;
     let send = config(&[
-        (forge_runtime::OVERLAY_TARGET_KEY, text("overlay-1")),
+        (forge_overlay::OVERLAY_TARGET_KEY, text("overlay-1")),
         ("follow_up", text("action-1")),
     ]);
 
@@ -757,20 +757,20 @@ async fn fields_refined_by_a_schema_are_walked_only_when_the_schema_is_supplied(
     let refined = ReferenceCatalog::new(&sub_actions, &triggers).with_schema(&OneActionField);
 
     assert_eq!(
-        summaries(&plain.sub_action_references(forge_runtime::OVERLAY_SEND_KIND_ID, &send)),
+        summaries(&plain.sub_action_references(forge_overlay::OVERLAY_SEND_KIND_ID, &send)),
         vec![listed(
             internal(InternalNamespace::Overlay),
             "overlay-1",
-            forge_runtime::OVERLAY_TARGET_KEY
+            forge_overlay::OVERLAY_TARGET_KEY
         )]
     );
     assert_eq!(
-        summaries(&refined.sub_action_references(forge_runtime::OVERLAY_SEND_KIND_ID, &send)),
+        summaries(&refined.sub_action_references(forge_overlay::OVERLAY_SEND_KIND_ID, &send)),
         vec![
             listed(
                 internal(InternalNamespace::Overlay),
                 "overlay-1",
-                forge_runtime::OVERLAY_TARGET_KEY
+                forge_overlay::OVERLAY_TARGET_KEY
             ),
             listed(internal(InternalNamespace::Action), "action-1", "follow_up"),
         ]

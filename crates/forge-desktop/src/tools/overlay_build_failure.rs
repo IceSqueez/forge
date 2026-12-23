@@ -42,7 +42,7 @@ impl OverlayBuildFailure {
 
 #[cfg(test)]
 mod tests {
-    use forge_runtime::MaterializePass;
+    use forge_overlay_delivery::MaterializePass;
 
     use super::OverlayBuildFailure;
 

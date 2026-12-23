@@ -72,9 +72,9 @@ async fn seed_send_step(store: &Store, show_image: &str) -> StepMedia {
         "Show wave",
         queue.id,
         vec![step(
-            forge_runtime::OVERLAY_SEND_KIND_ID,
+            forge_overlay::OVERLAY_SEND_KIND_ID,
             config(&[
-                (forge_runtime::OVERLAY_TARGET_KEY, text(overlay.id.as_str())),
+                (forge_overlay::OVERLAY_TARGET_KEY, text(overlay.id.as_str())),
                 (SHOW_IMAGE, text(&show_image)),
                 (SHOW_SOUND, text(&format!("clip:{}", clip.id))),
             ]),
@@ -175,7 +175,7 @@ fn send_value(action: &Action, key: &str) -> String {
     action
         .sub_actions
         .iter()
-        .find(|step| step.kind_id == forge_runtime::OVERLAY_SEND_KIND_ID)
+        .find(|step| step.kind_id == forge_overlay::OVERLAY_SEND_KIND_ID)
         .and_then(|step| step.config.get(key))
         .and_then(|value| value.as_str())
         .unwrap()
@@ -200,7 +200,7 @@ async fn copied_send_values(
 ) -> Vec<String> {
     let copy = local_id(outcome, PackItemKind::Action, &f.root.to_string());
     let copied = store.action(copy.parse().unwrap()).await.unwrap();
-    [forge_runtime::OVERLAY_TARGET_KEY, SHOW_SOUND, SHOW_IMAGE]
+    [forge_overlay::OVERLAY_TARGET_KEY, SHOW_SOUND, SHOW_IMAGE]
         .map(|key| send_value(&copied, key))
         .to_vec()
 }

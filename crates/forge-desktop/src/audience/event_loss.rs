@@ -148,7 +148,7 @@ mod tests {
     use forge_host::integration_factories::{
         KICK_EVENT_RELAY, TWITCH_EVENT_RELAY, YOUTUBE_EVENT_RELAY,
     };
-    use forge_runtime::{LATEST_OVERLAYS, LATEST_VALUES};
+    use forge_overlay_delivery::{LATEST_OVERLAYS, LATEST_VALUES};
 
     use super::{EventLoss, UI_CHAT_DISPLAY, UI_CHAT_FEED, UI_EVENTS, breakdown, consumer_label};
 

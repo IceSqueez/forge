@@ -204,7 +204,7 @@ mod tests {
             )
             .await;
             assert!(
-                matches!(&outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::rejected_field(m) == Some("payload")),
+                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some("payload")),
                 "{payload}: {outcome:?}"
             );
             assert!(recorder.events().is_empty(), "{payload}");

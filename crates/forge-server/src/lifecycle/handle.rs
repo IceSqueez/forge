@@ -350,7 +350,7 @@ mod tests {
     use std::collections::HashSet;
 
     use forge_bus::{EventBus, NullEventLogRepo};
-    use forge_runtime::OverlayServiceParts;
+    use forge_overlay_delivery::OverlayServiceParts;
     use forge_storage::{CredentialsRepo, SettingsRepo};
 
     use super::*;

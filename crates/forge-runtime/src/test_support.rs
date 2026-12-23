@@ -7,11 +7,9 @@ use forge_storage::{DataProvider, OverlayId};
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{Shared, SystemWallClock};
 
-use crate::{
-    FrozenRuntime, LatestValues, OverlayFrameSink, OverlayReceivers, RuntimeWiring,
-    RuntimeWiringParts,
-};
+use crate::{FrozenRuntime, RuntimeWiring, RuntimeWiringParts};
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_overlay_delivery::{LatestValues, OverlayFrameSink, OverlayReceivers};
 
 pub(crate) use forge_storage::test_support::MemoryGlobals as MapGlobals;
 pub(crate) use forge_storage_sqlite::test_support::{Sandboxed, sandboxed_backend};
@@ -78,16 +76,6 @@ pub(crate) mod failure {
         message.detail().map(|detail| detail.as_str())
     }
 
-    pub(crate) fn rejected_field(text: &UserText) -> Option<&str> {
-        let UserText::Message(message) = text else {
-            return None;
-        };
-        match message.arg("field") {
-            Some(MessageArg::StepFields { keys, .. }) if keys.len() == 1 => Some(keys[0].as_str()),
-            _ => None,
-        }
-    }
-
     pub(crate) fn step_problem(kind: &str, problem: &forge_registry::ConfigProblem) -> UserText {
         problem
             .message(|keys| MessageArg::StepFields {
@@ -108,7 +96,7 @@ pub(crate) mod failure {
     }
 
     pub(crate) fn is_field_problem(text: &UserText, key: &str, code: &str) -> bool {
-        rejected_field(text) == Some(key)
+        forge_test_support::rejected_field(text) == Some(key)
             && nested_problem(text).is_some_and(|problem| problem.code().to_string() == code)
     }
 

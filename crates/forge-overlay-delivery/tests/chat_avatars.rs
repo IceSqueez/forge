@@ -5,8 +5,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use forge_overlay::{ChatAvatarSlot, RowAvatar};
+use forge_overlay_delivery::{
+    ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar, WAITING_AVATARS_CAPACITY,
+};
 use forge_platform_core::{AvatarLookup, ViewerAvatarSource};
-use forge_runtime::{ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar, WAITING_AVATARS_CAPACITY};
 use forge_types::PlatformId;
 use tokio::sync::Notify;
 

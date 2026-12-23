@@ -14,13 +14,15 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::motion::{DEFAULT_EXIT_MS, EXIT, EXIT_MS, NO_MOTION};
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_registry::{RunContext, SubActionRunner};
-use forge_runtime::{
-    FrozenRuntime, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayDelivery, OverlayDeliveryError,
-    OverlayDispatch, OverlayFrameSink, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
-    RuntimeWiringParts, SHOW_CEILING, SHOW_QUEUE_CAPACITY, ShowDepthWatch, ShowEnd, ShowTicket,
+use forge_overlay_delivery::{
+    OverlayDelivery, OverlayDeliveryError, OverlayDispatch, OverlayFrameSink, OverlayReceivers,
+    OverlayServiceHandle, OverlayServiceParts, SHOW_CEILING, SHOW_QUEUE_CAPACITY, ShowDepthWatch,
+    ShowEnd, ShowTicket,
 };
+use forge_registry::{RunContext, SubActionRunner};
+use forge_runtime::{FrozenRuntime, RuntimeWiringParts};
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{
     MockOverlayRepo, OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo, SettingsRepo,
@@ -227,7 +229,7 @@ impl Harness {
                 &OverlayId::new(id),
                 &headline(text),
                 &ArgStack::new(),
-                forge_runtime::OverlaySendOptions {
+                forge_overlay_delivery::OverlaySendOptions {
                     duration_ms,
                     caused_by: None,
                 },
@@ -444,7 +446,7 @@ async fn a_burst_past_the_capacity_refuses_only_the_excess_and_shows_every_accep
                 &OverlayId::new(STAGE),
                 &headline(&index.to_string()),
                 &ArgStack::new(),
-                forge_runtime::OverlaySendOptions::default(),
+                forge_overlay_delivery::OverlaySendOptions::default(),
             )
             .await
         {

@@ -11,7 +11,7 @@ use forge_overlay::{
     MaterializeReport, MediaIssue, OverlayKindRegistry, clip_reference, glyph_media,
     image_reference, register_builtin_kinds,
 };
-use forge_runtime::{OverlayMediaLibrary, OverlayServiceHandle, OverlayServiceParts};
+use forge_overlay_delivery::{OverlayMediaLibrary, OverlayServiceHandle, OverlayServiceParts};
 use forge_storage::MockSoundboardClipsRepo;
 use forge_storage::settings::core_settings;
 use forge_storage::test_support::MemorySettings;

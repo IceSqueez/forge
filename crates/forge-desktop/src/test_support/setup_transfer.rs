@@ -485,9 +485,9 @@ async fn config_of(store: &Store) -> ConfigView {
     actions.sort_by_key(|a| a.id);
     for action in &mut actions {
         for step in &mut action.sub_actions {
-            if step.kind_id == forge_runtime::OVERLAY_SEND_KIND_ID
+            if step.kind_id == forge_overlay::OVERLAY_SEND_KIND_ID
                 && let Some(Variant::String(target)) =
-                    step.config.get_mut(forge_runtime::OVERLAY_TARGET_KEY)
+                    step.config.get_mut(forge_overlay::OVERLAY_TARGET_KEY)
                 && let Some(name) = overlay_name.get(target.as_str())
             {
                 *target = name.clone();

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::{HEADLINE, SPEECH, SUBLINE, TEXT_COLOR};
-use forge_runtime::{OverlayServiceHandle, OverlayServiceParts};
+use forge_overlay_delivery::{OverlayServiceHandle, OverlayServiceParts};
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{
     MockOverlayRepo, OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo, SettingsRepo,

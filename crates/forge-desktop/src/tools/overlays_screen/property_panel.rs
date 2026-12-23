@@ -1036,7 +1036,7 @@ pub(crate) mod tests {
         let (backend, _writes) = test_backend();
         let mut kinds = OverlayKindRegistry::new();
         forge_overlay::register_builtin_kinds(&mut kinds).expect("builtin kinds register");
-        let service = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
+        let service = OverlayServiceHandle::new(forge_overlay_delivery::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
             date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),

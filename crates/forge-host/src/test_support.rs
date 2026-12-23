@@ -1381,7 +1381,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         Arc::new(forge_bus::NullEventLogRepo),
         forge_bus::EventBusConfig::default(),
     );
-    let latest_values = forge_runtime::LatestValues::load(
+    let latest_values = forge_overlay_delivery::LatestValues::load(
         backend.latest_value_repo(),
         publisher(&bus),
         forge_types::Shared::new(String::new()),
@@ -1401,7 +1401,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         script_speech: None,
         overlay_speech: None,
         overlay_kinds: Arc::new(forge_overlay::OverlayKindRegistry::new()),
-        overlay_frames: Arc::new(hub) as Arc<dyn forge_runtime::OverlayFrameSink>,
+        overlay_frames: Arc::new(hub) as Arc<dyn forge_overlay_delivery::OverlayFrameSink>,
         clock: Arc::new(forge_types::SystemWallClock),
     });
     wiring.register_core_sub_actions().unwrap();
@@ -1442,8 +1442,11 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         )),
     )
     .unwrap();
-    forge_runtime::register_latest_sub_actions(&mut *sub_actions, Arc::new(NoLatestValues))
-        .unwrap();
+    forge_overlay_delivery::register_latest_sub_actions(
+        &mut *sub_actions,
+        Arc::new(NoLatestValues),
+    )
+    .unwrap();
     let frozen = wiring.freeze().await;
     (frozen.trigger_registry, frozen.sub_action_registry)
 }

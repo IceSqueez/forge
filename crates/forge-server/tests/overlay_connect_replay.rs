@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_runtime::{OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts};
+use forge_overlay_delivery::{OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts};
 use forge_server::test_support::ServerDeps;
 use forge_server::{DeliveryHub, ServerHandle, start_server};
 use forge_storage::test_support::MemorySettings;

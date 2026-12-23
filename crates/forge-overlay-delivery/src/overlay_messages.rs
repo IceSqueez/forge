@@ -43,3 +43,22 @@ pub(crate) fn overlay_row_withheld() -> MessageRef {
 pub(crate) fn overlay_send_failed(cause: impl Display) -> MessageRef {
     with_cause(OVERLAY_SEND_FAILED, cause)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_test_support::assert_localizes_exactly;
+
+    #[test]
+    fn the_overlay_delivery_catalog_localizes_exactly_its_constructors_with_their_variables() {
+        assert_localizes_exactly(
+            &OVERLAY_DELIVERY_MESSAGES,
+            &[
+                overlay_show_cleared(),
+                overlay_show_withdrawn(),
+                overlay_row_withheld(),
+                overlay_send_failed("c"),
+            ],
+        );
+    }
+}

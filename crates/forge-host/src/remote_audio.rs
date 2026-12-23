@@ -270,7 +270,7 @@ mod tests {
     use forge_bus::EventBus;
     use forge_overlay::kinds::alert::KIND_ID as RECEIVER_KIND;
     use forge_overlay::{OverlayKindRegistry, config, register_builtin_kinds};
-    use forge_runtime::{OverlayFrameSink, OverlayReceivers};
+    use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers};
     use forge_storage::{MockOverlayRepo, OverlayRepo};
 
     use super::*;
@@ -356,7 +356,7 @@ mod tests {
         let mut kinds = OverlayKindRegistry::new();
         register_builtin_kinds(&mut kinds).expect("the builtin overlay kinds register");
 
-        let overlays = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
+        let overlays = OverlayServiceHandle::new(forge_overlay_delivery::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
             date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),

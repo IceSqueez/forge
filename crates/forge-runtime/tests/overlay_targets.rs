@@ -4,12 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
+use forge_overlay_delivery::OverlayWiringService;
+use forge_overlay_delivery::{OverlaySendTarget, feeds_overlay, overlay_send_targets};
 use forge_registry::SubActionRegistry;
-use forge_runtime::OverlayWiringService;
-use forge_runtime::{
-    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlaySendTarget, feeds_overlay,
-    overlay_send_targets,
-};
 use forge_storage::MockActionRepo;
 use forge_storage::MockQueueRepo;
 use forge_storage::MockTriggerInstanceRepo;

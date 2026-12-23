@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
-use forge_runtime::{
+use forge_overlay_delivery::{
     OverlayConnectFanout, OverlayConnectListener, OverlayFrameSink, OverlayPage, OverlayReceivers,
     OverlayServiceHandle, OverlayServiceParts,
 };

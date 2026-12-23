@@ -12,8 +12,8 @@ use forge_overlay::{
     RESERVED_DIRECTORY, RowAvatar, RowRemoval, RowRemovalScope, STYLE_FILE, announcement_content,
     register_builtin_kinds,
 };
-use forge_runtime::OVERLAY_TEST_FIRE_KIND;
-use forge_runtime::{
+use forge_overlay_delivery::OVERLAY_TEST_FIRE_KIND;
+use forge_overlay_delivery::{
     MaterializePass, OverlayConnectFanout, OverlayConnectListener, OverlayDefinitionChanges,
     OverlayDelivery, OverlayDeliveryError, OverlayDispatch, OverlayFrameSink, OverlayPage,
     OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
@@ -760,7 +760,7 @@ async fn delivered_content_is_kept_for_replay_only_by_a_kind_whose_delivery_is_t
                 &stored.id,
                 &content,
                 &ArgStack::new(),
-                forge_runtime::OverlaySendOptions::default(),
+                forge_overlay_delivery::OverlaySendOptions::default(),
             )
             .await
             .expect("a bound overlay accepts content");
@@ -808,7 +808,7 @@ async fn every_variant_kind_reaches_the_page_as_a_plain_json_value() {
                 &stored.id,
                 &content,
                 &ArgStack::new(),
-                forge_runtime::OverlaySendOptions::default(),
+                forge_overlay_delivery::OverlaySendOptions::default(),
             )
             .await
             .expect("a bound overlay accepts content");
@@ -841,7 +841,7 @@ async fn a_reconnecting_page_is_handed_back_the_content_it_was_last_showing() {
             &stored.id,
             &content,
             &ArgStack::new(),
-            forge_runtime::OverlaySendOptions {
+            forge_overlay_delivery::OverlaySendOptions {
                 duration_ms: Some(4_000),
                 caused_by: None,
             },
@@ -939,7 +939,7 @@ async fn sending_content_delivers_only_the_step_fields_and_retains_the_result() 
             &stored.id,
             &text_config(&[(VALUE_KEY, "%bits%"), (TEXT_COLOR_KEY, "red")]),
             &args,
-            forge_runtime::OverlaySendOptions {
+            forge_overlay_delivery::OverlaySendOptions {
                 duration_ms: Some(2_000),
                 caused_by: None,
             },
@@ -986,7 +986,7 @@ async fn sending_content_with_nothing_serving_still_retains_it_for_the_next_conn
             &stored.id,
             &text_config(&[(VALUE_KEY, "42")]),
             &ArgStack::new(),
-            forge_runtime::OverlaySendOptions::default(),
+            forge_overlay_delivery::OverlaySendOptions::default(),
         )
         .await
         .expect("a send does not fail merely because no page is connected");
@@ -1028,7 +1028,7 @@ async fn sending_content_refuses_an_unknown_identity_or_an_overlay_type_this_bui
                 &id,
                 &text_config(&[(VALUE_KEY, "42")]),
                 &ArgStack::new(),
-                forge_runtime::OverlaySendOptions::default(),
+                forge_overlay_delivery::OverlaySendOptions::default(),
             )
             .await
             .expect_err("a send that cannot be resolved must be refused");
@@ -1082,7 +1082,7 @@ async fn a_filtered_chat_row_is_withheld_and_never_reaches_the_page() {
                 &stored.id,
                 &OverlayConfig::new(),
                 &args,
-                forge_runtime::OverlaySendOptions::default(),
+                forge_overlay_delivery::OverlaySendOptions::default(),
             )
             .await
             .expect("a filtered row is not an error");
@@ -1110,7 +1110,7 @@ async fn a_chat_row_the_filters_pass_reaches_the_page() {
             &stored.id,
             &OverlayConfig::new(),
             &chat_row("viewer", "hello"),
-            forge_runtime::OverlaySendOptions::default(),
+            forge_overlay_delivery::OverlaySendOptions::default(),
         )
         .await
         .expect("a stored chat overlay accepts a send");
@@ -1208,7 +1208,7 @@ async fn audio_is_never_retained_even_by_a_look_that_keeps_its_last_content() {
             &goal.id,
             &text_config(&[(VALUE_KEY, "42")]),
             &ArgStack::new(),
-            forge_runtime::OverlaySendOptions::default(),
+            forge_overlay_delivery::OverlaySendOptions::default(),
         )
         .await
         .expect("a goal accepts a send");
@@ -1938,7 +1938,7 @@ async fn send_row(harness: &Harness, id: &OverlayId) {
             id,
             &twitch_row(),
             &chat_row("viewer", "hello"),
-            forge_runtime::OverlaySendOptions::default(),
+            forge_overlay_delivery::OverlaySendOptions::default(),
         )
         .await
         .expect("a stored chat overlay accepts a row");

@@ -266,8 +266,30 @@ impl RepoFailure {
 mod tests {
     use forge_storage::{Language, MediaFormat, MediaKind, MediaRefusal};
 
+    use forge_audio::AudioError;
+    use forge_discord::DiscordError;
+    use forge_hotkey::HotkeyError;
+    use forge_overlay::OverlayError;
+    use forge_runtime::{EngineError, OverlayDeliveryError, ScriptCatalogError};
+    use forge_script::ScriptError;
+    use forge_server::ServerError;
+    use forge_speak_queue::{FilterMappingError, SpeakError, TtsError};
+    use forge_transfer::TransferError;
+    use forge_types::UpstreamDetail;
+    use forge_update::UpdateError;
+
     use super::*;
     use crate::app::i18n::install_language;
+    use crate::audio::audio_failure::{
+        audio_failure, filter_mapping_failure, speak_failure, tts_failure,
+    };
+    use crate::automation::engine_failure::engine_failure;
+    use crate::automation::hotkey_failure::hotkey_failure;
+    use crate::automation::script_failure::{script_catalog_failure, script_failure};
+    use crate::data_flows::maintenance_failure::{transfer_failure, update_failure};
+    use crate::integrations::discord_failure::discord_failure;
+    use crate::tools::overlays_screen::delivery_failure::{delivery_failure, overlay_failure};
+    use crate::tools::server_failure::server_failure;
 
     const STORAGE_FAILED_EN: &str =
         "forge could not read or write its data. Details are in the log.";
@@ -277,11 +299,11 @@ mod tests {
     #[test]
     fn a_hotkey_failure_shows_the_localized_message_and_keeps_the_cause_for_the_log() {
         install_language(Language::En);
-        let error = forge_hotkey::HotkeyError::Storage(StorageError::Connection {
+        let error = HotkeyError::Storage(StorageError::Connection {
             reason: "disk full".to_owned(),
         });
 
-        let failure = RepoFailure::hotkey(&error);
+        let failure = hotkey_failure(&error);
 
         assert_eq!(failure.to_string(), error.to_string());
         assert_eq!(
@@ -508,12 +530,16 @@ mod tests {
             .replace(crate::test_support::FORMAT_ISOLATES, "")
     }
 
-    fn converted<E>(error: E, expected: &str) -> (String, String, String)
+    fn converted<E>(
+        error: E,
+        present: impl FnOnce(E) -> RepoFailure,
+        expected: &str,
+    ) -> (String, String, String)
     where
-        E: Into<RepoFailure> + fmt::Display,
+        E: fmt::Display,
     {
         let full_cause = error.to_string();
-        let failure = error.into();
+        let failure = present(error);
         assert!(
             full_cause.contains(&failure.to_string()),
             "{full_cause} lost its cause: {failure}"
@@ -544,88 +570,138 @@ mod tests {
         const REJECTED: &str = "This value was not accepted. Check it and try again.";
         let disk = || std::io::Error::other("disk gone");
         let cases = [
-            converted(disk(), FILE),
-            converted(EngineError::EngineChannelClosed, OPERATION),
-            converted(UpdateError::RateLimited, OPERATION),
-            converted(forge_awake::AwakeError::Stopped, OPERATION),
-            converted(DesktopError::Storage(connection_lost()), STORAGE_FAILED_EN),
-            converted(DesktopError::Io(disk()), FILE),
-            converted(DesktopError::SignInCancelled, "The sign-in was cancelled."),
+            converted(disk(), RepoFailure::from, FILE),
+            converted(EngineError::EngineChannelClosed, engine_failure, OPERATION),
+            converted(UpdateError::RateLimited, update_failure, OPERATION),
+            converted(
+                forge_awake::AwakeError::Stopped,
+                RepoFailure::from,
+                OPERATION,
+            ),
+            converted(
+                DesktopError::Storage(connection_lost()),
+                RepoFailure::from,
+                STORAGE_FAILED_EN,
+            ),
+            converted(DesktopError::Io(disk()), RepoFailure::from, FILE),
+            converted(
+                DesktopError::SignInCancelled,
+                RepoFailure::from,
+                "The sign-in was cancelled.",
+            ),
             converted(
                 TransferError::NotABundle,
+                transfer_failure,
                 "This file is not a forge backup.",
             ),
             converted(
                 AudioError::NoDefaultDevice,
+                audio_failure,
                 "No audio output device is available.",
             ),
-            converted(SpeakError::ActorGone, "The speech queue has stopped."),
-            converted(ServerError::Storage(connection_lost()), STORAGE_FAILED_EN),
+            converted(
+                SpeakError::ActorGone,
+                speak_failure,
+                "The speech queue has stopped.",
+            ),
+            converted(
+                ServerError::Storage(connection_lost()),
+                server_failure,
+                STORAGE_FAILED_EN,
+            ),
             converted(
                 ServerError::Bind {
                     addr: "127.0.0.1:7474".to_owned(),
                     source: std::io::ErrorKind::AddrInUse.into(),
                 },
+                server_failure,
                 "The server could not listen on 127.0.0.1:7474. Another program may be using that port.",
             ),
             converted(
                 ServerError::InvalidBindAddress {
                     addr: "not-an-ip".to_owned(),
                 },
+                server_failure,
                 "not-an-ip is not a valid server address.",
             ),
             converted(
                 ServerError::LanBindNotEnabled {
                     addr: "0.0.0.0:7474".to_owned(),
                 },
+                server_failure,
                 "This address needs LAN access, which is turned off in the server settings.",
             ),
             converted(
                 ServerError::Disabled,
+                server_failure,
                 "The server is switched off in settings.",
             ),
-            converted(ServerError::Io(disk()), OPERATION),
-            converted(EngineError::Storage(connection_lost()), STORAGE_FAILED_EN),
+            converted(ServerError::Io(disk()), server_failure, OPERATION),
+            converted(
+                EngineError::Storage(connection_lost()),
+                engine_failure,
+                STORAGE_FAILED_EN,
+            ),
             converted(
                 EngineError::QueueNotFound(forge_types::QueueId::new()),
+                engine_failure,
                 GONE,
             ),
-            converted(EngineError::SchedulerChannelClosed, OPERATION),
-            converted(EngineError::DelayTooShort, REJECTED),
+            converted(
+                EngineError::SchedulerChannelClosed,
+                engine_failure,
+                OPERATION,
+            ),
+            converted(EngineError::DelayTooShort, engine_failure, REJECTED),
             converted(
                 OverlayDeliveryError::Storage(connection_lost()),
+                delivery_failure,
                 STORAGE_FAILED_EN,
             ),
             converted(
                 OverlayDeliveryError::UnknownLatestSlot("follower".to_owned()),
+                delivery_failure,
                 GONE,
             ),
             converted(
                 OverlayDeliveryError::Storage(connection_lost()),
+                delivery_failure,
                 STORAGE_FAILED_EN,
             ),
-            converted(OverlayDeliveryError::UnknownOverlay(overlay_id()), GONE),
+            converted(
+                OverlayDeliveryError::UnknownOverlay(overlay_id()),
+                delivery_failure,
+                GONE,
+            ),
             converted(
                 OverlayDeliveryError::UnavailableOverlayKind {
                     id: overlay_id(),
                     kind_id: "alert".to_owned(),
                 },
+                delivery_failure,
                 "This overlay needs the type alert, which this version of forge does not have.",
             ),
             converted(
                 OverlayDeliveryError::Overlay(OverlayError::UnknownKind("alert".to_owned())),
+                delivery_failure,
                 REJECTED,
             ),
-            converted(OverlayDeliveryError::FileWorkInterrupted, OPERATION),
+            converted(
+                OverlayDeliveryError::FileWorkInterrupted,
+                delivery_failure,
+                OPERATION,
+            ),
             converted(
                 OverlayDeliveryError::ShowQueueFull {
                     id: overlay_id(),
                     capacity: 8,
                 },
+                delivery_failure,
                 "This overlay already has 8 shows waiting, so this one was not queued.",
             ),
             converted(
                 OverlayDeliveryError::SlotBound(overlay_id()),
+                delivery_failure,
                 "This overlay shows a latest value and takes no content from actions.",
             ),
         ];
@@ -639,7 +715,7 @@ mod tests {
     fn a_schedule_for_a_vanished_action_names_the_action() {
         install_language(Language::En);
 
-        let failure = RepoFailure::from(EngineError::ScheduleUnknownAction);
+        let failure = engine_failure(EngineError::ScheduleUnknownAction);
 
         assert_eq!(failure, RepoFailure::action_gone());
     }
@@ -653,7 +729,7 @@ mod tests {
             max: 9,
         };
 
-        let failure = RepoFailure::from(&error);
+        let failure = overlay_failure(&error);
 
         assert_eq!(
             (failure.text(), failure.to_string()),
@@ -689,38 +765,37 @@ mod tests {
         install_language(Language::En);
         let cases: [(RepoFailure, &str); 7] = [
             (
-                ScriptError::Compile {
+                script_failure(&ScriptError::Compile {
                     reason: "unexpected token".to_owned(),
-                }
-                .into(),
+                }),
                 "unexpected token",
             ),
             (
-                ScriptCatalogError::Compile("missing brace".to_owned()).into(),
+                script_catalog_failure(ScriptCatalogError::Compile("missing brace".to_owned())),
                 "missing brace",
             ),
             (
-                FilterMappingError::InvalidSkipRegex {
+                filter_mapping_failure(FilterMappingError::InvalidSkipRegex {
                     index: 3,
                     pattern: "broken(".to_owned(),
                     source: regex_error("broken("),
-                }
-                .into(),
+                }),
                 "broken(",
             ),
             (
-                TtsError::AuthFailed {
+                tts_failure(TtsError::AuthFailed {
                     reason: "key expired".to_owned(),
-                }
-                .into(),
+                }),
                 "key expired",
             ),
-            (AudioError::Host("alsa busy".to_owned()).into(), "alsa busy"),
             (
-                DiscordError::WebhookNotFound {
+                audio_failure(AudioError::Host("alsa busy".to_owned())),
+                "alsa busy",
+            ),
+            (
+                discord_failure(DiscordError::WebhookNotFound {
                     name: "alerts".to_owned(),
-                }
-                .into(),
+                }),
                 "alerts",
             ),
             (
@@ -743,7 +818,7 @@ mod tests {
         install_language(Language::En);
         let error = HotkeyError::Backend("portal socket refused".to_owned());
 
-        let failure = RepoFailure::hotkey(&error);
+        let failure = hotkey_failure(&error);
 
         assert_eq!(
             (
@@ -808,7 +883,7 @@ mod tests {
                 reason: "pages locked".to_owned(),
             },
         ] {
-            let failure = RepoFailure::from(error);
+            let failure = server_failure(error);
 
             assert!(
                 !failure.text().contains(TOKEN) && !failure.to_string().contains(TOKEN),

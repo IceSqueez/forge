@@ -813,7 +813,7 @@ mod tests {
         let source = rig.rt.block_on(rig.world.services.load_source()).unwrap();
         let closure =
             resolve_pack_closure(&source.inventory, rig.world.services.registries(), &roots)
-                .map_err(crate::shared::repo_failure::RepoFailure::from);
+                .map_err(crate::data_flows::maintenance_failure::transfer_failure);
         rig.modal
             .update(cx, |modal, cx| modal.resolved(ticket, closure, cx));
     }

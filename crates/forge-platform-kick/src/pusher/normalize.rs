@@ -149,14 +149,9 @@ pub(crate) fn user_removal(raw: &Value) -> Option<ChatModerationAction> {
 
 pub(crate) fn restriction_change(raw: &Value) -> Option<RestrictionChange> {
     let viewer_id = raw.get("user").and_then(|user| u64_field(user, "id"))?;
-    let term = if u64_field(raw, "duration").is_some() {
-        RestrictionTerm::Unknown
-    } else {
-        RestrictionTerm::Permanent
-    };
     Some(RestrictionChange {
         viewer_id: viewer_id.to_string(),
-        term,
+        term: RestrictionTerm::Unknown,
     })
 }
 

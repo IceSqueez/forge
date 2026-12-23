@@ -41,7 +41,7 @@ use crate::data_flows::backup_schedule::BackupScheduleView;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::safety_copies::SafetyCopiesView;
 use crate::data_flows::update_check::{CheckResult, run_update_check};
-use crate::data_flows::update_flow::UpdateFlow;
+use crate::data_flows::update_flow::{DownloadOrigin, UpdateFlow};
 use crate::preferences::settings_about::SettingsAboutView;
 use crate::preferences::settings_audio::SettingsAudioView;
 use crate::preferences::settings_catalog::DENSITY;
@@ -52,7 +52,7 @@ use crate::preferences::settings_region::SettingsRegionView;
 use crate::preferences::settings_scripting::SettingsScriptingView;
 use crate::preferences::settings_shortcuts::SettingsShortcutsView;
 use crate::preferences::settings_storage::SettingsStorageView;
-use crate::preferences::settings_update_status::{UpdateCheckStatus, status_line};
+use crate::preferences::settings_update_status::{UpdateCheckStatus, update_status};
 use crate::preferences::settings_websocket::SettingsWebSocketView;
 use forge_components::{ActivePresentation, Presentation};
 
@@ -304,6 +304,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::follow_awake(&awake, cx);
+        cx.observe(&update_flow, |_, _, cx| cx.notify()).detach();
         let SettingsLaunch {
             services,
             audio,
@@ -726,7 +727,15 @@ impl SettingsView {
         let rt_handle = self.services.rt_handle.clone();
         let flow = self.update_flow.clone();
         cx.spawn(async move |this, cx| {
-            let result = run_update_check(cx, backend, &rt_handle, None, &flow).await;
+            let result = run_update_check(
+                cx,
+                backend,
+                &rt_handle,
+                None,
+                &flow,
+                DownloadOrigin::Requested,
+            )
+            .await;
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the view may close before the result arrives"

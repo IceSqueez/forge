@@ -1,9 +1,11 @@
 use forge_components::{ActivePresentation, DateShape, fmt_display};
-use forge_components::{FONT_XS, ForgePalette, tr};
-use gpui::{App, IntoElement, Rgba, div, prelude::*};
+use forge_components::{Density, FONT_XS, ForgePalette, Spacing, progress_bar, spacing, tr};
+use forge_update::DownloadProgress;
+use gpui::{AnyElement, App, IntoElement, Rgba, div, prelude::*};
 use time::OffsetDateTime;
 
 use crate::data_flows::update_check::{CheckResult, UpdatePlan};
+use crate::data_flows::update_progress::download_readout;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UpdateCheckStatus {
@@ -87,7 +89,7 @@ fn tone_color(tone: StatusTone, palette: &ForgePalette) -> Rgba {
     }
 }
 
-pub(crate) fn status_line(
+fn status_line(
     status: &UpdateCheckStatus,
     palette: &ForgePalette,
     cx: &App,
@@ -100,6 +102,50 @@ pub(crate) fn status_line(
             .text_color(tone_color(status.tone(), palette))
             .child(label),
     )
+}
+
+fn download_line(
+    version: &str,
+    progress: DownloadProgress,
+    palette: &ForgePalette,
+    density: Density,
+    cx: &App,
+) -> AnyElement {
+    let readout = download_readout(progress);
+    div()
+        .flex()
+        .flex_col()
+        .gap(spacing(Spacing::Xxs, density))
+        .child(
+            div()
+                .font_family(cx.body_family())
+                .text_size(FONT_XS)
+                .text_color(tone_color(StatusTone::Accent, palette))
+                .child(tr!(
+                    "settings_version_update_progress",
+                    version = version,
+                    amount = readout.amount
+                )),
+        )
+        .children(
+            readout
+                .fraction
+                .map(|fraction| progress_bar(fraction, palette.brand, palette)),
+        )
+        .into_any_element()
+}
+
+pub(crate) fn update_status(
+    status: &UpdateCheckStatus,
+    running_download: Option<(&str, DownloadProgress)>,
+    palette: &ForgePalette,
+    density: Density,
+    cx: &App,
+) -> Option<AnyElement> {
+    match running_download {
+        Some((version, progress)) => Some(download_line(version, progress, palette, density, cx)),
+        None => status_line(status, palette, cx).map(IntoElement::into_any_element),
+    }
 }
 
 #[cfg(test)]

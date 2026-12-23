@@ -12,7 +12,7 @@ use gpui::{AsyncApp, Entity, Task};
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
 
-use crate::data_flows::update_flow::{InstallTarget, UpdateCandidate, UpdateFlow};
+use crate::data_flows::update_flow::{DownloadOrigin, InstallTarget, UpdateCandidate, UpdateFlow};
 
 pub(crate) const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const REPO_URL: &str = env!("CARGO_PKG_REPOSITORY");
@@ -134,7 +134,15 @@ pub(crate) fn start_update_check(
     cx.spawn(async move |cx| {
         let reported = boot_report.await;
         cx.background_executor().timer(BOOT_SETTLE_DELAY).await;
-        run_update_check(cx, backend, &rt_handle, reported, &flow).await;
+        run_update_check(
+            cx,
+            backend,
+            &rt_handle,
+            reported,
+            &flow,
+            DownloadOrigin::Automatic,
+        )
+        .await;
     })
     .detach();
 }
@@ -145,6 +153,7 @@ pub(crate) async fn run_update_check(
     rt_handle: &Handle,
     reported_this_launch: Option<String>,
     flow: &Entity<UpdateFlow>,
+    origin: DownloadOrigin,
 ) -> CheckResult {
     let reply =
         crate::app::async_bridge::on_runtime(rt_handle, async move { probe(backend).await });
@@ -177,7 +186,10 @@ pub(crate) async fn run_update_check(
 
     match plan {
         UpdatePlan::Download => {
-            flow.update(cx, |flow, cx| flow.download(candidate, cx));
+            flow.update(cx, |flow, cx| match origin {
+                DownloadOrigin::Automatic => flow.download(candidate, cx),
+                DownloadOrigin::Requested => flow.download_on_request(candidate, cx),
+            });
         }
         UpdatePlan::Offer => {
             candidate.install = None;

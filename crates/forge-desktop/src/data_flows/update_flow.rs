@@ -4,8 +4,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_storage::DataProvider;
 use forge_update::{
-    ApplyMode, Artifact, CancelSignal, StagedArtifact, UpdatableInstall, UpdateClient, UpdateError,
-    download_artifact, progress_channel,
+    ApplyMode, Artifact, CancelSignal, DownloadProgress, ProgressReceiver, ProgressSender,
+    StagedArtifact, UpdatableInstall, UpdateClient, UpdateError, download_artifact,
+    progress_channel,
 };
 use gpui::{App, Context, EventEmitter, WeakEntity};
 use tokio::runtime::Handle;
@@ -16,6 +17,7 @@ use crate::data_flows::update_exit::ExitHandoff;
 use crate::data_flows::update_handoff::{
     HandoffError, HandoffInput, prepare_handoff, prepare_handoff_holding,
 };
+use crate::data_flows::update_progress::download_readout;
 use crate::data_flows::update_toast::{UpdateCommand, toast_data, update_toast};
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::Toasts;
@@ -41,11 +43,21 @@ pub(crate) enum UpdateFailure {
     Handoff,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DownloadOrigin {
+    Automatic,
+    Requested,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum UpdateStage {
     Idle,
     Offered(UpdateCandidate),
-    Downloading(UpdateCandidate),
+    Downloading {
+        candidate: UpdateCandidate,
+        progress: DownloadProgress,
+        origin: DownloadOrigin,
+    },
     Ready {
         candidate: UpdateCandidate,
         staged: StagedArtifact,
@@ -89,6 +101,7 @@ pub(crate) trait ArtifactDownloader: Send + Sync {
         &self,
         artifact: &Artifact,
         staging_dir: &Path,
+        progress: &ProgressSender,
         cancel: &CancelSignal,
     ) -> Result<StagedArtifact, UpdateError>;
 }
@@ -101,11 +114,11 @@ impl ArtifactDownloader for GithubArtifactDownloader {
         &self,
         artifact: &Artifact,
         staging_dir: &Path,
+        progress: &ProgressSender,
         cancel: &CancelSignal,
     ) -> Result<StagedArtifact, UpdateError> {
         let client = UpdateClient::for_github()?;
-        let (progress, _) = progress_channel();
-        download_artifact(&client, artifact, staging_dir, &progress, cancel).await
+        download_artifact(&client, artifact, staging_dir, progress, cancel).await
     }
 }
 
@@ -222,10 +235,38 @@ impl UpdateFlow {
     }
 
     pub(crate) fn download(&mut self, candidate: UpdateCandidate, cx: &mut Context<Self>) {
+        self.begin_download(candidate, DownloadOrigin::Automatic, cx);
+    }
+
+    pub(crate) fn download_on_request(
+        &mut self,
+        candidate: UpdateCandidate,
+        cx: &mut Context<Self>,
+    ) {
+        self.begin_download(candidate, DownloadOrigin::Requested, cx);
+    }
+
+    fn begin_download(
+        &mut self,
+        candidate: UpdateCandidate,
+        origin: DownloadOrigin,
+        cx: &mut Context<Self>,
+    ) {
         if !matches!(self.stage, UpdateStage::Idle | UpdateStage::Offered(_)) {
             return;
         }
-        self.start_download(candidate, cx);
+        self.start_download(candidate, origin, cx);
+    }
+
+    pub(crate) fn running_download(&self) -> Option<(&UpdateCandidate, DownloadProgress)> {
+        match &self.stage {
+            UpdateStage::Downloading {
+                candidate,
+                progress,
+                ..
+            } => Some((candidate, *progress)),
+            _ => None,
+        }
     }
 
     fn run(&mut self, command: UpdateCommand, cx: &mut Context<Self>) {
@@ -236,7 +277,12 @@ impl UpdateFlow {
         }
     }
 
-    fn start_download(&mut self, candidate: UpdateCandidate, cx: &mut Context<Self>) {
+    fn start_download(
+        &mut self,
+        candidate: UpdateCandidate,
+        origin: DownloadOrigin,
+        cx: &mut Context<Self>,
+    ) {
         let Some(target) = candidate.install.clone() else {
             return;
         };
@@ -250,11 +296,20 @@ impl UpdateFlow {
         self.running_download = Some(cancel.clone());
         self.ticket = self.ticket.wrapping_add(1);
         let ticket = self.ticket;
-        self.stage = UpdateStage::Downloading(candidate);
+        self.stage = UpdateStage::Downloading {
+            candidate,
+            progress: DownloadProgress::default(),
+            origin,
+        };
 
+        let (progress_sender, progress_receiver) = progress_channel();
         let artifact = target.artifact;
         let downloader = Arc::clone(&self.downloader);
-        let download = async move { downloader.download(&artifact, &staging_dir, &cancel).await };
+        let download = async move {
+            downloader
+                .download(&artifact, &staging_dir, &progress_sender, &cancel)
+                .await
+        };
         let reply = crate::app::async_bridge::on_runtime(&self.rt_handle, download);
 
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
@@ -268,9 +323,30 @@ impl UpdateFlow {
             };
         })
         .detach();
+        watch_progress(ticket, progress_receiver, cx);
 
         self.show_toast(cx);
         cx.notify();
+    }
+
+    fn download_progressed(
+        &mut self,
+        ticket: u64,
+        received: DownloadProgress,
+        cx: &mut Context<Self>,
+    ) {
+        if ticket != self.ticket {
+            return;
+        }
+        let UpdateStage::Downloading { progress, .. } = &mut self.stage else {
+            return;
+        };
+        let readout_before = download_readout(*progress);
+        *progress = received;
+        if download_readout(received) != readout_before {
+            self.refresh_shown_toast(cx);
+            cx.notify();
+        }
     }
 
     fn finish_download(
@@ -282,8 +358,9 @@ impl UpdateFlow {
         if ticket != self.ticket {
             return;
         }
-        let Some(UpdateStage::Downloading(candidate)) =
-            self.take_stage(|stage| matches!(stage, UpdateStage::Downloading(_)))
+        let Some(UpdateStage::Downloading {
+            candidate, origin, ..
+        }) = self.take_stage(|stage| matches!(stage, UpdateStage::Downloading { .. }))
         else {
             return;
         };
@@ -296,7 +373,7 @@ impl UpdateFlow {
             }
             Err(error) => {
                 tracing::warn!(error = %error, "update download failed");
-                self.download_failed(candidate, failure_of(&error), cx);
+                self.download_failed(candidate, origin, failure_of(&error), cx);
             }
         }
         cx.notify();
@@ -306,14 +383,15 @@ impl UpdateFlow {
         if ticket != self.ticket {
             return;
         }
-        let Some(UpdateStage::Downloading(candidate)) =
-            self.take_stage(|stage| matches!(stage, UpdateStage::Downloading(_)))
+        let Some(UpdateStage::Downloading {
+            candidate, origin, ..
+        }) = self.take_stage(|stage| matches!(stage, UpdateStage::Downloading { .. }))
         else {
             return;
         };
         self.running_download = None;
         tracing::warn!(version = %candidate.version, "update download task ended without a result");
-        self.download_failed(candidate, UpdateFailure::Download, cx);
+        self.download_failed(candidate, origin, UpdateFailure::Download, cx);
     }
 
     fn cancel_running_download(&mut self) {
@@ -332,6 +410,7 @@ impl UpdateFlow {
     fn download_failed(
         &mut self,
         candidate: UpdateCandidate,
+        origin: DownloadOrigin,
         failure: UpdateFailure,
         cx: &mut Context<Self>,
     ) {
@@ -341,7 +420,7 @@ impl UpdateFlow {
         }
         self.silent_retry_spent = true;
         tracing::info!(version = %candidate.version, "retrying the update download");
-        self.start_download(candidate, cx);
+        self.start_download(candidate, origin, cx);
     }
 
     fn open_release_page(&mut self, cx: &mut Context<Self>) {
@@ -400,7 +479,7 @@ impl UpdateFlow {
                 self.show_toast(cx);
                 self.request_restart(cx);
             }
-            None => self.start_download(candidate, cx),
+            None => self.start_download(candidate, DownloadOrigin::Requested, cx),
         }
         cx.notify();
     }
@@ -410,7 +489,7 @@ impl UpdateFlow {
             UpdateStage::HandingOff { .. } => CloseDecision::Hold,
             UpdateStage::WaitingForTransfer { .. } => self.close_while_waiting(cx),
             UpdateStage::Ready { .. } => self.begin_handoff(cx),
-            UpdateStage::Downloading(_) => self.abandon_download(cx),
+            UpdateStage::Downloading { .. } => self.abandon_download(cx),
             _ => CloseDecision::Proceed,
         }
     }
@@ -616,7 +695,7 @@ impl UpdateFlow {
         match &self.stage {
             UpdateStage::Idle => None,
             UpdateStage::Offered(candidate)
-            | UpdateStage::Downloading(candidate)
+            | UpdateStage::Downloading { candidate, .. }
             | UpdateStage::Ready { candidate, .. }
             | UpdateStage::Failed { candidate, .. }
             | UpdateStage::HandingOff { candidate, .. }
@@ -656,11 +735,35 @@ impl UpdateFlow {
         }
     }
 
+    fn refresh_shown_toast(&mut self, cx: &mut Context<Self>) {
+        let (Some(id), Some(content)) = (self.toast, update_toast(&self.stage)) else {
+            return;
+        };
+        let data = toast_data(content, cx.weak_entity(), run_command);
+        cx.global_mut::<Toasts>().replace(id, data);
+    }
+
     fn hide_toast(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.toast.take() {
             cx.global_mut::<Toasts>().dismiss(id);
         }
     }
+}
+
+fn watch_progress(ticket: u64, mut progress: ProgressReceiver, cx: &mut Context<UpdateFlow>) {
+    cx.spawn(async move |this: WeakEntity<UpdateFlow>, cx| {
+        while let Some(received) = progress.changed().await {
+            if this
+                .update(cx, |flow, cx| {
+                    flow.download_progressed(ticket, received, cx)
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 fn run_command(flow: &WeakEntity<UpdateFlow>, command: UpdateCommand, cx: &mut App) {

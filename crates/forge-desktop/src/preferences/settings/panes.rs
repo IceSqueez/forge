@@ -649,6 +649,11 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let version = env!("CARGO_PKG_VERSION");
+        let running_download = self
+            .update_flow
+            .read(cx)
+            .running_download()
+            .map(|(candidate, progress)| (candidate.version.clone(), progress));
 
         let name_line = div()
             .flex()
@@ -683,6 +688,8 @@ impl SettingsView {
             .child(about_tile(palette, cx))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap(spacing(Spacing::Xxs, density))
@@ -694,7 +701,15 @@ impl SettingsView {
                             .text_color(palette.text_muted)
                             .child(tr!("settings_version_license")),
                     )
-                    .children(status_line(&self.update_check, palette, cx)),
+                    .children(update_status(
+                        &self.update_check,
+                        running_download
+                            .as_ref()
+                            .map(|(version, progress)| (version.as_str(), *progress)),
+                        palette,
+                        density,
+                        cx,
+                    )),
             )
             .child(
                 release_actions

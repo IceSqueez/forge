@@ -1,8 +1,11 @@
 use forge_components::{Icon, ToastAction, ToastData, ToastKind, tr};
-use forge_update::ApplyMode;
+use forge_update::{ApplyMode, DownloadProgress};
 use gpui::{App, WeakEntity};
 
-use crate::data_flows::update_flow::{UpdateCandidate, UpdateFailure, UpdateFlow, UpdateStage};
+use crate::data_flows::update_flow::{
+    DownloadOrigin, UpdateCandidate, UpdateFailure, UpdateFlow, UpdateStage,
+};
+use crate::data_flows::update_progress::download_readout;
 
 const QUEUE_ASSIGNED_ID: u64 = 0;
 const PREPARING_PROGRESS: f32 = 1.0;
@@ -51,6 +54,22 @@ fn offered(candidate: &UpdateCandidate) -> UpdateToast {
     }
 }
 
+fn downloading(candidate: &UpdateCandidate, progress: DownloadProgress) -> UpdateToast {
+    let readout = download_readout(progress);
+    UpdateToast {
+        kind: ToastKind::Info,
+        message: tr!(
+            "update_toast_downloading",
+            version = candidate.version.as_str(),
+            amount = readout.amount
+        ),
+        icon: Some(Icon::Sparkles),
+        progress: readout.fraction,
+        primary: None,
+        secondary: None,
+    }
+}
+
 fn failure_message(failure: UpdateFailure, version: &str) -> String {
     match failure {
         UpdateFailure::Download => tr!("update_toast_download_failed", version = version),
@@ -61,7 +80,16 @@ fn failure_message(failure: UpdateFailure, version: &str) -> String {
 
 pub(crate) fn update_toast(stage: &UpdateStage) -> Option<UpdateToast> {
     match stage {
-        UpdateStage::Idle | UpdateStage::Downloading(_) => None,
+        UpdateStage::Idle
+        | UpdateStage::Downloading {
+            origin: DownloadOrigin::Automatic,
+            ..
+        } => None,
+        UpdateStage::Downloading {
+            candidate,
+            progress,
+            origin: DownloadOrigin::Requested,
+        } => Some(downloading(candidate, *progress)),
         UpdateStage::Offered(candidate) => Some(offered(candidate)),
         UpdateStage::Ready { candidate, .. } => Some(UpdateToast {
             kind: ToastKind::Info,

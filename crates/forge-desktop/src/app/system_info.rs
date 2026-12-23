@@ -477,7 +477,7 @@ fn install_label(install: &InstallKind) -> &'static str {
     }
 }
 
-fn format_bytes(bytes: u64) -> String {
+pub(crate) fn format_bytes(bytes: u64) -> String {
     let divisor = BYTES_PER_KIB as f64;
     let mut value = bytes as f64;
     let mut unit = 0;

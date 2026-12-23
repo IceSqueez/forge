@@ -454,6 +454,7 @@ settings_version_checking = Checking for updates...
 settings_version_up_to_date = forge is up to date - checked at { $time }
 settings_version_update_found = Update found - v{ $version }
 settings_version_update_downloading = Update found - v{ $version }, downloading
+settings_version_update_progress = Downloading v{ $version } - { $amount }
 settings_version_check_failed = Could not check for updates
 settings_version_open_releases = Open releases page
 
@@ -462,6 +463,8 @@ settings_version_open_releases = Open releases page
 app_menu_quit = Quit forge
 update_toast_available = forge { $version } is available
 update_toast_open_action = Download
+update_toast_downloading = Downloading forge { $version } - { $amount }
+update_download_percent = { $percent }%
 update_toast_ready = forge { $version } is ready. It installs when you quit.
 update_toast_restart_action = Restart to update
 update_toast_preparing = Preparing the update to forge { $version }...

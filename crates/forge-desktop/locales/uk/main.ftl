@@ -464,6 +464,7 @@ settings_version_checking = Перевірка оновлень...
 settings_version_up_to_date = У вас остання версія forge - перевірено о { $time }
 settings_version_update_found = Знайдено оновлення - v{ $version }
 settings_version_update_downloading = Знайдено оновлення - v{ $version }, завантажується
+settings_version_update_progress = Завантаження v{ $version } - { $amount }
 settings_version_check_failed = Не вдалося перевірити оновлення
 settings_version_open_releases = Відкрити сторінку релізів
 
@@ -472,6 +473,8 @@ settings_version_open_releases = Відкрити сторінку релізі�
 app_menu_quit = Вийти з forge
 update_toast_available = Доступна forge { $version }
 update_toast_open_action = Завантажити
+update_toast_downloading = Завантаження forge { $version } - { $amount }
+update_download_percent = { $percent }%
 update_toast_ready = forge { $version } готова. Вона встановиться, коли ви закриєте програму.
 update_toast_restart_action = Перезапустити й оновити
 update_toast_preparing = Підготовка оновлення до forge { $version }...

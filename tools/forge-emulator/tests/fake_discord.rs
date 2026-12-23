@@ -252,6 +252,7 @@ async fn forge_role_ping_post_reaches_the_fake_with_its_message_id_and_mentions(
             ALERTS,
             "<@&42> we are live",
             MentionPolicy {
+                allow_users: false,
                 allow_roles: true,
                 allow_everyone: false,
             },
@@ -261,10 +262,7 @@ async fn forge_role_ping_post_reaches_the_fake_with_its_message_id_and_mentions(
 
     let post = &fake.posts()[0];
     assert_eq!(post.message_id.as_deref(), Some(message_id.as_str()));
-    assert_eq!(
-        post.mention_parse(),
-        Some(vec!["roles".to_owned(), "users".to_owned()])
-    );
+    assert_eq!(post.mention_parse(), Some(vec!["roles".to_owned()]));
 }
 
 #[tokio::test]

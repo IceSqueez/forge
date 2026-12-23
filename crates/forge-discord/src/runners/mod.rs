@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn registering_all_runners_exposes_every_expected_id() {
         let mut reg = SubActionRegistry::new();
-        register_runners(&mut reg, Arc::new(MockSink)).unwrap();
+        register_runners(&mut reg, Arc::new(MockSink), std::env::temp_dir()).unwrap();
         for id in &[
             "discord.webhook.send_message",
             "discord.webhook.send_embed",
@@ -215,6 +215,7 @@ mod tests {
 
     async fn run_posting_runners(
         fail: bool,
+        files_root: &std::path::Path,
         file_path: &str,
     ) -> Vec<(&'static str, Option<ArgStack>, SubActionIo)> {
         use forge_registry::{RunContext, SubActionRunner};
@@ -227,7 +228,7 @@ mod tests {
 
         let post_text_runner = PostTextRunner::new(Arc::clone(&sink));
         let post_embed_runner = PostEmbedRunner::new(Arc::clone(&sink));
-        let send_file_runner = SendFileRunner::new(Arc::clone(&sink));
+        let send_file_runner = SendFileRunner::new(Arc::clone(&sink), files_root.to_path_buf());
 
         let mut text_config = post_text_runner.default_config();
         text_config.insert("webhook_name".to_owned(), text("alerts"));
@@ -264,7 +265,7 @@ mod tests {
         let file = dir.path().join("clip.txt");
         std::fs::write(&file, b"data").unwrap();
 
-        for (name, produced, _) in run_posting_runners(false, file.to_str().unwrap()).await {
+        for (name, produced, _) in run_posting_runners(false, dir.path(), "clip.txt").await {
             let stack = produced.unwrap_or_else(|| panic!("{name} returned no stack"));
             assert_eq!(
                 stack.get("user"),
@@ -286,14 +287,15 @@ mod tests {
         let file = dir.path().join("clip.txt");
         std::fs::write(&file, b"data").unwrap();
 
-        for (name, produced, _) in run_posting_runners(true, file.to_str().unwrap()).await {
+        for (name, produced, _) in run_posting_runners(true, dir.path(), "clip.txt").await {
             assert!(produced.is_none(), "{name} returned a stack on failure");
         }
     }
 
     #[tokio::test]
     async fn posting_runners_declare_the_message_id_as_a_fixed_output() {
-        for (name, _, io) in run_posting_runners(true, "").await {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, _, io) in run_posting_runners(true, dir.path(), "").await {
             assert_eq!(
                 io.fixed_outputs,
                 vec![variables::MESSAGE_ID.to_owned()],
@@ -305,7 +307,7 @@ mod tests {
     const STORED_DEFAULT_CONFIGS: [(&str, &str); 5] = [
         (
             "discord.webhook.send_message",
-            r#"{"allow_everyone_pings":{"type":"bool","value":false},"allow_role_pings":{"type":"bool","value":true},"content":{"type":"string","value":""},"webhook_name":{"type":"string","value":""}}"#,
+            r#"{"allow_everyone_pings":{"type":"bool","value":false},"allow_role_pings":{"type":"bool","value":false},"allow_user_pings":{"type":"bool","value":false},"content":{"type":"string","value":""},"webhook_name":{"type":"string","value":""}}"#,
         ),
         (
             "discord.webhook.send_embed",
@@ -313,11 +315,11 @@ mod tests {
         ),
         (
             "discord.webhook.update_message",
-            r#"{"allow_everyone_pings":{"type":"bool","value":false},"allow_role_pings":{"type":"bool","value":true},"content":{"type":"string","value":""},"message_id":{"type":"string","value":""},"webhook_name":{"type":"string","value":""}}"#,
+            r#"{"allow_everyone_pings":{"type":"bool","value":false},"allow_role_pings":{"type":"bool","value":false},"allow_user_pings":{"type":"bool","value":false},"content":{"type":"string","value":""},"message_id":{"type":"string","value":""},"webhook_name":{"type":"string","value":""}}"#,
         ),
         (
             "discord.webhook.send_file",
-            r#"{"allow_everyone_pings":{"type":"bool","value":false},"allow_role_pings":{"type":"bool","value":true},"content":{"type":"string","value":""},"file_path":{"type":"string","value":""},"webhook_name":{"type":"string","value":""}}"#,
+            r#"{"allow_everyone_pings":{"type":"bool","value":false},"allow_role_pings":{"type":"bool","value":false},"allow_user_pings":{"type":"bool","value":false},"content":{"type":"string","value":""},"file_path":{"type":"string","value":""},"webhook_name":{"type":"string","value":""}}"#,
         ),
         (
             "discord.webhook.delete_message",
@@ -325,12 +327,18 @@ mod tests {
         ),
     ];
 
-    fn all_runners(sink: &Arc<dyn DiscordSink>) -> Vec<Box<dyn forge_registry::SubActionRunner>> {
+    fn all_runners(
+        sink: &Arc<dyn DiscordSink>,
+        files_root: &std::path::Path,
+    ) -> Vec<Box<dyn forge_registry::SubActionRunner>> {
         vec![
             Box::new(PostTextRunner::new(Arc::clone(sink))),
             Box::new(PostEmbedRunner::new(Arc::clone(sink))),
             Box::new(EditMessageRunner::new(Arc::clone(sink))),
-            Box::new(SendFileRunner::new(Arc::clone(sink))),
+            Box::new(SendFileRunner::new(
+                Arc::clone(sink),
+                files_root.to_path_buf(),
+            )),
             Box::new(DeleteMessageRunner::new(Arc::clone(sink))),
         ]
     }
@@ -345,7 +353,7 @@ mod tests {
     #[test]
     fn every_runner_seeds_the_same_stored_default_config_as_before_declared_fields() {
         let sink: Arc<dyn DiscordSink> = Arc::new(MockSink);
-        let runners = all_runners(&sink);
+        let runners = all_runners(&sink, &std::env::temp_dir());
         assert_eq!(runners.len(), STORED_DEFAULT_CONFIGS.len());
 
         for (id, stored) in STORED_DEFAULT_CONFIGS {
@@ -444,10 +452,7 @@ mod tests {
                 "discord.webhook.update_message",
                 vec![("message_id", "42"), ("content", "hi")],
             ),
-            (
-                "discord.webhook.send_file",
-                vec![("file_path", "/nonexistent/clip.png")],
-            ),
+            ("discord.webhook.send_file", vec![("file_path", "clip.png")]),
             ("discord.webhook.delete_message", vec![("message_id", "42")]),
         ];
         let cases = [
@@ -467,7 +472,7 @@ mod tests {
         for (id, key) in cases {
             let counting = Arc::new(CountingSink::default());
             let sink: Arc<dyn DiscordSink> = counting.clone();
-            let runners = all_runners(&sink);
+            let runners = all_runners(&sink, &std::env::temp_dir());
             let runner = runners.iter().find(|runner| runner.id() == id).unwrap();
             let entries = base.iter().find(|(base_id, _)| *base_id == id).unwrap();
             let mut config = config_of(&entries.1);
@@ -705,9 +710,7 @@ mod tests {
         use forge_types::EventId;
 
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("clip.txt");
-        std::fs::write(&file, b"data").unwrap();
-        let file_path = file.to_str().unwrap();
+        std::fs::write(dir.path().join("clip.txt"), b"data").unwrap();
         let content = [
             ("discord.webhook.send_message", vec![("content", "hi")]),
             ("discord.webhook.send_embed", vec![("embed_title", "Live")]),
@@ -715,7 +718,7 @@ mod tests {
                 "discord.webhook.update_message",
                 vec![("message_id", "42"), ("content", "hi")],
             ),
-            ("discord.webhook.send_file", vec![("file_path", file_path)]),
+            ("discord.webhook.send_file", vec![("file_path", "clip.txt")]),
             ("discord.webhook.delete_message", vec![("message_id", "42")]),
         ];
         let stack = ArgStack::new().set("hook".to_owned(), text("Stream Alerts"));
@@ -728,7 +731,7 @@ mod tests {
             for (id, entries) in &content {
                 let recording = Arc::new(WebhookRecordingSink::default());
                 let sink: Arc<dyn DiscordSink> = recording.clone();
-                let runners = all_runners(&sink);
+                let runners = all_runners(&sink, dir.path());
                 let runner = runners.iter().find(|runner| runner.id() == *id).unwrap();
                 let mut config = config_of(entries);
                 config.insert("webhook_name".to_owned(), text(stored));

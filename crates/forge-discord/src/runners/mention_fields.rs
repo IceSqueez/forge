@@ -48,11 +48,12 @@ mod tests {
     use super::*;
     use crate::embed::DiscordEmbed;
     use crate::error::DiscordError;
-    use crate::runners::{EditMessageRunner, PostTextRunner};
+    use crate::runners::{EditMessageRunner, PostTextRunner, SendFileRunner};
     use crate::sink::DiscordSink;
 
-    fn policy(allow_roles: bool, allow_everyone: bool) -> MentionPolicy {
+    fn policy(allow_users: bool, allow_roles: bool, allow_everyone: bool) -> MentionPolicy {
         MentionPolicy {
+            allow_users,
             allow_roles,
             allow_everyone,
         }
@@ -78,23 +79,30 @@ mod tests {
 
     #[test]
     fn mention_policy_reads_each_toggle_combination() {
-        for (roles, everyone) in [(true, false), (true, true), (false, false), (false, true)] {
+        for (users, roles, everyone) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, true, true),
+            (false, false, false),
+        ] {
             let config = step_config(&[
+                (config_keys::ALLOW_USER_PINGS, Variant::Bool(users)),
                 (config_keys::ALLOW_ROLE_PINGS, Variant::Bool(roles)),
                 (config_keys::ALLOW_EVERYONE_PINGS, Variant::Bool(everyone)),
             ]);
             assert_eq!(
                 read_mention_policy(&config, &ArgStack::new()),
-                Ok(policy(roles, everyone))
+                Ok(policy(users, roles, everyone))
             );
         }
     }
 
     #[test]
-    fn mention_policy_for_a_step_saved_before_the_toggles_pings_roles_but_not_everyone() {
+    fn mention_policy_for_a_step_saved_before_the_toggles_pings_nobody() {
         assert_eq!(
             read_mention_policy(&step_config(&[]), &ArgStack::new()),
-            Ok(policy(true, false))
+            Ok(policy(false, false, false))
         );
     }
 
@@ -102,6 +110,10 @@ mod tests {
     fn mention_policy_reads_toggle_text_and_templates() {
         let stack = ArgStack::new().set("ping".to_owned(), Variant::String("true".to_owned()));
         let config = step_config(&[
+            (
+                config_keys::ALLOW_USER_PINGS,
+                Variant::String("%ping%".to_owned()),
+            ),
             (
                 config_keys::ALLOW_ROLE_PINGS,
                 Variant::String("false".to_owned()),
@@ -114,13 +126,14 @@ mod tests {
 
         assert_eq!(
             read_mention_policy(&config, &stack),
-            Ok(policy(false, true))
+            Ok(policy(true, false, true))
         );
     }
 
     #[test]
     fn mention_policy_rejects_a_toggle_that_is_not_a_boolean() {
         for (key, value) in [
+            (config_keys::ALLOW_USER_PINGS, Variant::Float(1.0)),
             (config_keys::ALLOW_ROLE_PINGS, Variant::Int(0)),
             (
                 config_keys::ALLOW_EVERYONE_PINGS,
@@ -210,9 +223,10 @@ mod tests {
             _: Option<&str>,
             _: &str,
             _: &[u8],
-            _: MentionPolicy,
+            mentions: MentionPolicy,
         ) -> Result<String, DiscordError> {
-            Ok(String::new())
+            self.seen.lock().unwrap().push(mentions);
+            Ok("m1".to_owned())
         }
         async fn delete_message(&self, _: &str, _: &str) -> Result<(), DiscordError> {
             Ok(())
@@ -220,18 +234,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn post_and_edit_runners_hand_the_step_toggles_to_the_sink() {
+    async fn post_edit_and_file_runners_hand_the_step_toggles_to_the_sink() {
+        let files = tempfile::tempdir().unwrap();
+        std::fs::write(files.path().join("clip.png"), [1]).unwrap();
         let config = step_config(&[
+            (config_keys::ALLOW_USER_PINGS, Variant::Bool(true)),
             (config_keys::ALLOW_ROLE_PINGS, Variant::Bool(false)),
             (config_keys::ALLOW_EVERYONE_PINGS, Variant::Bool(true)),
+            (
+                config_keys::FILE_PATH,
+                Variant::String("clip.png".to_owned()),
+            ),
         ]);
         let sink = Arc::new(PolicySink::default());
-        let runners: [Box<dyn SubActionRunner>; 2] = [
+        let runners: [Box<dyn SubActionRunner>; 3] = [
             Box::new(PostTextRunner::new(
                 Arc::clone(&sink) as Arc<dyn DiscordSink>
             )),
             Box::new(EditMessageRunner::new(
                 Arc::clone(&sink) as Arc<dyn DiscordSink>
+            )),
+            Box::new(SendFileRunner::new(
+                Arc::clone(&sink) as Arc<dyn DiscordSink>,
+                files.path().to_path_buf(),
             )),
         ];
         let stack = ArgStack::new();
@@ -245,9 +270,6 @@ mod tests {
                 runner.id()
             );
         }
-        assert_eq!(
-            *sink.seen.lock().unwrap(),
-            [policy(false, true), policy(false, true)]
-        );
+        assert_eq!(*sink.seen.lock().unwrap(), [policy(true, false, true); 3]);
     }
 }

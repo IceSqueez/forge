@@ -1982,27 +1982,32 @@ pub(crate) mod tests {
         assert_eq!(received_count(&server).await, accepted);
     }
 
-    fn mention_cases() -> [(MentionPolicy, serde_json::Value); 4] {
-        let policy = |allow_roles, allow_everyone| MentionPolicy {
+    fn mention_cases() -> [(MentionPolicy, serde_json::Value); 5] {
+        let policy = |allow_users, allow_roles, allow_everyone| MentionPolicy {
+            allow_users,
             allow_roles,
             allow_everyone,
         };
         [
             (
-                policy(true, false),
-                serde_json::json!({ "parse": ["users", "roles"] }),
+                policy(false, false, false),
+                serde_json::json!({ "parse": [] }),
             ),
             (
-                policy(true, true),
-                serde_json::json!({ "parse": ["users", "roles", "everyone"] }),
-            ),
-            (
-                policy(false, false),
+                policy(true, false, false),
                 serde_json::json!({ "parse": ["users"] }),
             ),
             (
-                policy(false, true),
-                serde_json::json!({ "parse": ["users", "everyone"] }),
+                policy(false, true, false),
+                serde_json::json!({ "parse": ["roles"] }),
+            ),
+            (
+                policy(false, false, true),
+                serde_json::json!({ "parse": ["everyone"] }),
+            ),
+            (
+                policy(true, true, true),
+                serde_json::json!({ "parse": ["users", "roles", "everyone"] }),
             ),
         ]
     }
@@ -2053,7 +2058,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn post_text_without_a_policy_pings_users_and_roles_but_never_everyone() {
+    async fn post_text_with_the_default_policy_pings_nobody() {
         let server = MockServer::start().await;
         let client = make_client(
             &server,
@@ -2071,12 +2076,12 @@ pub(crate) mod tests {
         let bodies = request_bodies(&server).await;
         assert_eq!(
             bodies[0]["allowed_mentions"],
-            serde_json::json!({ "parse": ["users", "roles"] })
+            serde_json::json!({ "parse": [] })
         );
     }
 
     #[tokio::test]
-    async fn post_test_pings_users_and_roles_but_never_everyone() {
+    async fn post_test_pings_nobody() {
         let server = MockServer::start().await;
         let client = make_client(
             &server,
@@ -2094,7 +2099,7 @@ pub(crate) mod tests {
         let bodies = request_bodies(&server).await;
         assert_eq!(
             bodies[0]["allowed_mentions"],
-            serde_json::json!({ "parse": ["users", "roles"] })
+            serde_json::json!({ "parse": [] })
         );
     }
 
@@ -2148,6 +2153,7 @@ pub(crate) mod tests {
                 None,
                 Some(embed),
                 MentionPolicy {
+                    allow_users: true,
                     allow_roles: true,
                     allow_everyone: true,
                 },
@@ -2220,7 +2226,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn send_file_caption_payload_carries_default_allowed_mentions() {
+    async fn send_file_caption_payload_with_the_default_policy_pings_nobody() {
         let server = MockServer::start().await;
         let client = make_client(
             &server,
@@ -2249,7 +2255,7 @@ pub(crate) mod tests {
             payload,
             serde_json::json!({
                 "content": "@everyone clip",
-                "allowed_mentions": { "parse": ["users", "roles"] }
+                "allowed_mentions": { "parse": [] }
             })
         );
     }

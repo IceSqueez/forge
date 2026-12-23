@@ -336,6 +336,10 @@ mod tests {
             file_name_unavailable("/tmp/x"),
             file_unreadable("/tmp/x", "c"),
             file_not_uploadable("/tmp/x"),
+            file_path_absolute("/tmp/x"),
+            file_path_parent("../x"),
+            file_path_escapes("link/x"),
+            files_folder_unavailable("c"),
             content_too_long(2001, 2000),
             nothing_to_edit(),
         ]

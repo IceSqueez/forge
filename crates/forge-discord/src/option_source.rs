@@ -135,7 +135,12 @@ mod tests {
     fn every_picker_in_a_discord_step_is_a_list_discord_serves() {
         let client = DiscordClient::new_for_test();
         let mut sub_actions = SubActionRegistry::new();
-        crate::register_discord_sub_actions(&mut sub_actions, Arc::clone(&client)).unwrap();
+        crate::register_discord_sub_actions(
+            &mut sub_actions,
+            Arc::clone(&client),
+            std::env::temp_dir(),
+        )
+        .unwrap();
         let mut declared = Vec::new();
         for runner in sub_actions.all() {
             for field in runner.config_fields() {

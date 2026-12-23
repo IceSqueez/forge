@@ -16,9 +16,9 @@ pub enum EgressKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GatewayProfile {
-    pub default_class: CallClass,
-    pub hint_family: ThrottleHintFamily,
-    pub no_hint_default: Duration,
+    pub(crate) default_class: CallClass,
+    pub(crate) hint_family: ThrottleHintFamily,
+    pub(crate) no_hint_default: Duration,
     pub egress: EgressKind,
     pub timings: GatewayTimings,
 }
@@ -67,7 +67,7 @@ impl GatewayProfile {
         self
     }
 
-    pub const fn accepts_absolute_urls(&self) -> bool {
+    pub(crate) const fn accepts_absolute_urls(&self) -> bool {
         matches!(
             self.egress,
             EgressKind::UserDirected { .. } | EgressKind::TrustedAbsolute

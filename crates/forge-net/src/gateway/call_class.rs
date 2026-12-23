@@ -28,7 +28,7 @@ pub enum CallClass {
 }
 
 impl CallClass {
-    pub const fn connect_budget(self) -> Duration {
+    pub(crate) const fn connect_budget(self) -> Duration {
         match self {
             Self::Interactive => INTERACTIVE_CONNECT_BUDGET,
             Self::OAuth => OAUTH_CONNECT_BUDGET,

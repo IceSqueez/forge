@@ -31,7 +31,7 @@ impl TaskOwner {
         self.tracker.spawn(self.abortable(task)).abort_handle()
     }
 
-    pub fn spawn_on<F>(&self, runtime: &Handle, task: F) -> AbortHandle
+    fn spawn_on<F>(&self, runtime: &Handle, task: F) -> AbortHandle
     where
         F: Future<Output = ()> + Send + 'static,
     {

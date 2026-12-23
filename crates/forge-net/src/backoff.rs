@@ -36,7 +36,7 @@ impl Backoff {
         self.next_delay_with(&mut rand::rng())
     }
 
-    pub fn next_delay_with(&mut self, rng: &mut impl Rng) -> Duration {
+    fn next_delay_with(&mut self, rng: &mut impl Rng) -> Duration {
         let ceiling = self.ceiling_ms();
         self.attempt = self.attempt.saturating_add(1);
         Duration::from_millis(rng.random_range(0..=ceiling))

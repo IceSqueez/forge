@@ -148,7 +148,7 @@ impl TokenBucketRateLimiter {
         state.last_refill = state.last_refill.max(refill_from);
     }
 
-    pub fn usage_at(&self, now: Instant) -> RateLimitUsage {
+    fn usage_at(&self, now: Instant) -> RateLimitUsage {
         let state = self.lock_state();
         let current = self.current_tokens(&state, now);
         let used = (f64::from(self.capacity) - current).round().max(0.0) as u32;

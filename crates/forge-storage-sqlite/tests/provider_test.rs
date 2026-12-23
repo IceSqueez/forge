@@ -164,3 +164,36 @@ async fn export_creates_the_target_readable_by_the_owner_only() {
         .mode();
     assert_eq!(mode & 0o777, 0o600);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_fresh_database_keeps_every_file_it_writes_readable_by_the_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("a temporary database directory");
+    let path = dir.path().join(forge_storage::DATABASE_FILE_NAME);
+    let backend = forge_storage_sqlite::SqliteBackend::open(
+        &common::sqlite_url(&path),
+        &forge_paths::AppPaths::at(dir.path().to_path_buf()),
+    )
+    .await
+    .expect("open backend");
+    backend
+        .globals_repo()
+        .set("written", Variant::Int(1), true)
+        .await
+        .expect("set must succeed");
+
+    let modes: Vec<_> = [path.clone(), sibling(&path, "-wal"), sibling(&path, "-shm")]
+        .iter()
+        .map(|unit| {
+            std::fs::metadata(unit)
+                .expect("the database file exists")
+                .permissions()
+                .mode()
+                & 0o777
+        })
+        .collect();
+    backend.shutdown().await;
+    assert_eq!(modes, [0o600; 3]);
+}

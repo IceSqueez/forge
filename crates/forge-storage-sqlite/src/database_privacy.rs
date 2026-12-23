@@ -37,3 +37,62 @@ fn sidecar(database: &Path, suffix: &str) -> PathBuf {
     path.push(suffix);
     PathBuf::from(path)
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    const OWNER_ONLY: u32 = 0o600;
+    const WIDE: u32 = 0o644;
+    const PERMISSION_BITS: u32 = 0o777;
+
+    fn mode_of(path: &Path) -> u32 {
+        fs::metadata(path).unwrap().permissions().mode() & PERMISSION_BITS
+    }
+
+    fn url_of(path: &Path) -> String {
+        format!("sqlite://{}", path.display())
+    }
+
+    #[test]
+    fn a_database_that_does_not_exist_yet_is_created_owner_only() {
+        let home = TempDir::new().unwrap();
+        let database = home.path().join("forge.db");
+
+        restrict_database_files(&url_of(&database)).unwrap();
+
+        assert_eq!(mode_of(&database), OWNER_ONLY);
+    }
+
+    #[test]
+    fn an_existing_database_and_its_sidecars_are_narrowed_to_their_owner() {
+        let home = TempDir::new().unwrap();
+        let database = home.path().join("forge.db");
+        let units = [
+            database.clone(),
+            sidecar(&database, "-wal"),
+            sidecar(&database, "-shm"),
+        ];
+        for unit in &units {
+            fs::write(unit, b"").unwrap();
+            fs::set_permissions(unit, fs::Permissions::from_mode(WIDE)).unwrap();
+        }
+
+        restrict_database_files(&url_of(&database)).unwrap();
+
+        assert_eq!(units.map(|unit| mode_of(&unit)), [OWNER_ONLY; 3]);
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_restricted_still_lets_the_open_go_ahead() {
+        let home = TempDir::new().unwrap();
+        let database = home.path().join("missing").join("forge.db");
+
+        assert!(restrict_database_files(&url_of(&database)).is_ok());
+    }
+}

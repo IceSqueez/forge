@@ -65,6 +65,7 @@ pub async fn load_and_connect(
     let stored = load(creds).await?.ok_or(VTubeError::NotStored)?;
     let cfg = VTubeConfig {
         endpoint: endpoint_url_with(&stored.host, stored.port, stored.secure),
+        ..VTubeConfig::default()
     };
     Ok(Arc::new(VTubeClient::connect(cfg, publisher, creds_arc)))
 }

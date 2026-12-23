@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use forge_storage::DataProvider;
 use forge_update::{
     ApplyMode, Artifact, CancelSignal, DownloadProgress, ProgressReceiver, ProgressSender,
-    StagedArtifact, UpdatableInstall, UpdateClient, UpdateError, download_artifact,
-    progress_channel,
+    StagedArtifact, UpdatableInstall, UpdateClient, UpdateClientConfig, UpdateError,
+    download_artifact, progress_channel,
 };
 use gpui::{App, Context, EventEmitter, WeakEntity};
 use tokio::runtime::Handle;
@@ -117,7 +117,7 @@ impl ArtifactDownloader for GithubArtifactDownloader {
         progress: &ProgressSender,
         cancel: &CancelSignal,
     ) -> Result<StagedArtifact, UpdateError> {
-        let client = UpdateClient::for_github()?;
+        let client = UpdateClient::new(UpdateClientConfig::github())?;
         download_artifact(&client, artifact, staging_dir, progress, cancel).await
     }
 }

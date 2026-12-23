@@ -108,28 +108,29 @@ struct PortalSignals {
     restart_rx: mpsc::Receiver<()>,
 }
 
-impl PortalBackend {
-    pub(crate) async fn try_new(app_name: &str) -> Result<Self, HotkeyError> {
-        if std::env::var("WAYLAND_DISPLAY").is_err() {
-            return Err(HotkeyError::PortalUnavailable {
-                reason: "not a Wayland session".to_owned(),
-            });
-        }
-
-        let conn = Connection::session()
-            .await
-            .map_err(|e| HotkeyError::PortalUnavailable {
-                reason: format!("D-Bus session unavailable: {e}"),
-            })?;
-
-        Self::with_portal(Arc::new(DbusShortcutsPortal {
-            conn,
-            app_name: app_name.to_owned(),
-        }))
-        .await
+pub(crate) async fn session_portal(
+    app_name: &str,
+) -> Result<Arc<dyn ShortcutsPortal>, HotkeyError> {
+    if std::env::var("WAYLAND_DISPLAY").is_err() {
+        return Err(HotkeyError::PortalUnavailable {
+            reason: "not a Wayland session".to_owned(),
+        });
     }
 
-    pub(crate) async fn with_portal(portal: Arc<dyn ShortcutsPortal>) -> Result<Self, HotkeyError> {
+    let conn = Connection::session()
+        .await
+        .map_err(|e| HotkeyError::PortalUnavailable {
+            reason: format!("D-Bus session unavailable: {e}"),
+        })?;
+
+    Ok(Arc::new(DbusShortcutsPortal {
+        conn,
+        app_name: app_name.to_owned(),
+    }))
+}
+
+impl PortalBackend {
+    pub(crate) async fn new(portal: Arc<dyn ShortcutsPortal>) -> Result<Self, HotkeyError> {
         portal.register_app_id().await;
 
         let session_path =

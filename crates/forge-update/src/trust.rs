@@ -13,10 +13,15 @@ pub struct TrustedKeys {
 
 impl TrustedKeys {
     pub fn production() -> Result<Self, UpdateError> {
-        Self::from_base64(PRODUCTION_KEYS)
+        Self::decode(PRODUCTION_KEYS)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_base64<S: AsRef<str>>(encoded: &[S]) -> Result<Self, UpdateError> {
+        Self::decode(encoded)
+    }
+
+    fn decode<S: AsRef<str>>(encoded: &[S]) -> Result<Self, UpdateError> {
         if encoded.is_empty() {
             return Err(UpdateError::InvalidTrustedKey);
         }

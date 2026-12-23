@@ -5,8 +5,8 @@ use crate::data_flows::update_report::ROLLED_BACK_VERSION;
 use forge_storage::{DataProvider, read_setting};
 use forge_update::{
     GithubRepo, InstallKind, ManualReason, Platform, PublishedRelease, TrustedKeys, UpdateClient,
-    UpdateError, UpdateOffer, Version, detect_install, fetch_latest_release, fetch_release_offer,
-    is_newer, parse_version,
+    UpdateClientConfig, UpdateError, UpdateOffer, Version, detect_install, fetch_latest_release,
+    fetch_release_offer, is_newer, parse_version,
 };
 use gpui::{AsyncApp, Entity, Task};
 use time::OffsetDateTime;
@@ -224,7 +224,7 @@ async fn find_update() -> CheckOutcome {
     let Some(repo) = GithubRepo::parse(REPO_URL) else {
         return CheckOutcome::Failed;
     };
-    let client = match UpdateClient::for_github() {
+    let client = match UpdateClient::new(UpdateClientConfig::github()) {
         Ok(client) => client,
         Err(error) => {
             tracing::debug!(error = %error, "update check could not start");

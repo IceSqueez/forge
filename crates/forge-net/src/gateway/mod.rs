@@ -46,9 +46,7 @@ pub use timings::GatewayTimings;
 
 use crate::address_guard::{HostRejection, PublicAddressResolver, host_rejection_cause};
 use crate::body_read::{BodySource, CappedReadError, TruncatedBody, read_capped, read_truncated};
-use crate::rate_limit::{
-    RateLimitUsage, RateLimiter, acquire_or_wait_within, acquire_without_wait,
-};
+use crate::rate_limit::{RateLimiter, acquire_or_wait_within, acquire_without_wait};
 use classify::{ERROR_BODY_READ_CAP, excerpt_of, status_failure, throttle_for};
 use request::{BodyRepr, FieldValue, PartContent, Target};
 use response_body::ResponseBody;
@@ -138,7 +136,8 @@ impl Gateway {
         self.inner.profile
     }
 
-    pub fn limiter_usage(&self) -> RateLimitUsage {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn limiter_usage(&self) -> crate::rate_limit::RateLimitUsage {
         self.inner.limiter.usage()
     }
 

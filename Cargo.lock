@@ -3412,6 +3412,7 @@ dependencies = [
  "forge-durable",
  "forge-net",
  "forge-types",
+ "forge-update",
  "minisign-verify",
  "serde",
  "serde_json",

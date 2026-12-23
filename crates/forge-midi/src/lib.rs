@@ -23,6 +23,7 @@ pub mod testing;
 mod triggers;
 pub mod vocabulary;
 
+pub use backend::{InputHandle, MidiBackend, MidirBackend};
 pub use client::MidiClient;
 pub use config::MidiConfig;
 pub use error::MidiError;

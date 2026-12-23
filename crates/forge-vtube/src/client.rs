@@ -23,12 +23,16 @@ pub(crate) const VTUBE_PLATFORM_ID: &str = crate::vocabulary::INTEGRATION_ID;
 #[derive(Debug, Clone)]
 pub struct VTubeConfig {
     pub endpoint: String,
+    pub timing: VTubeTiming,
+    pub auto_reconnect: bool,
 }
 
 impl Default for VTubeConfig {
     fn default() -> Self {
         Self {
             endpoint: endpoint_url(DEFAULT_VTS_HOST, DEFAULT_VTS_PORT),
+            timing: VTubeTiming::default(),
+            auto_reconnect: true,
         }
     }
 }
@@ -172,7 +176,6 @@ pub struct VTubeClient {
     side_tasks: SideTasks,
     pub(crate) auto_reconnect: AutoReconnectSwitch,
     pub(crate) last_failure: Arc<RwLock<Option<MessageRef>>>,
-    pub(crate) timing: VTubeTiming,
     pub(crate) supervision: Supervision,
 }
 
@@ -182,40 +185,13 @@ impl VTubeClient {
         publisher: Arc<dyn EventPublisher>,
         creds: Arc<dyn CredentialsRepo>,
     ) -> Self {
-        Self::connect_with_auto_reconnect(cfg, publisher, creds, true)
-    }
-
-    pub fn connect_with_timing(
-        cfg: VTubeConfig,
-        publisher: Arc<dyn EventPublisher>,
-        creds: Arc<dyn CredentialsRepo>,
-        timing: VTubeTiming,
-    ) -> Self {
-        Self::start(cfg, publisher, creds, true, timing, bare_transport())
-    }
-
-    pub(crate) fn connect_with_auto_reconnect(
-        cfg: VTubeConfig,
-        publisher: Arc<dyn EventPublisher>,
-        creds: Arc<dyn CredentialsRepo>,
-        auto_reconnect: bool,
-    ) -> Self {
-        Self::start(
-            cfg,
-            publisher,
-            creds,
-            auto_reconnect,
-            VTubeTiming::default(),
-            bare_transport(),
-        )
+        Self::start(cfg, publisher, creds, bare_transport())
     }
 
     fn start(
         cfg: VTubeConfig,
         publisher: Arc<dyn EventPublisher>,
         creds: Arc<dyn CredentialsRepo>,
-        auto_reconnect: bool,
-        timing: VTubeTiming,
         transport_layer: TransportLayer,
     ) -> Self {
         let state = Arc::new(AtomicConnectionState::new(ConnectionState::Connecting));
@@ -257,7 +233,6 @@ impl VTubeClient {
         );
 
         let client = Self {
-            config: cfg,
             vtube_id: crate::VTUBE_INTEGRATION.id,
             state,
             connected_at: Arc::new(RwLock::new(None)),
@@ -272,9 +247,8 @@ impl VTubeClient {
                 notifier: content_notifier,
             },
             side_tasks,
-            auto_reconnect: AutoReconnectSwitch::new(auto_reconnect),
+            auto_reconnect: AutoReconnectSwitch::new(cfg.auto_reconnect),
             last_failure: Arc::new(RwLock::new(None::<MessageRef>)),
-            timing,
             supervision: Supervision::new(
                 Arc::clone(&shutdown),
                 publisher,
@@ -282,6 +256,7 @@ impl VTubeClient {
                 connected_tx,
                 transport_layer,
             ),
+            config: cfg,
         };
         client.launch_supervisor(shutdown, req_rx);
         client
@@ -307,7 +282,7 @@ impl VTubeClient {
             connected_notifier: self.supervision.connected_notifier.clone(),
             auto_reconnect: self.auto_reconnect.watch(),
             last_failure: Arc::clone(&self.last_failure),
-            timing: self.timing,
+            timing: self.config.timing,
             transport_layer: Arc::clone(&self.supervision.transport_layer),
         };
         self.supervision
@@ -322,7 +297,8 @@ impl VTubeClient {
         self.auto_reconnect.set(enabled);
     }
 
-    pub fn auto_reconnect_enabled(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn auto_reconnect_enabled(&self) -> bool {
         self.auto_reconnect.is_enabled()
     }
 
@@ -335,7 +311,7 @@ impl VTubeClient {
             return Err(VTubeError::NotConnected);
         }
         let req_tx = self.req_tx.lock().await.clone();
-        round_trip(&req_tx, msg_type, data, self.timing.request_timeout).await
+        round_trip(&req_tx, msg_type, data, self.config.timing.request_timeout).await
     }
 
     pub async fn shutdown(&self) {
@@ -354,6 +330,7 @@ impl VTubeClient {
         Self {
             config: VTubeConfig {
                 endpoint: endpoint.into(),
+                ..VTubeConfig::default()
             },
             vtube_id: IntegrationId::new(VTUBE_PLATFORM_ID),
             state: Arc::new(AtomicConnectionState::new(ConnectionState::Disconnected)),
@@ -371,7 +348,6 @@ impl VTubeClient {
             side_tasks: SideTasks::new(None, None, None),
             auto_reconnect: AutoReconnectSwitch::new(true),
             last_failure: Arc::new(RwLock::new(None)),
-            timing: VTubeTiming::default(),
             supervision: Supervision::new(
                 Arc::new(Notify::new()),
                 publisher,

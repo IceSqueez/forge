@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 use forge_events::EventPublisher;
 use forge_net::{TaskOwner, TaskShutdown};
 
-use crate::backend::{MidiBackend, MidirBackend};
+use crate::backend::MidiBackend;
 use crate::config::MidiConfig;
 use crate::content::{MidiContentSnapshot, make_content_state};
 use crate::decode::message_to_bytes;
@@ -75,7 +75,7 @@ impl MidiClient {
         &self.monitor_tx
     }
 
-    pub(crate) fn start(
+    pub fn start(
         config: MidiConfig,
         publisher: Arc<dyn EventPublisher>,
         backend: Arc<dyn MidiBackend>,
@@ -106,23 +106,6 @@ impl MidiClient {
         });
 
         client
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub fn start_with_backend(
-        config: MidiConfig,
-        publisher: Arc<dyn EventPublisher>,
-        backend: Arc<crate::testing::MockMidiBackend>,
-    ) -> Arc<Self> {
-        Self::start(config, publisher, backend)
-    }
-
-    pub fn start_with_midir(
-        config: MidiConfig,
-        publisher: Arc<dyn EventPublisher>,
-    ) -> Result<Arc<Self>, MidiError> {
-        let backend = Arc::new(MidirBackend::new(config.client_name.clone())?);
-        Ok(Self::start(config, publisher, backend))
     }
 
     pub async fn send_output(
@@ -170,7 +153,8 @@ impl MidiClient {
         snap.input_ports.iter().map(|p| p.name.clone()).collect()
     }
 
-    pub fn connected_output_ports(&self) -> Vec<String> {
+    #[cfg(test)]
+    pub(crate) fn connected_output_ports(&self) -> Vec<String> {
         let snap = self.content_state.lock_recover();
         snap.output_ports.iter().map(|p| p.name.clone()).collect()
     }
@@ -187,18 +171,13 @@ impl MidiClient {
     }
 
     #[cfg(test)]
-    pub(crate) fn new_for_test() -> Arc<Self> {
-        let (control_tx, _control_rx) = mpsc::channel::<SupervisorCommand>(CONTROL_CAPACITY);
-        Self::with_control_for_test(control_tx)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_control_for_test(control_tx: mpsc::Sender<SupervisorCommand>) -> Arc<Self> {
+    pub(crate) fn new_for_test() -> (Arc<Self>, mpsc::Receiver<SupervisorCommand>) {
         use crate::testing::MockMidiBackend;
         use forge_events::test_support::NullPublisher;
 
+        let (control_tx, control_rx) = mpsc::channel::<SupervisorCommand>(CONTROL_CAPACITY);
         let (health_tx, health_state) = make_health_state();
-        Arc::new(Self {
+        let client = Arc::new(Self {
             id: crate::MIDI_INTEGRATION.id,
             config: MidiConfig::default(),
             backend: Arc::new(MockMidiBackend::new(vec![], vec![])),
@@ -210,7 +189,8 @@ impl MidiClient {
             control_tx,
             monitor_tx: make_monitor_state(),
             tasks: TaskOwner::new(),
-        })
+        });
+        (client, control_rx)
     }
 }
 

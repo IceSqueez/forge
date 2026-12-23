@@ -97,19 +97,18 @@ pub struct ObsClient {
     timing: ObsTiming,
 }
 
+#[derive(Clone, Debug)]
+pub struct ObsConnectConfig {
+    pub endpoint: ObsEndpoint,
+    pub timing: ObsTiming,
+}
+
 impl ObsClient {
     pub async fn connect(
-        endpoint: &ObsEndpoint,
+        config: ObsConnectConfig,
         publisher: Arc<dyn EventPublisher>,
     ) -> Result<Self, ObsError> {
-        Self::connect_with_timing(endpoint, publisher, ObsTiming::default()).await
-    }
-
-    pub async fn connect_with_timing(
-        endpoint: &ObsEndpoint,
-        publisher: Arc<dyn EventPublisher>,
-        timing: ObsTiming,
-    ) -> Result<Self, ObsError> {
+        let ObsConnectConfig { endpoint, timing } = config;
         let (host, port) = (endpoint.host.clone(), endpoint.port);
 
         let inner: SessionSlot = Arc::new(tokio::sync::RwLock::new(None));
@@ -194,7 +193,8 @@ impl ObsClient {
         self.auto_reconnect.set(enabled);
     }
 
-    pub fn auto_reconnect_enabled(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn auto_reconnect_enabled(&self) -> bool {
         self.auto_reconnect.is_enabled()
     }
 
@@ -204,7 +204,7 @@ impl ObsClient {
     }
 
     #[cfg(test)]
-    pub fn new_for_test(endpoint: String) -> Self {
+    pub(crate) fn new_for_test(endpoint: String) -> Self {
         let (host, port) = parse_endpoint(&endpoint)
             .unwrap_or(("localhost".to_owned(), crate::endpoint::DEFAULT_OBS_PORT));
         let (health_tx, health_state) = make_health_channel();

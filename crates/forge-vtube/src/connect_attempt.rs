@@ -83,12 +83,11 @@ impl VTubeConnectAttempt {
             downstream: publisher,
             phases: phase_tx,
         };
-        let client = Arc::new(VTubeClient::connect_with_auto_reconnect(
-            cfg,
-            Arc::new(feed),
-            creds,
-            false,
-        ));
+        let cfg = VTubeConfig {
+            auto_reconnect: false,
+            ..cfg
+        };
+        let client = Arc::new(VTubeClient::connect(cfg, Arc::new(feed), creds));
         let (claim, claimed) = oneshot::channel();
         tokio::spawn(guard_attempt(Arc::clone(&client), expiry, claimed));
         Self {

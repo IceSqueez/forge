@@ -20,10 +20,6 @@ impl Backoff {
         }
     }
 
-    pub fn with_cap(cap: Duration) -> Self {
-        Self::new(DEFAULT_BASE, cap)
-    }
-
     pub fn attempt(&self) -> u32 {
         self.attempt
     }

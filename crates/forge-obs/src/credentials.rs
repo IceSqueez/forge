@@ -4,7 +4,7 @@ use forge_events::EventPublisher;
 use forge_storage::{CredentialId, CredentialsRepo, StorageError};
 use serde::{Deserialize, Serialize};
 
-use crate::{ObsClient, ObsEndpoint, ObsError};
+use crate::{ObsClient, ObsConnectConfig, ObsEndpoint, ObsError, ObsTiming};
 
 const OBS_CREDENTIAL_ID: &str = "obs:default";
 
@@ -50,7 +50,11 @@ pub async fn load_and_connect(
     bus: Arc<dyn EventPublisher>,
 ) -> Result<Arc<ObsClient>, ObsError> {
     let endpoint = load(creds).await?.ok_or(ObsError::NotStored)?;
-    let client = ObsClient::connect(&endpoint, bus).await?;
+    let config = ObsConnectConfig {
+        endpoint,
+        timing: ObsTiming::default(),
+    };
+    let client = ObsClient::connect(config, bus).await?;
     Ok(Arc::new(client))
 }
 

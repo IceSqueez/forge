@@ -4,12 +4,13 @@ use std::sync::Mutex;
 
 use tokio::sync::mpsc;
 
+use crate::config::MidiConfig;
 use crate::error::MidiError;
 use crate::events::{MidiPortInfo, PortDirection};
 
-pub(crate) trait InputHandle: Send {}
+pub trait InputHandle: Send {}
 
-pub(crate) trait MidiBackend: Send + Sync {
+pub trait MidiBackend: Send + Sync {
     fn list_input_ports(&self) -> Vec<MidiPortInfo>;
     fn list_output_ports(&self) -> Vec<MidiPortInfo>;
 
@@ -24,14 +25,14 @@ pub(crate) trait MidiBackend: Send + Sync {
     fn release_output(&self, _port_name: &str) {}
 }
 
-pub(crate) struct MidirBackend {
+pub struct MidirBackend {
     client_name: String,
     outputs: Mutex<HashMap<String, midir::MidiOutputConnection>>,
 }
 
 impl MidirBackend {
-    pub(crate) fn new(client_name: impl Into<String>) -> Result<Self, MidiError> {
-        let client_name = client_name.into();
+    pub fn new(config: &MidiConfig) -> Result<Self, MidiError> {
+        let client_name = config.client_name.clone();
         midir::MidiInput::new(&client_name).map_err(|e| MidiError::MidirInit(e.to_string()))?;
         Ok(Self {
             client_name,

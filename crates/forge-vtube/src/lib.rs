@@ -34,7 +34,7 @@ pub use connect_settings::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 pub use credentials::VTUBE_CREDENTIAL_ID;
 pub use error::VTubeError;
 pub use integration::VTUBE_INTEGRATION;
-pub use probe::{VTubeProbeResult, probe_connection, probe_connection_with_timing};
+pub use probe::{VTubeProbeResult, probe_connection};
 pub use runners::choices::{AngleRelativeTo, FadeMode, SizeRelativeTo, VertexPinType};
 pub use runners::register_vtube_sub_actions;
 pub use sink::{

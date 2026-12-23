@@ -39,6 +39,7 @@ impl AwakeStatus {
         }
     }
 
+    #[cfg(feature = "test-support")]
     pub fn new(enabled: bool, display: AspectState, system: AspectState) -> Self {
         Self {
             enabled,

@@ -3,7 +3,7 @@ use std::fmt;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::backend::{AwakeBackend, DisruptionSender, LazyBackend};
+use crate::backend::{AwakeBackend, DisruptionSender, LazyBackend, open_platform_backend};
 use crate::supervisor::{Command, Supervisor, SupervisorChannels};
 use crate::{AwakeError, AwakeStatus};
 
@@ -23,7 +23,9 @@ impl StayAwake {
     pub fn spawn(config: StayAwakeConfig) -> Self {
         let StayAwakeConfig { enabled, reason } = config;
         let (handle, _supervisor) = Self::start(enabled, move |disruptions| {
-            Box::new(LazyBackend::platform(reason, disruptions))
+            Box::new(LazyBackend::new(move || {
+                open_platform_backend(reason, disruptions)
+            }))
         });
         handle
     }

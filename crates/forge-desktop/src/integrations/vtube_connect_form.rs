@@ -69,6 +69,15 @@ struct FormValues {
     port: u16,
 }
 
+impl FormValues {
+    fn client_config(&self) -> VTubeConfig {
+        VTubeConfig {
+            endpoint: format!("ws://{}:{}/", self.host, self.port),
+            ..VTubeConfig::default()
+        }
+    }
+}
+
 enum Status {
     Idle,
     AwaitingApproval,
@@ -212,7 +221,7 @@ impl VTubeConnectForm {
         self.status = Status::Attempt(AttemptStatus::Busy(tr!("vtube_connect_testing")));
         async_bridge::run_async(
             &self.rt_handle,
-            async move { forge_vtube::probe_connection(&form.host, form.port).await },
+            async move { forge_vtube::probe_connection(&form.client_config()).await },
             |this, result, cx| this.apply_probe(result, cx),
             cx,
         );
@@ -269,9 +278,7 @@ impl VTubeConnectForm {
         };
         self.status = Status::Attempt(AttemptStatus::Busy(tr!("vtube_connect_connecting")));
 
-        let config = VTubeConfig {
-            endpoint: format!("ws://{}:{}/", form.host, form.port),
-        };
+        let config = form.client_config();
         let attempt = {
             let _runtime = self.rt_handle.enter();
             VTubeConnectAttempt::begin(config, Arc::clone(&self.bus), Arc::clone(&self.credentials))

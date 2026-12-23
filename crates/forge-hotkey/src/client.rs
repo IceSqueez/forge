@@ -306,9 +306,13 @@ async fn select_and_start(
     {
         drop(main_thread);
         use crate::backend::evdev::EvdevBackend;
-        use crate::backend::portal::PortalBackend;
+        use crate::backend::portal::{PortalBackend, session_portal};
 
-        let portal_reason = match PortalBackend::try_new(&config.app_name).await {
+        let portal = match session_portal(&config.app_name).await {
+            Ok(portal) => PortalBackend::new(portal).await,
+            Err(e) => Err(e),
+        };
+        let portal_reason = match portal {
             Ok(portal) => {
                 return HotkeyClient::start(
                     config,

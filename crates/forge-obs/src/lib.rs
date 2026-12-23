@@ -32,7 +32,7 @@ mod timing;
 mod triggers;
 pub mod vocabulary;
 
-pub use client::{EVENT_BUFFER_CAPACITY, ObsClient};
+pub use client::{EVENT_BUFFER_CAPACITY, ObsClient, ObsConnectConfig};
 pub use connect_settings::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
 pub use endpoint::ObsEndpoint;
 pub use error::ObsError;

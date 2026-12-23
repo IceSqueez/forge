@@ -38,48 +38,43 @@ pub(crate) enum StreamError {
     Update(UpdateError),
 }
 
-impl UpdateClient {
-    pub fn new(limiter: Arc<dyn RateLimiter>) -> Result<Self, UpdateError> {
-        Self::with_timings(limiter, GatewayTimings::DEFAULT)
-    }
+#[derive(Clone)]
+pub struct UpdateClientConfig {
+    pub api_limiter: Arc<dyn RateLimiter>,
+    pub download_limiter: Arc<dyn RateLimiter>,
+    pub timings: GatewayTimings,
+}
 
-    pub fn with_timings(
-        limiter: Arc<dyn RateLimiter>,
-        timings: GatewayTimings,
-    ) -> Result<Self, UpdateError> {
-        Self::assemble(Arc::clone(&limiter), limiter, timings)
-    }
-
-    pub fn for_github() -> Result<Self, UpdateError> {
-        static CLIENT: OnceLock<UpdateClient> = OnceLock::new();
-        if let Some(client) = CLIENT.get() {
-            return Ok(client.clone());
+impl UpdateClientConfig {
+    pub fn github() -> Self {
+        static LIMITERS: OnceLock<(Arc<dyn RateLimiter>, Arc<dyn RateLimiter>)> = OnceLock::new();
+        let (api_limiter, download_limiter) = LIMITERS.get_or_init(|| {
+            (
+                Arc::new(TokenBucketRateLimiter::new(
+                    GITHUB_API_REQUEST_BUDGET,
+                    GITHUB_API_WINDOW,
+                )),
+                Arc::new(TokenBucketRateLimiter::new(
+                    RELEASE_DOWNLOAD_REQUEST_BUDGET,
+                    RELEASE_DOWNLOAD_WINDOW,
+                )),
+            )
+        });
+        Self {
+            api_limiter: Arc::clone(api_limiter),
+            download_limiter: Arc::clone(download_limiter),
+            timings: GatewayTimings::DEFAULT,
         }
-        let client = Self::with_limiters(
-            Arc::new(TokenBucketRateLimiter::new(
-                GITHUB_API_REQUEST_BUDGET,
-                GITHUB_API_WINDOW,
-            )),
-            Arc::new(TokenBucketRateLimiter::new(
-                RELEASE_DOWNLOAD_REQUEST_BUDGET,
-                RELEASE_DOWNLOAD_WINDOW,
-            )),
-        )?;
-        Ok(CLIENT.get_or_init(|| client).clone())
     }
+}
 
-    fn with_limiters(
-        api_limiter: Arc<dyn RateLimiter>,
-        download_limiter: Arc<dyn RateLimiter>,
-    ) -> Result<Self, UpdateError> {
-        Self::assemble(api_limiter, download_limiter, GatewayTimings::DEFAULT)
-    }
-
-    fn assemble(
-        api_limiter: Arc<dyn RateLimiter>,
-        download_limiter: Arc<dyn RateLimiter>,
-        timings: GatewayTimings,
-    ) -> Result<Self, UpdateError> {
+impl UpdateClient {
+    pub fn new(config: UpdateClientConfig) -> Result<Self, UpdateError> {
+        let UpdateClientConfig {
+            api_limiter,
+            download_limiter,
+            timings,
+        } = config;
         let build = |limiter, profile: GatewayProfile| {
             Gateway::without_base(limiter, profile.with_timings(timings), None)
                 .map_err(|error| UpdateError::Client(error.to_string()))

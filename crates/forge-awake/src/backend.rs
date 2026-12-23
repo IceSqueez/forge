@@ -62,10 +62,6 @@ impl LazyBackend {
             move || Box::pin(opener()),
         ))))
     }
-
-    pub(crate) fn platform(reason: String, disruptions: DisruptionSender) -> Self {
-        Self::new(move || open_platform_backend(reason, disruptions))
-    }
 }
 
 #[async_trait]

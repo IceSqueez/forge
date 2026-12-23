@@ -360,8 +360,8 @@ mod tests {
     use super::fold::clamped_integer_text;
     use super::*;
     use crate::form_kit::option_choices::ChoiceOptions;
+    use forge_registry::DONATION_PROVIDER_OPTIONS_KEY;
     use forge_registry::{FormField, UnitAmountBounds};
-    use forge_runtime::DONATION_PROVIDER_OPTIONS_KEY;
     use gpui::prelude::*;
 
     mod live_pickers;

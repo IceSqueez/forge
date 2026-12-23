@@ -13,11 +13,11 @@ use forge_storage::MissedRunPolicy;
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 
 use super::core_action_shared::ACTION;
-use crate::core_messages;
 use crate::engine::scheduled_runs::{
     MAX_LATE_TOLERANCE, MAX_SCHEDULE_DELAY, MIN_LATE_TOLERANCE, ScheduleDue, ScheduleIntent,
     ScheduleRequest, ScheduledRunsHandle, SchedulingContext,
 };
+use crate::sub_action_runners::step_messages;
 
 pub const SCHEDULE_ACTION_KIND_ID: &str = "core.action.schedule";
 
@@ -248,7 +248,7 @@ impl SubActionRunner for CoreActionScheduleRunner {
         };
         let placement = match self.scheduled_runs.schedule(request).await {
             Ok(placement) => placement,
-            Err(e) => return (timer.failed(core_messages::schedule_failed(e).into()), None),
+            Err(e) => return (timer.failed(step_messages::schedule_failed(e).into()), None),
         };
         let stack = ctx
             .arg_stack

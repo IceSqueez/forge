@@ -2,8 +2,8 @@ use std::fmt;
 
 use forge_types::MessageRef;
 
-use crate::core_messages;
 use crate::speech::speak_dispatcher::VoiceDescriptor;
+use crate::speech::speech_messages;
 
 const ENGINE_VOICE_SEPARATOR: char = '/';
 
@@ -31,9 +31,9 @@ impl EngineVoiceRef {
 
     pub fn installed(encoded: &str, voices: &[VoiceDescriptor]) -> Result<Self, MessageRef> {
         let voice =
-            Self::parse(encoded).ok_or_else(|| core_messages::voice_not_engine_voice(encoded))?;
+            Self::parse(encoded).ok_or_else(|| speech_messages::voice_not_engine_voice(encoded))?;
         if !voice.is_installed_in(voices) {
-            return Err(core_messages::voice_not_installed(&voice.to_string()));
+            return Err(speech_messages::voice_not_installed(&voice.to_string()));
         }
         Ok(voice)
     }

@@ -9,7 +9,7 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 
 use super::os_ports::{DesktopNotice, NotifyPort, NotifyUrgency};
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 const TIMEOUT_MIN_MS: i64 = 1000;
 const TIMEOUT_MAX_MS: i64 = 60000;
@@ -170,8 +170,8 @@ impl SubActionRunner for CoreNotifyShowRunner {
         let notify = Arc::clone(&self.notify);
         let outcome = match tokio::task::spawn_blocking(move || notify.show(notice)).await {
             Ok(Ok(())) => SubActionOutcome::Success,
-            Ok(Err(e)) => SubActionOutcome::Failed(core_messages::system_service_failed(e).into()),
-            Err(e) => SubActionOutcome::Failed(core_messages::task_failed(e).into()),
+            Ok(Err(e)) => SubActionOutcome::Failed(step_messages::system_service_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(step_messages::task_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

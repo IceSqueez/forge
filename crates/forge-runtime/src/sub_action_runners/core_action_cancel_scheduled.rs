@@ -6,8 +6,8 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 
-use crate::core_messages;
 use crate::engine::scheduled_runs::ScheduledRunsHandle;
+use crate::sub_action_runners::step_messages;
 
 pub const CANCEL_SCHEDULED_KIND_ID: &str = "core.action.cancel_scheduled";
 
@@ -105,7 +105,7 @@ impl SubActionRunner for CoreActionCancelScheduledRunner {
         };
         let cancelled = match self.scheduled_runs.cancel_by_key(&key).await {
             Ok(cancelled) => cancelled,
-            Err(e) => return (timer.failed(core_messages::schedule_failed(e).into()), None),
+            Err(e) => return (timer.failed(step_messages::schedule_failed(e).into()), None),
         };
         let stack = ctx
             .arg_stack

@@ -6,7 +6,7 @@ use forge_registry::{
 use forge_types::{ArgStack, QueueId, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_queue_shared::{QUEUE, QUEUE_SPEC};
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use crate::{QueueMode, QueueSchedulerHandle};
 
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ impl CoreQueueModeRunner {
     async fn run(&self, queue_id: QueueId) -> SubActionOutcome {
         match self.scheduler.set_mode(queue_id, self.mode).await {
             Ok(()) => SubActionOutcome::Success,
-            Err(e) => SubActionOutcome::Failed(core_messages::scheduler_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(step_messages::scheduler_failed(e).into()),
         }
     }
 }

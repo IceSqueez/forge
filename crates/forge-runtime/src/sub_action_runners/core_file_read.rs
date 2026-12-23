@@ -2,7 +2,7 @@ use forge_registry::{StepCardDetail, card_text, card_variable};
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigSpec, ProducedVariable, RunContext,
@@ -158,8 +158,8 @@ fn decode(contents: String, read_as: ReadAs) -> Result<Variant, MessageRef> {
     match read_as {
         ReadAs::WholeFile => Ok(Variant::String(contents)),
         ReadAs::Json => serde_json::from_str::<serde_json::Value>(&contents)
-            .map_err(core_messages::file_not_json)
-            .and_then(|json| Variant::from_plain_json(json).map_err(core_messages::file_not_json)),
+            .map_err(step_messages::file_not_json)
+            .and_then(|json| Variant::from_plain_json(json).map_err(step_messages::file_not_json)),
         ReadAs::Lines => Ok(Variant::Array(
             contents
                 .lines()
@@ -177,11 +177,11 @@ async fn read_into(
 ) -> (SubActionOutcome, Option<ArgStack>) {
     match tokio::fs::metadata(abs_path).await {
         Ok(meta) if meta.len() > MAX_FILE_BYTES => (
-            SubActionOutcome::Failed(core_messages::file_too_large(MAX_FILE_BYTES).into()),
+            SubActionOutcome::Failed(step_messages::file_too_large(MAX_FILE_BYTES).into()),
             None,
         ),
         Ok(meta) if !meta.is_file() => (
-            SubActionOutcome::Failed(core_messages::path_not_file().into()),
+            SubActionOutcome::Failed(step_messages::path_not_file().into()),
             None,
         ),
         Ok(_) => match read_capped(abs_path)
@@ -195,11 +195,11 @@ async fn read_into(
             Err(e) => (SubActionOutcome::Failed(e.into()), None),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (
-            SubActionOutcome::Failed(core_messages::file_not_found().into()),
+            SubActionOutcome::Failed(step_messages::file_not_found().into()),
             None,
         ),
         Err(e) => (
-            SubActionOutcome::Failed(core_messages::file_io_failed(e).into()),
+            SubActionOutcome::Failed(step_messages::file_io_failed(e).into()),
             None,
         ),
     }
@@ -208,16 +208,16 @@ async fn read_into(
 async fn read_capped(path: &Path) -> Result<String, MessageRef> {
     let file = tokio::fs::File::open(path)
         .await
-        .map_err(core_messages::file_io_failed)?;
+        .map_err(step_messages::file_io_failed)?;
     let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .await
-        .map_err(core_messages::file_io_failed)?;
+        .map_err(step_messages::file_io_failed)?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_FILE_BYTES {
-        return Err(core_messages::file_too_large(MAX_FILE_BYTES));
+        return Err(step_messages::file_too_large(MAX_FILE_BYTES));
     }
-    String::from_utf8(bytes).map_err(core_messages::file_io_failed)
+    String::from_utf8(bytes).map_err(step_messages::file_io_failed)
 }
 
 #[cfg(test)]

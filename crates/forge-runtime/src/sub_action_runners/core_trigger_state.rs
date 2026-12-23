@@ -11,7 +11,8 @@ use forge_types::{
 };
 
 use super::core_trigger_shared::{TRIGGER, TRIGGER_SPEC};
-use crate::core_messages;
+use crate::engine::engine_messages;
+use crate::sub_action_runners::step_messages;
 
 #[derive(Clone, Copy)]
 struct StepCopy {
@@ -99,9 +100,9 @@ impl CoreTriggerStateRunner {
         match found {
             Ok(true) => SubActionOutcome::Success,
             Ok(false) => SubActionOutcome::Failed(
-                core_messages::unknown_trigger_instance(instance_id).into(),
+                step_messages::unknown_trigger_instance(instance_id).into(),
             ),
-            Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
         }
     }
 }

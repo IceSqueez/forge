@@ -4,7 +4,8 @@ use forge_registry::{
 use forge_storage::{GlobalsRepo, StorageError, UserGlobalKey, UserGlobalsRepo};
 use forge_types::{ArgStack, MessageRef, PlatformId, Variant, variable_references};
 
-use crate::core_messages;
+use crate::engine::engine_messages;
+use crate::sub_action_runners::step_messages;
 
 const SINGLE_BROADCASTER_NAMESPACE: &str = "local";
 const USER_LOGIN_TEMPLATE: &str = "%user_login%";
@@ -51,11 +52,11 @@ pub(super) fn resolve_user_login(
     if let Some(missing) =
         variable_references(template).find(|name| arg_stack.resolve(name).is_none())
     {
-        return Err(core_messages::user_login_unset(missing));
+        return Err(step_messages::user_login_unset(missing));
     }
     let login = normalized_login(&arg_stack.interpolate(template));
     if login.is_empty() {
-        Err(core_messages::user_login_empty())
+        Err(step_messages::user_login_empty())
     } else {
         Ok(login)
     }
@@ -94,7 +95,7 @@ pub(super) async fn user_global_key(
             user_globals
                 .adopt_login(platform, &viewer_id, login)
                 .await
-                .map_err(core_messages::storage_failed)?;
+                .map_err(engine_messages::storage_failed)?;
             Ok(UserGlobalKey::for_viewer(
                 broadcaster_id,
                 platform,
@@ -105,7 +106,7 @@ pub(super) async fn user_global_key(
         ViewerResolution::Provisional => {
             Ok(UserGlobalKey::for_login(broadcaster_id, login, var_name))
         }
-        ViewerResolution::Unidentifiable => Err(core_messages::user_not_identifiable(login)),
+        ViewerResolution::Unidentifiable => Err(step_messages::user_not_identifiable(login)),
     }
 }
 
@@ -126,7 +127,7 @@ pub(super) async fn read_user_global(
             let stored = user_globals
                 .get(&viewer_key)
                 .await
-                .map_err(core_messages::storage_failed)?;
+                .map_err(engine_messages::storage_failed)?;
             if stored.is_some() || !platform.issues_unique_logins() {
                 return Ok(stored);
             }
@@ -134,13 +135,13 @@ pub(super) async fn read_user_global(
         }
         ViewerResolution::Provisional => UserGlobalKey::for_login(broadcaster_id, login, var_name),
         ViewerResolution::Unidentifiable => {
-            return Err(core_messages::user_not_identifiable(login));
+            return Err(step_messages::user_not_identifiable(login));
         }
     };
     user_globals
         .get(&login_key)
         .await
-        .map_err(core_messages::storage_failed)
+        .map_err(engine_messages::storage_failed)
 }
 
 async fn resolve_viewer(
@@ -169,7 +170,7 @@ async fn resolve_viewer(
     let found = user_globals
         .find_viewer(login, principal_platform)
         .await
-        .map_err(core_messages::storage_failed)?;
+        .map_err(engine_messages::storage_failed)?;
     Ok(match found {
         Some((platform, viewer_id)) => ViewerResolution::Viewer {
             platform,

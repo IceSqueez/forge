@@ -18,8 +18,8 @@ use forge_types::{
 };
 use time::OffsetDateTime;
 
-use crate::core_messages;
 use crate::donations::DonationIngest;
+use crate::donations::donation_messages;
 use crate::engine::triggers::DONATION_PROVIDER_OPTIONS_KEY;
 
 const TEST_DONATION_ID_PREFIX: &str = "test-";
@@ -68,13 +68,13 @@ fn money(amount: &str, currency: &str) -> Result<MoneyAmount, ConfigProblem> {
     let currency = CurrencyCode::parse(currency).map_err(|_| {
         ConfigProblem::field(
             TEST_DONATION_CURRENCY_KEY,
-            ConfigReason::Coded(core_messages::currency_invalid()),
+            ConfigReason::Coded(donation_messages::currency_invalid()),
         )
     })?;
     MoneyAmount::parse_decimal(amount.trim(), currency).map_err(|_| {
         ConfigProblem::field(
             TEST_DONATION_AMOUNT_KEY,
-            ConfigReason::Coded(core_messages::amount_invalid()),
+            ConfigReason::Coded(donation_messages::amount_invalid()),
         )
     })
 }
@@ -121,7 +121,7 @@ impl TestDonationRunner {
         {
             SubActionOutcome::Success
         } else {
-            SubActionOutcome::Failed(core_messages::test_donation_not_announced().into())
+            SubActionOutcome::Failed(donation_messages::test_donation_not_announced().into())
         }
     }
 }

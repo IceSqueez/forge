@@ -9,7 +9,7 @@ use forge_types::{
 };
 
 use super::core_string_shared::{INTO_RESULT, INTO_VAR_KEY, source_field};
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 const TO_END_INDEX: i64 = -1;
 
@@ -125,14 +125,14 @@ impl SubActionRunner for CoreStringSubstringRunner {
 
         let outcome = if start > char_count {
             SubActionOutcome::Failed(
-                core_messages::substring_start_out_of_range(start, char_count).into(),
+                step_messages::substring_start_out_of_range(start, char_count).into(),
             )
         } else if end > char_count {
             SubActionOutcome::Failed(
-                core_messages::substring_end_out_of_range(end, char_count).into(),
+                step_messages::substring_end_out_of_range(end, char_count).into(),
             )
         } else if start > end {
-            SubActionOutcome::Failed(core_messages::substring_start_after_end(start, end).into())
+            SubActionOutcome::Failed(step_messages::substring_start_after_end(start, end).into())
         } else {
             let slice: String = chars[start..end].iter().collect();
             let new_stack = ctx.arg_stack.clone().set(into_var, Variant::String(slice));

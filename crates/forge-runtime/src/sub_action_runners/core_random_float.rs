@@ -1,4 +1,4 @@
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigReason, ConfigSpec, Interpolation, NumberField, ProducedVariable,
@@ -39,7 +39,7 @@ fn sampleable(min: f64, max: f64) -> Result<(), ConfigProblem> {
     if min > max {
         return Err(ConfigProblem::field(
             MAX.key,
-            ConfigReason::Coded(core_messages::random_max_below_min()),
+            ConfigReason::Coded(step_messages::random_max_below_min()),
         ));
     }
     if (max - min).is_finite() {
@@ -47,7 +47,7 @@ fn sampleable(min: f64, max: f64) -> Result<(), ConfigProblem> {
     } else {
         Err(ConfigProblem::field(
             MAX.key,
-            ConfigReason::Coded(core_messages::random_range_too_wide()),
+            ConfigReason::Coded(step_messages::random_range_too_wide()),
         ))
     }
 }

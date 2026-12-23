@@ -8,7 +8,7 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::os_ports::ClipboardPort;
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 const TEXT: TextField = TextField {
     key: "text",
@@ -72,8 +72,8 @@ impl SubActionRunner for CoreClipboardCopyRunner {
         let clipboard = Arc::clone(&self.clipboard);
         let outcome = match tokio::task::spawn_blocking(move || clipboard.copy(text)).await {
             Ok(Ok(())) => SubActionOutcome::Success,
-            Ok(Err(e)) => SubActionOutcome::Failed(core_messages::system_service_failed(e).into()),
-            Err(e) => SubActionOutcome::Failed(core_messages::task_failed(e).into()),
+            Ok(Err(e)) => SubActionOutcome::Failed(step_messages::system_service_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(step_messages::task_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

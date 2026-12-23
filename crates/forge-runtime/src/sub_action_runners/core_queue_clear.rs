@@ -6,7 +6,7 @@ use forge_registry::{
 use forge_types::{ArgStack, QueueId, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_queue_shared::QUEUE;
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use crate::{ClearMode, QueueSchedulerHandle};
 
 const KEEP_CURRENT: ToggleField = ToggleField {
@@ -41,7 +41,7 @@ impl CoreQueueClearRunner {
         };
         match self.scheduler.clear(queue_id, mode).await {
             Ok(_) => SubActionOutcome::Success,
-            Err(e) => SubActionOutcome::Failed(core_messages::scheduler_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(step_messages::scheduler_failed(e).into()),
         }
     }
 }

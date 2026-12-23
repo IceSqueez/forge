@@ -12,9 +12,9 @@ use forge_registry::{
 use forge_storage::{SettingsRepo, read_setting_or_default};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 
-use crate::core_messages;
 use crate::integrations::egress::{EgressClient, EgressRequest, EgressResponse, HttpMethod};
 use crate::settings;
+use crate::sub_action_runners::step_messages;
 
 const TIMEOUT_MIN_MS: i64 = 100;
 const TIMEOUT_MAX_MS: i64 = 60_000;
@@ -365,7 +365,7 @@ impl SubActionRunner for CoreHttpRunner {
                 (SubActionOutcome::Success, Some(stack))
             }
             Err(e) => (
-                SubActionOutcome::Failed(core_messages::http_failed(e).into()),
+                SubActionOutcome::Failed(step_messages::http_failed(e).into()),
                 None,
             ),
         };
@@ -385,7 +385,7 @@ fn string_entries(
                 serde_json::Value::Null => {
                     return Err(ConfigProblem::field(
                         field.key,
-                        ConfigReason::Coded(core_messages::entry_without_value(&key)),
+                        ConfigReason::Coded(step_messages::entry_without_value(&key)),
                     ));
                 }
                 other => other.to_string(),

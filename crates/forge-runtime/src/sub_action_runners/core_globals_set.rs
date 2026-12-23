@@ -14,7 +14,7 @@ use forge_types::{
 };
 
 use super::core_globals_shared::NAME_KEY;
-use crate::core_messages;
+use crate::engine::engine_messages;
 use crate::sub_action_runners::global_mutation::GlobalMutation;
 
 pub const GLOBAL_SET_KIND_ID: &str = "core.globals.set";
@@ -121,7 +121,7 @@ impl SubActionRunner for CoreGlobalsSetRunner {
         };
         let outcome = match mutation.set(&name, variant, persisted).await {
             Ok(_previous) => SubActionOutcome::Success,
-            Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

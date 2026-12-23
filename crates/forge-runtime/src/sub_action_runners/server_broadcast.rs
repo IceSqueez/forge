@@ -9,8 +9,8 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::event_payload::PAYLOAD;
-use crate::core_messages;
 use crate::engine::triggers::EVENT_NAME_KEY;
+use crate::sub_action_runners::step_messages;
 
 const BROADCAST_KIND_ID: &str = "server.broadcast";
 const BROADCAST_EVENT_PREFIX: &str = "broadcast.";
@@ -88,7 +88,7 @@ impl SubActionRunner for ServerBroadcastRunner {
         if event_name.is_empty() {
             return (
                 timer.finish(SubActionOutcome::Failed(
-                    core_messages::field_required(EVENT_NAME_KEY).into(),
+                    step_messages::field_required(EVENT_NAME_KEY).into(),
                 )),
                 None,
             );

@@ -19,8 +19,8 @@ use time::OffsetDateTime;
 use tracing::warn;
 
 use crate::Config;
-use crate::core_messages;
 use crate::engine::condition::ConditionGate;
+use crate::engine::engine_messages;
 use crate::event_flow::bus::EventBus;
 use crate::event_flow::date_names::DateNamesHandle;
 use crate::integrations::integration_gate::{IntegrationGate, run_gated_step, step_owner};
@@ -45,7 +45,7 @@ pub(crate) fn skipped_telemetry(index: usize, kind_id: &str) -> SubActionTelemet
     unstarted_step_telemetry(
         index,
         kind_id,
-        SubActionOutcome::Skipped(core_messages::unknown_step_kind(kind_id).into()),
+        SubActionOutcome::Skipped(engine_messages::unknown_step_kind(kind_id).into()),
     )
 }
 
@@ -53,7 +53,7 @@ fn disabled_telemetry(index: usize, kind_id: &str) -> SubActionTelemetry {
     unstarted_step_telemetry(
         index,
         kind_id,
-        SubActionOutcome::Skipped(core_messages::step_disabled().into()),
+        SubActionOutcome::Skipped(engine_messages::step_disabled().into()),
     )
 }
 
@@ -61,7 +61,7 @@ fn condition_skipped_telemetry(index: usize, kind_id: &str) -> SubActionTelemetr
     unstarted_step_telemetry(
         index,
         kind_id,
-        SubActionOutcome::Skipped(core_messages::condition_not_met().into()),
+        SubActionOutcome::Skipped(engine_messages::condition_not_met().into()),
     )
 }
 
@@ -242,7 +242,7 @@ impl ChainEngine {
         match self.gate.evaluate_with_args(cond, scope).await {
             Ok(true) => ConditionVerdict::Run,
             Ok(false) => ConditionVerdict::Skip,
-            Err(e) => ConditionVerdict::Fail(core_messages::condition_failed(e).into()),
+            Err(e) => ConditionVerdict::Fail(engine_messages::condition_failed(e).into()),
         }
     }
 

@@ -1,7 +1,7 @@
 use forge_registry::{ChainSignal, ControlSignal, RunContext, decode_chain};
 use forge_types::{SubActionConfig, SubActionOutcome, SubActionStep, SubActionTelemetry, Variant};
 
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 pub(super) fn chain_at(
     config: &SubActionConfig,
@@ -31,7 +31,7 @@ pub(super) fn runnable_steps(
 }
 
 pub(super) fn cancelled_child() -> SubActionOutcome {
-    SubActionOutcome::Failed(core_messages::action_run_cancelled().into())
+    SubActionOutcome::Failed(step_messages::action_run_cancelled().into())
 }
 
 pub(super) fn propagate(signal: ChainSignal, ctx: &RunContext<'_>) -> SubActionOutcome {

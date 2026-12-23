@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use async_trait::async_trait;
 use base64::Engine as _;
 use forge_registry::{
@@ -196,11 +196,11 @@ fn encode_content(content: &str, encoding: Encoding) -> Result<Vec<u8>, MessageR
         Encoding::Utf8 => Ok(content.as_bytes().to_vec()),
         Encoding::Latin1 => content
             .chars()
-            .map(|c| u8::try_from(u32::from(c)).map_err(|_| core_messages::file_char_not_latin1(c)))
+            .map(|c| u8::try_from(u32::from(c)).map_err(|_| step_messages::file_char_not_latin1(c)))
             .collect(),
         Encoding::RawBase64 => base64::engine::general_purpose::STANDARD
             .decode(content.trim())
-            .map_err(core_messages::file_not_base64),
+            .map_err(step_messages::file_not_base64),
     }
 }
 
@@ -210,7 +210,7 @@ async fn do_write(abs_path: &std::path::Path, request: &WriteRequest) -> Result<
     {
         tokio::fs::create_dir_all(parent)
             .await
-            .map_err(core_messages::file_io_failed)?;
+            .map_err(step_messages::file_io_failed)?;
     }
 
     let bytes = encode_content(&request.content, request.encoding)?;
@@ -229,12 +229,12 @@ async fn do_write(abs_path: &std::path::Path, request: &WriteRequest) -> Result<
     let mut file = opts
         .open(abs_path)
         .await
-        .map_err(core_messages::file_io_failed)?;
+        .map_err(step_messages::file_io_failed)?;
 
     file.write_all(&bytes)
         .await
-        .map_err(core_messages::file_io_failed)?;
-    file.flush().await.map_err(core_messages::file_io_failed)?;
+        .map_err(step_messages::file_io_failed)?;
+    file.flush().await.map_err(step_messages::file_io_failed)?;
 
     Ok(bytes.len())
 }
@@ -252,7 +252,7 @@ async fn replace_file(abs_path: &std::path::Path, bytes: &[u8]) -> Result<usize,
         {
             tracing::warn!(error = %cleanup, "staged file write could not be removed");
         }
-        return Err(core_messages::file_io_failed(error));
+        return Err(step_messages::file_io_failed(error));
     }
     Ok(bytes.len())
 }

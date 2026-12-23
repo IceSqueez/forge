@@ -11,7 +11,7 @@ use forge_types::{
 
 use super::core_string_shared::{INTO_RESULT, INTO_VAR_KEY, source_field};
 use super::regex_pattern::compiled_pattern;
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 const SOURCE: TextField = source_field("Hello World");
 
@@ -202,7 +202,7 @@ fn apply_replace(
         }
     };
 
-    let re = regex::Regex::new(&pattern).map_err(core_messages::search_pattern_invalid)?;
+    let re = regex::Regex::new(&pattern).map_err(step_messages::search_pattern_invalid)?;
     let replacement = if is_regex {
         replace_with.to_owned()
     } else {

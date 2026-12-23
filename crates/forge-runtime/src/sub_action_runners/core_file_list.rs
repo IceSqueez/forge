@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, ProducedVariable, RunContext, StepCatalogEntry, StepTimer,
@@ -140,15 +140,15 @@ impl SubActionRunner for CoreFileListRunner {
                 Err(reason) => (SubActionOutcome::Failed(reason.into()), None),
                 Ok(abs_path) => match tokio::fs::metadata(&abs_path).await {
                     Err(error) if error.kind() == ErrorKind::NotFound => (
-                        SubActionOutcome::Failed(core_messages::directory_not_found().into()),
+                        SubActionOutcome::Failed(step_messages::directory_not_found().into()),
                         None,
                     ),
                     Err(error) => (
-                        SubActionOutcome::Failed(core_messages::file_io_failed(error).into()),
+                        SubActionOutcome::Failed(step_messages::file_io_failed(error).into()),
                         None,
                     ),
                     Ok(meta) if !meta.is_dir() => (
-                        SubActionOutcome::Failed(core_messages::path_not_directory().into()),
+                        SubActionOutcome::Failed(step_messages::path_not_directory().into()),
                         None,
                     ),
                     Ok(_) => match collect_entries(&abs_path, &request).await {
@@ -174,17 +174,17 @@ async fn collect_entries(root: &Path, request: &ListRequest) -> Result<Vec<Strin
     while let Some(current) = stack.pop() {
         let mut read_dir = tokio::fs::read_dir(&current)
             .await
-            .map_err(core_messages::file_io_failed)?;
+            .map_err(step_messages::file_io_failed)?;
 
         while let Some(entry) = read_dir
             .next_entry()
             .await
-            .map_err(core_messages::file_io_failed)?
+            .map_err(step_messages::file_io_failed)?
         {
             let file_type = entry
                 .file_type()
                 .await
-                .map_err(core_messages::file_io_failed)?;
+                .map_err(step_messages::file_io_failed)?;
 
             let name = entry.file_name().to_string_lossy().into_owned();
             let rel = entry
@@ -206,7 +206,7 @@ async fn collect_entries(root: &Path, request: &ListRequest) -> Result<Vec<Strin
                 result.push(rel);
             }
             if result.len() > VARIANT_MAX_COLLECTION_LEN {
-                return Err(core_messages::directory_too_large(
+                return Err(step_messages::directory_too_large(
                     VARIANT_MAX_COLLECTION_LEN,
                 ));
             }

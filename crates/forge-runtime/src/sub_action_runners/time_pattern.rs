@@ -4,7 +4,7 @@ use forge_types::{
     shared_date_pattern,
 };
 
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 pub(crate) const TIME_FORMAT_KIND_ID: &str = "core.time.format";
 pub(crate) const TIME_PARSE_KIND_ID: &str = "core.time.parse";
@@ -26,7 +26,7 @@ impl ResolvedTimePattern {
         self.parsed
             .as_ref()
             .as_ref()
-            .map_err(|error| core_messages::time_pattern_invalid(&self.text, error))
+            .map_err(|error| step_messages::time_pattern_invalid(&self.text, error))
     }
 
     pub(crate) fn text(&self) -> &str {

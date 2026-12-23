@@ -11,8 +11,9 @@ use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_globals_shared::{AMOUNT, GLOBAL_BY_NAME, global_name};
-use crate::core_messages;
+use crate::engine::engine_messages;
 use crate::sub_action_runners::global_mutation::GlobalMutation;
+use crate::sub_action_runners::step_messages;
 
 pub const GLOBAL_INCREMENT_KIND_ID: &str = "core.globals.increment";
 
@@ -57,7 +58,7 @@ impl StepCatalogEntry for CoreGlobalsIncrementRunner {
         let amount = card_int(config, super::core_globals_shared::AMOUNT_KEY)
             .unwrap_or(super::core_globals_shared::DEFAULT_AMOUNT);
         Some(StepCardDetail::Message(
-            crate::core_messages::step_increment_detail(name, amount),
+            step_messages::step_increment_detail(name, amount),
         ))
     }
 }
@@ -91,7 +92,7 @@ impl SubActionRunner for CoreGlobalsIncrementRunner {
         };
         let outcome = match mutation.increment(&name, amount).await {
             Ok(_increment) => SubActionOutcome::Success,
-            Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

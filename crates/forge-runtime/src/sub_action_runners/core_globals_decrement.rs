@@ -10,7 +10,8 @@ use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_globals_shared::{AMOUNT, GLOBAL_BY_NAME, global_name};
-use crate::core_messages;
+use crate::engine::engine_messages;
+use crate::sub_action_runners::step_messages;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&GLOBAL_BY_NAME, &AMOUNT]);
 
@@ -72,7 +73,7 @@ impl SubActionRunner for CoreGlobalsDecrementRunner {
 
         let Some(delta) = amount.checked_neg() else {
             return (
-                timer.failed(core_messages::amount_not_negatable(amount).into()),
+                timer.failed(step_messages::amount_not_negatable(amount).into()),
                 None,
             );
         };
@@ -91,7 +92,7 @@ impl SubActionRunner for CoreGlobalsDecrementRunner {
                 );
                 SubActionOutcome::Success
             }
-            Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

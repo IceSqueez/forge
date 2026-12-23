@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use forge_registry::SandboxRefusal;
 use forge_types::MessageRef;
 
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 pub(super) async fn resolve_sandboxed(root: &Path, rel: &str) -> Result<PathBuf, MessageRef> {
     forge_registry::resolve_sandboxed(root, rel)
@@ -13,11 +13,11 @@ pub(super) async fn resolve_sandboxed(root: &Path, rel: &str) -> Result<PathBuf,
 
 fn refusal_message(refusal: SandboxRefusal) -> MessageRef {
     match refusal {
-        SandboxRefusal::Empty => core_messages::file_path_empty(),
-        SandboxRefusal::Absolute => core_messages::file_path_absolute(),
-        SandboxRefusal::Parent => core_messages::file_path_parent(),
-        SandboxRefusal::Escapes => core_messages::file_path_escapes(),
-        SandboxRefusal::Io(cause) => core_messages::file_io_failed(cause),
+        SandboxRefusal::Empty => step_messages::file_path_empty(),
+        SandboxRefusal::Absolute => step_messages::file_path_absolute(),
+        SandboxRefusal::Parent => step_messages::file_path_parent(),
+        SandboxRefusal::Escapes => step_messages::file_path_escapes(),
+        SandboxRefusal::Io(cause) => step_messages::file_io_failed(cause),
     }
 }
 

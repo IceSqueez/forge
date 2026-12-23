@@ -9,7 +9,7 @@ use forge_registry::{
 };
 use forge_types::{DeclaredVariable, TriggerConfig, UserText, Variant, VariantKind};
 
-use crate::core_messages;
+use crate::engine::engine_messages;
 
 pub const DONATION_PROVIDER_OPTIONS_KEY: &str = "donations.provider_ids";
 
@@ -68,8 +68,8 @@ impl TriggerKindDescriptor for DonationReceivedDescriptor {
 
     fn condition_display(&self, config: &TriggerConfig) -> UserText {
         configured_provider(config).map_or_else(
-            || core_messages::CONDITION_ANY_DONATION_SERVICE.into(),
-            |provider| core_messages::condition_donation_service(provider).into(),
+            || engine_messages::CONDITION_ANY_DONATION_SERVICE.into(),
+            |provider| engine_messages::condition_donation_service(provider).into(),
         )
     }
 

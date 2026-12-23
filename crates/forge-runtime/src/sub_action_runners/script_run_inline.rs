@@ -12,10 +12,10 @@ use forge_storage::{GlobalsRepo, SettingsRepo};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 use time::OffsetDateTime;
 
-use crate::core_messages;
 use crate::engine::scheduled_runs::SchedulingContext;
 use crate::sub_action_runners::global_mutation::RuntimeScriptGlobals;
 use crate::sub_action_runners::script_catalog::{SCRIPT_PANIC_ERROR_TYPE, ScriptCatalog};
+use crate::sub_action_runners::step_messages;
 
 const INLINE_SCRIPT_KIND_ID: &str = "script.run.inline";
 
@@ -145,7 +145,7 @@ impl SubActionRunner for ScriptRunInlineRunner {
                     EventSource::Rhai,
                     Some(script_event_id),
                 );
-                SubActionOutcome::Failed(core_messages::inline_script_failed(&script_err).into())
+                SubActionOutcome::Failed(step_messages::inline_script_failed(&script_err).into())
             }
             Err(join_err) => {
                 ScriptFailed {
@@ -160,7 +160,7 @@ impl SubActionRunner for ScriptRunInlineRunner {
                     EventSource::Rhai,
                     Some(script_event_id),
                 );
-                SubActionOutcome::Failed(core_messages::script_panicked(join_err).into())
+                SubActionOutcome::Failed(step_messages::script_panicked(join_err).into())
             }
         };
 

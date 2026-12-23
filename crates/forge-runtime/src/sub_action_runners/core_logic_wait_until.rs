@@ -11,7 +11,7 @@ use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant};
 use tokio::time::Instant;
 
 use crate::ConditionGate;
-use crate::core_messages;
+use crate::engine::engine_messages;
 
 const POLL_MIN_MS: i64 = 100;
 const POLL_MAX_MS: i64 = 30_000;
@@ -135,7 +135,7 @@ impl SubActionRunner for CoreLogicWaitUntilRunner {
                 Ok(false) => {}
                 Err(e) => {
                     return (
-                        timer.failed(core_messages::condition_failed(e).into()),
+                        timer.failed(engine_messages::condition_failed(e).into()),
                         None,
                     );
                 }

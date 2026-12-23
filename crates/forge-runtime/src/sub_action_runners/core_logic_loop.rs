@@ -15,7 +15,8 @@ use forge_types::{
 
 use super::core_logic_shared::{cancelled_child, chain_at, retag};
 use crate::ConditionGate;
-use crate::core_messages;
+use crate::engine::engine_messages;
+use crate::sub_action_runners::step_messages;
 
 const MAX_COUNT: i64 = 1000;
 const DEFAULT_COUNT: i64 = 1;
@@ -173,7 +174,7 @@ async fn run_body(
             (outcome, child.telemetry)
         }
         Err(e) => (
-            IterOutcome::Fail(core_messages::action_run_failed(e).into()),
+            IterOutcome::Fail(step_messages::action_run_failed(e).into()),
             Vec::new(),
         ),
     }
@@ -267,7 +268,7 @@ impl SubActionRunner for CoreLogicLoopRunner {
                     if iterations >= MAX_FOREACH_ITERATIONS {
                         exit_reason = "foreach_limit";
                         failure = Some(
-                            core_messages::loop_iteration_limit(
+                            step_messages::loop_iteration_limit(
                                 MAX_FOREACH_ITERATIONS,
                                 items.len(),
                             )
@@ -294,7 +295,7 @@ impl SubActionRunner for CoreLogicLoopRunner {
                         Ok(false) => break,
                         Err(e) => {
                             exit_reason = "failed";
-                            failure = Some(core_messages::condition_failed(e).into());
+                            failure = Some(engine_messages::condition_failed(e).into());
                             break;
                         }
                     }
@@ -359,7 +360,7 @@ impl SubActionRunner for CoreLogicLoopRunner {
 
         if let Some((timer, last_iteration)) = unrecorded {
             let mut summary = timer.skipped(
-                core_messages::loop_iterations_unrecorded(MAX_RECORDED_ITERATIONS, last_iteration)
+                step_messages::loop_iterations_unrecorded(MAX_RECORDED_ITERATIONS, last_iteration)
                     .into(),
             );
             summary.kind = format!(

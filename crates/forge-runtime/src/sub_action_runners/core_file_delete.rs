@@ -1,4 +1,4 @@
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
@@ -86,10 +86,10 @@ impl SubActionRunner for CoreFileDeleteRunner {
                     if ignore_missing {
                         SubActionOutcome::Success
                     } else {
-                        SubActionOutcome::Failed(core_messages::file_not_found().into())
+                        SubActionOutcome::Failed(step_messages::file_not_found().into())
                     }
                 }
-                Err(e) => SubActionOutcome::Failed(core_messages::file_io_failed(e).into()),
+                Err(e) => SubActionOutcome::Failed(step_messages::file_io_failed(e).into()),
             },
         };
 

@@ -1,4 +1,4 @@
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigReason, ConfigSpec, Interpolation, LinesField, ProducedVariable,
@@ -70,7 +70,7 @@ fn weight_values(entries: &[Variant]) -> Result<Vec<f64>, ConfigProblem> {
             .ok_or_else(|| {
                 ConfigProblem::field(
                     WEIGHTS.key,
-                    ConfigReason::Coded(core_messages::weight_not_a_number(index + 1)),
+                    ConfigReason::Coded(step_messages::weight_not_a_number(index + 1)),
                 )
             })
         })
@@ -90,7 +90,7 @@ fn weighted_choice(
     if weights.len() != item_count {
         return Err(ConfigProblem::field(
             WEIGHTS.key,
-            ConfigReason::Coded(core_messages::weight_count_mismatch(
+            ConfigReason::Coded(step_messages::weight_count_mismatch(
                 weights.len(),
                 item_count,
             )),
@@ -99,7 +99,7 @@ fn weighted_choice(
     WeightedIndex::new(weights).map(Some).map_err(|error| {
         ConfigProblem::field(
             WEIGHTS.key,
-            ConfigReason::Coded(core_messages::weights_unusable(error)),
+            ConfigReason::Coded(step_messages::weights_unusable(error)),
         )
     })
 }

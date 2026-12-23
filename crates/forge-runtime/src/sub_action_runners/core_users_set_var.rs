@@ -11,7 +11,7 @@ use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetr
 use super::core_users_shared::{
     USER_LOGIN, VAR_NAME, resolve_broadcaster_id, resolve_user_login, user_global_key,
 };
-use crate::core_messages;
+use crate::engine::engine_messages;
 
 const VALUE: TextField = TextField {
     key: "value",
@@ -96,7 +96,10 @@ impl SubActionRunner for CoreUsersSetVarRunner {
             match resolve_broadcaster_id(ctx.arg_stack, self.globals.as_ref()).await {
                 Ok(broadcaster_id) => broadcaster_id,
                 Err(e) => {
-                    return (timer.failed(core_messages::storage_failed(e).into()), None);
+                    return (
+                        timer.failed(engine_messages::storage_failed(e).into()),
+                        None,
+                    );
                 }
             };
 
@@ -115,7 +118,7 @@ impl SubActionRunner for CoreUsersSetVarRunner {
 
         let outcome = match self.user_globals.set(&key, value).await {
             Ok(()) => SubActionOutcome::Success,
-            Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

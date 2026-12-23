@@ -9,7 +9,7 @@ use forge_storage::ActionRepo;
 use forge_types::{ActionId, ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_action_shared::{ACTION, ACTION_SPEC};
-use crate::core_messages;
+use crate::engine::engine_messages;
 
 #[derive(Clone, Copy)]
 struct StepCopy {
@@ -92,8 +92,10 @@ impl CoreActionStateRunner {
         };
         match found {
             Ok(true) => SubActionOutcome::Success,
-            Ok(false) => SubActionOutcome::Failed(core_messages::unknown_action(action_id).into()),
-            Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
+            Ok(false) => {
+                SubActionOutcome::Failed(engine_messages::unknown_action(action_id).into())
+            }
+            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
         }
     }
 }

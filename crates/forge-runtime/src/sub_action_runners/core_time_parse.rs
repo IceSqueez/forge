@@ -10,7 +10,7 @@ use super::time_pattern::{
     DEFAULT_TIME_PATTERN, PARSE_PATTERN_KEY, ResolvedTimePattern, TIME_PARSE_KIND_ID, UTC_KEY,
     checked_time_pattern, stored_utc,
 };
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 const INTO_VAR_KEY: &str = "into_var";
 const PARSED_VARIABLE: &str = "time.parsed";
@@ -152,7 +152,7 @@ impl SubActionRunner for CoreTimeParseRunner {
             Err(e) => {
                 return (
                     timer.failed(
-                        core_messages::time_text_unreadable(&source, resolved.text(), e).into(),
+                        step_messages::time_text_unreadable(&source, resolved.text(), e).into(),
                     ),
                     None,
                 );

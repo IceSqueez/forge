@@ -9,8 +9,8 @@ use forge_registry::{
 use forge_types::{ActionId, ArgStack, SubActionConfig, SubActionTelemetry, Variant};
 
 use super::core_action_shared::ACTION_ID_KEY;
-use crate::core_messages;
 use crate::engine::action_cancel::ActionCancelRegistry;
+use crate::sub_action_runners::step_messages;
 
 const ACTION: BlankableSelectField<ActionId> =
     BlankableSelectField::new(ACTION_ID_KEY, "Action", ACTION_OPTIONS_KEY);
@@ -81,7 +81,7 @@ impl SubActionRunner for CoreActionCancelRunner {
         let timer = StepTimer::start(ctx, self.id());
         match ACTION.read(config, ctx.arg_stack) {
             Ok(None) if names_an_action(config) => (
-                timer.failed(core_messages::field_required(ACTION_ID_KEY).into()),
+                timer.failed(step_messages::field_required(ACTION_ID_KEY).into()),
                 None,
             ),
             Ok(action_id) => {

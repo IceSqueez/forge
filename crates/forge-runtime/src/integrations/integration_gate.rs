@@ -13,7 +13,7 @@ use forge_registry::{
 };
 use tokio::sync::Notify;
 
-use crate::core_messages;
+use crate::integrations::gate_messages;
 
 #[derive(Clone, Default)]
 pub struct IntegrationGate {
@@ -114,7 +114,7 @@ impl ChainExecutor for GatedLeafExecutor {
         _parent_event_id: EventId,
     ) -> Result<ChildChainOutcome, RegistryError> {
         Ok(ChildChainOutcome {
-            signal: ChainSignal::Error(core_messages::nested_steps_unavailable().into()),
+            signal: ChainSignal::Error(gate_messages::nested_steps_unavailable().into()),
             arg_stack: arg_stack.clone(),
             telemetry: Vec::new(),
         })

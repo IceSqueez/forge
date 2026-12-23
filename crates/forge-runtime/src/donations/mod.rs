@@ -1,4 +1,5 @@
 mod catch_up;
+pub(crate) mod donation_messages;
 mod ingest;
 mod overlay_audience;
 mod test_donation;

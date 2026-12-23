@@ -10,7 +10,7 @@ use forge_storage::{OverlayConfig, OverlayId};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::targets::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
-use crate::core_messages;
+use crate::overlays::overlay_messages;
 use crate::overlays::overlay_service::{
     OverlayDelivery, OverlayDispatch, OverlaySendOptions, OverlayServiceHandle,
 };
@@ -101,10 +101,10 @@ impl OverlaySendRunner {
             }
             Ok(OverlayDispatch::Queued(_)) => SubActionOutcome::Success,
             Ok(OverlayDispatch::Withheld) => {
-                SubActionOutcome::Skipped(core_messages::overlay_row_withheld().into())
+                SubActionOutcome::Skipped(overlay_messages::overlay_row_withheld().into())
             }
             Err(error) => {
-                SubActionOutcome::Failed(core_messages::overlay_send_failed(error).into())
+                SubActionOutcome::Failed(overlay_messages::overlay_send_failed(error).into())
             }
         }
     }
@@ -120,9 +120,11 @@ fn delivered(identity: &str, delivery: OverlayDelivery) -> SubActionOutcome {
 fn show_outcome(identity: &str, end: ShowEnd) -> SubActionOutcome {
     match end {
         ShowEnd::Shown(delivery) => delivered(identity, delivery),
-        ShowEnd::Cleared => SubActionOutcome::Failed(core_messages::overlay_show_cleared().into()),
+        ShowEnd::Cleared => {
+            SubActionOutcome::Failed(overlay_messages::overlay_show_cleared().into())
+        }
         ShowEnd::Withdrawn => {
-            SubActionOutcome::Failed(core_messages::overlay_show_withdrawn().into())
+            SubActionOutcome::Failed(overlay_messages::overlay_show_withdrawn().into())
         }
     }
 }

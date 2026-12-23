@@ -9,7 +9,7 @@ use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::core_globals_shared::{GLOBAL_BY_NAME, global_name};
-use crate::core_messages;
+use crate::engine::engine_messages;
 use crate::sub_action_runners::global_mutation::GlobalMutation;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&GLOBAL_BY_NAME]);
@@ -71,7 +71,7 @@ impl SubActionRunner for CoreGlobalsDeleteRunner {
         };
         let outcome = match mutation.delete(&name).await {
             Ok(_deletion) => SubActionOutcome::Success,
-            Err(e) => SubActionOutcome::Failed(core_messages::storage_failed(e).into()),
+            Err(e) => SubActionOutcome::Failed(engine_messages::storage_failed(e).into()),
         };
 
         (timer.finish(outcome), None)

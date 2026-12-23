@@ -5,7 +5,7 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, TriggerConfig, UserText, Variant};
 
-use crate::core_messages;
+use crate::engine::engine_messages;
 
 pub(crate) const EVENT_NAME_KEY: &str = "event_name";
 
@@ -63,8 +63,8 @@ impl TriggerKindDescriptor for ScriptEventCustomDescriptor {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map_or_else(
-                || core_messages::CONDITION_ANY_EVENT.into(),
-                |event| core_messages::condition_event(event).into(),
+                || engine_messages::CONDITION_ANY_EVENT.into(),
+                |event| engine_messages::condition_event(event).into(),
             )
     }
 

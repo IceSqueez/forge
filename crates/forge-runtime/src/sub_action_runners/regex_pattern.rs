@@ -1,7 +1,7 @@
 use forge_registry::{ConfigProblem, ConfigReason};
 use regex::Regex;
 
-use crate::core_messages;
+use crate::sub_action_runners::step_messages;
 
 const SYNTAX_DETAIL_PREFIX: &str = "error: ";
 
@@ -9,7 +9,7 @@ pub(super) fn compiled_pattern(key: &str, pattern: &str) -> Result<Regex, Config
     Regex::new(pattern).map_err(|error| {
         ConfigProblem::field(
             key,
-            ConfigReason::Coded(core_messages::regex_invalid(one_line_summary(&error))),
+            ConfigReason::Coded(step_messages::regex_invalid(one_line_summary(&error))),
         )
     })
 }

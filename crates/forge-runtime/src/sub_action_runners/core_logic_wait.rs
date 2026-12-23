@@ -43,7 +43,7 @@ impl StepCatalogEntry for CoreLogicWaitRunner {
     fn card_detail(&self, config: &SubActionConfig) -> Option<StepCardDetail> {
         let ms = card_int(config, WAIT_MS_KEY).unwrap_or(0);
         Some(StepCardDetail::Message(
-            crate::core_messages::step_wait_detail(ms),
+            crate::sub_action_runners::step_messages::step_wait_detail(ms),
         ))
     }
 }

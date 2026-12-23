@@ -78,6 +78,7 @@ mod script_emit_event;
 mod script_run_inline;
 mod script_run_named;
 mod server_broadcast;
+pub(crate) mod step_messages;
 mod time_pattern;
 mod variant_text;
 

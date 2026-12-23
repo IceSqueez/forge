@@ -22,10 +22,10 @@ use time::OffsetDateTime;
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
-use crate::core_messages;
 use crate::engine::action_cancel::ActionCancelRegistry;
 use crate::engine::catalog::Catalog;
 use crate::engine::chain::{ChainEngine, pick_steps};
+use crate::engine::engine_messages;
 use crate::engine::run_history::RunHistoryWriter;
 use crate::engine::run_watch::RunEnd;
 use crate::engine::scheduled_runs::ScheduledOrigin;
@@ -281,17 +281,17 @@ impl ActionEngine {
             Ok(Some(action)) => (
                 RunRefusal::ActionDisabled,
                 action.queue_id,
-                core_messages::action_disabled(),
+                engine_messages::action_disabled(),
             ),
             Ok(None) => (
                 RunRefusal::ActionNotFound,
                 DEFAULT_QUEUE_ID,
-                core_messages::unknown_action(req.action_id),
+                engine_messages::unknown_action(req.action_id),
             ),
             Err(e) => (
                 RunRefusal::ActionsUnavailable,
                 DEFAULT_QUEUE_ID,
-                core_messages::storage_failed(e),
+                engine_messages::storage_failed(e),
             ),
         };
         self.refuse(req, origin, reason, queue_id, failure);
@@ -361,7 +361,7 @@ impl ActionEngine {
             completed_at: Some(started_at),
             telemetry: Vec::new(),
             outcome: ExecutionOutcome::Failed(
-                core_messages::run_depth_exceeded(MAX_CAUSATION_DEPTH).into(),
+                engine_messages::run_depth_exceeded(MAX_CAUSATION_DEPTH).into(),
             ),
             data_origin,
         };
@@ -389,7 +389,7 @@ impl ActionEngine {
                     origin,
                     RunRefusal::ActionsUnavailable,
                     DEFAULT_QUEUE_ID,
-                    core_messages::storage_failed(e),
+                    engine_messages::storage_failed(e),
                 );
                 return RunEnd::NotStarted;
             }
@@ -572,7 +572,7 @@ fn run_outcome(signal: ChainSignal) -> ExecutionOutcome {
         | ChainSignal::Stop(StopMark::Completed) => ExecutionOutcome::Success,
         ChainSignal::Stop(StopMark::Failed { reason }) => ExecutionOutcome::Failed(match reason {
             Some(reason) => VerbatimText::new(reason).into(),
-            None => core_messages::action_stopped().into(),
+            None => engine_messages::action_stopped().into(),
         }),
         ChainSignal::Error(msg) => ExecutionOutcome::Failed(msg),
         ChainSignal::Aborted => ExecutionOutcome::Cancelled,

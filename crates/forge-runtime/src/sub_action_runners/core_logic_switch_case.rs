@@ -7,7 +7,7 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionConfig, SubActionStep, SubActionTelemetry, Variant};
 
 use super::core_logic_shared::{chain_at, propagate, retag, runnable_steps};
-use crate::core_messages;
+use crate::engine::engine_messages;
 
 const MATCHED_CASE_INDEX_VAR: &str = "switch.matched_case_index";
 const NO_CASE_MATCHED: i64 = -1;
@@ -109,7 +109,7 @@ impl SubActionRunner for CoreLogicSwitchCaseRunner {
                 (timer.finish(outcome), Some(stack))
             }
             Err(e) => (
-                timer.failed(core_messages::condition_failed(e).into()),
+                timer.failed(engine_messages::condition_failed(e).into()),
                 None,
             ),
         }

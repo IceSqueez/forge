@@ -1,10 +1,10 @@
 mod chat;
 mod config;
-mod core_messages;
 mod donations;
 mod engine;
 mod event_flow;
 mod integrations;
+mod message_catalog;
 mod overlays;
 mod runtime_builder;
 pub mod settings;
@@ -28,7 +28,6 @@ pub use chat::stream_live::spawn_stream_live_signal;
 pub use chat::twitch_emote_lexicon::{TwitchEmoteLexicon, spawn_twitch_emote_learning};
 pub use chat::viewer_tracker::spawn_viewer_tracker;
 pub use config::Config;
-pub use core_messages::{CORE_MESSAGES, script_input_failure};
 pub use donations::{
     DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
 };
@@ -82,6 +81,7 @@ pub use integrations::notification_policy::{
     ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,
     NotificationPreferences, spawn_notification_policy,
 };
+pub use message_catalog::CORE_MESSAGES;
 pub use overlays::chat_avatars::{
     ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar, WAITING_AVATARS_CAPACITY,
 };
@@ -115,6 +115,7 @@ pub use speech::speak_dispatcher::{
 };
 pub use sub_action_runners::global_mutation::RuntimeScriptGlobals;
 pub use sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
+pub use sub_action_runners::step_messages::script_input_failure;
 pub use sub_action_runners::{register_core_sub_actions, register_scheduled_run_sub_actions};
 
 pub use chat::stream_live::LiveSource;

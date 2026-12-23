@@ -11,7 +11,7 @@ use forge_types::{
     Variant, VariantKind,
 };
 
-use crate::core_messages;
+use crate::engine::engine_messages;
 
 pub const TIMER_TICK_KIND: &str = TimerTick::KIND;
 
@@ -31,7 +31,7 @@ const SYNTHESIZED_MESSAGE_COUNT_CEILING: i64 = 50;
 const SECONDS_PER_MINUTE: u64 = 60;
 
 pub fn timer_every_message(interval_minutes: u32) -> MessageRef {
-    core_messages::condition_timer_every(i64::from(interval_minutes))
+    engine_messages::condition_timer_every(i64::from(interval_minutes))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,10 +140,10 @@ impl TriggerKindDescriptor for TimerTickDescriptor {
         let schedule = TimerSchedule::from_config(config);
         let mut parts = vec![timer_every_message(schedule.interval_minutes)];
         if schedule.only_while_live {
-            parts.push(core_messages::CONDITION_TIMER_LIVE_ONLY.into());
+            parts.push(engine_messages::CONDITION_TIMER_LIVE_ONLY.into());
         }
         if schedule.min_chat_messages > 0 {
-            parts.push(core_messages::condition_timer_min_messages(i64::from(
+            parts.push(engine_messages::condition_timer_min_messages(i64::from(
                 schedule.min_chat_messages,
             )));
         }

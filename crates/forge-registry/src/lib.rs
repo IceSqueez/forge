@@ -33,6 +33,7 @@ mod kind_platform_contract;
 mod leaf_context;
 mod merge;
 mod message_emotes;
+mod option_sources;
 mod references;
 mod refinement;
 mod registry;
@@ -103,6 +104,7 @@ pub use integration_references::{IntegrationReferences, ReferencingAction, tally
 pub use kind_platform_contract::KindPlatformContract;
 pub use merge::effective_config;
 pub use message_emotes::{chat_emote_codes, message_emote_codes, message_emote_ids};
+pub use option_sources::DONATION_PROVIDER_OPTIONS_KEY;
 pub use references::{
     ConfigReference, InternalNamespace, ReferenceCatalog, ReferenceField, ReferenceListing,
     ReferenceNamespace, ReferenceRemap, ReferenceScope, UnknownKind,

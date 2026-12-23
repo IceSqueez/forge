@@ -8,9 +8,9 @@ use forge_platform_core::{
     TEST_DONATION_SUB_ACTION,
 };
 use forge_registry::{
-    ConfigProblem, ConfigReason, ConfigSpec, DynamicSelectField, Interpolation, RegistryError,
-    RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRegistry, SubActionRunner,
-    TextEditor, TextField, TypedField,
+    ConfigProblem, ConfigReason, ConfigSpec, DONATION_PROVIDER_OPTIONS_KEY, DynamicSelectField,
+    Interpolation, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
+    SubActionRegistry, SubActionRunner, TextEditor, TextField, TypedField,
 };
 use forge_types::{
     ArgStack, CurrencyCode, Donation, DonationOrigin, Donor, IntegrationId, MoneyAmount,
@@ -20,7 +20,6 @@ use time::OffsetDateTime;
 
 use crate::donations::DonationIngest;
 use crate::donations::donation_messages;
-use crate::engine::triggers::DONATION_PROVIDER_OPTIONS_KEY;
 
 const TEST_DONATION_ID_PREFIX: &str = "test-";
 

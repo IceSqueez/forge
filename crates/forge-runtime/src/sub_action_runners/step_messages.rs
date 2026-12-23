@@ -1,4 +1,6 @@
 use forge_script::ScriptError;
+
+use crate::engine::engine_messages;
 use forge_types::{
     MessageArg, MessageCode, MessageRef, TriggerInstanceId, UpstreamDetail, VariantKind,
     VerbatimText,
@@ -12,7 +14,6 @@ const ACTION_ARG: &str = "action";
 const INSTANCE_ARG: &str = "instance";
 const NAME_ARG: &str = "name";
 const ACTUAL_ARG: &str = "actual";
-const EXPECTED_ARG: &str = "expected";
 const AMOUNT_ARG: &str = "amount";
 const LIMIT_ARG: &str = "limit";
 const ITEMS_ARG: &str = "items";
@@ -132,10 +133,6 @@ pub(crate) const INLINE_SCRIPT_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "inline_script_failed");
 pub(crate) const SCRIPT_PANICKED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "script_panicked");
-pub(crate) const SCRIPT_INPUT_MISSING: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "script_input_missing");
-pub(crate) const SCRIPT_INPUT_MISMATCH: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "script_input_mismatch");
 pub(crate) const REGEX_INVALID: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "regex_invalid");
 pub(crate) const ENTRY_WITHOUT_VALUE: MessageCode =
@@ -411,31 +408,13 @@ pub(crate) fn script_not_found(name: &str) -> MessageRef {
 }
 
 pub(crate) fn script_failed(name: &str, error: &ScriptError) -> MessageRef {
-    script_input_failure(error)
+    engine_messages::script_input_failure(error)
         .unwrap_or_else(|| with_cause(SCRIPT_FAILED, error).with_arg(NAME_ARG, verbatim(name)))
 }
 
 pub(crate) fn inline_script_failed(error: &ScriptError) -> MessageRef {
-    script_input_failure(error).unwrap_or_else(|| with_cause(INLINE_SCRIPT_FAILED, error))
-}
-
-pub fn script_input_failure(error: &ScriptError) -> Option<MessageRef> {
-    match error {
-        ScriptError::MissingInput { name } => {
-            Some(MessageRef::new(SCRIPT_INPUT_MISSING).with_arg(NAME_ARG, verbatim(name)))
-        }
-        ScriptError::InputTypeMismatch {
-            name,
-            expected,
-            got,
-        } => Some(
-            MessageRef::new(SCRIPT_INPUT_MISMATCH)
-                .with_arg(NAME_ARG, verbatim(name))
-                .with_arg(EXPECTED_ARG, *expected)
-                .with_arg(ACTUAL_ARG, *got),
-        ),
-        _ => None,
-    }
+    engine_messages::script_input_failure(error)
+        .unwrap_or_else(|| with_cause(INLINE_SCRIPT_FAILED, error))
 }
 
 pub(crate) fn script_panicked(cause: impl Display) -> MessageRef {

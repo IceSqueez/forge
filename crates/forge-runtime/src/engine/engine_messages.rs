@@ -1,3 +1,4 @@
+use forge_script::ScriptError;
 use forge_types::{ActionId, MessageArg, MessageCode, MessageRef, UpstreamDetail, VerbatimText};
 use std::fmt::Display;
 
@@ -10,6 +11,9 @@ const SERVICE_CONDITION_ARG: &str = "service";
 const EVENT_CONDITION_ARG: &str = "event";
 const MINUTES_CONDITION_ARG: &str = "minutes";
 const COUNT_CONDITION_ARG: &str = "count";
+const NAME_ARG: &str = "name";
+const ACTUAL_ARG: &str = "actual";
+const EXPECTED_ARG: &str = "expected";
 
 pub(crate) const UNKNOWN_ACTION: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "unknown_action");
@@ -45,6 +49,10 @@ pub(crate) const CONDITION_TIMER_EVERY: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_timer_every");
 pub(crate) const CONDITION_TIMER_MIN_MESSAGES: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_timer_min_messages");
+pub(crate) const SCRIPT_INPUT_MISSING: MessageCode =
+    MessageCode::from_static(CORE_NAMESPACE, "script_input_missing");
+pub(crate) const SCRIPT_INPUT_MISMATCH: MessageCode =
+    MessageCode::from_static(CORE_NAMESPACE, "script_input_mismatch");
 
 fn verbatim(text: impl Into<String>) -> VerbatimText {
     VerbatimText::new(text)
@@ -109,4 +117,23 @@ pub(crate) fn condition_timer_every(minutes: i64) -> MessageRef {
 
 pub(crate) fn condition_timer_min_messages(count: i64) -> MessageRef {
     MessageRef::new(CONDITION_TIMER_MIN_MESSAGES).with_arg(COUNT_CONDITION_ARG, count)
+}
+
+pub fn script_input_failure(error: &ScriptError) -> Option<MessageRef> {
+    match error {
+        ScriptError::MissingInput { name } => {
+            Some(MessageRef::new(SCRIPT_INPUT_MISSING).with_arg(NAME_ARG, verbatim(name)))
+        }
+        ScriptError::InputTypeMismatch {
+            name,
+            expected,
+            got,
+        } => Some(
+            MessageRef::new(SCRIPT_INPUT_MISMATCH)
+                .with_arg(NAME_ARG, verbatim(name))
+                .with_arg(EXPECTED_ARG, *expected)
+                .with_arg(ACTUAL_ARG, *got),
+        ),
+        _ => None,
+    }
 }

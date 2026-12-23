@@ -2,16 +2,14 @@ use forge_events::{
     DONATION_PROVIDER_CONFIG_KEY, DONATION_RECEIVED_KIND, DonationReceived, Event, EventSource,
     TypedEvent,
 };
-use forge_registry::ChatEventKind;
 use forge_registry::{
     ActorIdentity, ActorRole, EventFilter, FormField, KindPlatformContract, LoginSlot,
     SourcedActor, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
 };
+use forge_registry::{ChatEventKind, DONATION_PROVIDER_OPTIONS_KEY};
 use forge_types::{DeclaredVariable, TriggerConfig, UserText, Variant, VariantKind};
 
 use crate::engine::engine_messages;
-
-pub const DONATION_PROVIDER_OPTIONS_KEY: &str = "donations.provider_ids";
 
 pub struct DonationReceivedDescriptor;
 

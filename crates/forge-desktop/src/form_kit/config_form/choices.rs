@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use forge_components::{Picker, PickerEvent, PickerItem, PickerLabels, tr};
-use forge_registry::FormField;
-use forge_runtime::DONATION_PROVIDER_OPTIONS_KEY;
+use forge_registry::{DONATION_PROVIDER_OPTIONS_KEY, FormField};
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*};
 
 use super::fold::read_text;

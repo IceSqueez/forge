@@ -20,3 +20,5 @@ msg-core-condition_timer_min_messages = ≥{ $count } { $count ->
     [many] повідомлень
    *[other] повідомлення
 }
+msg-core-script_input_missing = вхідного параметра скрипта { $name } немає
+msg-core-script_input_mismatch = вхідний параметр скрипта { $name } має бути типу { $expected }, а отримано { $actual }

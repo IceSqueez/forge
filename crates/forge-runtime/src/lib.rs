@@ -20,6 +20,7 @@ pub use engine::action_engine::{
 pub use engine::catalog::Catalog;
 pub use engine::chain::{ChainEngine, ChainRun};
 pub use engine::condition::ConditionGate;
+pub use engine::engine_messages::script_input_failure;
 pub use engine::engine_tunables::EngineTunables;
 pub use engine::error::EngineError;
 pub use engine::queue_depth::{
@@ -78,7 +79,6 @@ pub use speech::speak_dispatcher::{
 };
 pub use sub_action_runners::global_mutation::RuntimeScriptGlobals;
 pub use sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
-pub use sub_action_runners::step_messages::script_input_failure;
 pub use sub_action_runners::step_settings::CORE_HTTP_ALLOW_LOCAL;
 pub use sub_action_runners::{register_core_sub_actions, register_scheduled_run_sub_actions};
 
@@ -103,8 +103,8 @@ pub use engine::scheduled_runs::{
     SCHEDULED_RUN_DUE_KIND, WALL_CLOCK_RECHECK,
 };
 pub use engine::triggers::{
-    DONATION_PROVIDER_OPTIONS_KEY, DonationReceivedDescriptor, TIMER_TICK_KIND, TimerSchedule,
-    TimerTickDescriptor, timer_every_message,
+    DonationReceivedDescriptor, TIMER_TICK_KIND, TimerSchedule, TimerTickDescriptor,
+    timer_every_message,
 };
 pub use overlays::overlay_service::OVERLAY_TEST_FIRE_KIND;
 pub use overlays::overlay_service::OverlaySendOptions;

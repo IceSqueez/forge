@@ -18,3 +18,5 @@ msg-core-condition_timer_min_messages = ≥{ $count } { $count ->
     [one] message
    *[other] messages
 }
+msg-core-script_input_missing = script input { $name } is missing
+msg-core-script_input_mismatch = script input { $name } must be { $expected }, got { $actual }

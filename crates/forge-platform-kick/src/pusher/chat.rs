@@ -861,6 +861,51 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_ban_attaches_a_permanent_term_only_when_it_has_no_duration() {
+        use forge_platform_core::{RestrictionChange, RestrictionTerm};
+
+        for (duration, term) in [
+            (serde_json::Value::Null, RestrictionTerm::Permanent),
+            (serde_json::json!(600), RestrictionTerm::Unknown),
+        ] {
+            let event = build_event(
+                "App\\Events\\UserBannedEvent",
+                serde_json::json!({
+                    "user": {"id": 42, "username": "bad_user"},
+                    "banned_by": {"id": 2},
+                    "duration": duration,
+                }),
+            )
+            .expect("must build event");
+
+            assert_eq!(
+                RestrictionChange::read(&event.payload),
+                Some(RestrictionChange {
+                    viewer_id: "42".to_owned(),
+                    term,
+                }),
+                "{term:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ban_without_a_user_id_carries_no_restriction_envelope() {
+        let event = build_event(
+            "App\\Events\\UserBannedEvent",
+            serde_json::json!({"user": {"username": "bad_user"}, "banned_by": {"id": 2}}),
+        )
+        .expect("must build event");
+
+        assert!(
+            event
+                .payload
+                .get(forge_platform_core::RestrictionChange::KEY)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn a_deletion_without_a_message_id_carries_no_moderation_envelope() {
         let event = build_event(
             "App\\Events\\MessageDeletedEvent",

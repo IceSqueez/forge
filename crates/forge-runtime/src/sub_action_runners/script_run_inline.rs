@@ -14,8 +14,8 @@ use time::OffsetDateTime;
 
 use crate::core_messages;
 use crate::engine::scheduled_runs::SchedulingContext;
-use crate::services::global_mutation::RuntimeScriptGlobals;
-use crate::services::script_catalog::{SCRIPT_PANIC_ERROR_TYPE, ScriptCatalog};
+use crate::sub_action_runners::global_mutation::RuntimeScriptGlobals;
+use crate::sub_action_runners::script_catalog::{SCRIPT_PANIC_ERROR_TYPE, ScriptCatalog};
 
 const INLINE_SCRIPT_KIND_ID: &str = "script.run.inline";
 

@@ -6,8 +6,8 @@ use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::{
     ActionsService, Catalog, DateNamesHandle, DonationIngest, DonationOverlayAudience, EventBus,
     MaterializePass, OverlayConnectFanout, OverlayConnectListener, OverlayDeliveryError,
-    OverlaySampleSource, OverlaySamples, OverlayServiceHandle, spawn_chat_removal_feed,
-    spawn_latest_overlay_feed,
+    OverlaySampleSource, OverlaySamples, OverlayServiceHandle, OverlayWiringService,
+    spawn_chat_removal_feed, spawn_latest_overlay_feed,
 };
 use forge_server::DeliveryHub;
 use forge_storage::DataProvider;
@@ -66,8 +66,13 @@ pub(crate) async fn start_overlays(
         backend.history_repo(),
         backend.trigger_instance_repo(),
     ));
+    let wiring = Arc::new(OverlayWiringService::new(
+        backend.action_repo(),
+        backend.queue_repo(),
+        backend.trigger_instance_repo(),
+    ));
     let samples: Arc<dyn OverlaySampleSource> = Arc::new(OverlaySamples::new(
-        Arc::clone(&actions),
+        Arc::clone(&wiring),
         Arc::clone(sub_actions),
         Arc::clone(triggers),
         date_names,
@@ -117,6 +122,7 @@ pub(crate) async fn start_overlays(
             service,
             samples,
             actions,
+            wiring,
             kinds,
         },
         pass,

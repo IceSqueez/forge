@@ -9,12 +9,12 @@ use forge_registry::{
 use forge_storage::{OverlayConfig, OverlayId};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
-use super::overlay_targets::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use crate::core_messages;
 use crate::overlays::overlay_service::{
     OverlayDelivery, OverlayDispatch, OverlaySendOptions, OverlayServiceHandle,
 };
 use crate::overlays::overlay_shows::ShowEnd;
+use crate::overlays::overlay_targets::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 
 const DURATION_KEY: &str = "duration_seconds";
 const WAIT_KEY: &str = "wait_for_show";

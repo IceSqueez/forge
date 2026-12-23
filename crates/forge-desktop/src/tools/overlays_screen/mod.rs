@@ -47,7 +47,7 @@ use forge_components::{
 };
 use forge_overlay::OverlayKindRegistry;
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_runtime::ActionsService;
+use forge_runtime::{ActionsService, OverlayWiringService};
 use forge_runtime::{
     DateNamesHandle, EventBus, LatestValues, OverlaySampleSource, OverlayServiceHandle,
     QueueSchedulerHandle,
@@ -178,6 +178,7 @@ pub(crate) struct OverlaysLaunch {
     pub(crate) audio_router: Arc<AudioRouter>,
     pub(crate) speak: Option<SpeakQueueHandle>,
     pub(crate) actions: Arc<ActionsService>,
+    pub(crate) wiring: Arc<OverlayWiringService>,
     pub(crate) queues: Arc<dyn QueueRepo>,
     pub(crate) triggers: Arc<TriggerRegistry>,
     pub(crate) sub_actions: Arc<SubActionRegistry>,
@@ -205,6 +206,7 @@ impl OverlaysView {
             EventWiringView::new(
                 WiringLaunch {
                     actions: Arc::clone(&launch.actions),
+                    wiring: Arc::clone(&launch.wiring),
                     queues: Arc::clone(&launch.queues),
                     triggers: Arc::clone(&launch.triggers),
                     sub_actions: Arc::clone(&launch.sub_actions),

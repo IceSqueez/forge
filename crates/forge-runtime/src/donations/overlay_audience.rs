@@ -10,10 +10,10 @@ use forge_storage::OverlayId;
 use forge_types::LATEST_DONATION_SLOT;
 use tracing::warn;
 
+use crate::donations::catch_up::{CatchUpWaker, DonationAudience};
+use crate::engine::catalog::Catalog;
 use crate::overlays::overlay_service::OverlayServiceHandle;
-use crate::services::catalog::Catalog;
-use crate::services::donations::catch_up::{CatchUpWaker, DonationAudience};
-use crate::sub_action_runners::{OverlaySendTarget, overlay_send_targets};
+use crate::overlays::overlay_targets::{OverlaySendTarget, overlay_send_targets};
 
 pub struct DonationOverlayAudience {
     catalog: Arc<Catalog>,

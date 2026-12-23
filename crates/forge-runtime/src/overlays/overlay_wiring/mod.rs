@@ -1,11 +1,9 @@
-pub(crate) mod overlay_wiring;
-pub(crate) mod service;
-pub(crate) mod types;
+mod plan;
+mod service;
 
-pub use overlay_wiring::{
+pub use plan::{
     OverlayWiringError, OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview,
     OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest, PlannedAction,
     PlannedTrigger, WiringTarget, suggest_overlay_content,
 };
-pub use service::ActionsService;
-pub use types::{ActionDetail, OverlayFeed};
+pub use service::{OverlayFeed, OverlayWiringService};

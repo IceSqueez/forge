@@ -1,9 +1,12 @@
+pub(crate) mod action_authoring;
 pub(crate) mod action_cancel;
 pub(crate) mod action_engine;
+pub(crate) mod catalog;
 pub(crate) mod chain;
 pub(crate) mod chat_authorship;
 pub(crate) mod condition;
 pub(crate) mod cooldown;
+pub(crate) mod dashboard;
 pub(crate) mod error;
 pub(crate) mod frozen_triggers;
 pub(crate) mod queue_depth;

@@ -18,7 +18,7 @@ use forge_registry::{SubActionRegistry, TriggerRegistry, variables_in_scope};
 use forge_runtime::{
     ActionsService, OverlayFeed, OverlayWiringError, OverlayWiringOutcome, OverlayWiringPlan,
     OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest,
-    WiringTarget, suggest_overlay_content,
+    OverlayWiringService, WiringTarget, suggest_overlay_content,
 };
 use forge_storage::{OverlayDefinition, OverlayId, QueueRepo, SettingsRepo};
 use forge_types::ActionId;
@@ -45,6 +45,7 @@ const TOAST_WITH_ACTION: Duration = Duration::from_secs(8);
 
 pub(super) struct WiringLaunch {
     pub(crate) actions: Arc<ActionsService>,
+    pub(crate) wiring: Arc<OverlayWiringService>,
     pub(crate) queues: Arc<dyn QueueRepo>,
     pub(crate) triggers: Arc<TriggerRegistry>,
     pub(crate) sub_actions: Arc<SubActionRegistry>,
@@ -98,7 +99,7 @@ enum Landing {
 }
 
 struct PlanContext {
-    actions: Arc<ActionsService>,
+    wiring: Arc<OverlayWiringService>,
     sub_actions: Arc<SubActionRegistry>,
     triggers: Arc<TriggerRegistry>,
     kinds: Arc<OverlayKindRegistry>,
@@ -130,7 +131,7 @@ async fn plan_wiring(context: &PlanContext, input: &PlanInput) -> Check {
         content: input.content.clone(),
     };
     match context
-        .actions
+        .wiring
         .plan_overlay_wiring(request, &context.sub_actions)
         .await
     {
@@ -209,11 +210,11 @@ impl EventWiringView {
             return;
         };
         let ticket = self.feeds_gen.next();
-        let actions = Arc::clone(&self.handles.actions);
+        let wiring = Arc::clone(&self.handles.wiring);
         let sub_actions = Arc::clone(&self.handles.sub_actions);
         async_bridge::run_async(
             &self.handles.rt_handle,
-            async move { actions.overlay_feeds(&id, &sub_actions).await },
+            async move { wiring.overlay_feeds(&id, &sub_actions).await },
             move |this, result: Result<Vec<OverlayFeed>, _>, cx| {
                 if !this.feeds_gen.is_current(ticket) {
                     return;
@@ -233,12 +234,12 @@ impl EventWiringView {
 
     pub(super) fn count_for_delete(&mut self, id: OverlayId, cx: &mut Context<Self>) {
         self.delete_count = None;
-        let actions = Arc::clone(&self.handles.actions);
+        let wiring = Arc::clone(&self.handles.wiring);
         let sub_actions = Arc::clone(&self.handles.sub_actions);
         let target = id.clone();
         async_bridge::run_async(
             &self.handles.rt_handle,
-            async move { actions.overlay_feeds(&target, &sub_actions).await },
+            async move { wiring.overlay_feeds(&target, &sub_actions).await },
             move |this, result: Result<Vec<OverlayFeed>, _>, cx| match result {
                 Ok(feeds) => {
                     this.delete_count = Some((id, feeds.len()));
@@ -329,7 +330,7 @@ impl EventWiringView {
 
     fn plan_context(&self) -> PlanContext {
         PlanContext {
-            actions: Arc::clone(&self.handles.actions),
+            wiring: Arc::clone(&self.handles.wiring),
             sub_actions: Arc::clone(&self.handles.sub_actions),
             triggers: Arc::clone(&self.handles.triggers),
             kinds: Arc::clone(&self.handles.kinds),
@@ -378,13 +379,13 @@ impl EventWiringView {
 
         self.load_choices(kind_id.clone(), cx);
 
-        let actions = Arc::clone(&self.handles.actions);
+        let wiring = Arc::clone(&self.handles.wiring);
         let sub_actions = Arc::clone(&self.handles.sub_actions);
         let probe = kind_id.clone();
         async_bridge::run_async(
             &self.handles.rt_handle,
             async move {
-                match actions
+                match wiring
                     .overlay_wired_to(&definition.id, &probe, &sub_actions)
                     .await
                 {
@@ -555,7 +556,7 @@ impl EventWiringView {
             &self.handles.rt_handle,
             async move {
                 match context
-                    .actions
+                    .wiring
                     .commit_overlay_wiring(&planned, &context.sub_actions)
                     .await
                 {

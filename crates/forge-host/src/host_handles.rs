@@ -7,8 +7,8 @@ use forge_runtime::{
     ActionEngineHandle, ActionsService, ChatHistoryRetentionHandle, EventBus,
     FollowKnowledgeHandle, IntegrationSupervisor, LatestValues, LifecycleStates,
     LiveViewerAggregatorHandle, MaterializePass, NotificationPolicyHandle, OverlayDeliveryError,
-    OverlaySampleSource, OverlayServiceHandle, QueueSchedulerHandle, ScheduledRunsHandle,
-    ScriptCatalog,
+    OverlaySampleSource, OverlayServiceHandle, OverlayWiringService, QueueSchedulerHandle,
+    ScheduledRunsHandle, ScriptCatalog,
 };
 use forge_server::ServerHandle;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
@@ -80,6 +80,7 @@ pub struct OverlayHandles {
     pub service: OverlayServiceHandle,
     pub samples: Arc<dyn OverlaySampleSource>,
     pub actions: Arc<ActionsService>,
+    pub wiring: Arc<OverlayWiringService>,
     pub kinds: Arc<OverlayKindRegistry>,
 }
 

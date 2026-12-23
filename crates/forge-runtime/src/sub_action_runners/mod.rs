@@ -70,10 +70,11 @@ mod core_users_set_var;
 mod core_users_shared;
 mod event_payload;
 mod file_sandbox;
+pub(crate) mod global_mutation;
 mod os_ports;
 mod overlay_send;
-mod overlay_targets;
 mod regex_pattern;
+pub(crate) mod script_catalog;
 mod script_emit_event;
 mod script_run_inline;
 mod script_run_named;
@@ -154,10 +155,6 @@ pub use os_ports::{
 };
 pub use overlay_send::CONTENT_SCHEMA_KEY;
 pub(crate) use overlay_send::OverlaySendRunner;
-pub use overlay_targets::{
-    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlaySendTarget, feeds_overlay,
-    overlay_send_targets,
-};
 pub(crate) use script_emit_event::ScriptEmitEventRunner;
 pub use script_run_inline::ScriptRunInlineRunner;
 pub(crate) use script_run_named::ScriptRunNamedRunner;
@@ -179,7 +176,7 @@ use crate::engine::frozen_triggers::FrozenTriggers;
 use crate::engine::scheduled_runs::ScheduledRunsHandle;
 use crate::integrations::egress::{EgressClient, HttpMethod};
 use crate::overlays::overlay_service::OverlayServiceHandle;
-use crate::services::script_catalog::ScriptCatalog;
+use script_catalog::ScriptCatalog;
 
 pub fn register_scheduled_run_sub_actions(
     reg: &mut SubActionRegistry,

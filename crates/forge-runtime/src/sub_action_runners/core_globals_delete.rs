@@ -10,7 +10,7 @@ use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetr
 
 use super::core_globals_shared::{GLOBAL_BY_NAME, global_name};
 use crate::core_messages;
-use crate::services::global_mutation::GlobalMutation;
+use crate::sub_action_runners::global_mutation::GlobalMutation;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&GLOBAL_BY_NAME]);
 

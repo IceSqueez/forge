@@ -15,7 +15,7 @@ use forge_types::{
 
 use super::core_globals_shared::NAME_KEY;
 use crate::core_messages;
-use crate::services::global_mutation::GlobalMutation;
+use crate::sub_action_runners::global_mutation::GlobalMutation;
 
 pub const GLOBAL_SET_KIND_ID: &str = "core.globals.set";
 pub const GLOBAL_VALUE_KEY: &str = "value";

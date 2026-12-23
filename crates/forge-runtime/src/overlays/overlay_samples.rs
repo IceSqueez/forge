@@ -7,8 +7,8 @@ use forge_registry::{
 };
 use forge_storage::OverlayId;
 
-use crate::services::actions::ActionsService;
-use crate::services::date_names::DateNamesHandle;
+use crate::event_flow::date_names::DateNamesHandle;
+use crate::overlays::overlay_wiring::OverlayWiringService;
 
 #[async_trait]
 pub trait OverlaySampleSource: Send + Sync {
@@ -16,7 +16,7 @@ pub trait OverlaySampleSource: Send + Sync {
 }
 
 pub struct OverlaySamples {
-    actions: Arc<ActionsService>,
+    wiring: Arc<OverlayWiringService>,
     sub_actions: Arc<SubActionRegistry>,
     triggers: Arc<TriggerRegistry>,
     date_names: DateNamesHandle,
@@ -24,13 +24,13 @@ pub struct OverlaySamples {
 
 impl OverlaySamples {
     pub fn new(
-        actions: Arc<ActionsService>,
+        wiring: Arc<OverlayWiringService>,
         sub_actions: Arc<SubActionRegistry>,
         triggers: Arc<TriggerRegistry>,
         date_names: DateNamesHandle,
     ) -> Self {
         Self {
-            actions,
+            wiring,
             sub_actions,
             triggers,
             date_names,
@@ -41,7 +41,7 @@ impl OverlaySamples {
 #[async_trait]
 impl OverlaySampleSource for OverlaySamples {
     async fn sample(&self, id: &OverlayId) -> SampleContext {
-        let feeds = match self.actions.overlay_feeds(id, &self.sub_actions).await {
+        let feeds = match self.wiring.overlay_feeds(id, &self.sub_actions).await {
             Ok(feeds) => feeds,
             Err(error) => {
                 tracing::warn!(overlay = %id, %error, "what feeds this overlay is unreadable; its sample stays neutral");

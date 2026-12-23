@@ -17,11 +17,11 @@ use serde::Deserialize;
 use serde_json::json;
 use tracing::{Level, debug, enabled, trace, warn};
 
+use crate::engine::catalog::{Catalog, CatalogSnapshot};
 use crate::engine::chat_authorship::{ChatAuthor, ChatAuthorship};
 use crate::engine::cooldown::{CooldownKey, CooldownMap};
 use crate::event_flow::delivery::{CriticalSubscription, TRIGGER_EVALUATOR};
 use crate::event_flow::event_log_bridge::identity_digest;
-use crate::services::catalog::{Catalog, CatalogSnapshot};
 use crate::{Config, EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
 
 const DECISION_TARGET: &str = "forge::trigger";

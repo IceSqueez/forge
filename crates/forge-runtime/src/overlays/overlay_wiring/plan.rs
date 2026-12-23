@@ -9,7 +9,7 @@ use forge_types::{
     TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
 };
 
-use crate::sub_action_runners::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
+use crate::overlays::overlay_targets::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WiringTarget {
@@ -153,7 +153,7 @@ pub fn suggest_overlay_content(
     )
 }
 
-pub(crate) fn ensure_eligible(
+pub(super) fn ensure_eligible(
     overlay: &OverlayDefinition,
     kind: &dyn OverlayKindDescriptor,
 ) -> Result<(), OverlayWiringRefusal> {
@@ -166,7 +166,7 @@ pub(crate) fn ensure_eligible(
     }
 }
 
-pub(crate) fn new_action_name(name: &str) -> Result<String, OverlayWiringRefusal> {
+pub(super) fn new_action_name(name: &str) -> Result<String, OverlayWiringRefusal> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         Err(OverlayWiringRefusal::ActionNameEmpty)
@@ -175,11 +175,11 @@ pub(crate) fn new_action_name(name: &str) -> Result<String, OverlayWiringRefusal
     }
 }
 
-pub(crate) fn chosen_queue_id(queue_id: Option<QueueId>) -> QueueId {
+pub(super) fn chosen_queue_id(queue_id: Option<QueueId>) -> QueueId {
     queue_id.unwrap_or(DEFAULT_QUEUE_ID)
 }
 
-pub(crate) fn send_step(
+pub(super) fn send_step(
     overlay: &OverlayDefinition,
     kind: &dyn OverlayKindDescriptor,
     content: OverlayConfig,
@@ -206,7 +206,7 @@ pub(crate) fn send_step(
     }
 }
 
-pub(crate) fn new_action(name: String, queue_id: QueueId, step: SubActionStep) -> Action {
+pub(super) fn new_action(name: String, queue_id: QueueId, step: SubActionStep) -> Action {
     Action {
         id: ActionId::new(),
         name,
@@ -221,12 +221,12 @@ pub(crate) fn new_action(name: String, queue_id: QueueId, step: SubActionStep) -
     }
 }
 
-pub(crate) fn extended(mut action: Action, step: SubActionStep) -> Action {
+pub(super) fn extended(mut action: Action, step: SubActionStep) -> Action {
     action.sub_actions.push(step);
     action
 }
 
-pub(crate) fn new_trigger(
+pub(super) fn new_trigger(
     overlay: &OverlayDefinition,
     trigger: &dyn TriggerKindDescriptor,
 ) -> TriggerInstance {
@@ -237,7 +237,7 @@ pub(crate) fn new_trigger(
     )
 }
 
-pub(crate) fn assemble(
+pub(super) fn assemble(
     overlay: &OverlayDefinition,
     trigger_kind_id: &str,
     action: PlannedAction,

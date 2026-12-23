@@ -261,6 +261,7 @@ impl AppShell {
             audio_router: Arc::clone(&handles.audio.audio_router),
             speak: handles.speech.speak.clone(),
             actions: Arc::clone(&handles.overlays.actions),
+            wiring: Arc::clone(&handles.overlays.wiring),
             queues: handles.backend.queue_repo(),
             triggers: handles.automation.trigger_registry.clone(),
             sub_actions: handles.automation.sub_action_registry.clone(),

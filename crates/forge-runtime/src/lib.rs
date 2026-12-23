@@ -1,12 +1,12 @@
 mod chat;
 mod config;
 mod core_messages;
+mod donations;
 mod engine;
 mod event_flow;
 mod integrations;
 mod overlays;
 mod runtime_builder;
-mod services;
 pub mod settings;
 mod speech;
 mod sub_action_runners;
@@ -29,11 +29,15 @@ pub use chat::twitch_emote_lexicon::{TwitchEmoteLexicon, spawn_twitch_emote_lear
 pub use chat::viewer_tracker::spawn_viewer_tracker;
 pub use config::Config;
 pub use core_messages::{CORE_MESSAGES, script_input_failure};
+pub use donations::{
+    DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
+};
 pub use engine::action_cancel::ActionCancelRegistry;
 pub use engine::action_engine::{
     ActionEngineHandle, ActionEngineParts, ExecutionRequest, PendingQuickAction,
     spawn_action_engine,
 };
+pub use engine::catalog::Catalog;
 pub use engine::chain::{ChainEngine, ChainRun};
 pub use engine::condition::ConditionGate;
 pub use engine::error::EngineError;
@@ -56,6 +60,7 @@ pub use engine::trigger_evaluator::{
 };
 pub use engine::triggers::register_core_triggers;
 pub use event_flow::bus::{EventBus, EventBusConfig, EventHistory, EventStamp};
+pub use event_flow::date_names::DateNamesHandle;
 pub use event_flow::delivery::{
     CHAT_HISTORY, EVENT_LOG, EVENT_TRAIL, FOLLOW_KNOWLEDGE, LATEST_OVERLAYS, LATEST_VALUES,
     RUN_HISTORY, TRIGGER_EVALUATOR, UNNAMED_OBSERVER, VIEWER_TRACKER,
@@ -72,6 +77,7 @@ pub use integrations::integration_supervisor::{
     IntegrationFactory, IntegrationObjects, IntegrationSlot, IntegrationSupervisor, LifecycleState,
     LifecycleStates, RunningIntegration,
 };
+pub use integrations::lifecycle_messages::LIFECYCLE_MESSAGES;
 pub use integrations::notification_policy::{
     ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,
     NotificationPreferences, spawn_notification_policy,
@@ -82,6 +88,7 @@ pub use overlays::chat_avatars::{
 pub use overlays::chat_emotes::ChatEmotes;
 pub use overlays::chat_removal_feed::{removal_of, spawn_chat_removal_feed};
 pub use overlays::error::OverlayDeliveryError;
+pub use overlays::latest::{LatestValues, register_latest_sub_actions, spawn_latest_projector};
 pub use overlays::latest_overlay_feed::spawn_latest_overlay_feed;
 pub use overlays::overlay_definition_revision::OverlayDefinitionChanges;
 pub use overlays::overlay_media::OverlayMediaLibrary;
@@ -95,32 +102,33 @@ pub use overlays::overlay_service::{
 pub use overlays::overlay_shows::{
     SHOW_CEILING, SHOW_QUEUE_CAPACITY, SHOW_SPEECH_START_WAIT, ShowDepthWatch, ShowEnd, ShowTicket,
 };
-pub use runtime_builder::{FrozenRuntime, RuntimeWiring, RuntimeWiringParts};
-pub use services::catalog::Catalog;
-pub use services::date_names::DateNamesHandle;
-pub use services::donations::{
-    DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
+pub use overlays::overlay_targets::{
+    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlaySendTarget, feeds_overlay,
+    overlay_send_targets,
 };
-pub use services::global_mutation::RuntimeScriptGlobals;
-pub use services::latest::{LatestValues, register_latest_sub_actions, spawn_latest_projector};
-pub use services::lifecycle_messages::LIFECYCLE_MESSAGES;
-pub use services::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
+pub use runtime_builder::{FrozenRuntime, RuntimeWiring, RuntimeWiringParts};
 pub use speech::audio_runners::register_speech_sub_actions;
 pub use speech::engine_voice_ref::EngineVoiceRef;
 pub use speech::speak_dispatcher::{
     ShowSpeaker, ShowSpeech, SpeakDispatcher, SpeakQueueControl, SpeakingViewer, SpeechOrigin,
     SpeechPorts, SpeechRequest, SpeechStartSignal, SpeechVoice, VoiceAliasWriter, VoiceDescriptor,
 };
+pub use sub_action_runners::global_mutation::RuntimeScriptGlobals;
+pub use sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
 pub use sub_action_runners::{
-    CONTENT_SCHEMA_KEY, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlaySendTarget, feeds_overlay,
-    overlay_send_targets, register_core_sub_actions, register_scheduled_run_sub_actions,
+    CONTENT_SCHEMA_KEY, register_core_sub_actions, register_scheduled_run_sub_actions,
 };
 
 pub use chat::stream_live::LiveSource;
 pub use chat::stream_live::StreamLiveHandle;
 pub use chat::stream_live::StreamLiveState;
+pub use donations::CatchUpWaker;
+pub use engine::action_authoring::{ActionDetail, ActionSummary, ActionsService};
 pub use engine::action_engine::QuickActionOrigin;
+pub use engine::catalog::CatalogBinding;
+pub use engine::catalog::CatalogSnapshot;
 pub use engine::chain::ChainScope;
+pub use engine::dashboard::{DashboardStats, compute_stats};
 pub use engine::queue_scheduler::ClearMode;
 pub use engine::queue_scheduler::QueueSchedulerStart;
 pub use engine::queue_service::{QueueApplyError, QueueService};
@@ -141,22 +149,17 @@ pub use engine::triggers::{
 pub use integrations::integration_supervisor::LifecycleWatch;
 pub use overlays::overlay_service::OVERLAY_TEST_FIRE_KIND;
 pub use overlays::overlay_service::OverlaySendOptions;
-pub use runtime_builder::ScheduledRunsWorker;
-pub use services::actions::types::ActionSummary;
-pub use services::actions::{
-    ActionDetail, ActionsService, OverlayFeed, OverlayWiringError, OverlayWiringOutcome,
-    OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal,
-    OverlayWiringRequest, PlannedAction, PlannedTrigger, WiringTarget, suggest_overlay_content,
+pub use overlays::overlay_wiring::{
+    OverlayFeed, OverlayWiringError, OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview,
+    OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest, OverlayWiringService,
+    PlannedAction, PlannedTrigger, WiringTarget, suggest_overlay_content,
 };
-pub use services::catalog::CatalogBinding;
-pub use services::catalog::CatalogSnapshot;
-pub use services::dashboard::{DashboardStats, compute_stats};
-pub use services::donations::CatchUpWaker;
-pub use services::script_catalog::LoadedScript;
+pub use runtime_builder::ScheduledRunsWorker;
 pub use speech::audio_runners::{
     ALIAS_OPTIONS_KEY, ENGINE_OPTIONS_KEY, SpeakRunner, VOICE_OPTIONS_PREFIX,
 };
 pub use sub_action_runners::CoreSubActionDeps;
+pub use sub_action_runners::script_catalog::LoadedScript;
 pub use sub_action_runners::{
     CANCEL_SCHEDULED_KIND_ID, CHAT_SEND_KIND_ID, CHAT_TARGET_OPTIONS_KEY, ChatSendMessageRunner,
     ClipboardPort, CoreActionCancelRunner, CoreActionRunRunner, CoreActionStateRunner,

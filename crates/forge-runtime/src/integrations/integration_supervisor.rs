@@ -11,7 +11,7 @@ use forge_types::{IntegrationId, MessageCode, MessageRef, PlatformId};
 use futures_util::future::{BoxFuture, join_all};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::services::lifecycle_messages::{
+use crate::integrations::lifecycle_messages::{
     INTEGRATION_ARG, SECONDS_ARG, SIGNED_OUT, START_INTERRUPTED, START_TIMED_OUT, STATE_NOT_SAVED,
 };
 use crate::{

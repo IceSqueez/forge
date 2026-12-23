@@ -14,7 +14,7 @@ use tracing::{info, warn};
 
 use super::origin::ScheduledOrigin;
 use super::provenance::{initial_args, lateness};
-use crate::services::catalog::Catalog;
+use crate::engine::catalog::Catalog;
 use crate::{EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
 use forge_types::WallClock;
 

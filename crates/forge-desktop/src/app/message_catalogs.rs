@@ -5,9 +5,9 @@ use forge_components::{PushToast, ToastKind, duplicate_message_ids, tr};
 use forge_host::integration_catalog::INTEGRATION_MESSAGE_CATALOGS;
 use forge_integration_lifecycle::LIFECYCLE_MESSAGES;
 use forge_registry::{CONDITION_MESSAGES, CONFIG_MESSAGES};
-use forge_runtime::CORE_MESSAGES;
+use forge_runtime::CORE_MESSAGE_CATALOGS;
 use forge_storage::Language;
-use forge_types::{COMMON_MESSAGES, MessageCatalog, TypesError};
+use forge_types::{COMMON_MESSAGES, MessageCatalog, MessageCode, TypesError};
 use gpui::{AppContext, Context};
 
 use crate::app::i18n::app_catalogs;
@@ -17,7 +17,6 @@ const APP_CATALOGS: &[MessageCatalog] = &[
     COMMON_MESSAGES,
     CONDITION_MESSAGES,
     CONFIG_MESSAGES,
-    CORE_MESSAGES,
     LIFECYCLE_MESSAGES,
     forge_soundboard::vocabulary::messages::SOUNDBOARD_MESSAGES,
     forge_transfer::TRANSFER_MESSAGES,
@@ -31,14 +30,19 @@ const APP_CATALOGS: &[MessageCatalog] = &[
     crate::tools::overlays_screen::delivery_failure::OVERLAY_DESIGNER_MESSAGES,
 ];
 
-fn registered_catalogs() -> Vec<MessageCatalog> {
+fn namespace_owning_catalogs() -> Vec<MessageCatalog> {
     [APP_CATALOGS, INTEGRATION_MESSAGE_CATALOGS].concat()
+}
+
+fn registered_catalogs() -> Vec<MessageCatalog> {
+    [CORE_MESSAGE_CATALOGS, &namespace_owning_catalogs()].concat()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CatalogProblem {
     Malformed(TypesError),
     DuplicateNamespace(&'static str),
+    DuplicateCode(MessageCode),
     DuplicateMessageId { language: Language, id: String },
 }
 
@@ -49,6 +53,7 @@ impl CatalogProblem {
             Self::DuplicateNamespace(namespace) => {
                 format!("namespace {namespace} registered twice")
             }
+            Self::DuplicateCode(code) => format!("{code} declared by two catalogs"),
             Self::DuplicateMessageId { language, id } => format!("{language}: {id} defined twice"),
         }
     }
@@ -63,24 +68,43 @@ pub(crate) fn fragments(lang: Language) -> impl Iterator<Item = &'static str> {
         })
 }
 
-fn catalog_problems(catalogs: &[MessageCatalog]) -> Vec<CatalogProblem> {
-    let mut problems: Vec<CatalogProblem> = catalogs
+fn catalog_problems(
+    namespace_sharing: &[MessageCatalog],
+    namespace_owning: &[MessageCatalog],
+) -> Vec<CatalogProblem> {
+    let mut problems: Vec<CatalogProblem> = namespace_sharing
         .iter()
+        .chain(namespace_owning)
         .filter_map(|catalog| catalog.check().err())
         .map(CatalogProblem::Malformed)
         .collect();
-    let mut namespaces = BTreeSet::new();
+    let shared: BTreeSet<&str> = namespace_sharing
+        .iter()
+        .map(|catalog| catalog.namespace)
+        .collect();
+    let mut owned = BTreeSet::new();
     problems.extend(
-        catalogs
+        namespace_owning
             .iter()
-            .filter(|catalog| !namespaces.insert(catalog.namespace))
+            .filter(|catalog| {
+                shared.contains(catalog.namespace) || !owned.insert(catalog.namespace)
+            })
             .map(|catalog| CatalogProblem::DuplicateNamespace(catalog.namespace)),
+    );
+    let mut declared = BTreeSet::new();
+    problems.extend(
+        namespace_sharing
+            .iter()
+            .chain(namespace_owning)
+            .flat_map(|catalog| catalog.codes.iter().collect::<BTreeSet<_>>())
+            .filter(|code| !declared.insert(*code))
+            .map(|code| CatalogProblem::DuplicateCode(code.clone())),
     );
     problems
 }
 
 fn registered_catalog_problems() -> Vec<CatalogProblem> {
-    let mut problems = catalog_problems(&registered_catalogs());
+    let mut problems = catalog_problems(CORE_MESSAGE_CATALOGS, &namespace_owning_catalogs());
     for lang in [Language::En, Language::Uk] {
         problems.extend(
             duplicate_message_ids(catalog_language(lang), &app_catalogs(lang))

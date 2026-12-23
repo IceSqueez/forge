@@ -1,5 +1,7 @@
 use forge_script::ScriptError;
-use forge_types::{ActionId, MessageArg, MessageCode, MessageRef, UpstreamDetail, VerbatimText};
+use forge_types::{
+    ActionId, MessageArg, MessageCatalog, MessageCode, MessageRef, UpstreamDetail, VerbatimText,
+};
 use std::fmt::Display;
 
 const CORE_NAMESPACE: &str = "core";
@@ -15,40 +17,65 @@ const NAME_ARG: &str = "name";
 const ACTUAL_ARG: &str = "actual";
 const EXPECTED_ARG: &str = "expected";
 
-pub const UNKNOWN_ACTION: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "unknown_action");
+const UNKNOWN_ACTION: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "unknown_action");
 pub const STORAGE_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "storage_failed");
 pub const CONDITION_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_failed");
-pub const ACTION_DISABLED: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "action_disabled");
-pub const NESTED_STEPS_UNAVAILABLE: MessageCode =
+const ACTION_DISABLED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "action_disabled");
+const NESTED_STEPS_UNAVAILABLE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "nested_steps_unavailable");
-pub const RUN_DEPTH_EXCEEDED: MessageCode =
+const RUN_DEPTH_EXCEEDED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "run_depth_exceeded");
-pub const ACTION_STOPPED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "action_stopped");
-pub const UNKNOWN_STEP_KIND: MessageCode =
+const ACTION_STOPPED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "action_stopped");
+const UNKNOWN_STEP_KIND: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "unknown_step_kind");
-pub const STEP_DISABLED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "step_disabled");
-pub const CONDITION_NOT_MET: MessageCode =
+const STEP_DISABLED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "step_disabled");
+const CONDITION_NOT_MET: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_not_met");
-pub const CONDITION_ANY_DONATION_SERVICE: MessageCode =
+pub(crate) const CONDITION_ANY_DONATION_SERVICE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_any_donation_service");
-pub const CONDITION_ANY_EVENT: MessageCode =
+pub(crate) const CONDITION_ANY_EVENT: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_any_event");
-pub const CONDITION_TIMER_LIVE_ONLY: MessageCode =
+pub(crate) const CONDITION_TIMER_LIVE_ONLY: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_timer_live_only");
-pub const CONDITION_DONATION_SERVICE: MessageCode =
+const CONDITION_DONATION_SERVICE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_donation_service");
-pub const CONDITION_EVENT: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "condition_event");
-pub const CONDITION_TIMER_EVERY: MessageCode =
+const CONDITION_EVENT: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "condition_event");
+const CONDITION_TIMER_EVERY: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_timer_every");
-pub const CONDITION_TIMER_MIN_MESSAGES: MessageCode =
+const CONDITION_TIMER_MIN_MESSAGES: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "condition_timer_min_messages");
-pub const SCRIPT_INPUT_MISSING: MessageCode =
+const SCRIPT_INPUT_MISSING: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "script_input_missing");
-pub const SCRIPT_INPUT_MISMATCH: MessageCode =
+const SCRIPT_INPUT_MISMATCH: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "script_input_mismatch");
+
+pub const ENGINE_MESSAGES: MessageCatalog = MessageCatalog {
+    namespace: CORE_NAMESPACE,
+    codes: &[
+        UNKNOWN_ACTION,
+        STORAGE_FAILED,
+        CONDITION_FAILED,
+        ACTION_DISABLED,
+        NESTED_STEPS_UNAVAILABLE,
+        SCRIPT_INPUT_MISSING,
+        SCRIPT_INPUT_MISMATCH,
+        RUN_DEPTH_EXCEEDED,
+        ACTION_STOPPED,
+        UNKNOWN_STEP_KIND,
+        STEP_DISABLED,
+        CONDITION_NOT_MET,
+        CONDITION_ANY_DONATION_SERVICE,
+        CONDITION_ANY_EVENT,
+        CONDITION_TIMER_LIVE_ONLY,
+        CONDITION_DONATION_SERVICE,
+        CONDITION_EVENT,
+        CONDITION_TIMER_EVERY,
+        CONDITION_TIMER_MIN_MESSAGES,
+    ],
+    en_ftl: include_str!("../locales/en/engine.ftl"),
+    uk_ftl: include_str!("../locales/uk/engine.ftl"),
+};
 
 fn verbatim(text: impl Into<String>) -> VerbatimText {
     VerbatimText::new(text)

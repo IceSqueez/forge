@@ -1,16 +1,28 @@
-use forge_types::{MessageCode, MessageRef, UpstreamDetail};
+use forge_types::{MessageCatalog, MessageCode, MessageRef, UpstreamDetail};
 use std::fmt::Display;
 
 const CORE_NAMESPACE: &str = "core";
 
-pub(crate) const OVERLAY_SHOW_CLEARED: MessageCode =
+const OVERLAY_SHOW_CLEARED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "overlay_show_cleared");
-pub(crate) const OVERLAY_SHOW_WITHDRAWN: MessageCode =
+const OVERLAY_SHOW_WITHDRAWN: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "overlay_show_withdrawn");
-pub(crate) const OVERLAY_ROW_WITHHELD: MessageCode =
+const OVERLAY_ROW_WITHHELD: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "overlay_row_withheld");
-pub(crate) const OVERLAY_SEND_FAILED: MessageCode =
+const OVERLAY_SEND_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "overlay_send_failed");
+
+pub(crate) const OVERLAY_DELIVERY_MESSAGES: MessageCatalog = MessageCatalog {
+    namespace: CORE_NAMESPACE,
+    codes: &[
+        OVERLAY_SHOW_CLEARED,
+        OVERLAY_SHOW_WITHDRAWN,
+        OVERLAY_ROW_WITHHELD,
+        OVERLAY_SEND_FAILED,
+    ],
+    en_ftl: include_str!("../../locales/en/core/overlays.ftl"),
+    uk_ftl: include_str!("../../locales/uk/core/overlays.ftl"),
+};
 
 fn with_cause(code: MessageCode, cause: impl Display) -> MessageRef {
     MessageRef::new(code).with_detail(UpstreamDetail::from_redacted(cause.to_string()))

@@ -1,8 +1,8 @@
 use forge_script::ScriptError;
 
 use forge_types::{
-    MessageArg, MessageCode, MessageRef, TriggerInstanceId, UpstreamDetail, VariantKind,
-    VerbatimText,
+    MessageArg, MessageCatalog, MessageCode, MessageRef, TriggerInstanceId, UpstreamDetail,
+    VariantKind, VerbatimText,
 };
 use std::fmt::Display;
 use time::OffsetDateTime;
@@ -32,122 +32,174 @@ const CHAR_ARG: &str = "char";
 const POSITION_ARG: &str = "position";
 const WEIGHTS_ARG: &str = "weights";
 
-pub(crate) const UNKNOWN_TRIGGER_INSTANCE: MessageCode =
+const UNKNOWN_TRIGGER_INSTANCE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "unknown_trigger_instance");
-pub(crate) const ACTION_NESTING_TOO_DEEP: MessageCode =
+const ACTION_NESTING_TOO_DEEP: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "action_nesting_too_deep");
-pub(crate) const ACTION_RUN_CANCELLED: MessageCode =
+const ACTION_RUN_CANCELLED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "action_run_cancelled");
-pub(crate) const ACTION_RUN_DISABLED: MessageCode =
+const ACTION_RUN_DISABLED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "action_run_disabled");
-pub(crate) const ACTION_RUN_FAILED: MessageCode =
+const ACTION_RUN_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "action_run_failed");
-pub(crate) const SCHEDULER_FAILED: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "scheduler_failed");
-pub(crate) const SCHEDULE_FAILED: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "schedule_failed");
-pub(crate) const SYSTEM_SERVICE_FAILED: MessageCode =
+const SCHEDULER_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "scheduler_failed");
+const SCHEDULE_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "schedule_failed");
+const SYSTEM_SERVICE_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "system_service_failed");
-pub(crate) const TASK_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "task_failed");
-pub(crate) const HTTP_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "http_failed");
+const TASK_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "task_failed");
+const HTTP_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "http_failed");
 pub(crate) const FIELD_REQUIRED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "field_required");
-pub(crate) const STEP_WAIT_DETAIL: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "step_wait_detail");
-pub(crate) const STEP_INCREMENT_DETAIL: MessageCode =
+const STEP_WAIT_DETAIL: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "step_wait_detail");
+const STEP_INCREMENT_DETAIL: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "step_increment_detail");
-pub(crate) const FILE_PATH_EMPTY: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "file_path_empty");
-pub(crate) const FILE_PATH_ABSOLUTE: MessageCode =
+const FILE_PATH_EMPTY: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "file_path_empty");
+const FILE_PATH_ABSOLUTE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "file_path_absolute");
-pub(crate) const FILE_PATH_PARENT: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "file_path_parent");
-pub(crate) const FILE_PATH_ESCAPES: MessageCode =
+const FILE_PATH_PARENT: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "file_path_parent");
+const FILE_PATH_ESCAPES: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "file_path_escapes");
-pub(crate) const FILE_NOT_FOUND: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "file_not_found");
-pub(crate) const DIRECTORY_TOO_LARGE: MessageCode =
+const FILE_NOT_FOUND: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "file_not_found");
+const DIRECTORY_TOO_LARGE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "directory_too_large");
-pub(crate) const DIRECTORY_NOT_FOUND: MessageCode =
+const DIRECTORY_NOT_FOUND: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "directory_not_found");
-pub(crate) const PATH_NOT_DIRECTORY: MessageCode =
+const PATH_NOT_DIRECTORY: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "path_not_directory");
-pub(crate) const PATH_NOT_FILE: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "path_not_file");
-pub(crate) const FILE_TOO_LARGE: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "file_too_large");
-pub(crate) const FILE_IO_FAILED: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "file_io_failed");
-pub(crate) const FILE_NOT_JSON: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "file_not_json");
+const PATH_NOT_FILE: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "path_not_file");
+const FILE_TOO_LARGE: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "file_too_large");
+const FILE_IO_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "file_io_failed");
+const FILE_NOT_JSON: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "file_not_json");
 pub(crate) const FILE_NOT_BASE64: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "file_not_base64");
 pub(crate) const FILE_CHAR_NOT_LATIN1: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "file_char_not_latin1");
-pub(crate) const GLOBAL_MISSING: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "global_missing");
-pub(crate) const GLOBAL_NOT_ARRAY: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "global_not_array");
+const GLOBAL_MISSING: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "global_missing");
+const GLOBAL_NOT_ARRAY: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "global_not_array");
 pub(crate) const GLOBAL_NOT_BOOL: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "global_not_bool");
 pub(crate) const AMOUNT_NOT_NEGATABLE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "amount_not_negatable");
-pub(crate) const USER_VARIABLE_NOT_NUMERIC: MessageCode =
+const USER_VARIABLE_NOT_NUMERIC: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "user_variable_not_numeric");
 pub(crate) const USER_LOGIN_UNSET: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "user_login_unset");
 pub(crate) const USER_LOGIN_EMPTY: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "user_login_empty");
-pub(crate) const USER_NOT_IDENTIFIABLE: MessageCode =
+const USER_NOT_IDENTIFIABLE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "user_not_identifiable");
-pub(crate) const LOOP_ITERATION_LIMIT: MessageCode =
+const LOOP_ITERATION_LIMIT: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "loop_iteration_limit");
-pub(crate) const LOOP_ITERATIONS_UNRECORDED: MessageCode =
+const LOOP_ITERATIONS_UNRECORDED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "loop_iterations_unrecorded");
-pub(crate) const SUBSTRING_START_OUT_OF_RANGE: MessageCode =
+const SUBSTRING_START_OUT_OF_RANGE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "substring_start_out_of_range");
-pub(crate) const SUBSTRING_END_OUT_OF_RANGE: MessageCode =
+const SUBSTRING_END_OUT_OF_RANGE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "substring_end_out_of_range");
-pub(crate) const SUBSTRING_START_AFTER_END: MessageCode =
+const SUBSTRING_START_AFTER_END: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "substring_start_after_end");
-pub(crate) const TIME_OUT_OF_RANGE: MessageCode =
+const TIME_OUT_OF_RANGE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "time_out_of_range");
 pub(crate) const TIME_PATTERN_INVALID: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "time_pattern_invalid");
 pub(crate) const TIME_TEXT_UNREADABLE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "time_text_unreadable");
-pub(crate) const SEARCH_PATTERN_INVALID: MessageCode =
+const SEARCH_PATTERN_INVALID: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "search_pattern_invalid");
-pub(crate) const EXPRESSION_UNDEFINED_VARIABLES: MessageCode =
+const EXPRESSION_UNDEFINED_VARIABLES: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "expression_undefined_variables");
-pub(crate) const EXPRESSION_FAILED: MessageCode =
+const EXPRESSION_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "expression_failed");
-pub(crate) const URL_NOT_HTTP: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "url_not_http");
+const URL_NOT_HTTP: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "url_not_http");
 pub(crate) const SCRIPT_NOT_FOUND: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "script_not_found");
 pub(crate) const SCRIPT_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "script_failed");
 pub(crate) const INLINE_SCRIPT_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "inline_script_failed");
-pub(crate) const SCRIPT_PANICKED: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "script_panicked");
+const SCRIPT_PANICKED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "script_panicked");
 pub(crate) const REGEX_INVALID: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "regex_invalid");
-pub(crate) const ENTRY_WITHOUT_VALUE: MessageCode =
+const ENTRY_WITHOUT_VALUE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "entry_without_value");
-pub(crate) const RANDOM_MAX_BELOW_MIN: MessageCode =
+const RANDOM_MAX_BELOW_MIN: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "random_max_below_min");
-pub(crate) const RANDOM_RANGE_TOO_WIDE: MessageCode =
+const RANDOM_RANGE_TOO_WIDE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "random_range_too_wide");
-pub(crate) const WEIGHT_NOT_A_NUMBER: MessageCode =
+const WEIGHT_NOT_A_NUMBER: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "weight_not_a_number");
-pub(crate) const WEIGHT_COUNT_MISMATCH: MessageCode =
+const WEIGHT_COUNT_MISMATCH: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "weight_count_mismatch");
-pub(crate) const WEIGHTS_UNUSABLE: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "weights_unusable");
+const WEIGHTS_UNUSABLE: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "weights_unusable");
 pub(crate) const OUTPUT_NOT_CONVERTIBLE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "output_not_convertible");
+
+pub(crate) const STEP_MESSAGES: MessageCatalog = MessageCatalog {
+    namespace: CORE_NAMESPACE,
+    codes: &[
+        STEP_WAIT_DETAIL,
+        STEP_INCREMENT_DETAIL,
+        UNKNOWN_TRIGGER_INSTANCE,
+        ACTION_NESTING_TOO_DEEP,
+        ACTION_RUN_CANCELLED,
+        ACTION_RUN_DISABLED,
+        ACTION_RUN_FAILED,
+        SCHEDULER_FAILED,
+        SCHEDULE_FAILED,
+        SYSTEM_SERVICE_FAILED,
+        TASK_FAILED,
+        HTTP_FAILED,
+        FIELD_REQUIRED,
+        DIRECTORY_TOO_LARGE,
+        FILE_PATH_EMPTY,
+        FILE_PATH_ABSOLUTE,
+        FILE_PATH_PARENT,
+        FILE_PATH_ESCAPES,
+        FILE_NOT_FOUND,
+        DIRECTORY_NOT_FOUND,
+        PATH_NOT_DIRECTORY,
+        PATH_NOT_FILE,
+        FILE_TOO_LARGE,
+        FILE_IO_FAILED,
+        FILE_NOT_JSON,
+        FILE_NOT_BASE64,
+        FILE_CHAR_NOT_LATIN1,
+        GLOBAL_MISSING,
+        GLOBAL_NOT_ARRAY,
+        GLOBAL_NOT_BOOL,
+        AMOUNT_NOT_NEGATABLE,
+        USER_VARIABLE_NOT_NUMERIC,
+        USER_LOGIN_UNSET,
+        USER_LOGIN_EMPTY,
+        USER_NOT_IDENTIFIABLE,
+        LOOP_ITERATION_LIMIT,
+        LOOP_ITERATIONS_UNRECORDED,
+        SUBSTRING_START_OUT_OF_RANGE,
+        SUBSTRING_END_OUT_OF_RANGE,
+        SUBSTRING_START_AFTER_END,
+        TIME_OUT_OF_RANGE,
+        TIME_PATTERN_INVALID,
+        TIME_TEXT_UNREADABLE,
+        SEARCH_PATTERN_INVALID,
+        EXPRESSION_UNDEFINED_VARIABLES,
+        EXPRESSION_FAILED,
+        URL_NOT_HTTP,
+        SCRIPT_NOT_FOUND,
+        SCRIPT_FAILED,
+        INLINE_SCRIPT_FAILED,
+        SCRIPT_PANICKED,
+        REGEX_INVALID,
+        ENTRY_WITHOUT_VALUE,
+        RANDOM_MAX_BELOW_MIN,
+        RANDOM_RANGE_TOO_WIDE,
+        WEIGHT_NOT_A_NUMBER,
+        WEIGHT_COUNT_MISMATCH,
+        WEIGHTS_UNUSABLE,
+        OUTPUT_NOT_CONVERTIBLE,
+    ],
+    en_ftl: include_str!("../../locales/en/core/steps.ftl"),
+    uk_ftl: include_str!("../../locales/uk/core/steps.ftl"),
+};
 
 fn verbatim(text: impl Into<String>) -> VerbatimText {
     VerbatimText::new(text)

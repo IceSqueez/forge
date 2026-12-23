@@ -11,7 +11,7 @@ mod test_support;
 pub use donations::{
     DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
 };
-pub use message_catalog::CORE_MESSAGES;
+pub use message_catalog::CORE_MESSAGE_CATALOGS;
 pub use overlays::chat_avatars::{
     ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar, WAITING_AVATARS_CAPACITY,
 };

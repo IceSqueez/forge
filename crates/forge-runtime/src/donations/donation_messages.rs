@@ -1,13 +1,22 @@
-use forge_types::{MessageCode, MessageRef};
+use forge_types::{MessageCatalog, MessageCode, MessageRef};
 
 const CORE_NAMESPACE: &str = "core";
 
-pub(crate) const TEST_DONATION_NOT_ANNOUNCED: MessageCode =
+const TEST_DONATION_NOT_ANNOUNCED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "test_donation_not_announced");
-pub(crate) const CURRENCY_INVALID: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "currency_invalid");
-pub(crate) const AMOUNT_INVALID: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "amount_invalid");
+const CURRENCY_INVALID: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "currency_invalid");
+const AMOUNT_INVALID: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "amount_invalid");
+
+pub(crate) const DONATION_MESSAGES: MessageCatalog = MessageCatalog {
+    namespace: CORE_NAMESPACE,
+    codes: &[
+        TEST_DONATION_NOT_ANNOUNCED,
+        CURRENCY_INVALID,
+        AMOUNT_INVALID,
+    ],
+    en_ftl: include_str!("../../locales/en/core/donations.ftl"),
+    uk_ftl: include_str!("../../locales/uk/core/donations.ftl"),
+};
 
 pub(crate) fn currency_invalid() -> MessageRef {
     MessageRef::new(CURRENCY_INVALID)

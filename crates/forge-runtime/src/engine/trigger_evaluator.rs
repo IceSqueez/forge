@@ -2190,4 +2190,184 @@ mod tests {
             assert!(rig.window_is_open(), "a {label} run spent the window");
         }
     }
+
+    fn platform_line(platform: PlatformId, line: &str, badges: Vec<UserBadge>) -> Event {
+        let chat = chat_payload("someone", line, badges);
+        Event::new(
+            EventSource::from(platform),
+            "test.chat.message",
+            json!({
+                "line": line,
+                (ChatPayload::KEY): serde_json::to_value(&chat).unwrap(),
+            }),
+        )
+    }
+
+    fn echo_harness(platform: PlatformId) -> TriggerEvaluator {
+        decide_harness(CommandDescriptor {
+            source: EventSource::from(platform),
+            ..CommandDescriptor::command()
+        })
+        .1
+    }
+
+    fn broadcaster_only(ignore_bot_messages: bool) -> TriggerInstance {
+        let mut instance = instance_ignoring_bot_messages(ignore_bot_messages);
+        instance.permission_rung = PermissionRung::Broadcaster;
+        instance
+    }
+
+    fn fires_after(
+        evaluator: &mut TriggerEvaluator,
+        sends: &[Event],
+        instance: &TriggerInstance,
+        line: &Event,
+    ) -> bool {
+        for send in sends {
+            evaluator.authorship.observe(send);
+        }
+        evaluator.authorship.observe(line);
+        evaluator.decide(instance, line).is_some()
+    }
+
+    fn routed_send(text: &str) -> Event {
+        Event::child_of(
+            EventSource::Core,
+            forge_events::ChatSendRequest::KIND,
+            json!({ "message": text }),
+            EventId::new(),
+        )
+    }
+
+    fn direct_send(
+        platform: PlatformId,
+        text: &str,
+        sent_as: Option<forge_events::SenderRole>,
+    ) -> Event {
+        forge_events::ChatSendAttempt {
+            channel: platform.as_str().to_owned(),
+            message: text.to_owned(),
+            sent_as,
+        }
+        .into_event(EventSource::from(platform), Some(EventId::new()))
+    }
+
+    #[tokio::test]
+    async fn a_viewer_line_forge_echoes_never_reaches_a_broadcaster_only_command() {
+        for platform in PlatformId::ALL {
+            for send in [
+                routed_send(LINE),
+                direct_send(platform, LINE, Some(forge_events::SenderRole::Streamer)),
+            ] {
+                let mut evaluator = echo_harness(platform);
+                let echo = platform_line(platform, LINE, vec![UserBadge::Broadcaster]);
+
+                assert!(
+                    !fires_after(
+                        &mut evaluator,
+                        std::slice::from_ref(&send),
+                        &broadcaster_only(false),
+                        &echo
+                    ),
+                    "{platform:?} {}",
+                    send.kind
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_streamer_s_own_line_keeps_broadcaster_standing() {
+        for platform in PlatformId::ALL {
+            let composer = Event::new(
+                EventSource::Core,
+                forge_events::ChatSendRequest::KIND,
+                json!({ "message": LINE }),
+            );
+            for (label, sends) in [("nothing sent", vec![]), ("composer line", vec![composer])] {
+                let mut evaluator = echo_harness(platform);
+                let line = platform_line(platform, LINE, vec![UserBadge::Broadcaster]);
+
+                assert!(
+                    fires_after(&mut evaluator, &sends, &broadcaster_only(true), &line),
+                    "{platform:?} {label}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn forge_never_retriggers_itself_through_its_own_echo() {
+        for platform in PlatformId::ALL {
+            let mut evaluator = echo_harness(platform);
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            let echo = platform_line(platform, LINE, vec![UserBadge::Broadcaster]);
+
+            assert!(
+                !fires_after(&mut evaluator, &[routed_send(LINE)], &instance, &echo),
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_forge_echo_fires_with_everyone_standing_when_bot_messages_are_allowed() {
+        let mut evaluator = echo_harness(PlatformId::Kick);
+        let everyone = instance_ignoring_bot_messages(false);
+        let echo = platform_line(PlatformId::Kick, LINE, vec![UserBadge::Broadcaster]);
+
+        assert!(fires_after(
+            &mut evaluator,
+            &[routed_send(LINE)],
+            &everyone,
+            &echo
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_broadcaster_line_beside_an_open_bot_send_fires_with_everyone_standing() {
+        let bot_send = || {
+            direct_send(
+                PlatformId::Kick,
+                "welcome!",
+                Some(forge_events::SenderRole::Bot),
+            )
+        };
+        let line = || platform_line(PlatformId::Kick, LINE, vec![UserBadge::Broadcaster]);
+        let everyone = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+
+        let fired = (
+            fires_after(
+                &mut echo_harness(PlatformId::Kick),
+                &[bot_send()],
+                &everyone,
+                &line(),
+            ),
+            fires_after(
+                &mut echo_harness(PlatformId::Kick),
+                &[bot_send()],
+                &broadcaster_only(true),
+                &line(),
+            ),
+        );
+
+        assert_eq!(fired, (true, false));
+    }
+
+    #[tokio::test]
+    async fn a_line_that_may_be_forge_s_is_skipped_only_by_triggers_ignoring_bot_messages() {
+        let line = || platform_line(PlatformId::Kick, LINE, vec![]);
+        let send = || direct_send(PlatformId::Kick, LINE, Some(forge_events::SenderRole::Bot));
+
+        let fired = [true, false].map(|ignore| {
+            fires_after(
+                &mut echo_harness(PlatformId::Kick),
+                &[send()],
+                &instance_ignoring_bot_messages(ignore),
+                &line(),
+            )
+        });
+
+        assert_eq!(fired, [false, true]);
+    }
 }

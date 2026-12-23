@@ -130,3 +130,295 @@ fn chat_line(event: &Event) -> Option<ChatPayload> {
         .and_then(|value| ChatPayload::deserialize(value).ok())
         .filter(|chat| !chat.is_event)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forge_events::{ActingSender, SenderRole};
+    use forge_types::{AUTHOR_IS_CONNECTED_BOT_FIELD, ChatSegment, ModerationMarks};
+    use serde_json::json;
+
+    use super::*;
+
+    const ECHO: &str = "!scene ending";
+
+    fn chat_line_event(
+        platform: PlatformId,
+        message_id: &str,
+        text: &str,
+        badges: Vec<UserBadge>,
+    ) -> Event {
+        let chat = ChatPayload {
+            platform_msg_id: message_id.to_owned(),
+            author: "someone".to_owned(),
+            author_color: None,
+            segments: vec![ChatSegment::Text {
+                text: text.to_owned(),
+            }],
+            badges,
+            badge_images: Vec::new(),
+            is_event: false,
+            event_detail: None,
+            moderation: ModerationMarks::default(),
+        };
+        Event::new(
+            EventSource::from(platform),
+            "chat.message",
+            json!({ (ChatPayload::KEY): serde_json::to_value(&chat).unwrap() }),
+        )
+    }
+
+    fn broadcaster_line(platform: PlatformId, text: &str) -> Event {
+        chat_line_event(platform, "echo-id", text, vec![UserBadge::Broadcaster])
+    }
+
+    fn request(payload: serde_json::Value, caused_by: Option<EventId>) -> Event {
+        let mut event = Event::new(EventSource::Core, ChatSendRequest::KIND, payload);
+        event.caused_by = caused_by;
+        event
+    }
+
+    fn run_request(text: &str) -> Event {
+        request(json!({ "message": text }), Some(EventId::new()))
+    }
+
+    fn attempt(platform: PlatformId, text: &str, sent_as: Option<SenderRole>) -> Event {
+        ChatSendAttempt {
+            channel: platform.as_str().to_owned(),
+            message: text.to_owned(),
+            sent_as,
+        }
+        .into_event(EventSource::from(platform), Some(EventId::new()))
+    }
+
+    fn sent(
+        platform: PlatformId,
+        origin: &Event,
+        message_id: Option<&str>,
+        role: Option<SenderRole>,
+    ) -> Event {
+        ChatSent {
+            channel: platform.as_str().to_owned(),
+            message: ECHO.to_owned(),
+            reply_to_message_id: None,
+            sent_as: role.map(|role| ActingSender {
+                role,
+                login: "forge".to_owned(),
+            }),
+            message_id: message_id.map(str::to_owned),
+        }
+        .into_event(EventSource::from(platform), Some(origin.id))
+    }
+
+    fn author_after(sends: &[Event], line: &Event) -> ChatAuthor {
+        let mut authorship = ChatAuthorship::default();
+        for send in sends {
+            authorship.observe(send);
+        }
+        authorship.observe(line);
+        authorship.author_of(line)
+    }
+
+    #[test]
+    fn a_routed_or_direct_send_makes_its_broadcaster_badged_echo_forge_on_every_platform() {
+        for platform in PlatformId::ALL {
+            for send in [
+                run_request(ECHO),
+                attempt(platform, ECHO, Some(SenderRole::Streamer)),
+            ] {
+                assert_eq!(
+                    author_after(
+                        std::slice::from_ref(&send),
+                        &broadcaster_line(platform, ECHO)
+                    ),
+                    ChatAuthor::Forge,
+                    "{platform:?} {}",
+                    send.kind
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_targeted_request_opens_a_send_only_on_the_platform_it_names() {
+        let send = request(
+            json!({ "message": ECHO, "target": " Kick " }),
+            Some(EventId::new()),
+        );
+
+        let authors = PlatformId::ALL.map(|platform| {
+            author_after(
+                std::slice::from_ref(&send),
+                &broadcaster_line(platform, ECHO),
+            )
+        });
+
+        assert_eq!(
+            authors,
+            [
+                ChatAuthor::Audience,
+                ChatAuthor::Audience,
+                ChatAuthor::Forge
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_the_streamer_typed_themselves_keep_their_audience_standing() {
+        let composer = request(json!({ "message": ECHO }), None);
+        let whisper = request(
+            json!({ "message": ECHO, "whisper_to_login": "viewer" }),
+            Some(EventId::new()),
+        );
+        let mut from_a_platform = run_request(ECHO);
+        from_a_platform.source = EventSource::Twitch;
+
+        for (label, sends) in [
+            ("no send open", vec![]),
+            ("composer line", vec![composer]),
+            ("whisper", vec![whisper]),
+            ("request not from automation", vec![from_a_platform]),
+        ] {
+            assert_eq!(
+                author_after(&sends, &broadcaster_line(PlatformId::Twitch, ECHO)),
+                ChatAuthor::Audience,
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_role_a_delivery_reports_decides_who_can_claim_a_routed_send() {
+        let send = run_request(ECHO);
+        let delivered_as_bot = sent(PlatformId::Kick, &send, None, Some(SenderRole::Bot));
+
+        assert_eq!(
+            author_after(
+                &[send, delivered_as_bot],
+                &broadcaster_line(PlatformId::Kick, ECHO)
+            ),
+            ChatAuthor::PossiblyForge
+        );
+    }
+
+    #[test]
+    fn a_viewer_line_carrying_the_delivered_message_id_is_forge() {
+        let send = attempt(PlatformId::Twitch, ECHO, None);
+        let delivered = sent(
+            PlatformId::Twitch,
+            &send,
+            Some("tw-1"),
+            Some(SenderRole::Bot),
+        );
+        let echo = chat_line_event(PlatformId::Twitch, "tw-1", "reworded", vec![]);
+
+        assert_eq!(author_after(&[send, delivered], &echo), ChatAuthor::Forge);
+    }
+
+    #[test]
+    fn the_connected_bot_does_not_claim_a_send_the_streamer_made() {
+        let send = attempt(PlatformId::Twitch, ECHO, Some(SenderRole::Streamer));
+        let mut line = chat_line_event(PlatformId::Twitch, "b-1", ECHO, vec![]);
+        line.payload[AUTHOR_IS_CONNECTED_BOT_FIELD] = json!(true);
+        let mut authorship = ChatAuthorship::default();
+        authorship.observe(&send);
+        authorship.observe(&line);
+
+        let real = broadcaster_line(PlatformId::Twitch, ECHO);
+        authorship.observe(&real);
+
+        assert_eq!(authorship.author_of(&real), ChatAuthor::Forge);
+    }
+
+    #[test]
+    fn only_a_failure_that_says_nothing_was_delivered_closes_the_send() {
+        for (delivery, author) in [
+            (Some("not_delivered"), ChatAuthor::Audience),
+            (Some("unconfirmed"), ChatAuthor::Forge),
+            (None, ChatAuthor::Forge),
+        ] {
+            let send = attempt(PlatformId::Kick, ECHO, None);
+            let mut payload = json!({ "channel": "kick", "error": "x" });
+            if let Some(delivery) = delivery {
+                payload["delivery"] = json!(delivery);
+            }
+            let failed = Event::child_of(EventSource::Kick, ChatSendFailed::KIND, payload, send.id);
+
+            assert_eq!(
+                author_after(&[send, failed], &broadcaster_line(PlatformId::Kick, ECHO)),
+                author,
+                "{delivery:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_from_the_connected_bot_is_forge_with_nothing_sent() {
+        let mut line = chat_line_event(PlatformId::Twitch, "b-1", "hello", vec![]);
+        line.payload[AUTHOR_IS_CONNECTED_BOT_FIELD] = json!(true);
+
+        assert_eq!(author_after(&[], &line), ChatAuthor::Forge);
+    }
+
+    #[test]
+    fn a_rehearsed_echo_neither_counts_as_forge_nor_uses_up_the_send() {
+        let mut test_marked = broadcaster_line(PlatformId::Kick, ECHO);
+        test_marked.mark_test_in_object_payload();
+        let mut replayed = broadcaster_line(PlatformId::Kick, ECHO);
+        replayed.replay = true;
+        for rehearsal in [test_marked, replayed] {
+            let mut authorship = ChatAuthorship::default();
+            authorship.observe(&attempt(PlatformId::Kick, ECHO, None));
+
+            authorship.observe(&rehearsal);
+            let rehearsed = authorship.author_of(&rehearsal);
+            let real = broadcaster_line(PlatformId::Kick, ECHO);
+            authorship.observe(&real);
+
+            assert_eq!(
+                (rehearsed, authorship.author_of(&real)),
+                (ChatAuthor::Audience, ChatAuthor::Forge)
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_send_whose_echo_never_arrives_stops_counting_after_five_minutes() {
+        for (wait, author) in [(300, ChatAuthor::Forge), (301, ChatAuthor::Audience)] {
+            let mut authorship = ChatAuthorship::default();
+            authorship.observe(&attempt(PlatformId::Kick, ECHO, None));
+
+            tokio::time::advance(Duration::from_secs(wait)).await;
+            let line = broadcaster_line(PlatformId::Kick, ECHO);
+            authorship.observe(&line);
+
+            assert_eq!(authorship.author_of(&line), author, "{wait} s");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_settled_send_stops_demoting_other_broadcaster_lines_after_its_grace() {
+        for (platform, grace) in [
+            (PlatformId::Twitch, 105),
+            (PlatformId::Kick, 105),
+            (PlatformId::YouTube, 145),
+        ] {
+            for (wait, author) in [
+                (grace, ChatAuthor::PossiblyForge),
+                (grace + 1, ChatAuthor::Audience),
+            ] {
+                let mut authorship = ChatAuthorship::default();
+                let send = attempt(platform, ECHO, None);
+                authorship.observe(&send);
+                authorship.observe(&sent(platform, &send, None, None));
+
+                tokio::time::advance(Duration::from_secs(wait)).await;
+                let line = broadcaster_line(platform, "!uptime");
+                authorship.observe(&line);
+
+                assert_eq!(authorship.author_of(&line), author, "{platform:?} {wait} s");
+            }
+        }
+    }
+}

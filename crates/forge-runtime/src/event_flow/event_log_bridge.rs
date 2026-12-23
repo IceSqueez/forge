@@ -1,8 +1,8 @@
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use crate::delivery::EVENT_TRAIL;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::EVENT_TRAIL;
 use forge_events::Delivery;
 use forge_events::Event;
 use forge_net::TaskOwner;

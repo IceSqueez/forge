@@ -48,7 +48,7 @@ pub use script::{
 };
 pub use source::{EventSource, UnknownEventSource};
 pub use timer::TimerTick;
-pub use trigger::CommandMatched;
+pub use trigger::{CommandMatched, TRIGGER_BLOCKED_KIND};
 pub use typed::TypedEvent;
 
 use std::fmt;

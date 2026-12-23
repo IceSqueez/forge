@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::policy::{FOLLOWING_LIFETIME, FollowTranslation, is_fresh};
-use crate::delivery::CriticalSubscription;
+use crate::event_flow::delivery::CriticalSubscription;
 use crate::event_flow::persist_batch::{FlushTicket, TicketInterruption, acknowledge};
 
 pub(super) const STORE_OP_TIMEOUT: Duration = Duration::from_secs(5);

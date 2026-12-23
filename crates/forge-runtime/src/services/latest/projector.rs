@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use forge_net::TaskOwner;
 
-use crate::delivery::LATEST_VALUES;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::LATEST_VALUES;
 use crate::services::latest::LatestValues;
 
 pub fn spawn_latest_projector(bus: &Arc<EventBus>, values: LatestValues, tasks: &TaskOwner) {

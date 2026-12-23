@@ -14,8 +14,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tracing::warn;
 
-use crate::delivery::NOTIFICATION_POLICY;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::NOTIFICATION_POLICY;
 use forge_events::{Delivery, EventSubscription};
 
 pub use intent::{ActionFailureNotice, NotificationIntent, NotificationIntents};

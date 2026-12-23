@@ -6,8 +6,8 @@ use forge_events::{Event, EventSource};
 use forge_net::TaskOwner;
 use forge_registry::chat_emote_codes;
 
-use crate::delivery::TWITCH_EMOTE_LEXICON;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::TWITCH_EMOTE_LEXICON;
 use forge_events::Delivery;
 
 pub(crate) const LEARNED_TWITCH_EMOTE_CAPACITY: usize = 4096;

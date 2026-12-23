@@ -13,8 +13,8 @@ use time::OffsetDateTime;
 use tokio::sync::watch;
 
 use crate::chat::chat_stream::{ChatRecord, ChatRecordMapper};
-use crate::delivery::CHAT_HISTORY;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::CHAT_HISTORY;
 use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier};
 use crate::event_flow::persist_batch::{BATCH_WRITE_TIMEOUT, BatchSink, MappedEvents, run_batched};
 

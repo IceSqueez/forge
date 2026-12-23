@@ -3,8 +3,8 @@ use std::sync::Arc;
 use forge_events::{LatestChanged, TypedEvent};
 use forge_net::TaskOwner;
 
-use crate::delivery::LATEST_OVERLAYS;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::LATEST_OVERLAYS;
 use crate::overlays::overlay_service::OverlayServiceHandle;
 use forge_events::Delivery;
 

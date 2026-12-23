@@ -4,8 +4,8 @@ use forge_events::Event;
 use forge_storage::{ViewerMessage, ViewerRepo};
 use forge_types::ChatViewer;
 
-use crate::delivery::VIEWER_TRACKER;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::VIEWER_TRACKER;
 use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier};
 use crate::event_flow::persist_batch::{BATCH_WRITE_TIMEOUT, BatchSink, MappedEvents, run_batched};
 

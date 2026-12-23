@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::delivery::{
+use crate::event_flow::delivery::{
     CriticalSink, CriticalSinks, CriticalSubscription, EVENT_LOG, LaneTable, UNNAMED_OBSERVER,
 };
 use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier, LossLedger, LossWatch};

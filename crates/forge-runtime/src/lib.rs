@@ -1,7 +1,6 @@
 mod chat;
 mod config;
 mod core_messages;
-pub mod delivery;
 mod engine;
 mod event_flow;
 mod integrations;
@@ -53,10 +52,14 @@ pub use engine::scheduled_runs::{
 };
 pub use engine::timer_scheduler::{TimerSchedulerHandle, spawn_timer_scheduler};
 pub use engine::trigger_evaluator::{
-    COMMAND_LINE_TARGET, TRIGGER_BLOCKED_KIND, TriggerEvaluatorHandle, spawn_trigger_evaluator,
+    COMMAND_LINE_TARGET, TriggerEvaluatorHandle, spawn_trigger_evaluator,
 };
 pub use engine::triggers::register_core_triggers;
 pub use event_flow::bus::{EventBus, EventBusConfig, EventHistory, EventStamp};
+pub use event_flow::delivery::{
+    CHAT_HISTORY, EVENT_LOG, EVENT_TRAIL, FOLLOW_KNOWLEDGE, LATEST_OVERLAYS, LATEST_VALUES,
+    RUN_HISTORY, TRIGGER_EVALUATOR, UNNAMED_OBSERVER, VIEWER_TRACKER,
+};
 pub use event_flow::delivery_loss::{ConsumerLoss, DeliveryTier, LossCount, LossWatch};
 pub use event_flow::error::BusError;
 pub use event_flow::event_log_bridge::spawn_event_log_bridge;

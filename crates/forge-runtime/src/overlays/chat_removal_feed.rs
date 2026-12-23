@@ -5,8 +5,8 @@ use forge_net::TaskOwner;
 use forge_overlay::RowRemoval;
 use forge_types::ChatModerationPayload;
 
-use crate::delivery::CHAT_OVERLAYS;
 use crate::event_flow::bus::EventBus;
+use crate::event_flow::delivery::CHAT_OVERLAYS;
 use crate::overlays::overlay_service::OverlayServiceHandle;
 
 pub fn spawn_chat_removal_feed(

@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::config::Config;
-use crate::delivery::CriticalSubscription;
+use crate::event_flow::delivery::CriticalSubscription;
 
 pub(crate) const BATCH_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 

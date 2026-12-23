@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_events::{CommandMatched, Event, EventSource, TypedEvent};
+use forge_events::{CommandMatched, Event, EventSource, TRIGGER_BLOCKED_KIND, TypedEvent};
 use forge_net::TaskOwner;
 use forge_registry::{
     COMMAND_PHRASE_KEY, ChatTriggerFamily, TriggerKindDescriptor, TriggerRegistry,
@@ -17,9 +17,9 @@ use serde::Deserialize;
 use serde_json::json;
 use tracing::{Level, debug, enabled, trace, warn};
 
-use crate::delivery::{CriticalSubscription, TRIGGER_EVALUATOR};
 use crate::engine::chat_authorship::{ChatAuthor, ChatAuthorship};
 use crate::engine::cooldown::{CooldownKey, CooldownMap};
+use crate::event_flow::delivery::{CriticalSubscription, TRIGGER_EVALUATOR};
 use crate::event_flow::event_log_bridge::identity_digest;
 use crate::services::catalog::{Catalog, CatalogSnapshot};
 use crate::{Config, EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
@@ -27,7 +27,6 @@ use crate::{Config, EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerReq
 const DECISION_TARGET: &str = "forge::trigger";
 
 pub const COMMAND_LINE_TARGET: &str = "forge::command";
-pub const TRIGGER_BLOCKED_KIND: &str = "trigger.blocked";
 
 const MAX_RESOLVED_EVENT_SHAPES: usize = 4096;
 

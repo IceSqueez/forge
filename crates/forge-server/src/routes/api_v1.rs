@@ -267,6 +267,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rest_event_history_reports_the_event_severity() {
+        let creds = bearer_creds("fg_tok");
+        let auth = AuthState::load(false, &*creds).await.expect("auth load");
+        let state = app_state_over(auth, creds, Arc::new(TestDataProvider::new()));
+        let mut warned = forge_events::Event::new(
+            forge_events::EventSource::Twitch,
+            "chat.send.fallback",
+            serde_json::json!({}),
+        );
+        warned.severity = forge_events::EventSeverity::Warning;
+        state.bus.publish(warned);
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local addr");
+        let (run_state_tx, _run_state_rx) = tokio::sync::watch::channel(true);
+        let (join, shutdown_tx) = crate::lifecycle::server::serve_on_with_shutdown(
+            listener,
+            state.clone(),
+            run_state_tx.clone(),
+        );
+        let handle = ServerHandle::new(join, shutdown_tx, state, addr, run_state_tx);
+
+        let body: serde_json::Value = reqwest::Client::new()
+            .get(format!("http://{addr}/api/v1/events"))
+            .header("Authorization", "Bearer fg_tok")
+            .send()
+            .await
+            .expect("request")
+            .json()
+            .await
+            .expect("json");
+
+        assert_eq!(body["events"][0]["severity"], "warning", "{body}");
+        handle.stop().await.expect("stop");
+    }
+
+    #[tokio::test]
     async fn get_info_with_bearer_returns_200_with_version() {
         let (handle, addr) = make_test_server(false, "fg_tok").await;
         let resp = reqwest::Client::new()

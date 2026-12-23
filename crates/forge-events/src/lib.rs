@@ -187,6 +187,25 @@ mod tests {
     }
 
     #[test]
+    fn an_event_without_a_severity_or_with_an_unknown_one_deserializes_as_neutral() {
+        let base = serde_json::json!({
+            "id": "01900000000000000000000000",
+            "source": "core",
+            "kind": "action.start",
+            "timestamp": "1970-01-01T00:00:00Z",
+            "payload": null,
+            "caused_by": null
+        });
+        let mut unknown = base.clone();
+        unknown["severity"] = serde_json::json!("catastrophic");
+
+        for json in [base, unknown] {
+            let event: Event = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(event.severity, EventSeverity::Neutral, "{json}");
+        }
+    }
+
+    #[test]
     fn a_rehearsal_is_a_replay_or_an_event_whose_payload_says_test_true() {
         use serde_json::json;
         for (replay, payload, expected) in [

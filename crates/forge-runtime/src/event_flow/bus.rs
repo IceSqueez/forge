@@ -1487,6 +1487,40 @@ mod tests {
         assert_eq!(replayed.data_origin, DataOrigin::Platform(PlatformId::Kick));
     }
 
+    #[tokio::test]
+    async fn replay_of_a_ring_held_event_keeps_its_severity() {
+        let bus = null_bus();
+        let mut sub = bus.subscribe();
+        let mut original = core_event("chat.send.failed");
+        original.severity = forge_events::EventSeverity::Warning;
+        let original_id = original.id;
+        bus.publish(original);
+        let _ = sub.recv().await.unwrap();
+
+        bus.replay_and_publish(original_id).await.unwrap();
+        let replayed = sub.recv().await.unwrap();
+
+        assert_eq!(replayed.severity, forge_events::EventSeverity::Warning);
+    }
+
+    #[tokio::test]
+    async fn replay_of_an_evicted_event_keeps_the_severity_stored_with_it() {
+        let (bus, backend) = backed_bus_with_caps(64, 1).await;
+        let mut sub = bus.subscribe();
+        let mut stored = core_event("script.failed");
+        stored.severity = forge_events::EventSeverity::Failure;
+        backend
+            .event_log_repo()
+            .insert_batch(&[std::sync::Arc::new(stored.clone())])
+            .await
+            .unwrap();
+
+        bus.replay_and_publish(stored.id).await.unwrap();
+        let replayed = sub.recv().await.unwrap();
+
+        assert_eq!(replayed.severity, forge_events::EventSeverity::Failure);
+    }
+
     fn at(unix_nanos: i128) -> OffsetDateTime {
         OffsetDateTime::from_unix_timestamp_nanos(unix_nanos).unwrap()
     }

@@ -550,6 +550,38 @@ mod tests {
         assert_eq!(events[0]["replay"], false);
     }
 
+    #[tokio::test]
+    async fn get_events_reports_each_event_severity_by_its_label() {
+        let ctx = make_ctx(false, false);
+        let mut failed = Event::new(EventSource::Core, "script.failed", serde_json::json!({}));
+        failed.severity = forge_events::EventSeverity::Failure;
+        ctx.services.bus.publish(failed);
+        ctx.services.bus.publish(Event::new(
+            EventSource::Core,
+            "timer.tick",
+            serde_json::json!({}),
+        ));
+
+        let resp = dispatch(get_events(None, None), &ctx).await;
+        let json = serialize_response_frame(&resp);
+
+        let severities: Vec<(&str, &str)> = json["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| {
+                (
+                    event["kind"].as_str().unwrap(),
+                    event["severity"].as_str().unwrap_or("<absent>"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            severities,
+            vec![("timer.tick", "neutral"), ("script.failed", "failure")]
+        );
+    }
+
     struct ScriptedHistory {
         channel: EventChannel,
         asked: std::sync::Mutex<Vec<(usize, Option<EventId>)>>,

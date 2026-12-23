@@ -564,6 +564,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_push_frame_carries_no_severity_even_for_a_failure_event() {
+        let mut event = Event::new(EventSource::Core, "script.failed", serde_json::json!({}));
+        event.severity = forge_events::EventSeverity::Failure;
+
+        let frame: serde_json::Value =
+            serde_json::from_str(&serialize_push(&event).expect("push frame")).expect("json");
+
+        assert_eq!(
+            (frame.get("severity"), frame["event"].get("severity")),
+            (None, None),
+            "{frame}"
+        );
+    }
+
     struct ChannelObserver(EventChannel);
 
     impl EventObserver for ChannelObserver {

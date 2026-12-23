@@ -413,6 +413,51 @@ mod tests {
         );
     }
 
+    #[derive(Serialize, serde::Deserialize)]
+    struct SceneOutcome {
+        failed: bool,
+    }
+
+    impl TypedEvent for SceneOutcome {
+        const KIND: &'static str = "scene.outcome";
+
+        fn severity(&self) -> EventSeverity {
+            if self.failed {
+                EventSeverity::Failure
+            } else {
+                EventSeverity::Positive
+            }
+        }
+    }
+
+    #[test]
+    fn the_declared_severity_reaches_the_built_event_with_and_without_a_cause() {
+        let cause = EventId::new();
+        let built: Vec<EventSeverity> = [
+            (true, None),
+            (true, Some(cause)),
+            (false, None),
+            (false, Some(cause)),
+        ]
+        .into_iter()
+        .map(|(failed, caused_by)| {
+            SceneOutcome { failed }
+                .into_event(EventSource::Obs, caused_by)
+                .severity
+        })
+        .collect();
+
+        assert_eq!(
+            built,
+            vec![
+                EventSeverity::Failure,
+                EventSeverity::Failure,
+                EventSeverity::Positive,
+                EventSeverity::Positive,
+            ]
+        );
+    }
+
     #[test]
     fn platform_data_erased_is_a_core_event_carrying_only_the_platform_id() {
         let event = PlatformDataErased {

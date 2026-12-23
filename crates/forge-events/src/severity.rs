@@ -46,3 +46,22 @@ impl<'de> Deserialize<'de> for EventSeverity {
         Ok(Self::from_label(&raw))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_severity_round_trips_through_its_serialized_label() {
+        for severity in [
+            EventSeverity::Neutral,
+            EventSeverity::Positive,
+            EventSeverity::Warning,
+            EventSeverity::Failure,
+        ] {
+            let wire = serde_json::to_value(severity).unwrap();
+            let back: EventSeverity = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(back, severity, "{wire}");
+        }
+    }
+}

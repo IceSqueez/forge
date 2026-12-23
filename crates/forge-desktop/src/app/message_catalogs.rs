@@ -154,6 +154,7 @@ mod tests {
 
     const GOOD_CODES: &[MessageCode] = &[MessageCode::from_static("alpha", "one")];
     const OTHER_CODES: &[MessageCode] = &[MessageCode::from_static("beta", "one")];
+    const SECOND_ALPHA_CODES: &[MessageCode] = &[MessageCode::from_static("alpha", "two")];
     const DUPLICATE_CODES: &[MessageCode] = &[
         MessageCode::from_static("alpha", "one"),
         MessageCode::from_static("alpha", "one"),
@@ -307,9 +308,50 @@ mod tests {
         assert_eq!(
             catalog_problems(
                 &[],
-                &[catalog("alpha", GOOD_CODES), catalog("alpha", GOOD_CODES)]
+                &[
+                    catalog("alpha", GOOD_CODES),
+                    catalog("alpha", SECOND_ALPHA_CODES)
+                ]
             ),
             vec![CatalogProblem::DuplicateNamespace("alpha")]
+        );
+    }
+
+    #[test]
+    fn an_owning_catalog_using_a_shared_namespace_is_reported() {
+        assert_eq!(
+            catalog_problems(
+                &[catalog("alpha", GOOD_CODES)],
+                &[catalog("alpha", SECOND_ALPHA_CODES)]
+            ),
+            vec![CatalogProblem::DuplicateNamespace("alpha")]
+        );
+    }
+
+    #[test]
+    fn catalogs_sharing_a_namespace_inside_the_shared_list_have_no_problems() {
+        assert_eq!(
+            catalog_problems(
+                &[
+                    catalog("alpha", GOOD_CODES),
+                    catalog("alpha", SECOND_ALPHA_CODES)
+                ],
+                &[]
+            ),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn a_code_declared_by_two_shared_catalogs_is_reported() {
+        assert_eq!(
+            catalog_problems(
+                &[catalog("alpha", GOOD_CODES), catalog("alpha", GOOD_CODES)],
+                &[]
+            ),
+            vec![CatalogProblem::DuplicateCode(MessageCode::from_static(
+                "alpha", "one"
+            ))]
         );
     }
 

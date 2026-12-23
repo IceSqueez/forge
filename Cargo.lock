@@ -3394,6 +3394,7 @@ dependencies = [
 name = "forge-types"
 version = "0.7.9"
 dependencies = [
+ "forge-types",
  "jiff 1.1.1",
  "serde",
  "serde_json",

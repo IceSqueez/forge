@@ -19,7 +19,7 @@ pub struct TriggerWiring {
     pub instance: Option<TriggerInstance>,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait TriggerInstanceRepo: Send + Sync {
     async fn list_all(&self) -> Result<Vec<TriggerInstance>, StorageError>;

@@ -26,7 +26,7 @@ use forge_types::{Action, ActionId, EventId, PlatformId, TriggerConfig};
 pub(crate) use actions_screen::{ActionsRepos, actions_deps, actions_screen};
 pub(crate) use forge_host::test_support::{
     GatedSchedule, ReadFault, RecordingSink, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED,
-    SettingWrite, StubActions, StubEventLog, StubHistory, StubOverlays, TestBackend, alive_tasks,
+    SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend, alive_tasks,
     default_twitch_bot, every_registry_entry, gated_running_schedule,
     gated_running_schedule_sharing, install_tracing_interest_floor, keyless_enabled_schedule,
     neutral_pipeline_config, overlay_definition, overlay_named, pump, pump_until, runtime,
@@ -36,6 +36,7 @@ pub(crate) use forge_host::test_support::{
     test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
     writes_to, yield_until,
 };
+pub(crate) use forge_runtime::NullEventLogRepo;
 pub(crate) use memory_scripts::MemoryScripts;
 
 pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::RuntimeHandles {
@@ -450,7 +451,7 @@ pub(crate) fn held_queue_scheduler(
 ) -> forge_runtime::QueueSchedulerHandle {
     rt.block_on(async {
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
@@ -1162,7 +1163,7 @@ where
 pub(crate) fn quiet_bus(rt: &tokio::runtime::Runtime) -> Arc<EventBus> {
     rt.block_on(async {
         EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         )
     })

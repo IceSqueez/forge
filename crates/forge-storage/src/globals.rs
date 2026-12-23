@@ -19,7 +19,7 @@ pub struct GlobalEntry {
     pub last_modified: OffsetDateTime,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait GlobalsRepo: Send + Sync {
     async fn get(&self, name: &str) -> Result<Option<Variant>, StorageError>;

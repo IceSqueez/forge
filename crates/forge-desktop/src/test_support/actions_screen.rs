@@ -10,7 +10,7 @@ use forge_storage::{
 };
 use gpui::Context;
 
-use super::{StubEventLog, StubHistory, StubOverlays, stub_action_engine};
+use super::{NullEventLogRepo, StubHistory, StubOverlays, stub_action_engine};
 use crate::automation::actions_screen::{ActionsDeps, ScreenActionsView};
 
 pub(crate) struct ActionsRepos {
@@ -34,7 +34,7 @@ pub(crate) fn actions_deps(rt: &tokio::runtime::Runtime, repos: ActionsRepos) ->
     ));
     let (bus, scheduler) = rt.block_on(async {
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let engine = stub_action_engine(Arc::clone(&bus));

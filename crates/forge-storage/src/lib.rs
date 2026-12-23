@@ -23,7 +23,7 @@ mod script;
 pub mod settings;
 mod sign_out_intent;
 mod soundboard;
-#[cfg(feature = "settings-test-support")]
+#[cfg(feature = "test-support")]
 pub mod test_support;
 mod transit;
 mod trigger_instance;
@@ -150,49 +150,49 @@ pub use user_globals::{UserGlobalEntry, UserGlobalKey, UserGlobalViewer, UserGlo
 pub use viewer::{Viewer, ViewerMessage, ViewerRepo};
 pub use voice_aliases::VoiceAliasRepo;
 
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use ban_ledger::MockBanLedgerRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use donation::MockDonationRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use follow_knowledge::MockFollowKnowledgeRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use latest_value::MockLatestValueRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use media::MockMediaRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use overlay::MockOverlayRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use scheduled_run::MockScheduledRunRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use trigger_instance::MockTriggerInstanceRepo;
 
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use action::MockActionRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use chat_history::MockChatHistoryRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use event_log::MockEventLogRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use globals::MockGlobalsRepo;
 pub use globals::{append_bounded, remove_matching, type_mismatch};
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use history::MockHistoryRepo;
 pub use media::AcceptedMedia;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use queue::MockQueueRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use realtime_connection::MockRealtimeConnectionRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use script::MockScriptRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use soundboard::MockSoundboardClipsRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use tts_filters::MockTtsFiltersRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use user_globals::MockUserGlobalsRepo;
 pub use user_globals::incremented;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use viewer::MockViewerRepo;
-#[cfg(feature = "test-mocks")]
+#[cfg(feature = "test-support")]
 pub use voice_aliases::MockVoiceAliasRepo;

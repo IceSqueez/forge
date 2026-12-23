@@ -38,10 +38,11 @@ ulid = { workspace = true }
 test-support = []
 
 [dev-dependencies]
+forge-types = { path = "../forge-types", features = ["test-support"] }
 async-trait = { workspace = true }
 forge-events = { path = "../forge-events" }
-forge-storage = { path = "../forge-storage", features = ["settings-test-support"] }
-forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["settings-test-support", "test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 forge-transfer = { path = ".", features = ["test-support"] }
 sqlx = { workspace = true }
 tempfile = { workspace = true }

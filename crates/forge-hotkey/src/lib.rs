@@ -18,7 +18,7 @@ mod quick_actions;
 mod registrations;
 pub(crate) mod status;
 pub(crate) mod supervisor;
-#[cfg(feature = "testing")]
+#[cfg(feature = "test-support")]
 pub mod testing;
 mod triggers;
 mod view;

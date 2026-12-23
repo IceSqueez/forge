@@ -191,7 +191,7 @@ impl Default for TtsPipelineSettings {
     }
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait TtsFiltersRepo: Send + Sync {
     async fn list_rules(&self) -> Result<Vec<FilterRule>, StorageError>;

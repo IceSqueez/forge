@@ -103,7 +103,7 @@ pub fn unique_overlay_id(base: &str, is_taken: impl Fn(&OverlayId) -> bool) -> O
     candidate
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait OverlayRepo: Send + Sync {
     async fn list(&self) -> Result<Vec<OverlayDefinition>, StorageError>;

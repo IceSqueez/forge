@@ -18,13 +18,6 @@ pub struct RowClasses {
     pub disclosure: SettingDisclosure,
 }
 
-impl RowClasses {
-    pub const FAIL_CLOSED: Self = Self {
-        portability: SettingPortability::MachineLocal,
-        disclosure: SettingDisclosure::Withheld,
-    };
-}
-
 impl From<&SettingSpec> for RowClasses {
     fn from(spec: &SettingSpec) -> Self {
         Self {

@@ -195,7 +195,7 @@ mod quick_action_bridge {
     use super::*;
     use crate::integrations::twitch_bot_presence::TwitchBotPresence;
     use crate::integrations::twitch_bot_section::StreamerSignInRequested;
-    use crate::test_support::{StubEventLog, StubHistory, runtime, test_backend};
+    use crate::test_support::{NullEventLogRepo, StubHistory, runtime, test_backend};
     use forge_components::Presentation;
     use forge_platform_core::HealthDelta;
     use forge_platform_core::HealthMetricId;
@@ -437,7 +437,7 @@ mod quick_action_bridge {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         });
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
@@ -954,7 +954,7 @@ mod quick_action_bridge {
         let view = open_detail(cx, &rt, object);
         let (backend, _writes) = test_backend();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let bot = crate::test_support::default_twitch_bot(
@@ -1647,7 +1647,7 @@ mod sign_out {
         let bot = crate::test_support::default_twitch_bot(
             backend.credentials_repo(),
             EventBus::new(
-                Arc::new(crate::test_support::StubEventLog),
+                Arc::new(crate::test_support::NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ) as Arc<dyn EventPublisher>,
         );

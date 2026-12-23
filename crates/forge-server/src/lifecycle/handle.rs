@@ -236,6 +236,7 @@ impl ServerHandle {
         state.auth.regenerate(state.credentials.as_ref()).await
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn reads_require_auth(&self) -> bool {
         self.auth.reads_required()
     }

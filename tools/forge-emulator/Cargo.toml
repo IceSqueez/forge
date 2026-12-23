@@ -75,8 +75,8 @@ forge-events = { path = "../../crates/forge-events", features = ["test-support"]
 forge-net = { path = "../../crates/forge-net", features = ["test-support"] }
 async-trait = { version = "0.1" }
 axum = { version = "0.8", features = ["ws"] }
-forge-storage = { path = "../../crates/forge-storage", features = ["test-mocks", "settings-test-support"] }
-forge-storage-sqlite = { path = "../../crates/forge-storage-sqlite", features = ["settings-test-support", "test-support"] }
+forge-storage = { path = "../../crates/forge-storage", features = ["test-support"] }
+forge-storage-sqlite = { path = "../../crates/forge-storage-sqlite", features = ["test-support"] }
 tempfile = { version = "3.27" }
 time = { version = "0.3", features = ["macros"] }
 tokio = { version = "1.54", features = ["test-util"] }

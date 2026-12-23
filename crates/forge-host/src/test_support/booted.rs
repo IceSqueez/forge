@@ -11,7 +11,7 @@ use std::time::Duration;
 use forge_audio::{AudioError, AudioSink, AudioSinkFactory};
 use forge_platform_core::{EndpointSurface, IntegrationDeclaration, PlatformEndpoints};
 use forge_storage::{DataProvider, SettingsRepo, set_integration_enabled, write_setting};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{OutputDevice, Secret, Shared};
 use tokio::runtime::Builder;
 
@@ -143,9 +143,12 @@ fn database_url() -> String {
 
 pub async fn open_store() -> Arc<dyn DataProvider> {
     Arc::new(
-        SqliteBackend::open(&database_url(), &forge_paths::AppPaths::resolve())
-            .await
-            .unwrap(),
+        SqliteBackend::open(OpenConfig::app_data(
+            &database_url(),
+            &forge_paths::AppPaths::resolve(),
+        ))
+        .await
+        .unwrap(),
     )
 }
 

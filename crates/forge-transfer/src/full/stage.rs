@@ -59,6 +59,7 @@ impl StagedRestore {
         self.payload_dir().join(DATABASE_FILE_NAME)
     }
 
+    #[cfg(feature = "test-support")]
     pub fn credentials_key_file(&self) -> Option<PathBuf> {
         Some(self.payload_dir().join(CREDENTIALS_KEY_FILE_NAME)).filter(|key| key.is_file())
     }

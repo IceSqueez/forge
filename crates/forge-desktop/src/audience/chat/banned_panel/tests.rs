@@ -37,7 +37,7 @@ use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::unavailable_builtin::unavailable_builtin;
 use crate::shared::repo_failure::RepoFailure;
 use crate::test_support::{
-    ClickArea, StubActions, StubEventLog, click_outside_the_list, click_until, open_under_root,
+    ClickArea, NullEventLogRepo, StubActions, click_outside_the_list, click_until, open_under_root,
     runtime, switch_lifecycle,
 };
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
@@ -173,7 +173,7 @@ pub(crate) fn engine_with(registry: SubActionRegistry) -> ActionEngineHandle {
     history.expect_save().returning(|_| Ok(()));
     spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         ),
         catalog: crate::test_support::stub_catalog(),
@@ -659,7 +659,7 @@ fn a_burst_of_ban_events_relists_the_platform_once_after_the_quiet_debounce(
 ) {
     let rt = runtime();
     let bus = EventBus::new(
-        Arc::new(StubEventLog),
+        Arc::new(NullEventLogRepo),
         forge_runtime::EventBusConfig::default(),
     );
     let twitch = FakeBans::answering(Vec::new());
@@ -694,7 +694,7 @@ fn a_burst_of_ban_events_relists_the_platform_once_after_the_quiet_debounce(
 fn events_that_are_not_twitch_ban_changes_never_relist_twitch(cx: &mut TestAppContext) {
     let rt = runtime();
     let bus = EventBus::new(
-        Arc::new(StubEventLog),
+        Arc::new(NullEventLogRepo),
         forge_runtime::EventBusConfig::default(),
     );
     let twitch = FakeBans::answering(Vec::new());
@@ -720,7 +720,7 @@ fn an_erasure_drops_that_platforms_listed_bans_and_leaves_other_platforms_alone(
 ) {
     let rt = runtime();
     let bus = EventBus::new(
-        Arc::new(StubEventLog),
+        Arc::new(NullEventLogRepo),
         forge_runtime::EventBusConfig::default(),
     );
     let twitch = FakeBans::answering(vec![
@@ -991,7 +991,7 @@ fn with_bus(
     sources: &[(IntegrationId, Option<Arc<FakeBans>>)],
 ) -> (Entity<BannedPanel>, Arc<EventBus>) {
     let bus = EventBus::new(
-        Arc::new(StubEventLog),
+        Arc::new(NullEventLogRepo),
         forge_runtime::EventBusConfig::default(),
     );
     let mut mount = Mount::over(registry_with(sources));

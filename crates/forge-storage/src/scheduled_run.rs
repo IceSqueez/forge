@@ -156,7 +156,7 @@ pub struct ScheduledRunPlacement {
     pub superseded: Option<ScheduledRunId>,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait ScheduledRunRepo: Send + Sync {
     async fn schedule(

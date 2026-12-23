@@ -9,7 +9,7 @@ use forge_storage::settings::core_settings::SERVER_OVERLAY_ROOT;
 use forge_storage::{
     DATABASE_FILE_NAME, DataProvider, OverlayConfig, OverlayDefinition, OverlayId, write_setting,
 };
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_transfer::{
     PackExportRequest, PackImportPlan, PackMetadata, StagedPack, plan_pack_import,
     resolve_pack_closure, stage_pack, write_pack,
@@ -18,7 +18,7 @@ use forge_types::{Action, ActionId, Queue, QueueId};
 use tempfile::TempDir;
 use ulid::Ulid;
 
-use super::{STORAGE_KEY, StubEventLog};
+use super::{NullEventLogRepo, STORAGE_KEY};
 use crate::data_flows::pack_services::PackServices;
 
 pub(crate) const PACK_NAME: &str = "Alerts pack";
@@ -54,10 +54,13 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
     rt.block_on(async {
         let dir = tempfile::tempdir().unwrap();
         let url = format!("sqlite://{}", dir.path().join(DATABASE_FILE_NAME).display());
-        let backend =
-            SqliteBackend::open_for_test(&url, STORAGE_KEY, dir.path().join(MEDIA_DIR_NAME), None)
-                .await
-                .unwrap();
+        let backend = SqliteBackend::open(OpenConfig::fixed_key(
+            &url,
+            STORAGE_KEY,
+            dir.path().join(MEDIA_DIR_NAME),
+        ))
+        .await
+        .unwrap();
         std::fs::write(dir.path().join(CREDENTIALS_KEY_FILE_NAME), STORAGE_KEY).unwrap();
         let provider: Arc<dyn DataProvider> = Arc::new(backend);
         let overlay_root = dir.path().join(OVERLAYS_DIR_NAME);
@@ -72,7 +75,7 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
         register_builtin_kinds(&mut kinds).unwrap();
         let kinds = Arc::new(kinds);
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let overlays = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {

@@ -40,12 +40,12 @@ impl SettingsCatalog {
         Ok(())
     }
 
-    #[cfg(feature = "settings-test-support")]
+    #[cfg(feature = "test-support")]
     pub fn specs(&self) -> &[SettingSpec] {
         &self.specs
     }
 
-    #[cfg(feature = "settings-test-support")]
+    #[cfg(feature = "test-support")]
     pub fn spec_of(&self, stored_key: &str) -> Option<&SettingSpec> {
         self.find_spec(stored_key)
     }

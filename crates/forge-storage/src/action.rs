@@ -26,7 +26,7 @@ pub struct ActionTelemetry {
     pub errors_7d: u64,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait ActionRepo: Send + Sync {
     async fn list(&self) -> Result<Vec<Action>, StorageError>;

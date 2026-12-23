@@ -9,7 +9,7 @@ use forge_storage::{
     CredentialId, DATABASE_FILE_NAME, DataProvider, MediaBlobId, MediaReferrer, MediaReferrerKind,
     OverlayId, ScriptRecord, ScriptRepo, StoredClip, clip_source_referrer,
 };
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_transfer::ClosureRegistries;
 use forge_types::{
     Action, ActionId, ClipId, ExecutionMode, OutputDevice, PermissionRung, PlatformScope, Queue,
@@ -33,7 +33,7 @@ pub const OVERRIDE_FILE: &str = "custom.css";
 pub const OVERRIDE_BYTES: &[u8] = b"body { color: red; }";
 pub const OGG: &[u8] = b"OggS\x00\x02\x00\x00ding";
 pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dicon";
-pub const TRIGGER_KIND: &str = "script.event.custom";
+const TRIGGER_KIND: &str = "script.event.custom";
 pub const SCENE: &str = "Live";
 pub const SCENE_STEP: &str = "obs.scene.set_preview";
 pub const HTTP_STEP: &str = "core.http.get";
@@ -84,10 +84,13 @@ impl Store {
     pub async fn open() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let url = format!("sqlite://{}", dir.path().join(DATABASE_FILE_NAME).display());
-        let backend =
-            SqliteBackend::open_for_test(&url, STORAGE_KEY, dir.path().join(MEDIA_DIR_NAME), None)
-                .await
-                .unwrap();
+        let backend = SqliteBackend::open(OpenConfig::fixed_key(
+            &url,
+            STORAGE_KEY,
+            dir.path().join(MEDIA_DIR_NAME),
+        ))
+        .await
+        .unwrap();
         std::fs::write(dir.path().join(CREDENTIALS_KEY_FILE_NAME), STORAGE_KEY).unwrap();
         let sqlite = Arc::new(backend);
         Self {

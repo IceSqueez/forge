@@ -27,13 +27,14 @@ impl OverlayTokenState {
     pub(crate) async fn load(creds: &dyn CredentialsRepo) -> Result<Self, ServerError> {
         let id = CredentialId::new(SERVER_OVERLAY_TOKEN_CREDENTIAL_ID);
         let token = load_or_issue(creds, &id, OVERLAY_TOKEN_PREFIX, generate_overlay_token).await?;
-        Ok(Self::with_token(
-            token,
-            settings::HTTP_OVERLAY_REQUIRE_TOKEN.codec().default,
-        ))
+        Ok(Self {
+            token: ArcSwap::from_pointee(Secret::new(token)),
+            required: AtomicBool::new(settings::HTTP_OVERLAY_REQUIRE_TOKEN.codec().default),
+        })
     }
 
-    pub(crate) fn with_token(token: String, required: bool) -> Self {
+    #[cfg(test)]
+    pub(crate) fn for_test(token: String, required: bool) -> Self {
         Self {
             token: ArcSwap::from_pointee(Secret::new(token)),
             required: AtomicBool::new(required),

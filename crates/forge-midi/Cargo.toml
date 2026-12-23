@@ -11,7 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [features]
-testing = []
+test-support = []
 
 [dependencies]
 forge-events = { path = "../forge-events" }
@@ -33,5 +33,5 @@ tracing = { workspace = true }
 [dev-dependencies]
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
-forge-midi = { path = ".", features = ["testing"] }
+forge-midi = { path = ".", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

@@ -15,14 +15,12 @@ test-support = [
   "dep:forge-tts-pipeline",
   "dep:tempfile",
   "dep:tracing-subscriber",
-  "forge-hotkey/testing",
-  "forge-storage-sqlite/settings-test-support",
+  "forge-hotkey/test-support",
   "forge-storage-sqlite/test-support",
   "forge-net/test-support",
   "forge-runtime/test-support",
   "forge-server/test-support",
-  "forge-storage/test-mocks",
-  "forge-storage/settings-test-support",
+  "forge-storage/test-support",
 ]
 
 [dependencies]
@@ -77,11 +75,11 @@ forge-platform-youtube = { path = "../forge-platform-youtube", features = ["test
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-speak-queue = { path = "../forge-speak-queue", features = ["test-support"] }
 forge-host = { path = ".", features = ["test-support"] }
-forge-hotkey = { path = "../forge-hotkey", features = ["testing"] }
+forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
 forge-net = { path = "../forge-net", features = ["test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
-forge-storage = { path = "../forge-storage", features = ["test-mocks", "settings-test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-tts-pipeline = { path = "../forge-tts-pipeline" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

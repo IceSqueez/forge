@@ -34,6 +34,7 @@ impl MessageCatalog {
         Ok(())
     }
 
+    #[cfg(feature = "test-support")]
     pub fn ftl_keys(&self) -> impl Iterator<Item = String> {
         self.codes.iter().map(MessageCode::ftl_key)
     }

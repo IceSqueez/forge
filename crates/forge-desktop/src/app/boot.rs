@@ -15,7 +15,7 @@ use forge_storage::{
     CredentialsKeyLoss, DataProvider, DatabaseFileSchema, Language, SettingsCatalog, SettingsRepo,
     StorageError, read_setting, read_setting_or_default, write_setting,
 };
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::Shared;
 
 use crate::app::interface_zoom::INTERFACE_ZOOM;
@@ -205,7 +205,12 @@ async fn open_backend() -> Result<Arc<dyn DataProvider>, BootFailure> {
         });
     }
     let url = sqlite_url(&db_path);
-    match SqliteBackend::open(&url, crate::app::app_paths::app_paths()).await {
+    match SqliteBackend::open(OpenConfig::app_data(
+        &url,
+        crate::app::app_paths::app_paths(),
+    ))
+    .await
+    {
         Ok(backend) => Ok(Arc::new(backend) as Arc<dyn DataProvider>),
         Err(e) => {
             let err: StorageError = e.into();

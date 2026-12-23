@@ -131,7 +131,7 @@ impl AuthState {
     pub(crate) fn for_test(auth_required_for_reads: bool, token: impl Into<String>) -> Arc<Self> {
         Arc::new(Self::with_tokens(
             token.into(),
-            OverlayTokenState::with_token(
+            OverlayTokenState::for_test(
                 crate::access::overlay_token::generate_overlay_token(),
                 false,
             ),

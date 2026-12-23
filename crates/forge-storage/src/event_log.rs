@@ -8,7 +8,7 @@ use crate::settings::core_settings;
 use crate::settings::typed::{read_setting, write_setting};
 use crate::{PLATFORM_DATA_RETENTION_DAYS, SettingsRepo, StorageError};
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait EventLogRepo: Send + Sync {
     async fn insert(&self, event: &Event) -> Result<(), StorageError>;

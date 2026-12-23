@@ -9,8 +9,6 @@ mod error;
 mod protocol;
 pub mod settings;
 
-#[cfg(test)]
-pub mod test_helpers;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 

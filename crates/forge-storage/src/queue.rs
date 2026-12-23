@@ -3,7 +3,7 @@ use forge_types::{Queue, QueueId};
 
 use crate::StorageError;
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait QueueRepo: Send + Sync {
     async fn list(&self) -> Result<Vec<Queue>, StorageError>;

@@ -74,7 +74,7 @@ impl UserGlobalKey {
     }
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait UserGlobalsRepo: Send + Sync {
     async fn get(&self, key: &UserGlobalKey) -> Result<Option<Variant>, StorageError>;

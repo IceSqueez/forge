@@ -11,7 +11,7 @@ pub struct StoredDonation {
     pub announced_at: Option<OffsetDateTime>,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait DonationRepo: Send + Sync {
     async fn insert_if_new(

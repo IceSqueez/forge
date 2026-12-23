@@ -14,8 +14,7 @@ workspace = true
 test-support = [
   "dep:forge-registry",
   "forge-runtime/test-support",
-  "forge-storage/settings-test-support",
-  "forge-storage/test-mocks",
+  "forge-storage/test-support",
 ]
 
 [dependencies]
@@ -46,7 +45,7 @@ forge-net = { path = "../forge-net" }
 forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
 forge-registry = { path = "../forge-registry" }
 tokio-tungstenite = { workspace = true }
-forge-storage = { path = "../forge-storage", features = ["test-mocks", "settings-test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
 futures-util = { workspace = true }
 reqwest = { workspace = true }
 tempfile = { workspace = true }

@@ -292,7 +292,7 @@ async fn select_and_start(
     publisher: Arc<dyn EventPublisher>,
     main_thread: MainThreadLink,
 ) -> Arc<HotkeyClient> {
-    #[cfg(feature = "testing")]
+    #[cfg(feature = "test-support")]
     if main_thread.is_offline() {
         return HotkeyClient::start(
             config,

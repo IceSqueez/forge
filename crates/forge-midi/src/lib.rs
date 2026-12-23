@@ -18,7 +18,7 @@ mod runners;
 mod sink;
 mod status;
 pub(crate) mod supervisor;
-#[cfg(any(test, feature = "testing"))]
+#[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 mod triggers;
 pub mod vocabulary;

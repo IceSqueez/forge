@@ -2,9 +2,14 @@
 use std::ops::Deref;
 use std::path::Path;
 
+use forge_storage::{ActionTelemetry, StorageError};
+use forge_types::ActionId;
 use tempfile::TempDir;
+use time::OffsetDateTime;
 
-use crate::SqliteBackend;
+use crate::error::SqliteStorageError;
+use crate::repos::action::SqliteActionRepo;
+use crate::{OpenConfig, SqliteBackend};
 
 pub const TEST_KEY: [u8; 32] = [0xab; 32];
 
@@ -49,16 +54,24 @@ pub async fn open_existing(data_dir: &Path) -> SqliteBackend {
         "sqlite://{}?mode=rw",
         data_dir.join(forge_storage::DATABASE_FILE_NAME).display()
     );
-    SqliteBackend::open_for_test(&url, key, data_dir.join(forge_paths::MEDIA_DIR_NAME), None)
-        .await
-        .expect("a backend over the existing data directory")
+    SqliteBackend::open(OpenConfig::fixed_key(
+        &url,
+        key,
+        data_dir.join(forge_paths::MEDIA_DIR_NAME),
+    ))
+    .await
+    .expect("a backend over the existing data directory")
 }
 
 pub async fn sandboxed_backend_at(url: &str, key: [u8; 32]) -> Sandboxed<SqliteBackend> {
     let media_root = tempfile::tempdir().expect("a temporary media root");
-    let backend = SqliteBackend::open_for_test(url, key, media_root.path().to_owned(), None)
-        .await
-        .expect("a backend");
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
+        url,
+        key,
+        media_root.path().to_owned(),
+    ))
+    .await
+    .expect("a backend");
     Sandboxed::new(backend, media_root)
 }
 
@@ -69,8 +82,42 @@ pub async fn sandboxed_backend() -> Sandboxed<SqliteBackend> {
 pub async fn sandboxed_file_backend(key: [u8; 32]) -> Sandboxed<SqliteBackend> {
     let root = tempfile::tempdir().expect("a temporary database directory");
     let url = format!("sqlite://{}", root.path().join(DATABASE_FILE).display());
-    let backend = SqliteBackend::open_for_test(&url, key, root.path().join(MEDIA_DIR), None)
-        .await
-        .expect("a file-backed backend");
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
+        &url,
+        key,
+        root.path().join(MEDIA_DIR),
+    ))
+    .await
+    .expect("a file-backed backend");
     Sandboxed::new(backend, root)
+}
+
+pub async fn action_telemetry_at(
+    backend: &SqliteBackend,
+    id: ActionId,
+    now: OffsetDateTime,
+    start_of_today: i64,
+) -> Result<ActionTelemetry, StorageError> {
+    SqliteActionRepo::new(backend.pool.clone())
+        .telemetry_at(id, now, start_of_today)
+        .await
+}
+
+pub async fn insert_unscoped_trigger_instance(
+    backend: &SqliteBackend,
+    id: &str,
+    kind_id: &str,
+    name: &str,
+) -> Result<(), SqliteStorageError> {
+    sqlx::query(
+        "INSERT INTO trigger_instances (id, kind_id, name, overrides, enabled, user_defined)
+         VALUES (?, ?, ?, '{}', 1, 0)",
+    )
+    .bind(id)
+    .bind(kind_id)
+    .bind(name)
+    .execute(backend.pool.writer())
+    .await
+    .map_err(SqliteStorageError::Sqlx)?;
+    Ok(())
 }

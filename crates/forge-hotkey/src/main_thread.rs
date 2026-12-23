@@ -63,7 +63,7 @@ pub struct MainThreadLink {
         )
     )]
     timeout: Duration,
-    #[cfg(feature = "testing")]
+    #[cfg(feature = "test-support")]
     offline: bool,
 }
 
@@ -80,13 +80,13 @@ pub(crate) fn main_thread_channel_with_timeout(
         MainThreadLink {
             jobs: tx,
             timeout,
-            #[cfg(feature = "testing")]
+            #[cfg(feature = "test-support")]
             offline: false,
         },
     )
 }
 
-#[cfg(feature = "testing")]
+#[cfg(feature = "test-support")]
 impl MainThreadLink {
     pub(crate) fn offline() -> Self {
         let (_, mut link) = main_thread_channel();

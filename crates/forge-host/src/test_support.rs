@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use forge_audio::{AudioError, AudioSink, ControlledPlayback, PlaybackControl};
-use forge_events::Event;
 use forge_platform_core::PlatformEndpoints;
 use forge_platform_core::PlatformError;
 use forge_registry::{SubActionRegistry, TriggerRegistry};
@@ -37,9 +36,7 @@ use forge_storage::{
     TriggerInstanceRepo, TtsFiltersRepo, UserGlobalEntry, UserGlobalKey, UserGlobalsRepo,
     ViewerRepo, VoiceAliasRepo,
 };
-use forge_types::{
-    Action, ActionId, EventId, ExecutionContext, OverlayCredential, ScriptId, Variant,
-};
+use forge_types::{Action, ActionId, ExecutionContext, OverlayCredential, ScriptId, Variant};
 use time::OffsetDateTime;
 
 use crate::integration_factories::{wire_discord, wire_midi, wire_obs, wire_vtube};
@@ -793,7 +790,7 @@ impl DataProvider for TestBackend {
     }
 }
 
-pub struct EmptyMediaLibrary;
+struct EmptyMediaLibrary;
 
 #[async_trait::async_trait]
 impl MediaRepo for EmptyMediaLibrary {
@@ -859,35 +856,6 @@ impl MediaRepo for EmptyMediaLibrary {
         _: &str,
     ) -> Result<HashMap<String, MediaBlobId>, StorageError> {
         Ok(HashMap::new())
-    }
-}
-
-pub struct StubEventLog;
-
-#[async_trait::async_trait]
-impl EventLogRepo for StubEventLog {
-    async fn insert(&self, _: &Event) -> Result<(), StorageError> {
-        Ok(())
-    }
-
-    async fn get(&self, _: EventId) -> Result<Option<Event>, StorageError> {
-        Ok(None)
-    }
-
-    async fn recent(&self, _: usize) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
-    }
-
-    async fn recent_since(&self, _: usize, _: Option<EventId>) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
-    }
-
-    async fn events_of_kinds_since(
-        &self,
-        _: &[String],
-        _: time::OffsetDateTime,
-    ) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
     }
 }
 
@@ -1238,9 +1206,7 @@ pub fn neutral_pipeline_config() -> forge_tts_pipeline::PipelineConfig {
     }
 }
 
-pub fn default_twitch_helix_gateway(
-    bus: Arc<dyn forge_events::EventPublisher>,
-) -> forge_net::Gateway {
+fn default_twitch_helix_gateway(bus: Arc<dyn forge_events::EventPublisher>) -> forge_net::Gateway {
     forge_platform_twitch::helix_gateway(
         &forge_platform_core::PlatformEndpoints::default(),
         Arc::new(forge_net::TokenBucketRateLimiter::new(
@@ -1252,7 +1218,7 @@ pub fn default_twitch_helix_gateway(
     .unwrap()
 }
 
-pub fn default_twitch_oauth_client() -> forge_platform_twitch::TwitchOAuthClient {
+fn default_twitch_oauth_client() -> forge_platform_twitch::TwitchOAuthClient {
     forge_platform_twitch::TwitchOAuthClient::new(
         forge_platform_twitch::twitch_oauth_gateway(
             &forge_platform_core::PlatformEndpoints::default(),

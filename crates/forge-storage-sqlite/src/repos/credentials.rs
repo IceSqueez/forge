@@ -14,7 +14,7 @@ pub struct SqliteCredentialsRepo {
 }
 
 impl SqliteCredentialsRepo {
-    pub fn new_with_key(db: SqlitePools, key: impl Into<Zeroizing<[u8; 32]>>) -> Self {
+    pub fn new(db: SqlitePools, key: impl Into<Zeroizing<[u8; 32]>>) -> Self {
         Self {
             db,
             key: key.into(),

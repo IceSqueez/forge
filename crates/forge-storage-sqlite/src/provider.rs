@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_paths::AppPaths;
-#[cfg(any(test, feature = "test-support"))]
-use forge_storage::ActionTelemetry;
 use forge_storage::{
     ActionRepo, BanLedgerRepo, CatalogRevision, ChatHistoryRepo, CredentialsKeyLoss,
     CredentialsRepo, DataProvider, DonationRepo, EXPECTED_SCHEMA_VERSION, EventLogRepo,
@@ -15,8 +13,6 @@ use forge_storage::{
     ScriptRepo, SettingsRepo, SoundboardClipsRepo, StorageError, StoreChange, TriggerInstanceRepo,
     TtsFiltersRepo, UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
-#[cfg(any(test, feature = "test-support"))]
-use forge_types::ActionId;
 use forge_types::PlatformId;
 use time::OffsetDateTime;
 use tokio::sync::{Notify, watch};
@@ -43,6 +39,40 @@ use crate::tasks::retention_task::{
 };
 
 const PRUNE_INTERVAL_PRODUCTION: Duration = Duration::from_secs(3600);
+
+pub struct OpenConfig<'a> {
+    pub url: &'a str,
+    pub storage: StorageLayout<'a>,
+    pub prune_interval: Duration,
+}
+
+pub enum StorageLayout<'a> {
+    AppData(&'a AppPaths),
+    #[cfg(any(test, feature = "test-support"))]
+    FixedKey {
+        key: [u8; 32],
+        media_root: std::path::PathBuf,
+    },
+}
+
+impl<'a> OpenConfig<'a> {
+    pub fn app_data(url: &'a str, paths: &'a AppPaths) -> Self {
+        Self {
+            url,
+            storage: StorageLayout::AppData(paths),
+            prune_interval: PRUNE_INTERVAL_PRODUCTION,
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixed_key(url: &'a str, key: [u8; 32], media_root: std::path::PathBuf) -> Self {
+        Self {
+            url,
+            storage: StorageLayout::FixedKey { key, media_root },
+            prune_interval: PRUNE_INTERVAL_PRODUCTION,
+        }
+    }
+}
 
 async fn remove_unreferenced_media(pool: &SqlitePools) -> Vec<OrphanedBlob> {
     match remove_unreferenced_blobs(pool).await {
@@ -137,7 +167,35 @@ impl Drop for SqliteBackend {
 }
 
 impl SqliteBackend {
-    pub async fn open(url: &str, paths: &AppPaths) -> Result<Self, SqliteStorageError> {
+    pub async fn open(config: OpenConfig<'_>) -> Result<Self, SqliteStorageError> {
+        let OpenConfig {
+            url,
+            storage,
+            prune_interval,
+        } = config;
+        match storage {
+            StorageLayout::AppData(paths) => Self::open_app_data(url, paths, prune_interval).await,
+            #[cfg(any(test, feature = "test-support"))]
+            StorageLayout::FixedKey { key, media_root } => {
+                let pool = Self::migrate_and_gate(url).await?;
+                let credentials = SqliteCredentialsRepo::new(pool.clone(), key);
+                let unreferenced_media = remove_unreferenced_media(&pool).await;
+                Ok(Self::from_pool_and_credentials(
+                    pool,
+                    credentials,
+                    prune_interval,
+                    media_root,
+                    unreferenced_media,
+                ))
+            }
+        }
+    }
+
+    async fn open_app_data(
+        url: &str,
+        paths: &AppPaths,
+        prune_interval: Duration,
+    ) -> Result<Self, SqliteStorageError> {
         #[cfg(unix)]
         crate::database_privacy::restrict_database_files(url)?;
         let pool = Self::migrate_and_gate(url).await?;
@@ -145,7 +203,7 @@ impl SqliteBackend {
         let key_file = forge_paths::credentials_key_path_in(&paths.data_dir());
         let key = crate::codec::crypto::load_or_create_key(&key_file)?;
         crate::credential_reseal_v063::reseal_unbound_credentials(&pool, &key.key).await;
-        let credentials = SqliteCredentialsRepo::new_with_key(pool.clone(), key.key);
+        let credentials = SqliteCredentialsRepo::new(pool.clone(), key.key);
         if key.minted {
             report_stranded_credentials(&pool, &credentials).await?;
         }
@@ -153,27 +211,8 @@ impl SqliteBackend {
         Ok(Self::from_pool_and_credentials(
             pool,
             credentials,
-            PRUNE_INTERVAL_PRODUCTION,
+            prune_interval,
             paths.media_dir(),
-            unreferenced_media,
-        ))
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn open_for_test(
-        url: &str,
-        key: [u8; 32],
-        media_root: std::path::PathBuf,
-        prune_interval: Option<Duration>,
-    ) -> Result<Self, SqliteStorageError> {
-        let pool = Self::migrate_and_gate(url).await?;
-        let credentials = SqliteCredentialsRepo::new_with_key(pool.clone(), key);
-        let unreferenced_media = remove_unreferenced_media(&pool).await;
-        Ok(Self::from_pool_and_credentials(
-            pool,
-            credentials,
-            prune_interval.unwrap_or(PRUNE_INTERVAL_PRODUCTION),
-            media_root,
             unreferenced_media,
         ))
     }
@@ -297,41 +336,9 @@ impl SqliteBackend {
         }
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn action_telemetry_at_for_test(
-        &self,
-        id: ActionId,
-        now: OffsetDateTime,
-        start_of_today: i64,
-    ) -> Result<ActionTelemetry, StorageError> {
-        SqliteActionRepo::new(self.pool.clone())
-            .telemetry_at(id, now, start_of_today)
-            .await
-    }
-
     pub fn retention_pruner_stopped(&self) -> impl Future<Output = ()> + Send + 'static {
         let mut running = self.retention_running.clone();
         async move { while running.changed().await.is_ok() {} }
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn insert_trigger_instance_without_scope_for_test(
-        &self,
-        id: &str,
-        kind_id: &str,
-        name: &str,
-    ) -> Result<(), SqliteStorageError> {
-        sqlx::query(
-            "INSERT INTO trigger_instances (id, kind_id, name, overrides, enabled, user_defined)
-             VALUES (?, ?, ?, '{}', 1, 0)",
-        )
-        .bind(id)
-        .bind(kind_id)
-        .bind(name)
-        .execute(self.pool.writer())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-        Ok(())
     }
 
     #[cfg(test)]

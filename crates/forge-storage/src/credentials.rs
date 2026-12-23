@@ -35,7 +35,7 @@ impl std::fmt::Display for CredentialId {
     }
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait CredentialsRepo: Send + Sync {
     async fn store(&self, id: &CredentialId, plaintext_bundle: &str) -> Result<(), StorageError>;

@@ -4,15 +4,18 @@ mod globals;
 mod memory;
 
 pub use chat_history::{ChatHistoryScript, ScriptedChatHistoryRepo};
-pub use credentials::MemoryCredentials;
+pub use credentials::{MemoryCredentials, REFUSED_WRITE_REASON};
 pub use globals::MemoryGlobals;
 pub use memory::MemorySettings;
 
-use crate::{RowClasses, RowGate};
+use crate::{RowClasses, RowGate, SettingDisclosure, SettingPortability};
 
 pub const OPEN_ROW_GATE: RowGate = RowGate::open();
 
-pub const FAIL_CLOSED_CLASSES: RowClasses = RowClasses::FAIL_CLOSED;
+pub const FAIL_CLOSED_CLASSES: RowClasses = RowClasses {
+    portability: SettingPortability::MachineLocal,
+    disclosure: SettingDisclosure::Withheld,
+};
 
 pub const INJECTED_FAILURE_REASON: &str = "injected settings failure";
 

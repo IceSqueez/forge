@@ -77,15 +77,16 @@ ulid = { workspace = true }
 unic-langid = { workspace = true }
 
 [dev-dependencies]
+forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-awake = { path = "../forge-awake", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
 flate2 = { workspace = true }
 fluent = { workspace = true }
-forge-hotkey = { path = "../forge-hotkey", features = ["testing"] }
+forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
 forge-host = { path = "../forge-host", features = ["test-support"] }
-forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["settings-test-support", "test-support"] }
-forge-storage = { path = "../forge-storage", features = ["test-mocks", "settings-test-support"] }
+forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 gpui = { workspace = true, features = ["test-support"] }
 tar = { workspace = true }

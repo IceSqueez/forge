@@ -8,7 +8,7 @@ pub enum RealtimeConnection {
     Pusher { app_key: String, cluster: String },
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait RealtimeConnectionRepo: Send + Sync {
     async fn get(&self, platform: PlatformId) -> Result<Option<RealtimeConnection>, StorageError>;

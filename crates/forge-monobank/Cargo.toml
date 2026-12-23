@@ -29,7 +29,7 @@ tracing = { workspace = true }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 reqwest = { workspace = true }
-forge-storage = { path = "../forge-storage", features = ["settings-test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-stream = { workspace = true }
 wiremock = { workspace = true }

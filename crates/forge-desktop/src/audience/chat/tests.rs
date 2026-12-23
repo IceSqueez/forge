@@ -23,7 +23,7 @@ use crate::audience::chat_feed::{ChatFeed, ChatMessage};
 use crate::audience::home_stats::HomeStats;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::test_support::{
-    StubEventLog, install_presentation, pump, pump_until, runtime, switch_lifecycle,
+    NullEventLogRepo, install_presentation, pump, pump_until, runtime, switch_lifecycle,
 };
 use forge_components::{DurationPick, Toasts};
 use forge_runtime::{LifecycleState, LifecycleStates};
@@ -253,7 +253,7 @@ pub(super) fn new_view(
     let mut viewers = MockViewerRepo::new();
     viewers.expect_get().returning(|_, _| Ok(None));
     let engine = crate::test_support::stub_action_engine(EventBus::new(
-        Arc::new(StubEventLog),
+        Arc::new(NullEventLogRepo),
         forge_runtime::EventBusConfig::default(),
     ));
     ChatView::new(

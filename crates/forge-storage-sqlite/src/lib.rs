@@ -12,7 +12,7 @@ mod credential_reseal_v063;
 #[cfg(unix)]
 mod database_privacy;
 mod error;
-#[cfg(feature = "settings-test-support")]
+#[cfg(feature = "test-support")]
 mod foreign_settings;
 mod platform_age_out;
 mod platform_erasure;
@@ -28,7 +28,7 @@ pub mod test_support;
 mod unit_of_work;
 
 pub use error::SqliteStorageError;
-pub use provider::SqliteBackend;
+pub use provider::{OpenConfig, SqliteBackend, StorageLayout};
 pub use schema::schema_probe::SqliteDatabaseFileSchema;
 
 #[cfg(feature = "test-support")]

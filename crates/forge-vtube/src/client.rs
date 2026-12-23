@@ -326,7 +326,7 @@ impl VTubeClient {
         let (req_tx, _) = mpsc::unbounded_channel::<PendingRequest>();
         let (connected_notifier, _) = mpsc::unbounded_channel::<()>();
         let publisher = tests::CapturingPublisher::shared();
-        let creds = tests::MockCreds::new().creds();
+        let creds = Arc::new(tests::MemoryCredentials::default());
         Self {
             config: VTubeConfig {
                 endpoint: endpoint.into(),

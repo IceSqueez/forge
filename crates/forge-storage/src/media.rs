@@ -475,7 +475,7 @@ pub fn library_referrer(id: &MediaBlobId) -> MediaReferrer {
     )
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait MediaRepo: Send + Sync {
     async fn store(&self, label: &str, bytes: Vec<u8>) -> Result<MediaBlob, StorageError>;

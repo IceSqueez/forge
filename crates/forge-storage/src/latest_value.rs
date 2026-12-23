@@ -13,7 +13,7 @@ pub struct LatestRecord {
     pub updated_at: OffsetDateTime,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait LatestValueRepo: Send + Sync {
     async fn upsert_if_newer(&self, record: &LatestRecord) -> Result<bool, StorageError>;

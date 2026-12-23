@@ -1,4 +1,4 @@
-#![cfg(feature = "testing")]
+#![cfg(feature = "test-support")]
 
 use forge_types::RecoverMutex;
 use std::collections::HashSet;

@@ -42,7 +42,7 @@ pub struct StoredClip {
     pub builtin_id: Option<String>,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait SoundboardClipsRepo: Send + Sync {
     async fn list(&self) -> Result<Vec<StoredClip>, StorageError>;

@@ -36,7 +36,7 @@ pub struct FollowKnowledgeEntry {
     pub fresh_until: OffsetDateTime,
 }
 
-#[cfg_attr(feature = "test-mocks", mockall::automock)]
+#[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait FollowKnowledgeRepo: Send + Sync {
     async fn get(

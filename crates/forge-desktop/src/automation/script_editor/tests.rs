@@ -204,7 +204,7 @@ mod unsaved_work {
     use crate::app::screen_shortcuts::ScreenShortcuts;
     use crate::shared::unsaved_work::UnsavedWorkHandle;
     use crate::test_support::{
-        StubEventLog, pump, pump_until, runtime, test_backend_with_scripts,
+        NullEventLogRepo, pump, pump_until, runtime, test_backend_with_scripts,
         test_backend_with_scripts_and_actions,
     };
     use forge_components::Presentation;
@@ -293,7 +293,7 @@ mod unsaved_work {
         let bus = {
             let _entered = rt.enter();
             EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             )
         };
@@ -344,7 +344,7 @@ mod unsaved_work {
             let bus = {
                 let _entered = rt.enter();
                 EventBus::new(
-                    Arc::new(StubEventLog),
+                    Arc::new(NullEventLogRepo),
                     forge_runtime::EventBusConfig::default(),
                 )
             };
@@ -648,7 +648,9 @@ mod lifecycle {
 
     use super::*;
     use crate::app::i18n::install_language;
-    use crate::test_support::{MemoryScripts, StubEventLog, runtime, test_backend_with_scripts};
+    use crate::test_support::{
+        MemoryScripts, NullEventLogRepo, runtime, test_backend_with_scripts,
+    };
 
     const OLD_NAME: &str = "greet";
     const NEW_NAME: &str = "welcome";
@@ -727,7 +729,7 @@ mod lifecycle {
             let bus = {
                 let _entered = rt.enter();
                 EventBus::new(
-                    Arc::new(StubEventLog),
+                    Arc::new(NullEventLogRepo),
                     forge_runtime::EventBusConfig::default(),
                 )
             };

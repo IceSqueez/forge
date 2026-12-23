@@ -7,6 +7,7 @@ use crate::chat_event::ChatEventKind;
 use crate::condition_messages::any_condition;
 use crate::config_problem::ConfigProblem;
 use crate::event_filter::EventFilter;
+use crate::event_role::EventRole;
 use crate::form::FormField;
 use crate::kind_platform_contract::KindPlatformContract;
 use crate::references::ReferenceField;
@@ -60,6 +61,9 @@ pub trait TriggerKindDescriptor: TriggerCatalogEntry + Send + Sync {
     }
     fn event_filter(&self) -> EventFilter;
     fn chat_event(&self) -> Option<ChatEventKind> {
+        None
+    }
+    fn event_role(&self) -> Option<EventRole> {
         None
     }
     fn targeted_instance_field(&self) -> Option<&'static str> {

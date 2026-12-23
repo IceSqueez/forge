@@ -6,6 +6,14 @@ pub enum RegistryError {
     #[error("duplicate kind id: {0}")]
     DuplicateId(String),
 
+    #[error(
+        "trigger kinds {kind_id} and {conflicting_with} declare different roles for the same events"
+    )]
+    ConflictingEventRole {
+        kind_id: String,
+        conflicting_with: String,
+    },
+
     #[error("unknown kind id: {0}")]
     UnknownKindId(String),
 

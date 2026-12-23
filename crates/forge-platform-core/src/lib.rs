@@ -23,6 +23,7 @@ mod live_viewers;
 mod option_source;
 mod quick_action_builders;
 mod reconnect;
+mod restriction_change;
 mod sample_donation;
 mod sender;
 #[cfg(feature = "test-support")]
@@ -86,6 +87,7 @@ pub use reconnect::{
     AutoReconnectSwitch, AutoReconnectWatch, ReconnectingSession, RedialPhase, SessionEnd,
     record_connection_failure, run_reconnect_loop,
 };
+pub use restriction_change::{RestrictionChange, RestrictionTerm};
 pub use sample_donation::{
     TEST_DONATION_AMOUNT, TEST_DONATION_AMOUNT_KEY, TEST_DONATION_CURRENCY,
     TEST_DONATION_CURRENCY_KEY, TEST_DONATION_DONOR, TEST_DONATION_DONOR_KEY,

@@ -32,6 +32,12 @@ impl TriggerRegistry {
         if self.descriptors.contains_key(&id) {
             return Err(RegistryError::DuplicateId(id));
         }
+        if let Some(contradicted) = self.contradicted_role(descriptor.as_ref()) {
+            return Err(RegistryError::ConflictingEventRole {
+                kind_id: id,
+                conflicting_with: contradicted.to_owned(),
+            });
+        }
         let declaration = DescriptorDeclaration::of(descriptor.as_ref());
         self.descriptors.insert(
             id,
@@ -41,6 +47,19 @@ impl TriggerRegistry {
             },
         );
         Ok(())
+    }
+
+    fn contradicted_role(&self, candidate: &dyn TriggerKindDescriptor) -> Option<&str> {
+        let role = candidate.event_role()?;
+        let filter = candidate.event_filter();
+        self.all()
+            .find(|registered| {
+                registered
+                    .event_role()
+                    .is_some_and(|declared| declared != role)
+                    && registered.event_filter() == filter
+            })
+            .map(|registered| registered.id())
     }
 
     pub fn owned_by(&mut self, owner: IntegrationId) -> OwnedTriggerRegistration<'_> {

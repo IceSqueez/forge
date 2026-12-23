@@ -20,6 +20,7 @@ mod descriptor;
 mod duration_bounds;
 mod error;
 mod event_filter;
+mod event_role;
 mod event_trigger;
 mod file_sandbox;
 mod first_chatter;
@@ -87,6 +88,7 @@ pub use duration_bounds::{
 };
 pub use error::RegistryError;
 pub use event_filter::{EventFilter, kind_matches_prefix};
+pub use event_role::EventRole;
 pub use event_trigger::{
     EventTriggerSpec, EventVariable, TriggerCondition, TriggerMatcher, event_variables,
     no_config_fields,

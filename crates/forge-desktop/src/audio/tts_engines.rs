@@ -1324,10 +1324,31 @@ mod tests {
             spawn_speak_queue_with_registry(registry)
         };
         let view = rig.open(Some(speak), cx);
-        GatedRefresh {
+        let gated = GatedRefresh {
             view,
             gate,
             listings,
+        };
+        gated.settle_until_listings_begun(1, rig, cx);
+        gated
+    }
+
+    impl GatedRefresh {
+        fn listings_begun(&self) -> usize {
+            self.listings.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn settle_until_listings_begun(
+            &self,
+            begun: usize,
+            rig: &EnginesRig,
+            cx: &mut TestAppContext,
+        ) {
+            crate::test_support::settle_until(cx, &rig.rt, |_| self.listings_begun() >= begun);
+        }
+
+        fn settle_until_idle(&self, rig: &EnginesRig, cx: &mut TestAppContext) {
+            crate::test_support::settle_until(cx, &rig.rt, |cx| !refreshing(&self.view, cx));
         }
     }
 
@@ -1341,12 +1362,13 @@ mod tests {
         let gated = open_with_gated_refresh(&rig, cx);
 
         gated.view.update(cx, |v, cx| v.refresh_voices(cx));
+        gated.settle_until_listings_begun(2, &rig, cx);
         rig.settle(cx);
         let while_listing = refreshing(&gated.view, cx);
         gated.gate.add_permits(1);
-        rig.settle(cx);
+        gated.settle_until_idle(&rig, cx);
 
-        assert_eq!((while_listing, refreshing(&gated.view, cx)), (true, false));
+        assert!(while_listing);
     }
 
     #[gpui::test]
@@ -1355,12 +1377,14 @@ mod tests {
         let gated = open_with_gated_refresh(&rig, cx);
 
         gated.view.update(cx, |v, cx| v.refresh_voices(cx));
-        rig.settle(cx);
+        gated.settle_until_listings_begun(2, &rig, cx);
         gated.view.update(cx, |v, cx| v.refresh_voices(cx));
         rig.settle(cx);
+        gated.gate.add_permits(2);
+        gated.settle_until_idle(&rig, cx);
 
         assert_eq!(
-            gated.listings.load(std::sync::atomic::Ordering::SeqCst),
+            gated.listings_begun(),
             2,
             "startup listing plus exactly one refresh"
         );

@@ -24,4 +24,5 @@ pub(crate) mod trigger_form_shape;
 pub(crate) mod trigger_gate_copy;
 pub(crate) mod trigger_kind_groups;
 pub(crate) mod trigger_platform;
+pub(crate) mod variable_groups;
 pub(crate) mod variant_kind_color;

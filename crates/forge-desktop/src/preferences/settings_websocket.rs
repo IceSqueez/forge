@@ -19,9 +19,9 @@ use gpui::{
 
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::repo_failure::RepoFailure;
-use crate::tools::overlay_link_token;
 use crate::tools::server_bearer;
 use crate::tools::server_failure::server_failure;
+use crate::tools::server_link_token;
 use crate::tools::server_restart::restart_ignoring_disabled;
 use crate::ui_base::async_bridge;
 use crate::ui_base::navigation::SettingsSection;
@@ -146,13 +146,13 @@ impl SettingsWebSocketView {
         );
         subs.push(cx.on_release(|this, cx| this.persist_origins_on_release(cx)));
 
-        subs.push(overlay_link_token::follow(
+        subs.push(server_link_token::follow(
             server.as_ref(),
             &rt_handle,
             |this: &mut Self, token| this.overlay_token = token,
             cx,
         ));
-        let overlay_token = overlay_link_token::current(cx);
+        let overlay_token = server_link_token::current(cx);
 
         let running = server
             .as_ref()

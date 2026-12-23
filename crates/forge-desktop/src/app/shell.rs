@@ -26,12 +26,13 @@ use crate::app::navigation_guard::{
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
 use crate::app::topics::Topics;
+use crate::audience::home_stats_refresh::refresh_dashboard_stats;
 use crate::automation::hotkeys_screen::HotkeysScreenView;
 use crate::automation::midi_screen::MidiScreenView;
 use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::data_flows::restore_close::{RestoreClose, RestoreCloseEvent, RestoreRoute};
 use crate::data_flows::schedule_key_renewal::schedule_key_renewal_view;
-use crate::data_flows::transfer_flows::{TransferFlows, TransferRoute};
+use crate::data_flows::transfer_flows::{TransferFlows, TransferImported, TransferRoute};
 use crate::data_flows::update_flow::{CloseDecision, UpdateFlowEvent};
 use crate::integration_presence::integration_disabled::{DisabledLaunch, IntegrationDisabledView};
 use crate::integration_presence::integration_failed::{IntegrationFailedView, LiveDetailRequested};
@@ -58,6 +59,7 @@ use crate::ui_base::navigation::{NavRequested, Navigator, Screen};
 use crate::ui_base::screen_shortcuts::{
     ScreenShortcuts, ScreenShortcutsHandle, ToggleReturn, toggle_destination,
 };
+use crate::ui_base::transfer_port::{TransferPort, TransferRequest};
 use crate::ui_base::zoom_control::{ZoomStep, step_interface_zoom, zoom_indicator_view};
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::integrations::SeededClient;
@@ -199,7 +201,6 @@ impl AppShell {
     ) {
         let transfers = cx.new(|cx| {
             TransferFlows::new(
-                topics.home_stats.clone(),
                 handle_groups::pack_services(handles),
                 crate::ui_base::app_paths::app_paths().data_dir(),
                 cx,
@@ -211,7 +212,38 @@ impl AppShell {
             )
             .watching_scheduled(cx)
         });
+        let home_stats = topics.home_stats.clone();
+        let backend = Arc::clone(&handles.backend);
+        let triggers = Arc::clone(&handles.automation.trigger_registry);
+        let rt_handle = handles.rt_handle.clone();
+        cx.subscribe(&transfers, move |_, _, _: &TransferImported, cx| {
+            let stats = home_stats.clone();
+            let backend = Arc::clone(&backend);
+            let triggers = Arc::clone(&triggers);
+            let rt_handle = rt_handle.clone();
+            cx.spawn(async move |_, cx| {
+                refresh_dashboard_stats(stats, backend, triggers, rt_handle, cx).await;
+            })
+            .detach();
+        })
+        .detach();
         cx.set_global(TransferRoute(transfers));
+    }
+
+    fn transfer_port(cx: &mut Context<Self>) -> Option<TransferPort> {
+        TransferFlows::route(cx).map(|transfers| TransferFlows::port(&transfers, cx))
+    }
+
+    fn follow_transfer_requests<V: EventEmitter<TransferRequest>>(
+        view: &Entity<V>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.subscribe(view, |_, _view, request: &TransferRequest, cx| {
+            if let Some(transfers) = TransferFlows::route(cx) {
+                transfers.update(cx, |transfers, cx| transfers.request(request, cx));
+            }
+        })
+        .detach();
     }
 
     fn install_restore_route(

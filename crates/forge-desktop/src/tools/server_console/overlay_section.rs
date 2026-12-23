@@ -109,7 +109,7 @@ impl ServerConsoleView {
     }
 
     pub(super) fn displayed_browser_source_url(&self) -> Option<String> {
-        self.browser_source_url_with(&crate::tools::overlay_link_token::displayed(
+        self.browser_source_url_with(&crate::tools::server_link_token::displayed(
             self.secrets.overlay_token.as_ref()?.expose(),
         ))
     }

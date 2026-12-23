@@ -1,6 +1,8 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use forge_components::{ActivePresentation, PushToast, ToastKind, overlay, tr};
+use forge_storage::DatabaseFileSchema;
 use forge_transfer::{
     BUNDLE_EXTENSION, BundleSummary, Passphrase, StageRequest, StagedRestore, backups_dir,
     discard_staged_restore, read_bundle_summary, record_pending_restore, stage_full_restore,
@@ -42,14 +44,20 @@ enum RestoreStep {
 pub(crate) struct RestoreFlow {
     rt_handle: Handle,
     data_dir: PathBuf,
+    database_schema: Arc<dyn DatabaseFileSchema>,
     step: RestoreStep,
 }
 
 impl RestoreFlow {
-    pub(crate) fn new(rt_handle: Handle, data_dir: PathBuf) -> Self {
+    pub(crate) fn new(
+        rt_handle: Handle,
+        data_dir: PathBuf,
+        database_schema: Arc<dyn DatabaseFileSchema>,
+    ) -> Self {
         Self {
             rt_handle,
             data_dir,
+            database_schema,
             step: RestoreStep::Idle,
         }
     }
@@ -163,7 +171,7 @@ impl RestoreFlow {
             bundle,
             data_dir: self.data_dir.clone(),
             passphrase,
-            database_schema: crate::app::boot::database_file_schema(),
+            database_schema: Arc::clone(&self.database_schema),
         };
         async_bridge::run_async(
             &self.rt_handle,

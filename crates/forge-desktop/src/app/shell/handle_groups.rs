@@ -16,6 +16,7 @@ pub(super) fn pack_services(handles: &RuntimeHandles) -> PackServices {
         overlay_samples: Arc::clone(&handles.overlays.samples),
         scheduler: handles.automation.scheduler.clone(),
         scripts: Arc::clone(&handles.automation.script_catalog),
+        database_schema: crate::app::boot::database_file_schema(),
         rt_handle: handles.rt_handle.clone(),
     }
 }

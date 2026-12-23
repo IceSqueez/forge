@@ -15,6 +15,7 @@ pub(crate) mod screen_shortcuts;
 pub(crate) mod start_failure;
 pub(crate) mod stay_awake;
 pub(crate) mod system_notices;
+pub(crate) mod transfer_port;
 pub(crate) mod window_chrome;
 pub(crate) mod window_presence;
 pub(crate) mod zoom_control;

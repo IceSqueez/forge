@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 
 use super::plan::{self, WordingSpec};
 use super::{EventWiringView, WiringStage};
-use crate::automation::actions_screen::variable_groups;
+use crate::form_kit::variable_groups::variable_groups;
 
 const NO_QUEUE_ITEM: &str = "none";
 

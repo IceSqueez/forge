@@ -527,11 +527,13 @@ fn prepare_application(cx: &mut App) {
 }
 
 fn main() {
-    let deferred_update_error =
-        match data_flows::update_launch::decide_start(std::env::args_os().skip(1)) {
-            data_flows::update_launch::StartDecision::Boot { deferred_error } => deferred_error,
-            data_flows::update_launch::StartDecision::Exit(code) => std::process::exit(code),
-        };
+    let deferred_update_error = match data_flows::update_launch::decide_start(
+        std::env::args_os().skip(1),
+        app::boot::database_file_schema(),
+    ) {
+        data_flows::update_launch::StartDecision::Boot { deferred_error } => deferred_error,
+        data_flows::update_launch::StartDecision::Exit(code) => std::process::exit(code),
+    };
     app::crash_hook::install(crate::ui_base::app_paths::app_paths().crashes_dir());
 
     let Some(initial_screen) = requested_screen_or_exit() else {

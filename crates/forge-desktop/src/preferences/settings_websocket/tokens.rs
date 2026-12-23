@@ -12,9 +12,9 @@ use forge_types::Secret;
 use gpui::{AnyElement, ClickEvent, Context, Rems, div};
 
 use crate::shared::repo_failure::RepoFailure;
-use crate::tools::overlay_link_token;
 use crate::tools::server_bearer;
 use crate::tools::server_failure::server_failure;
+use crate::tools::server_link_token;
 use crate::ui_base::async_bridge::{self, ErrorSink};
 
 const TOKEN_ACTION_GLYPH: Rems = design_rems(12.0);
@@ -143,7 +143,7 @@ impl SettingsWebSocketView {
         self.overlay_token_regenerating = false;
         match result {
             Ok((token, note)) => {
-                overlay_link_token::publish(token, cx);
+                server_link_token::publish(token, cx);
                 match note {
                     TokenRegenerateNote::Clean => {}
                     TokenRegenerateNote::RewriteFailed(reason) => {
@@ -382,7 +382,7 @@ impl SettingsWebSocketView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let shown =
-            overlay_link_token::displayed(self.overlay_token.as_ref().map_or("", Secret::expose));
+            server_link_token::displayed(self.overlay_token.as_ref().map_or("", Secret::expose));
 
         let mut field = readonly_mono_field(shown, palette, density, cx);
         if self.overlay_token.is_some() {

@@ -180,8 +180,8 @@ impl ServerConsoleView {
         let running = server
             .as_ref()
             .is_some_and(|handle| handle.run_state().is_running());
-        let overlay_token = crate::tools::overlay_link_token::current(cx);
-        let overlay_token_watch = crate::tools::overlay_link_token::follow(
+        let overlay_token = crate::tools::server_link_token::current(cx);
+        let overlay_token_watch = crate::tools::server_link_token::follow(
             server.as_ref(),
             &rt_handle,
             |this: &mut Self, token| this.secrets.overlay_token = token,

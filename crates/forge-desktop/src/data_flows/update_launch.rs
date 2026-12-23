@@ -1,9 +1,9 @@
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use forge_storage::{DATABASE_FILE_NAME, database_unit_file_names};
+use forge_storage::{DATABASE_FILE_NAME, DatabaseFileSchema, database_unit_file_names};
 use forge_update::{
     DatabaseUnit, LaunchRole, SchemaProbe, StartAction, SupervisorContext, SupervisorOutcome,
     SupervisorSettings, SystemProcessHost, UpdateError, launch_role, launch_supervisor,
@@ -26,9 +26,14 @@ pub(crate) enum StartDecision {
     Exit(i32),
 }
 
-pub(crate) fn decide_start(args: impl IntoIterator<Item = OsString>) -> StartDecision {
+pub(crate) fn decide_start(
+    args: impl IntoIterator<Item = OsString>,
+    database_schema: Arc<dyn DatabaseFileSchema>,
+) -> StartDecision {
     match launch_role(args) {
-        LaunchRole::Supervisor { data_dir } => StartDecision::Exit(supervise(&data_dir)),
+        LaunchRole::Supervisor { data_dir } => {
+            StartDecision::Exit(supervise(&data_dir, database_schema))
+        }
         LaunchRole::Candidate => StartDecision::Boot {
             deferred_error: None,
         },
@@ -54,18 +59,18 @@ fn regular_start(data_dir: &Path) -> StartDecision {
     }
 }
 
-struct StoredSchemaVersion;
+struct StoredSchemaVersion(Arc<dyn DatabaseFileSchema>);
 
 impl SchemaProbe for StoredSchemaVersion {
     fn current_schema_version(&self, data_dir: &Path) -> Option<u32> {
-        crate::app::boot::database_file_schema()
+        self.0
             .applied_schema_version(&data_dir.join(DATABASE_FILE_NAME))
             .ok()
             .flatten()
     }
 }
 
-fn supervise(data_dir: &Path) -> i32 {
+fn supervise(data_dir: &Path, database_schema: Arc<dyn DatabaseFileSchema>) -> i32 {
     init_supervisor_logging(data_dir);
     let Some(database) = DatabaseUnit::from_file_names(database_unit_file_names()) else {
         tracing::error!("update supervisor has no database file names; nothing was changed");
@@ -78,7 +83,7 @@ fn supervise(data_dir: &Path) -> i32 {
         settings: SupervisorSettings::default(),
         host: &mut host,
         clock: &forge_types::SystemMonotonicClock,
-        schema: &StoredSchemaVersion,
+        schema: &StoredSchemaVersion(database_schema),
     });
     match outcome {
         Ok(outcome) => {

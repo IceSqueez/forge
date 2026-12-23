@@ -5,7 +5,7 @@ use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::{
     OverlaySampleSource, OverlayServiceHandle, QueueSchedulerHandle, ScriptCatalog,
 };
-use forge_storage::{DataProvider, SettingsCatalog};
+use forge_storage::{DataProvider, DatabaseFileSchema, SettingsCatalog};
 use forge_transfer::{ClosureRegistries, PackInventory, load_pack_inventory};
 use tokio::runtime::Handle;
 
@@ -23,6 +23,7 @@ pub(crate) struct PackServices {
     pub(crate) overlay_samples: Arc<dyn OverlaySampleSource>,
     pub(crate) scheduler: QueueSchedulerHandle,
     pub(crate) scripts: Arc<ScriptCatalog>,
+    pub(crate) database_schema: Arc<dyn DatabaseFileSchema>,
     pub(crate) rt_handle: Handle,
 }
 

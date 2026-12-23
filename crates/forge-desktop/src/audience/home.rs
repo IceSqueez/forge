@@ -21,18 +21,11 @@ use gpui::{
 use crate::audience::event_loss::EventLoss;
 use crate::audience::event_loss_card::event_loss_card;
 use crate::audience::home_stats::{ConnectionsTally, HomeEvent, HomeStats, ObsHealth};
-use crate::data_flows::backup_flow::BackupFlow;
-use crate::data_flows::pack_export::PackExportFlow;
-use crate::data_flows::pack_import_flow::PackImportFlow;
-use crate::data_flows::pack_services::PackServices;
-use crate::data_flows::restore_flow::RestoreFlow;
-use crate::data_flows::setup_export::SetupExportFlow;
-use crate::data_flows::setup_import_flow::SetupImportFlow;
-use crate::data_flows::transfer_flows::TransferFlows;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
 use crate::ui_base::navigation::NavRequested;
 use crate::ui_base::navigation::Screen;
+use crate::ui_base::transfer_port::{TransferPort, TransferRequest};
 use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
 use forge_types::IntegrationId;
 
@@ -134,17 +127,8 @@ struct JumpCard {
     target: Screen,
 }
 
-struct HomeFlows {
-    restore: Entity<RestoreFlow>,
-    backup: Entity<BackupFlow>,
-    pack_export: Entity<PackExportFlow>,
-    pack_import: Entity<PackImportFlow>,
-    setup_export: Entity<SetupExportFlow>,
-    setup_import: Entity<SetupImportFlow>,
-}
-
 struct HomeSubscriptions {
-    _transfers: Subscription,
+    _transfers: Option<Subscription>,
     _stats: Subscription,
     _loss: Subscription,
     _lifecycle: Option<Subscription>,
@@ -154,8 +138,7 @@ pub(crate) struct HomeView {
     stats: Entity<HomeStats>,
     event_loss: Entity<EventLoss>,
     lifecycle: Option<Entity<IntegrationLifecycle>>,
-    transfers: Entity<TransferFlows>,
-    flows: HomeFlows,
+    transfer: Option<TransferPort>,
     export_menu_open: bool,
     row_keys: ListCursor<HomeRow>,
     scroll: ScrollHandle,
@@ -166,38 +149,19 @@ impl HomeView {
     pub(crate) fn new(
         stats: Entity<HomeStats>,
         event_loss: Entity<EventLoss>,
-        pack: PackServices,
+        transfer: Option<TransferPort>,
         cx: &mut Context<Self>,
     ) -> Self {
         let stats_obs = cx.observe(&stats, |_, _, cx| cx.notify());
         let loss_obs = cx.observe(&event_loss, |_, _, cx| cx.notify());
-        let transfers = TransferFlows::route(cx).unwrap_or_else(|| {
-            let stats = stats.clone();
-            cx.new(|cx| {
-                TransferFlows::new(
-                    stats,
-                    pack,
-                    crate::ui_base::app_paths::app_paths().data_dir(),
-                    cx,
-                )
-            })
-        });
-        let transfer_obs = cx.observe(&transfers, |_, _, cx| cx.notify());
-        let source = transfers.read(cx);
-        let flows = HomeFlows {
-            restore: source.restore.clone(),
-            backup: source.backup.clone(),
-            pack_export: source.pack_export.clone(),
-            pack_import: source.pack_import.clone(),
-            setup_export: source.setup_export.clone(),
-            setup_import: source.setup_import.clone(),
-        };
+        let transfer_obs = transfer
+            .as_ref()
+            .map(|port| cx.observe(port.status(), |_, _, cx| cx.notify()));
         Self {
             stats,
             event_loss,
             lifecycle: None,
-            transfers,
-            flows,
+            transfer,
             export_menu_open: false,
             row_keys: ListCursor::new(cx),
             scroll: ScrollHandle::new(),
@@ -267,12 +231,13 @@ impl HomeView {
     }
 
     fn transfer_busy(&self, cx: &App) -> bool {
-        self.transfers.read(cx).is_busy(cx)
+        self.transfer
+            .as_ref()
+            .is_some_and(|port| port.status().read(cx).busy())
     }
 
     fn request_import(&mut self, cx: &mut Context<Self>) {
-        self.transfers
-            .update(cx, |transfers, cx| transfers.request_import(cx));
+        cx.emit(TransferRequest::Import);
     }
 
     fn toggle_export_menu(&mut self, cx: &mut Context<Self>) {
@@ -287,27 +252,26 @@ impl HomeView {
 
     fn export_full_backup(&mut self, cx: &mut Context<Self>) {
         self.export_menu_open = false;
-        self.transfers
-            .update(cx, |transfers, cx| transfers.export_full_backup(cx));
+        cx.emit(TransferRequest::FullBackup);
         cx.notify();
     }
 
     fn export_pack(&mut self, cx: &mut Context<Self>) {
         self.export_menu_open = false;
-        self.transfers
-            .update(cx, |transfers, cx| transfers.export_pack(cx));
+        cx.emit(TransferRequest::Pack);
         cx.notify();
     }
 
     fn export_setup(&mut self, cx: &mut Context<Self>) {
         self.export_menu_open = false;
-        self.transfers
-            .update(cx, |transfers, cx| transfers.export_setup(cx));
+        cx.emit(TransferRequest::Setup);
         cx.notify();
     }
 }
 
 impl EventEmitter<NavRequested> for HomeView {}
+
+impl EventEmitter<TransferRequest> for HomeView {}
 
 impl NavigableList for HomeView {
     fn step_list(&mut self, step: ListStep, cx: &mut Context<Self>) {
@@ -408,12 +372,11 @@ impl Render for HomeView {
             .relative()
             .size_full()
             .child(page_frame(vec![BreadcrumbCrumb::leaf(tr!("nav_home"))], &palette).body(body))
-            .child(self.flows.backup.clone())
-            .child(self.flows.pack_export.clone())
-            .child(self.flows.pack_import.clone())
-            .child(self.flows.setup_export.clone())
-            .child(self.flows.setup_import.clone())
-            .child(self.flows.restore.clone())
+            .children(
+                self.transfer
+                    .iter()
+                    .flat_map(|port| port.layers().iter().cloned()),
+            )
     }
 }
 

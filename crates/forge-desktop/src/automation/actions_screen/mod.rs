@@ -5,6 +5,7 @@ use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, Loadable};
 use crate::ui_base::navigation::NavRequested;
 use crate::ui_base::navigation::Screen;
+use crate::ui_base::transfer_port::TransferRequest;
 use forge_components::PushToast;
 use forge_components::Radius;
 use forge_components::design_rems;
@@ -42,7 +43,6 @@ mod shortcuts;
 mod state;
 mod step_validation;
 mod sub_action_modal;
-pub(crate) use sub_action_modal::variable_groups;
 mod tree;
 
 use action_modal::{ActionFormEvent, ActionFormModal};
@@ -336,11 +336,13 @@ impl ScreenActionsView {
                 .modals
                 .pack_export
                 .as_ref()
-                .is_some_and(|host| host.flow.read(cx).is_busy())
+                .is_some_and(|host| host.port.status().read(cx).pack_export_busy())
     }
 }
 
 impl EventEmitter<NavRequested> for ScreenActionsView {}
+
+impl EventEmitter<TransferRequest> for ScreenActionsView {}
 
 impl Render for ScreenActionsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -405,7 +407,7 @@ impl Render for ScreenActionsView {
                 self.modals
                     .pack_export
                     .as_ref()
-                    .map(|host| host.flow.clone()),
+                    .map(|host| host.port.pack_export_layer()),
             )
             .children(row_menu)
     }

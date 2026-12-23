@@ -35,18 +35,19 @@ impl AppShell {
         handles: &Arc<RuntimeHandles>,
         cx: &mut Context<Self>,
     ) -> RoutedContent {
-        let home_pack = super::handle_groups::pack_services(handles);
+        let home_transfer = Self::transfer_port(cx);
         let home_lifecycle = topics.integration_lifecycle.clone();
         let home = cx.new(|cx| {
             HomeView::new(
                 topics.home_stats.clone(),
                 topics.event_loss.clone(),
-                home_pack,
+                home_transfer,
                 cx,
             )
             .with_lifecycle(home_lifecycle, cx)
         });
         Self::follow_nav(&home, cx);
+        Self::follow_transfer_requests(&home, cx);
         let home_stats = topics.home_stats.clone();
         let backend = Arc::clone(&handles.backend);
         let stats_registry = Arc::clone(&handles.automation.trigger_registry);
@@ -317,6 +318,7 @@ impl AppShell {
         let builtins = handles.integrations.builtins.clone();
         let scheduled_run_repo = handles.backend.scheduled_run_repo();
         let switch = Self::integration_switch(topics, handles);
+        let pack_export = Self::transfer_port(cx);
         let view = cx.new(|cx| {
             ScreenActionsView::new(
                 crate::automation::actions_screen::ActionsDeps {
@@ -343,10 +345,11 @@ impl AppShell {
             .with_builtins(builtins, cx)
             .with_media_library(media_repo, picker_settings_repo, cx)
             .with_scheduled_runs(scheduled_run_repo, cx)
-            .with_pack_export(cx)
+            .with_pack_export(pack_export, cx)
             .with_integration_switch(switch, cx)
         });
         Self::follow_nav(&view, cx);
+        Self::follow_transfer_requests(&view, cx);
         RoutedContent::from(view.clone()).with_shortcuts(&view)
     }
 

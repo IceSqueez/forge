@@ -9,8 +9,6 @@ use forge_transfer::{
 use forge_types::ActionId;
 use gpui::{AnyView, App, AppContext, Context, Entity, EventEmitter, Global, Subscription};
 
-use crate::audience::home_stats::HomeStats;
-use crate::audience::home_stats_refresh::refresh_dashboard_stats;
 use crate::data_flows::backup_flow::{BackupFlow, BackupTarget};
 use crate::data_flows::pack_export::PackExportFlow;
 use crate::data_flows::pack_import_flow::{PackImportFlow, PackImported};
@@ -21,6 +19,7 @@ use crate::data_flows::restore_problem::RestoreProblem;
 use crate::data_flows::setup_export::SetupExportFlow;
 use crate::data_flows::setup_import_flow::{SetupImportFlow, SetupImported};
 use crate::ui_base::async_bridge::{self, DialogFilter};
+use crate::ui_base::transfer_port::{TransferPort, TransferRequest, TransferStatus};
 
 pub(crate) struct TransferFlows {
     pub(crate) restore: Entity<RestoreFlow>,
@@ -39,17 +38,22 @@ pub(crate) struct TransferFlows {
 
 pub(crate) struct TransferRoute(pub(crate) Entity<TransferFlows>);
 
+pub(crate) struct TransferImported;
+
+impl EventEmitter<TransferImported> for TransferFlows {}
+
 impl Global for TransferRoute {}
 
 impl TransferFlows {
-    pub(crate) fn new(
-        stats: Entity<HomeStats>,
-        pack: PackServices,
-        data_dir: PathBuf,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(crate) fn new(pack: PackServices, data_dir: PathBuf, cx: &mut Context<Self>) -> Self {
         let rt_handle = pack.rt_handle.clone();
-        let restore = cx.new(|_| RestoreFlow::new(rt_handle.clone(), data_dir.clone()));
+        let restore = cx.new(|_| {
+            RestoreFlow::new(
+                rt_handle.clone(),
+                data_dir.clone(),
+                Arc::clone(&pack.database_schema),
+            )
+        });
         let backup = cx.new(|_| {
             BackupFlow::new(
                 Arc::clone(&pack.backend),
@@ -68,13 +72,12 @@ impl TransferFlows {
             cx.observe(&pack_import, |this, _, cx| this.settle_guard(cx)),
             cx.observe(&setup_export, |this, _, cx| this.settle_guard(cx)),
             cx.observe(&setup_import, |this, _, cx| this.settle_guard(cx)),
-            Self::refresh_stats_on::<PackImportFlow, PackImported>(&pack_import, &stats, &pack, cx),
-            Self::refresh_stats_on::<SetupImportFlow, SetupImported>(
-                &setup_import,
-                &stats,
-                &pack,
-                cx,
-            ),
+            cx.subscribe(&pack_import, |_, _, _: &PackImported, cx| {
+                cx.emit(TransferImported)
+            }),
+            cx.subscribe(&setup_import, |_, _, _: &SetupImported, cx| {
+                cx.emit(TransferImported)
+            }),
         ];
         Self {
             restore,
@@ -135,32 +138,6 @@ impl TransferFlows {
     pub(crate) fn route(cx: &App) -> Option<Entity<TransferFlows>> {
         cx.try_global::<TransferRoute>()
             .map(|route| route.0.clone())
-    }
-
-    fn refresh_stats_on<Flow, Done>(
-        flow: &Entity<Flow>,
-        stats: &Entity<HomeStats>,
-        pack: &PackServices,
-        cx: &mut Context<Self>,
-    ) -> Subscription
-    where
-        Flow: EventEmitter<Done>,
-        Done: 'static,
-    {
-        let stats = stats.clone();
-        let backend = Arc::clone(&pack.backend);
-        let triggers = Arc::clone(&pack.triggers);
-        let rt_handle = pack.rt_handle.clone();
-        cx.subscribe(flow, move |_, _, _: &Done, cx| {
-            let stats = stats.clone();
-            let backend = Arc::clone(&backend);
-            let triggers = Arc::clone(&triggers);
-            let rt_handle = rt_handle.clone();
-            cx.spawn(async move |_, cx| {
-                refresh_dashboard_stats(stats, backend, triggers, rt_handle, cx).await;
-            })
-            .detach();
-        })
     }
 
     pub(crate) fn is_busy(&self, cx: &App) -> bool {
@@ -286,6 +263,37 @@ impl TransferFlows {
         }
         self.restore.update(cx, |restore, cx| restore.start(cx));
         self.settle_guard(cx);
+    }
+
+    pub(crate) fn request(&mut self, request: &TransferRequest, cx: &mut Context<Self>) {
+        match request {
+            TransferRequest::Import => self.request_import(cx),
+            TransferRequest::FullBackup => self.export_full_backup(cx),
+            TransferRequest::Pack => self.export_pack(cx),
+            TransferRequest::PackOf(preselected) => self.export_pack_of(preselected.clone(), cx),
+            TransferRequest::Setup => self.export_setup(cx),
+        }
+    }
+
+    pub(crate) fn port(flows: &Entity<Self>, cx: &mut App) -> TransferPort {
+        let (layers, pack_export) = {
+            let source = flows.read(cx);
+            (source.views().to_vec(), source.pack_export.clone())
+        };
+        let busy = flows.read(cx).is_busy(cx);
+        let pack_export_busy = pack_export.read(cx).is_busy();
+        let watched = flows.clone();
+        let status = cx.new(|cx| {
+            let watch = cx.observe(&watched, |status: &mut TransferStatus, flows, cx| {
+                let (busy, pack_export_busy) = {
+                    let flows = flows.read(cx);
+                    (flows.is_busy(cx), flows.pack_export.read(cx).is_busy())
+                };
+                status.settle(busy, pack_export_busy, cx);
+            });
+            TransferStatus::new(busy, pack_export_busy, vec![watch])
+        });
+        TransferPort::new(status, layers, pack_export.into())
     }
 
     pub(crate) fn views(&self) -> [AnyView; 6] {

@@ -60,7 +60,7 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
     crate::app::boot::present_host(
         booted.host,
         backend,
-        crate::app::log_tail::LogTail::new(),
+        crate::diagnostics::log_tail::LogTail::new(),
         pre_boot,
     )
     .await

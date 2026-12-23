@@ -769,8 +769,8 @@ fn note_row(
 #[cfg(test)]
 mod tests {
     use super::{Bundle, LogLevel, export_statement, level_label_key};
-    use crate::app::log_level::SELECTABLE;
     use crate::data_flows::bundle_preview::StatementTone;
+    use crate::diagnostics::log_level::SELECTABLE;
 
     #[test]
     fn every_level_label_key_is_defined_in_both_catalogs() {
@@ -922,7 +922,7 @@ mod tests {
         let view = cx.update(|cx| {
             cx.new(|cx| {
                 super::SettingsDiagnosticsView::new(
-                    crate::app::log_tail::LogTail::new(),
+                    crate::diagnostics::log_tail::LogTail::new(),
                     backend.clone() as std::sync::Arc<dyn forge_storage::DataProvider>,
                     forge_host::integrations::BuiltinRegistry::default(),
                     rt.handle().clone(),

@@ -587,11 +587,13 @@ mod tests {
         ReportDraft, ReportFolderContents, ReportSubject, SYSTEM_INFO_FILE_NAME,
         report_folder_name, write_report_folder,
     };
-    use crate::app::crash_record::CrashRecord;
-    use crate::app::issue_link::{CRASH_REPORT_FILE_NAME, FIELD_VERSION, ISSUE_URL_MAX_BYTES};
-    use crate::app::system_info::{HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
     use crate::data_flows::diagnostic_bundle::{BUNDLE_FILE_NAME, Bundle};
     use crate::data_flows::update_check::REPO_URL;
+    use crate::diagnostics::crash_record::CrashRecord;
+    use crate::diagnostics::issue_link::{
+        CRASH_REPORT_FILE_NAME, FIELD_VERSION, ISSUE_URL_MAX_BYTES,
+    };
+    use crate::diagnostics::system_info::{HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
 
     fn contents(crash_text: Option<&str>) -> ReportFolderContents {
         ReportFolderContents {

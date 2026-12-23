@@ -18,7 +18,7 @@ impl Default for MentionPolicy {
 }
 
 impl MentionPolicy {
-    pub const DEFAULT: Self = Self {
+    pub(crate) const DEFAULT: Self = Self {
         allow_users: false,
         allow_roles: false,
         allow_everyone: false,

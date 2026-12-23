@@ -1,1 +1,1 @@
-pub const MESSAGE_ID: &str = "discord.message_id";
+pub(crate) const MESSAGE_ID: &str = "discord.message_id";

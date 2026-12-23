@@ -106,7 +106,7 @@ impl DiscordClient {
         Self::with_timings(api_base, publisher, creds, GatewayTimings::DEFAULT)
     }
 
-    pub fn with_timings(
+    fn with_timings(
         api_base: &str,
         publisher: Arc<dyn EventPublisher>,
         creds: Arc<dyn CredentialsRepo>,
@@ -227,7 +227,7 @@ impl DiscordClient {
             .await
     }
 
-    pub async fn post_embed(
+    async fn post_embed(
         &self,
         webhook_name: &str,
         embed: DiscordEmbed,
@@ -244,7 +244,7 @@ impl DiscordClient {
         self.execute_post(&route, &body, webhook_name, record).await
     }
 
-    pub async fn edit_message(
+    async fn edit_message(
         &self,
         webhook_name: &str,
         message_id: &str,
@@ -318,7 +318,7 @@ impl DiscordClient {
         Ok(self.finish_post(webhook_name, &delivered, PLAIN_SEND))
     }
 
-    pub async fn delete_message(
+    async fn delete_message(
         &self,
         webhook_name: &str,
         message_id: &str,

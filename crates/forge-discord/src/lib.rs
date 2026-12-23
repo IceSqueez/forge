@@ -25,8 +25,6 @@ mod webhooks;
 pub use client::DiscordClient;
 pub use content::WebhookPost;
 pub use credentials::DISCORD_CRED_PREFIX;
-pub use embed::DiscordEmbed;
-pub use embed::DiscordEmbedField;
 pub use error::DiscordError;
 pub use error::ValidationFault;
 pub use health::DiscordSendHealth;

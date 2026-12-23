@@ -1,1 +1,1 @@
-pub const WEBHOOK_NAMES: &str = "discord.webhook_names";
+pub(crate) const WEBHOOK_NAMES: &str = "discord.webhook_names";

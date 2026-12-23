@@ -16,27 +16,27 @@ pub(crate) const MAX_CONTENT_CHARS: usize = 2000;
 const IMAGE_URL_SCHEMES: [&str; 3] = ["http://", "https://", "attachment://"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DiscordEmbedField {
-    pub name: String,
-    pub value: String,
-    pub inline: bool,
+pub(crate) struct DiscordEmbedField {
+    pub(crate) name: String,
+    pub(crate) value: String,
+    pub(crate) inline: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct DiscordEmbed {
-    pub title: Option<String>,
-    pub description: Option<String>,
-    pub color: Option<u32>,
-    pub fields: Vec<DiscordEmbedField>,
-    pub thumbnail_url: Option<String>,
-    pub image_url: Option<String>,
-    pub footer_text: Option<String>,
-    pub author_name: Option<String>,
-    pub timestamp: Option<OffsetDateTime>,
+pub(crate) struct DiscordEmbed {
+    pub(crate) title: Option<String>,
+    pub(crate) description: Option<String>,
+    pub(crate) color: Option<u32>,
+    pub(crate) fields: Vec<DiscordEmbedField>,
+    pub(crate) thumbnail_url: Option<String>,
+    pub(crate) image_url: Option<String>,
+    pub(crate) footer_text: Option<String>,
+    pub(crate) author_name: Option<String>,
+    pub(crate) timestamp: Option<OffsetDateTime>,
 }
 
 impl DiscordEmbed {
-    pub fn validate(&self) -> Result<(), DiscordError> {
+    pub(crate) fn validate(&self) -> Result<(), DiscordError> {
         if let Some(c) = self.color.filter(|&c| c > MAX_COLOR) {
             return Err(DiscordError::Validation(ValidationFault::ColorOutOfRange {
                 color: c,

@@ -5,6 +5,6 @@ pub(crate) mod labels;
 pub mod messages;
 pub mod picker_keys;
 pub mod sub_action_ids;
-pub mod variables;
+pub(crate) mod variables;
 
 pub const INTEGRATION_ID: &str = "discord";

@@ -26,12 +26,12 @@ pub(crate) const ERRORS_METRIC: HealthMetricId = HealthMetricId::new(messages::H
 
 #[derive(Default)]
 pub(crate) struct DiscordHealthSnapshot {
-    pub latencies_ms: VecDeque<u64>,
-    pub rate_limit_remaining: u64,
-    pub rate_limit_total: u64,
-    pub rate_limit_reset_hint: Option<Duration>,
-    pub last_send_ok: Option<bool>,
-    pub error_timestamps: VecDeque<Instant>,
+    latencies_ms: VecDeque<u64>,
+    rate_limit_remaining: u64,
+    rate_limit_total: u64,
+    rate_limit_reset_hint: Option<Duration>,
+    last_send_ok: Option<bool>,
+    error_timestamps: VecDeque<Instant>,
 }
 
 pub(crate) fn make_health_state() -> (

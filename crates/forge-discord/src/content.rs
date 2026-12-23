@@ -17,17 +17,17 @@ pub(crate) const RECENT_POSTS_CAP: usize = 20;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SendRecord {
-    pub webhook_name: String,
-    pub message_id: Option<String>,
-    pub had_embed: bool,
-    pub ok: bool,
-    pub sent_at: OffsetDateTime,
+    webhook_name: String,
+    message_id: Option<String>,
+    had_embed: bool,
+    ok: bool,
+    sent_at: OffsetDateTime,
 }
 
 #[derive(Default)]
 pub(crate) struct DiscordContentSnapshot {
-    pub registry: WebhookRegistry,
-    pub recent_posts: VecDeque<SendRecord>,
+    pub(crate) registry: WebhookRegistry,
+    recent_posts: VecDeque<SendRecord>,
 }
 
 pub(crate) fn make_content_state() -> Arc<Mutex<DiscordContentSnapshot>> {
@@ -43,7 +43,7 @@ pub struct WebhookPost {
 }
 
 impl DiscordClient {
-    pub fn webhook_names(&self) -> Vec<String> {
+    pub(crate) fn webhook_names(&self) -> Vec<String> {
         let snap = self.content_state().lock_recover();
         snap.registry.names().to_vec()
     }

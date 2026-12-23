@@ -8,6 +8,7 @@ use super::ChatView;
 use super::banned_panel::{BannedPanel, BannedPanelEvent};
 use super::restrictions::{IssuedRestriction, RestrictionLift, ViewerRestrictions};
 use super::viewer_actions::ViewerTarget;
+use crate::audience::event_categories::EventCategories;
 use forge_host::integrations::BuiltinRegistry;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -21,6 +22,7 @@ pub(crate) struct BannedHost {
     tab: ChatTab,
     builtins: BuiltinRegistry,
     bus: Option<Arc<EventBus>>,
+    catalog: EventCategories,
     panel: Option<Entity<BannedPanel>>,
     restrictions: Entity<ViewerRestrictions>,
     _panel_events: Option<Subscription>,
@@ -32,6 +34,7 @@ impl BannedHost {
             tab: ChatTab::default(),
             builtins: BuiltinRegistry::default(),
             bus: None,
+            catalog: EventCategories::default(),
             panel: None,
             restrictions,
             _panel_events: None,
@@ -49,10 +52,12 @@ impl ChatView {
         mut self,
         builtins: BuiltinRegistry,
         bus: Arc<EventBus>,
+        catalog: EventCategories,
         cx: &mut Context<Self>,
     ) -> Self {
         self.banned.builtins = builtins;
         self.banned.bus = Some(bus);
+        self.banned.catalog = catalog;
         self.connect_restrictions(cx);
         self
     }
@@ -62,8 +67,9 @@ impl ChatView {
             return;
         };
         let builtins = self.banned.builtins.clone();
+        let catalog = self.banned.catalog.clone();
         self.banned.restrictions.update(cx, |restrictions, cx| {
-            restrictions.connect(builtins, &bus, Some(lifecycle), cx)
+            restrictions.connect(builtins, &bus, catalog, Some(lifecycle), cx)
         });
     }
 
@@ -129,12 +135,21 @@ impl ChatView {
             let builtins = self.banned.builtins.clone();
             let lifecycle = self.lifecycle.clone();
             let bus = self.banned.bus.clone();
+            let catalog = self.banned.catalog.clone();
             let rt_handle = self.services.rt_handle.clone();
             let action_engine = self.services.action_engine.clone();
             let restrictions = self.banned.restrictions.clone();
             let panel = cx.new(|cx| {
-                BannedPanel::new(builtins, lifecycle, bus, rt_handle, action_engine, cx)
-                    .with_restrictions(restrictions, cx)
+                BannedPanel::new(
+                    builtins,
+                    lifecycle,
+                    bus,
+                    catalog,
+                    rt_handle,
+                    action_engine,
+                    cx,
+                )
+                .with_restrictions(restrictions, cx)
             });
             self.banned._panel_events = Some(cx.subscribe(&panel, Self::on_banned_panel_event));
             self.banned.panel = Some(panel);

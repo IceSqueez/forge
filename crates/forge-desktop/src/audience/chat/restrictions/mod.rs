@@ -21,12 +21,14 @@ pub(crate) use self::badge::RestrictionBadge;
 pub(crate) use self::book::{IssuedRestriction, ListingTicket};
 use self::book::{ReadTicket, Restriction, RestrictionBook};
 pub(crate) use self::lift::RestrictionLift;
+pub(crate) use self::signals::restriction_platform;
 use self::signals::{RestrictionSignal, restriction_signals};
 use super::ban_labels::status_unavailable_notice;
 use super::platform_gate::platform_is_running;
 use super::viewer_actions::ViewerTarget;
 use crate::audience::chat_author::{AuthorHandle, AuthorKey};
 use crate::audience::chat_feed::ChatFeed;
+use crate::audience::event_categories::EventCategories;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::async_bridge::{self, EventBatch};
 
@@ -124,6 +126,7 @@ impl ViewerRestrictions {
         &mut self,
         builtins: BuiltinRegistry,
         bus: &Arc<EventBus>,
+        catalog: EventCategories,
         lifecycle: Option<Entity<IntegrationLifecycle>>,
         cx: &mut Context<Self>,
     ) {
@@ -133,7 +136,7 @@ impl ViewerRestrictions {
         self._lifecycle_obs = lifecycle
             .as_ref()
             .map(|lifecycle| cx.observe(lifecycle, |this, _, cx| this.sync_running(cx)));
-        self._bus_watch = Some(Self::watch_ban_changes(bus, cx));
+        self._bus_watch = Some(Self::watch_ban_changes(bus, catalog, cx));
         self.link = Some(RestrictionLink {
             builtins,
             lifecycle,
@@ -142,13 +145,17 @@ impl ViewerRestrictions {
         self.sync_running(cx);
     }
 
-    fn watch_ban_changes(bus: &Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
+    fn watch_ban_changes(
+        bus: &Arc<EventBus>,
+        catalog: EventCategories,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
         let mut subscription = bus.subscribe();
         cx.spawn(async move |this, cx| {
             while let EventBatch::Ready(batch) =
                 async_bridge::recv_event_batch(&mut subscription).await
             {
-                let signals = restriction_signals(&batch);
+                let signals = restriction_signals(&batch, &catalog);
                 if signals.is_empty() {
                     continue;
                 }

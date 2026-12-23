@@ -9,7 +9,6 @@ pub(crate) mod instance_raise;
 mod message_catalogs;
 pub(crate) mod navigation_guard;
 pub(crate) mod root;
-pub(crate) mod runtime_event;
 pub(crate) mod runtime_handles;
 mod runtime_status;
 pub(crate) mod settings_catalog;

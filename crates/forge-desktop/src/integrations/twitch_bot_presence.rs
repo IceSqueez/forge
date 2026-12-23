@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use forge_events::{Event, EventSource, TypedEvent};
 use forge_platform_twitch::vocabulary::BotStatusChanged;
 use forge_platform_twitch::{BotModerator, BotStatus, TwitchBotAccount};
 use gpui::{App, AsyncApp, Entity};
@@ -55,6 +56,14 @@ impl TwitchBotPresence {
         };
         self.heard_live_status = true;
         self.apply(status, changed.moderator)
+    }
+
+    pub(crate) fn apply_event(&mut self, event: &Event) -> bool {
+        if event.source != EventSource::Twitch {
+            return false;
+        }
+        BotStatusChanged::from_event(event)
+            .is_some_and(|changed| self.apply_status_changed(&changed))
     }
 
     fn apply_seed(&mut self, status: BotStatus, moderator: BotModerator) -> bool {

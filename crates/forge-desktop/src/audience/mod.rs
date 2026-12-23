@@ -12,6 +12,7 @@ pub(crate) mod event_feed;
 pub(crate) mod event_log;
 pub(crate) mod event_loss;
 mod event_loss_card;
+mod feed_kind;
 pub(crate) mod home;
 pub(crate) mod home_stats;
 pub(crate) mod home_stats_refresh;

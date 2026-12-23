@@ -11,6 +11,7 @@ use gpui::{AppContext, Context};
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::topics::Topics;
 use crate::audience::chat::{ChatServices, ChatView};
+use crate::audience::event_categories::EventCategories;
 use crate::audience::event_feed::EventFeedView;
 use crate::audience::home::HomeView;
 use crate::audience::home_stats_refresh::refresh_dashboard_stats;
@@ -77,6 +78,7 @@ impl AppShell {
         let bus = Arc::clone(&handles.core.bus);
         let builtins = handles.integrations.builtins.clone();
         let follow_knowledge = handles.automation.follow_knowledge.clone();
+        let catalog = EventCategories::from_registry(&handles.automation.trigger_registry);
         cx.new(|cx| {
             ChatView::new(
                 topics.chat_feed.clone(),
@@ -88,7 +90,7 @@ impl AppShell {
             )
             .with_follow_knowledge(builtins.clone(), follow_knowledge, cx)
             .with_integration_limitations(builtins.clone(), cx)
-            .with_ban_list(builtins, Arc::clone(&bus), cx)
+            .with_ban_list(builtins, Arc::clone(&bus), catalog, cx)
             .with_lifecycle(topics.integration_lifecycle.clone(), cx)
             .with_chat_bus(bus, cx)
             .with_bot_presence(topics.bot_presence.clone(), cx)

@@ -18,6 +18,7 @@ use gpui::{
 use super::ban_labels::changed_platforms;
 use super::platform_gate::platform_is_running;
 use super::restrictions::{ListingTicket, ViewerRestrictions};
+use crate::audience::event_categories::EventCategories;
 use crate::audience::platform_erasure::erased_platform;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::async_bridge::{self, EventBatch};
@@ -78,6 +79,7 @@ impl BannedPanel {
         builtins: BuiltinRegistry,
         lifecycle: Option<Entity<IntegrationLifecycle>>,
         bus: Option<Arc<EventBus>>,
+        catalog: EventCategories,
         rt_handle: tokio::runtime::Handle,
         action_engine: ActionEngineHandle,
         cx: &mut Context<Self>,
@@ -85,7 +87,7 @@ impl BannedPanel {
         let lifecycle_obs = lifecycle
             .as_ref()
             .map(|lifecycle| cx.observe(lifecycle, |this, _, cx| this.sync_platforms(cx)));
-        let bus_watch = bus.map(|bus| Self::watch_ban_changes(&bus, cx));
+        let bus_watch = bus.map(|bus| Self::watch_ban_changes(&bus, catalog, cx));
         let mut this = Self {
             builtins,
             lifecycle,
@@ -134,14 +136,18 @@ impl BannedPanel {
         })
     }
 
-    fn watch_ban_changes(bus: &Arc<EventBus>, cx: &mut Context<Self>) -> Task<()> {
+    fn watch_ban_changes(
+        bus: &Arc<EventBus>,
+        catalog: EventCategories,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
         let mut subscription = bus.subscribe();
         cx.spawn(async move |this, cx| {
             while let EventBatch::Ready(batch) =
                 async_bridge::recv_event_batch(&mut subscription).await
             {
                 let erased: Vec<PlatformId> = batch.iter().filter_map(erased_platform).collect();
-                let platforms = changed_platforms(&batch);
+                let platforms = changed_platforms(&batch, &catalog);
                 if platforms.is_empty() && erased.is_empty() {
                     continue;
                 }

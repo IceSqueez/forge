@@ -18,7 +18,6 @@ use gpui::{
 };
 
 use crate::app::boot::{BootFailure, RuntimeInputs, build_runtime};
-use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
 use crate::app::shell::AppShell;
@@ -506,6 +505,9 @@ async fn start_boot_services(
     start_queue_depth_bridge(cx, queue_health.clone(), depth_watch);
     start_obs_stats_bridge(cx, home_stats.clone(), obs_stats_watch);
     chat_feed_bridge.start(cx, chat_feed, event_loss);
+    home_stats.update(cx, |stats, _| {
+        stats.set_categories(event_categories.clone())
+    });
     event_log.update(cx, |log, _| log.set_categories(event_categories));
     start_bridge(
         cx,

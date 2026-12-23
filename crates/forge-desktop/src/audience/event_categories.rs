@@ -1,5 +1,9 @@
+use std::sync::Arc;
+
 use forge_events::{Event, EventSource};
-use forge_registry::{TriggerCategory, TriggerRegistry, kind_matches_prefix};
+use forge_registry::{
+    ChatEventKind, EventRole, TriggerCategory, TriggerRegistry, kind_matches_prefix,
+};
 use forge_types::IntegrationId;
 
 struct CategorizedPrefix {
@@ -7,22 +11,27 @@ struct CategorizedPrefix {
     prefix: String,
     category: TriggerCategory,
     owner: Option<IntegrationId>,
+    role: Option<EventRole>,
+    follow: bool,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct EventClasses {
     pub(crate) categories: Vec<TriggerCategory>,
     pub(crate) owners: Vec<IntegrationId>,
+    pub(crate) role: Option<EventRole>,
+    pub(crate) obs_owned: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct EventCategories {
-    prefixes: Vec<CategorizedPrefix>,
+    prefixes: Arc<[CategorizedPrefix]>,
+    obs_owners: Arc<[IntegrationId]>,
 }
 
 impl EventCategories {
     pub(crate) fn from_registry(registry: &TriggerRegistry) -> Self {
-        let prefixes = registry
+        let prefixes: Arc<[CategorizedPrefix]> = registry
             .all()
             .filter_map(|descriptor| {
                 let filter = descriptor.event_filter();
@@ -31,24 +40,54 @@ impl EventCategories {
                     prefix: filter.kind_prefix?,
                     category: descriptor.category(),
                     owner: registry.owning_integration(descriptor.id()).cloned(),
+                    role: descriptor.event_role(),
+                    follow: descriptor.chat_event() == Some(ChatEventKind::Follow),
                 })
             })
             .collect();
-        Self { prefixes }
+        let mut obs_owners: Vec<IntegrationId> = Vec::new();
+        for entry in prefixes.iter() {
+            if entry.source == Some(EventSource::Obs)
+                && let Some(owner) = &entry.owner
+                && !obs_owners.contains(owner)
+            {
+                obs_owners.push(owner.clone());
+            }
+        }
+        Self {
+            prefixes,
+            obs_owners: obs_owners.into(),
+        }
+    }
+
+    fn candidates<'a>(&'a self, event: &'a Event) -> impl Iterator<Item = &'a CategorizedPrefix> {
+        self.prefixes.iter().filter(|entry| {
+            entry.source.is_none_or(|source| source == event.source)
+                && kind_matches_prefix(&event.kind, &entry.prefix)
+        })
+    }
+
+    pub(crate) fn role_of(&self, event: &Event) -> Option<EventRole> {
+        self.candidates(event)
+            .filter(|entry| entry.role.is_some())
+            .max_by_key(|entry| entry.prefix.len())
+            .and_then(|entry| entry.role)
     }
 
     pub(crate) fn of(&self, event: &Event) -> EventClasses {
-        let candidates = || {
-            self.prefixes.iter().filter(|entry| {
-                entry.source.is_none_or(|source| source == event.source)
-                    && kind_matches_prefix(&event.kind, &entry.prefix)
-            })
+        let mut classes = EventClasses {
+            role: self.role_of(event),
+            ..EventClasses::default()
         };
-        let Some(longest) = candidates().map(|entry| entry.prefix.len()).max() else {
-            return EventClasses::default();
+        let Some(longest) = self.candidates(event).map(|entry| entry.prefix.len()).max() else {
+            return classes;
         };
-        let mut classes = EventClasses::default();
-        for entry in candidates().filter(|entry| entry.prefix.len() == longest) {
+        let mut follow = false;
+        for entry in self
+            .candidates(event)
+            .filter(|entry| entry.prefix.len() == longest)
+        {
+            follow |= entry.follow;
             if !classes.categories.contains(&entry.category) {
                 classes.categories.push(entry.category);
             }
@@ -59,6 +98,13 @@ impl EventCategories {
                 classes.owners.push(owner.clone());
             }
         }
+        if follow && !classes.categories.contains(&TriggerCategory::Subscriptions) {
+            classes.categories.push(TriggerCategory::Subscriptions);
+        }
+        classes.obs_owned = classes
+            .owners
+            .iter()
+            .any(|owner| self.obs_owners.contains(owner));
         classes
     }
 }

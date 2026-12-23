@@ -18,7 +18,7 @@ use forge_components::{
 };
 use std::sync::Arc;
 
-use forge_events::{ActingSender, EventSource};
+use forge_events::{ActingSender, EventSeverity, EventSource};
 use forge_registry::TriggerCategory;
 use forge_runtime::{BusError, EventBus};
 use forge_types::{EventId, PlatformId};
@@ -28,8 +28,8 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 
-use crate::app::runtime_event::RuntimeEvent;
 use crate::audience::event_log::{EventCausation, EventFilter, EventItem, EventLog};
+use crate::audience::feed_kind::FeedKind;
 use crate::ui_base::async_bridge;
 use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
 use forge_components::PushToast;
@@ -537,17 +537,17 @@ impl EventFeedView {
         let acted = causation.downstream_of(&item.id);
         let actions_tag =
             |n: u32| -> gpui::SharedString { tr!("event_feed_outcome_actions", count = n).into() };
-        match &item.typed {
-            Some(RuntimeEvent::ChatSent(sent)) => Some(sent_tag(sent.sent_as.as_ref())),
-            Some(RuntimeEvent::WhisperSent(sent)) => Some(sent_tag(sent.sent_as.as_ref())),
-            Some(RuntimeEvent::CommandMatched(_)) => Some(tr!("event_feed_outcome_trigger").into()),
-            Some(RuntimeEvent::ActionStarted(_)) => item
+        match &item.feed_kind {
+            Some(FeedKind::ChatSent(sent)) => Some(sent_tag(sent.sent_as.as_ref())),
+            Some(FeedKind::WhisperSent(sent)) => Some(sent_tag(sent.sent_as.as_ref())),
+            Some(FeedKind::CommandMatched) => Some(tr!("event_feed_outcome_trigger").into()),
+            Some(FeedKind::ActionStarted(_)) => item
                 .sub_action_count
                 .map(|n| tr!("event_feed_step_count", count = n).into()),
-            Some(RuntimeEvent::ActionDone(_)) => item
+            Some(FeedKind::ActionDone(_)) => item
                 .total_ms
                 .map(|ms| tr!("event_feed_duration_ms", ms = format!("{ms:.2}")).into()),
-            Some(RuntimeEvent::ChatMessage) => {
+            Some(FeedKind::ChatMessage) => {
                 if acted > 0 {
                     Some(actions_tag(acted))
                 } else if causation.is_matched(&item.id) {
@@ -947,16 +947,19 @@ fn type_color(item: &EventItem, palette: &ForgePalette) -> Rgba {
     if item.is_error {
         return palette.danger;
     }
-    match &item.typed {
-        Some(RuntimeEvent::ChatMessage | RuntimeEvent::ChatSent(_)) => palette.info,
-        Some(RuntimeEvent::CommandMatched(_)) => palette.theme_brand,
-        Some(RuntimeEvent::ActionDone(_) | RuntimeEvent::ObsSceneChanged) => palette.success,
+    if item.severity == EventSeverity::Positive {
+        return palette.success;
+    }
+    match &item.feed_kind {
+        Some(FeedKind::ChatMessage | FeedKind::ChatSent(_)) => palette.info,
+        Some(FeedKind::CommandMatched) => palette.theme_brand,
+        Some(FeedKind::ActionDone(_)) => palette.success,
         Some(
-            RuntimeEvent::ActionStarted(_)
-            | RuntimeEvent::ScriptStarted(_)
-            | RuntimeEvent::TimerTick(_)
-            | RuntimeEvent::SubActionRun(_)
-            | RuntimeEvent::GlobalChanged,
+            FeedKind::ActionStarted(_)
+            | FeedKind::ScriptStarted
+            | FeedKind::TimerTick(_)
+            | FeedKind::SubActionRun
+            | FeedKind::GlobalChanged,
         ) => palette.warning,
         _ if item.has_category(TriggerCategory::Bits) => palette.warning,
         _ if item.has_category(TriggerCategory::Raids) => palette.danger,
@@ -969,12 +972,12 @@ fn result_color(item: &EventItem, palette: &ForgePalette) -> Rgba {
     if item.is_error {
         return palette.warning;
     }
-    match &item.typed {
+    match &item.feed_kind {
         Some(
-            RuntimeEvent::ActionDone(_)
-            | RuntimeEvent::CommandMatched(_)
-            | RuntimeEvent::ChatSent(_)
-            | RuntimeEvent::ChatMessage,
+            FeedKind::ActionDone(_)
+            | FeedKind::CommandMatched
+            | FeedKind::ChatSent(_)
+            | FeedKind::ChatMessage,
         ) => palette.success,
         _ => palette.text_muted,
     }

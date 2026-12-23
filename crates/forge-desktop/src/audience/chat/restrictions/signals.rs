@@ -1,12 +1,10 @@
-use forge_events::{Event, TypedEvent};
-use forge_platform_core::{BanDuration, UnbanAbility};
-use forge_platform_twitch::vocabulary::events::moderation::{UserBanned, UserUnbanned};
-use forge_types::{ChatModerationAction, ChatModerationPayload, PlatformId};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
+use forge_events::Event;
+use forge_platform_core::{BanDuration, RestrictionChange, RestrictionTerm, UnbanAbility};
+use forge_registry::EventRole;
+use forge_types::{DataOrigin, PlatformId};
 
 use super::book::Restriction;
-use crate::app::runtime_event;
+use crate::audience::event_categories::EventCategories;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RestrictionSignal {
@@ -21,67 +19,49 @@ pub(crate) enum RestrictionSignal {
     },
 }
 
-pub(crate) fn restriction_signals(events: &[Event]) -> Vec<RestrictionSignal> {
-    events.iter().filter_map(restriction_signal).collect()
+pub(crate) fn restriction_signals(
+    events: &[Event],
+    catalog: &EventCategories,
+) -> Vec<RestrictionSignal> {
+    events
+        .iter()
+        .filter_map(|event| restriction_signal(event, catalog))
+        .collect()
 }
 
-fn restriction_signal(event: &Event) -> Option<RestrictionSignal> {
-    let platform = runtime_event::viewer_ban_platform(event)?;
-    if platform == PlatformId::Twitch {
-        return twitch_signal(event);
+pub(crate) fn restriction_platform(event: &Event, catalog: &EventCategories) -> Option<PlatformId> {
+    if catalog.role_of(event) != Some(EventRole::RestrictionChange) {
+        return None;
     }
-    Some(RestrictionSignal::Reread {
-        platform,
-        viewer_id: removed_viewer_id(event)?,
-    })
+    match event.data_origin {
+        DataOrigin::Platform(platform) => Some(platform),
+        DataOrigin::Local | DataOrigin::Unattributed => None,
+    }
 }
 
-fn twitch_signal(event: &Event) -> Option<RestrictionSignal> {
-    if let Some(unbanned) = UserUnbanned::from_event(event) {
-        return Some(RestrictionSignal::Set {
-            platform: PlatformId::Twitch,
-            viewer_id: non_empty(unbanned.user.id)?,
-            restriction: Restriction::Clear,
-        });
-    }
-    let banned = UserBanned::from_event(event)?;
-    let viewer_id = non_empty(banned.user.id)?;
-    let duration = if banned.is_permanent {
-        Some(BanDuration::Permanent)
-    } else {
-        banned
-            .ends_at
-            .as_deref()
-            .and_then(|ends_at| OffsetDateTime::parse(ends_at, &Rfc3339).ok())
-            .map(BanDuration::Until)
+fn restriction_signal(event: &Event, catalog: &EventCategories) -> Option<RestrictionSignal> {
+    let platform = restriction_platform(event, catalog)?;
+    let RestrictionChange { viewer_id, term } = RestrictionChange::read(&event.payload)?;
+    let restricted = |duration| Restriction::Restricted {
+        duration,
+        unban: UnbanAbility::Allowed,
     };
-    Some(match duration {
-        Some(duration) => RestrictionSignal::Set {
-            platform: PlatformId::Twitch,
-            viewer_id,
-            restriction: Restriction::Restricted {
-                duration,
-                unban: UnbanAbility::Allowed,
-            },
-        },
-        None => RestrictionSignal::Reread {
-            platform: PlatformId::Twitch,
-            viewer_id,
-        },
+    let restriction = match term {
+        RestrictionTerm::Lifted => Restriction::Clear,
+        RestrictionTerm::Until { ends_at } => restricted(BanDuration::Until(ends_at)),
+        RestrictionTerm::Permanent => restricted(BanDuration::Permanent),
+        RestrictionTerm::Unknown => {
+            return Some(RestrictionSignal::Reread {
+                platform,
+                viewer_id,
+            });
+        }
+    };
+    Some(RestrictionSignal::Set {
+        platform,
+        viewer_id,
+        restriction,
     })
-}
-
-fn removed_viewer_id(event: &Event) -> Option<String> {
-    let value = event.payload.get(ChatModerationPayload::KEY)?;
-    let payload = serde_json::from_value::<ChatModerationPayload>(value.clone()).ok()?;
-    match payload.action {
-        ChatModerationAction::RemoveUser { user_id, .. } => non_empty(user_id?),
-        ChatModerationAction::DeleteMessage { .. } | ChatModerationAction::ClearChat => None,
-    }
-}
-
-fn non_empty(viewer_id: String) -> Option<String> {
-    (!viewer_id.is_empty()).then_some(viewer_id)
 }
 
 #[cfg(test)]

@@ -30,9 +30,6 @@ pub(super) fn start_bridge(
 ) {
     cx.spawn(async move |cx| {
         drain_subscription(sub, cx, move |batch, cx| {
-            let decoded: Vec<Option<RuntimeEvent>> =
-                batch.iter().map(runtime_event::decode).collect();
-
             platforms.update(cx, |connectivity, cx| {
                 let mut changed = false;
                 for event in batch {
@@ -44,11 +41,11 @@ pub(super) fn start_bridge(
             });
 
             event_log.update(cx, |log, cx| {
-                for (event, typed) in batch.iter().zip(&decoded) {
+                for event in batch {
                     if let Some(platform) = erased_platform(event) {
                         log.forget_platform(platform);
                     }
-                    log.record(event, typed.clone());
+                    log.record(event);
                 }
                 if !batch.is_empty() {
                     cx.notify();
@@ -57,15 +54,11 @@ pub(super) fn start_bridge(
 
             home_stats.update(cx, |stats, cx| {
                 let mut changed = false;
-                for (event, typed) in batch.iter().zip(&decoded) {
+                for event in batch {
                     if let Some(platform) = erased_platform(event) {
                         changed |= stats.forget_platform(platform);
                     }
-                    changed |= stats.record_event(event, typed.as_ref());
-                    if matches!(typed, Some(RuntimeEvent::ActionDone(_))) {
-                        stats.record_action_done();
-                        changed = true;
-                    }
+                    changed |= stats.record_event(event);
                 }
                 if changed {
                     cx.notify();
@@ -84,10 +77,8 @@ pub(super) fn start_bridge(
 
             twitch_bot.update(cx, |presence, cx| {
                 let mut changed = false;
-                for typed in decoded.iter().flatten() {
-                    if let RuntimeEvent::TwitchBotStatus(status) = typed {
-                        changed |= presence.apply_status_changed(status);
-                    }
+                for event in batch {
+                    changed |= presence.apply_event(event);
                 }
                 if changed {
                     cx.notify();

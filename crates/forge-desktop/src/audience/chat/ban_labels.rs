@@ -4,13 +4,17 @@ use forge_platform_core::{BanDuration, BanListUnavailable, UnbanRefusal};
 use forge_types::PlatformId;
 use time::OffsetDateTime;
 
-use crate::app::runtime_event;
+use crate::audience::chat::restrictions::restriction_platform;
 use crate::audience::chat_drawer::DASH;
+use crate::audience::event_categories::EventCategories;
 use crate::shared::integration_names::platform_display_name;
 
-pub(crate) fn changed_platforms(events: &[Event]) -> Vec<PlatformId> {
+pub(crate) fn changed_platforms(events: &[Event], catalog: &EventCategories) -> Vec<PlatformId> {
     let mut platforms = Vec::new();
-    for platform in events.iter().filter_map(runtime_event::viewer_ban_platform) {
+    for platform in events
+        .iter()
+        .filter_map(|event| restriction_platform(event, catalog))
+    {
         if !platforms.contains(&platform) {
             platforms.push(platform);
         }

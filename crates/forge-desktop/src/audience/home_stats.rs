@@ -9,8 +9,9 @@ use forge_types::{DataOrigin, IntegrationId, PlatformId};
 use gpui::{Rgba, SharedString};
 use time::OffsetDateTime;
 
-use crate::app::runtime_event::RuntimeEvent;
+use crate::audience::event_categories::EventCategories;
 use crate::audience::event_log::EventLog;
+use crate::audience::feed_kind::FeedKind;
 use crate::integration_presence::integration_catalog::connection_roster;
 
 const NO_DATA: &str = "-";
@@ -44,8 +45,8 @@ pub(crate) struct HomeEvent {
 }
 
 impl HomeEvent {
-    fn from_event(event: &Event, typed: Option<&RuntimeEvent>) -> Option<Self> {
-        if typed.is_some_and(RuntimeEvent::is_run_bookkeeping) {
+    fn from_event(event: &Event, feed_kind: Option<&FeedKind>) -> Option<Self> {
+        if feed_kind.is_some_and(FeedKind::is_run_bookkeeping) {
             return None;
         }
         Some(Self {
@@ -53,7 +54,7 @@ impl HomeEvent {
             at: event.timestamp,
             source: event.source.as_str().into(),
             name: event.kind.clone().into(),
-            desc: EventLog::summarize(event, typed).into(),
+            desc: EventLog::summarize(event, feed_kind).into(),
             hue: SourceHue::from_source(event.source),
             data_origin: event.data_origin,
         })
@@ -166,6 +167,7 @@ pub(crate) struct HomeStats {
     obs_health: Option<ObsHealth>,
     throughput: ThroughputWindow,
     recent_events: VecDeque<HomeEvent>,
+    categories: EventCategories,
 }
 
 impl HomeStats {
@@ -185,6 +187,7 @@ impl HomeStats {
             obs_health: None,
             throughput: ThroughputWindow::default(),
             recent_events: VecDeque::with_capacity(RECENT_CAP),
+            categories: EventCategories::default(),
         }
     }
 
@@ -193,9 +196,17 @@ impl HomeStats {
         self.obs_health = stats.map(|stats| ObsHealth::from_stats(stats, samples));
     }
 
-    pub(crate) fn record_event(&mut self, event: &Event, typed: Option<&RuntimeEvent>) -> bool {
+    pub(crate) fn set_categories(&mut self, categories: EventCategories) {
+        self.categories = categories;
+    }
+
+    pub(crate) fn record_event(&mut self, event: &Event) -> bool {
         self.throughput.record(event.timestamp.unix_timestamp());
-        let Some(home_event) = HomeEvent::from_event(event, typed) else {
+        let feed_kind = FeedKind::of(event, self.categories.role_of(event));
+        if matches!(feed_kind, Some(FeedKind::ActionDone(_))) {
+            self.record_action_done();
+        }
+        let Some(home_event) = HomeEvent::from_event(event, feed_kind.as_ref()) else {
             return false;
         };
         if self.recent_events.len() >= RECENT_CAP {
@@ -212,7 +223,7 @@ impl HomeStats {
         self.recent_events.len() != before
     }
 
-    pub(crate) fn record_action_done(&mut self) {
+    fn record_action_done(&mut self) {
         self.triggers_fired = Some(self.triggers_fired.unwrap_or(0) + 1);
     }
 

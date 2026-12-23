@@ -1,17 +1,16 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-use forge_events::{Event, EventSource};
-use forge_obs::vocabulary::INTEGRATION_ID as OBS_INTEGRATION_ID;
+use forge_events::{Event, EventSeverity, EventSource};
 use forge_registry::TriggerCategory;
 use forge_runtime::timer_every_message;
-use forge_types::{ChatPayload, ChatSegment, DataOrigin, IntegrationId, PlatformId};
+use forge_types::{ChatPayload, ChatSegment, DataOrigin, PlatformId};
 use gpui::SharedString;
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use crate::app::runtime_event::{self, RuntimeEvent};
 use crate::audience::event_categories::{EventCategories, EventClasses};
+use crate::audience::feed_kind::FeedKind;
 use crate::shared::user_text::resolve_message;
 
 const RING_CAP: usize = 500;
@@ -40,16 +39,18 @@ pub(crate) struct EventItem {
     pub(crate) sub_action_count: Option<u32>,
     pub(crate) total_ms: Option<f64>,
     pub(crate) is_error: bool,
+    #[serde(skip)]
+    pub(crate) severity: EventSeverity,
     pub(crate) replay: bool,
     pub(crate) user_login: SharedString,
     pub(crate) user_platform: SharedString,
     pub(crate) payload: serde_json::Value,
     #[serde(skip)]
-    pub(crate) typed: Option<RuntimeEvent>,
+    pub(crate) feed_kind: Option<FeedKind>,
     #[serde(skip)]
     pub(crate) categories: Vec<TriggerCategory>,
     #[serde(skip)]
-    pub(crate) owners: Vec<IntegrationId>,
+    pub(crate) obs_owned: bool,
     #[serde(skip)]
     pub(crate) data_origin: DataOrigin,
 }
@@ -66,15 +67,9 @@ impl EventItem {
             }
             EventFilter::Timers => {
                 self.source == EventSource::Timer
-                    || matches!(self.typed, Some(RuntimeEvent::TimerTick(_)))
+                    || matches!(self.feed_kind, Some(FeedKind::TimerTick(_)))
             }
-            EventFilter::Obs => {
-                self.source == EventSource::Obs
-                    || self
-                        .owners
-                        .iter()
-                        .any(|owner| owner.as_str() == OBS_INTEGRATION_ID)
-            }
+            EventFilter::Obs => self.source == EventSource::Obs || self.obs_owned,
             EventFilter::Errors => self.is_error,
         }
     }
@@ -84,22 +79,15 @@ impl EventItem {
     }
 
     pub(crate) fn is_warning(&self) -> bool {
-        !self.is_error && self.typed.as_ref().is_some_and(RuntimeEvent::is_warning)
+        !self.is_error && self.severity == EventSeverity::Warning
     }
 
     fn is_chat_activity(&self) -> bool {
         self.has_category(TriggerCategory::Chat)
-            || matches!(
-                self.typed,
-                Some(
-                    RuntimeEvent::ChatMessage
-                        | RuntimeEvent::ChatSent(_)
-                        | RuntimeEvent::ChatSendFailed(_)
-                        | RuntimeEvent::WhisperSent(_)
-                        | RuntimeEvent::CommandMatched(_)
-                        | RuntimeEvent::SenderFallback(_)
-                )
-            )
+            || self
+                .feed_kind
+                .as_ref()
+                .is_some_and(FeedKind::is_chat_activity)
     }
 }
 
@@ -123,9 +111,9 @@ impl EventCausation {
         item: &EventItem,
     ) -> Option<(&'a mut HashMap<SharedString, u32>, SharedString)> {
         let cause = item.caused_by.clone()?;
-        match item.typed {
-            Some(RuntimeEvent::ActionStarted(_)) => Some((&mut self.downstream, cause)),
-            Some(RuntimeEvent::CommandMatched(_)) => Some((&mut self.matched, cause)),
+        match item.feed_kind {
+            Some(FeedKind::ActionStarted(_)) => Some((&mut self.downstream, cause)),
+            Some(FeedKind::CommandMatched) => Some((&mut self.matched, cause)),
             _ => None,
         }
     }
@@ -171,12 +159,12 @@ impl EventLog {
         self.categories = categories;
     }
 
-    pub(crate) fn record(&mut self, event: &Event, typed: Option<RuntimeEvent>) {
+    pub(crate) fn record(&mut self, event: &Event) {
         if self.paused {
             return;
         }
         let classes = self.categories.of(event);
-        self.push(Self::item_from_event(event, typed, classes));
+        self.push(Self::item_from_event(event, classes));
     }
 
     pub(crate) fn items(&self) -> &VecDeque<Arc<EventItem>> {
@@ -243,27 +231,21 @@ impl EventLog {
         self.items.push_back(Arc::new(item));
     }
 
-    pub(crate) fn item_from_event(
-        event: &Event,
-        typed: Option<RuntimeEvent>,
-        classes: EventClasses,
-    ) -> EventItem {
+    pub(crate) fn item_from_event(event: &Event, classes: EventClasses) -> EventItem {
         let EventClasses {
-            mut categories,
-            owners,
+            categories,
+            role,
+            obs_owned,
+            ..
         } = classes;
-        if runtime_event::is_twitch_follow(event)
-            && !categories.contains(&TriggerCategory::Subscriptions)
-        {
-            categories.push(TriggerCategory::Subscriptions);
-        }
-        let summary = Self::summarize(event, typed.as_ref());
-        let (user_login, user_platform) = Self::acting_user(event, typed.as_ref());
-        let (sub_action_count, total_ms) = match &typed {
-            Some(RuntimeEvent::ActionStarted(started)) => {
+        let feed_kind = FeedKind::of(event, role);
+        let summary = Self::summarize(event, feed_kind.as_ref());
+        let (user_login, user_platform) = Self::acting_user(event, feed_kind.as_ref());
+        let (sub_action_count, total_ms) = match &feed_kind {
+            Some(FeedKind::ActionStarted(started)) => {
                 (u32::try_from(started.sub_action_count).ok(), None)
             }
-            Some(RuntimeEvent::ActionDone(done)) => (None, Some(done.total_ms as f64)),
+            Some(FeedKind::ActionDone(done)) => (None, Some(done.total_ms as f64)),
             _ => (None, None),
         };
         EventItem {
@@ -275,29 +257,30 @@ impl EventLog {
             caused_by: event.caused_by.map(|id| SharedString::from(id.to_string())),
             sub_action_count,
             total_ms,
-            is_error: typed.as_ref().is_some_and(RuntimeEvent::is_failure),
+            is_error: event.severity == EventSeverity::Failure,
+            severity: event.severity,
             replay: event.replay,
             user_login: user_login.into(),
             user_platform: user_platform.into(),
             payload: event.payload.clone(),
-            typed,
+            feed_kind,
             categories,
-            owners,
+            obs_owned,
             data_origin: event.data_origin,
         }
     }
 
-    pub(crate) fn summarize(event: &Event, typed: Option<&RuntimeEvent>) -> String {
-        match typed {
-            Some(RuntimeEvent::ChatMessage) => match Self::chat_envelope(event) {
+    pub(crate) fn summarize(event: &Event, feed_kind: Option<&FeedKind>) -> String {
+        match feed_kind {
+            Some(FeedKind::ChatMessage) => match Self::chat_envelope(event) {
                 Some(chat) => format!("{}: {}", chat.author, Self::chat_text(&chat.segments)),
                 None => String::new(),
             },
-            Some(RuntimeEvent::TimerTick(tick)) => {
+            Some(FeedKind::TimerTick(tick)) => {
                 resolve_message(&timer_every_message(tick.interval_minutes)).primary
             }
-            Some(RuntimeEvent::ActionStarted(started)) => started.action_name.clone(),
-            Some(RuntimeEvent::ActionDone(done)) => serde_json::to_value(done.outcome)
+            Some(FeedKind::ActionStarted(started)) => started.action_name.clone(),
+            Some(FeedKind::ActionDone(done)) => serde_json::to_value(done.outcome)
                 .ok()
                 .and_then(|outcome| outcome.as_str().map(str::to_owned))
                 .unwrap_or_default(),
@@ -318,8 +301,8 @@ impl EventLog {
         String::new()
     }
 
-    fn acting_user(event: &Event, typed: Option<&RuntimeEvent>) -> (String, String) {
-        if !matches!(typed, Some(RuntimeEvent::ChatMessage)) {
+    fn acting_user(event: &Event, feed_kind: Option<&FeedKind>) -> (String, String) {
+        if !matches!(feed_kind, Some(FeedKind::ChatMessage)) {
             return (String::new(), String::new());
         }
         let login = Self::chat_envelope(event)

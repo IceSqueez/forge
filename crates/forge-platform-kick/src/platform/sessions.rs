@@ -6,7 +6,7 @@ use forge_platform_core::{ConnectionState, ConnectionTransition, connection_stat
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::pusher::chat::{ChatLinkStatus, KickChatHandle};
+use crate::pusher::chat::{ChatLinkFailure, ChatLinkStatus, KickChatHandle};
 use forge_events::EventChannel;
 
 pub(crate) const PLATFORM_ID: &str = crate::vocabulary::INTEGRATION_ID;
@@ -55,6 +55,7 @@ struct SessionOutlet {
     slot: Arc<Mutex<SessionSlot>>,
     events: Arc<EventChannel>,
     state_tx: watch::Sender<ConnectionState>,
+    failure: Arc<Mutex<Option<ChatLinkFailure>>>,
 }
 
 impl SessionOutlet {
@@ -63,6 +64,7 @@ impl SessionOutlet {
     }
 
     fn announce(&self, status: ChatLinkStatus) {
+        *self.failure.lock_recover() = status.failure;
         self.events.publish(connection_state_changed_event(
             PLATFORM_ID,
             status.state,
@@ -124,8 +126,13 @@ impl ChatSessions {
                 })),
                 events,
                 state_tx,
+                failure: Arc::new(Mutex::new(None)),
             },
         }
+    }
+
+    pub(crate) fn failure(&self) -> Option<ChatLinkFailure> {
+        *self.outlet.failure.lock_recover()
     }
 
     pub(crate) fn state_receiver(&self) -> watch::Receiver<ConnectionState> {
@@ -152,6 +159,7 @@ impl ChatSessions {
                 cancel: cancel.clone(),
                 handle: None,
             });
+            *self.outlet.failure.lock_recover() = None;
             retired
         };
         if let Some(previous) = previous {
@@ -193,6 +201,15 @@ impl ChatSessions {
         self.settle_disconnected(ConnectionTransition::Unexpected);
     }
 
+    pub(crate) fn abandon_failed(&self, ticket: &SessionTicket, failure: ChatLinkFailure) {
+        let mut slot = self.outlet.lock();
+        if !slot.is_live(ticket.generation) {
+            return;
+        }
+        slot.session = None;
+        self.outlet.announce(ChatLinkStatus::failed(failure));
+    }
+
     pub(crate) async fn end(&self) {
         let (generation, previous) = self.outlet.lock().retire();
         if let Some(previous) = previous {
@@ -211,6 +228,7 @@ impl ChatSessions {
         self.outlet.announce(ChatLinkStatus {
             state: ConnectionState::Disconnected,
             transition,
+            failure: None,
         });
     }
 }

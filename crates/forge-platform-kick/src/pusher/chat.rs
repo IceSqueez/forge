@@ -16,10 +16,11 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
-use crate::pusher::chatroom_lookup::ChannelInfoFetcher;
+use crate::pusher::chatroom_lookup::{ChannelInfoFetcher, KickChannelInfo};
 use crate::pusher::error::KickError;
 use crate::pusher::normalize;
 use crate::pusher::protocol::{self, InboundFrame, app_events};
+use crate::pusher::realtime_settings::{PusherSettings, PusherSettingsSource};
 use crate::vocabulary::event_kinds;
 
 const PING_INTERVAL: Duration = Duration::from_secs(30);
@@ -57,9 +58,16 @@ type PusherSocket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChatLinkFailure {
+    SettingsUnavailable,
+    SettingsRejected,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ChatLinkStatus {
     pub(crate) state: ConnectionState,
     pub(crate) transition: ConnectionTransition,
+    pub(crate) failure: Option<ChatLinkFailure>,
 }
 
 impl ChatLinkStatus {
@@ -67,6 +75,7 @@ impl ChatLinkStatus {
         Self {
             state,
             transition: ConnectionTransition::Expected,
+            failure: None,
         }
     }
 
@@ -74,6 +83,15 @@ impl ChatLinkStatus {
         Self {
             state,
             transition: ConnectionTransition::Unexpected,
+            failure: None,
+        }
+    }
+
+    pub(crate) fn failed(failure: ChatLinkFailure) -> Self {
+        Self {
+            state: ConnectionState::Disconnected,
+            transition: ConnectionTransition::Unexpected,
+            failure: Some(failure),
         }
     }
 }
@@ -82,13 +100,17 @@ fn is_server_requested_reconnect(frame: Option<&CloseFrame>) -> bool {
     frame.is_some_and(|frame| PUSHER_RECONNECT_IMMEDIATELY_CODES.contains(&u16::from(frame.code)))
 }
 
-pub struct KickChat {
-    fetcher: Arc<ChannelInfoFetcher>,
-    slug: String,
-    ws_url: String,
-    timing: PusherTiming,
+fn is_settings_rejection(frame: &CloseFrame) -> bool {
+    protocol::RECONNECT_WITH_OTHER_SETTINGS_CODES.contains(&u16::from(frame.code))
 }
 
+pub struct KickChat {
+    fetcher: Arc<ChannelInfoFetcher>,
+    realtime: Arc<PusherSettingsSource>,
+    slug: String,
+    ws_base: String,
+    timing: PusherTiming,
+}
 pub struct KickChatHandle {
     cancel: CancellationToken,
     tasks: JoinSet<()>,
@@ -145,11 +167,13 @@ impl KickChat {
         endpoints: &PlatformEndpoints,
         slug: String,
         channel_info: Arc<ChannelInfoFetcher>,
+        realtime: Arc<PusherSettingsSource>,
     ) -> Self {
         Self {
             fetcher: channel_info,
+            realtime,
             slug,
-            ws_url: protocol::socket_url(endpoints.base_url(KICK_CHAT_SOCKET)),
+            ws_base: endpoints.base_url(KICK_CHAT_SOCKET).to_owned(),
             timing: PusherTiming::default(),
         }
     }
@@ -170,16 +194,24 @@ impl KickChat {
     ) -> Result<KickChatHandle, KickError> {
         let Self {
             fetcher,
+            realtime,
             slug,
-            ws_url,
+            ws_base,
             timing,
         } = self;
-        let channel_info = cancel
+        let channel = cancel
             .run_until_cancelled(fetcher.fetch(&slug))
             .await
             .ok_or(KickError::ConnectCancelled)??;
-        let ws_stream = cancel
-            .run_until_cancelled(connect_ws(&ws_url, timing.connect_timeout))
+        let settings = cancel
+            .run_until_cancelled(realtime.current(channel.channel_id))
+            .await
+            .ok_or(KickError::ConnectCancelled)??;
+        let socket = cancel
+            .run_until_cancelled(connect_ws(
+                &socket_url(&ws_base, &settings),
+                timing.connect_timeout,
+            ))
             .await
             .ok_or(KickError::ConnectCancelled)??;
 
@@ -188,13 +220,17 @@ impl KickChat {
 
         let mut tasks = JoinSet::new();
         tasks.spawn(run_loop(
-            ws_stream,
-            channel_info.chatroom_id,
+            Link {
+                socket,
+                channel,
+                settings,
+            },
             RunLoopContext {
                 event_tx,
                 cancel: cancel.clone(),
-                ws_url,
+                ws_base,
                 fetcher,
+                realtime,
                 slug,
                 state_tx,
                 timing,
@@ -210,6 +246,9 @@ impl KickChat {
     }
 }
 
+fn socket_url(ws_base: &str, settings: &PusherSettings) -> String {
+    protocol::socket_url(ws_base, &settings.app_key, &settings.cluster)
+}
 async fn connect_ws(url: &str, connect_timeout: Duration) -> Result<PusherSocket, KickError> {
     let (ws_stream, _) =
         tokio::time::timeout(connect_timeout, tokio_tungstenite::connect_async(url))
@@ -235,53 +274,101 @@ async fn send_frame(ws: &mut PusherSocket, frame: &serde_json::Value) -> Result<
 struct RunLoopContext {
     event_tx: mpsc::Sender<Event>,
     cancel: CancellationToken,
-    ws_url: String,
+    ws_base: String,
     fetcher: Arc<ChannelInfoFetcher>,
+    realtime: Arc<PusherSettingsSource>,
     slug: String,
     state_tx: watch::Sender<ChatLinkStatus>,
     timing: PusherTiming,
 }
 
+struct Link {
+    socket: PusherSocket,
+    channel: KickChannelInfo,
+    settings: PusherSettings,
+}
+
 enum SessionEnd {
     Closed,
     Lost(ConnectionTransition),
+    SettingsRejected,
+}
+
+enum Relink {
+    Linked(Box<Link>),
+    Cancelled,
+    Failed(ChatLinkFailure),
 }
 
 fn channel_info_failure(err: &KickError) -> String {
     match err {
         KickError::Http { status, .. } => format!("HTTP {status}"),
-        KickError::Network { reason } | KickError::WebSocket { reason } => reason.clone(),
+        KickError::Network { reason }
+        | KickError::WebSocket { reason }
+        | KickError::EndpointDrift { reason } => reason.clone(),
         KickError::ChannelInfoUnavailable { reason, .. } => {
             format!("channel info request failed: {reason}")
         }
         KickError::ChatroomIdNotFound { .. } => "chatroom id missing".to_owned(),
-        KickError::ConnectCancelled => err.to_string(),
+        KickError::ChannelIdNotFound { .. } => "channel id missing".to_owned(),
+        KickError::ConnectCancelled | KickError::RealtimeSettingsUnavailable => err.to_string(),
     }
 }
 
-async fn run_loop(ws_stream: PusherSocket, chatroom_id: u64, ctx: RunLoopContext) {
+async fn run_loop(first: Link, ctx: RunLoopContext) {
     let mut backoff = Backoff::new(
         ctx.timing.reconnect_backoff_base,
         ctx.timing.reconnect_backoff_cap,
     );
-    let mut link = Some((ws_stream, chatroom_id));
+    let mut link = first;
 
-    while let Some((mut ws_stream, chatroom_id)) = link {
-        let SessionEnd::Lost(transition) =
-            run_session(&mut ws_stream, chatroom_id, &ctx, &mut backoff).await
-        else {
-            break;
+    let failure = loop {
+        let session = run_session(
+            &mut link.socket,
+            link.channel.chatroom_id,
+            &ctx,
+            &mut backoff,
+        )
+        .await;
+        let (transition, offered) = match session {
+            SessionEnd::Closed => break None,
+            SessionEnd::Lost(transition) => (transition, None),
+            SessionEnd::SettingsRejected => match ctx
+                .cancel
+                .run_until_cancelled(
+                    ctx.realtime
+                        .replacement_for(link.channel.channel_id, &link.settings),
+                )
+                .await
+            {
+                None => break None,
+                Some(None) => {
+                    warn!("kick offers no other realtime settings; chat stays disconnected");
+                    break Some(ChatLinkFailure::SettingsRejected);
+                }
+                Some(Some(offered)) => (ConnectionTransition::Expected, Some(offered)),
+            },
         };
         ctx.state_tx.send_replace(ChatLinkStatus {
             state: ConnectionState::Reconnecting,
             transition,
+            failure: None,
         });
-        link = reconnect(&ctx, &mut backoff).await;
-    }
+        match reconnect(&ctx, &mut backoff, offered).await {
+            Relink::Linked(next) => link = *next,
+            Relink::Cancelled => break None,
+            Relink::Failed(failure) => break Some(failure),
+        }
+    };
 
-    info!("kick chat close requested");
-    ctx.state_tx
-        .send_replace(ChatLinkStatus::expected(ConnectionState::Disconnected));
+    let status = match failure {
+        Some(failure) => ChatLinkStatus::failed(failure),
+        None => {
+            info!("kick chat close requested");
+            ChatLinkStatus::expected(ConnectionState::Disconnected)
+        }
+    };
+    ctx.state_tx.send_replace(status);
 }
 
 async fn run_session(
@@ -357,13 +444,23 @@ async fn run_session(
                         backoff.reset();
                     }
                 }
-                Some(Ok(Message::Close(frame))) => {
-                    return SessionEnd::Lost(server_close_transition(frame.as_ref()));
-                }
+                Some(Ok(Message::Close(frame))) => return session_end_on_close(frame.as_ref()),
                 Some(Ok(_)) => {}
             }
         }
     }
+}
+
+fn session_end_on_close(frame: Option<&CloseFrame>) -> SessionEnd {
+    if let Some(frame) = frame.filter(|frame| is_settings_rejection(frame)) {
+        warn!(
+            code = %frame.code,
+            reason = %frame.reason,
+            "kick chat server rejected the connection settings",
+        );
+        return SessionEnd::SettingsRejected;
+    }
+    SessionEnd::Lost(server_close_transition(frame))
 }
 
 fn server_close_transition(frame: Option<&CloseFrame>) -> ConnectionTransition {
@@ -382,18 +479,30 @@ fn server_close_transition(frame: Option<&CloseFrame>) -> ConnectionTransition {
     }
 }
 
-async fn reconnect(ctx: &RunLoopContext, backoff: &mut Backoff) -> Option<(PusherSocket, u64)> {
+async fn reconnect(
+    ctx: &RunLoopContext,
+    backoff: &mut Backoff,
+    mut offered: Option<PusherSettings>,
+) -> Relink {
     loop {
-        ctx.cancel
+        if ctx
+            .cancel
             .run_until_cancelled(tokio::time::sleep(backoff.next_delay()))
-            .await?;
+            .await
+            .is_none()
+        {
+            return Relink::Cancelled;
+        }
 
-        let chatroom_id = match ctx
+        let Some(fetched) = ctx
             .cancel
             .run_until_cancelled(ctx.fetcher.fetch(&ctx.slug))
-            .await?
-        {
-            Ok(info) => info.chatroom_id,
+            .await
+        else {
+            return Relink::Cancelled;
+        };
+        let channel = match fetched {
+            Ok(channel) => channel,
             Err(e) => {
                 warn!(
                     error = %channel_info_failure(&e),
@@ -403,16 +512,43 @@ async fn reconnect(ctx: &RunLoopContext, backoff: &mut Backoff) -> Option<(Pushe
             }
         };
 
+        let settings = match offered.take() {
+            Some(settings) => settings,
+            None => match ctx
+                .cancel
+                .run_until_cancelled(ctx.realtime.current(channel.channel_id))
+                .await
+            {
+                None => return Relink::Cancelled,
+                Some(Ok(settings)) => settings,
+                Some(Err(e)) => {
+                    warn!(
+                        error = %channel_info_failure(&e),
+                        "kick chat has no realtime settings to reconnect with"
+                    );
+                    return Relink::Failed(ChatLinkFailure::SettingsUnavailable);
+                }
+            },
+        };
+
         match ctx
             .cancel
-            .run_until_cancelled(connect_ws(&ctx.ws_url, ctx.timing.connect_timeout))
-            .await?
+            .run_until_cancelled(connect_ws(
+                &socket_url(&ctx.ws_base, &settings),
+                ctx.timing.connect_timeout,
+            ))
+            .await
         {
-            Ok(ws_stream) => {
-                debug!(chatroom_id, "kick chat reconnected");
-                return Some((ws_stream, chatroom_id));
+            None => return Relink::Cancelled,
+            Some(Ok(socket)) => {
+                debug!(chatroom_id = channel.chatroom_id, "kick chat reconnected");
+                return Relink::Linked(Box::new(Link {
+                    socket,
+                    channel,
+                    settings,
+                }));
             }
-            Err(_) => warn!("kick chat WS reconnect failed"),
+            Some(Err(_)) => warn!("kick chat WS reconnect failed"),
         }
     }
 }

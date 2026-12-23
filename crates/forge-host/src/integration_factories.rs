@@ -350,6 +350,10 @@ pub(crate) fn wire_kick(
     let channel_info = Arc::new(forge_platform_kick::ChannelInfoFetcher::new(
         kick_channel_info_gateway(endpoints, bus)?,
     ));
+    let realtime = Arc::new(forge_platform_kick::PusherSettingsSource::new(
+        kick_realtime_gateway(endpoints, bus)?,
+        backend.realtime_connection_repo(),
+    ));
     let ban_ledger = backend.ban_ledger_repo();
     let sender = Arc::new(forge_platform_kick::KickSendChat::new(api.clone()));
     let platform = Arc::new(forge_platform_kick::KickPlatform::new(
@@ -357,6 +361,7 @@ pub(crate) fn wire_kick(
         Arc::clone(&manager),
         Arc::clone(&sender),
         channel_info,
+        realtime,
         Arc::clone(&ban_ledger),
     ));
     let moderation = Arc::new(forge_platform_kick::KickModeration::new(
@@ -443,6 +448,16 @@ fn kick_channel_info_gateway(
     ));
     forge_platform_kick::kick_channel_info_gateway(endpoints, limiter, publisher(bus))
         .inspect_err(|e| tracing::error!(error = %e, "kick channel info gateway build failed"))
+        .ok()
+}
+
+fn kick_realtime_gateway(endpoints: &PlatformEndpoints, bus: &Arc<EventBus>) -> Option<Gateway> {
+    let limiter: Arc<dyn RateLimiter> = Arc::new(TokenBucketRateLimiter::new(
+        forge_platform_kick::KICK_REALTIME_BUDGET_CAPACITY,
+        forge_platform_kick::KICK_REALTIME_BUDGET_WINDOW,
+    ));
+    forge_platform_kick::kick_realtime_gateway(endpoints, limiter, publisher(bus))
+        .inspect_err(|e| tracing::error!(error = %e, "kick realtime gateway build failed"))
         .ok()
 }
 

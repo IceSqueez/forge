@@ -377,6 +377,10 @@ impl BuiltinStatus for KickIntegrationBundle {
         self.current_state()
     }
 
+    fn connect_failure(&self) -> Option<MessageRef> {
+        self.platform.connect_failure()
+    }
+
     fn uptime(&self) -> Option<Duration> {
         None
     }

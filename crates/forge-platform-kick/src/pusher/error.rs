@@ -14,6 +14,15 @@ pub enum KickError {
     #[error("chatroom_id missing in channel response for slug '{slug}'")]
     ChatroomIdNotFound { slug: String },
 
+    #[error("channel id missing in channel response for slug '{slug}'")]
+    ChannelIdNotFound { slug: String },
+
+    #[error("Kick endpoint format changed: {reason}")]
+    EndpointDrift { reason: String },
+
+    #[error("no Kick realtime connection settings are available")]
+    RealtimeSettingsUnavailable,
+
     #[error("WebSocket error: {reason}")]
     WebSocket { reason: String },
 

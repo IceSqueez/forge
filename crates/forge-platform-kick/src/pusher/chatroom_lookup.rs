@@ -12,8 +12,8 @@ use crate::pusher::error::KickError;
 const CHANNELS_PATH: &str = "/channels";
 const CHANNEL_LABEL: &str = "/channels/{slug}";
 const ERROR_BODY_LIMIT: usize = 200;
-const USER_AGENT_HEADER: &str = "User-Agent";
-const USER_AGENT: &str = concat!(
+pub(crate) const USER_AGENT_HEADER: &str = "User-Agent";
+pub(crate) const USER_AGENT: &str = concat!(
     "forge/",
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/IceSqueez/forge)"
@@ -21,6 +21,7 @@ const USER_AGENT: &str = concat!(
 
 #[derive(Debug, Clone)]
 pub struct KickChannelInfo {
+    pub channel_id: u64,
     pub chatroom_id: u64,
 }
 
@@ -90,9 +91,16 @@ impl ChannelInfoFetcher {
             }
         })?;
 
-        debug!(chatroom_id, "channel info fetched");
+        let channel_id = body.id.ok_or_else(|| KickError::ChannelIdNotFound {
+            slug: slug.to_owned(),
+        })?;
 
-        Ok(KickChannelInfo { chatroom_id })
+        debug!(channel_id, chatroom_id, "channel info fetched");
+
+        Ok(KickChannelInfo {
+            channel_id,
+            chatroom_id,
+        })
     }
 }
 
@@ -118,6 +126,7 @@ fn bounded_body(body: &str) -> String {
 
 #[derive(Deserialize)]
 struct ChannelResponse {
+    id: Option<u64>,
     chatroom: Option<ChatroomField>,
 }
 

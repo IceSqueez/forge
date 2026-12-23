@@ -41,12 +41,14 @@ pub use builtin::{KickIntegrationBundle, register_kick_triggers};
 pub use current_values::KickCurrentValues;
 pub use gateway::{
     KICK_API_BUDGET_CAPACITY, KICK_API_BUDGET_WINDOW, KICK_CHANNEL_INFO_BUDGET_CAPACITY,
-    KICK_CHANNEL_INFO_BUDGET_WINDOW, kick_api_gateway, kick_channel_info_gateway,
+    KICK_CHANNEL_INFO_BUDGET_WINDOW, KICK_REALTIME_BUDGET_CAPACITY, KICK_REALTIME_BUDGET_WINDOW,
+    kick_api_gateway, kick_channel_info_gateway, kick_realtime_gateway,
 };
 pub use integration::{KICK_CHAT_LIMITS, KICK_INTEGRATION};
 pub use platform::KickPlatform;
 pub use pusher::chat::{KickChat, KickChatHandle};
 pub use pusher::chatroom_lookup::ChannelInfoFetcher;
+pub use pusher::realtime_settings::PusherSettingsSource;
 pub use pusher::{chat, error, protocol};
 pub use sub_actions::{KickSubActionDeps, register_kick_sub_actions};
 pub use viewer_step::{KICK_TIMEOUT_RANGE, viewer_step};

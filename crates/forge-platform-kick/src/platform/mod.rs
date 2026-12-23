@@ -13,10 +13,11 @@ use crate::ban_ledger::observed_ban;
 use crate::api::chat_messages::KickSendChat;
 use crate::auth::credentials_manager::KickCredentialsManager;
 use crate::platform::sessions::{ChatSessions, PLATFORM_ID, SessionPublisher};
-use crate::pusher::chat::{ChatLinkStatus, KickChat, PusherTiming};
+use crate::pusher::chat::{ChatLinkFailure, ChatLinkStatus, KickChat, PusherTiming};
 use crate::pusher::chatroom_lookup::ChannelInfoFetcher;
 use crate::pusher::error::KickError;
-use crate::vocabulary::event_kinds;
+use crate::pusher::realtime_settings::PusherSettingsSource;
+use crate::vocabulary::{event_kinds, messages};
 
 const CHAT_FORWARD_CAPACITY: usize = 256;
 pub(crate) const EVENT_CHANNEL_CAPACITY: usize = forge_events::PLATFORM_EVENT_CHANNEL_CAPACITY;
@@ -26,6 +27,7 @@ pub struct KickPlatform {
     credentials_manager: Arc<KickCredentialsManager>,
     endpoints: PlatformEndpoints,
     channel_info: Arc<ChannelInfoFetcher>,
+    realtime: Arc<PusherSettingsSource>,
     sender: Arc<KickSendChat>,
     ban_ledger: Arc<dyn BanLedgerRepo>,
     sessions: ChatSessions,
@@ -38,6 +40,7 @@ impl KickPlatform {
         credentials_manager: Arc<KickCredentialsManager>,
         sender: Arc<KickSendChat>,
         channel_info: Arc<ChannelInfoFetcher>,
+        realtime: Arc<PusherSettingsSource>,
         ban_ledger: Arc<dyn BanLedgerRepo>,
     ) -> Self {
         let events = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
@@ -47,6 +50,7 @@ impl KickPlatform {
             credentials_manager,
             endpoints: endpoints.clone(),
             channel_info,
+            realtime,
             sender,
             ban_ledger,
             pusher_timing: PusherTiming::default(),
@@ -60,6 +64,13 @@ impl KickPlatform {
 
     pub(crate) fn state_receiver(&self) -> watch::Receiver<ConnectionState> {
         self.sessions.state_receiver()
+    }
+
+    pub(crate) fn connect_failure(&self) -> Option<forge_types::MessageRef> {
+        self.sessions.failure().map(|failure| match failure {
+            ChatLinkFailure::SettingsUnavailable => messages::chat_settings_unavailable(),
+            ChatLinkFailure::SettingsRejected => messages::chat_settings_rejected(),
+        })
     }
 
     pub(crate) fn ban_ledger(&self) -> &Arc<dyn BanLedgerRepo> {
@@ -136,6 +147,7 @@ impl ChatPlatform for KickPlatform {
             &self.endpoints,
             creds.username,
             Arc::clone(&self.channel_info),
+            Arc::clone(&self.realtime),
         )
         .with_timing(self.pusher_timing)
         .connect_until(chat_tx, ticket.cancellation())
@@ -143,6 +155,11 @@ impl ChatPlatform for KickPlatform {
         let mut handle = match connected {
             Ok(handle) => handle,
             Err(KickError::ConnectCancelled) => return Ok(()),
+            Err(KickError::RealtimeSettingsUnavailable) => {
+                self.sessions
+                    .abandon_failed(&ticket, ChatLinkFailure::SettingsUnavailable);
+                return Err(map_connect_error(KickError::RealtimeSettingsUnavailable));
+            }
             Err(err) => {
                 self.sessions.abandon(&ticket);
                 return Err(map_connect_error(err));
@@ -199,11 +216,14 @@ fn map_connect_error(err: KickError) -> PlatformError {
         KickError::Network { reason }
         | KickError::WebSocket { reason }
         | KickError::ChannelInfoUnavailable { reason, .. } => PlatformError::Network { reason },
+        KickError::EndpointDrift { reason } => PlatformError::MalformedResponse { reason },
         KickError::ChatroomIdNotFound { slug } => PlatformError::Network {
             reason: format!("chatroom_id missing for '{slug}'"),
         },
-        KickError::ConnectCancelled => PlatformError::Network {
-            reason: KickError::ConnectCancelled.to_string(),
+        KickError::ChannelIdNotFound { .. }
+        | KickError::ConnectCancelled
+        | KickError::RealtimeSettingsUnavailable => PlatformError::Network {
+            reason: err.to_string(),
         },
     }
 }

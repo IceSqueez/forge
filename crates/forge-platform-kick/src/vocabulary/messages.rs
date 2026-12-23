@@ -51,6 +51,10 @@ const UNRESOLVED_REFERENCE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "unresolved_reference");
 const NOTHING_TO_UPDATE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "nothing_to_update");
+const CHAT_SETTINGS_UNAVAILABLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "chat_settings_unavailable");
+const CHAT_SETTINGS_REJECTED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "chat_settings_rejected");
 
 pub const KICK_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: INTEGRATION_ID,
@@ -80,6 +84,8 @@ pub const KICK_MESSAGES: MessageCatalog = MessageCatalog {
         BROADCASTER_UNAVAILABLE,
         UNRESOLVED_REFERENCE,
         NOTHING_TO_UPDATE,
+        CHAT_SETTINGS_UNAVAILABLE,
+        CHAT_SETTINGS_REJECTED,
         labels::ACCEPT_REDEMPTION,
         labels::BAN_USER,
         labels::CATEGORY_ID,
@@ -143,6 +149,14 @@ fn detailed(code: MessageCode, detail: &str) -> MessageRef {
 
 fn field(code: MessageCode, name: &str) -> MessageRef {
     MessageRef::new(code).with_arg(FIELD_ARG, VerbatimText::new(name))
+}
+
+pub(crate) fn chat_settings_unavailable() -> MessageRef {
+    MessageRef::new(CHAT_SETTINGS_UNAVAILABLE)
+}
+
+pub(crate) fn chat_settings_rejected() -> MessageRef {
+    MessageRef::new(CHAT_SETTINGS_REJECTED)
 }
 
 pub(crate) fn health_poller_active() -> MessageRef {

@@ -1,4 +1,4 @@
-use crate::endpoint_surfaces::{KICK_CHANNEL_API, KICK_PUBLIC_API};
+use crate::endpoint_surfaces::{KICK_CHANNEL_API, KICK_PUBLIC_API, KICK_REALTIME_API};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +18,9 @@ pub const KICK_CHANNEL_INFO_BUDGET_CAPACITY: u32 = 1;
 pub const KICK_CHANNEL_INFO_BUDGET_WINDOW: Duration = CHANNEL_INFO_REFRESH_INTERVAL;
 
 pub(crate) const CHANNEL_INFO_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+
+pub const KICK_REALTIME_BUDGET_CAPACITY: u32 = 1;
+pub const KICK_REALTIME_BUDGET_WINDOW: Duration = Duration::from_secs(5);
 
 const NO_RETRY_AFTER_WAIT: Duration = DEFAULT_RETRY_AFTER;
 const BODY_SNIPPET_MAX_CHARS: usize = 200;
@@ -42,6 +45,14 @@ pub fn kick_channel_info_gateway(
     bus: Arc<dyn EventPublisher>,
 ) -> Result<Gateway, GatewayBuildError> {
     kick_gateway(endpoints, KICK_CHANNEL_API, limiter, bus)
+}
+
+pub fn kick_realtime_gateway(
+    endpoints: &PlatformEndpoints,
+    limiter: Arc<dyn RateLimiter>,
+    bus: Arc<dyn EventPublisher>,
+) -> Result<Gateway, GatewayBuildError> {
+    kick_gateway(endpoints, KICK_REALTIME_API, limiter, bus)
 }
 
 fn kick_gateway(

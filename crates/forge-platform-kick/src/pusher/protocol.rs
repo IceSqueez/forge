@@ -3,7 +3,7 @@ use std::fmt::Display;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub const PUSHER_APP_KEY: &str = "32cbd69e4b950bf97679";
+const CLUSTER_PLACEHOLDER: &str = "{cluster}";
 const CONNECTION_PARAMS: &str = "protocol=7&client=js&version=7.6.0&flash=false";
 
 pub const SUBSCRIBE: &str = "pusher:subscribe";
@@ -13,6 +13,8 @@ pub const ERROR: &str = "pusher:error";
 pub const INTERNAL_EVENT_PREFIX: &str = "pusher_internal:";
 pub(crate) const SUBSCRIPTION_SUCCEEDED: &str = "pusher_internal:subscription_succeeded";
 pub(crate) const ERROR_CODE_KEY: &str = "code";
+
+pub(crate) const RECONNECT_WITH_OTHER_SETTINGS_CODES: std::ops::RangeInclusive<u16> = 4000..=4099;
 
 const EVENT_KEY: &str = "event";
 const DATA_KEY: &str = "data";
@@ -34,8 +36,9 @@ pub fn chatroom_channel(chatroom: impl Display) -> String {
     format!("{CHATROOM_CHANNEL_PREFIX}{chatroom}{CHATROOM_CHANNEL_SUFFIX}")
 }
 
-pub(crate) fn socket_url(ws_base: &str) -> String {
-    format!("{ws_base}/{PUSHER_APP_KEY}?{CONNECTION_PARAMS}")
+pub(crate) fn socket_url(ws_base: &str, app_key: &str, cluster: &str) -> String {
+    let base = ws_base.replace(CLUSTER_PLACEHOLDER, cluster);
+    format!("{base}/{app_key}?{CONNECTION_PARAMS}")
 }
 
 pub(crate) fn subscribe_frame(chatroom_id: u64) -> Value {

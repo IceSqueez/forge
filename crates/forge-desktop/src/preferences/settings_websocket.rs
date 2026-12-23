@@ -788,7 +788,7 @@ mod tests {
             ),
             (
                 true,
-                vec!["true".to_owned()],
+                vec!["false".to_owned()],
                 Vec::<String>::new(),
                 Some("not json".to_owned()),
             )
@@ -1184,7 +1184,7 @@ mod tests {
                 server.reads_require_auth(),
                 crate::test_support::writes_to(&mut writes, AUTH_REQUIRED_FOR_READS.name()),
             ),
-            (false, true, vec!["true".to_owned()])
+            (true, false, vec!["false".to_owned()])
         );
     }
 

@@ -1,13 +1,19 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use forge_server::test_support::ServerDeps;
-use forge_server::{OVERLAY_ROUTE, ServerHandle, overlay_file_url, start_server};
+use forge_server::{OVERLAY_ROUTE, ServerConfig, ServerHandle, overlay_file_url, start_server};
+use forge_storage::{
+    MockGlobalsRepo, MockOverlayRepo, OverlayConfig, OverlayDefinition, OverlayId,
+};
+use forge_types::OverlayCredential;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use tokio_tungstenite::tungstenite::Message;
 
 const HANG_GUARD: Duration = Duration::from_secs(30);
@@ -15,18 +21,45 @@ const PAGE_NAME: &str = "page.html";
 const PAGE_BODY: &str = "<p>live</p>";
 const REQUEST_ID: &str = "probe-1";
 
+const OVERLAY_IDENTITY: &str = "goal-box";
+const OVERLAY_PAGE_CREDENTIAL: &str = "2f8b1d0c9a7e6f5b4c3d2e1f0a9b8c7d";
+
 struct Running {
     handle: ServerHandle,
     addr: SocketAddr,
     _overlay_root: tempfile::TempDir,
 }
 
-async fn running() -> Running {
+fn overlay_root_with_page() -> tempfile::TempDir {
     let overlay_root = tempfile::tempdir().unwrap();
     std::fs::write(overlay_root.path().join(PAGE_NAME), PAGE_BODY).unwrap();
-    let handle = start_server(ServerDeps::new(overlay_root.path()).build())
-        .await
-        .unwrap();
+    overlay_root
+}
+
+async fn running() -> Running {
+    let overlay_root = overlay_root_with_page();
+    let mut globals = MockGlobalsRepo::new();
+    globals.expect_list().returning(|| Ok(Vec::new()));
+    let config = ServerDeps::new(overlay_root.path())
+        .with_globals(Arc::new(globals))
+        .build();
+    running_on(config, overlay_root).await
+}
+
+async fn running_with_one_overlay() -> Running {
+    let overlay_root = overlay_root_with_page();
+    let mut overlays = MockOverlayRepo::new();
+    overlays.expect_get_by_credential().returning(|credential| {
+        Ok((credential.expose() == OVERLAY_PAGE_CREDENTIAL).then(served_overlay))
+    });
+    let config = ServerDeps::new(overlay_root.path())
+        .with_overlays(Arc::new(overlays))
+        .build();
+    running_on(config, overlay_root).await
+}
+
+async fn running_on(config: ServerConfig, overlay_root: tempfile::TempDir) -> Running {
+    let handle = start_server(config).await.unwrap();
     let addr = handle.bind_addr().await;
     Running {
         handle,
@@ -35,35 +68,80 @@ async fn running() -> Running {
     }
 }
 
+fn served_overlay() -> OverlayDefinition {
+    OverlayDefinition {
+        id: OverlayId::new(OVERLAY_IDENTITY),
+        display_name: "Sub goal".to_owned(),
+        kind_id: "overlay.goal".to_owned(),
+        enabled: true,
+        position: 0,
+        config: OverlayConfig::new(),
+        config_schema_version: 1,
+        generator_version: 0,
+        source_overrides: Vec::new(),
+        credential: OverlayCredential::new(OVERLAY_PAGE_CREDENTIAL),
+        created_at: OffsetDateTime::UNIX_EPOCH,
+        updated_at: OffsetDateTime::UNIX_EPOCH,
+    }
+}
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
 impl Running {
     async fn overlay_url(&self, file_name: &str) -> String {
         let token = self.handle.overlay_token();
         overlay_file_url(&format!("http://{}", self.addr), token.expose(), file_name)
     }
 
-    async fn ws_answer(&self, request: Value) -> Value {
-        let (mut socket, _) =
-            tokio_tungstenite::connect_async(format!("ws://{}/ws/v1/", self.addr))
-                .await
-                .unwrap();
-        socket
-            .send(Message::text(request.to_string()))
+    async fn api_get_status(&self, path: &str, bearer: Option<&str>) -> StatusCode {
+        let request = reqwest::Client::new().get(format!("http://{}{path}", self.addr));
+        let request = match bearer {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        };
+        request.send().await.unwrap().status()
+    }
+
+    async fn ws_socket(&self) -> Socket {
+        let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{}/ws/v1/", self.addr))
             .await
             .unwrap();
-        tokio::time::timeout(HANG_GUARD, async {
-            loop {
-                let frame = socket.next().await.unwrap().unwrap();
-                if let Message::Text(text) = frame {
-                    let answer: Value = serde_json::from_str(text.as_str()).unwrap();
-                    if answer["id"] == REQUEST_ID {
-                        return answer;
-                    }
+        socket
+    }
+
+    async fn bearer_auth_request(&self) -> Value {
+        json!({
+            "id": "auth-1",
+            "request": "auth",
+            "token": self.handle.bearer_token().await.expose(),
+        })
+    }
+
+    async fn ws_answer(&self, request: Value) -> Value {
+        ask(&mut self.ws_socket().await, request).await
+    }
+}
+
+async fn ask(socket: &mut Socket, request: Value) -> Value {
+    let id = request["id"].clone();
+    socket
+        .send(Message::text(request.to_string()))
+        .await
+        .unwrap();
+    tokio::time::timeout(HANG_GUARD, async {
+        loop {
+            let frame = socket.next().await.unwrap().unwrap();
+            if let Message::Text(text) = frame {
+                let answer: Value = serde_json::from_str(text.as_str()).unwrap();
+                if answer["id"] == id {
+                    return answer;
                 }
             }
-        })
-        .await
-        .unwrap()
-    }
+        }
+    })
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -98,10 +176,15 @@ async fn an_overlay_page_is_refused_without_the_token() {
 #[tokio::test]
 async fn a_websocket_client_is_answered_under_its_request_id() {
     let server = running().await;
+    let mut socket = server.ws_socket().await;
+    let auth = ask(&mut socket, server.bearer_auth_request().await).await;
+    assert_eq!(auth["status"], "ok");
 
-    let answer = server
-        .ws_answer(json!({ "id": REQUEST_ID, "request": "getInfo" }))
-        .await;
+    let answer = ask(
+        &mut socket,
+        json!({ "id": REQUEST_ID, "request": "getInfo" }),
+    )
+    .await;
 
     assert_eq!(answer["status"], "ok");
     server.handle.stop().await.unwrap();
@@ -122,5 +205,61 @@ async fn a_websocket_mutation_without_authentication_is_refused() {
 
     assert_eq!(answer["status"], "error");
     assert_eq!(answer["error"]["code"], "UNAUTHENTICATED");
+    server.handle.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_default_loopback_server_refuses_an_anonymous_api_read() {
+    let server = running().await;
+
+    let status = server.api_get_status("/api/v1/globals", None).await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    server.handle.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_default_loopback_server_serves_an_api_read_under_the_bearer() {
+    let server = running().await;
+    let bearer = server.handle.bearer_token().await;
+
+    let status = server
+        .api_get_status("/api/v1/globals", Some(bearer.expose()))
+        .await;
+
+    assert_eq!(status, StatusCode::OK);
+    server.handle.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_default_loopback_server_refuses_an_anonymous_websocket_subscribe() {
+    let server = running().await;
+
+    let answer = server
+        .ws_answer(json!({
+            "id": REQUEST_ID,
+            "request": "subscribe",
+            "events": [{ "type": "chat.message" }],
+        }))
+        .await;
+
+    assert_eq!(answer["status"], "error");
+    assert_eq!(answer["error"]["code"], "UNAUTHENTICATED");
+    server.handle.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_overlay_page_authenticates_its_socket_by_credential_on_a_default_server() {
+    let server = running_with_one_overlay().await;
+
+    let answer = server
+        .ws_answer(json!({
+            "id": REQUEST_ID,
+            "request": "auth",
+            "overlayCredential": OVERLAY_PAGE_CREDENTIAL,
+        }))
+        .await;
+
+    assert_eq!(answer["status"], "ok");
     server.handle.stop().await.unwrap();
 }

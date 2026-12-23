@@ -26,6 +26,16 @@ fn config(
         .build()
 }
 
+async fn authorized_info_status(handle: &ServerHandle, addr: SocketAddr) -> StatusCode {
+    reqwest::Client::new()
+        .get(format!("http://{addr}/api/v1/info"))
+        .bearer_auth(handle.bearer_token().await.expose())
+        .send()
+        .await
+        .unwrap()
+        .status()
+}
+
 struct Server {
     handle: ServerHandle,
     addr: SocketAddr,
@@ -68,6 +78,10 @@ impl Server {
             .status()
     }
 
+    async fn authorized_info_status(&self) -> StatusCode {
+        authorized_info_status(&self.handle, self.addr).await
+    }
+
     async fn run_action(&self, bearer: Option<&str>) -> StatusCode {
         let request = reqwest::Client::new().post(self.url("/api/v1/actions/any-id:do"));
         let request = match bearer {
@@ -84,7 +98,7 @@ async fn a_started_server_binds_a_real_port_serves_reads_and_reports_itself_runn
     let server = Server::running().await;
 
     assert_ne!(server.addr.port(), 0);
-    assert_eq!(server.info_status().await, StatusCode::OK);
+    assert_eq!(server.authorized_info_status().await, StatusCode::OK);
     assert!(server.handle.run_state().is_running());
 
     server.handle.stop().await.unwrap();
@@ -123,12 +137,41 @@ async fn a_restart_applies_the_saved_settings_and_serves_again() {
 
     handle.restart().await.unwrap();
 
+    assert_eq!(authorized_info_status(&handle, addr).await, StatusCode::OK);
+    assert!(handle.run_state().is_running());
+    handle.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_restart_keeps_reads_open_when_the_user_stored_that_choice() {
+    let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
+    let settings = Arc::new(MemorySettings::new());
+    let root = tempfile::tempdir().unwrap();
+    let handle = start_server(config(
+        Arc::clone(&settings),
+        Arc::new(MemoryCredentials::default()),
+        root.path(),
+    ))
+    .await
+    .unwrap();
+    let addr = handle.bind_addr().await;
+    ServerSettings::save_bind_address(settings.as_ref(), LOOPBACK)
+        .await
+        .unwrap();
+    ServerSettings::save_port(settings.as_ref(), addr.port())
+        .await
+        .unwrap();
+    ServerSettings::save_auth_required_for_reads(settings.as_ref(), false)
+        .await
+        .unwrap();
+
+    handle.restart().await.unwrap();
+
     let status = reqwest::get(format!("http://{addr}/api/v1/info"))
         .await
         .unwrap()
         .status();
     assert_eq!(status, StatusCode::OK);
-    assert!(handle.run_state().is_running());
     handle.stop().await.unwrap();
 }
 
@@ -175,6 +218,12 @@ async fn a_mutating_request_needs_the_current_bearer_and_a_rotation_retires_the_
 async fn reads_become_bearer_only_once_the_handle_requires_it() {
     let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
     let server = Server::running().await;
+    server.handle.set_reads_require_auth(false).await.unwrap();
+    assert_eq!(
+        server.info_status().await,
+        StatusCode::OK,
+        "reads never opened, so the switch below proves nothing"
+    );
 
     server.handle.set_reads_require_auth(true).await.unwrap();
 

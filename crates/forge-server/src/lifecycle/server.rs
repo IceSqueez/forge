@@ -508,6 +508,22 @@ pub(crate) mod tests {
             .status()
     }
 
+    async fn authorized_info_status(handle: &ServerHandle, port: u16) -> reqwest::StatusCode {
+        reqwest::Client::new()
+            .get(format!("http://127.0.0.1:{port}/api/v1/info"))
+            .bearer_auth(handle.bearer_token().await.expose())
+            .send()
+            .await
+            .expect("HTTP request")
+            .status()
+    }
+
+    async fn store_reads_open(settings: &MemorySettings) {
+        crate::config::ServerSettings::save_auth_required_for_reads(settings, false)
+            .await
+            .expect("save reads open");
+    }
+
     async fn ws_handshake(
         addr: std::net::SocketAddr,
         origin: Option<&str>,
@@ -939,13 +955,10 @@ pub(crate) mod tests {
 
         handle.restart().await.expect("restart");
 
-        let url = format!("http://127.0.0.1:{new_port}/api/v1/info");
-        let resp = reqwest::Client::new()
-            .get(&url)
-            .send()
-            .await
-            .expect("HTTP request after restart");
-        assert_eq!(resp.status(), reqwest::StatusCode::OK);
+        assert_eq!(
+            authorized_info_status(&handle, new_port).await,
+            reqwest::StatusCode::OK
+        );
         assert_eq!(handle.bind_addr().await.port(), new_port);
 
         handle.stop().await.expect("stop after restart");
@@ -1288,7 +1301,10 @@ pub(crate) mod tests {
 
         assert!(run_state.latest());
         assert_eq!(handle.bind_addr().await.port(), port);
-        assert_eq!(info_status(port).await, reqwest::StatusCode::OK);
+        assert_eq!(
+            authorized_info_status(&handle, port).await,
+            reqwest::StatusCode::OK
+        );
 
         handle.stop().await.expect("stop after restart");
     }
@@ -1370,7 +1386,10 @@ pub(crate) mod tests {
         handle.restart().await.expect("restart once switched on");
 
         assert!(handle.run_state().is_running());
-        assert_eq!(info_status(port).await, reqwest::StatusCode::OK);
+        assert_eq!(
+            authorized_info_status(&handle, port).await,
+            reqwest::StatusCode::OK
+        );
 
         handle.stop().await.expect("stop after restart");
     }
@@ -1432,7 +1451,8 @@ pub(crate) mod tests {
             ("127.0.0.1", false),
             ("::ffff:127.0.0.1", false),
         ] {
-            let config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
+            let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
+            config.auth_required_for_reads = false;
             let bind_addr =
                 std::net::SocketAddr::new(address.parse().expect("address"), EPHEMERAL_PORT);
 
@@ -1440,6 +1460,19 @@ pub(crate) mod tests {
 
             assert_eq!(state.auth.reads_required(), required, "{address}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_loopback_bind_with_no_stored_choice_demands_a_token_for_reads() {
+        let config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
+        let bind_addr = std::net::SocketAddr::new(
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+            EPHEMERAL_PORT,
+        );
+
+        let state = build_state(config, bind_addr).await.expect("state");
+
+        assert!(state.auth.reads_required());
     }
 
     const OVERLAY_IDENTITY: &str = "goal-box";
@@ -1777,7 +1810,9 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_restart_applies_the_lan_read_gate_of_the_address_it_binds() {
         let settings = mem_settings();
+        store_reads_open(&settings).await;
         let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
+        handle.restart().await.expect("restart onto loopback");
         assert_eq!(info_status(port).await, reqwest::StatusCode::OK);
 
         crate::config::ServerSettings::save_lan_bind_enabled(&*settings, true)
@@ -2098,7 +2133,9 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_restart_applies_a_saved_reads_required_setting() {
         let settings = mem_settings();
+        store_reads_open(&settings).await;
         let (handle, port) = handle_awaiting_a_port(Arc::clone(&settings), true).await;
+        handle.restart().await.expect("restart with reads open");
         assert_eq!(info_status(port).await, reqwest::StatusCode::OK);
         crate::config::ServerSettings::save_auth_required_for_reads(&*settings, true)
             .await
@@ -2323,11 +2360,14 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn requests_naming_an_address_localhost_an_allowed_origin_or_no_host_are_served() {
-        let (handle, addr) = start_on_an_ephemeral_port(
+        let mut config = loopback_config(
             mem_settings(),
+            EPHEMERAL_PORT,
             vec![format!("https://{ADDED_ORIGIN_HOST}")],
-        )
-        .await;
+        );
+        config.auth_required_for_reads = false;
+        let handle = start_server(config).await.expect("start");
+        let addr = handle.bind_addr().await;
         let port = addr.port();
 
         for host in [

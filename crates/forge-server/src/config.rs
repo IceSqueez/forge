@@ -269,7 +269,10 @@ mod tests {
         assert_eq!(s.bind_address, "127.0.0.1");
         assert_eq!(s.port, 8081);
         assert!(!s.lan_bind_enabled);
-        assert!(!s.auth_required_for_reads);
+        assert!(
+            s.auth_required_for_reads,
+            "an unset key must keep reads behind the token"
+        );
         assert!(
             s.http_overlay_require_token,
             "an unset key must keep overlay files behind the token"
@@ -289,7 +292,7 @@ mod tests {
         ServerSettings::save_lan_bind_enabled(&repo, true)
             .await
             .unwrap();
-        ServerSettings::save_auth_required_for_reads(&repo, true)
+        ServerSettings::save_auth_required_for_reads(&repo, false)
             .await
             .unwrap();
         ServerSettings::save_http_overlay_require_token(&repo, false)
@@ -312,7 +315,7 @@ mod tests {
         assert_eq!(s.bind_address, "0.0.0.0");
         assert_eq!(s.port, 9000);
         assert!(s.lan_bind_enabled);
-        assert!(s.auth_required_for_reads);
+        assert!(!s.auth_required_for_reads);
         assert!(!s.http_overlay_require_token);
         assert!(!s.overlay_cors_any_origin);
         assert_eq!(s.overlay_root.as_deref(), Some("/overlays"));

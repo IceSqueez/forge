@@ -301,7 +301,7 @@ impl Render for SettingsNotificationsView {
 
 #[cfg(test)]
 mod tests {
-    use crate::preferences::settings_catalog::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
+    use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
     use forge_components::{Density, Presentation, ThemeId, Toasts};
     use forge_runtime::settings::{ACTION_FAILURE_OS_NOTICE, CONNECTION_LOSS_SOUND};
     use forge_runtime::spawn_notification_policy;

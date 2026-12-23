@@ -27,7 +27,7 @@ use forge_types::{
 use time::OffsetDateTime;
 use ulid::Ulid;
 
-use crate::preferences::settings_catalog::registered_settings_catalog;
+use crate::app::settings_catalog::registered_settings_catalog;
 
 use forge_host::test_support::pack_fixture::{
     Fixture, GLOBAL_NAME, Registries, SECRET_TOKEN, Store, files_under, seed,
@@ -244,10 +244,7 @@ async fn seed_target_extras(store: &Store, f: &Fixture) -> TargetExtras {
         store,
         &[
             (core_settings::THEME.name(), TARGET_THEME),
-            (
-                crate::preferences::settings_catalog::DENSITY.name(),
-                "compact",
-            ),
+            (crate::preferences::settings::DENSITY.name(), "compact"),
             (
                 crate::app::window_placement::WINDOW_PLACEMENT.name(),
                 "target-window",
@@ -1116,10 +1113,7 @@ async fn only_a_changed_setting_the_hotkey_layer_declares_refreshes_the_hotkeys(
         crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS.name(),
         SHORTCUT_OVERRIDE,
     )];
-    let density = [(
-        crate::preferences::settings_catalog::DENSITY.name(),
-        "compact",
-    )];
+    let density = [(crate::preferences::settings::DENSITY.name(), "compact")];
     let both_specs = [
         crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS.spec(),
         forge_hotkey::HOLD_CEILING.spec(),
@@ -1198,10 +1192,7 @@ async fn a_portable_setting_only_the_target_holds_is_removed_and_recommends_a_re
     let bundle = export_setup(&store).await;
     set_settings(
         &store,
-        &[(
-            crate::preferences::settings_catalog::DENSITY.name(),
-            "compact",
-        )],
+        &[(crate::preferences::settings::DENSITY.name(), "compact")],
     )
     .await;
 
@@ -1212,7 +1203,7 @@ async fn a_portable_setting_only_the_target_holds_is_removed_and_recommends_a_re
             outcome.restart_recommended,
             settings_of(&store)
                 .await
-                .get(crate::preferences::settings_catalog::DENSITY.name())
+                .get(crate::preferences::settings::DENSITY.name())
                 .cloned()
         ),
         (true, None)

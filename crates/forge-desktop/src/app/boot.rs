@@ -411,7 +411,7 @@ mod tests {
     use forge_storage::settings::core_settings::{ACCENT, FONT_BODY, FONT_MONO, THEME};
     use forge_storage::write_setting;
 
-    use crate::preferences::settings_catalog::DENSITY;
+    use crate::preferences::settings::DENSITY;
     use crate::ui_base::window_chrome::INTEGRATED_TITLEBAR;
 
     use super::{

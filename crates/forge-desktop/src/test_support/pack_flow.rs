@@ -97,7 +97,7 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
             services: PackServices {
                 backend: provider,
                 settings_catalog: Arc::new(
-                    crate::preferences::settings_catalog::registered_settings_catalog(),
+                    crate::app::settings_catalog::registered_settings_catalog(),
                 ),
                 sub_actions: Arc::new(SubActionRegistry::new()),
                 triggers: Arc::new(TriggerRegistry::new()),

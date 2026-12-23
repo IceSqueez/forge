@@ -534,9 +534,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_sent_call_consumes_a_slot_even_when_the_transport_fails() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        const NEVER_LISTENING_PORT: u16 = 1;
         let config = Arc::new(ScriptHttpConfig {
             allowed_domains: vec!["127.0.0.1".into()],
             allow_local: true,
@@ -547,7 +545,7 @@ mod tests {
         let (first, second) = in_blocking(move || {
             let client = ScriptHttpClient::new(config).unwrap();
             let counter = fresh_counter();
-            let url = format!("http://127.0.0.1:{port}/");
+            let url = format!("http://127.0.0.1:{NEVER_LISTENING_PORT}/");
             (
                 client.get(&url, &counter).err(),
                 client.get(&url, &counter).err(),

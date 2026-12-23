@@ -127,9 +127,7 @@ pub fn menu_header(label: impl Into<SharedString>) -> MenuItem {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuPlacement {
-    BottomLeft,
     BottomRight,
-    TopLeft,
     TopRight,
 }
 
@@ -138,9 +136,7 @@ impl MenuPlacement {
         let trigger = at_window_rem(TRIGGER_SIZE, window);
         let gap = at_window_rem(PANEL_GAP, window);
         match self {
-            MenuPlacement::BottomLeft => (Anchor::TopLeft, point(px(0.0), trigger + gap)),
             MenuPlacement::BottomRight => (Anchor::TopRight, point(trigger, trigger + gap)),
-            MenuPlacement::TopLeft => (Anchor::BottomLeft, point(px(0.0), -gap)),
             MenuPlacement::TopRight => (Anchor::BottomRight, point(trigger, -gap)),
         }
     }

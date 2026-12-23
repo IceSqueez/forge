@@ -1,8 +1,8 @@
 use forge_components::design_rems;
 use forge_components::{
-    ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, InputEvent, OverlayPosition,
-    Picker, PickerEvent, PickerLabels, Spacing, TextInput, choice_trigger, dropdown, field_label,
-    modal, overlay, primary_button, secondary_button, segment, segmented, spacing, toggle, tr,
+    ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, InputEvent, Picker, PickerEvent,
+    PickerLabels, Spacing, TextInput, choice_trigger, dropdown, field_label, modal, overlay,
+    primary_button, secondary_button, segment, segmented, spacing, toggle, tr,
 };
 use forge_speak_queue::AliasKey;
 use forge_speech_types::{AliasId, VoiceAlias};
@@ -618,14 +618,12 @@ impl Render for AliasForm {
             .top_0()
             .left_0()
             .size_full()
-            .child(
-                overlay(card, &palette)
-                    .position(OverlayPosition::Center)
-                    .busy(self.saving)
-                    .on_dismiss("va-form-scrim", move |_window, cx| {
-                        view.update(cx, |this, cx| this.cancel(cx));
-                    }),
-            )
+            .child(overlay(card, &palette).busy(self.saving).on_dismiss(
+                "va-form-scrim",
+                move |_window, cx| {
+                    view.update(cx, |this, cx| this.cancel(cx));
+                },
+            ))
             .into_any_element()
     }
 }

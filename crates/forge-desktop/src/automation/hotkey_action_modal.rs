@@ -11,8 +11,8 @@ use crate::automation::chord_capture::{ChordCapture, chord_capture_field};
 
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
-    ActivePresentation, BORDER_THIN, FONT_SECTION_LABEL, ForgePalette, Icon, OverlayPosition,
-    modal, overlay, primary_button, scaled, secondary_button, segment, segmented, tr,
+    ActivePresentation, BORDER_THIN, FONT_SECTION_LABEL, ForgePalette, Icon, modal, overlay,
+    primary_button, scaled, secondary_button, segment, segmented, tr,
 };
 use forge_storage::ActionRepo;
 use forge_types::{ActionId, TriggerInstanceId};
@@ -414,13 +414,16 @@ impl Render for HotkeyActionModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("hotkeys-modal-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                overlay(card, &palette).on_dismiss("hotkeys-modal-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
                 }),
-        )
+            )
     }
 }
 

@@ -26,8 +26,8 @@ impl EditSubActionForm {
             cancel: tr!("common_cancel").into(),
         };
         let formats = active_display_formats();
-        let picker = cx.new(|cx| {
-            DateTimePicker::new(Some(initial.as_str()), DisplayZone::system(), labels, cx)
+        let picker = cx.new(|_| {
+            DateTimePicker::new(Some(initial.as_str()), DisplayZone::system(), labels)
                 .first_day(formats.first_day)
                 .clock(formats.clock)
         });

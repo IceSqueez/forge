@@ -9,7 +9,7 @@ use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GlyphArt, GridPicker, GridPickerArt, GridPickerConfig,
     GridPickerEvent, GridPickerGroup, GridPickerItem, GridPickerItemState, GridPickerSubtitle,
-    Icon, OverlayPosition, overlay, tr,
+    Icon, overlay, tr,
 };
 use forge_registry::TriggerRegistry;
 use forge_types::{TriggerInstance, TriggerInstanceId};
@@ -246,7 +246,6 @@ impl ActionEditor {
             AddTriggerStage::Pick(picker) => {
                 let view = cx.entity();
                 overlay(picker.picker.clone(), palette)
-                    .position(OverlayPosition::Center)
                     .on_dismiss("actions-trigger-grid-scrim", move |_window, cx| {
                         view.update(cx, |this, cx| this.cancel_trigger_picker(cx));
                     })

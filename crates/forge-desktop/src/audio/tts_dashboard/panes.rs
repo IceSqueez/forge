@@ -213,11 +213,9 @@ impl TtsDashboardView {
         );
 
         let view = cx.entity();
-        overlay(card, palette)
-            .position(OverlayPosition::Center)
-            .on_dismiss("tts-stop-scrim", move |_window, cx| {
-                view.update(cx, |this, cx| this.cancel_stop_all(cx));
-            })
+        overlay(card, palette).on_dismiss("tts-stop-scrim", move |_window, cx| {
+            view.update(cx, |this, cx| this.cancel_stop_all(cx));
+        })
     }
 
     pub(super) fn queue_section(

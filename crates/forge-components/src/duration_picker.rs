@@ -21,7 +21,7 @@ const SECONDS_PER_WEEK: i64 = 7 * SECONDS_PER_DAY;
 const PRESET_MINUTES: i64 = 10;
 const PRESET_WEEKS: i64 = 2;
 
-pub const DURATION_PRESETS: [i64; 5] = [
+const DURATION_PRESETS: [i64; 5] = [
     PRESET_MINUTES * SECONDS_PER_MINUTE,
     SECONDS_PER_HOUR,
     SECONDS_PER_DAY,
@@ -38,7 +38,7 @@ pub enum DurationPick {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DurationUnit {
+enum DurationUnit {
     #[default]
     Minutes,
     Hours,
@@ -46,9 +46,9 @@ pub enum DurationUnit {
 }
 
 impl DurationUnit {
-    pub const ALL: [DurationUnit; 3] = [Self::Minutes, Self::Hours, Self::Days];
+    const ALL: [DurationUnit; 3] = [Self::Minutes, Self::Hours, Self::Days];
 
-    pub const fn seconds(self) -> i64 {
+    const fn seconds(self) -> i64 {
         match self {
             Self::Minutes => SECONDS_PER_MINUTE,
             Self::Hours => SECONDS_PER_HOUR,
@@ -65,7 +65,7 @@ impl DurationUnit {
     }
 }
 
-pub fn custom_duration_seconds(amount: &str, unit: DurationUnit) -> Option<i64> {
+fn custom_duration_seconds(amount: &str, unit: DurationUnit) -> Option<i64> {
     let amount = amount.trim().parse::<i64>().ok().filter(|n| *n >= 1)?;
     Some(amount.saturating_mul(unit.seconds()))
 }

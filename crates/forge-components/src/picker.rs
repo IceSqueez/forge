@@ -56,7 +56,6 @@ pub struct Picker {
     filtered: Vec<usize>,
     selected: usize,
     current: Option<SharedString>,
-    loading: bool,
     custom_entry: Option<SharedString>,
     labels: PickerLabels,
     list_scroll: UniformListScrollHandle,
@@ -84,7 +83,6 @@ impl Picker {
             filtered: Vec::new(),
             selected: 0,
             current: None,
-            loading: false,
             custom_entry: None,
             labels,
             list_scroll: UniformListScrollHandle::new(),
@@ -111,11 +109,6 @@ impl Picker {
     pub fn set_items(&mut self, items: Vec<PickerItem>, cx: &mut Context<Self>) {
         self.items = items;
         self.recompute();
-        cx.notify();
-    }
-
-    pub fn set_loading(&mut self, loading: bool, cx: &mut Context<Self>) {
-        self.loading = loading;
         cx.notify();
     }
 
@@ -319,9 +312,7 @@ impl Render for Picker {
             .custom_value(cx)
             .map(|typed| self.render_custom_row(typed, self.custom_entry.clone(), cx));
 
-        let list_area = if self.loading {
-            message_row(self.labels.loading.clone(), p, cx)
-        } else if self.filtered.is_empty() && custom_row.is_some() {
+        let list_area = if self.filtered.is_empty() && custom_row.is_some() {
             div().into_any_element()
         } else if self.filtered.is_empty() {
             message_row(self.labels.empty.clone(), p, cx)

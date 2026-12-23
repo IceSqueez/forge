@@ -7,7 +7,7 @@ use gpui::{
 use crate::key_activation::KeyActivated;
 use crate::palette::ForgePalette;
 use crate::presentation::ActivePresentation;
-use crate::tokens::{Density, Spacing, design_rems, scaled, spacing};
+use crate::tokens::{Spacing, design_rems, scaled, spacing};
 
 type RowClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -55,7 +55,6 @@ pub struct RowCard {
     pub(crate) colors: RowCardColors,
     border_width: AbsoluteLength,
     corner_radius: AbsoluteLength,
-    density: Option<Density>,
     align_top: bool,
     pad_v: Option<AbsoluteLength>,
     pad_h: Option<AbsoluteLength>,
@@ -79,7 +78,6 @@ pub fn row_card(title: impl IntoElement, palette: &ForgePalette) -> RowCard {
         },
         border_width: ROW_BORDER.into(),
         corner_radius: px(0.0).into(),
-        density: None,
         align_top: false,
         pad_v: None,
         pad_h: None,
@@ -111,12 +109,6 @@ impl RowCard {
     #[must_use]
     pub fn idle_background(mut self, color: Rgba) -> Self {
         self.colors.idle_bg = color;
-        self
-    }
-
-    #[must_use]
-    pub fn density(mut self, density: Density) -> Self {
-        self.density = Some(density);
         self
     }
 
@@ -169,7 +161,7 @@ impl RowCard {
 
 impl RenderOnce for RowCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let d = self.density.unwrap_or_else(|| cx.density());
+        let d = cx.density();
         let colors = self.colors;
 
         let mut title_col = div()

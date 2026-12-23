@@ -15,9 +15,8 @@ use std::sync::Arc;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, ConfirmTone, FONT_XS, ForgePalette, Icon,
-    MenuPlacement, OverlayPosition, SectionLabel, ToastKind, badge, card, confirm_modal,
-    fmt_display_relative, icon, menu_button, menu_divider, menu_item, overlay, pad_tile,
-    page_frame, scaled, status_dot, tr,
+    MenuPlacement, SectionLabel, ToastKind, badge, card, confirm_modal, fmt_display_relative, icon,
+    menu_button, menu_divider, menu_item, overlay, pad_tile, page_frame, scaled, status_dot, tr,
 };
 use forge_discord::{DiscordClient, DiscordSendHealth, WebhookPost};
 use forge_runtime::EventBus;

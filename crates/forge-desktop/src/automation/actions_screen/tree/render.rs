@@ -569,7 +569,6 @@ impl ActionTree {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("actions-delete-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel_delete(cx));
             })

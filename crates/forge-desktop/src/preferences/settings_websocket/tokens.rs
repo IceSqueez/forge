@@ -3,9 +3,9 @@ use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
-    ActivePresentation, ConfirmTone, Density, FONT_XS, ForgePalette, Icon, KeyActivated,
-    OverlayPosition, Spacing, confirm_modal, field_title, ghost_button_with_icon, icon, overlay,
-    readonly_mono_field, setting_block, setting_row, setting_rows, spacing, toggle, tr,
+    ActivePresentation, ConfirmTone, Density, FONT_XS, ForgePalette, Icon, KeyActivated, Spacing,
+    confirm_modal, field_title, ghost_button_with_icon, icon, overlay, readonly_mono_field,
+    setting_block, setting_row, setting_rows, spacing, toggle, tr,
 };
 use forge_server::ServerSettings;
 use forge_types::Secret;
@@ -462,7 +462,6 @@ impl SettingsWebSocketView {
         );
         let view = cx.entity();
         overlay(confirm, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss(
                 "settings-ws-overlay-token-regen-scrim",
                 move |_window, cx| {

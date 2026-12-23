@@ -70,7 +70,6 @@ impl EditSubActionForm {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("actions-sub-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel(cx));
             })

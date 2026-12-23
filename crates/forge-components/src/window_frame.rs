@@ -7,7 +7,7 @@ use gpui::{
 use crate::palette::ForgePalette;
 use crate::tokens::{BORDER_THIN, Radius, at_window_rem, radius};
 
-pub const CLIENT_SHADOW: Pixels = px(10.0);
+const CLIENT_SHADOW: Pixels = px(10.0);
 const CLIENT_CORNER: Rems = radius(Radius::Md);
 const SQUARE_CORNER: Pixels = px(0.0);
 const NO_INSET: Pixels = px(0.0);
@@ -18,7 +18,7 @@ struct HoveredResizeEdge(Option<ResizeEdge>);
 
 impl Global for HoveredResizeEdge {}
 
-pub fn client_frame_tiling(window: &Window) -> Option<Tiling> {
+fn client_frame_tiling(window: &Window) -> Option<Tiling> {
     match window.window_decorations() {
         Decorations::Server => None,
         Decorations::Client { .. } if window.is_fullscreen() || window.is_maximized() => {
@@ -34,7 +34,7 @@ pub fn client_corners(window: &Window) -> Corners<Pixels> {
         .unwrap_or_default()
 }
 
-pub fn rounded_corners(tiling: Tiling, rounded: Pixels) -> Corners<Pixels> {
+fn rounded_corners(tiling: Tiling, rounded: Pixels) -> Corners<Pixels> {
     let corner = |vertical: bool, horizontal: bool| {
         if vertical || horizontal {
             SQUARE_CORNER
@@ -50,7 +50,7 @@ pub fn rounded_corners(tiling: Tiling, rounded: Pixels) -> Corners<Pixels> {
     }
 }
 
-pub fn resize_edge(
+fn resize_edge(
     position: Point<Pixels>,
     window_size: Size<Pixels>,
     tiling: Tiling,

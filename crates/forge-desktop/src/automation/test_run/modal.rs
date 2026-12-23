@@ -9,9 +9,7 @@ use forge_components::{
     KeyActivated, MenuItem, PushToast, Radius, Spacing, ToastKind, confirm_modal, context_menu,
     ghost_button_with_icon, menu_header, menu_item, modal, primary_button, radius, scaled, spacing,
 };
-use forge_components::{
-    ForgePalette, Icon, OverlayPosition, drive_overlay_focus, icon, overlay, tr,
-};
+use forge_components::{ForgePalette, Icon, drive_overlay_focus, icon, overlay, tr};
 use forge_events::{Event, RunOutcome, SubActionDone};
 use forge_runtime::{EventBus, QueueSchedulerHandle};
 use forge_runtime::{QueueAdmission, RunCanceller, RunCompletion, RunEnd, WatchedRun};
@@ -1013,9 +1011,8 @@ impl Render for TestRunModal {
         );
 
         let view = cx.entity();
-        let card_overlay = overlay(card, palette)
-            .position(OverlayPosition::Center)
-            .on_dismiss("actions-test-run-scrim", move |_window, cx| {
+        let card_overlay =
+            overlay(card, palette).on_dismiss("actions-test-run-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.request_close(cx));
             });
 
@@ -1060,7 +1057,6 @@ impl TestRunModal {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("actions-test-run-busy-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.return_to_test_run(cx));
             })

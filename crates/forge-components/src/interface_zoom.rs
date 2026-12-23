@@ -2,7 +2,7 @@ use gpui::{App, Global, Pixels, Window, px};
 
 use crate::tokens::BASE_REM_PX;
 
-pub const ZOOM_LADDER: [u16; 7] = [75, 80, 90, 100, 110, 125, 150];
+const ZOOM_LADDER: [u16; 7] = [75, 80, 90, 100, 110, 125, 150];
 pub const DEFAULT_ZOOM_PERCENT: u16 = 100;
 pub const MIN_ZOOM_PERCENT: u16 = ZOOM_LADDER[0];
 pub const MAX_ZOOM_PERCENT: u16 = ZOOM_LADDER[ZOOM_LADDER.len() - 1];
@@ -44,7 +44,7 @@ impl InterfaceZoom {
         self.percent
     }
 
-    pub fn rem_size(self) -> Pixels {
+    fn rem_size(self) -> Pixels {
         px(BASE_REM_PX * f32::from(self.percent) / PERCENT_SCALE)
     }
 }

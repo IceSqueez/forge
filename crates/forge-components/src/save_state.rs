@@ -11,17 +11,8 @@ const SAVED_ICON: Rems = design_rems(13.0);
 pub enum SaveState {
     #[default]
     Saved,
-    Unsaved,
     Saving,
     Error(SharedString),
-}
-
-impl SaveState {
-    pub fn mark_dirty(&mut self) {
-        if !matches!(self, SaveState::Error(_)) {
-            *self = SaveState::Unsaved;
-        }
-    }
 }
 
 pub fn save_indicator(
@@ -55,12 +46,6 @@ pub fn save_indicator(
                     .text_color(palette.success)
                     .child(tr!("widget_save_all_saved")),
             )
-            .into_any_element(),
-        SaveState::Unsaved => div()
-            .font_family(cx.body_family())
-            .text_size(FONT_SM)
-            .text_color(palette.warning)
-            .child(tr!("widget_save_unsaved"))
             .into_any_element(),
     }
 }

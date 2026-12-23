@@ -5,9 +5,9 @@ use super::filter_options::{
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, InputEvent,
-    KeyActivated, ModalSize, OverlayPosition, Radius, Spacing, TextArea, TextInput, field_label,
-    ghost_button, modal, overlay, primary_button_with_icon, radio_row, radio_row_label, radius,
-    scaled, spacing, toggle, tr,
+    KeyActivated, ModalSize, Radius, Spacing, TextArea, TextInput, field_label, ghost_button,
+    modal, overlay, primary_button_with_icon, radio_row, radio_row_label, radius, scaled, spacing,
+    toggle, tr,
 };
 use forge_storage::BlocklistMode;
 use gpui::prelude::*;
@@ -626,7 +626,6 @@ impl Render for AddFilterModal {
 
         let view = cx.entity();
         overlay(card, &palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("filt-modal-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel(cx));
             })

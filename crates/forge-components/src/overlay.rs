@@ -4,12 +4,12 @@ use std::sync::Arc;
 use gpui::{
     Anchor, AnchoredPositionMode, Animation, AnimationExt, AnyElement, App, Div, ElementId, Entity,
     FocusHandle, Global, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, PlatformInput, Point, Rems, RenderOnce,
-    Rgba, ScrollDelta, ScrollEvent, SharedString, Size, Styled, WeakFocusHandle, Window, anchored,
+    MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, PlatformInput, Point, RenderOnce, Rgba,
+    ScrollDelta, ScrollEvent, SharedString, Size, Styled, WeakFocusHandle, Window, anchored,
     deferred, div, point, px,
 };
 
-use crate::palette::{ForgePalette, with_alpha};
+use crate::palette::ForgePalette;
 use crate::text_input::{FocusNextField, FocusPreviousField};
 use crate::tokens::ESCAPE_KEY;
 
@@ -269,19 +269,11 @@ pub(crate) fn enter_animation() -> Animation {
     Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(ease_out_cubic)
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum OverlayPosition {
-    Center,
-    Left(Rems),
-    Right(Rems),
-}
-
 pub(crate) type DismissHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
 #[derive(IntoElement)]
 pub struct Overlay {
     content: gpui::AnyElement,
-    position: OverlayPosition,
     scrim: Rgba,
     dismiss_id: ElementId,
     on_dismiss: Option<DismissHandler>,
@@ -291,7 +283,6 @@ pub struct Overlay {
 pub fn overlay(content: impl IntoElement, palette: &ForgePalette) -> Overlay {
     Overlay {
         content: content.into_any_element(),
-        position: OverlayPosition::Center,
         scrim: palette.scrim,
         dismiss_id: ElementId::Name(SharedString::new_static("forge-overlay")),
         on_dismiss: None,
@@ -300,12 +291,6 @@ pub fn overlay(content: impl IntoElement, palette: &ForgePalette) -> Overlay {
 }
 
 impl Overlay {
-    #[must_use]
-    pub fn position(mut self, position: OverlayPosition) -> Self {
-        self.position = position;
-        self
-    }
-
     #[must_use]
     pub fn on_dismiss(
         mut self,
@@ -345,36 +330,14 @@ impl Overlay {
         });
     }
 
-    fn render_scrim(&self, animate_alpha: bool) -> gpui::AnyElement {
-        let scrim = self.scrim;
-        let layer = dismissing_on_press(
+    fn render_scrim(&self) -> gpui::AnyElement {
+        dismissing_on_press(
             div().absolute().top_0().left_0().size_full().occlude(),
             self.on_dismiss.clone().filter(|_| !self.busy),
             PRESS_LEFT,
-        );
-
-        if animate_alpha {
-            let base_a = scrim.a;
-            layer
-                .with_animation(
-                    ElementId::NamedChild(
-                        Arc::new(self.dismiss_id.clone()),
-                        SharedString::new_static("scrim"),
-                    ),
-                    enter_animation(),
-                    move |el, delta| el.bg(with_alpha(scrim, base_a * delta)),
-                )
-                .into_any_element()
-        } else {
-            layer.bg(scrim).into_any_element()
-        }
-    }
-
-    fn panel_anim_id(&self) -> ElementId {
-        ElementId::NamedChild(
-            Arc::new(self.dismiss_id.clone()),
-            SharedString::new_static("panel"),
         )
+        .bg(self.scrim)
+        .into_any_element()
     }
 
     fn center_root(&self, content: AnyElement, viewport: Size<Pixels>) -> Div {
@@ -390,44 +353,8 @@ impl Overlay {
             .child(card);
 
         viewport_frame(viewport)
-            .child(self.render_scrim(false))
+            .child(self.render_scrim())
             .child(content_layer)
-    }
-
-    fn left_root(&self, content: AnyElement, width: Rems, viewport: Size<Pixels>) -> Div {
-        let panel_id = self.panel_anim_id();
-        let card = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .h_full()
-            .occlude()
-            .child(content)
-            .with_animation(panel_id, enter_animation(), move |el, delta| {
-                el.left(width * -(1.0 - delta))
-            });
-
-        viewport_frame(viewport)
-            .child(self.render_scrim(true))
-            .child(card)
-    }
-
-    fn right_root(&self, content: AnyElement, width: Rems, viewport: Size<Pixels>) -> Div {
-        let panel_id = self.panel_anim_id();
-        let card = div()
-            .absolute()
-            .top_0()
-            .right_0()
-            .h_full()
-            .occlude()
-            .child(content)
-            .with_animation(panel_id, enter_animation(), move |el, delta| {
-                el.right(width * -(1.0 - delta))
-            });
-
-        viewport_frame(viewport)
-            .child(self.render_scrim(true))
-            .child(card)
     }
 }
 
@@ -446,17 +373,10 @@ impl RenderOnce for Overlay {
             .on_dismiss
             .is_some()
             .then(|| self.escape_focus(window, cx));
-        let position = self.position;
         let viewport = window.viewport_size();
         let content = std::mem::replace(&mut self.content, div().into_any_element());
 
-        let root: Div = match position {
-            OverlayPosition::Center => self.center_root(content, viewport),
-            OverlayPosition::Left(width) => self.left_root(content, width, viewport),
-            OverlayPosition::Right(width) => self.right_root(content, width, viewport),
-        };
-
-        let mut root = root;
+        let mut root = self.center_root(content, viewport);
         if let (Some(handle), Some(handler)) = (escape_focus.as_ref(), self.on_dismiss.clone()) {
             let busy = self.busy;
             root = dismissing_on_escape(
@@ -469,14 +389,11 @@ impl RenderOnce for Overlay {
             );
         }
 
-        let layer = match position {
-            OverlayPosition::Center => root
-                .with_animation(self.dismiss_id.clone(), enter_animation(), |el, delta| {
-                    el.opacity(delta)
-                })
-                .into_any_element(),
-            OverlayPosition::Left(_) | OverlayPosition::Right(_) => root.into_any_element(),
-        };
+        let layer = root
+            .with_animation(self.dismiss_id.clone(), enter_animation(), |el, delta| {
+                el.opacity(delta)
+            })
+            .into_any_element();
         deferred(
             anchored()
                 .position_mode(AnchoredPositionMode::Window)

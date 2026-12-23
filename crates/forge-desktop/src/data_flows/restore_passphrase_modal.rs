@@ -1,8 +1,8 @@
 use forge_components::focus_inside_modal;
 use forge_components::{
-    ActivePresentation, Density, FONT_XS, ForgePalette, Icon, InputEvent, ModalSize,
-    OverlayPosition, Spacing, TextInput, field_column, field_frame, ghost_button, modal,
-    modal_width, overlay, primary_button, spacing, tr,
+    ActivePresentation, Density, FONT_XS, ForgePalette, Icon, InputEvent, ModalSize, Spacing,
+    TextInput, field_column, field_frame, ghost_button, modal, modal_width, overlay,
+    primary_button, spacing, tr,
 };
 use forge_transfer::Passphrase;
 use gpui::{
@@ -166,13 +166,17 @@ impl Render for RestorePassphraseModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("restore-passphrase-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(overlay(card, &palette).on_dismiss(
+                "restore-passphrase-scrim",
+                move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
-                }),
-        )
+                },
+            ))
     }
 }
 

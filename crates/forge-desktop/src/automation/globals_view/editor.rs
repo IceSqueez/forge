@@ -1,9 +1,9 @@
 use crate::automation::globals::{Global, Globals, variant_kind_color};
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, CodeEditor, Density, FONT_XS, FONT_XXS,
-    ForgePalette, Icon, InputEvent, Language, ModalSize, NAME_FIELD_LIMIT, OverlayPosition, Radius,
-    Spacing, TINT_BORDER_ALPHA, TINT_FILL_ALPHA, TextInput, chip, icon, modal, overlay,
-    primary_button, radius, secondary_button, spacing, toggle, tr, with_alpha,
+    ForgePalette, Icon, InputEvent, Language, ModalSize, NAME_FIELD_LIMIT, Radius, Spacing,
+    TINT_BORDER_ALPHA, TINT_FILL_ALPHA, TextInput, chip, icon, modal, overlay, primary_button,
+    radius, secondary_button, spacing, toggle, tr, with_alpha,
 };
 use forge_types::{Variant, VariantKind};
 use gpui::Div;
@@ -500,12 +500,12 @@ impl Render for GlobalEditor {
             );
 
         let view = cx.entity();
-        overlay(card, palette)
-            .position(OverlayPosition::Center)
-            .busy(self.saving)
-            .on_dismiss("globals-editor-scrim", move |_window, cx| {
+        overlay(card, palette).busy(self.saving).on_dismiss(
+            "globals-editor-scrim",
+            move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel(cx));
-            })
+            },
+        )
     }
 }
 

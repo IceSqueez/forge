@@ -11,7 +11,7 @@ use std::time::Duration;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, GridPicker, GridPickerArt, GridPickerConfig, GridPickerEvent,
-    GridPickerSubtitle, Icon, OverlayPosition, ToastAction, ToastKind, overlay, tr,
+    GridPickerSubtitle, Icon, ToastAction, ToastKind, overlay, tr,
 };
 use forge_overlay::{OverlayConfig, OverlayKindRegistry, accepts_event_wiring, content_fields};
 use forge_registry::{SubActionRegistry, TriggerRegistry, variables_in_scope};
@@ -661,7 +661,6 @@ impl Render for EventWiringView {
                 let view = cx.entity();
                 Some(
                     overlay(stage.picker.clone(), &palette)
-                        .position(OverlayPosition::Center)
                         .on_dismiss("overlays-wire-pick-scrim", move |_window, cx| {
                             view.update(cx, |this, cx| this.close(cx));
                         })

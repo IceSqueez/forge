@@ -2,9 +2,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use forge_components::{
-    ActivePresentation, BORDER_THIN, FONT_XXS, ForgePalette, Icon, InputEvent, ModalSize,
-    OverlayPosition, Picker, PickerEvent, Radius, Spacing, TextInput, ghost_button_with_icon,
-    modal, overlay, primary_button, radius, secondary_button, spacing, tr,
+    ActivePresentation, BORDER_THIN, FONT_XXS, ForgePalette, Icon, InputEvent, ModalSize, Picker,
+    PickerEvent, Radius, Spacing, TextInput, ghost_button_with_icon, modal, overlay,
+    primary_button, radius, secondary_button, spacing, tr,
 };
 use forge_registry::TriggerRegistry;
 use forge_types::TriggerInstance;
@@ -372,12 +372,12 @@ impl Render for TriggerFillForm {
 
         let view = cx.entity();
         div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .busy(self.saving)
-                .on_dismiss(self.ids.scrim, move |_window, cx| {
+            overlay(card, &palette).busy(self.saving).on_dismiss(
+                self.ids.scrim,
+                move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
-                }),
+                },
+            ),
         )
     }
 }

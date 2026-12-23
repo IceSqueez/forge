@@ -3,9 +3,9 @@ use crate::automation::globals::{Global, variant_kind_color};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_XS, ForgePalette, Icon, Language,
-    ModalSize, OverflowRevealingFocus, OverlayPosition, Radius, Spacing, SyntaxHighlights,
-    confirm_modal, modal, overlay, primary_button_with_icon, radius, scaled, secondary_button,
-    spacing, syntax_highlights, tr,
+    ModalSize, OverflowRevealingFocus, Radius, Spacing, SyntaxHighlights, confirm_modal, modal,
+    overlay, primary_button_with_icon, radius, scaled, secondary_button, spacing,
+    syntax_highlights, tr,
 };
 use forge_types::Variant;
 use gpui::prelude::*;
@@ -84,11 +84,9 @@ impl GlobalsView {
         );
 
         let view = cx.entity();
-        overlay(card, palette)
-            .position(OverlayPosition::Center)
-            .on_dismiss("globals-delete-scrim", move |_window, cx| {
-                view.update(cx, |this, cx| this.cancel_delete(cx));
-            })
+        overlay(card, palette).on_dismiss("globals-delete-scrim", move |_window, cx| {
+            view.update(cx, |this, cx| this.cancel_delete(cx));
+        })
     }
 
     pub(super) fn render_inspect(
@@ -140,7 +138,6 @@ impl GlobalsView {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("globals-inspect-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.close_inspect(cx));
             })

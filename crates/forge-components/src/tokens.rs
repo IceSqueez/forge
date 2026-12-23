@@ -65,7 +65,7 @@ impl Spacing {
     }
 }
 
-pub const BASE_REM_PX: f32 = 16.0;
+pub(crate) const BASE_REM_PX: f32 = 16.0;
 
 pub const SIDE_PANEL_MAX_SHARE: f32 = 0.45;
 
@@ -85,7 +85,7 @@ pub fn rems_from_design_px(length: Pixels) -> Rems {
     design_rems(length.as_f32())
 }
 
-pub fn to_design_px(on_screen: Pixels, window: &Window) -> Pixels {
+pub(crate) fn to_design_px(on_screen: Pixels, window: &Window) -> Pixels {
     px(on_screen / window.rem_size() * BASE_REM_PX)
 }
 

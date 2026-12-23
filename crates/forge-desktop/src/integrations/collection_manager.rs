@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
-    ActivePresentation, Confirm, ConfirmTone, ForgePalette, Icon, OverlayPosition, ToastKind,
-    confirm_modal, modal, overlay, primary_button_with_icon, secondary_button, tr,
+    ActivePresentation, Confirm, ConfirmTone, ForgePalette, Icon, ToastKind, confirm_modal, modal,
+    overlay, primary_button_with_icon, secondary_button, tr,
 };
 use forge_platform_core::{
     BuiltinCollections, CollectionFailure, CollectionItem, CollectionItemId, CollectionMetadata,
@@ -504,7 +504,6 @@ impl CollectionManager {
         let view = cx.entity();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("collection-delete-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel_delete(cx));
                 })
@@ -552,7 +551,6 @@ impl Render for CollectionManager {
 
         let view = cx.entity();
         let manager_overlay = overlay(card, &palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("collection-manager-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.dismiss(cx));
             })

@@ -192,7 +192,7 @@ impl Button {
     }
 
     #[must_use]
-    pub fn fits_parent(mut self) -> Self {
+    pub(crate) fn fits_parent(mut self) -> Self {
         self.fits_parent = true;
         self
     }
@@ -229,7 +229,7 @@ impl Button {
     }
 
     #[must_use]
-    pub fn disabled_tones(mut self, fill: Rgba, ink: Rgba) -> Self {
+    pub(crate) fn disabled_tones(mut self, fill: Rgba, ink: Rgba) -> Self {
         self.colors.disabled_fill = Some(fill);
         self.colors.disabled_text = ink;
         self

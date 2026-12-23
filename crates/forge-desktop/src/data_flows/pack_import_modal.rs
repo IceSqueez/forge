@@ -2,9 +2,8 @@ use forge_components::OverflowRevealingFocus;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
-    ModalSize, OverlayPosition, Radius, Spacing, badge, failure_note, ghost_button, icon, modal,
-    modal_width, overlay, primary_button, radius, section_label, segment, segmented, spacing, tr,
-    with_alpha,
+    ModalSize, Radius, Spacing, badge, failure_note, ghost_button, icon, modal, modal_width,
+    overlay, primary_button, radius, section_label, segment, segmented, spacing, tr, with_alpha,
 };
 use forge_transfer::{
     ExecutableContent, PackConflict, PackImportLimit, PackImportPlan, PackItemKey, PackItemKind,
@@ -825,13 +824,16 @@ impl Render for PackImportModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("pack-import-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                overlay(card, &palette).on_dismiss("pack-import-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
                 }),
-        )
+            )
     }
 }
 

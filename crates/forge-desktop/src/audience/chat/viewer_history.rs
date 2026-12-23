@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use forge_components::{
-    ActivePresentation, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, ModalSize, OverlayPosition,
-    Spacing, design_rems, fmt_display_relative, ghost_button, modal, overlay, spacing, tr,
+    ActivePresentation, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, ModalSize, Spacing,
+    design_rems, fmt_display_relative, ghost_button, modal, overlay, spacing, tr,
 };
 use forge_storage::{
     ChatAuthorKey, ChatAuthorPage, ChatAuthorTally, ChatHistoryCursor, ChatHistoryRepo,
@@ -494,13 +494,12 @@ impl Render for ViewerHistory {
             .top_0()
             .left_0()
             .size_full()
-            .child(
-                overlay(card, &palette)
-                    .position(OverlayPosition::Center)
-                    .on_dismiss("chat-viewer-history-scrim", move |_window, cx| {
-                        view.update(cx, |this, cx| this.dismiss(cx));
-                    }),
-            )
+            .child(overlay(card, &palette).on_dismiss(
+                "chat-viewer-history-scrim",
+                move |_window, cx| {
+                    view.update(cx, |this, cx| this.dismiss(cx));
+                },
+            ))
             .into_any_element()
     }
 }

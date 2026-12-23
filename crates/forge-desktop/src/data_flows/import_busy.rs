@@ -1,7 +1,5 @@
 use forge_components::Density;
-use forge_components::{
-    ForgePalette, OverlayPosition, PushToast, ToastKind, busy_modal, overlay, tr,
-};
+use forge_components::{ForgePalette, PushToast, ToastKind, busy_modal, overlay, tr};
 use gpui::{AnyElement, App, Context, div, prelude::*};
 
 pub(crate) fn busy_overlay(
@@ -16,10 +14,10 @@ pub(crate) fn busy_overlay(
         .top_0()
         .left_0()
         .size_full()
-        .child(
-            overlay(busy_modal(title, detail, palette, density, cx), palette)
-                .position(OverlayPosition::Center),
-        )
+        .child(overlay(
+            busy_modal(title, detail, palette, density, cx),
+            palette,
+        ))
         .into_any_element()
 }
 

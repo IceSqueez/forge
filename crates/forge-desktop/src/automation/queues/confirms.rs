@@ -1,5 +1,5 @@
 use super::QueuesView;
-use forge_components::{ConfirmTone, ForgePalette, OverlayPosition, confirm_modal, overlay, tr};
+use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use forge_types::DEFAULT_QUEUE_ID;
 use gpui::prelude::*;
 use gpui::{ClickEvent, Context, SharedString};
@@ -40,11 +40,9 @@ impl QueuesView {
         );
 
         let view = cx.entity();
-        overlay(card, palette)
-            .position(OverlayPosition::Center)
-            .on_dismiss("queues-delete-scrim", move |_window, cx| {
-                view.update(cx, |this, cx| this.cancel_delete(cx));
-            })
+        overlay(card, palette).on_dismiss("queues-delete-scrim", move |_window, cx| {
+            view.update(cx, |this, cx| this.cancel_delete(cx));
+        })
     }
 
     pub(super) fn render_free_confirm(
@@ -73,10 +71,8 @@ impl QueuesView {
         );
 
         let view = cx.entity();
-        overlay(card, palette)
-            .position(OverlayPosition::Center)
-            .on_dismiss("queues-free-scrim", move |_window, cx| {
-                view.update(cx, |this, cx| this.cancel_free(cx));
-            })
+        overlay(card, palette).on_dismiss("queues-free-scrim", move |_window, cx| {
+            view.update(cx, |this, cx| this.cancel_free(cx));
+        })
     }
 }

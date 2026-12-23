@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_SM, FONT_XS, FONT_XXS,
-    ForgePalette, Icon, KeyActivated, OverlayPosition, Radius, Spacing, confirm_modal,
-    ghost_button_with_icon, icon, overlay, primary_button, radio_row, radius, secondary_button,
-    segment, segmented, spacing, status_dot, tr,
+    ForgePalette, Icon, KeyActivated, Radius, Spacing, confirm_modal, ghost_button_with_icon, icon,
+    overlay, primary_button, radio_row, radius, secondary_button, segment, segmented, spacing,
+    status_dot, tr,
 };
 use forge_platform_core::AccountTarget;
 use gpui::{
@@ -391,7 +391,6 @@ pub(crate) fn remove_confirm(
     );
     Some(
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("donation-token-remove-scrim", move |_window, cx| {
                 dismiss_view.update(cx, |this, cx| this.cancel_remove(cx));
             })

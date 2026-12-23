@@ -4,9 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_components::{
-    ActivePresentation, Density, ForgePalette, Icon, ModalSize, OverlayPosition, PushToast,
-    Spacing, ToastAction, ToastKind, ghost_button, modal, modal_width, overlay, primary_button,
-    spacing, tr,
+    ActivePresentation, Density, ForgePalette, Icon, ModalSize, PushToast, Spacing, ToastAction,
+    ToastKind, ghost_button, modal, modal_width, overlay, primary_button, spacing, tr,
 };
 use forge_transfer::{BUNDLE_EXTENSION, SetupExportRequest, write_setup};
 use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
@@ -236,11 +235,9 @@ impl Render for SetupExportFlow {
             .left_0()
             .size_full()
             .child(
-                overlay(card, &palette)
-                    .position(OverlayPosition::Center)
-                    .on_dismiss("setup-export-scrim", move |_window, cx| {
-                        view.update(cx, |this, cx| this.dismiss(cx));
-                    }),
+                overlay(card, &palette).on_dismiss("setup-export-scrim", move |_window, cx| {
+                    view.update(cx, |this, cx| this.dismiss(cx));
+                }),
             )
             .into_any_element()
     }

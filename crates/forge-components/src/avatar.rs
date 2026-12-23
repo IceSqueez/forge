@@ -77,12 +77,6 @@ impl AvatarTile {
         self.mono = true;
         self
     }
-
-    #[must_use]
-    pub fn fg(mut self, fg: Rgba) -> Self {
-        self.fg = fg;
-        self
-    }
 }
 
 impl RenderOnce for AvatarTile {

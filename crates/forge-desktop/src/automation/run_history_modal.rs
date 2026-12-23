@@ -9,8 +9,8 @@ use forge_components::OverflowRevealingFocus;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
-    ModalSize, OverlayPosition, Radius, Spacing, error_row, fmt_display_relative, highlighted_text,
-    icon, integration_disabled_reason, modal, overlay, radius, scaled, spacing, status_dot,
+    ModalSize, Radius, Spacing, error_row, fmt_display_relative, highlighted_text, icon,
+    integration_disabled_reason, modal, overlay, radius, scaled, spacing, status_dot,
     tooltip_builder, tr,
 };
 use forge_registry::TriggerRegistry;
@@ -829,13 +829,17 @@ impl Render for RunHistoryModal {
         }
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("actions-history-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(overlay(card, palette).on_dismiss(
+                "actions-history-scrim",
+                move |_window, cx| {
                     view.update(cx, |this, cx| this.dismiss(cx));
-                }),
-        )
+                },
+            ))
     }
 }
 

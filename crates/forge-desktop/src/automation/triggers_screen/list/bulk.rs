@@ -268,7 +268,6 @@ impl TriggerList {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("triggers-bulk-disable-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel_bulk_disable(cx));
             })
@@ -310,7 +309,6 @@ impl TriggerList {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("triggers-bulk-delete-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel_bulk_delete(cx));
             })

@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use forge_components::{
-    Confirm, ConfirmTone, ForgePalette, OverlayPosition, PushToast, ToastKind, confirm_modal,
-    overlay, tr,
+    Confirm, ConfirmTone, ForgePalette, PushToast, ToastKind, confirm_modal, overlay, tr,
 };
 use forge_overlay::OverlayKindRegistry;
 use forge_overlay::config::ACCENT;
@@ -341,7 +340,6 @@ impl ColorRemoval {
         let weak = cx.entity().downgrade();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("overlays-color-remove-dismiss", move |_window, cx| {
                     #[expect(
                         clippy::let_underscore_must_use,

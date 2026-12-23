@@ -1,24 +1,21 @@
-use crate::key_activation::KeyActivated;
 use crate::presentation::ActivePresentation;
 use crate::resize_handle::{ResizeEdge, ResizeRange, install_resize};
 use crate::tokens::Density;
 use crate::tokens::Spacing;
 use crate::tokens::spacing;
 use gpui::{
-    AbsoluteLength, AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Rems, RenderOnce, Rgba, SharedString, StatefulInteractiveElement,
-    Styled, Window, div, px,
+    AbsoluteLength, AnyElement, App, IntoElement, ParentElement, Pixels, Rems, RenderOnce, Rgba,
+    SharedString, Styled, Window, div, px,
 };
 
 use crate::icons::{Icon, icon};
 use crate::palette::ForgePalette;
-use crate::tokens::{BORDER_THIN, FONT_MD, FONT_SM, Radius, design_rems, radius, scaled};
+use crate::tokens::{BORDER_THIN, FONT_MD, Radius, design_rems, radius, scaled};
 
 const HEADER_H: Rems = design_rems(56.0);
 const PAD_V: Pixels = px(12.0);
 const HEADER_TILE: Rems = design_rems(28.0);
 const HEADER_TILE_ICON: Rems = design_rems(15.0);
-const CLOSE_HIT: Rems = design_rems(32.0);
 const DIVIDER_H: Pixels = BORDER_THIN;
 
 #[derive(Clone, Copy, Debug)]
@@ -50,8 +47,6 @@ impl Default for SheetWidth {
     }
 }
 
-type CloseHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-
 type ResizeHandler = Box<dyn Fn(&Pixels, &mut Window, &mut App) + 'static>;
 
 struct ResizeConfig {
@@ -72,13 +67,8 @@ pub struct SideSheet {
     border: Rgba,
     tile_bg: Rgba,
     title_color: Rgba,
-    subtitle_color: Rgba,
-    close_color: Rgba,
     title: Option<SharedString>,
-    subtitle: Option<SharedString>,
     header_icon: Option<(Icon, Rgba)>,
-    close_id: Option<ElementId>,
-    on_close: Option<CloseHandler>,
     resize: Option<ResizeConfig>,
 }
 
@@ -95,13 +85,8 @@ pub fn side_sheet(
         border: palette.border_regular,
         tile_bg: palette.surface_overlay,
         title_color: palette.text_primary,
-        subtitle_color: palette.text_secondary,
-        close_color: palette.text_muted,
         title: None,
-        subtitle: None,
         header_icon: None,
-        close_id: None,
-        on_close: None,
         resize: None,
     }
 }
@@ -114,25 +99,8 @@ impl SideSheet {
     }
 
     #[must_use]
-    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
-        self.subtitle = Some(subtitle.into());
-        self
-    }
-
-    #[must_use]
     pub fn header_icon(mut self, glyph: Icon, tint: Rgba) -> Self {
         self.header_icon = Some((glyph, tint));
-        self
-    }
-
-    #[must_use]
-    pub fn on_close(
-        mut self,
-        id: impl Into<ElementId>,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.close_id = Some(id.into());
-        self.on_close = Some(Box::new(handler));
         self
     }
 
@@ -176,44 +144,16 @@ impl SideSheet {
             );
         }
 
-        let mut titles = div().flex().flex_col().flex_1().overflow_hidden().child(
-            div()
-                .font_family(cx.body_family())
-                .text_size(FONT_MD)
-                .text_color(self.title_color)
-                .child(self.title.clone().unwrap_or_default()),
-        );
-        if let Some(subtitle) = self.subtitle.clone() {
-            titles = titles.child(
+        row.child(
+            div().flex().flex_col().flex_1().overflow_hidden().child(
                 div()
                     .font_family(cx.body_family())
-                    .text_size(FONT_SM)
-                    .text_color(self.subtitle_color)
-                    .child(subtitle),
-            );
-        }
-        row = row.child(titles);
-
-        if let (Some(id), Some(handler)) = (self.close_id.take(), self.on_close.take()) {
-            let hover = self.tile_bg;
-            row = row.child(
-                div()
-                    .id(id)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(CLOSE_HIT)
-                    .rounded(radius(Radius::Sm))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .key_activated(self.close_color)
-                    .on_click(handler)
-                    .child(icon(Icon::X, FONT_MD, self.close_color)),
-            );
-        }
-
-        row.into_any_element()
+                    .text_size(FONT_MD)
+                    .text_color(self.title_color)
+                    .child(self.title.clone().unwrap_or_default()),
+            ),
+        )
+        .into_any_element()
     }
 }
 

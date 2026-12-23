@@ -9,9 +9,8 @@ use forge_components::radius;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, CodeEditor, Confirm, ConfirmTone, FONT_XS, FONT_XXS,
-    ForgePalette, Icon, InputEvent, KeyActivated, OverlayPosition, SaveCode, confirm_modal,
-    empty_state, ghost_button_with_icon, icon, overlay, primary_button_with_icon, scaled,
-    status_dot, tr,
+    ForgePalette, Icon, InputEvent, KeyActivated, SaveCode, confirm_modal, empty_state,
+    ghost_button_with_icon, icon, overlay, primary_button_with_icon, scaled, status_dot, tr,
 };
 use forge_overlay::{MaterializeReport, MediaIssue, OVERRIDABLE_FILES};
 use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
@@ -728,7 +727,6 @@ impl OverlayCodeEditor {
 
         let weak = cx.entity().downgrade();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("overlays-code-revert-dismiss", move |_window, cx| {
                 #[expect(
                     clippy::let_underscore_must_use,
@@ -761,7 +759,6 @@ impl OverlayCodeEditor {
 
         let weak = cx.entity().downgrade();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("overlays-code-discard-dismiss", move |_window, cx| {
                 #[expect(
                     clippy::let_underscore_must_use,

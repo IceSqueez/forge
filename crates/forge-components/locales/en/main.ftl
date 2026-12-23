@@ -2,8 +2,6 @@ widget_save_saving = Saving...
 
 widget_save_all_saved = All changes saved
 
-widget_save_unsaved = Unsaved changes
-
 widget_save_failed = Save failed: { $error }
 
 fmt_uptime_hours_minutes = { $hours }h { $minutes }m

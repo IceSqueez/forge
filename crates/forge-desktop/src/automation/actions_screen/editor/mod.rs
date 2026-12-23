@@ -249,7 +249,6 @@ impl ActionEditor {
         let grid_picker = self.modals.grid_picker.as_ref().map(|form| {
             let view = cx.entity();
             overlay(form.picker.clone(), palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("actions-grid-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel_grid_picker(cx));
                 })

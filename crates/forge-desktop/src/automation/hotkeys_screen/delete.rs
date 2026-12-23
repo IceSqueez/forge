@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use forge_components::{ConfirmTone, ForgePalette, OverlayPosition, confirm_modal, overlay, tr};
+use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use forge_types::TriggerInstanceId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
@@ -113,7 +113,6 @@ impl HotkeysScreenView {
 
         let weak = cx.entity().downgrade();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("hotkeys-delete-dismiss", move |_window, cx| {
                 #[expect(
                     clippy::let_underscore_must_use,

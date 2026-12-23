@@ -27,7 +27,6 @@ pub struct SectionLabel {
     text_color: Rgba,
     trailing: Option<AnyElement>,
     row: bool,
-    padded: bool,
 }
 
 impl SectionLabel {
@@ -37,7 +36,6 @@ impl SectionLabel {
             text_color: palette.text_muted,
             trailing: None,
             row: false,
-            padded: false,
         }
     }
 
@@ -50,12 +48,6 @@ impl SectionLabel {
     #[must_use]
     pub fn trailing(mut self, trailing: Option<AnyElement>) -> Self {
         self.trailing = trailing;
-        self
-    }
-
-    #[must_use]
-    pub fn padded(mut self) -> Self {
-        self.padded = true;
         self
     }
 }
@@ -79,11 +71,6 @@ impl RenderOnce for SectionLabel {
             .text_color(self.text_color)
             .child(text);
         let mut container = div();
-        if self.padded {
-            container = container
-                .py(spacing(Spacing::Xs, density))
-                .px(spacing(Spacing::Md, density));
-        }
         if self.row {
             container = container
                 .w_full()

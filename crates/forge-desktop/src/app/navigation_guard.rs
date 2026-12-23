@@ -1,4 +1,4 @@
-use forge_components::{ConfirmTone, ForgePalette, OverlayPosition, confirm_modal, overlay, tr};
+use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use gpui::{AnyElement, AnyWindowHandle, App, ClickEvent, IntoElement, SharedString, Window};
 
 use crate::app::navigation::Screen;
@@ -158,7 +158,6 @@ where
     }
 
     overlay(card, palette)
-        .position(OverlayPosition::Center)
         .on_dismiss("shell-unsaved-leave-dismiss", handlers.dismiss)
         .into_any_element()
 }

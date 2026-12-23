@@ -4,8 +4,8 @@ use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, BORDER_THIN, BulletItem, BulletKind, Density, FONT_SM, FONT_XS, FONT_XXS,
-    ForgePalette, Icon, OverlayPosition, Radius, Spacing, TypeToConfirm, TypeToConfirmEvent, icon,
-    overlay, radio_row, radius, scaled, setting_block, spacing, tr, type_to_confirm,
+    ForgePalette, Icon, Radius, Spacing, TypeToConfirm, TypeToConfirmEvent, icon, overlay,
+    radio_row, radius, scaled, setting_block, spacing, tr, type_to_confirm,
 };
 use forge_server::{LAN_BIND_ADDRESS, LOCALHOST_BIND_ADDRESS, ServerSettings};
 use gpui::{
@@ -328,7 +328,6 @@ impl SettingsWebSocketView {
     ) -> AnyElement {
         let view = cx.entity();
         overlay(modal, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("settings-ws-lan-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel_lan(cx));
             })

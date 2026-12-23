@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use forge_components::{
     ActivePresentation, ConfirmTone, Density, FONT_SM, FONT_XS, ForgePalette, Icon, ModalSize,
-    OverlayPosition, Spacing, TextArea, ToastKind, card, confirm_modal, field_hint, ghost_button,
+    Spacing, TextArea, ToastKind, card, confirm_modal, field_hint, ghost_button,
     ghost_button_with_icon, icon, modal, overlay, primary_button, segment, segmented, setting_row,
     spacing, tr,
 };
@@ -648,7 +648,6 @@ impl SettingsDiagnosticsView {
         let weak = cx.entity().downgrade();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("settings-diagnostics-export-dismiss", move |_window, cx| {
                     #[expect(
                         clippy::let_underscore_must_use,
@@ -686,7 +685,6 @@ impl SettingsDiagnosticsView {
         let weak = cx.entity().downgrade();
         Some(
             overlay(modal, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("settings-diagnostics-clear-dismiss", move |_window, cx| {
                     #[expect(
                         clippy::let_underscore_must_use,

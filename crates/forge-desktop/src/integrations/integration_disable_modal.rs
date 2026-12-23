@@ -10,8 +10,8 @@ use forge_components::spacing;
 use std::ops::Range;
 
 use forge_components::{
-    ActivePresentation, ForgePalette, Icon, KeyActivated, ModalSize, OverlayPosition, Radius,
-    ghost_button, icon, modal, overlay, radius, scaled, tr,
+    ActivePresentation, ForgePalette, Icon, KeyActivated, ModalSize, Radius, ghost_button, icon,
+    modal, overlay, radius, scaled, tr,
 };
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, HighlightStyle, Hsla, Pixels, Rems, Rgba,
@@ -336,7 +336,6 @@ pub(crate) fn render_disable_modal(
 
     let weak = cx.entity().downgrade();
     overlay(card, palette)
-        .position(OverlayPosition::Center)
         .on_dismiss("integration-disable-dismiss", move |_window, cx| {
             #[expect(
                 clippy::let_underscore_must_use,

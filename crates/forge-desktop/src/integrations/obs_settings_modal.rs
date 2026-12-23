@@ -3,8 +3,8 @@ use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
-    ActivePresentation, ForgePalette, Icon, OverlayPosition, destructive_button_with_icon, modal,
-    overlay, scaled, tr,
+    ActivePresentation, ForgePalette, Icon, destructive_button_with_icon, modal, overlay, scaled,
+    tr,
 };
 use forge_events::EventPublisher;
 use forge_storage::{CredentialsRepo, SettingsRepo};
@@ -125,11 +125,9 @@ impl Render for ObsSettingsModal {
         );
 
         let view = cx.entity();
-        let scrim = overlay(card, &palette)
-            .position(OverlayPosition::Center)
-            .on_dismiss("obs-settings-scrim", move |_window, cx| {
-                view.update(cx, |this, cx| this.close(cx));
-            });
+        let scrim = overlay(card, &palette).on_dismiss("obs-settings-scrim", move |_window, cx| {
+            view.update(cx, |this, cx| this.close(cx));
+        });
 
         div().absolute().top_0().left_0().size_full().child(scrim)
     }

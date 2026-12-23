@@ -6,9 +6,9 @@ use forge_components::OverflowRevealingFocus;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, InputEvent,
-    KeyActivated, ModalSize, OverlayPosition, Radius, SearchState, Spacing, TextInput, checkbox,
-    failure_note, field_column, field_frame, ghost_button, icon, modal, modal_width, overlay,
-    primary_button, radius, section_label, spacing, tr,
+    KeyActivated, ModalSize, Radius, SearchState, Spacing, TextInput, checkbox, failure_note,
+    field_column, field_frame, ghost_button, icon, modal, modal_width, overlay, primary_button,
+    radius, section_label, spacing, tr,
 };
 use forge_transfer::{PackInventory, PackMetadata, PackSelection, resolve_pack_closure};
 use forge_types::ActionId;
@@ -730,13 +730,16 @@ impl Render for PackExportModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("pack-export-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                overlay(card, &palette).on_dismiss("pack-export-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
                 }),
-        )
+            )
     }
 }
 

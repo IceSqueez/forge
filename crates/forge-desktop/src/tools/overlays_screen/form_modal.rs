@@ -4,8 +4,8 @@ use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use forge_components::{
-    ActivePresentation, FONT_XS, FONT_XXS, ForgePalette, Icon, InputEvent, OverlayPosition,
-    TextInput, icon, modal, overlay, pad_tile, primary_button, scaled, secondary_button, tr,
+    ActivePresentation, FONT_XS, FONT_XXS, ForgePalette, Icon, InputEvent, TextInput, icon, modal,
+    overlay, pad_tile, primary_button, scaled, secondary_button, tr,
 };
 use forge_storage::OverlayId;
 use gpui::Rems;
@@ -326,13 +326,16 @@ impl Render for OverlayFormModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("overlay-form-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                overlay(card, &palette).on_dismiss("overlay-form-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
                 }),
-        )
+            )
     }
 }
 

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use forge_components::{
     ActivePresentation, ConfirmTone, Density, FONT_SM, FONT_XS, ForgePalette, InputEvent,
-    OverlayPosition, PushToast, SettingRow, Spacing, TextInput, ToastKind, choice_trigger,
-    confirm_modal, drive_overlay_focus, dropdown, dropdown_list, dropdown_row, fmt_bytes, overlay,
+    PushToast, SettingRow, Spacing, TextInput, ToastKind, choice_trigger, confirm_modal,
+    drive_overlay_focus, dropdown, dropdown_list, dropdown_row, fmt_bytes, overlay,
     secondary_button, setting_row, setting_rows, spacing, tr,
 };
 use forge_storage::settings::{
@@ -662,7 +662,6 @@ impl SafetyCopiesView {
         let weak = cx.entity().downgrade();
         Some(
             overlay(modal, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("safety-copies-clean-up-dismiss", move |_window, cx| {
                     #[expect(
                         clippy::let_underscore_must_use,

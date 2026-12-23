@@ -9,7 +9,7 @@ use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GlyphArt, GridPicker, GridPickerArt, GridPickerConfig,
     GridPickerEvent, GridPickerGroup, GridPickerItem, GridPickerItemState, GridPickerSubtitle,
-    GridScope, GridSection, Icon, OverlayPosition, overlay, tr,
+    GridScope, GridSection, Icon, overlay, tr,
 };
 use forge_host::integrations::BuiltinRegistry;
 use forge_registry::{TriggerCategory, TriggerKindDescriptor, TriggerRegistry};
@@ -244,7 +244,6 @@ impl TriggerCreateFlow {
             CreateStage::PickKind(form) => {
                 let view = cx.entity();
                 overlay(form.picker.clone(), palette)
-                    .position(OverlayPosition::Center)
                     .on_dismiss("triggers-create-kind-scrim", move |_window, cx| {
                         view.update(cx, |this, cx| this.cancel_create(cx));
                     })

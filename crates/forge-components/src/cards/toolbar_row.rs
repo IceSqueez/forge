@@ -18,8 +18,6 @@ pub struct ToolbarRow {
     pad_top: Option<AbsoluteLength>,
     pad_bottom: Option<AbsoluteLength>,
     pad_x: Option<AbsoluteLength>,
-    gap: Option<AbsoluteLength>,
-    flex_none: bool,
 }
 
 pub fn toolbar_row(left: impl IntoElement, right: impl IntoElement) -> ToolbarRow {
@@ -31,8 +29,6 @@ pub fn toolbar_row(left: impl IntoElement, right: impl IntoElement) -> ToolbarRo
         pad_top: None,
         pad_bottom: None,
         pad_x: None,
-        gap: None,
-        flex_none: false,
     }
 }
 
@@ -68,18 +64,6 @@ impl ToolbarRow {
         self.pad_x = Some(pad.into());
         self
     }
-
-    #[must_use]
-    pub fn gap(mut self, gap: impl Into<AbsoluteLength>) -> Self {
-        self.gap = Some(gap.into());
-        self
-    }
-
-    #[must_use]
-    pub fn flex_none(mut self) -> Self {
-        self.flex_none = true;
-        self
-    }
 }
 
 impl RenderOnce for ToolbarRow {
@@ -109,12 +93,6 @@ impl RenderOnce for ToolbarRow {
             .pb(self.pad_bottom.unwrap_or(default_v.into()))
             .px(self.pad_x.unwrap_or(default_x.into()));
 
-        if self.flex_none {
-            root = root.flex_none();
-        }
-        if let Some(gap) = self.gap {
-            root = root.gap(gap);
-        }
         if let Some((bg, border)) = self.attached {
             root = root.bg(bg).border_b(BORDER_THIN).border_color(border);
         }

@@ -68,7 +68,7 @@ fn scroll_to_reveal_target(scroll: &ScrollHandle, window: &mut Window, cx: &mut 
     }
 }
 
-pub trait ReportsRevealBounds: InteractiveElement + ParentElement + Sized {
+pub(crate) trait ReportsRevealBounds: InteractiveElement + ParentElement + Sized {
     fn reports_reveal_bounds(self) -> Self {
         let painted: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
         let probe = Rc::clone(&painted);

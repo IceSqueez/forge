@@ -3,8 +3,8 @@ use crate::integrations::integration_catalog::chat_platform_of;
 use crate::shared::user_text::resolve_message;
 use forge_components::{
     ActivePresentation, BORDER_THIN, CTA_HOVER_ALPHA, ConfirmTone, Density, FONT_SM, FONT_XS,
-    ForgePalette, Icon, KeyActivated, OverlayPosition, Radius, Spacing, confirm_modal, icon,
-    overlay, radius, spacing, tr, with_alpha,
+    ForgePalette, Icon, KeyActivated, Radius, Spacing, confirm_modal, icon, overlay, radius,
+    spacing, tr, with_alpha,
 };
 use forge_host::integration_catalog::declaration_of;
 use forge_platform_core::{ConnectionState, CredentialState, HeaderAction, SignInRoute};
@@ -56,11 +56,9 @@ impl IntegrationDetail {
         );
 
         let view = cx.entity();
-        overlay(card, palette)
-            .position(OverlayPosition::Center)
-            .on_dismiss("integration-disconnect-scrim", move |_window, cx| {
-                view.update(cx, |this, cx| this.cancel_disconnect(cx));
-            })
+        overlay(card, palette).on_dismiss("integration-disconnect-scrim", move |_window, cx| {
+            view.update(cx, |this, cx| this.cancel_disconnect(cx));
+        })
     }
 
     pub(super) fn disconnect_hint(&self) -> String {

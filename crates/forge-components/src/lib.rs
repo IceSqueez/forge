@@ -104,13 +104,12 @@ pub use display_formats::{
 };
 pub use dropdown::{dropdown, dropdown_list, dropdown_row, dropdown_surface};
 pub use duration_picker::{
-    DURATION_PRESETS, DurationPick, DurationPicker, DurationUnit, custom_duration_seconds,
-    duration_picker, fmt_duration, offered_presets,
+    DurationPick, DurationPicker, duration_picker, fmt_duration, offered_presets,
 };
 pub use error_row::{error_row, error_row_with_retry};
 pub use focus_reveal::{
-    FocusRevealingScroll, OverflowRevealingFocus, ReportsRevealBounds, RevealsFocusIn,
-    offset_revealing, reveal_focus_after_tab,
+    FocusRevealingScroll, OverflowRevealingFocus, RevealsFocusIn, offset_revealing,
+    reveal_focus_after_tab,
 };
 pub use fonts::embedded_fonts;
 pub use footer::{FOOTER_HEIGHT, app_footer, footer_alert, footer_indicator};
@@ -131,13 +130,12 @@ pub use integration_gating::{
     integration_inactive_badge,
 };
 pub use interface_zoom::{
-    DEFAULT_ZOOM_PERCENT, InterfaceZoom, MAX_ZOOM_PERCENT, MIN_ZOOM_PERCENT, ZOOM_LADDER,
-    apply_interface_zoom,
+    DEFAULT_ZOOM_PERCENT, InterfaceZoom, MAX_ZOOM_PERCENT, MIN_ZOOM_PERCENT, apply_interface_zoom,
 };
 pub use key_activation::{KeyActivated, bind_key_activation, with_focus_ring};
 pub use locale::{
-    CatalogLanguage, TrArgs, TrValue, catalog_source, duplicate_message_ids, fmt_bytes, fmt_clock,
-    fmt_number, fmt_time_left, fmt_uptime, fmt_uptime_short, ftl_id, install_process_language,
+    CatalogLanguage, TrArgs, TrValue, duplicate_message_ids, fmt_bytes, fmt_clock, fmt_number,
+    fmt_time_left, fmt_uptime, fmt_uptime_short, ftl_id, install_process_language,
     install_thread_language, resolve_in_language, tr_find, tr_find_warned, tr_lookup,
 };
 pub use menu::{
@@ -147,9 +145,7 @@ pub use menu::{
 pub use modal::{Modal, busy_modal, modal};
 pub use multi_selection::{MultiSelection, SelectGesture};
 pub use nav_rail::{NAV_RAIL_WIDTH, NavRailItem, nav_rail_divider, nav_rail_item};
-pub use overlay::{
-    Overlay, OverlayPosition, anchored_popover, drive_overlay_focus, focus_inside_modal, overlay,
-};
+pub use overlay::{Overlay, anchored_popover, drive_overlay_focus, focus_inside_modal, overlay};
 pub use page_frame::{header_stat, header_stats, header_status, page_frame};
 pub use palette::{
     AccentColor, FORGE_DEFAULT, ForgePalette, PaletteColor, ThemeId, accent_swatch, with_alpha,
@@ -184,13 +180,13 @@ pub use toast::{STICKY_TOAST, ToastAction, ToastData, ToastKind};
 pub use toast_queue::{PushToast, Toasts, toast_layer};
 pub use toggle::{Toggle, toggle};
 pub use tokens::{
-    BASE_REM_PX, BORDER_THIN, CTA_HOVER_ALPHA, DISABLED_OPACITY, DRAG_SOURCE_OPACITY, Density,
-    ESCAPE_KEY, FONT_BADGE, FONT_FIELD, FONT_HERO, FONT_LABEL, FONT_LG, FONT_MD, FONT_META,
-    FONT_MICRO, FONT_ROLE_BADGE, FONT_ROW, FONT_SECTION_LABEL, FONT_SM, FONT_XL, FONT_XS, FONT_XXL,
-    FONT_XXS, HOVER_FILL_ALPHA, ModalSize, ROW_HOVER_WASH_ALPHA, ROW_OFF_OPACITY, Radius,
+    BORDER_THIN, CTA_HOVER_ALPHA, DISABLED_OPACITY, DRAG_SOURCE_OPACITY, Density, ESCAPE_KEY,
+    FONT_BADGE, FONT_FIELD, FONT_HERO, FONT_LABEL, FONT_LG, FONT_MD, FONT_META, FONT_MICRO,
+    FONT_ROLE_BADGE, FONT_ROW, FONT_SECTION_LABEL, FONT_SM, FONT_XL, FONT_XS, FONT_XXL, FONT_XXS,
+    HOVER_FILL_ALPHA, ModalSize, ROW_HOVER_WASH_ALPHA, ROW_OFF_OPACITY, Radius,
     SIDE_PANEL_MAX_SHARE, Spacing, TINT_BORDER_ALPHA, TINT_FILL_ALPHA, TINT_STRONG_FILL_ALPHA,
     at_window_rem, design_px, design_rems, modal_width, radius, rems_from_design_px, scaled,
-    spacing, to_design_px, viewport_design_width,
+    spacing, viewport_design_width,
 };
 pub(crate) use tokens::{Elevation, elevation_shadow};
 pub use tooltip::{tooltip, tooltip_builder, tooltip_lines_builder};
@@ -203,9 +199,7 @@ pub use variable_picker::{
 };
 pub use warning_banner::warning_banner;
 pub use window_controls::{WindowControls, WindowControlsLayout, window_controls};
-pub use window_frame::{
-    CLIENT_SHADOW, client_corners, client_frame_tiling, resize_edge, rounded_corners, window_frame,
-};
+pub use window_frame::{client_corners, window_frame};
 pub use wrap_grid::wrap_grid;
 pub use zoom_indicator::{ZoomIndicator, zoom_indicator};
 

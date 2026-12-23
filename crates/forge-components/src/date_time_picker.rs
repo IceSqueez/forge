@@ -65,12 +65,7 @@ struct RepeatedWallTime {
 impl EventEmitter<DateTimePickerEvent> for DateTimePicker {}
 
 impl DateTimePicker {
-    pub fn new(
-        initial: Option<&str>,
-        zone: DisplayZone,
-        labels: DateTimePickerLabels,
-        _cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(initial: Option<&str>, zone: DisplayZone, labels: DateTimePickerLabels) -> Self {
         let seed = initial
             .and_then(datetime_from_text)
             .unwrap_or_else(OffsetDateTime::now_utc);

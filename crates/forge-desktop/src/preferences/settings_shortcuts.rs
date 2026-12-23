@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_SM, FONT_XS, FONT_XXS,
-    ForgePalette, InputEvent, OverlayPosition, Radius, SettingRow, Spacing, TextInput,
-    confirm_modal, error_row, error_row_with_retry, ghost_button, overlay, radius, scaled,
-    setting_block, setting_groups, setting_row, setting_rows, spacing, toggle, tr, with_alpha,
+    ForgePalette, InputEvent, Radius, SettingRow, Spacing, TextInput, confirm_modal, error_row,
+    error_row_with_retry, ghost_button, overlay, radius, scaled, setting_block, setting_groups,
+    setting_row, setting_rows, spacing, toggle, tr, with_alpha,
 };
 use forge_hotkey::{DEFAULT_HOLD_CEILING_SECS, HotkeyClient};
 use forge_storage::{DataProvider, StorageError};
@@ -608,7 +608,6 @@ impl SettingsShortcutsView {
 
         let weak = cx.entity().downgrade();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("shortcut-conflict-dismiss", move |_window, cx| {
                 #[expect(
                     clippy::let_underscore_must_use,

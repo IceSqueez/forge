@@ -1,4 +1,3 @@
-use crate::focus_reveal::OverflowRevealingFocus;
 use gpui::{
     AbsoluteLength, AnyElement, App, Context, Div, ElementId, InteractiveElement, IntoElement,
     ParentElement, RenderOnce, Rgba, SharedString, Styled, UniformListScrollHandle, Window, div,
@@ -282,7 +281,6 @@ pub struct DataTable {
     rows: Vec<DataRow>,
     style: TableStyle,
     density: Option<Density>,
-    scroll_id: Option<ElementId>,
 }
 
 pub fn data_table(palette: &ForgePalette, columns: Vec<Column>, rows: Vec<DataRow>) -> DataTable {
@@ -291,7 +289,6 @@ pub fn data_table(palette: &ForgePalette, columns: Vec<Column>, rows: Vec<DataRo
         rows,
         style: TableStyle::new(palette),
         density: None,
-        scroll_id: None,
     }
 }
 
@@ -301,12 +298,6 @@ impl DataTable {
     #[must_use]
     pub fn density(mut self, density: Density) -> Self {
         self.density = Some(density);
-        self
-    }
-
-    #[must_use]
-    pub fn scroll_body(mut self, id: impl Into<ElementId>) -> Self {
-        self.scroll_id = Some(id.into());
         self
     }
 }
@@ -346,26 +337,13 @@ impl RenderOnce for DataTable {
             }
         }
 
-        let body_inner = div().flex().flex_col().w_full().children(body_children);
+        let body = div().flex().flex_col().w_full().children(body_children);
 
-        let has_scroll = self.scroll_id.is_some();
-        let body = match self.scroll_id {
-            Some(id) => div()
-                .id(id)
-                .flex_1()
-                .min_h(px(0.0))
-                .w_full()
-                .overflow_y_revealing_focus()
-                .child(body_inner)
-                .into_any_element(),
-            None => body_inner.into_any_element(),
-        };
-
-        let mut root = div().flex().flex_col().w_full();
-        if has_scroll {
-            root = root.flex_1().min_h(px(0.0));
-        }
-        root.child(header)
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(header)
             .child(style.header_rule_line())
             .child(body)
     }

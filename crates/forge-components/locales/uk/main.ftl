@@ -2,8 +2,6 @@ widget_save_saving = Збереження...
 
 widget_save_all_saved = Усі зміни збережено
 
-widget_save_unsaved = Незбережені зміни
-
 widget_save_failed = Помилка збереження: { $error }
 
 fmt_uptime_hours_minutes = { $hours } год { $minutes } хв

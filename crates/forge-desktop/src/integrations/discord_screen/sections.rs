@@ -490,7 +490,6 @@ impl DiscordScreenView {
 
         let weak = cx.entity().downgrade();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("discord-delete-dismiss", move |_window, cx| {
                 #[expect(
                     clippy::let_underscore_must_use,

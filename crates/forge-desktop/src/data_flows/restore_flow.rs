@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use forge_components::{ActivePresentation, OverlayPosition, PushToast, ToastKind, overlay, tr};
+use forge_components::{ActivePresentation, PushToast, ToastKind, overlay, tr};
 use forge_transfer::{
     BUNDLE_EXTENSION, BundleSummary, Passphrase, StageRequest, StagedRestore, backups_dir,
     discard_staged_restore, read_bundle_summary, record_pending_restore, stage_full_restore,
@@ -317,13 +317,12 @@ impl Render for RestoreFlow {
                     cx,
                 );
                 let view = cx.entity();
-                root.child(
-                    overlay(card, &palette)
-                        .position(OverlayPosition::Center)
-                        .on_dismiss("restore-confirm-scrim", move |_window, cx| {
-                            view.update(cx, |this, cx| this.cancel_confirm(cx));
-                        }),
-                )
+                root.child(overlay(card, &palette).on_dismiss(
+                    "restore-confirm-scrim",
+                    move |_window, cx| {
+                        view.update(cx, |this, cx| this.cancel_confirm(cx));
+                    },
+                ))
                 .into_any_element()
             }
             RestoreStep::Reading | RestoreStep::Staging => busy_overlay(

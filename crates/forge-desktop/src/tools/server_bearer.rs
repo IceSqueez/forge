@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use forge_components::{
-    ConfirmTone, ForgePalette, OverlayPosition, PushToast, ToastKind, confirm_modal, overlay, tr,
+    ConfirmTone, ForgePalette, PushToast, ToastKind, confirm_modal, overlay, tr,
 };
 use forge_server::ServerHandle;
 use forge_storage::{CredentialId, CredentialsRepo, SERVER_BEARER_CREDENTIAL_ID};
@@ -59,7 +59,6 @@ pub(crate) fn regenerate_confirm<V: 'static>(
     );
     let view = cx.entity();
     overlay(card, palette)
-        .position(OverlayPosition::Center)
         .on_dismiss("server-token-regen-scrim", move |_window, cx| {
             view.update(cx, cancel);
         })

@@ -7,7 +7,7 @@ use forge_components::design_rems;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ChipGlyph, Density, FONT_XS, FONT_XXS, ForgePalette, InputEvent, ModalSize,
-    OverlayPosition, Spacing, TextArea, TextInput, ToastKind, chip, modal, overlay, primary_button,
+    Spacing, TextArea, TextInput, ToastKind, chip, modal, overlay, primary_button,
     secondary_button, spacing, status_dot, toggle, tr,
 };
 use forge_storage::QueueRepo;
@@ -292,11 +292,9 @@ impl ActionFormModal {
             .left_0()
             .size_full()
             .child(
-                overlay(card, palette)
-                    .position(OverlayPosition::Center)
-                    .on_dismiss("actions-modal-scrim", move |_window, cx| {
-                        view.update(cx, |this, cx| this.cancel(cx));
-                    }),
+                overlay(card, palette).on_dismiss("actions-modal-scrim", move |_window, cx| {
+                    view.update(cx, |this, cx| this.cancel(cx));
+                }),
             )
             .into_any_element()
     }

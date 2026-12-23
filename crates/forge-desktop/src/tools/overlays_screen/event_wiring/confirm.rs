@@ -1,10 +1,9 @@
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Button, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
-    ModalSize, OverlayPosition, Radius, Spacing, TINT_STRONG_FILL_ALPHA, badge, choice_trigger,
-    dropdown, empty_state, field_column, ghost_button_with_icon, icon, modal, overlay,
-    primary_button, radius, scaled, secondary_button, section_label, segment, segmented, spacing,
-    tr, with_alpha,
+    ModalSize, Radius, Spacing, TINT_STRONG_FILL_ALPHA, badge, choice_trigger, dropdown,
+    empty_state, field_column, ghost_button_with_icon, icon, modal, overlay, primary_button,
+    radius, scaled, secondary_button, section_label, segment, segmented, spacing, tr, with_alpha,
 };
 use forge_types::ActionId;
 use gpui::{
@@ -89,7 +88,6 @@ impl EventWiringView {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .busy(stage.writing)
             .on_dismiss("overlays-wire-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.close(cx));

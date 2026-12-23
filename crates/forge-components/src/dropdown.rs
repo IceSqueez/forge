@@ -124,7 +124,7 @@ impl DropdownRow {
     }
 
     #[must_use]
-    pub fn label_family(mut self, family: impl Into<SharedString>) -> Self {
+    pub(crate) fn label_family(mut self, family: impl Into<SharedString>) -> Self {
         self.label_family = Some(family.into());
         self
     }
@@ -136,7 +136,7 @@ impl DropdownRow {
     }
 
     #[must_use]
-    pub fn trailing_icon(mut self, glyph: Option<Icon>) -> Self {
+    pub(crate) fn trailing_icon(mut self, glyph: Option<Icon>) -> Self {
         self.trailing = glyph;
         self
     }

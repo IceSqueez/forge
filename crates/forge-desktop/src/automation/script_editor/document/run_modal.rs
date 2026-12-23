@@ -1,7 +1,7 @@
 use super::input_parsing::{input_syntax_example, parse_input_to_variant};
 use forge_components::{
-    ActivePresentation, FONT_SM, FONT_XS, InputEvent, ModalSize, OverlayPosition, Radius, Spacing,
-    TextInput, ghost_button, modal, overlay, primary_button, radius, spacing, tr, with_alpha,
+    ActivePresentation, FONT_SM, FONT_XS, InputEvent, ModalSize, Radius, Spacing, TextInput,
+    ghost_button, modal, overlay, primary_button, radius, spacing, tr, with_alpha,
 };
 use forge_types::{ArgStack, ScriptId, VariantKind};
 use gpui::prelude::*;
@@ -215,7 +215,6 @@ impl Render for RunModal {
 
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("script-run-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel(cx));
             })

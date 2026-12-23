@@ -8,9 +8,9 @@ use std::sync::Arc;
 use forge_audio::stored_output_device;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
-    ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, Icon, ModalSize, OverlayPosition,
-    PushToast, Spacing, ToastAction, ToastKind, card, ghost_button, modal, overlay, primary_button,
-    spacing, tr,
+    ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, Icon, ModalSize, PushToast,
+    Spacing, ToastAction, ToastKind, card, ghost_button, modal, overlay, primary_button, spacing,
+    tr,
 };
 use forge_storage::settings::core_settings::AUDIO_OUTPUT_DEVICE_ID;
 use forge_storage::{
@@ -300,7 +300,6 @@ impl ProblemReport {
         let weak = cx.entity().downgrade();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("problem-report-dismiss", move |_window, cx| {
                     #[expect(
                         clippy::let_underscore_must_use,

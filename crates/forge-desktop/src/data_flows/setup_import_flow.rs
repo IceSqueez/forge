@@ -2,9 +2,7 @@ use forge_components::STICKY_TOAST;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use forge_components::{
-    ActivePresentation, OverlayPosition, PushToast, ToastAction, ToastKind, overlay, tr,
-};
+use forge_components::{ActivePresentation, PushToast, ToastAction, ToastKind, overlay, tr};
 use forge_storage::SettingSkip;
 use forge_transfer::{
     ExecutableContent, SetupImportOutcome, SetupImportRequest, SkippedSetting, StagedSetup,
@@ -424,11 +422,9 @@ impl Render for SetupImportFlow {
             .left_0()
             .size_full()
             .child(
-                overlay(card, &palette)
-                    .position(OverlayPosition::Center)
-                    .on_dismiss("setup-confirm-scrim", move |_window, cx| {
-                        view.update(cx, |this, cx| this.cancel(cx));
-                    }),
+                overlay(card, &palette).on_dismiss("setup-confirm-scrim", move |_window, cx| {
+                    view.update(cx, |this, cx| this.cancel(cx));
+                }),
             )
             .into_any_element()
     }

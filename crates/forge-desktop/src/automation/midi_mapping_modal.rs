@@ -10,8 +10,8 @@ use std::sync::Arc;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SECTION_LABEL, ForgePalette, Icon, InputEvent,
-    KeyActivated, OverlayPosition, Radius, TextInput, dropdown, dropdown_list, dropdown_row,
-    field_label, ghost_button_with_icon, grow_cell, icon, modal, overlay, primary_button, scaled,
+    KeyActivated, Radius, TextInput, dropdown, dropdown_list, dropdown_row, field_label,
+    ghost_button_with_icon, grow_cell, icon, modal, overlay, primary_button, scaled,
     secondary_button, tr,
 };
 use forge_storage::ActionRepo;
@@ -708,13 +708,16 @@ impl Render for MidiMappingModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("midi-modal-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                overlay(card, &palette).on_dismiss("midi-modal-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
                 }),
-        )
+            )
     }
 }
 

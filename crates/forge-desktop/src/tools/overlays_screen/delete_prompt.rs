@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use forge_components::{
-    ConfirmTone, ForgePalette, OverlayPosition, ToastKind, confirm_modal, overlay, tr,
-};
+use forge_components::{ConfirmTone, ForgePalette, ToastKind, confirm_modal, overlay, tr};
 use forge_host::overlay_removal::{OverlayRemoval, remove_overlay};
 use forge_runtime::RuntimeError;
 use forge_storage::OverlayId;
@@ -116,7 +114,6 @@ impl OverlaysView {
 
         let weak = cx.entity().downgrade();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("overlays-delete-dismiss", move |_window, cx| {
                 #[expect(
                     clippy::let_underscore_must_use,

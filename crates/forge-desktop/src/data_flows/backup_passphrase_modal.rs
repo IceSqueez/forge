@@ -1,8 +1,8 @@
 use forge_components::focus_inside_modal;
 use forge_components::{
-    ActivePresentation, Density, FONT_XS, ForgePalette, Icon, InputEvent, ModalSize,
-    OverlayPosition, Spacing, TextInput, field_column, field_frame, ghost_button, icon, modal,
-    modal_width, overlay, primary_button, spacing, tr,
+    ActivePresentation, Density, FONT_XS, ForgePalette, Icon, InputEvent, ModalSize, Spacing,
+    TextInput, field_column, field_frame, ghost_button, icon, modal, modal_width, overlay,
+    primary_button, spacing, tr,
 };
 use forge_transfer::{MIN_PASSPHRASE_CHARS, Passphrase};
 use gpui::{
@@ -393,13 +393,17 @@ impl Render for BackupPassphraseModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("backup-passphrase-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(overlay(card, &palette).on_dismiss(
+                "backup-passphrase-scrim",
+                move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
-                }),
-        )
+                },
+            ))
     }
 }
 

@@ -2,8 +2,8 @@ use forge_components::Spacing;
 use forge_components::design_rems;
 use forge_components::spacing;
 use forge_components::{
-    ActivePresentation, ForgePalette, Icon, OverlayPosition, modal, overlay, primary_button,
-    scaled, secondary_button, tr,
+    ActivePresentation, ForgePalette, Icon, modal, overlay, primary_button, scaled,
+    secondary_button, tr,
 };
 use gpui::Rems;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, Pixels, Window, div, prelude::*, px};
@@ -133,12 +133,15 @@ impl Render for AppShortcutModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("app-shortcut-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                overlay(card, &palette).on_dismiss("app-shortcut-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
                 }),
-        )
+            )
     }
 }

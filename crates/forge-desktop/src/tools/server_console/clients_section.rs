@@ -7,9 +7,9 @@ use crate::integrations::platform_visuals::platform_color;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ColumnWidth, ConfirmTone, DataRow, Density, FONT_SM, FONT_XS,
-    FONT_XXS, ForgePalette, Icon, KeyActivated, OverlayPosition, PushToast, Radius, Spacing,
-    ToastKind, card, column, confirm_modal, data_table, empty_state, fmt_number, icon, overlay,
-    spacing, status_dot, tooltip_builder, tr, virtual_table,
+    FONT_XXS, ForgePalette, Icon, KeyActivated, PushToast, Radius, Spacing, ToastKind, card,
+    column, confirm_modal, data_table, empty_state, fmt_number, icon, overlay, spacing, status_dot,
+    tooltip_builder, tr, virtual_table,
 };
 use forge_events::EventSource;
 use forge_server::ClientId;
@@ -389,7 +389,6 @@ impl ServerConsoleView {
         let view = cx.entity();
         Some(
             overlay(confirm, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("srv-disc-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel_disconnect(cx));
                 })

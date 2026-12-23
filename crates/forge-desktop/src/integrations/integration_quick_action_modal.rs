@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_components::{
-    ActivePresentation, Density, ForgePalette, Icon, InputEvent, OverlayPosition, PickerEvent,
-    PickerItem, destructive_button_with_icon, modal, overlay, primary_button_with_icon, scaled,
+    ActivePresentation, Density, ForgePalette, Icon, InputEvent, PickerEvent, PickerItem,
+    destructive_button_with_icon, modal, overlay, primary_button_with_icon, scaled,
     secondary_button, tr,
 };
 use forge_platform_core::{
@@ -616,7 +616,6 @@ impl Render for QuickActionModal {
 
         let modal_view = cx.entity();
         let modal_overlay = overlay(card, &palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("qa-modal-scrim", move |_window, cx| {
                 modal_view.update(cx, |this, cx| this.cancel(cx));
             })

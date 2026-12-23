@@ -41,7 +41,7 @@ impl ToastKind {
         }
     }
 
-    pub fn default_icon(self) -> Icon {
+    fn default_icon(self) -> Icon {
         match self {
             ToastKind::Info => Icon::InfoCircle,
             ToastKind::Success => Icon::CircleCheck,

@@ -6,9 +6,9 @@ use forge_components::{ActivePresentation, Density, ForgePalette, TINT_BORDER_AL
 use std::path::PathBuf;
 
 use forge_components::{
-    BORDER_THIN, ChipGlyph, FONT_XS, Icon, InputEvent, KeyActivated, OverlayPosition, Radius,
-    Spacing, TextInput, chip, ghost_button_with_icon, icon, integration_disabled_notice, modal,
-    overlay, primary_button, radius, scaled, secondary_button, spacing, toggle, tr, with_alpha,
+    BORDER_THIN, ChipGlyph, FONT_XS, Icon, InputEvent, KeyActivated, Radius, Spacing, TextInput,
+    chip, ghost_button_with_icon, icon, integration_disabled_notice, modal, overlay,
+    primary_button, radius, scaled, secondary_button, spacing, toggle, tr, with_alpha,
 };
 use forge_types::ClipId;
 use gpui::{
@@ -726,12 +726,12 @@ impl Render for ClipEditor {
                 cx.listener(|this, _: &ClickEvent, _, cx| this.cancel(cx)),
             );
         let view = cx.entity();
-        let editor = overlay(card, &palette)
-            .position(OverlayPosition::Center)
-            .busy(self.saving)
-            .on_dismiss("sb-modal-scrim", move |_window, cx| {
+        let editor = overlay(card, &palette).busy(self.saving).on_dismiss(
+            "sb-modal-scrim",
+            move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel(cx));
-            });
+            },
+        );
         div()
             .absolute()
             .top_0()

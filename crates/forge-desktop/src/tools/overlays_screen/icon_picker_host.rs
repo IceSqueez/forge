@@ -1,6 +1,6 @@
 use forge_components::{
     ActivePresentation, ForgePalette, GridPicker, GridPickerArt, GridPickerConfig, GridPickerEvent,
-    GridPickerSubtitle, Icon, OverlayPosition, focus_inside_modal, overlay, tr,
+    GridPickerSubtitle, Icon, focus_inside_modal, overlay, tr,
 };
 use forge_overlay::config::ICON;
 use forge_overlay::effective_overlay_config;
@@ -264,7 +264,6 @@ impl IconPickerHost {
         let view = cx.entity();
         Some(
             overlay(open.view.clone(), palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("overlays-icon-picker-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.close_icon_picker(cx));
                 })

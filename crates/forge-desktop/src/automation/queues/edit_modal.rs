@@ -6,8 +6,8 @@ use forge_components::Density;
 use forge_components::ForgePalette;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_SM, FONT_XS, FONT_XXS, Icon, InputEvent, ModalSize,
-    OverlayPosition, Spacing, TextInput, modal, overlay, primary_button, scaled, secondary_button,
-    slider, spacing, tr,
+    Spacing, TextInput, modal, overlay, primary_button, scaled, secondary_button, slider, spacing,
+    tr,
 };
 use forge_types::QueueId;
 use gpui::Div;
@@ -331,7 +331,6 @@ impl Render for EditQueueModal {
 
         let view = cx.entity();
         overlay(card, &palette)
-            .position(OverlayPosition::Center)
             .busy(self.saving)
             .on_dismiss("q-modal-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel(cx));

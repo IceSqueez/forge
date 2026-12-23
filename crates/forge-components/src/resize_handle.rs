@@ -15,7 +15,6 @@ pub enum ResizeEdge {
     Left,
     Right,
     Top,
-    Bottom,
 }
 
 impl ResizeEdge {
@@ -83,13 +82,6 @@ pub fn install_resize<T: 'static>(
             .h(RESIZE_HIT_W)
             .flex_col()
             .justify_start(),
-        ResizeEdge::Bottom => strip
-            .left_0()
-            .bottom_0()
-            .w_full()
-            .h(RESIZE_HIT_W)
-            .flex_col()
-            .justify_end(),
     };
     let cursor = if horizontal {
         CursorStyle::ResizeLeftRight
@@ -110,7 +102,6 @@ pub fn install_resize<T: 'static>(
                 ResizeEdge::Left => e.bounds.right() - e.event.position.x,
                 ResizeEdge::Right => e.event.position.x - e.bounds.left(),
                 ResizeEdge::Top => e.bounds.bottom() - e.event.position.y,
-                ResizeEdge::Bottom => e.event.position.y - e.bounds.top(),
             };
             let extent = clamp_extent(to_design_px(raw, window), range.min, range.max);
             handler(&extent, window, cx);

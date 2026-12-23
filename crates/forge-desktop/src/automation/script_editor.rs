@@ -13,8 +13,7 @@ use crate::shared::unsaved_work::UnsavedWork;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ConfirmTone, Density, FONT_XXS, ForgePalette, Icon,
-    OverlayPosition, Spacing, confirm_modal, drive_overlay_focus, icon, overlay, page_frame,
-    spacing, tr,
+    Spacing, confirm_modal, drive_overlay_focus, icon, overlay, page_frame, spacing, tr,
 };
 use forge_runtime::{EventBus, ScriptCatalog};
 use forge_storage::DataProvider;
@@ -290,7 +289,6 @@ impl ScriptEditorView {
         let view = cx.entity();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("script-discard-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel_discard(cx));
                 })

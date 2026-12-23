@@ -1,6 +1,6 @@
 use super::ScriptList;
 use crate::automation::script_lifecycle::{delete_hint, rename_hint};
-use forge_components::{ConfirmTone, ForgePalette, OverlayPosition, confirm_modal, overlay, tr};
+use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context};
 
@@ -49,7 +49,6 @@ impl ScriptList {
         let view = cx.entity();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("script-delete-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel_delete(cx));
                 })
@@ -81,7 +80,6 @@ impl ScriptList {
         let view = cx.entity();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("script-rename-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel_pending_rename(cx));
                 })

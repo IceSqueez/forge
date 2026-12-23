@@ -219,11 +219,11 @@ impl TextInput {
         self.buffer.as_str()
     }
 
-    pub fn set_static_chrome(&mut self, chrome: Option<(PaletteColor, Radius)>) {
+    pub(crate) fn set_static_chrome(&mut self, chrome: Option<(PaletteColor, Radius)>) {
         self.static_chrome = chrome;
     }
 
-    pub fn set_border_override(&mut self, border: Option<Rgba>) {
+    pub(crate) fn set_border_override(&mut self, border: Option<Rgba>) {
         self.border_override = border;
     }
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use forge_components::{ConfirmTone, ForgePalette, OverlayPosition, confirm_modal, overlay, tr};
+use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use forge_types::ClipId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
@@ -70,7 +70,6 @@ impl SoundboardPads {
         );
         let view = cx.entity();
         overlay(card, palette)
-            .position(OverlayPosition::Center)
             .on_dismiss("sb-del-scrim", move |_window, cx| {
                 view.update(cx, |this, cx| this.cancel_delete(cx));
             })

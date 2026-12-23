@@ -5,8 +5,8 @@ use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, InputEvent,
-    KeyActivated, ModalSize, OverlayPosition, Radius, TextInput, ghost_button_with_icon, icon,
-    modal, modal_width, overlay, primary_button, scaled, secondary_button, tr,
+    KeyActivated, ModalSize, Radius, TextInput, ghost_button_with_icon, icon, modal, modal_width,
+    overlay, primary_button, scaled, secondary_button, tr,
 };
 use forge_discord::validate_webhook_url;
 use gpui::{
@@ -384,13 +384,16 @@ impl Render for DiscordWebhookModal {
             );
 
         let view = cx.entity();
-        div().absolute().top_0().left_0().size_full().child(
-            overlay(card, &palette)
-                .position(OverlayPosition::Center)
-                .on_dismiss("discord-modal-scrim", move |_window, cx| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(
+                overlay(card, &palette).on_dismiss("discord-modal-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel(cx));
                 }),
-        )
+            )
     }
 }
 

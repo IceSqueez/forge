@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use forge_components::{ConfirmTone, ForgePalette, OverlayPosition, confirm_modal, overlay, tr};
+use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use forge_storage::{DataProvider, StoredClip};
 use forge_types::{ClipId, TriggerInstanceId};
 use gpui::{AnyElement, ClickEvent, Context, SharedString, prelude::*};
@@ -159,7 +159,6 @@ pub(crate) fn conflict_prompt<V: 'static>(
 
     let weak = cx.entity().downgrade();
     overlay(card, palette)
-        .position(OverlayPosition::Center)
         .on_dismiss(
             SharedString::from(format!("{scope}-conflict-dismiss")),
             move |_window, cx| {

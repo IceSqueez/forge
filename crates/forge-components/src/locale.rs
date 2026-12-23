@@ -38,7 +38,7 @@ impl CatalogLanguage {
     }
 }
 
-pub fn catalog_source(language: CatalogLanguage) -> &'static str {
+pub(crate) fn catalog_source(language: CatalogLanguage) -> &'static str {
     match language {
         CatalogLanguage::En => EN_CATALOG,
         CatalogLanguage::Uk => UK_CATALOG,

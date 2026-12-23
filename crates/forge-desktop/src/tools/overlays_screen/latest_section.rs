@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
-    OverlayPosition, confirm_modal, field_label, ghost_button_with_icon, overlay, scaled, tr,
+    confirm_modal, field_label, ghost_button_with_icon, overlay, scaled, tr,
 };
 use forge_events::Event;
 use forge_overlay::config::{HEADLINE, PLACEHOLDER, PLATFORM, SLOT, SUBLINE};
@@ -441,7 +441,6 @@ impl OverlaysView {
 
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("overlays-latest-reset-dismiss", move |_window, cx| {
                     dismiss_panel.update(cx, |panel, cx| panel.cancel_reset(cx));
                 })

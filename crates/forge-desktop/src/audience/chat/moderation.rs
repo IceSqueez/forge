@@ -3,8 +3,8 @@ use super::restrictions::{IssuedRestriction, RestrictionLift};
 use super::viewer_actions::{ViewerAction, ViewerTarget};
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::{
-    Confirm, ConfirmTone, ForgePalette, OverlayPosition, PushToast, ToastKind, confirm_modal,
-    fmt_duration, overlay, tr,
+    Confirm, ConfirmTone, ForgePalette, PushToast, ToastKind, confirm_modal, fmt_duration, overlay,
+    tr,
 };
 use forge_runtime::ActionEngineHandle;
 use forge_types::SubActionStep;
@@ -226,7 +226,6 @@ impl ChatModeration {
         let view = cx.entity();
         Some(
             overlay(card, palette)
-                .position(OverlayPosition::Center)
                 .on_dismiss("chat-ban-scrim", move |_window, cx| {
                     view.update(cx, |this, cx| this.cancel_ban(cx));
                 })

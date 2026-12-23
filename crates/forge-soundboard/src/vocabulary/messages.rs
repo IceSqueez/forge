@@ -176,6 +176,7 @@ mod tests {
                 AudioError::Decode("x".into()),
                 "soundboard.audio_decode_failed",
             ),
+            (AudioError::ClipTooLong, "soundboard.clip_too_long"),
             (
                 AudioError::Io(std::io::Error::other("io")),
                 "soundboard.audio_io_failed",
@@ -211,6 +212,10 @@ mod tests {
             (
                 SoundboardError::SourceMissing("c".into()),
                 "soundboard.source_missing",
+            ),
+            (
+                SoundboardError::SourceNotLocal("c".into()),
+                "soundboard.source_not_local",
             ),
             (
                 SoundboardError::ImportRefused(forge_storage::MediaRefusal::Unsupported {

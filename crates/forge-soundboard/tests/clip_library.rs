@@ -976,3 +976,42 @@ async fn a_refused_source_leaves_no_clip_row() {
     assert!(created.is_err(), "{created:?}");
     assert!(fx.clips.saved.lock().unwrap().is_empty());
 }
+
+#[cfg(windows)]
+fn device_path_to(source: &Path) -> String {
+    format!(r"\\.\{}", source.display())
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn saving_a_clip_whose_source_is_not_a_local_path_is_refused_without_an_import() {
+    let mut fx = harness();
+    let source = legacy_source(".wav");
+    let row = clip("Device", &device_path_to(source.path()));
+
+    let error = fx.library.save_clip(&row).await.unwrap_err();
+
+    assert!(
+        matches!(&error, SoundboardError::SourceNotLocal(name) if name == "Device"),
+        "{error:?}"
+    );
+    assert_eq!(
+        (fx.clips.saved.lock().unwrap().len(), drain(&mut fx.calls)),
+        (0, Vec::new())
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn adopting_a_clip_whose_source_is_not_a_local_path_reports_it_missing_without_an_import() {
+    let mut fx = harness();
+    let source = legacy_source(".wav");
+    let row = clip("Device", &device_path_to(source.path()));
+
+    let verdict = fx.library.adopt_now(&row).await.unwrap();
+
+    assert_eq!(
+        (verdict, drain(&mut fx.calls)),
+        (AdoptionVerdict::SourceMissing, Vec::new())
+    );
+}

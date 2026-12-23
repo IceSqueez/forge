@@ -260,6 +260,70 @@ mod tests {
         );
     }
 
+    const ONE_HZ: u32 = 1;
+    const MONO: u16 = 1;
+    const SAMPLES_AT_MAXIMUM_LENGTH: usize = MAX_CLIP_DURATION_SECS as usize;
+    const RIFF_LEN_OFFSET: usize = 4;
+    const DATA_LEN_OFFSET: usize = 40;
+    const UNDECLARED_LEN: [u8; 4] = u32::MAX.to_le_bytes();
+
+    fn one_hz_wave(samples: usize) -> Vec<u8> {
+        encode_wave(&PcmBuffer::new(vec![0; samples], ONE_HZ, MONO))
+    }
+
+    fn streamed(mut wave: Vec<u8>) -> Vec<u8> {
+        for offset in [RIFF_LEN_OFFSET, DATA_LEN_OFFSET] {
+            wave[offset..offset + UNDECLARED_LEN.len()].copy_from_slice(&UNDECLARED_LEN);
+        }
+        wave
+    }
+
+    fn wave_file(bytes: &[u8]) -> tempfile::NamedTempFile {
+        let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();
+        std::fs::write(file.path(), bytes).unwrap();
+        file
+    }
+
+    #[test]
+    fn a_clip_exactly_at_the_maximum_length_decodes_whole() {
+        let pcm = decode_bytes(&one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH), Some("wav")).unwrap();
+
+        assert_eq!(pcm.samples.len(), SAMPLES_AT_MAXIMUM_LENGTH);
+    }
+
+    #[test]
+    fn decoding_a_clip_one_sample_past_the_maximum_length_is_refused_from_bytes_and_files() {
+        let wave = one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH + 1);
+        let file = wave_file(&wave);
+
+        for result in [decode_bytes(&wave, Some("wav")), decode_file(file.path())] {
+            assert!(
+                matches!(result, Err(AudioError::ClipTooLong)),
+                "got {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn probing_a_stream_with_no_declared_length_stops_at_the_maximum_length() {
+        let file = wave_file(&streamed(one_hz_wave(SAMPLES_AT_MAXIMUM_LENGTH + 1)));
+
+        let result = probe_duration_secs(file.path());
+
+        assert!(
+            matches!(result, Err(AudioError::ClipTooLong)),
+            "got {result:?}"
+        );
+    }
+
+    #[test]
+    fn an_absurd_declared_rate_and_channel_count_is_held_to_the_fixed_sample_budget() {
+        assert_eq!(
+            decoded_sample_limit(u32::MAX, u16::MAX),
+            usize::try_from(MAX_DECODED_SAMPLES).unwrap()
+        );
+    }
+
     #[test]
     fn probing_a_file_that_is_not_audio_reports_a_decode_error() {
         let file = tempfile::Builder::new().suffix(".wav").tempfile().unwrap();

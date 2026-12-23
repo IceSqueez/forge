@@ -71,3 +71,34 @@ pub trait SoundboardClipsRepo: Send + Sync {
         self.delete(id).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn every_unix_path_is_local() {
+        for path in ["/home/streamer/sounds/horn.wav", "sounds/horn.wav"] {
+            assert!(is_local_clip_path(Path::new(path)), "{path}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_drive_letter_paths_are_local_on_windows() {
+        for (path, local) in [
+            (r"C:\sounds\horn.wav", true),
+            (r"\\?\C:\sounds\horn.wav", true),
+            (r"\\server\share\horn.wav", false),
+            (r"\\?\UNC\server\share\horn.wav", false),
+            (r"\\.\C:\sounds\horn.wav", false),
+            (r"\\?\Volume{0}\horn.wav", false),
+            (r"\??\C:\sounds\horn.wav", false),
+            (r"\sounds\horn.wav", false),
+            (r"sounds\horn.wav", false),
+        ] {
+            assert_eq!(is_local_clip_path(Path::new(path)), local, "{path}");
+        }
+    }
+}

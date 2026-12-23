@@ -365,6 +365,7 @@ mod tests {
             AudioError::DeviceLost("l".into()),
             AudioError::Resample("r".into()),
             AudioError::Decode("d".into()),
+            AudioError::ClipTooLong,
             AudioError::Io(io_error()),
             AudioError::JoinFailed("j".into()),
             AudioError::NoRoute,
@@ -602,6 +603,10 @@ mod tests {
             (
                 AudioError::Decode("d".into()),
                 expected("speak.audio_decode_failed", &[], Some("d")),
+            ),
+            (
+                AudioError::ClipTooLong,
+                expected("speak.audio_decode_failed", &[], None),
             ),
             (
                 AudioError::Io(io_error()),

@@ -223,7 +223,7 @@ print_stdout = "warn"
 let_underscore_must_use = "warn"
 
 [profile.dev]
-opt-level = 0
+opt-level = 1
 debug = false
 incremental = false
 

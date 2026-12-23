@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use forge_registry::{RunContext, SubActionRegistry};
 use forge_runtime::{
-    CatchUpSettle, EventBus, FrozenRuntime, NullEventLogRepo, RuntimeError, RuntimeWiringParts,
+    CatchUpSettle, EngineError, EventBus, FrozenRuntime, NullEventLogRepo, RuntimeWiringParts,
     ScheduledRunsHandle, SchedulingContext, ScriptCatalog,
 };
 use forge_runtime::{MAX_SCHEDULE_DELAY, MIN_LATE_TOLERANCE};
@@ -48,7 +48,7 @@ fn in_an_hour(action: &str) -> ScriptScheduleRequest {
     )
 }
 
-fn rejected(error: RuntimeError) -> String {
+fn rejected(error: EngineError) -> String {
     error.to_string()
 }
 
@@ -231,7 +231,7 @@ async fn an_id_of_no_live_action_is_refused_by_the_scheduler() {
 
         assert_eq!(
             shown(result),
-            Err(rejected(RuntimeError::ScheduleUnknownAction)),
+            Err(rejected(EngineError::ScheduleUnknownAction)),
             "{id}"
         );
     }
@@ -307,7 +307,7 @@ async fn a_stopped_scheduler_rejects_a_new_schedule_and_still_cancels_a_pending_
 
     assert_eq!(
         (shown(scheduled), shown(cancelled)),
-        (Err(rejected(RuntimeError::SchedulerStopped)), Ok(true))
+        (Err(rejected(EngineError::SchedulerStopped)), Ok(true))
     );
 }
 
@@ -315,8 +315,8 @@ async fn a_stopped_scheduler_rejects_a_new_schedule_and_still_cancels_a_pending_
 async fn a_delay_in_seconds_is_bounded_and_negative_delays_are_too_short() {
     let harness = Harness::new().await;
     harness.action_named("Greet").await;
-    let too_short = Err(rejected(RuntimeError::DelayTooShort));
-    let too_long = Err(rejected(RuntimeError::DelayTooLong));
+    let too_short = Err(rejected(EngineError::DelayTooShort));
+    let too_long = Err(rejected(EngineError::DelayTooLong));
     let max = i64::try_from(MAX_SCHEDULE_DELAY.as_secs()).unwrap();
 
     for (seconds, expected) in [
@@ -401,7 +401,7 @@ async fn a_due_time_not_ahead_of_now_is_too_soon() {
 
         assert_eq!(
             shown(result),
-            Err(rejected(RuntimeError::DueTooSoon)),
+            Err(rejected(EngineError::DueTooSoon)),
             "{due}"
         );
     }
@@ -412,7 +412,7 @@ async fn skip_if_late_minutes_maps_to_the_stored_policy_within_its_bounds() {
     let harness = Harness::new().await;
     harness.action_named("Greet").await;
     let min_minutes = i64::try_from(MIN_LATE_TOLERANCE.as_secs() / 60).unwrap();
-    let out_of_range = Err(rejected(RuntimeError::LateToleranceOutOfRange));
+    let out_of_range = Err(rejected(EngineError::LateToleranceOutOfRange));
 
     for (minutes, expected) in [
         (None, Ok(MissedRunPolicy::RunLateOnce)),

@@ -13,10 +13,10 @@ use forge_events::{Event, EventSource};
 use forge_registry::SubActionRegistry;
 use forge_runtime::MAX_PENDING_PER_QUEUE;
 use forge_runtime::{
-    ActionCancelRegistry, Catalog, CatchUpSettle, EventBus, HandOff, NullEventLogRepo,
-    QueueAdmission, QueueMode, QueueScheduler, QueueSchedulerHandle, RuntimeError, ScheduleDue,
-    ScheduleRequest, ScheduledRunsHandle, ScheduledRunsParts, SchedulerRequest, WaitingRuns,
-    spawn_action_engine, spawn_scheduled_runs,
+    ActionCancelRegistry, Catalog, CatchUpSettle, EngineError, EventBus, HandOff, NullEventLogRepo,
+    QueueAdmission, QueueMode, QueueScheduler, QueueSchedulerHandle, ScheduleDue, ScheduleRequest,
+    ScheduledRunsHandle, ScheduledRunsParts, SchedulerRequest, WaitingRuns, spawn_action_engine,
+    spawn_scheduled_runs,
 };
 use forge_runtime::{
     CATCH_UP_SETTLE_LIMIT, MAX_LATE_TOLERANCE, MAX_PENDING_SCHEDULED_RUNS,
@@ -84,20 +84,20 @@ fn request(target: ActionId) -> ScheduleRequest {
     }
 }
 
-fn error_kind(error: &RuntimeError) -> &'static str {
+fn error_kind(error: &EngineError) -> &'static str {
     match error {
-        RuntimeError::ScheduleUnknownAction => "unknown_action",
-        RuntimeError::DelayTooShort => "delay_too_short",
-        RuntimeError::DueTooSoon => "due_too_soon",
-        RuntimeError::DelayTooLong => "delay_too_long",
-        RuntimeError::LateToleranceOutOfRange => "late_tolerance_out_of_range",
-        RuntimeError::KeyTooLong => "key_too_long",
-        RuntimeError::ArgsTooLarge { .. } => "args_too_large",
-        RuntimeError::ArgsNotStorable(_) => "args_not_storable",
-        RuntimeError::PendingCapReached => "pending_cap_reached",
-        RuntimeError::ActionPendingCapReached => "action_pending_cap_reached",
-        RuntimeError::SchedulerStopped => "scheduler_stopped",
-        RuntimeError::Storage(_) => "storage",
+        EngineError::ScheduleUnknownAction => "unknown_action",
+        EngineError::DelayTooShort => "delay_too_short",
+        EngineError::DueTooSoon => "due_too_soon",
+        EngineError::DelayTooLong => "delay_too_long",
+        EngineError::LateToleranceOutOfRange => "late_tolerance_out_of_range",
+        EngineError::KeyTooLong => "key_too_long",
+        EngineError::ArgsTooLarge { .. } => "args_too_large",
+        EngineError::ArgsNotStorable(_) => "args_not_storable",
+        EngineError::PendingCapReached => "pending_cap_reached",
+        EngineError::ActionPendingCapReached => "action_pending_cap_reached",
+        EngineError::SchedulerStopped => "scheduler_stopped",
+        EngineError::Storage(_) => "storage",
         _ => "other",
     }
 }
@@ -1021,7 +1021,7 @@ async fn schedule_refuses_captured_variables_one_byte_over_the_limit() {
             .await
             .map(|_| ())
             .map_err(|error| match error {
-                RuntimeError::ArgsTooLarge { bytes } => Some(bytes),
+                EngineError::ArgsTooLarge { bytes } => Some(bytes),
                 _ => None,
             });
         assert_eq!(placed, expected, "{len} filler bytes");

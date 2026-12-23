@@ -176,7 +176,7 @@ mod tests {
     use std::sync::Mutex;
 
     use forge_components::{ToastKind, Toasts};
-    use forge_runtime::{DesktopNotice, RuntimeError};
+    use forge_runtime::{DesktopNotice, OsPortError};
     use forge_storage::Language;
     use forge_transfer::{
         FailureCategory, ScheduleState, ScheduledBackupStatus, ScheduledBackupStatusFeed,
@@ -281,7 +281,7 @@ mod tests {
     }
 
     impl NotifyPort for RecordingPort {
-        fn show(&self, notice: DesktopNotice) -> Result<(), RuntimeError> {
+        fn show(&self, notice: DesktopNotice) -> Result<(), OsPortError> {
             self.shown.lock().unwrap().push(notice.title);
             Ok(())
         }

@@ -748,7 +748,7 @@ mod tests {
         let ghost_id = EventId::new();
         let result = bus.replay_and_publish(ghost_id).await;
         assert!(
-            matches!(result, Err(RuntimeError::EventNotFound(id)) if id == ghost_id),
+            matches!(result, Err(BusError::EventNotFound(id)) if id == ghost_id),
             "must return EventNotFound for unknown id"
         );
     }

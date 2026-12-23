@@ -10,9 +10,9 @@ use forge_events::EventPublisher;
 use forge_registry::RunContext;
 use forge_runtime::ScriptRunInlineRunner;
 use forge_runtime::{
-    CatchUpSettle, EventBus, FrozenRuntime, NullEventLogRepo, QueueAdmission, QueueMode,
-    RuntimeError, RuntimeWiring, ScheduleDue, ScheduleRequest, ScheduledRunsHandle,
-    SchedulerRequest, SchedulingContext, ScriptApiDeps, ScriptCatalog, register_core_triggers,
+    CatchUpSettle, EngineError, EventBus, FrozenRuntime, NullEventLogRepo, QueueAdmission,
+    QueueMode, RuntimeWiring, ScheduleDue, ScheduleRequest, ScheduledRunsHandle, SchedulerRequest,
+    SchedulingContext, ScriptApiDeps, ScriptCatalog, register_core_triggers,
 };
 use forge_script::{ScriptError, SpeakRequester};
 use forge_storage::MockQueueRepo;
@@ -340,7 +340,7 @@ async fn a_schedule_waiting_on_a_worker_that_never_starts_ends_as_stopped() {
 
     assert_eq!(
         timeout(HANG_GUARD, pending).await.unwrap().unwrap(),
-        Err(RuntimeError::SchedulerStopped.to_string()),
+        Err(EngineError::SchedulerStopped.to_string()),
     );
 }
 

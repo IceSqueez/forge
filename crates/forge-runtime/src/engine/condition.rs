@@ -285,7 +285,7 @@ mod tests {
             assert!(
                 matches!(
                     err,
-                    RuntimeError::Script(ScriptError::ConditionNotBoolean { .. })
+                    EngineError::Script(ScriptError::ConditionNotBoolean { .. })
                 ),
                 "expr {expr} expected ConditionNotBoolean, got {err:?}",
             );
@@ -303,10 +303,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(
-                err,
-                RuntimeError::Script(ScriptError::OperationLimit { .. })
-            ),
+            matches!(err, EngineError::Script(ScriptError::OperationLimit { .. })),
             "expected OperationLimit, got {err:?}",
         );
     }
@@ -322,7 +319,7 @@ mod tests {
         .expect("a wall-bounded condition must return")
         .unwrap_err();
         assert!(
-            matches!(err, RuntimeError::Script(ScriptError::Timeout { .. })),
+            matches!(err, EngineError::Script(ScriptError::Timeout { .. })),
             "expected Timeout, got {err:?}",
         );
     }
@@ -354,7 +351,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(&err, RuntimeError::UndefinedVariables { names } if names == &["missing".to_owned()]),
+            matches!(&err, EngineError::UndefinedVariables { names } if names == &["missing".to_owned()]),
             "got {err:?}",
         );
         assert!(err.to_string().contains("missing"));
@@ -383,7 +380,7 @@ mod tests {
         ] {
             let err = gate.evaluate_with_args(expr, &args).await.unwrap_err();
             assert!(
-                matches!(err, RuntimeError::Script(_)),
+                matches!(err, EngineError::Script(_)),
                 "{expr}: expected Eval, got {err:?}"
             );
         }

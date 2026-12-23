@@ -13,9 +13,10 @@ use forge_registry::{
     TriggerKindDescriptor, TriggerVariables,
 };
 use forge_runtime::{
-    ActionsService, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayWiringOutcome,
-    OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal,
-    OverlayWiringRequest, PlannedTrigger, RuntimeError, WAIT_KIND_ID, WAIT_MS_KEY, WiringTarget,
+    ActionsService, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayWiringError,
+    OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords,
+    OverlayWiringRefusal, OverlayWiringRequest, PlannedTrigger, WAIT_KIND_ID, WAIT_MS_KEY,
+    WiringTarget,
 };
 use forge_storage::{DataProvider, OverlayDefinition};
 use forge_storage_sqlite::{OpenConfig, SqliteBackend};
@@ -161,7 +162,7 @@ impl Stored {
         kind: &dyn OverlayKindDescriptor,
         target: WiringTarget,
         content: OverlayConfig,
-    ) -> Result<OverlayWiringPreview, RuntimeError> {
+    ) -> Result<OverlayWiringPreview, OverlayWiringError> {
         self.service
             .plan_overlay_wiring(
                 OverlayWiringRequest {
@@ -176,7 +177,10 @@ impl Stored {
             .await
     }
 
-    async fn preview(&self, target: WiringTarget) -> Result<OverlayWiringPreview, RuntimeError> {
+    async fn preview(
+        &self,
+        target: WiringTarget,
+    ) -> Result<OverlayWiringPreview, OverlayWiringError> {
         self.preview_with(&AlertOverlayKind, target, OverlayConfig::new())
             .await
     }
@@ -188,7 +192,10 @@ impl Stored {
         }
     }
 
-    async fn commit(&self, plan: &OverlayWiringPlan) -> Result<OverlayWiringOutcome, RuntimeError> {
+    async fn commit(
+        &self,
+        plan: &OverlayWiringPlan,
+    ) -> Result<OverlayWiringOutcome, OverlayWiringError> {
         self.service.commit_overlay_wiring(plan, &self.steps).await
     }
 
@@ -340,7 +347,7 @@ async fn a_plan_whose_target_cannot_be_built_is_refused_naming_why() {
         let refused = stored.preview(target.clone()).await;
 
         assert!(
-            matches!(&refused, Err(RuntimeError::OverlayWiringRefused(got)) if *got == refusal),
+            matches!(&refused, Err(OverlayWiringError::Refused(got)) if *got == refusal),
             "{target:?} gave {refused:?}",
         );
     }
@@ -360,7 +367,7 @@ async fn an_overlay_kind_that_takes_no_content_from_actions_is_refused() {
 
     assert!(matches!(
         refused,
-        Err(RuntimeError::OverlayWiringRefused(
+        Err(OverlayWiringError::Refused(
             OverlayWiringRefusal::OverlayKindNotEligible { .. }
         ))
     ));
@@ -495,7 +502,7 @@ async fn a_trigger_linked_between_plan_and_commit_outdates_the_plan_and_writes_n
 
     assert!(matches!(
         refused,
-        Err(RuntimeError::OverlayWiringRefused(
+        Err(OverlayWiringError::Refused(
             OverlayWiringRefusal::PlanOutdated
         ))
     ));
@@ -525,7 +532,7 @@ async fn a_reused_trigger_unlinked_between_plan_and_commit_outdates_the_plan() {
 
     assert!(matches!(
         refused,
-        Err(RuntimeError::OverlayWiringRefused(
+        Err(OverlayWiringError::Refused(
             OverlayWiringRefusal::PlanOutdated
         ))
     ));
@@ -576,7 +583,7 @@ async fn a_queue_deleted_between_plan_and_commit_refuses_and_writes_no_action() 
 
     assert!(matches!(
         refused,
-        Err(RuntimeError::OverlayWiringRefused(
+        Err(OverlayWiringError::Refused(
             OverlayWiringRefusal::QueueMissing { queue_id }
         )) if queue_id == chosen.id
     ));

@@ -736,7 +736,7 @@ mod tests {
         let disk = || std::io::Error::other("disk gone");
         let cases = [
             converted(disk(), FILE),
-            converted(forge_runtime::RuntimeError::EngineChannelClosed, OPERATION),
+            converted(EngineError::EngineChannelClosed, OPERATION),
             converted(UpdateError::RateLimited, OPERATION),
             converted(forge_awake::AwakeError::Stopped, OPERATION),
             converted(DesktopError::Storage(connection_lost()), STORAGE_FAILED_EN),
@@ -776,38 +776,47 @@ mod tests {
                 "The server is switched off in settings.",
             ),
             converted(ServerError::Io(disk()), OPERATION),
-            converted(RuntimeError::Storage(connection_lost()), STORAGE_FAILED_EN),
+            converted(EngineError::Storage(connection_lost()), STORAGE_FAILED_EN),
             converted(
-                RuntimeError::QueueNotFound(forge_types::QueueId::new()),
+                EngineError::QueueNotFound(forge_types::QueueId::new()),
                 GONE,
             ),
-            converted(RuntimeError::SchedulerChannelClosed, OPERATION),
-            converted(RuntimeError::DelayTooShort, REJECTED),
-            converted(RuntimeError::Storage(connection_lost()), STORAGE_FAILED_EN),
-            converted(RuntimeError::UnknownLatestSlot("follower".to_owned()), GONE),
-            converted(RuntimeError::Storage(connection_lost()), STORAGE_FAILED_EN),
-            converted(RuntimeError::UnknownOverlay(overlay_id()), GONE),
+            converted(EngineError::SchedulerChannelClosed, OPERATION),
+            converted(EngineError::DelayTooShort, REJECTED),
             converted(
-                RuntimeError::UnavailableOverlayKind {
+                OverlayDeliveryError::Storage(connection_lost()),
+                STORAGE_FAILED_EN,
+            ),
+            converted(
+                OverlayDeliveryError::UnknownLatestSlot("follower".to_owned()),
+                GONE,
+            ),
+            converted(
+                OverlayDeliveryError::Storage(connection_lost()),
+                STORAGE_FAILED_EN,
+            ),
+            converted(OverlayDeliveryError::UnknownOverlay(overlay_id()), GONE),
+            converted(
+                OverlayDeliveryError::UnavailableOverlayKind {
                     id: overlay_id(),
                     kind_id: "alert".to_owned(),
                 },
                 "This overlay needs the type alert, which this version of forge does not have.",
             ),
             converted(
-                RuntimeError::Overlay(OverlayError::UnknownKind("alert".to_owned())),
+                OverlayDeliveryError::Overlay(OverlayError::UnknownKind("alert".to_owned())),
                 REJECTED,
             ),
-            converted(RuntimeError::OverlayFileWorkInterrupted, OPERATION),
+            converted(OverlayDeliveryError::FileWorkInterrupted, OPERATION),
             converted(
-                RuntimeError::ShowQueueFull {
+                OverlayDeliveryError::ShowQueueFull {
                     id: overlay_id(),
                     capacity: 8,
                 },
                 "This overlay already has 8 shows waiting, so this one was not queued.",
             ),
             converted(
-                RuntimeError::SlotBound(overlay_id()),
+                OverlayDeliveryError::SlotBound(overlay_id()),
                 "This overlay shows a latest value and takes no content from actions.",
             ),
         ];
@@ -821,7 +830,7 @@ mod tests {
     fn a_schedule_for_a_vanished_action_names_the_action() {
         install_language(Language::En);
 
-        let failure = RepoFailure::from(RuntimeError::ScheduleUnknownAction);
+        let failure = RepoFailure::from(EngineError::ScheduleUnknownAction);
 
         assert_eq!(failure, RepoFailure::action_gone());
     }
@@ -878,7 +887,7 @@ mod tests {
                 "unexpected token",
             ),
             (
-                RuntimeError::ScriptCompile("missing brace".to_owned()).into(),
+                ScriptCatalogError::Compile("missing brace".to_owned()).into(),
                 "missing brace",
             ),
             (

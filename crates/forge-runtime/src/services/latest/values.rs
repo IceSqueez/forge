@@ -822,7 +822,7 @@ mod tests {
         let result = values.reset("no_such_slot").await;
 
         assert!(
-            matches!(result, Err(RuntimeError::UnknownLatestSlot(slot)) if slot == "no_such_slot")
+            matches!(result, Err(OverlayDeliveryError::UnknownLatestSlot(slot)) if slot == "no_such_slot")
         );
         assert!(store.resets.lock().unwrap().is_empty());
     }
@@ -932,7 +932,7 @@ mod tests {
 
         let result = values.reset(LATEST_DONATION_SLOT).await;
 
-        assert!(matches!(result, Err(RuntimeError::Storage(_))));
+        assert!(matches!(result, Err(OverlayDeliveryError::Storage(_))));
         assert_eq!(merged_donor(&values).as_deref(), Some("Olena"));
         assert_eq!(recorder.events().len(), 1);
     }

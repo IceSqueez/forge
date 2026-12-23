@@ -20,10 +20,10 @@ use forge_registry::{
     SubActionRegistry, SubActionRunner,
 };
 use forge_runtime::{
-    ActionCancelRegistry, ActionEngineHandle, Catalog, EventBus, ExecutionRequest,
+    ActionCancelRegistry, ActionEngineHandle, Catalog, EngineError, EventBus, ExecutionRequest,
     MAX_PENDING_PER_QUEUE, NullEventLogRepo, PendingQuickAction, QueueAdmission, QueueMode,
-    QueueRuntimeState, QueueScheduler, QueueSchedulerHandle, RunEnd, RuntimeError,
-    SchedulerRequest, WatchedRun, spawn_action_engine,
+    QueueRuntimeState, QueueScheduler, QueueSchedulerHandle, RunEnd, SchedulerRequest, WatchedRun,
+    spawn_action_engine,
 };
 use forge_runtime::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
 use forge_storage::MockTriggerInstanceRepo;
@@ -736,7 +736,7 @@ async fn a_quick_action_still_in_the_intake_at_shutdown_reports_no_outcome() {
 
     assert!(matches!(
         pending.outcome().await,
-        Err(RuntimeError::EngineNoOutcome)
+        Err(EngineError::EngineNoOutcome)
     ));
 }
 

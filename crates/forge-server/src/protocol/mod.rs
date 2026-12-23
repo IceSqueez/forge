@@ -130,7 +130,7 @@ mod tests {
     use forge_events::{
         Event, EventChannel, EventObserver, EventPublisher, EventSource, EventSubscription,
     };
-    use forge_runtime::{EventHistory, RuntimeError};
+    use forge_runtime::{BusError, EventHistory};
     use forge_storage::{DataProvider, StorageError};
 
     use super::*;
@@ -553,11 +553,11 @@ mod tests {
     struct ScriptedHistory {
         channel: EventChannel,
         asked: std::sync::Mutex<Vec<(usize, Option<EventId>)>>,
-        replay_failure: std::sync::Mutex<Option<RuntimeError>>,
+        replay_failure: std::sync::Mutex<Option<BusError>>,
     }
 
     impl ScriptedHistory {
-        fn failing_replay_with(failure: Option<RuntimeError>) -> Arc<Self> {
+        fn failing_replay_with(failure: Option<BusError>) -> Arc<Self> {
             Arc::new(Self {
                 channel: EventChannel::new(16),
                 asked: std::sync::Mutex::new(Vec::new()),
@@ -589,7 +589,7 @@ mod tests {
             Vec::new()
         }
 
-        async fn replay_and_publish(&self, _event_id: EventId) -> Result<(), RuntimeError> {
+        async fn replay_and_publish(&self, _event_id: EventId) -> Result<(), BusError> {
             match self.replay_failure.lock().unwrap().take() {
                 Some(failure) => Err(failure),
                 None => Ok(()),
@@ -723,12 +723,12 @@ mod tests {
         let cases = [
             (
                 ghost.to_string(),
-                Some(RuntimeError::EventNotFound(ghost)),
+                Some(BusError::EventNotFound(ghost)),
                 "NOT_FOUND",
             ),
             (
                 EventId::new().to_string(),
-                Some(RuntimeError::Storage(StorageError::Connection {
+                Some(BusError::Storage(StorageError::Connection {
                     reason: "database is locked".to_owned(),
                 })),
                 "RUNTIME_ERROR",
@@ -755,7 +755,7 @@ mod tests {
     async fn a_failed_replay_keeps_the_storage_cause_off_the_wire() {
         const CAUSE: &str = "database /home/streamer/forge.db is locked";
         let ctx = ctx_over(ScriptedHistory::failing_replay_with(Some(
-            RuntimeError::Storage(StorageError::Connection {
+            BusError::Storage(StorageError::Connection {
                 reason: CAUSE.to_owned(),
             }),
         )));

@@ -32,7 +32,7 @@ mod tests {
         FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
         SubActionRegistry, SubActionRunner,
     };
-    use forge_runtime::{ActionCancelRegistry, EventBus, RuntimeError, spawn_action_engine};
+    use forge_runtime::{ActionCancelRegistry, EngineError, EventBus, spawn_action_engine};
     use forge_storage::MockHistoryRepo;
     use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
@@ -175,7 +175,7 @@ mod tests {
             let exited = tokio::time::timeout(ENGINE_EXIT_HANG_GUARD, async {
                 loop {
                     let outcome = run(engine.clone(), SUCCEEDS).await;
-                    if outcome != Err(RuntimeError::EngineNoOutcome.to_string()) {
+                    if outcome != Err(EngineError::EngineNoOutcome.to_string()) {
                         return outcome;
                     }
                     tokio::task::yield_now().await;
@@ -193,8 +193,8 @@ mod tests {
         assert_eq!(
             (not_accepted, dropped_from_intake),
             (
-                Err(RuntimeError::EngineChannelClosed.to_string()),
-                Err(RuntimeError::EngineNoOutcome.to_string()),
+                Err(EngineError::EngineChannelClosed.to_string()),
+                Err(EngineError::EngineNoOutcome.to_string()),
             )
         );
     }

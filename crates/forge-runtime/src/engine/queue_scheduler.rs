@@ -2126,7 +2126,7 @@ mod tests {
             .clear(QueueId::new(), ClearMode::KeepCurrent)
             .await
             .unwrap_err();
-        assert!(matches!(err, RuntimeError::QueueNotFound(_)));
+        assert!(matches!(err, EngineError::QueueNotFound(_)));
         sched.shutdown();
     }
 
@@ -2857,7 +2857,7 @@ mod tests {
             let offered = sched.offer(req(q_id, ActionId::new())).await;
 
             assert!(
-                matches!(offered, Err(RuntimeError::QueueRefused(reason)) if reason == expected),
+                matches!(offered, Err(EngineError::QueueRefused(reason)) if reason == expected),
                 "mode {mode:?}: got {offered:?}"
             );
             sched.shutdown();
@@ -2873,7 +2873,7 @@ mod tests {
         assert!(
             matches!(
                 offered,
-                Err(RuntimeError::QueueRefused(RunRefusal::QueueNotFound))
+                Err(EngineError::QueueRefused(RunRefusal::QueueNotFound))
             ),
             "got {offered:?}"
         );

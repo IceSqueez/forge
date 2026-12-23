@@ -219,7 +219,7 @@ mod tests {
     const CLOSING_OK: &[u8] =
         b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok";
 
-    fn expect_err(result: Result<EgressResponse, RuntimeError>) -> RuntimeError {
+    fn expect_err(result: Result<EgressResponse, EgressError>) -> EgressError {
         match result {
             Ok(_) => panic!("expected an egress error, got an Ok response"),
             Err(e) => e,
@@ -268,7 +268,7 @@ mod tests {
 
         let err = expect_err(client.send(request(server.uri(), false)).await);
 
-        assert!(matches!(err, RuntimeError::BlockedAddress));
+        assert!(matches!(err, EgressError::BlockedAddress));
         assert!(server.received_requests().await.unwrap().is_empty());
     }
 
@@ -302,10 +302,7 @@ mod tests {
             "http://[64:ff9b::a9fe:a9fe]/",
         ] {
             let err = expect_err(client.send(request(url.to_owned(), false)).await);
-            assert!(
-                matches!(err, RuntimeError::BlockedAddress),
-                "{url}: {err:?}"
-            );
+            assert!(matches!(err, EgressError::BlockedAddress), "{url}: {err:?}");
         }
     }
 
@@ -321,7 +318,7 @@ mod tests {
                 .await,
         );
 
-        assert!(matches!(err, RuntimeError::BlockedAddress));
+        assert!(matches!(err, EgressError::BlockedAddress));
         assert!(server.received_requests().await.unwrap().is_empty());
     }
 
@@ -331,7 +328,7 @@ mod tests {
         for url in ["ftp://example.com/file", "file:///etc/passwd"] {
             let err = expect_err(client.send(request(url.to_owned(), true)).await);
             assert!(
-                matches!(err, RuntimeError::SchemeNotAllowed),
+                matches!(err, EgressError::SchemeNotAllowed),
                 "{url}: {err:?}"
             );
         }
@@ -349,7 +346,7 @@ mod tests {
             String::new(),
         ] {
             let err = expect_err(client.send(request(url.clone(), true)).await);
-            assert!(matches!(err, RuntimeError::InvalidUrl), "{url}: {err:?}");
+            assert!(matches!(err, EgressError::InvalidUrl), "{url}: {err:?}");
         }
         assert!(server.received_requests().await.unwrap().is_empty());
     }
@@ -374,8 +371,8 @@ mod tests {
             let err = expect_err(client.send(req).await);
 
             let mapped = match err {
-                RuntimeError::SchemeNotAllowed => "scheme",
-                RuntimeError::InvalidUrl => "invalid",
+                EgressError::SchemeNotAllowed => "scheme",
+                EgressError::InvalidUrl => "invalid",
                 other => panic!("{location}: unexpected {other:?}"),
             };
             assert_eq!(mapped, expected, "{location}");
@@ -418,7 +415,7 @@ mod tests {
         req.follow_redirects = true;
 
         let err = expect_err(client.send(req).await);
-        assert!(matches!(err, RuntimeError::TooManyRedirects));
+        assert!(matches!(err, EgressError::TooManyRedirects));
     }
 
     #[tokio::test]
@@ -524,7 +521,7 @@ mod tests {
                 .await
                 .expect("the request timeout never fired");
 
-            assert!(matches!(expect_err(result), RuntimeError::EgressTimeout));
+            assert!(matches!(expect_err(result), EgressError::Timeout));
         }
     }
 

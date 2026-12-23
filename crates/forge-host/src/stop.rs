@@ -267,8 +267,8 @@ mod tests {
     use forge_registry::{SubActionRegistry, TriggerRegistry};
     use forge_runtime::TIMER_TICK_KIND;
     use forge_runtime::{
-        ActionCancelRegistry, Catalog, CatchUpSettle, Config, HandOff, QueueScheduler,
-        RuntimeError, ScheduledRunsParts, spawn_action_engine, spawn_live_viewer_aggregator,
+        ActionCancelRegistry, Catalog, CatchUpSettle, Config, EngineError, HandOff, QueueScheduler,
+        ScheduledRunsParts, spawn_action_engine, spawn_live_viewer_aggregator,
         spawn_scheduled_runs, spawn_stream_live_signal, spawn_timer_scheduler,
         spawn_trigger_evaluator,
     };
@@ -808,7 +808,7 @@ mod tests {
         assert!(
             matches!(
                 (during_timer_stop, after_timer_stop),
-                (Ok(HandOff::NotPending), Err(RuntimeError::SchedulerStopped))
+                (Ok(HandOff::NotPending), Err(EngineError::SchedulerStopped))
             ),
             "the scheduled runs were stopped before the timer scheduler"
         );

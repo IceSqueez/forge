@@ -1158,8 +1158,8 @@ mod tests {
     #[test]
     fn replay_failure_message_distinguishes_a_missing_event_from_a_storage_error() {
         install_language(Language::En);
-        let missing = replay_failure_message(&RuntimeError::EventNotFound(EventId::new()));
-        let storage = replay_failure_message(&RuntimeError::Storage(StorageError::Connection {
+        let missing = replay_failure_message(&BusError::EventNotFound(EventId::new()));
+        let storage = replay_failure_message(&BusError::Storage(StorageError::Connection {
             reason: "disk gone".to_owned(),
         }));
 

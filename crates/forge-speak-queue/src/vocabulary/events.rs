@@ -1,4 +1,4 @@
-use forge_events::TypedEvent;
+use forge_events::{EventSeverity, TypedEvent};
 use forge_speech_types::{EngineId, VoiceId};
 use forge_types::MessageRef;
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,10 @@ pub struct SpeakFailed {
 
 impl TypedEvent for SpeakFailed {
     const KIND: &'static str = event_kinds::FAILED;
+
+    fn severity(&self) -> EventSeverity {
+        EventSeverity::Failure
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

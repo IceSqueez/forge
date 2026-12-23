@@ -590,9 +590,44 @@ pub fn spinner(glyph: Icon, size: impl Into<AbsoluteLength>, color: Rgba) -> imp
 
 #[cfg(test)]
 mod tests {
-    use gpui::AssetSource;
+    use gpui::{
+        AssetSource, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
+        TestAppContext, Window, div, px, size,
+    };
 
-    use super::{Icon, IconAssets};
+    use super::{Icon, IconAssets, spinner};
+    use crate::palette::FORGE_DEFAULT;
+
+    const SPINNER_SIDE: f32 = 18.0;
+    const SPINNERS: [&str; 2] = ["first-spinner", "second-spinner"];
+
+    struct Spinners;
+
+    impl Render for Spinners {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .items_start()
+                .children(SPINNERS.map(|selector| {
+                    div().debug_selector(|| selector.to_owned()).child(spinner(
+                        Icon::Loader2,
+                        px(SPINNER_SIDE),
+                        FORGE_DEFAULT.text_primary,
+                    ))
+                }))
+        }
+    }
+
+    #[gpui::test]
+    fn spinners_without_ids_each_paint_at_their_requested_size(cx: &mut TestAppContext) {
+        let (_, vcx) = cx.add_window_view(|_, _| Spinners);
+        vcx.run_until_parked();
+
+        let painted = SPINNERS.map(|selector| vcx.debug_bounds(selector).map(|bounds| bounds.size));
+
+        let expected = Some(size(px(SPINNER_SIDE), px(SPINNER_SIDE)));
+        assert_eq!(painted, [expected, expected]);
+    }
 
     #[test]
     fn from_name_collapses_aliases_and_falls_back_to_info_circle() {

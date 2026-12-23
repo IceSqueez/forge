@@ -196,7 +196,7 @@ mod tests {
         (hits, host, vcx)
     }
 
-    fn press(vcx: &mut VisualTestContext, keys: &str) {
+    fn press(vcx: &mut VisualTestContext, keys: &'static str) {
         for key in keys.split_whitespace() {
             vcx.simulate_keystrokes(key);
             vcx.simulate_event(KeyUpEvent {

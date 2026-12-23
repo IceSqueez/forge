@@ -438,8 +438,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_shortcut_in_the_roster_is_bindable_resolvable_and_labelled() {
+    #[gpui::test]
+    fn every_shortcut_in_the_roster_is_bindable_resolvable_and_labelled(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let catalog = en_catalog();
         let mut seen: Vec<&str> = Vec::new();
 
@@ -458,7 +460,7 @@ mod tests {
                 entry.default_chord
             );
             assert!(
-                make_binding(entry.id, entry.default_chord).is_some(),
+                cx.update(|cx| make_binding(entry.id, entry.default_chord, cx).is_some()),
                 "{}: no make_binding arm, so the shortcut never reaches cx.bind_keys",
                 entry.id
             );
@@ -501,13 +503,15 @@ mod tests {
         assert_eq!(chord_key("ctrl-s"), "s");
     }
 
-    #[test]
-    fn every_default_alias_is_bindable_and_resolves_to_its_own_action() {
+    #[gpui::test]
+    fn every_default_alias_is_bindable_and_resolves_to_its_own_action(
+        cx: &mut gpui::TestAppContext,
+    ) {
         for entry in SHORTCUTS {
             for alias in entry.default_aliases {
                 assert!(chord_is_bindable(alias), "{}: {alias:?}", entry.id);
                 assert!(
-                    make_binding(entry.id, alias).is_some(),
+                    cx.update(|cx| make_binding(entry.id, alias, cx).is_some()),
                     "{}: alias {alias:?} has no binding arm",
                     entry.id
                 );
@@ -675,8 +679,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_ctrl_default_binds_through_the_secondary_modifier() {
+    #[gpui::test]
+    fn every_ctrl_default_binds_through_the_secondary_modifier(cx: &mut gpui::TestAppContext) {
         for entry in SHORTCUTS {
             let bound = keymap_chord(&HashMap::new(), entry).expect("a default binds");
             assert_eq!(
@@ -685,7 +689,11 @@ mod tests {
                 "{}",
                 entry.id
             );
-            assert!(make_binding(entry.id, &bound).is_some(), "{}", entry.id);
+            assert!(
+                cx.update(|cx| make_binding(entry.id, &bound, cx).is_some()),
+                "{}",
+                entry.id
+            );
         }
     }
 
@@ -723,5 +731,52 @@ mod tests {
         let replaced_default = saves_after(cx, "secondary-s");
 
         assert_eq!((recorded, replaced_default), (1, 0));
+    }
+
+    #[gpui::test]
+    fn a_recorded_chord_binds_to_exactly_the_keystroke_that_was_typed(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for chord in [
+            "ctrl-shift-s",
+            "cmd-s",
+            "ctrl-cmd-s",
+            "alt-f5",
+            "ctrl--",
+            "f12",
+        ] {
+            let typed = Keystroke::parse(chord).expect("a parsable keystroke");
+            let matched = cx.update(|cx| {
+                make_binding("app.save", chord, cx)
+                    .and_then(|binding| binding.match_keystrokes(&[typed]))
+            });
+            assert_eq!(matched, Some(false), "{chord}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_recorded_chord_does_not_match_a_keystroke_with_other_modifiers(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for (recorded, typed) in [
+            ("ctrl-shift-s", "ctrl-s"),
+            ("ctrl-s", "cmd-s"),
+            ("alt-f5", "f5"),
+        ] {
+            let typed = Keystroke::parse(typed).expect("a parsable keystroke");
+            let matched = cx.update(|cx| {
+                make_binding("app.save", recorded, cx)
+                    .and_then(|binding| binding.match_keystrokes(&[typed]))
+            });
+            assert_eq!(matched, None, "{recorded}");
+        }
+    }
+
+    #[gpui::test]
+    fn an_unparsable_recorded_chord_yields_no_binding(cx: &mut gpui::TestAppContext) {
+        for chord in ["s-ctrl", "ctrl-a-b"] {
+            let bound = cx.update(|cx| make_binding("app.save", chord, cx).is_some());
+            assert!(!bound, "{chord:?}");
+        }
     }
 }

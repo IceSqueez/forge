@@ -918,6 +918,11 @@ impl Fixture {
         self.settle(vcx);
     }
 
+    fn secondary_click(&self, vcx: &mut gpui::VisualTestContext, position: usize) {
+        let secondary = vcx.update(|_, cx| gpui::Modifiers::secondary_key(cx));
+        self.modified_click(vcx, position, secondary);
+    }
+
     fn marked_names(&self, cx: &mut gpui::VisualTestContext) -> Vec<String> {
         let ids = self
             .view
@@ -961,7 +966,7 @@ fn a_secondary_click_marks_the_row_and_keeps_the_open_row_open(cx: &mut gpui::Te
     let vcx = &mut fixture.in_window(cx);
     fixture.click_row(vcx, 0);
 
-    fixture.modified_click(vcx, 2, gpui::Modifiers::secondary_key());
+    fixture.secondary_click(vcx, 2);
 
     assert_eq!(
         (
@@ -1017,8 +1022,8 @@ fn escape_collapses_a_bulk_selection_back_to_the_open_row(cx: &mut gpui::TestApp
     let fixture = Fixture::new(cx, &seeds());
     let vcx = &mut fixture.in_window(cx);
     fixture.click_row(vcx, 1);
-    fixture.modified_click(vcx, 3, gpui::Modifiers::secondary_key());
-    fixture.modified_click(vcx, 5, gpui::Modifiers::secondary_key());
+    fixture.secondary_click(vcx, 3);
+    fixture.secondary_click(vcx, 5);
 
     fixture.press(vcx, "escape");
 
@@ -1068,7 +1073,7 @@ fn the_bulk_bar_shows_once_a_second_row_is_marked(cx: &mut gpui::TestAppContext)
     fixture.click_row(vcx, 0);
     let with_one = vcx.debug_bounds(BULK_DELETE_BUTTON).is_some();
 
-    fixture.modified_click(vcx, 1, gpui::Modifiers::secondary_key());
+    fixture.secondary_click(vcx, 1);
     vcx.run_until_parked();
 
     assert_eq!(

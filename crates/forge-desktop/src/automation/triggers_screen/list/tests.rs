@@ -720,6 +720,11 @@ impl KeyedList {
         self.settle();
     }
 
+    fn secondary_click(&mut self, position: usize) {
+        let secondary = self.vcx.update(|_, cx| Modifiers::secondary_key(cx));
+        self.modified_click(position, secondary);
+    }
+
     fn marked(&self) -> Vec<String> {
         let ids = self
             .list
@@ -790,7 +795,7 @@ fn a_secondary_click_marks_a_trigger_and_keeps_the_open_one(cx: &mut gpui::TestA
     let mut rig = KeyedList::mount(cx);
     rig.click_row(0);
 
-    rig.modified_click(2, Modifiers::secondary_key());
+    rig.secondary_click(2);
 
     assert_eq!(
         (rig.marked(), rig.selected()),
@@ -848,7 +853,7 @@ fn a_plain_click_collapses_a_bulk_selection_to_the_clicked_trigger(cx: &mut gpui
 fn escape_collapses_a_bulk_selection_back_to_the_open_trigger(cx: &mut gpui::TestAppContext) {
     let mut rig = KeyedList::mount(cx);
     rig.click_row(1);
-    rig.modified_click(2, Modifiers::secondary_key());
+    rig.secondary_click(2);
 
     rig.press("escape");
 
@@ -866,7 +871,7 @@ fn the_bulk_bar_shows_from_two_marked_triggers_without_moving_the_rows(
     rig.click_row(0);
     let (bar_with_one, rows_with_one) = (rig.painted(DELETE_ALL), rig.row_placement());
 
-    rig.modified_click(1, Modifiers::secondary_key());
+    rig.secondary_click(1);
 
     assert_eq!(
         (bar_with_one, rig.painted(DELETE_ALL), rig.row_placement()),

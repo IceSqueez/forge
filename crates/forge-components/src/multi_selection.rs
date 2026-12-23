@@ -125,37 +125,41 @@ mod tests {
         marked
     }
 
-    #[test]
-    fn modifiers_map_to_gestures_with_shift_winning_over_the_secondary_key() {
-        let shift_and_secondary = Modifiers {
-            shift: true,
-            ..Modifiers::secondary_key()
-        };
-        let alt = Modifiers {
-            alt: true,
-            ..Modifiers::none()
-        };
-        for (modifiers, expected, case) in [
-            (Modifiers::none(), SelectGesture::Single, "none"),
-            (Modifiers::shift(), SelectGesture::Range, "shift"),
-            (
-                Modifiers::secondary_key(),
-                SelectGesture::Toggle,
-                "secondary",
-            ),
-            (
-                shift_and_secondary,
-                SelectGesture::Range,
-                "shift + secondary",
-            ),
-            (alt, SelectGesture::Single, "alt"),
-        ] {
-            assert_eq!(
-                SelectGesture::from_modifiers(&modifiers),
-                expected,
-                "{case}"
-            );
-        }
+    #[gpui::test]
+    fn modifiers_map_to_gestures_with_shift_winning_over_the_secondary_key(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            let shift_and_secondary = Modifiers {
+                shift: true,
+                ..Modifiers::secondary_key(cx)
+            };
+            let alt = Modifiers {
+                alt: true,
+                ..Modifiers::none()
+            };
+            for (modifiers, expected, case) in [
+                (Modifiers::none(), SelectGesture::Single, "none"),
+                (Modifiers::shift(), SelectGesture::Range, "shift"),
+                (
+                    Modifiers::secondary_key(cx),
+                    SelectGesture::Toggle,
+                    "secondary",
+                ),
+                (
+                    shift_and_secondary,
+                    SelectGesture::Range,
+                    "shift + secondary",
+                ),
+                (alt, SelectGesture::Single, "alt"),
+            ] {
+                assert_eq!(
+                    SelectGesture::from_modifiers(&modifiers, cx),
+                    expected,
+                    "{case}"
+                );
+            }
+        });
     }
 
     #[test]

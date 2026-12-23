@@ -32,10 +32,10 @@ async fn started_engine() -> Engine {
         vec![output_port(SYNTH)],
     ));
     let publisher = CapturingPublisher::shared();
-    let client = MidiClient::start_with_backend(
+    let client = MidiClient::start(
         MidiConfig::default(),
         Arc::clone(&publisher) as _,
-        Arc::clone(&backend),
+        Arc::clone(&backend) as _,
     );
     let engine = Engine {
         backend,

@@ -211,6 +211,7 @@ mod tests {
         VTubeConnectAttempt::begin(
             VTubeConfig {
                 endpoint: endpoint.to_owned(),
+                ..VTubeConfig::default()
             },
             CapturingPublisher::shared(),
             creds.creds(),

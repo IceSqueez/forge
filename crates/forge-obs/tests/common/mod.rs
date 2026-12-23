@@ -413,10 +413,13 @@ pub(crate) async fn connect_with_timing(
     recorder: &Recorder,
     timing: ObsTiming,
 ) -> Arc<ObsClient> {
-    let client = ObsClient::connect_with_timing(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{}", fake.port), "").unwrap(),
+    let client = ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{}", fake.port), "")
+                .unwrap(),
+            timing,
+        },
         Arc::new(recorder.clone()),
-        timing,
     )
     .await
     .unwrap();

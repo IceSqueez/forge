@@ -3,9 +3,7 @@ mod support;
 
 use std::sync::Arc;
 
-use forge_update::{
-    ManifestSource, TrustedKeys, UpdateClient, UpdateError, fetch_release_offer, parse_version,
-};
+use forge_update::{ManifestSource, TrustedKeys, UpdateError, fetch_release_offer, parse_version};
 use support::{Reply, SECRET, TestServer, client};
 
 const TEST_KEY: &str = "RWS0+7RuIDjM/BDQuhL8FdT+3ic+WhaoX5wl1/vemvOb9gMZb5FU6dmr";
@@ -220,10 +218,10 @@ async fn an_exhausted_rate_limiter_stops_the_check_before_any_request() {
         Reply::Full(SIGNATURE.to_vec()),
     )
     .await;
-    let limited = UpdateClient::new(Arc::new(
-        forge_net::test_support::RecordingRateLimiter::exhausted(),
-    ))
-    .unwrap();
+    let limited = support::client_sharing(
+        Arc::new(forge_net::test_support::RecordingRateLimiter::exhausted()),
+        forge_net::GatewayTimings::DEFAULT,
+    );
 
     let result = fetch_release_offer(
         &limited,

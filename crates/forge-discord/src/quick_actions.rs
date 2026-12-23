@@ -76,6 +76,8 @@ impl QuickActions for DiscordClient {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use forge_platform_core::QuickActions;
 
     use super::*;
@@ -84,7 +86,9 @@ mod tests {
 
     #[test]
     fn all_actions_disabled_when_no_webhooks() {
-        let c = DiscordClient::new_for_test();
+        let c = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         let actions = c.actions();
         for action in &actions {
             assert!(
@@ -97,7 +101,9 @@ mod tests {
 
     #[test]
     fn actions_enabled_after_webhook_registered() {
-        let c = DiscordClient::new_for_test();
+        let c = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         {
             let mut snap = c.content_state().lock().unwrap();
             snap.registry.insert("alerts");
@@ -116,7 +122,9 @@ mod tests {
     fn test_webhook_template_is_a_post_ready_to_send_to_the_first_webhook() {
         use forge_registry::SubActionRunner;
 
-        let c = DiscordClient::new_for_test();
+        let c = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         {
             let mut snap = c.content_state().lock().unwrap();
             snap.registry.insert("alerts");
@@ -143,8 +151,12 @@ mod tests {
         use crate::vocabulary::messages::DISCORD_MESSAGES;
         use forge_platform_core::BuiltinContent;
 
-        let bare = DiscordClient::new_for_test();
-        let configured = DiscordClient::new_for_test();
+        let bare = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
+        let configured = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         configured
             .content_state()
             .lock()

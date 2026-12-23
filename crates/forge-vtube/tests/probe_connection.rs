@@ -5,7 +5,7 @@
 )]
 use std::time::Duration;
 
-use forge_vtube::{VTubeError, VTubeTiming, probe_connection, probe_connection_with_timing};
+use forge_vtube::{VTubeConfig, VTubeError, VTubeTiming, probe_connection};
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -66,7 +66,11 @@ async fn probe_against(
 ) -> Result<forge_vtube::VTubeProbeResult, VTubeError> {
     let (listener, port) = bind_loopback().await;
     let server = tokio::spawn(serve_one_reply(listener, reply.to_string(), None));
-    let outcome = probe_connection("127.0.0.1", port).await;
+    let outcome = probe_connection(&VTubeConfig {
+        endpoint: format!("ws://127.0.0.1:{port}/"),
+        ..VTubeConfig::default()
+    })
+    .await;
     server.abort();
     outcome
 }
@@ -116,7 +120,11 @@ async fn the_probe_pings_with_an_api_state_request() {
         clippy::let_underscore_must_use,
         reason = "only completion matters here"
     )]
-    let _ = probe_connection("127.0.0.1", port).await;
+    let _ = probe_connection(&VTubeConfig {
+        endpoint: format!("ws://127.0.0.1:{port}/"),
+        ..VTubeConfig::default()
+    })
+    .await;
 
     let sent: serde_json::Value = serde_json::from_str(&seen_rx.await.unwrap()).unwrap();
     server.abort();
@@ -161,7 +169,13 @@ async fn a_peer_that_answers_with_non_json_text_is_rejected_without_panicking() 
         None,
     ));
 
-    let error = expect_error(probe_connection("127.0.0.1", port).await);
+    let error = expect_error(
+        probe_connection(&VTubeConfig {
+            endpoint: format!("ws://127.0.0.1:{port}/"),
+            ..VTubeConfig::default()
+        })
+        .await,
+    );
 
     server.abort();
     assert!(
@@ -180,7 +194,13 @@ async fn a_port_that_drops_every_connection_reports_the_connect_failure_rather_t
         }
     });
 
-    let error = expect_error(probe_connection("127.0.0.1", port).await);
+    let error = expect_error(
+        probe_connection(&VTubeConfig {
+            endpoint: format!("ws://127.0.0.1:{port}/"),
+            ..VTubeConfig::default()
+        })
+        .await,
+    );
     server.abort();
 
     assert!(
@@ -195,14 +215,14 @@ async fn a_peer_that_never_answers_ends_in_a_timeout_at_the_probe_budget() {
     let server = tokio::spawn(serve_silence(listener));
 
     let error = expect_error(
-        probe_connection_with_timing(
-            "127.0.0.1",
-            port,
-            VTubeTiming {
+        probe_connection(&VTubeConfig {
+            endpoint: format!("ws://127.0.0.1:{port}/"),
+            timing: VTubeTiming {
                 probe_timeout: SHORT_BUDGET,
                 ..VTubeTiming::default()
             },
-        )
+            ..VTubeConfig::default()
+        })
         .await,
     );
 
@@ -229,15 +249,15 @@ async fn a_stalled_upgrade_ends_at_whichever_budget_is_shorter() {
         let (listener, port) = bind_loopback().await;
 
         let error = expect_error(
-            probe_connection_with_timing(
-                "127.0.0.1",
-                port,
-                VTubeTiming {
+            probe_connection(&VTubeConfig {
+                endpoint: format!("ws://127.0.0.1:{port}/"),
+                timing: VTubeTiming {
                     connect_timeout,
                     probe_timeout,
                     ..VTubeTiming::default()
                 },
-            )
+                ..VTubeConfig::default()
+            })
             .await,
         );
 

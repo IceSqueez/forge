@@ -11,7 +11,6 @@ use forge_net::{
 };
 use tokio::sync::Notify;
 
-use forge_update::UpdateClient;
 use forge_update::{
     Artifact, CancelSignal, DownloadProgress, Sha256Digest, StagedArtifact, UpdateError,
     download_artifact, progress_channel,
@@ -323,14 +322,13 @@ async fn a_download_whose_response_headers_never_arrive_fails_after_the_read_idl
     let server = serve(Reply::Silent).await;
     let staging = tempfile::tempdir().unwrap();
     let silent_artifact = artifact(server.url("/artifact"), &body);
-    let impatient = UpdateClient::with_timings(
+    let impatient = support::client_sharing(
         Arc::new(TokenBucketRateLimiter::new(1_000, Duration::from_secs(1))),
         GatewayTimings {
             streaming_read_idle: SHORT_READ_IDLE,
             ..GatewayTimings::DEFAULT
         },
-    )
-    .unwrap();
+    );
     let (progress, _receiver) = progress_channel();
     let started = tokio::time::Instant::now();
 
@@ -378,7 +376,7 @@ async fn cancelling_a_download_waiting_on_the_rate_limiter_sends_nothing_and_rem
     let (progress, _receiver) = progress_channel();
     let cancel = CancelSignal::new();
     let limiter = Arc::new(StuckLimiter::default());
-    let client = UpdateClient::new(limiter.clone()).unwrap();
+    let client = support::client_sharing(limiter.clone() as _, forge_net::GatewayTimings::DEFAULT);
     let artifact = artifact(server.url("/artifact"), &body);
 
     let download = download_artifact(&client, &artifact, staging.path(), &progress, &cancel);

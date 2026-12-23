@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use forge_net::TokenBucketRateLimiter;
-use forge_update::UpdateClient;
+use forge_net::{GatewayTimings, RateLimiter, TokenBucketRateLimiter};
+use forge_update::{UpdateClient, UpdateClientConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -161,10 +161,21 @@ async fn write_all(stream: &mut TcpStream, header: &[u8], body: &[u8]) {
 }
 
 pub(crate) fn client() -> UpdateClient {
-    UpdateClient::new(Arc::new(TokenBucketRateLimiter::new(
-        1_000,
-        Duration::from_secs(1),
-    )))
+    client_sharing(
+        Arc::new(TokenBucketRateLimiter::new(1_000, Duration::from_secs(1))),
+        GatewayTimings::DEFAULT,
+    )
+}
+
+pub(crate) fn client_sharing(
+    limiter: Arc<dyn RateLimiter>,
+    timings: GatewayTimings,
+) -> UpdateClient {
+    UpdateClient::new(UpdateClientConfig {
+        api_limiter: Arc::clone(&limiter),
+        download_limiter: limiter,
+        timings,
+    })
     .unwrap()
 }
 

@@ -106,10 +106,12 @@ async fn a_backoff_loop_announces_one_state_change_per_real_transition() {
     let server = tokio::spawn(serve_refused_handshakes(listener, accept_tx));
     let (tx, mut rx) = mpsc::unbounded_channel();
 
-    let client = ObsClient::connect_with_timing(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+    let client = ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            timing: fast_retries(),
+        },
         Arc::new(ForwardingPublisher(tx)),
-        fast_retries(),
     )
     .await
     .unwrap();
@@ -141,13 +143,15 @@ async fn disconnecting_during_a_stalled_connect_does_not_wait_out_the_connect_ti
         }
     });
     let (tx, _rx) = mpsc::unbounded_channel();
-    let client = ObsClient::connect_with_timing(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
-        Arc::new(ForwardingPublisher(tx)),
-        ObsTiming {
-            connect_timeout: BEYOND_ANY_GUARD,
-            ..ObsTiming::default()
+    let client = ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            timing: ObsTiming {
+                connect_timeout: BEYOND_ANY_GUARD,
+                ..ObsTiming::default()
+            },
         },
+        Arc::new(ForwardingPublisher(tx)),
     )
     .await
     .unwrap();
@@ -181,8 +185,11 @@ async fn a_retired_client_stays_silent_when_its_server_speaks_afterwards() {
     ));
     let (tx, mut rx) = mpsc::unbounded_channel();
 
-    let client = ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+    let client = forge_obs::ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         Arc::new(ForwardingPublisher(tx)),
     )
     .await

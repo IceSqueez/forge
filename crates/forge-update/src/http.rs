@@ -182,7 +182,12 @@ mod tests {
     fn fixture(api: RecordingRateLimiter, downloads: RecordingRateLimiter) -> Fixture {
         let api = Arc::new(api);
         let downloads = Arc::new(downloads);
-        let client = UpdateClient::with_limiters(api.clone(), downloads.clone()).unwrap();
+        let client = UpdateClient::new(UpdateClientConfig {
+            api_limiter: api.clone(),
+            download_limiter: downloads.clone(),
+            timings: GatewayTimings::DEFAULT,
+        })
+        .unwrap();
         Fixture {
             client,
             api,
@@ -419,7 +424,7 @@ mod tests {
     #[tokio::test]
     async fn every_github_client_draws_on_one_process_wide_budget_per_gateway() {
         let served = serve(answer("200 OK", "", b"ok")).await;
-        let first = UpdateClient::for_github().unwrap();
+        let first = UpdateClient::new(UpdateClientConfig::github()).unwrap();
         first
             .fetch_release_metadata(&served.url, LIMIT)
             .await
@@ -428,7 +433,7 @@ mod tests {
             first.fetch_release_file(&served.url, LIMIT).await.unwrap();
         }
 
-        let second = UpdateClient::for_github().unwrap();
+        let second = UpdateClient::new(UpdateClientConfig::github()).unwrap();
 
         let api = second.release_api.limiter_usage();
         let downloads = second.release_downloads.limiter_usage();

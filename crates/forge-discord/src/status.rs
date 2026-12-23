@@ -72,7 +72,9 @@ mod tests {
 
     #[test]
     fn connection_disconnected_when_no_webhooks() {
-        let c = DiscordClient::new_for_test();
+        let c = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         let s: &dyn BuiltinStatus = &*c;
         assert_eq!(s.connection(), ConnectionState::Disconnected);
     }
@@ -90,7 +92,7 @@ mod tests {
         const URL: &str = "https://discord.com/api/webhooks/1/token";
         let creds = Arc::new(MemoryCredentials::default());
         creds.put("discord:stored", "{}");
-        let client = DiscordClient::new_for_test_with_creds(creds);
+        let client = DiscordClient::new_for_test(creds);
         let mut revisions = client.status_revisions().unwrap();
 
         client.list_webhooks().await.unwrap();
@@ -117,7 +119,7 @@ mod tests {
             for name in webhooks {
                 creds.put(&format!("discord:{name}"), "{}");
             }
-            let client = DiscordClient::new_for_test_with_creds(creds.clone());
+            let client = DiscordClient::new_for_test(creds.clone());
             client.list_webhooks().await.unwrap();
 
             let status: &dyn BuiltinStatus = &*client;

@@ -731,13 +731,14 @@ pub(crate) mod tests {
             creds: &Arc<MockCreds>,
             timing: VTubeTiming,
         ) -> VTubeClient {
-            VTubeClient::connect_with_timing(
+            VTubeClient::connect(
                 VTubeConfig {
                     endpoint: self.endpoint.clone(),
+                    timing,
+                    ..VTubeConfig::default()
                 },
                 publisher.clone(),
                 creds.creds(),
-                timing,
             )
         }
 
@@ -751,11 +752,11 @@ pub(crate) mod tests {
             VTubeClient::start(
                 VTubeConfig {
                     endpoint: self.endpoint.clone(),
+                    timing,
+                    ..VTubeConfig::default()
                 },
                 publisher.clone(),
                 creds.creds(),
-                true,
-                timing,
                 doomed.on_the_first_dial(),
             )
         }
@@ -1004,6 +1005,7 @@ pub(crate) mod tests {
         let creds = MockCreds::new();
         let cfg = VTubeConfig {
             endpoint: "ws://127.0.0.1:0".to_owned(),
+            ..VTubeConfig::default()
         };
         let _client = VTubeClient::connect(cfg, publisher.clone(), creds.creds());
 
@@ -1111,6 +1113,7 @@ pub(crate) mod tests {
             let client = Arc::new(VTubeClient::connect(
                 VTubeConfig {
                     endpoint: vts.endpoint.clone(),
+                    ..VTubeConfig::default()
                 },
                 Arc::new(StateProbePublisher {
                     client: Arc::clone(&slot),
@@ -1178,6 +1181,7 @@ pub(crate) mod tests {
         let client = VTubeClient::connect(
             VTubeConfig {
                 endpoint: format!("ws://{addr}"),
+                ..VTubeConfig::default()
             },
             CapturingPublisher::shared(),
             MockCreds::new().creds(),
@@ -1249,6 +1253,7 @@ pub(crate) mod tests {
         let client = VTubeClient::connect(
             VTubeConfig {
                 endpoint: format!("ws://{addr}"),
+                ..VTubeConfig::default()
             },
             publisher.clone(),
             MockCreds::new().creds(),
@@ -1400,6 +1405,7 @@ pub(crate) mod tests {
         let client = VTubeClient::connect(
             VTubeConfig {
                 endpoint: format!("ws://{addr}"),
+                ..VTubeConfig::default()
             },
             CapturingPublisher::shared(),
             creds.creds(),
@@ -1438,6 +1444,7 @@ pub(crate) mod tests {
         let client = Arc::new(VTubeClient::connect(
             VTubeConfig {
                 endpoint: format!("ws://{addr}"),
+                ..VTubeConfig::default()
             },
             Arc::new(StateProbePublisher {
                 client: Arc::clone(&slot),
@@ -1481,6 +1488,7 @@ pub(crate) mod tests {
         let _client = VTubeClient::connect(
             VTubeConfig {
                 endpoint: format!("ws://{addr}"),
+                ..VTubeConfig::default()
             },
             publisher.clone(),
             MockCreds::new().creds(),
@@ -1539,6 +1547,7 @@ pub(crate) mod tests {
         let client = VTubeClient::connect(
             VTubeConfig {
                 endpoint: format!("ws://{addr}"),
+                ..VTubeConfig::default()
             },
             publisher.clone(),
             MockCreds::new().creds(),

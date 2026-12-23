@@ -202,7 +202,10 @@ fn connected_vtube_client(rt: &Runtime) -> Arc<VTubeClient> {
         tokio::spawn(serve_fake_vts(listener));
         let creds: Arc<dyn CredentialsRepo> = Arc::new(MemoryCredentials::default());
         Arc::new(VTubeClient::connect(
-            VTubeConfig { endpoint },
+            VTubeConfig {
+                endpoint,
+                ..VTubeConfig::default()
+            },
             Arc::new(Recorder::default()),
             creds,
         ))

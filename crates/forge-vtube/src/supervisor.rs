@@ -1324,13 +1324,14 @@ mod tests {
                 publisher: &Arc<CapturingPublisher>,
                 timing: VTubeTiming,
             ) -> VTubeClient {
-                VTubeClient::connect_with_timing(
+                VTubeClient::connect(
                     VTubeConfig {
                         endpoint: format!("ws://{}", self.addr),
+                        timing,
+                        ..VTubeConfig::default()
                     },
                     publisher.clone(),
                     MockCreds::new().creds(),
-                    timing,
                 )
             }
 

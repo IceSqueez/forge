@@ -2448,7 +2448,10 @@ mod tests {
         let builtins = BuiltinRegistry::default();
         let seed = ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), builtins.clone());
         let client = forge_obs::ObsClient::connect(
-            &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+                timing: forge_obs::ObsTiming::default(),
+            },
             Arc::new(forge_events::test_support::NullPublisher),
         )
         .await

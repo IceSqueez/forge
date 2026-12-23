@@ -155,7 +155,10 @@ async fn forge_client_primes_its_catalog_and_publishes_connected() {
     let captured = Arc::new(CapturingPublisher::default());
 
     let _client = ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&fake.url(), PASSWORD).unwrap(),
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&fake.url(), PASSWORD).unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         captured.clone(),
     )
     .await
@@ -190,7 +193,10 @@ async fn forge_scene_switch_is_recorded_and_echoed_as_a_scene_changed_event() {
     let fake = FakeObs::start(with_password()).await.unwrap();
     let captured = Arc::new(CapturingPublisher::default());
     let client = ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&fake.url(), PASSWORD).unwrap(),
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&fake.url(), PASSWORD).unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         captured.clone(),
     )
     .await

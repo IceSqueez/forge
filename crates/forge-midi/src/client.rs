@@ -199,21 +199,16 @@ mod tests {
     use super::*;
     use crate::testing::{input_port, output_port};
 
-    fn client_holding_control_rx() -> (Arc<MidiClient>, mpsc::Receiver<SupervisorCommand>) {
-        let (control_tx, control_rx) = mpsc::channel::<SupervisorCommand>(CONTROL_CAPACITY);
-        (MidiClient::with_control_for_test(control_tx), control_rx)
-    }
-
     #[tokio::test]
     async fn command_with_no_supervisor_listening_reports_supervisor_unavailable() {
-        let client = MidiClient::new_for_test();
+        let client = MidiClient::new_for_test().0;
         let result = client.disable_input().await;
         assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
     }
 
     #[tokio::test(start_paused = true)]
     async fn command_to_a_wedged_supervisor_gives_up_instead_of_blocking_forever() {
-        let (client, _control_rx) = client_holding_control_rx();
+        let (client, _control_rx) = MidiClient::new_for_test();
         for _ in 0..8 {
             client.rescan_ports().await.unwrap();
         }
@@ -225,7 +220,7 @@ mod tests {
 
     #[test]
     fn connected_port_getters_do_not_cross_directions() {
-        let client = MidiClient::new_for_test();
+        let client = MidiClient::new_for_test().0;
         {
             let mut snap = client.content_state.lock_recover();
             snap.input_ports = vec![input_port("Keys In")];

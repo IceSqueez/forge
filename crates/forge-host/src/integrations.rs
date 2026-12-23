@@ -675,7 +675,10 @@ mod tests {
 
     async fn silent_client(port: u16) -> Arc<forge_obs::ObsClient> {
         let client = forge_obs::ObsClient::connect(
-            &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+                timing: forge_obs::ObsTiming::default(),
+            },
             Arc::new(forge_events::test_support::NullPublisher),
         )
         .await
@@ -804,7 +807,11 @@ mod tests {
         );
         let client = Arc::new(
             forge_obs::ObsClient::connect(
-                &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+                forge_obs::ObsConnectConfig {
+                    endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "")
+                        .unwrap(),
+                    timing: forge_obs::ObsTiming::default(),
+                },
                 Arc::new(forge_events::test_support::NullPublisher),
             )
             .await
@@ -841,7 +848,11 @@ mod tests {
         let port = closed_port().await;
         let client = Arc::new(
             forge_obs::ObsClient::connect(
-                &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+                forge_obs::ObsConnectConfig {
+                    endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "")
+                        .unwrap(),
+                    timing: forge_obs::ObsTiming::default(),
+                },
                 Arc::new(forge_events::test_support::NullPublisher),
             )
             .await
@@ -872,6 +883,7 @@ mod tests {
         let client = Arc::new(forge_vtube::VTubeClient::connect(
             forge_vtube::VTubeConfig {
                 endpoint: format!("ws://127.0.0.1:{port}/"),
+                ..forge_vtube::VTubeConfig::default()
             },
             Arc::new(forge_events::test_support::NullPublisher),
             backend.credentials_repo(),

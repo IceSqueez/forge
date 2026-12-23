@@ -1069,7 +1069,10 @@ async fn harness_with_obs(online_at_boot: bool) -> Harness {
 async fn forge_obs_client(harness: &Harness, password: &str) -> forge_obs::ObsClient {
     let url = harness.obs.as_ref().unwrap().url();
     forge_obs::ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&url, password).unwrap(),
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&url, password).unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         std::sync::Arc::new(forge_events::test_support::NullPublisher),
     )
     .await

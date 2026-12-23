@@ -161,7 +161,7 @@ mod tests {
     }
 
     fn client_with_output_port() -> Arc<MidiClient> {
-        let c = MidiClient::new_for_test();
+        let c = MidiClient::new_for_test().0;
         {
             let mut snap = c.content_state().lock().unwrap();
             snap.output_ports.push(output_port("Synth"));
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn all_actions_disabled_when_no_output_ports() {
-        let c = MidiClient::new_for_test();
+        let c = MidiClient::new_for_test().0;
         for action in c.actions() {
             assert!(
                 !action.enabled,
@@ -240,7 +240,7 @@ mod tests {
         use crate::vocabulary::messages::MIDI_MESSAGES;
         use forge_platform_core::BuiltinContent;
 
-        for client in [MidiClient::new_for_test(), client_with_output_port()] {
+        for client in [MidiClient::new_for_test().0, client_with_output_port()] {
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
             assert!(!emitted.is_empty());

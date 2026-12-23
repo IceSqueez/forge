@@ -738,11 +738,7 @@ pub(crate) mod tests {
     }
 
     impl DiscordClient {
-        pub(crate) fn new_for_test() -> Arc<Self> {
-            Self::new_for_test_with_creds(Arc::new(MemoryCredentials::default()))
-        }
-
-        pub(crate) fn new_for_test_with_creds(creds: Arc<dyn CredentialsRepo>) -> Arc<Self> {
+        pub(crate) fn new_for_test(creds: Arc<dyn CredentialsRepo>) -> Arc<Self> {
             let rate_limiter: SharedDiscordRateLimiter =
                 Arc::new(Mutex::new(DiscordRateLimiter::new()));
             let gateway = Gateway::new(

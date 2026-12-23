@@ -79,7 +79,9 @@ mod tests {
 
     #[tokio::test]
     async fn the_webhook_list_offers_each_saved_webhook_under_its_own_name() {
-        let client = DiscordClient::new_for_test();
+        let client = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         client.save_webhook("alerts", &hook_url(1)).await.unwrap();
         client
             .save_webhook("Stream Ünits", &hook_url(2))
@@ -91,7 +93,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_deleted_webhook_leaves_the_list() {
-        let client = DiscordClient::new_for_test();
+        let client = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         client.save_webhook("alerts", &hook_url(1)).await.unwrap();
         client.save_webhook("clips", &hook_url(2)).await.unwrap();
 
@@ -102,7 +106,9 @@ mod tests {
 
     #[tokio::test]
     async fn saving_and_deleting_a_webhook_each_move_the_option_revision() {
-        let client = DiscordClient::new_for_test();
+        let client = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         let mut revisions = BuiltinOptionSource::revisions(client.as_ref());
 
         client.save_webhook("alerts", &hook_url(1)).await.unwrap();
@@ -114,7 +120,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_list_discord_does_not_declare_is_not_eligible() {
-        let client = DiscordClient::new_for_test();
+        let client = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
 
         let outcome = client
             .resolve(&OptionListId::new("discord.channels"), &BTreeMap::new())
@@ -133,7 +141,9 @@ mod tests {
 
     #[test]
     fn every_picker_in_a_discord_step_is_a_list_discord_serves() {
-        let client = DiscordClient::new_for_test();
+        let client = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         let mut sub_actions = SubActionRegistry::new();
         crate::register_discord_sub_actions(
             &mut sub_actions,

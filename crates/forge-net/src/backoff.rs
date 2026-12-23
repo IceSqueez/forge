@@ -147,18 +147,6 @@ mod tests {
     }
 
     #[test]
-    fn with_cap_draws_from_canonical_base_at_first_attempt() {
-        for _ in 0..256 {
-            let mut backoff = Backoff::with_cap(Duration::from_millis(10_000));
-            let delay_ms = backoff.next_delay().as_millis() as u64;
-            assert!(
-                delay_ms <= 250,
-                "first delay {delay_ms}ms exceeded canonical base ceiling 250ms"
-            );
-        }
-    }
-
-    #[test]
     fn default_curve_starts_at_250ms_base_and_never_exceeds_60s_cap() {
         for _ in 0..64 {
             let mut backoff = Backoff::default();

@@ -292,8 +292,12 @@ async fn an_event_burst_that_overflows_the_buffer_resyncs_the_catalog_on_the_sam
         recorder: recorder.clone(),
         gate: Mutex::new(Some(gate)),
     });
-    let client = ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{}", fake.port), "").unwrap(),
+    let client = forge_obs::ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{}", fake.port), "")
+                .unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         publisher,
     )
     .await

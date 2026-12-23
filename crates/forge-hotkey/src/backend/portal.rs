@@ -1169,7 +1169,7 @@ mod tests {
     impl Harness {
         async fn start() -> Self {
             let portal = FakePortal::new();
-            let backend = PortalBackend::with_portal(portal.clone()).await.unwrap();
+            let backend = PortalBackend::new(portal.clone()).await.unwrap();
             let fired = backend.fired_rx().unwrap();
             let restart_notices = backend.restart_rx().unwrap();
             let session_events = backend.session_events_rx().unwrap();
@@ -1498,7 +1498,7 @@ mod tests {
         let portal = FakePortal::new();
         portal.fail_next_creates(1);
 
-        let failure = PortalBackend::with_portal(portal).await.err();
+        let failure = PortalBackend::new(portal).await.err();
 
         assert!(matches!(
             failure,

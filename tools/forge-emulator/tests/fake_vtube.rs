@@ -14,7 +14,8 @@ use forge_events::{Event, EventPublisher};
 use forge_storage::{CredentialId, CredentialsRepo};
 use forge_vtube::{
     AngleRelativeTo, FadeMode, ItemLoad, ItemMove, ItemPin, ItemPlacement, ModelMove, ModelTint,
-    SizeRelativeTo, VTUBE_CREDENTIAL_ID, VTubeClient, VTubeSink, VertexPinType, probe_connection,
+    SizeRelativeTo, VTUBE_CREDENTIAL_ID, VTubeClient, VTubeConfig, VTubeSink, VertexPinType,
+    probe_connection,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -274,9 +275,12 @@ async fn forge_with_a_revoked_token_reports_auth_required_and_forgets_the_token(
 async fn forge_probe_reads_the_version_of_a_session_that_is_not_authenticated() {
     let fake = start().await;
 
-    let probe = probe_connection(support::LOOPBACK, fake.port())
-        .await
-        .unwrap();
+    let probe = probe_connection(&VTubeConfig {
+        endpoint: format!("ws://{}:{}/", support::LOOPBACK, fake.port()),
+        ..VTubeConfig::default()
+    })
+    .await
+    .unwrap();
 
     assert!(!probe.vtube_studio_version.is_empty());
     assert!(!probe.already_authenticated);

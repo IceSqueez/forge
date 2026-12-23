@@ -155,8 +155,12 @@ async fn a_rejected_password_makes_the_supervisor_report_an_authentication_failu
     ));
     let (tx, mut rx) = mpsc::unbounded_channel();
 
-    let client = ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "wrong-password").unwrap(),
+    let client = forge_obs::ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "wrong-password")
+                .unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         Arc::new(ForwardingPublisher(tx)),
     )
     .await
@@ -203,8 +207,15 @@ async fn the_connection_state_is_already_settled_when_the_auth_failure_is_publis
     let slot: Arc<OnceLock<Arc<ObsClient>>> = Arc::new(OnceLock::new());
 
     let client = Arc::new(
-        ObsClient::connect(
-            &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "wrong-password").unwrap(),
+        forge_obs::ObsClient::connect(
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(
+                    &format!("127.0.0.1:{port}"),
+                    "wrong-password",
+                )
+                .unwrap(),
+                timing: forge_obs::ObsTiming::default(),
+            },
             Arc::new(StateProbePublisher {
                 client: Arc::clone(&slot),
                 tx,
@@ -286,8 +297,12 @@ async fn serve_accept_then_reset(listener: TcpListener) {
 
 async fn recorded_failure_code(port: u16) -> String {
     use forge_platform_core::BuiltinStatus;
-    let client = ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "wrong-password").unwrap(),
+    let client = forge_obs::ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "wrong-password")
+                .unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         Arc::new(forge_events::test_support::NullPublisher),
     )
     .await

@@ -805,7 +805,7 @@ mod tests {
     async fn a_note_leaving_the_rate_window_pushes_a_lower_events_per_minute() {
         use forge_platform_core::{BuiltinHealth, HealthText, HealthValue};
 
-        let client = MidiClient::new_for_test();
+        let client = MidiClient::new_for_test().0;
         let Some(stale) = Instant::now().checked_sub(Duration::from_secs(120)) else {
             return;
         };
@@ -835,7 +835,7 @@ mod tests {
     async fn a_rate_window_with_no_expired_note_pushes_nothing() {
         use forge_platform_core::{BuiltinHealth, HealthDelta};
 
-        let client = MidiClient::new_for_test();
+        let client = MidiClient::new_for_test().0;
         seed_note_timestamp(&client, Instant::now());
         let health: &dyn BuiltinHealth = &*client;
         let mut stream = health.stream();
@@ -875,7 +875,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_closed_control_channel_ends_the_supervisor_instead_of_spinning() {
-        let client = MidiClient::new_for_test();
+        let client = MidiClient::new_for_test().0;
         let (merged_tx, merged_rx) = mpsc::channel(8);
         let (control_tx, control_rx) = mpsc::channel(8);
         let task = tokio::spawn(run_supervisor(
@@ -963,7 +963,7 @@ mod tests {
     fn every_health_delta_producer_targets_a_declared_metric() {
         use forge_platform_core::BuiltinHealth;
 
-        let client = MidiClient::new_for_test();
+        let client = MidiClient::new_for_test().0;
         let declared: Vec<_> = client
             .metrics()
             .into_iter()

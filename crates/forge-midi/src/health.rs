@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn metrics_declare_unique_catalogued_ids() {
-        let c = MidiClient::new_for_test();
+        let c = MidiClient::new_for_test().0;
 
         let ids: std::collections::HashSet<_> =
             c.metrics().into_iter().map(|metric| metric.id).collect();
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn metrics_report_the_input_port_slot_as_disabled_when_input_is_off() {
-        let c = MidiClient::new_for_test();
+        let c = MidiClient::new_for_test().0;
         c.health_state().lock_recover().input_count = 2;
         c.enabled().store(false, Ordering::Relaxed);
 

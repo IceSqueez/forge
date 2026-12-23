@@ -74,14 +74,16 @@ impl RefusingObs {
         password: Option<&str>,
         timing: ObsTiming,
     ) -> Arc<ObsClient> {
-        let client = ObsClient::connect_with_timing(
-            &forge_obs::ObsEndpoint::parse(
-                &format!("127.0.0.1:{}", self.port),
-                password.unwrap_or_default(),
-            )
-            .unwrap(),
+        let client = ObsClient::connect(
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(
+                    &format!("127.0.0.1:{}", self.port),
+                    password.unwrap_or_default(),
+                )
+                .unwrap(),
+                timing,
+            },
             Arc::new(Recorder::default()),
-            timing,
         )
         .await
         .unwrap();
@@ -202,10 +204,12 @@ async fn a_dropped_handshake_is_recorded_as_a_failure_that_never_carries_the_pas
 async fn a_connect_to_a_closed_port_records_connect_refused() {
     let (listener, port) = bind_loopback().await;
     drop(listener);
-    let client = ObsClient::connect_with_timing(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+    let client = ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            timing: fast_retries(),
+        },
         Arc::new(Recorder::default()),
-        fast_retries(),
     )
     .await
     .unwrap();
@@ -247,8 +251,11 @@ async fn a_manual_reconnect_clears_the_previous_failure_while_the_new_attempt_is
             }
         })
     };
-    let client = ObsClient::connect(
-        &forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+    let client = forge_obs::ObsClient::connect(
+        forge_obs::ObsConnectConfig {
+            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            timing: forge_obs::ObsTiming::default(),
+        },
         Arc::new(Recorder::default()),
     )
     .await

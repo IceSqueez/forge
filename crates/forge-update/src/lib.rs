@@ -38,7 +38,7 @@ pub use download::{ProgressReceiver, ProgressSender};
 pub use error::UpdateError;
 pub use github::{GithubRepo, PublishedRelease, fetch_latest_release, parse_latest_release};
 pub use health::write_health_marker;
-pub use http::UpdateClient;
+pub use http::{UpdateClient, UpdateClientConfig};
 pub use in_flight::update_in_flight;
 pub use install::{
     InstallEnvironment, InstallKind, InstallLayout, ManualReason, UpdatableInstall,

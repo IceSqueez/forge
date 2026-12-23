@@ -115,7 +115,7 @@ mod tests {
     }
 
     fn client_with(creds: &Arc<MemoryCredentials>) -> Arc<DiscordClient> {
-        DiscordClient::new_for_test_with_creds(creds.clone())
+        DiscordClient::new_for_test(creds.clone())
     }
 
     fn stored_url(creds: &Arc<MemoryCredentials>, key: &str) -> Option<String> {
@@ -428,9 +428,7 @@ mod tests {
         T: Send + 'static,
     {
         let stalled = StalledListing::over(creds);
-        let client = DiscordClient::new_for_test_with_creds(
-            Arc::clone(&stalled) as Arc<dyn CredentialsRepo>
-        );
+        let client = DiscordClient::new_for_test(Arc::clone(&stalled) as Arc<dyn CredentialsRepo>);
         let listing = tokio::spawn({
             let client = Arc::clone(&client);
             async move { client.list_webhooks().await }

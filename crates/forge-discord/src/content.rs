@@ -190,7 +190,9 @@ mod tests {
 
     #[test]
     fn recent_posts_projects_the_history_newest_first() {
-        let client = DiscordClient::new_for_test();
+        let client = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         {
             let mut snap = client.content_state().lock().unwrap();
             record_send(&mut snap, "oldest", None, false, true);
@@ -209,7 +211,9 @@ mod tests {
 
     #[test]
     fn recent_posts_carries_the_embed_and_outcome_flags_of_each_send() {
-        let client = DiscordClient::new_for_test();
+        let client = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
         {
             let mut snap = client.content_state().lock().unwrap();
             record_send(&mut snap, "alerts", None, true, false);

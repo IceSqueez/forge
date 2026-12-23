@@ -1,4 +1,20 @@
 use super::*;
+use tokio_tungstenite::tungstenite::http::Uri;
+
+pub(super) fn is_under_endpoint(candidate: &str, endpoint: &str) -> bool {
+    let (Ok(candidate), Ok(endpoint)) = (candidate.parse::<Uri>(), endpoint.parse::<Uri>()) else {
+        return false;
+    };
+    let (Some(host), Some(trusted)) = (candidate.host(), endpoint.host()) else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    let trusted = trusted.to_ascii_lowercase();
+    candidate.scheme() == endpoint.scheme()
+        && host
+            .strip_suffix(&trusted)
+            .is_some_and(|subdomain| subdomain.is_empty() || subdomain.ends_with('.'))
+}
 
 pub(super) fn ws_error_reason(e: &tokio_tungstenite::tungstenite::Error) -> String {
     match e {

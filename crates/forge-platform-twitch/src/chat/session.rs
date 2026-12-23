@@ -24,6 +24,7 @@ use forge_types::{
 use futures_util::{FutureExt, StreamExt};
 use serde::Deserialize;
 use std::future::Future;
+use std::ops::RangeInclusive;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{oneshot, watch};
@@ -97,6 +98,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const BADGE_CATALOG_TIMEOUT: Duration = Duration::from_secs(10);
 const PREDECESSOR_DRAIN_LIMIT: usize = 256;
 const HELD_FRAME_LIMIT: usize = 1024;
+const KEEPALIVE_SECONDS_RANGE: RangeInclusive<u64> = 10..=600;
 const AUTHORIZATION_REVOKED_STATUS: &str = "authorization_revoked";
 const MESSAGE_SESSION_WELCOME: &str = "session_welcome";
 const MESSAGE_SESSION_KEEPALIVE: &str = "session_keepalive";
@@ -557,7 +559,7 @@ impl ChatSession {
                 trace!("keepalive received");
             }
 
-            MESSAGE_SESSION_RECONNECT => return on_reconnect(&frame),
+            MESSAGE_SESSION_RECONNECT => return self.on_reconnect(&frame),
 
             MESSAGE_NOTIFICATION => return self.on_notification(&frame),
 
@@ -587,7 +589,15 @@ impl ChatSession {
             .and_then(|p| p.session.as_ref())
             .and_then(|s| s.keepalive_timeout_seconds)
         {
-            self.keepalive_timeout = Duration::from_secs(seconds) + crate::config::KEEPALIVE_GRACE;
+            if KEEPALIVE_SECONDS_RANGE.contains(&seconds) {
+                self.keepalive_timeout =
+                    Duration::from_secs(seconds) + crate::config::KEEPALIVE_GRACE;
+            } else {
+                warn!(
+                    keepalive_timeout_seconds = seconds,
+                    "session_welcome keepalive outside the documented range; ignored"
+                );
+            }
         }
 
         let (retries_tx, retries_rx) = oneshot::channel();
@@ -603,6 +613,25 @@ impl ChatSession {
             retries_tx,
         };
         FrameAction::Subscribe(Box::pin(pass.run()))
+    }
+
+    fn on_reconnect(&self, frame: &WsFrame) -> FrameAction {
+        let new_url = frame
+            .payload
+            .as_ref()
+            .and_then(|p| p.session.as_ref())
+            .and_then(|s| s.reconnect_url.clone());
+        let Some(new_url) = new_url else {
+            warn!("session_reconnect missing reconnect_url");
+            return FrameAction::Disconnect;
+        };
+        let configured = self.config.endpoints.base_url(TWITCH_EVENTSUB_SOCKET);
+        if !is_under_endpoint(&new_url, configured) {
+            warn!("session_reconnect points outside the eventsub endpoint; ignored");
+            return FrameAction::Continue;
+        }
+        info!("server-initiated reconnect requested");
+        FrameAction::Reconnect(new_url)
     }
 
     fn on_notification(&mut self, frame: &WsFrame) -> FrameAction {
@@ -699,24 +728,6 @@ impl ChatSession {
             platform_id: vocabulary::PLATFORM,
         }
         .publish(self.config.bus.as_ref(), EventSource::Twitch, None);
-    }
-}
-
-fn on_reconnect(frame: &WsFrame) -> FrameAction {
-    let new_url = frame
-        .payload
-        .as_ref()
-        .and_then(|p| p.session.as_ref())
-        .and_then(|s| s.reconnect_url.clone());
-    match new_url {
-        Some(new_url) => {
-            info!("server-initiated reconnect requested");
-            FrameAction::Reconnect(new_url)
-        }
-        None => {
-            warn!("session_reconnect missing reconnect_url");
-            FrameAction::Disconnect
-        }
     }
 }
 

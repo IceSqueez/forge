@@ -1,3 +1,4 @@
+use forge_events::FailedDelivery;
 use forge_net::{GatewayRequest, GatewayResponse};
 use forge_platform_core::PlatformError;
 use forge_platform_core::TokenSource;
@@ -16,6 +17,50 @@ const MISSING_SCOPE: &str = "chat write scope missing";
 #[derive(Deserialize)]
 struct InsertedMessage {
     id: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct ChatSendError {
+    cause: PlatformError,
+    delivery: FailedDelivery,
+}
+
+impl ChatSendError {
+    fn before_request(cause: PlatformError) -> Self {
+        Self {
+            cause,
+            delivery: FailedDelivery::NotDelivered,
+        }
+    }
+
+    fn during_request(cause: PlatformError) -> Self {
+        let delivery = cause.failed_delivery();
+        Self { cause, delivery }
+    }
+
+    pub fn cause(&self) -> &PlatformError {
+        &self.cause
+    }
+
+    pub fn delivery(&self) -> FailedDelivery {
+        self.delivery
+    }
+
+    pub fn into_cause(self) -> PlatformError {
+        self.cause
+    }
+}
+
+impl std::fmt::Display for ChatSendError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.cause.fmt(f)
+    }
+}
+
+impl std::error::Error for ChatSendError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
 }
 
 pub struct YouTubeSendChat {
@@ -46,7 +91,22 @@ impl YouTubeSendChat {
         self.dispatch(DELETE_COST, request).await.map(drop)
     }
 
-    pub async fn send(&self, body: &str) -> Result<Option<String>, PlatformError> {
+    pub async fn send(&self, body: &str) -> Result<Option<String>, ChatSendError> {
+        let request = self
+            .message_insert(body)
+            .await
+            .map_err(ChatSendError::before_request)?;
+        let inserted = self
+            .dispatch(SEND_COST, request)
+            .await
+            .map_err(ChatSendError::during_request)?;
+        Ok(inserted
+            .json::<InsertedMessage>()
+            .ok()
+            .and_then(|message| message.id))
+    }
+
+    async fn message_insert(&self, body: &str) -> Result<GatewayRequest, PlatformError> {
         let live_chat_id =
             self.live_chat_id
                 .resolve()
@@ -62,11 +122,7 @@ impl YouTubeSendChat {
                 "textMessageDetails": { "messageText": body }
             }
         });
-        let inserted = self.insert(SEND_COST, &payload).await?;
-        Ok(inserted
-            .json::<InsertedMessage>()
-            .ok()
-            .and_then(|message| message.id))
+        self.insert_request(&payload).await
     }
 
     pub async fn create_poll(
@@ -106,14 +162,21 @@ impl YouTubeSendChat {
         cost: u32,
         payload: &serde_json::Value,
     ) -> Result<GatewayResponse, PlatformError> {
+        let request = self.insert_request(payload).await?;
+        self.dispatch(cost, request).await
+    }
+
+    async fn insert_request(
+        &self,
+        payload: &serde_json::Value,
+    ) -> Result<GatewayRequest, PlatformError> {
         let body = json_body(payload)?;
         let token = (self.access_token_source)().await?;
-        let request = GatewayRequest::post(MESSAGES_PATH)
+        Ok(GatewayRequest::post(MESSAGES_PATH)
             .label(MESSAGES_PATH)
             .bearer(Secret::new(token))
             .query("part", "snippet")
-            .body(body);
-        self.dispatch(cost, request).await
+            .body(body))
     }
 
     async fn dispatch(

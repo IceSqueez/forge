@@ -2,14 +2,23 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use forge_events::SenderRole;
+use forge_net::DEFAULT_BACKOFF_CAP;
 use forge_types::{ChatSegment, EventId, PlatformId};
 use tokio::time::Instant;
 
 use crate::chat::chat_fingerprint::{segments_fingerprint, text_fingerprint};
 
 const ECHO_WINDOW: Duration = Duration::from_secs(300);
-const PUSHED_ECHO_GRACE: Duration = Duration::from_secs(15);
-const POLLED_ECHO_GRACE: Duration = Duration::from_secs(75);
+const LINK_LOSS_DETECTION: Duration = Duration::from_secs(20);
+const RECONNECT_HANDSHAKE: Duration = Duration::from_secs(25);
+const LONG_POLL_INTERVAL: Duration = Duration::from_secs(60);
+const POLL_RECONNECT_PAUSE_CEILING: Duration = Duration::from_secs(60);
+const PUSHED_ECHO_GRACE: Duration = DEFAULT_BACKOFF_CAP
+    .saturating_add(LINK_LOSS_DETECTION)
+    .saturating_add(RECONNECT_HANDSHAKE);
+const POLLED_ECHO_GRACE: Duration = LONG_POLL_INTERVAL
+    .saturating_add(POLL_RECONNECT_PAUSE_CEILING)
+    .saturating_add(RECONNECT_HANDSHAKE);
 const PENDING_SENDS_PER_PLATFORM: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,12 +37,14 @@ pub(crate) struct EchoSpeaker {
 }
 
 impl EchoSpeaker {
-    fn can_claim(self, send: &PendingSend, flags_connected_bot: bool) -> bool {
+    fn retires(self, send: &PendingSend) -> bool {
         let streamer_claims = self.broadcaster && send.sender != Some(SenderRole::Bot);
         let bot_claims = self.connected_bot && send.sender != Some(SenderRole::Streamer);
-        let badged_bot_claims =
-            !flags_connected_bot && self.bot_badge && send.sender == Some(SenderRole::Bot);
-        streamer_claims || bot_claims || badged_bot_claims
+        streamer_claims || bot_claims
+    }
+
+    fn vouches_tentatively(self, send: &PendingSend, flags_connected_bot: bool) -> bool {
+        !flags_connected_bot && self.bot_badge && send.sender == Some(SenderRole::Bot)
     }
 
     fn may_have_sent(self, send: &PendingSend) -> bool {
@@ -54,6 +65,7 @@ struct PendingSend {
     origin: EventId,
     recorded_at: Instant,
     settled_at: Option<Instant>,
+    echoed: bool,
     fingerprint: String,
     sender: Option<SenderRole>,
     message_id: Option<String>,
@@ -69,8 +81,10 @@ impl PendingSend {
     }
 
     fn echo_still_due(&self, now: Instant, grace: Duration) -> bool {
-        self.settled_at
-            .is_none_or(|settled| now.saturating_duration_since(settled) <= grace)
+        !self.echoed
+            && self
+                .settled_at
+                .is_none_or(|settled| now.saturating_duration_since(settled) <= grace)
     }
 }
 
@@ -100,6 +114,7 @@ impl OwnChatSends {
             origin,
             recorded_at: now,
             settled_at: None,
+            echoed: false,
             fingerprint,
             sender,
             message_id: None,
@@ -157,9 +172,19 @@ impl OwnChatSends {
         };
         if let Some(position) = pending
             .iter()
-            .position(|send| echo_shaped(send) && line.speaker.can_claim(send, flags_connected_bot))
+            .position(|send| echo_shaped(send) && line.speaker.retires(send))
         {
             pending.remove(position);
+            return EchoVerdict::Claimed;
+        }
+        if let Some(send) = pending
+            .iter_mut()
+            .filter(|send| {
+                echo_shaped(send) && line.speaker.vouches_tentatively(send, flags_connected_bot)
+            })
+            .min_by_key(|send| send.echoed)
+        {
+            send.echoed = true;
             return EchoVerdict::Claimed;
         }
         let awaiting = || {

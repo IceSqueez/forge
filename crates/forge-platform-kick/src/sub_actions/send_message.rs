@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_events::{
-    ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, SenderRole, TypedEvent,
+    ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, FailedDelivery, SenderRole, TypedEvent,
 };
 use forge_platform_core::PlatformError;
 use forge_registry::SubActionConfig;
@@ -66,29 +66,43 @@ impl SendMessageRunner {
     async fn send(&self, message: &str, as_bot: bool) -> Result<Option<String>, Box<SendFailure>> {
         let token = (self.token_source)()
             .await
-            .map_err(|cause| SendFailure::new(step_failure::token_failed(&cause), cause))?;
+            .map_err(|cause| SendFailure::before_send(step_failure::token_failed(&cause), cause))?;
         let broadcaster_user_id = if as_bot {
             BROADCASTER_IGNORED_FOR_BOT
         } else {
             (self.broadcaster_id_source)().await.map_err(|cause| {
-                SendFailure::new(step_failure::broadcaster_failed(&cause), cause)
+                SendFailure::before_send(step_failure::broadcaster_failed(&cause), cause)
             })?
         };
         self.client
             .send(message, &token, broadcaster_user_id, as_bot)
             .await
-            .map_err(|cause| SendFailure::new(step_failure::failed(&cause), cause))
+            .map_err(|cause| SendFailure::during_send(step_failure::failed(&cause), cause))
     }
 }
 
 struct SendFailure {
     step: UserText,
     cause: PlatformError,
+    delivery: FailedDelivery,
 }
 
 impl SendFailure {
-    fn new(step: UserText, cause: PlatformError) -> Box<Self> {
-        Box::new(Self { step, cause })
+    fn before_send(step: UserText, cause: PlatformError) -> Box<Self> {
+        Box::new(Self {
+            step,
+            cause,
+            delivery: FailedDelivery::NotDelivered,
+        })
+    }
+
+    fn during_send(step: UserText, cause: PlatformError) -> Box<Self> {
+        let delivery = cause.failed_delivery();
+        Box::new(Self {
+            step,
+            cause,
+            delivery,
+        })
     }
 }
 
@@ -161,7 +175,7 @@ impl SubActionRunner for SendMessageRunner {
                 ChatSendFailed {
                     channel,
                     error: failure.cause.to_string(),
-                    delivery: failure.cause.failed_delivery(),
+                    delivery: failure.delivery,
                 }
                 .publish(ctx.publisher, EventSource::Kick, Some(attempt_id));
                 SubActionOutcome::Failed(failure.step)

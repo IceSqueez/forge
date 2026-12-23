@@ -55,7 +55,7 @@ pub use chat::chat_platform::YouTubePlatform;
 pub use chat::chat_poller::ChatPollTimings;
 pub use chat::chat_poller::{ChatPollerStop, ChatPollerStopGuard, YouTubeChatPoller};
 pub use chat::moderation::YouTubeModeration;
-pub use chat::send_chat::YouTubeSendChat;
+pub use chat::send_chat::{ChatSendError, YouTubeSendChat};
 pub use integration::{YOUTUBE_CHAT_LIMITS, YOUTUBE_INTEGRATION};
 pub use sub_actions::register_youtube_sub_actions;
 pub use triggers::register_youtube_triggers;

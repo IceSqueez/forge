@@ -21,7 +21,7 @@ use crate::broadcast::lookup_wake::BroadcastLookupWake;
 use crate::chat::access_tokens::AccessTokens;
 use crate::chat::avatar_book::AvatarBook;
 use crate::chat::chat_poller::YouTubeChatPoller;
-use crate::chat::send_chat::YouTubeSendChat;
+use crate::chat::send_chat::{ChatSendError, YouTubeSendChat};
 use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
 
 use crate::vocabulary::INTEGRATION_ID as PLATFORM_ID;
@@ -241,10 +241,14 @@ impl ChatPlatform for YouTubePlatform {
             .ok_or_else(|| PlatformError::ReauthRequired {
                 platform: PLATFORM_ID.to_owned(),
             })?;
-        self.sender.send(text).await.map(|message_id| SentChat {
-            sent_as: None,
-            message_id,
-        })
+        self.sender
+            .send(text)
+            .await
+            .map(|message_id| SentChat {
+                sent_as: None,
+                message_id,
+            })
+            .map_err(ChatSendError::into_cause)
     }
 
     fn events(&self) -> EventSubscription {

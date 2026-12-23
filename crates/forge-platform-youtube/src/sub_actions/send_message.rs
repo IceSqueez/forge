@@ -96,14 +96,14 @@ impl SubActionRunner for SendMessageRunner {
                 .publish(ctx.publisher, EventSource::YouTube, Some(attempt_id));
                 SubActionOutcome::Success
             }
-            Err(cause) => {
+            Err(failure) => {
                 ChatSendFailed {
                     channel,
-                    error: cause.to_string(),
-                    delivery: cause.failed_delivery(),
+                    error: failure.cause().to_string(),
+                    delivery: failure.delivery(),
                 }
                 .publish(ctx.publisher, EventSource::YouTube, Some(attempt_id));
-                SubActionOutcome::Failed(step_failure::failed(&cause))
+                SubActionOutcome::Failed(step_failure::failed(failure.cause()))
             }
         };
         (timer.finish(outcome), None)

@@ -21,7 +21,7 @@ use forge_types::Shared;
 use crate::app::log_tail::LogTail;
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::window_placement::{WINDOW_PLACEMENT, WindowPlacement};
-use crate::preferences::settings_catalog::DENSITY;
+use crate::preferences::settings::DENSITY;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
 use crate::tools::server_failure::server_unavailable_failure;
@@ -309,8 +309,7 @@ pub(crate) async fn run_pre_boot(backend: &Arc<dyn DataProvider>) -> PreBoot {
             }
         };
     apply_persisted_log_level(settings_repo.as_ref()).await;
-    let settings_catalog =
-        Arc::new(crate::preferences::settings_catalog::registered_settings_catalog());
+    let settings_catalog = Arc::new(crate::app::settings_catalog::registered_settings_catalog());
 
     let (startup_language, persist) =
         crate::app::i18n::resolve_startup_language(Arc::clone(&settings_repo)).await;

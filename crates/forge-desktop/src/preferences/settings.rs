@@ -20,8 +20,10 @@ use forge_components::{
     setting_sections, spacing, toggle, tr, with_alpha,
 };
 use forge_runtime::ChatHistoryRetentionHandle;
+use forge_storage::SettingDisclosure::Verbatim;
+use forge_storage::SettingPortability::Portable;
 use forge_storage::settings::core_settings;
-use forge_storage::{DataProvider, Language, write_setting};
+use forge_storage::{DataProvider, Language, OptionalText, Setting, write_setting};
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rems, Rgba, SharedString,
@@ -35,7 +37,6 @@ use crate::data_flows::update_check::{CheckResult, run_update_check};
 use crate::data_flows::update_flow::{DownloadOrigin, UpdateFlow};
 use crate::preferences::settings_about::SettingsAboutView;
 use crate::preferences::settings_audio::SettingsAudioView;
-use crate::preferences::settings_catalog::DENSITY;
 use crate::preferences::settings_diagnostics::SettingsDiagnosticsView;
 use crate::preferences::settings_notifications::SettingsNotificationsView;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
@@ -54,6 +55,9 @@ use crate::ui_base::window_chrome::{
 };
 use crate::ui_base::zoom_control::choose_interface_zoom;
 use forge_components::{ActivePresentation, Presentation};
+
+pub(crate) const DENSITY: Setting<OptionalText> =
+    Setting::new("density", OptionalText, Portable, Verbatim);
 
 const FONT_FIELD_PAD_V: Pixels = px(7.0);
 

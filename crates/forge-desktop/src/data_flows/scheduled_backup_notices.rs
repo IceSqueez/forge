@@ -2,18 +2,27 @@ use std::sync::Arc;
 
 use forge_components::{ToastAction, ToastData, ToastKind, Toasts, tr};
 use forge_runtime::NotifyPort;
+use forge_storage::SettingDisclosure::Withheld;
+use forge_storage::SettingPortability::Portable;
 use forge_storage::settings::DEFAULT_NOTIFICATIONS_SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
-use forge_storage::{SettingsRepo, read_setting_or_default};
+use forge_storage::{Flag, Setting, SettingsRepo, read_setting_or_default};
 use forge_transfer::{FailureStreak, ScheduledBackupHandle, ScheduledBackupStatusWatch};
 use gpui::{App, AsyncApp, Global};
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
 
-use crate::preferences::settings_catalog::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
-
 use crate::data_flows::backup_schedule::failure_reason;
 use crate::ui_base::navigation::{Navigator, Screen, SettingsSection};
 use crate::ui_base::system_notices::{FallbackLog, NoticeText, show_off_thread};
+
+pub(crate) const SCHEDULED_BACKUP_FAILURE_OS_NOTICE: Setting<Flag> = Setting::new(
+    "notifications.scheduled_backup_failure_os_notice",
+    Flag {
+        default: DEFAULT_NOTIFICATIONS_SCHEDULED_BACKUP_FAILURE_OS_NOTICE,
+    },
+    Portable,
+    Withheld,
+);
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct BackupFailureNoticePreference(pub(crate) bool);

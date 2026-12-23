@@ -19,6 +19,7 @@ pub(crate) mod root;
 pub(crate) mod runtime_event;
 pub(crate) mod runtime_handles;
 mod runtime_status;
+pub(crate) mod settings_catalog;
 pub(crate) mod shell;
 pub(crate) mod shutdown;
 pub(crate) mod sidebar;

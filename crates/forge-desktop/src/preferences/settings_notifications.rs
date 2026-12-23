@@ -9,7 +9,7 @@ use gpui::{App, ClickEvent, Context, IntoElement, ParentElement, Render, Styled,
 use tokio::runtime::Handle;
 
 use crate::data_flows::scheduled_backup_notices::BackupFailureNoticePreference;
-use crate::preferences::settings_catalog::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
+use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::ui_base::async_bridge;
 use crate::ui_base::navigation::SettingsSection;

@@ -1,8 +1,9 @@
 use forge_events::{DeliveryLane, Event, EventSource};
 use forge_registry::{
-    ActorRole, ActorSlot, CanonicalVariable, ChatTriggerFamily, EventFilter, FIRST_CHATTERS_ONLY,
-    FormField, KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables, admits_chatter, chat_message_condition, first_chatters_only_field,
+    ActorRole, ActorSlot, CanonicalVariable, ChatTriggerFamily, EventFilter, EventRole,
+    FIRST_CHATTERS_ONLY, FormField, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
+    TriggerKindDescriptor, TriggerVariables, admits_chatter, chat_message_condition,
+    first_chatters_only_field,
 };
 use forge_types::{PlatformId, TriggerConfig, UserText, Variant};
 
@@ -60,6 +61,10 @@ impl TriggerKindDescriptor for ChatMessageDescriptor {
             source: Some(EventSource::YouTube),
             kind_prefix: Some(event_kinds::CHAT_MESSAGE.to_owned()),
         }
+    }
+
+    fn event_role(&self) -> Option<EventRole> {
+        Some(EventRole::ChatMessage)
     }
 
     fn matches_trigger(&self, config: &TriggerConfig, event: &Event) -> bool {

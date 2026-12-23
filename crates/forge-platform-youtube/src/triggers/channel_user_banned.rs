@@ -1,6 +1,6 @@
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, FormField,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, EventRole, FormField,
     KindPlatformContract, SubActionConfigExt, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerVariables,
 };
@@ -80,6 +80,10 @@ impl TriggerKindDescriptor for ChannelUserBannedDescriptor {
             source: Some(EventSource::YouTube),
             kind_prefix: Some(event_kinds::CHANNEL_USER_BANNED.to_owned()),
         }
+    }
+
+    fn event_role(&self) -> Option<EventRole> {
+        Some(EventRole::RestrictionChange)
     }
 
     fn matches_trigger(&self, config: &TriggerConfig, event: &Event) -> bool {

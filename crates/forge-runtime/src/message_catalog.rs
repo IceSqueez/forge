@@ -19,7 +19,7 @@ mod tests {
 
     use forge_script::ScriptError;
     use forge_test_support::ftl_variables;
-    use forge_types::{MessageRef, TriggerInstanceId, VariantKind};
+    use forge_types::{MessageCode, MessageRef, TriggerInstanceId, VariantKind};
     use time::OffsetDateTime;
 
     use super::*;
@@ -29,6 +29,16 @@ mod tests {
     use crate::sub_action_runners::step_messages::*;
 
     const ENGINE_EN_FTL: &str = include_str!("../../forge-engine/locales/en/engine.ftl");
+
+    fn core_fragment(fragment: fn(&MessageCatalog) -> &'static str) -> String {
+        CORE_MESSAGE_CATALOGS.iter().map(fragment).collect()
+    }
+
+    fn core_codes() -> impl Iterator<Item = &'static MessageCode> {
+        CORE_MESSAGE_CATALOGS
+            .iter()
+            .flat_map(|catalog| catalog.codes)
+    }
 
     fn every_constructor() -> Vec<MessageRef> {
         vec![
@@ -127,11 +137,14 @@ mod tests {
     #[test]
     fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
      {
-        let en = ftl_variables(CORE_MESSAGES.en_ftl);
-        let uk = ftl_variables(CORE_MESSAGES.uk_ftl);
+        let en = ftl_variables(&core_fragment(|catalog| catalog.en_ftl));
+        let uk = ftl_variables(&core_fragment(|catalog| catalog.uk_ftl));
         for message in every_constructor() {
             let code = message.code();
-            assert!(CORE_MESSAGES.codes.contains(code), "{code} not catalogued");
+            assert!(
+                core_codes().any(|catalogued| catalogued == code),
+                "{code} not catalogued"
+            );
             let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
             for (language, ftl) in [("en", &en), ("uk", &uk)] {
                 let used = ftl
@@ -149,19 +162,15 @@ mod tests {
             .map(|m| m.code().ftl_key())
             .collect();
         covered.extend(ftl_variables(ENGINE_EN_FTL).into_keys());
-        let catalogued: BTreeSet<String> = CORE_MESSAGES
-            .codes
-            .iter()
-            .map(|code| code.ftl_key())
-            .collect();
+        let catalogued: BTreeSet<String> = core_codes().map(|code| code.ftl_key()).collect();
         assert_eq!(covered, catalogued);
     }
 
     #[test]
     fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
         assert_eq!(
-            ftl_variables(CORE_MESSAGES.en_ftl),
-            ftl_variables(CORE_MESSAGES.uk_ftl)
+            ftl_variables(&core_fragment(|catalog| catalog.en_ftl)),
+            ftl_variables(&core_fragment(|catalog| catalog.uk_ftl))
         );
     }
 }

@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn a_malformed_namespace_is_reported() {
         assert_eq!(
-            catalog_problems(&[catalog("Bad-Space", GOOD_CODES)]),
+            catalog_problems(&[], &[catalog("Bad-Space", GOOD_CODES)]),
             vec![CatalogProblem::Malformed(TypesError::MalformedNamespace(
                 "Bad-Space"
             ))]
@@ -295,7 +295,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                catalog_problems(&[catalog("alpha", codes)]),
+                catalog_problems(&[], &[catalog("alpha", codes)]),
                 vec![CatalogProblem::Malformed(problem)],
                 "{label}"
             );
@@ -305,7 +305,10 @@ mod tests {
     #[test]
     fn a_namespace_registered_twice_is_reported_for_the_second_registration() {
         assert_eq!(
-            catalog_problems(&[catalog("alpha", GOOD_CODES), catalog("alpha", GOOD_CODES)]),
+            catalog_problems(
+                &[],
+                &[catalog("alpha", GOOD_CODES), catalog("alpha", GOOD_CODES)]
+            ),
             vec![CatalogProblem::DuplicateNamespace("alpha")]
         );
     }
@@ -313,7 +316,10 @@ mod tests {
     #[test]
     fn distinct_well_formed_catalogs_have_no_problems() {
         assert_eq!(
-            catalog_problems(&[catalog("alpha", GOOD_CODES), catalog("beta", OTHER_CODES)]),
+            catalog_problems(
+                &[],
+                &[catalog("alpha", GOOD_CODES), catalog("beta", OTHER_CODES)]
+            ),
             Vec::new()
         );
     }

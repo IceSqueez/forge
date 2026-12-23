@@ -113,6 +113,39 @@ async fn a_poll_google_refuses_for_quota_takes_the_quota_path() {
 }
 
 #[tokio::test]
+async fn a_poll_inside_the_remote_cooldown_is_refused_at_once_with_the_remaining_cooldown() {
+    for (label, cooldown_secs, at_least) in [
+        ("within the gateway wait budget", 2, Duration::ZERO),
+        ("beyond the gateway wait budget", 3_600, DEFAULT_RETRY_AFTER),
+    ] {
+        let cooldown = Duration::from_secs(cooldown_secs);
+        let server = StubServer::start().await;
+        server.reply_times(
+            MESSAGES_PATH,
+            StubReply::status(reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16())
+                .header("retry-after", &cooldown_secs.to_string()),
+            1,
+        );
+        server.reply_always(
+            MESSAGES_PATH,
+            StubReply::ok(&json!({ "items": [], "nextPageToken": "p-1" })),
+        );
+        let transports = LiveTransports::new(data_api_at(&server.uri()), fixed_token());
+        let cancel = CancellationToken::new();
+        let throttled = polled(&transports.poll_page(CHAT, None, &cancel).await);
+        assert_eq!(throttled, Polled::Rate(cooldown), "{label}");
+
+        let refused = polled(&transports.poll_page(CHAT, None, &cancel).await);
+
+        assert!(
+            matches!(refused, Polled::Rate(wait) if wait > at_least && wait <= cooldown),
+            "{label}: {refused:?}"
+        );
+        assert_eq!(server.request_count(MESSAGES_PATH), 1, "{label}");
+    }
+}
+
+#[tokio::test]
 async fn a_poll_without_an_access_token_or_quota_sends_nothing() {
     let refusing: TokenSource = Arc::new(|| {
         Box::pin(async {

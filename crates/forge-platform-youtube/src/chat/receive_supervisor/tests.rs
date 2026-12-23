@@ -915,7 +915,150 @@ async fn a_broadcast_check_that_moves_on_waits_for_the_open_stream_to_end_then_r
 
     assert_eq!(
         (exit, started.elapsed(), transports.calls()),
-        (ReceiveExit::Resolve, HELD_FOR + RECONNECT, vec![open(None)])
+        (ReceiveExit::Resolve, HELD_FOR, vec![open(None)])
+    );
+}
+
+const MOVED_ON_AT: Duration = Duration::from_secs(1);
+const LONG_PAUSE: Duration = Duration::from_secs(1_000);
+
+fn moved_on_checks() -> [(&'static str, CheckedChat); 2] {
+    [
+        ("ended", CheckedChat::Ended),
+        (
+            "new chat",
+            CheckedChat::Open {
+                live_chat_id: OTHER_CHAT.to_owned(),
+            },
+        ),
+    ]
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_in_session_pause_resolves_as_soon_as_the_check_moves_on() {
+    let pauses = || {
+        [
+            (
+                "poll interval",
+                Scripted::new()
+                    .refuses(StreamOutcome::ProtocolNotOffered)
+                    .polls(page_every(
+                        u64::try_from(LONG_PAUSE.as_millis()).unwrap(),
+                        "p-1",
+                    )),
+                vec![open(None), poll(None)],
+            ),
+            (
+                "reconnect",
+                Scripted::new().streams(vec![Item::End(StreamOutcome::Closed)]),
+                vec![open(None)],
+            ),
+            (
+                "throttle",
+                Scripted::new().refuses(throttled(LONG_PAUSE)),
+                vec![open(None)],
+            ),
+        ]
+    };
+    for (check_label, moved_to) in moved_on_checks() {
+        for (pause_label, transports, expected_calls) in pauses() {
+            let mut rig = rig();
+            let checked = Arc::clone(&rig.checked);
+            let mut supervisor = supervisor(&transports);
+            let started = Instant::now();
+
+            let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
+                tokio::time::sleep(MOVED_ON_AT).await;
+                checked.send_replace(moved_to.clone());
+            });
+
+            assert_eq!(
+                (exit, started.elapsed(), transports.calls()),
+                (ReceiveExit::Resolve, MOVED_ON_AT, expected_calls),
+                "{pause_label} / {check_label}"
+            );
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_transport_failure_after_the_check_moved_on_resolves_without_a_backoff_pause() {
+    const HELD_FOR: Duration = Duration::from_secs(60);
+    for (label, moved_to) in moved_on_checks() {
+        let release = Arc::new(Notify::new());
+        let transports = Scripted::new().streams(vec![
+            Item::HoldUntil(Arc::clone(&release)),
+            Item::End(broken()),
+        ]);
+        let mut rig = rig();
+        let checked = Arc::clone(&rig.checked);
+        let opened = Arc::clone(&transports.opened);
+        let mut supervisor = supervisor(&transports);
+        let started = Instant::now();
+
+        let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
+            opened.notified().await;
+            tokio::time::sleep(HELD_FOR).await;
+            checked.send_replace(moved_to.clone());
+            release.notify_one();
+        });
+
+        assert_eq!(
+            (exit, started.elapsed(), transports.calls()),
+            (ReceiveExit::Resolve, HELD_FOR, vec![open(None)]),
+            "{label}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_broadcast_check_never_cuts_a_pause_short() {
+    const INTERVAL: Duration = Duration::from_secs(10);
+    let transports = Scripted::new()
+        .refuses(StreamOutcome::ProtocolNotOffered)
+        .polls(page_every(
+            u64::try_from(INTERVAL.as_millis()).unwrap(),
+            "p-1",
+        ));
+    let mut rig = rig();
+    let unwatched = Arc::new(watch::channel(CheckedChat::Ended).0);
+    let checked = std::mem::replace(&mut rig.checked, unwatched);
+    let mut supervisor = supervisor(&transports);
+
+    let (exit, ()) = tokio::join!(rig.receive_as_checked(&mut supervisor, CHAT), async {
+        tokio::time::sleep(MOVED_ON_AT).await;
+        drop(checked);
+    });
+
+    assert_eq!(
+        (exit, transports.timeline()),
+        (
+            ReceiveExit::Stop,
+            vec![
+                (open(None), Duration::ZERO),
+                (poll(None), Duration::ZERO),
+                (poll(Some("p-1")), INTERVAL),
+            ]
+        )
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_quota_reset_wait_ignores_a_check_that_moves_on() {
+    let transports = Scripted::new().refuses(StreamOutcome::QuotaExhausted);
+    let mut rig = rig();
+    let checked = Arc::clone(&rig.checked);
+    let mut supervisor = supervisor(&transports);
+    let started = Instant::now();
+
+    let (exit, ()) = tokio::join!(rig.receive(&mut supervisor), async {
+        tokio::time::sleep(MOVED_ON_AT).await;
+        checked.send_replace(CheckedChat::Ended);
+    });
+
+    assert_eq!(
+        (exit, started.elapsed()),
+        (ReceiveExit::Resolve, RESET_WAKE)
     );
 }
 

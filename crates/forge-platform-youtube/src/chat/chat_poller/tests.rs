@@ -1552,6 +1552,9 @@ fn failed_with<T>(result: Result<T, FetchFailure>) -> PlatformError {
         Err(FetchFailure::Cancelled) => panic!("expected a failure, got Cancelled"),
         Err(FetchFailure::QuotaExhausted) => panic!("expected a failure, got QuotaExhausted"),
         Err(FetchFailure::ChatEnded) => panic!("expected a failure, got ChatEnded"),
+        Err(FetchFailure::LocallyThrottled { .. }) => {
+            panic!("expected a failure, got LocallyThrottled")
+        }
         Ok(_) => panic!("expected the fetch to fail"),
     }
 }

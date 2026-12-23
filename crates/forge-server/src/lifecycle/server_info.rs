@@ -8,13 +8,13 @@ use time::OffsetDateTime;
 use crate::delivery::bandwidth::BandwidthTracker;
 
 pub(crate) struct ServerInfo {
-    pub version: &'static str,
-    pub started_at: OffsetDateTime,
-    pub available_platforms: BTreeSet<PlatformId>,
-    pub bandwidth: Arc<BandwidthTracker>,
-    pub http_requests_total: AtomicU64,
-    pub events_out_total: AtomicU64,
-    pub dropped_events_total: AtomicU64,
+    pub(crate) version: &'static str,
+    pub(crate) started_at: OffsetDateTime,
+    pub(crate) available_platforms: BTreeSet<PlatformId>,
+    pub(crate) bandwidth: Arc<BandwidthTracker>,
+    pub(crate) http_requests_total: AtomicU64,
+    pub(crate) events_out_total: AtomicU64,
+    pub(crate) dropped_events_total: AtomicU64,
 }
 
 impl ServerInfo {

@@ -63,8 +63,8 @@ pub const OVERLAY_CORS_ANY_ORIGIN: Setting<Flag> = Setting::new(
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StoredOrigins {
-    pub origins: Vec<String>,
-    pub unreadable: bool,
+    pub(crate) origins: Vec<String>,
+    pub(crate) unreadable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

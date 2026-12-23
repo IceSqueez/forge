@@ -15,23 +15,23 @@ use super::envelope::{WsErrorCode, WsResponse};
 
 #[derive(Clone)]
 pub(crate) struct Services {
-    pub bus: Arc<dyn EventHistory>,
-    pub bus_adapter: Arc<BusAdapter>,
-    pub actions: Arc<dyn ActionRepo>,
-    pub globals: Arc<dyn GlobalsRepo>,
-    pub user_globals: Arc<dyn UserGlobalsRepo>,
-    pub overlays: Arc<dyn OverlayRepo>,
-    pub auth_state: Arc<AuthState>,
-    pub credentials: Arc<dyn CredentialsRepo>,
-    pub server_info: Arc<ServerInfo>,
-    pub action_engine: Arc<ActionEngineHandle>,
-    pub overlay_root: Arc<std::path::PathBuf>,
+    pub(crate) bus: Arc<dyn EventHistory>,
+    pub(crate) bus_adapter: Arc<BusAdapter>,
+    pub(crate) actions: Arc<dyn ActionRepo>,
+    pub(crate) globals: Arc<dyn GlobalsRepo>,
+    pub(crate) user_globals: Arc<dyn UserGlobalsRepo>,
+    pub(crate) overlays: Arc<dyn OverlayRepo>,
+    pub(crate) auth_state: Arc<AuthState>,
+    pub(crate) credentials: Arc<dyn CredentialsRepo>,
+    pub(crate) server_info: Arc<ServerInfo>,
+    pub(crate) action_engine: Arc<ActionEngineHandle>,
+    pub(crate) overlay_root: Arc<std::path::PathBuf>,
 }
 
 pub(crate) struct Session {
-    pub client: Arc<WsClient>,
-    pub overlay_channel_swap: Mutex<Option<broadcast::Receiver<WsFrame>>>,
-    pub close_after_auth_failure: AtomicBool,
+    pub(crate) client: Arc<WsClient>,
+    pub(crate) overlay_channel_swap: Mutex<Option<broadcast::Receiver<WsFrame>>>,
+    pub(crate) close_after_auth_failure: AtomicBool,
 }
 
 impl Session {
@@ -45,8 +45,8 @@ impl Session {
 }
 
 pub(crate) struct DispatchContext {
-    pub services: Services,
-    pub session: Session,
+    pub(crate) services: Services,
+    pub(crate) session: Session,
 }
 
 pub(super) fn is_authenticated(ctx: &DispatchContext) -> bool {

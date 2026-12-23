@@ -58,15 +58,15 @@ pub(crate) fn detect_from_user_agent(ua: Option<&str>) -> ClientType {
 const NOT_AUTHENTICATED: u64 = u64::MAX;
 
 pub(crate) struct WsClient {
-    pub id: ClientId,
-    pub identification: ArcSwap<String>,
-    pub remote_addr: SocketAddr,
-    pub client_type: ArcSwap<ClientType>,
+    pub(crate) id: ClientId,
+    pub(crate) identification: ArcSwap<String>,
+    pub(crate) remote_addr: SocketAddr,
+    pub(crate) client_type: ArcSwap<ClientType>,
     bearer_generation: AtomicU64,
-    pub connected_at: OffsetDateTime,
-    pub bytes_sent_session: AtomicU64,
+    pub(crate) connected_at: OffsetDateTime,
+    pub(crate) bytes_sent_session: AtomicU64,
     recent_events: Mutex<RateWindow>,
-    pub drop_counter: Arc<AtomicU64>,
+    pub(crate) drop_counter: Arc<AtomicU64>,
 }
 
 impl WsClient {

@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, Serialize)]
 pub struct WireEventFilter {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
+    pub(crate) source: Option<String>,
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
+    pub(crate) kind: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -135,7 +135,7 @@ impl WsResponse {
 
 #[derive(Debug)]
 pub struct WsEnvelope<T> {
-    pub id: Option<serde_json::Value>,
+    pub(crate) id: Option<serde_json::Value>,
     pub inner: T,
 }
 

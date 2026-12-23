@@ -31,7 +31,7 @@ pub enum ClipMediaType {
 }
 
 impl ClipMediaType {
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Wave => WAVE_MEDIA_TYPE,
         }

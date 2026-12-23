@@ -22,7 +22,7 @@ pub(crate) const OVERLAY_CHANNEL_CAP: usize = 64;
 const BUS_CONSUMER: &str = "ws_server";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ClientId(pub(crate) u64);
+pub struct ClientId(pub u64);
 
 impl ClientId {
     pub fn new(raw: u64) -> Self {
@@ -49,13 +49,13 @@ impl fmt::Display for ClientId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EventFilter {
-    pub source: Option<EventSource>,
-    pub kind: Option<String>,
+pub(crate) struct EventFilter {
+    pub(crate) source: Option<EventSource>,
+    pub(crate) kind: Option<String>,
 }
 
 impl EventFilter {
-    pub fn new(source: Option<EventSource>, kind: Option<String>) -> Self {
+    pub(crate) fn new(source: Option<EventSource>, kind: Option<String>) -> Self {
         Self { source, kind }
     }
 
@@ -71,7 +71,7 @@ impl EventFilter {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ClientFilterSet {
-    pub subscriptions: HashSet<EventFilter>,
+    pub(crate) subscriptions: HashSet<EventFilter>,
 }
 
 impl ClientFilterSet {
@@ -91,8 +91,8 @@ pub(crate) enum WsFrame {
 }
 
 pub(crate) struct ClientHandle {
-    pub id: ClientId,
-    pub drop_counter: Arc<AtomicU64>,
+    pub(crate) id: ClientId,
+    pub(crate) drop_counter: Arc<AtomicU64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

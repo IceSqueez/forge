@@ -21,9 +21,6 @@ pub enum ServerError {
     #[error("refusing to bind to {addr}: LAN access is turned off in the server settings")]
     LanBindNotEnabled { addr: String },
 
-    #[error("overlay pages could not be rewritten with the new credentials: {reason}")]
-    OverlayRematerialization { reason: String },
-
     #[error("the overlay token was regenerated but its pages could not be rewritten: {reason}")]
     OverlayRotationIncomplete { token: Secret, reason: String },
 

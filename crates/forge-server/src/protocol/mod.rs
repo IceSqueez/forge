@@ -8,9 +8,8 @@ use crate::delivery::bus_adapter::ClientFilterSet;
 
 use crate::access::policy::RequestAccess;
 pub(crate) use context::{DispatchContext, Services, Session};
-pub(crate) use envelope::merge_payload;
 pub use envelope::{WireEventFilter, WsEnvelope, WsRequest};
-pub(crate) use envelope::{WsErrorCode, WsResponse, serialize_response_frame};
+pub(crate) use envelope::{WsErrorCode, WsResponse, merge_payload, serialize_response_frame};
 pub(crate) use handlers::{
     handle_do_action, handle_get_actions, handle_get_active_viewers, handle_get_events,
     handle_get_global, handle_get_globals, handle_get_info, handle_get_overlay_files,

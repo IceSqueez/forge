@@ -26,10 +26,10 @@ pub const DEFAULT_PORT: u16 = 8081;
 const VALID_BIND_ADDRESSES: &[&str] = &[LOCALHOST_BIND_ADDRESS, LAN_BIND_ADDRESS, "::1", "::"];
 
 #[derive(Clone, Copy, Debug)]
-pub struct ServerTiming {
-    pub request_read_timeout: Duration,
-    pub pre_auth_window: Duration,
-    pub connection_drain_budget: Duration,
+pub(crate) struct ServerTiming {
+    pub(crate) request_read_timeout: Duration,
+    pub(crate) pre_auth_window: Duration,
+    pub(crate) connection_drain_budget: Duration,
 }
 
 impl Default for ServerTiming {
@@ -45,22 +45,22 @@ impl Default for ServerTiming {
 pub struct ServerConfig {
     pub bind_addr: SocketAddr,
     pub overlay_root: PathBuf,
-    pub default_overlay_root: PathBuf,
+    pub(crate) default_overlay_root: PathBuf,
     pub auth_required_for_reads: bool,
     pub overlay_cors_any_origin: bool,
     pub lan_bind_enabled: bool,
     pub additional_origins: Vec<String>,
     pub available_platforms: BTreeSet<PlatformId>,
-    pub settings: Arc<dyn SettingsRepo>,
-    pub credentials: Arc<dyn CredentialsRepo>,
-    pub event_bus: Arc<dyn EventHistory>,
-    pub actions: Arc<dyn ActionRepo>,
-    pub globals: Arc<dyn GlobalsRepo>,
-    pub user_globals: Arc<dyn UserGlobalsRepo>,
-    pub overlays: Arc<dyn OverlayRepo>,
-    pub action_engine: Arc<ActionEngineHandle>,
+    pub(crate) settings: Arc<dyn SettingsRepo>,
+    pub(crate) credentials: Arc<dyn CredentialsRepo>,
+    pub(crate) event_bus: Arc<dyn EventHistory>,
+    pub(crate) actions: Arc<dyn ActionRepo>,
+    pub(crate) globals: Arc<dyn GlobalsRepo>,
+    pub(crate) user_globals: Arc<dyn UserGlobalsRepo>,
+    pub(crate) overlays: Arc<dyn OverlayRepo>,
+    pub(crate) action_engine: Arc<ActionEngineHandle>,
     pub delivery_hub: Option<DeliveryHub>,
-    pub timing: ServerTiming,
+    pub(crate) timing: ServerTiming,
 }
 
 impl ServerConfig {

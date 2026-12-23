@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwapOption;
 use forge_storage::{
-    ActionRepo, CatalogChanges, CatalogRevision, DataProvider, StorageError, TriggerInstanceRepo,
+    ActionRepo, CatalogChanges, CatalogRevision, StorageError, TriggerInstanceRepo,
 };
 use forge_types::{Action, ActionId, TriggerInstance};
 use tokio::sync::Mutex;
@@ -107,14 +107,6 @@ impl Catalog {
             built: ArcSwapOption::empty(),
             rebuild: Mutex::new(()),
         })
-    }
-
-    pub fn from_provider(provider: &dyn DataProvider) -> Arc<Self> {
-        Self::new(
-            provider.action_repo(),
-            provider.trigger_instance_repo(),
-            provider.catalog_revision(),
-        )
     }
 
     pub async fn current(&self) -> Result<Arc<CatalogSnapshot>, StorageError> {

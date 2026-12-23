@@ -449,7 +449,10 @@ pub(crate) fn held_queue_scheduler(
     queue: forge_types::Queue,
 ) -> forge_runtime::QueueSchedulerHandle {
     rt.block_on(async {
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
         let id = queue.id;
         let scheduler = forge_runtime::QueueScheduler::spawn(engine, bus, vec![queue]);
@@ -1157,7 +1160,12 @@ where
 }
 
 pub(crate) fn quiet_bus(rt: &tokio::runtime::Runtime) -> Arc<EventBus> {
-    rt.block_on(async { EventBus::new(Arc::new(StubEventLog)) })
+    rt.block_on(async {
+        EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        )
+    })
 }
 
 pub(crate) type LiveAliases = forge_speak_queue::SpeakQueueHandle;

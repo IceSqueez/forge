@@ -33,7 +33,10 @@ pub(crate) fn actions_deps(rt: &tokio::runtime::Runtime, repos: ActionsRepos) ->
         Arc::clone(&repos.triggers),
     ));
     let (bus, scheduler) = rt.block_on(async {
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let engine = stub_action_engine(Arc::clone(&bus));
         let scheduler = QueueScheduler::spawn(engine, Arc::clone(&bus), Vec::new());
         (bus, scheduler)

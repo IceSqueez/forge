@@ -1416,7 +1416,10 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
             .await
             .map(|backend| Arc::new(backend) as Arc<dyn DataProvider>);
     let backend = Arc::clone(&*sandbox);
-    let bus = EventBus::new(Arc::new(forge_runtime::NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(forge_runtime::NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let latest_values = forge_runtime::LatestValues::load(
         backend.latest_value_repo(),
         publisher(&bus),

@@ -5,7 +5,7 @@ use forge_registry::{
     ProducedVariable, RunContext, StepCatalogEntry, StepExposure, StepTimer, SubActionCategory,
     SubActionIo, SubActionRunner, TypedField, VariableField,
 };
-use forge_script::{BoundExpression, EngineConfig, MathEvaluator};
+use forge_script::{BoundExpression, EngineConfig, EvaluatorSetup, MathEvaluator};
 use forge_types::{
     ArgStack, MessageRef, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant,
 };
@@ -103,9 +103,12 @@ impl Default for CoreMathEvaluateRunner {
 impl CoreMathEvaluateRunner {
     pub fn new() -> Self {
         Self {
-            evaluator: MathEvaluator::with_config(EngineConfig {
-                op_limit: EXPRESSION_OP_LIMIT,
-                wall_time_ms: EXPRESSION_WALL_TIME_MS,
+            evaluator: MathEvaluator::new(EvaluatorSetup {
+                config: EngineConfig {
+                    op_limit: EXPRESSION_OP_LIMIT,
+                    wall_time_ms: EXPRESSION_WALL_TIME_MS,
+                },
+                ..EvaluatorSetup::default()
             }),
         }
     }

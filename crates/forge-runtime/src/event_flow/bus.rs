@@ -3,9 +3,7 @@ use crate::delivery::{
     CriticalSink, CriticalSinks, CriticalSubscription, EVENT_LOG, LaneTable, UNNAMED_OBSERVER,
 };
 use crate::error::RuntimeError;
-use crate::event_flow::delivery_loss::{
-    ConsumerLoss, ConsumerLossCounters, DeliveryTier, LossLedger, LossWatch,
-};
+use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier, LossLedger, LossWatch};
 use crate::event_flow::event_log_writer::EventLogSink;
 use crate::event_flow::event_ring::EventRing;
 use crate::event_flow::persist_batch::{BarrierAck, BatchPolicy, FlushTicket, run_batched};
@@ -117,6 +115,12 @@ impl Drop for LineageHold<'_> {
     }
 }
 
+#[derive(Default)]
+pub struct EventBusConfig {
+    pub config: Config,
+    pub stamps: Vec<Box<dyn EventStamp>>,
+}
+
 impl EventObserver for EventBus {
     fn observe(&self, consumer: &'static str) -> EventSubscription {
         self.subscribe_observer(consumer)
@@ -124,26 +128,8 @@ impl EventObserver for EventBus {
 }
 
 impl EventBus {
-    pub fn new(event_log: Arc<dyn EventLogRepo>) -> Arc<Self> {
-        Self::with_config(event_log, &Config::default())
-    }
-
-    pub fn with_stamps(
-        event_log: Arc<dyn EventLogRepo>,
-        stamps: Vec<Box<dyn EventStamp>>,
-    ) -> Arc<Self> {
-        Self::build(event_log, &Config::default(), stamps)
-    }
-
-    pub fn with_config(event_log: Arc<dyn EventLogRepo>, config: &Config) -> Arc<Self> {
-        Self::build(event_log, config, Vec::new())
-    }
-
-    fn build(
-        event_log: Arc<dyn EventLogRepo>,
-        config: &Config,
-        stamps: Vec<Box<dyn EventStamp>>,
-    ) -> Arc<Self> {
+    pub fn new(event_log: Arc<dyn EventLogRepo>, setup: EventBusConfig) -> Arc<Self> {
+        let EventBusConfig { config, stamps } = setup;
         Arc::new(Self {
             observers: EventChannel::new(config.bus_observer_capacity),
             ring: Mutex::new(EventRing::new(config.bus_ring_retention)),
@@ -154,7 +140,7 @@ impl EventBus {
             bulk_capacity: config.critical_bulk_capacity,
             total_published: AtomicU64::new(0),
             event_log,
-            batch_policy: BatchPolicy::from_config(config),
+            batch_policy: BatchPolicy::from_config(&config),
             run_history_capacity: config.run_history_capacity.max(1),
             flush_stop: watch::channel(false).0,
             flush_abandon: watch::channel(false).0,
@@ -251,7 +237,8 @@ impl EventBus {
         )
     }
 
-    pub fn loss_report(&self) -> Vec<ConsumerLoss> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn loss_report(&self) -> Vec<crate::ConsumerLoss> {
         self.loss.report()
     }
 

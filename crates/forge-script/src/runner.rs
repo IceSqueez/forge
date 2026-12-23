@@ -13,7 +13,9 @@ use forge_types::{
 use crate::contract::build_scope_for_contract;
 use crate::globals_port::ScriptGlobals;
 use crate::schedule::ActionScheduler;
-use crate::{Engine, EngineConfig, ForgeApi, ScriptHttpClient, ScriptHttpConfig, SpeakRequester};
+use crate::{
+    Engine, EngineConfig, EngineSetup, ForgeApi, ScriptHttpClient, ScriptHttpConfig, SpeakRequester,
+};
 
 #[derive(Debug, Clone)]
 pub struct RunResult {
@@ -132,7 +134,14 @@ impl ScriptSession {
             api = api.with_action_scheduler(scheduler);
         }
         let error_count = api.error_count_handle();
-        Ok((Engine::with_api(engine_config, api), error_count))
+        Ok((
+            Engine::new(EngineSetup {
+                config: engine_config,
+                api: Some(api),
+                ..EngineSetup::default()
+            }),
+            error_count,
+        ))
     }
 }
 

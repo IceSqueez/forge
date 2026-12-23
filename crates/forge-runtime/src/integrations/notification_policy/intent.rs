@@ -26,6 +26,7 @@ impl NotificationIntents {
         self.0.recv().await
     }
 
+    #[cfg(test)]
     pub fn try_next(&mut self) -> Option<NotificationIntent> {
         self.0.try_recv().ok()
     }

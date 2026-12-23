@@ -443,7 +443,10 @@ pub(crate) fn app_state_over(
     credentials: Arc<dyn CredentialsRepo>,
     dp: Arc<dyn DataProvider>,
 ) -> AppState {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let bus_adapter = BusAdapter::new(bus.clone());
     bus_adapter.spawn();
     let action_engine = test_engine(&bus, &*dp);
@@ -479,7 +482,10 @@ pub(crate) fn server_config(
     credentials: Arc<dyn CredentialsRepo>,
     dp: Arc<dyn DataProvider>,
 ) -> ServerConfig {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let action_engine = test_engine(&bus, &*dp);
     ServerConfig::new(
         PathBuf::new(),
@@ -524,7 +530,10 @@ pub(crate) fn dispatch_ctx(
     dp: Arc<dyn DataProvider>,
     auth_required_for_reads: bool,
 ) -> DispatchContext {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let bus_adapter = BusAdapter::new(bus.clone());
     let client = Arc::new(WsClient::new(
         bus_adapter.allocate_client_id(),
@@ -538,7 +547,10 @@ pub(crate) async fn registered_dispatch_ctx(
     dp: Arc<dyn DataProvider>,
     auth_required_for_reads: bool,
 ) -> DispatchContext {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let bus_adapter = BusAdapter::new(bus.clone());
     let (handle, _rx) = bus_adapter
         .register_client(ClientFilterSet::new(HashSet::new()))

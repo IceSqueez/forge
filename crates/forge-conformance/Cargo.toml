@@ -29,6 +29,7 @@ forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-net = { path = "../forge-net", features = ["test-support"] }
 forge-overlay = { path = "../forge-overlay" }
 forge-platform-core = { path = "../forge-platform-core" }
+forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-speech-types = { path = "../forge-speech-types" }
 forge-storage = { path = "../forge-storage", features = ["test-mocks", "settings-test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }

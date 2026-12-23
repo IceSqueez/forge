@@ -92,7 +92,7 @@ impl RuntimeWiring {
         if script_speech.is_none() {
             tracing::warn!("no speak dispatcher available; scripts cannot speak");
         }
-        let scripts = Arc::new(ScriptCatalog::with_parts(ScriptApiDeps {
+        let scripts = Arc::new(ScriptCatalog::new(ScriptApiDeps {
             speak_requester: script_speech,
             latest_values: Some(Arc::clone(&latest)),
             scheduling: Some(ScriptScheduling::new(
@@ -215,7 +215,11 @@ impl RuntimeWiring {
         let stored_queues = load_queues(provider.as_ref()).await;
         let queues_loaded = stored_queues.is_some();
 
-        let catalog = Catalog::from_provider(provider.as_ref());
+        let catalog = Catalog::new(
+            provider.action_repo(),
+            provider.trigger_instance_repo(),
+            provider.catalog_revision(),
+        );
         let action_engine = spawn_action_engine(crate::ActionEngineParts {
             bus: Arc::clone(&bus),
             catalog: Arc::clone(&catalog),

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_events::{
-    Event, EventPublisher, EventSource, RunOutcome, SubActionDone, SubActionRun, TypedEvent,
+    EventPublisher, EventSource, RunOutcome, SubActionDone, SubActionRun, TypedEvent,
 };
 use forge_registry::{
     CancelSignal, ChainExecutor, ChainSignal, ChildChainOutcome, ControlCell, ControlSignal,
@@ -21,7 +21,7 @@ use tracing::warn;
 use crate::Config;
 use crate::core_messages;
 use crate::engine::condition::ConditionGate;
-use crate::event_flow::bus::{EventBus, LineageHold};
+use crate::event_flow::bus::EventBus;
 use crate::integrations::integration_gate::{IntegrationGate, run_gated_step, step_owner};
 use crate::services::date_names::DateNamesHandle;
 
@@ -191,8 +191,7 @@ fn pick_steps_with(action: &Action, rng: &mut impl RngExt) -> Vec<SubActionStep>
 
 pub struct ChainEngine {
     registry: Arc<SubActionRegistry>,
-    publisher: Arc<dyn EventPublisher>,
-    lineage: Option<Arc<EventBus>>,
+    bus: Arc<EventBus>,
     gate: Arc<ConditionGate>,
     integrations: IntegrationGate,
     date_names: DateNamesHandle,
@@ -214,42 +213,18 @@ pub struct ChainRun {
 impl ChainEngine {
     pub fn new(
         registry: Arc<SubActionRegistry>,
-        publisher: Arc<dyn EventPublisher>,
-        gate: Arc<ConditionGate>,
-        date_names: DateNamesHandle,
-        config: Config,
-    ) -> Self {
-        Self {
-            registry,
-            publisher,
-            lineage: None,
-            gate,
-            integrations: IntegrationGate::new(),
-            date_names,
-            config,
-        }
-    }
-
-    pub(crate) fn on_bus(
-        registry: Arc<SubActionRegistry>,
         bus: Arc<EventBus>,
         gate: Arc<ConditionGate>,
         date_names: DateNamesHandle,
         config: Config,
     ) -> Self {
         Self {
-            lineage: Some(Arc::clone(&bus)),
-            ..Self::new(registry, bus, gate, date_names, config)
-        }
-    }
-
-    fn publish_step_run(&self, run_event: Event) -> Option<LineageHold<'_>> {
-        match self.lineage.as_deref() {
-            Some(bus) => Some(bus.publish_held(run_event)),
-            None => {
-                self.publisher.publish(run_event);
-                None
-            }
+            registry,
+            bus,
+            gate,
+            integrations: IntegrationGate::new(),
+            date_names,
+            config,
         }
     }
 
@@ -295,6 +270,7 @@ impl ChainEngine {
             .await
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn run_sequential(
         self: &Arc<Self>,
         steps: &[SubActionStep],
@@ -415,7 +391,7 @@ impl ChainEngine {
         parent_event_id: EventId,
     ) -> SubActionTelemetry {
         telemetry.args_in = capture_args_in(&self.registry, step, scope);
-        publish_subaction_done(self.publisher.as_ref(), parent_event_id, index, &telemetry);
+        publish_subaction_done(self.bus.as_ref(), parent_event_id, index, &telemetry);
         telemetry
     }
 
@@ -435,13 +411,13 @@ impl ChainEngine {
         }
         .into_event(EventSource::Core, Some(drive.parent_event_id));
         let run_event_id = run_event.id;
-        let _step_lineage = self.publish_step_run(run_event);
+        let _step_lineage = self.bus.publish_held(run_event);
 
         let run_ctx = RunContext {
             arg_stack: current,
             index,
             parent_event_id: run_event_id,
-            publisher: self.publisher.as_ref(),
+            publisher: self.bus.as_ref(),
             executor: drive.executor,
             cancel: drive.cancel.clone(),
             control: drive.control.clone(),
@@ -473,7 +449,7 @@ impl ChainEngine {
 
         tel.args_in = args_in;
         tel.produced = produced;
-        publish_subaction_done(self.publisher.as_ref(), run_event_id, index, &tel);
+        publish_subaction_done(self.bus.as_ref(), run_event_id, index, &tel);
 
         let failure = tel.outcome.failure_reason();
         telemetry.push(tel);

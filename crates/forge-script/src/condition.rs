@@ -3,7 +3,7 @@ use crate::error::ScriptError;
 use rhai::Dynamic;
 
 use crate::arg_binding::BoundExpression;
-use crate::engine::{EngineConfig, budgeted_sandbox, map_eval_error};
+use crate::engine::{EngineConfig, EvaluatorSetup, budgeted_sandbox, map_eval_error};
 use crate::script_thread::on_script_stack;
 use crate::wall_budget::SandboxClock;
 
@@ -14,11 +14,8 @@ pub struct ConditionEvaluator {
 }
 
 impl ConditionEvaluator {
-    pub fn with_config(config: EngineConfig) -> Self {
-        Self::on_clock(config, SandboxClock::default())
-    }
-
-    pub(crate) fn on_clock(config: EngineConfig, clock: SandboxClock) -> Self {
+    pub fn new(setup: EvaluatorSetup) -> Self {
+        let EvaluatorSetup { config, clock } = setup;
         Self { config, clock }
     }
 

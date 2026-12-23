@@ -292,7 +292,10 @@ mod unsaved_work {
         let rt = runtime();
         let bus = {
             let _entered = rt.enter();
-            EventBus::new(Arc::new(StubEventLog))
+            EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            )
         };
         let mut actions = forge_storage::MockActionRepo::new();
         actions.expect_list().returning(|| {
@@ -308,7 +311,7 @@ mod unsaved_work {
         let view = cx.new(|cx| {
             ScriptEditorView::new(
                 backend,
-                Arc::new(ScriptCatalog::new()),
+                Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
                 bus,
                 Arc::new(NothingDisabled),
                 handle,
@@ -340,14 +343,17 @@ mod unsaved_work {
             let rt = runtime();
             let bus = {
                 let _entered = rt.enter();
-                EventBus::new(Arc::new(StubEventLog))
+                EventBus::new(
+                    Arc::new(StubEventLog),
+                    forge_runtime::EventBusConfig::default(),
+                )
             };
             let backend = test_backend_with_scripts(Arc::new(repo(store))).with_stub_actions();
             let handle = rt.handle().clone();
             let view = cx.new(|cx| {
                 ScriptEditorView::new(
                     backend,
-                    Arc::new(ScriptCatalog::new()),
+                    Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
                     bus,
                     Arc::new(NothingDisabled),
                     handle,
@@ -716,11 +722,14 @@ mod lifecycle {
                 }])
                 .referenced_by(OLD_NAME, uses),
             );
-            let registry = Arc::new(ScriptCatalog::new());
+            let registry = Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default()));
             rt.block_on(registry.load_all(scripts.as_ref())).unwrap();
             let bus = {
                 let _entered = rt.enter();
-                EventBus::new(Arc::new(StubEventLog))
+                EventBus::new(
+                    Arc::new(StubEventLog),
+                    forge_runtime::EventBusConfig::default(),
+                )
             };
             let backend = test_backend_with_scripts(Arc::clone(&scripts) as Arc<dyn ScriptRepo>)
                 .with_stub_actions();

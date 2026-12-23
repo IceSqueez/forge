@@ -25,6 +25,7 @@ pub struct ScriptCatalog {
     scheduling: Option<ScriptScheduling>,
 }
 
+#[derive(Default)]
 pub struct ScriptApiDeps {
     pub speak_requester: Option<Arc<dyn SpeakRequester>>,
     pub latest_values: Option<Arc<dyn LatestValueReader>>,
@@ -32,16 +33,7 @@ pub struct ScriptApiDeps {
 }
 
 impl ScriptCatalog {
-    pub fn new() -> Self {
-        Self {
-            by_name: RwLock::new(HashMap::new()),
-            speak_requester: None,
-            latest_values: None,
-            scheduling: None,
-        }
-    }
-
-    pub fn with_parts(parts: ScriptApiDeps) -> Self {
+    pub fn new(parts: ScriptApiDeps) -> Self {
         let ScriptApiDeps {
             speak_requester,
             latest_values,

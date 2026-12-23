@@ -846,6 +846,7 @@ impl OverlayServiceHandle {
         });
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn pending_shows(&self, id: &OverlayId) -> usize {
         self.inner.shows.depth(id)
     }

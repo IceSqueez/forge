@@ -69,7 +69,7 @@ pub struct ForgeApi {
     latest: Option<Arc<dyn LatestValueReader>>,
     scheduler: Option<Arc<dyn ActionScheduler>>,
     pub deadline: Instant,
-    clock: SandboxClock,
+    pub(crate) clock: SandboxClock,
 }
 
 impl ForgeApi {
@@ -93,11 +93,6 @@ impl ForgeApi {
             deadline,
             clock: SandboxClock::default(),
         }
-    }
-
-    pub(crate) fn on_clock(mut self, clock: SandboxClock) -> Self {
-        self.clock = clock;
-        self
     }
 
     pub(crate) fn with_script_id(mut self, script_id: ScriptId) -> Self {

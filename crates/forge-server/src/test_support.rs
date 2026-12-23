@@ -79,7 +79,10 @@ impl ServerDeps {
     }
 
     pub fn build(self) -> ServerConfig {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let engine = Arc::new(spawn_action_engine(forge_runtime::ActionEngineParts {
             bus: Arc::clone(&bus),
             catalog: Catalog::new(

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use forge_events::EventPublisher;
 use forge_net::TaskOwner;
 use forge_runtime::{
-    EventBus, EventStamp, FirstChatLedger, LatestValues, NotificationPreferences,
+    EventBus, EventBusConfig, EventStamp, FirstChatLedger, LatestValues, NotificationPreferences,
     spawn_chat_history_persistence, spawn_event_log_bridge, spawn_latest_projector,
     spawn_notification_policy, spawn_viewer_tracker,
 };
@@ -31,7 +31,13 @@ pub(crate) async fn build_core(
             Vec::new()
         }
     };
-    let bus = EventBus::with_stamps(backend.event_log_repo(), stamps);
+    let bus = EventBus::new(
+        backend.event_log_repo(),
+        EventBusConfig {
+            stamps,
+            ..EventBusConfig::default()
+        },
+    );
     EventBus::spawn_flush_task(Arc::clone(&bus));
     let services = TaskOwner::new();
     spawn_event_log_bridge(Arc::clone(&bus), &services);

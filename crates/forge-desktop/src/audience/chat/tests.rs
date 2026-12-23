@@ -252,7 +252,10 @@ pub(super) fn new_view(
     let home_stats = cx.new(|_| HomeStats::new());
     let mut viewers = MockViewerRepo::new();
     viewers.expect_get().returning(|_, _| Ok(None));
-    let engine = crate::test_support::stub_action_engine(EventBus::new(Arc::new(StubEventLog)));
+    let engine = crate::test_support::stub_action_engine(EventBus::new(
+        Arc::new(StubEventLog),
+        forge_runtime::EventBusConfig::default(),
+    ));
     ChatView::new(
         feed,
         home_stats,

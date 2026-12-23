@@ -195,7 +195,7 @@ impl ActionEngine {
         let (quick_tx, quick_rx) = mpsc::channel(QUICK_ACTION_INTAKE_CAPACITY);
         let tasks = TaskOwner::new();
         let gate = Arc::new(crate::engine::condition::ConditionGate::new(&config));
-        let chain_engine = Arc::new(ChainEngine::on_bus(
+        let chain_engine = Arc::new(ChainEngine::new(
             Arc::clone(&sub_action_registry),
             Arc::clone(&bus),
             gate,

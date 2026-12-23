@@ -436,7 +436,10 @@ mod quick_action_bridge {
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         });
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
         let (backend, _writes) = test_backend();
         let view = cx.new(|cx| {
@@ -950,7 +953,10 @@ mod quick_action_bridge {
         object.control = Some(Arc::new(LiveControl));
         let view = open_detail(cx, &rt, object);
         let (backend, _writes) = test_backend();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let bot = crate::test_support::default_twitch_bot(
             backend.credentials_repo(),
             bus as Arc<dyn EventPublisher>,
@@ -1640,7 +1646,10 @@ mod sign_out {
         let (backend, _writes) = crate::test_support::test_backend();
         let bot = crate::test_support::default_twitch_bot(
             backend.credentials_repo(),
-            EventBus::new(Arc::new(crate::test_support::StubEventLog)) as Arc<dyn EventPublisher>,
+            EventBus::new(
+                Arc::new(crate::test_support::StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            ) as Arc<dyn EventPublisher>,
         );
         let presence =
             cx.new(|_| crate::integrations::twitch_bot_presence::TwitchBotPresence::new());

@@ -172,7 +172,10 @@ pub(crate) fn engine_with(registry: SubActionRegistry) -> ActionEngineHandle {
     let mut history = MockHistoryRepo::new();
     history.expect_save().returning(|_| Ok(()));
     spawn_action_engine(forge_runtime::ActionEngineParts {
-        bus: EventBus::new(Arc::new(StubEventLog)),
+        bus: EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        ),
         catalog: crate::test_support::stub_catalog(),
         actions: Arc::new(StubActions),
         history: Arc::new(history),
@@ -655,7 +658,10 @@ fn a_burst_of_ban_events_relists_the_platform_once_after_the_quiet_debounce(
     cx: &mut TestAppContext,
 ) {
     let rt = runtime();
-    let bus = EventBus::new(Arc::new(StubEventLog));
+    let bus = EventBus::new(
+        Arc::new(StubEventLog),
+        forge_runtime::EventBusConfig::default(),
+    );
     let twitch = FakeBans::answering(Vec::new());
     let mut mount = Mount::over(registry_with(&[(
         PlatformId::Twitch.integration_id(),
@@ -687,7 +693,10 @@ fn a_burst_of_ban_events_relists_the_platform_once_after_the_quiet_debounce(
 #[gpui::test]
 fn events_that_are_not_twitch_ban_changes_never_relist_twitch(cx: &mut TestAppContext) {
     let rt = runtime();
-    let bus = EventBus::new(Arc::new(StubEventLog));
+    let bus = EventBus::new(
+        Arc::new(StubEventLog),
+        forge_runtime::EventBusConfig::default(),
+    );
     let twitch = FakeBans::answering(Vec::new());
     let mut mount = Mount::over(registry_with(&[(
         PlatformId::Twitch.integration_id(),
@@ -710,7 +719,10 @@ fn an_erasure_drops_that_platforms_listed_bans_and_leaves_other_platforms_alone(
     cx: &mut TestAppContext,
 ) {
     let rt = runtime();
-    let bus = EventBus::new(Arc::new(StubEventLog));
+    let bus = EventBus::new(
+        Arc::new(StubEventLog),
+        forge_runtime::EventBusConfig::default(),
+    );
     let twitch = FakeBans::answering(vec![
         outcome(&["1", "2"], Some("p2")),
         outcome(&["3"], None),
@@ -978,7 +990,10 @@ fn with_bus(
     rt: &tokio::runtime::Runtime,
     sources: &[(IntegrationId, Option<Arc<FakeBans>>)],
 ) -> (Entity<BannedPanel>, Arc<EventBus>) {
-    let bus = EventBus::new(Arc::new(StubEventLog));
+    let bus = EventBus::new(
+        Arc::new(StubEventLog),
+        forge_runtime::EventBusConfig::default(),
+    );
     let mut mount = Mount::over(registry_with(sources));
     mount.bus = Some(Arc::clone(&bus));
     (mount.open(cx, rt), bus)

@@ -36,6 +36,19 @@ impl EngineConfig {
     }
 }
 
+#[derive(Default)]
+pub struct EngineSetup {
+    pub config: EngineConfig,
+    pub api: Option<ForgeApi>,
+    pub clock: SandboxClock,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EvaluatorSetup {
+    pub config: EngineConfig,
+    pub clock: SandboxClock,
+}
+
 pub struct Engine {
     config: EngineConfig,
     inner: rhai::Engine,
@@ -74,28 +87,18 @@ pub(crate) fn budgeted_sandbox(
 }
 
 impl Engine {
-    pub fn with_config(cfg: EngineConfig) -> Self {
-        Self::on_clock(cfg, SandboxClock::default())
-    }
-
-    pub(crate) fn on_clock(cfg: EngineConfig, clock: SandboxClock) -> Self {
-        let (inner, budget) = budgeted_sandbox(&cfg, clock);
+    pub fn new(setup: EngineSetup) -> Self {
+        let EngineSetup { config, api, clock } = setup;
+        let (mut inner, budget) = budgeted_sandbox(&config, clock.clone());
+        if let Some(mut api) = api {
+            api.clock = clock;
+            inner.register_static_module("forge", api.into_module());
+        }
         Self {
-            config: cfg,
+            config,
             inner,
             budget,
         }
-    }
-
-    pub fn with_api(cfg: EngineConfig, api: ForgeApi) -> Self {
-        Self::with_api_on_clock(cfg, api, SandboxClock::default())
-    }
-
-    pub(crate) fn with_api_on_clock(cfg: EngineConfig, api: ForgeApi, clock: SandboxClock) -> Self {
-        let mut this = Self::on_clock(cfg, clock.clone());
-        this.inner
-            .register_static_module("forge", api.on_clock(clock).into_module());
-        this
     }
 
     #[cfg(any(test, feature = "test-support"))]

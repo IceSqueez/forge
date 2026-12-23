@@ -36,7 +36,7 @@ impl OverlayFrameSink for NoPages {
 pub(crate) async fn frozen_core_runtime() -> (FrozenRuntime, Sandboxed<Arc<SqliteBackend>>) {
     let backend = sandboxed_backend().await.map(Arc::new);
     let provider = Arc::clone(&*backend) as Arc<dyn DataProvider>;
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
     let latest_values = LatestValues::load(
         provider.latest_value_repo(),
         Arc::clone(&bus) as Arc<dyn EventPublisher>,

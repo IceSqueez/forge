@@ -1,7 +1,6 @@
 use forge_types::{Action, QueueId, SubActionConfig, TriggerConfig, TriggerInstance, Variant};
 
 use crate::error::RegistryError;
-use crate::form::FormField;
 use crate::references::catalog::ReferenceCatalog;
 use crate::references::listing::ConfigReference;
 use crate::references::namespace::InternalNamespace;
@@ -28,9 +27,10 @@ impl ReferenceCatalog<'_> {
         apply(&listing.references, config, remap)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn rewrite_field_config(
         &self,
-        fields: &[FormField],
+        fields: &[crate::FormField],
         config: &mut SubActionConfig,
         remap: &ReferenceRemap,
     ) -> usize {

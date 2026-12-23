@@ -1,7 +1,7 @@
 use crate::error::RuntimeError;
 use std::cmp::Ordering;
 
-use forge_script::{BoundExpression, ConditionEvaluator, EngineConfig};
+use forge_script::{BoundExpression, ConditionEvaluator, EngineConfig, EvaluatorSetup};
 use forge_types::ArgStack;
 
 use crate::config::Config;
@@ -17,7 +17,10 @@ impl ConditionGate {
             wall_time_ms: config.condition_wall_time_ms,
         };
         Self {
-            evaluator: ConditionEvaluator::with_config(cfg),
+            evaluator: ConditionEvaluator::new(EvaluatorSetup {
+                config: cfg,
+                ..EvaluatorSetup::default()
+            }),
         }
     }
 

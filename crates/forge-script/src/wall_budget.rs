@@ -6,7 +6,7 @@ use forge_types::{MonotonicClock, RecoverMutex, SystemMonotonicClock};
 use rhai::Dynamic;
 
 #[derive(Clone)]
-pub(crate) struct SandboxClock(Arc<dyn MonotonicClock + Send + Sync>);
+pub struct SandboxClock(Arc<dyn MonotonicClock + Send + Sync>);
 
 impl SandboxClock {
     pub(crate) fn new(clock: Arc<dyn MonotonicClock + Send + Sync>) -> Self {

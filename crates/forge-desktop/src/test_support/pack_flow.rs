@@ -71,7 +71,10 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
         let mut kinds = OverlayKindRegistry::new();
         register_builtin_kinds(&mut kinds).unwrap();
         let kinds = Arc::new(kinds);
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let overlays = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
             date_names: forge_runtime::DateNamesHandle::default(),
@@ -99,7 +102,7 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
                 overlays,
                 overlay_samples: Arc::new(crate::test_support::NeutralOverlaySamples),
                 scheduler,
-                scripts: Arc::new(ScriptCatalog::new()),
+                scripts: Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
                 rt_handle: rt.handle().clone(),
             },
             dir,

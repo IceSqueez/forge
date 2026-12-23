@@ -178,6 +178,7 @@ impl ShowSequencer {
         Ok(ShowTicket(ticket))
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn depth(&self, id: &OverlayId) -> usize {
         self.lanes
             .lock_recover()

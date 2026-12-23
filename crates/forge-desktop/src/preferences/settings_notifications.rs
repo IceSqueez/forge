@@ -299,8 +299,8 @@ impl Render for SettingsNotificationsView {
 mod tests {
     use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
     use forge_components::{Density, Presentation, ThemeId, Toasts};
-    use forge_runtime::settings::{ACTION_FAILURE_OS_NOTICE, CONNECTION_LOSS_SOUND};
     use forge_runtime::spawn_notification_policy;
+    use forge_runtime::{ACTION_FAILURE_OS_NOTICE, CONNECTION_LOSS_SOUND};
     use forge_storage::Language;
     use forge_storage::test_support::MemorySettings;
     use gpui::{AppContext, Entity, TestAppContext};

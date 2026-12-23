@@ -511,10 +511,10 @@ mod tests {
         observer_capacity: usize,
         ring_retention: usize,
     ) -> Arc<EventBus> {
-        let config = Config {
+        let config = BusTunables {
             bus_observer_capacity: observer_capacity,
             bus_ring_retention: ring_retention,
-            ..Config::default()
+            ..BusTunables::default()
         };
         EventBus::new(
             event_log,
@@ -1204,9 +1204,9 @@ mod tests {
 
     #[tokio::test]
     async fn watch_loss_wakes_with_the_totals_of_a_critical_consumer_that_dropped() {
-        let config = Config {
+        let config = BusTunables {
             critical_bulk_capacity: 1,
-            ..Config::default()
+            ..BusTunables::default()
         };
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),

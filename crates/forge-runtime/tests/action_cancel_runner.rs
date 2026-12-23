@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use forge_registry::{RunContext, SubActionRegistry, SubActionRunner};
 use forge_runtime::{
-    ActionCancelRegistry, ConditionGate, Config, EventBus, ExecutionRequest, NullEventLogRepo,
-    spawn_action_engine,
+    ActionCancelRegistry, ConditionGate, EngineTunables, EventBus, ExecutionRequest,
+    NullEventLogRepo, spawn_action_engine,
 };
 use forge_runtime::{
     CoreActionCancelRunner, CoreActionRunRunner, CoreArgsSetRunner, CoreLogicIfThenElseRunner,
@@ -101,7 +101,7 @@ async fn cancel_runner_aborts_a_live_in_flight_execution() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
 
     let target = ActionId::new();
@@ -172,7 +172,7 @@ async fn cancel_guard_deregisters_after_a_run_completes() {
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
 
     let id = ActionId::new();
@@ -281,7 +281,7 @@ fn interrupted_composites() -> [(&'static str, SubActionStep); 3] {
 #[tokio::test]
 async fn a_run_cancelled_inside_a_composite_step_is_recorded_as_cancelled() {
     let (dp, _media) = make_dp().await;
-    let config = Config::default();
+    let config = EngineTunables::default();
     let gate = Arc::new(ConditionGate::new(&config));
     let mut reg = SubActionRegistry::new();
     reg.register(Box::new(CancelsItsRunRunner)).unwrap();
@@ -310,7 +310,7 @@ async fn a_run_cancelled_inside_a_composite_step_is_recorded_as_cancelled() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
     let child = ActionId::new();
     dp.action_repo()

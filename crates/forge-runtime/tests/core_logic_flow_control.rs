@@ -9,7 +9,7 @@ use forge_events::test_support::NullPublisher;
 use std::sync::Arc;
 
 use forge_registry::{CancelSignal, ChainSignal, RunContext, SubActionRegistry, SubActionRunner};
-use forge_runtime::{ChainEngine, ChainRun, ConditionGate, Config};
+use forge_runtime::{ChainEngine, ChainRun, ConditionGate, EngineTunables};
 use forge_runtime::{
     CoreArgsSetRunner, CoreLogicBreakLoopRunner, CoreLogicContinueLoopRunner,
     CoreLogicIfThenElseRunner, CoreLogicLoopRunner, CoreLogicStopRunner, CoreLogicSwitchCaseRunner,
@@ -17,9 +17,9 @@ use forge_runtime::{
 use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, SubActionStep, Variant};
 
 fn engine() -> Arc<ChainEngine> {
-    let config = Config {
+    let config = EngineTunables {
         condition_wall_time_ms: 30_000,
-        ..Config::default()
+        ..EngineTunables::default()
     };
     let gate = Arc::new(ConditionGate::new(&config));
     let mut reg = SubActionRegistry::new();
@@ -429,7 +429,7 @@ async fn loop_names_why_it_ended_for_every_early_exit() {
 
 #[tokio::test]
 async fn a_loop_entered_after_the_run_was_cancelled_exits_as_cancelled_without_iterating() {
-    let config = Config::default();
+    let config = EngineTunables::default();
     let runner = CoreLogicLoopRunner::new(Arc::new(ConditionGate::new(&config)));
     let stack = ArgStack::new();
     let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);

@@ -80,7 +80,7 @@ async fn rig() -> Rig {
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::clone(&cancel),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
     let sched = QueueScheduler::spawn(
         engine,

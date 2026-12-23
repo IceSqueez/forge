@@ -63,7 +63,7 @@ async fn fixed_clock_runtime(dp: Arc<dyn DataProvider>) -> FrozenRuntime {
     );
     common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
         date_names: forge_runtime::DateNamesHandle::default(),
         clock: Arc::new(FixedClock),
         ..common::wiring_parts(dp, bus).await

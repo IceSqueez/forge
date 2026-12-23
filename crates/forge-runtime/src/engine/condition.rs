@@ -168,15 +168,15 @@ mod tests {
     use super::*;
     use forge_script::ScriptError;
 
-    fn unhurried() -> Config {
-        Config {
+    fn unhurried() -> EngineTunables {
+        EngineTunables {
             condition_wall_time_ms: 30_000,
-            ..Config::default()
+            ..EngineTunables::default()
         }
     }
 
     fn gate_with(op_limit: u64, wall_time_ms: u64) -> ConditionGate {
-        ConditionGate::new(&Config {
+        ConditionGate::new(&EngineTunables {
             max_nesting_depth: 32,
             condition_op_limit: op_limit,
             condition_wall_time_ms: wall_time_ms,

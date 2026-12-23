@@ -166,7 +166,7 @@ impl SubActionRunner for CoreLogicWaitUntilRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Config;
+    use crate::EngineTunables;
     use forge_events::test_support::NullPublisher;
 
     use forge_registry::CancelSignal;
@@ -176,9 +176,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_run_cancelled_mid_poll_sleep_ends_at_the_moment_of_the_cancel() {
-        let runner = CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&Config {
+        let runner = CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&EngineTunables {
             condition_wall_time_ms: 30_000,
-            ..Config::default()
+            ..EngineTunables::default()
         })));
         let mut cfg = SubActionConfig::new();
         cfg.insert("condition".to_owned(), Variant::String("1 == 2".to_owned()));
@@ -212,7 +212,7 @@ mod tests {
     #[tokio::test]
     async fn a_condition_that_errors_fails_the_step_instead_of_polling_to_the_timeout() {
         let runner =
-            CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&Config::default())));
+            CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&EngineTunables::default())));
         let mut cfg = SubActionConfig::new();
         cfg.insert(
             "condition".to_owned(),

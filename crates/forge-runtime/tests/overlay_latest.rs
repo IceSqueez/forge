@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use forge_events::{Event, EventSource, LatestChanged, TypedEvent};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_runtime::{
-    Config, EventBus, NullEventLogRepo, OverlayConnectListener, OverlayDeliveryError,
+    BusTunables, EventBus, NullEventLogRepo, OverlayConnectListener, OverlayDeliveryError,
     OverlayFrameSink, OverlayPage, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
     spawn_latest_overlay_feed,
 };
@@ -454,9 +454,9 @@ async fn a_feed_that_fell_behind_the_bus_refreshes_every_slot() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
         forge_runtime::EventBusConfig {
-            config: Config {
+            config: BusTunables {
                 bus_observer_capacity: 1,
-                ..Config::default()
+                ..BusTunables::default()
             },
             ..forge_runtime::EventBusConfig::default()
         },

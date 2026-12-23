@@ -340,7 +340,7 @@ mod tests {
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::{Config, NullEventLogRepo};
+    use crate::{BusTunables, NullEventLogRepo};
 
     const ARRIVAL: Duration = Duration::from_secs(30);
 
@@ -833,9 +833,9 @@ mod tests {
     async fn lagged_bus_reader_publishes_one_uncaused_failure_naming_the_lag_and_keeps_serving() {
         const OBSERVER_CAPACITY: usize = 64;
         const FLOOD: usize = OBSERVER_CAPACITY * 2;
-        let config = Config {
+        let config = BusTunables {
             bus_observer_capacity: OBSERVER_CAPACITY,
-            ..Config::default()
+            ..BusTunables::default()
         };
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),

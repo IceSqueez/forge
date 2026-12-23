@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use forge_registry::{CancelSignal, SubActionRegistry};
-use forge_runtime::{ChainEngine, ConditionGate, Config, CoreTimeFormatRunner, DateNamesHandle};
+use forge_runtime::{
+    ChainEngine, ConditionGate, CoreTimeFormatRunner, DateNamesHandle, EngineTunables,
+};
 use forge_types::{ArgStack, EventId, NamesLanguage, SubActionConfig, SubActionStep, Variant};
 use time::{Date, Month, OffsetDateTime};
 
@@ -18,7 +20,7 @@ fn mid_october_noon_utc() -> OffsetDateTime {
 }
 
 fn engine(date_names: DateNamesHandle) -> Arc<ChainEngine> {
-    let config = Config::default();
+    let config = EngineTunables::default();
     let gate = Arc::new(ConditionGate::new(&config));
     let mut registry = SubActionRegistry::new();
     registry.register(Box::new(CoreTimeFormatRunner)).unwrap();

@@ -126,7 +126,7 @@ mod tests {
             sub_action_registry: Arc::new(registry),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_runtime::DateNamesHandle::default(),
-            config: forge_runtime::Config::default(),
+            config: forge_runtime::EngineTunables::default(),
         })
     }
 

@@ -791,7 +791,7 @@ mod tests {
             sub_action_registry: Arc::new(registry),
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
             date_names: crate::DateNamesHandle::default(),
-            config: crate::Config::default(),
+            config: crate::EngineTunables::default(),
         })
     }
 
@@ -1221,7 +1221,7 @@ mod tests {
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
             date_names: crate::DateNamesHandle::default(),
-            config: crate::Config::default(),
+            config: crate::EngineTunables::default(),
         });
 
         engine
@@ -1265,7 +1265,7 @@ mod tests {
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
             date_names: crate::DateNamesHandle::default(),
-            config: crate::Config::default(),
+            config: crate::EngineTunables::default(),
         });
 
         engine
@@ -1474,9 +1474,9 @@ mod tests {
     }
 
     fn small_ring_bus() -> Arc<EventBus> {
-        let config = Config {
+        let config = crate::BusTunables {
             bus_ring_retention: SMALL_RING,
-            ..Config::default()
+            ..crate::BusTunables::default()
         };
         EventBus::new(
             Arc::new(NullEventLogRepo),
@@ -1497,9 +1497,9 @@ mod tests {
         for runner in EmitRunner::all() {
             reg.register(Box::new(runner)).unwrap();
         }
-        let gate = Arc::new(crate::ConditionGate::new(&Config {
+        let gate = Arc::new(crate::ConditionGate::new(&EngineTunables {
             condition_wall_time_ms: 30_000,
-            ..Config::default()
+            ..EngineTunables::default()
         }));
         reg.register(Box::new(
             crate::sub_action_runners::CoreLogicIfThenElseRunner::new(Arc::clone(&gate)),

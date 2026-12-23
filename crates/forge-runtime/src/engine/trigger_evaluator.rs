@@ -655,7 +655,7 @@ mod tests {
             sub_action_registry: log_step_registry(),
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
             date_names: crate::DateNamesHandle::default(),
-            config: crate::Config::default(),
+            config: crate::EngineTunables::default(),
         });
         (
             catalog,
@@ -713,7 +713,7 @@ mod tests {
                 Arc::clone(&self.registry),
                 Arc::clone(&self.catalog),
                 self.scheduler.clone(),
-                Config::default(),
+                EngineTunables::default(),
             )
         }
 
@@ -724,7 +724,7 @@ mod tests {
                 catalog: Arc::clone(&self.catalog),
                 scheduler: self.scheduler.clone(),
                 subscription,
-                cooldowns: CooldownMap::new(Config::default().max_cooldown_entries),
+                cooldowns: CooldownMap::new(EngineTunables::default().max_cooldown_entries),
                 resolved: ResolvedBindings::default(),
                 authorship: ChatAuthorship::default(),
             }
@@ -1041,7 +1041,7 @@ mod tests {
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
             date_names: crate::DateNamesHandle::default(),
-            config: crate::Config::default(),
+            config: crate::EngineTunables::default(),
         });
         let evaluator = TriggerEvaluator {
             bus: Arc::clone(&bus),
@@ -1049,7 +1049,7 @@ mod tests {
             catalog,
             scheduler: QueueScheduler::spawn(engine, Arc::clone(&bus), vec![]),
             subscription: bus.subscribe_critical(TRIGGER_EVALUATOR),
-            cooldowns: CooldownMap::new(Config::default().max_cooldown_entries),
+            cooldowns: CooldownMap::new(EngineTunables::default().max_cooldown_entries),
             resolved: ResolvedBindings::default(),
             authorship: ChatAuthorship::default(),
         };
@@ -1067,7 +1067,7 @@ mod tests {
             catalog: Arc::clone(&fixture.catalog),
             scheduler: fixture.scheduler.clone(),
             subscription: bus.subscribe_critical(TRIGGER_EVALUATOR),
-            cooldowns: CooldownMap::new(Config::default().max_cooldown_entries),
+            cooldowns: CooldownMap::new(EngineTunables::default().max_cooldown_entries),
             resolved: ResolvedBindings::default(),
             authorship: ChatAuthorship::default(),
         };
@@ -1744,7 +1744,7 @@ mod tests {
             core_trigger_registry(),
             catalog,
             scheduler,
-            Config::default(),
+            EngineTunables::default(),
         );
 
         CatalogRig {

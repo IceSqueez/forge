@@ -245,7 +245,7 @@ pub(crate) async fn wiring_parts(
     .await;
     RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
         os: forge_runtime::OsPorts::unavailable(),
         date_names: forge_runtime::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),

@@ -326,7 +326,7 @@ async fn rig(queues: Vec<Queue>, actions: &[&Action]) -> Rig {
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
     let sched = QueueScheduler::spawn(engine.clone(), Arc::clone(&bus), queues);
     Rig {

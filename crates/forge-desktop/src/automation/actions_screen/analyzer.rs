@@ -17,7 +17,7 @@ mod tests {
     use std::sync::Arc;
 
     use forge_runtime::CoreLogicIfThenElseRunner;
-    use forge_runtime::{ConditionGate, Config};
+    use forge_runtime::{ConditionGate, EngineTunables};
     use forge_types::{SubActionConfig, Variant};
 
     use super::*;
@@ -28,7 +28,7 @@ mod tests {
     const UNORDERED: &str = "alert-box";
 
     fn registry() -> SubActionRegistry {
-        let gate = Arc::new(ConditionGate::new(&Config::default()));
+        let gate = Arc::new(ConditionGate::new(&EngineTunables::default()));
         let mut reg = SubActionRegistry::new();
         reg.register(Box::new(CoreLogicIfThenElseRunner::new(gate)))
             .expect("the branching runner registers");

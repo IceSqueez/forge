@@ -375,8 +375,8 @@ mod tests {
         CoreStringLengthRunner, CoreStringTrimRunner, CoreTimeAddRunner, CoreTimeDiffRunner,
         CoreTimeNowRunner, OsPorts, SCHEDULE_ACTION_KIND_ID,
     };
-    use crate::config::Config;
     use crate::engine::condition::ConditionGate;
+    use crate::engine::engine_tunables::EngineTunables;
     use crate::engine::triggers::TimerTickDescriptor;
     use crate::integrations::egress::{EgressClient, HttpMethod};
     use crate::test_support::{frozen_core_runtime, sandboxed_backend};
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn flow_control_composites_declare_nested_chain_fields() {
-        let gate = Arc::new(ConditionGate::new(&Config::default()));
+        let gate = Arc::new(ConditionGate::new(&EngineTunables::default()));
         let if_then_else = CoreLogicIfThenElseRunner::new(Arc::clone(&gate));
         let loop_runner = CoreLogicLoopRunner::new(gate);
         let switch_case = CoreLogicSwitchCaseRunner;
@@ -467,7 +467,7 @@ mod tests {
 
     #[tokio::test]
     async fn duration_fields_keep_their_stored_key_base_and_bounds() {
-        let gate = Arc::new(ConditionGate::new(&Config::default()));
+        let gate = Arc::new(ConditionGate::new(&EngineTunables::default()));
         let backend = sandboxed_backend().await.map(Arc::new);
         let settings = forge_storage::DataProvider::settings_repo(&**backend);
         let http = CoreHttpRunner::new(

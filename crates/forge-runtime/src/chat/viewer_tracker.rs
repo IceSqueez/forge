@@ -75,7 +75,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::{Config, NullEventLogRepo};
+    use crate::{BusTunables, NullEventLogRepo};
 
     const OBSERVER_CAPACITY: usize = 16;
     const BURST: usize = OBSERVER_CAPACITY * 4;
@@ -103,9 +103,9 @@ mod tests {
             }
             Ok(())
         });
-        let config = Config {
+        let config = BusTunables {
             bus_observer_capacity: OBSERVER_CAPACITY,
-            ..Config::default()
+            ..BusTunables::default()
         };
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),

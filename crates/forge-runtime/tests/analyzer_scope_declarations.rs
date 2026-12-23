@@ -9,7 +9,7 @@ use forge_registry::{
     TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerRegistry, TriggerVariables,
     analyze,
 };
-use forge_runtime::{ConditionGate, Config};
+use forge_runtime::{ConditionGate, EngineTunables};
 use forge_runtime::{
     CoreArgsSetRunner, CoreFileWriteRunner, CoreLogicLoopRunner, CoreLogicWaitUntilRunner,
     CoreMathEvaluateRunner, CoreTimeFormatRunner, CoreTimeNowRunner, CoreTimeParseRunner,
@@ -80,7 +80,7 @@ impl TriggerKindDescriptor for SeedTrigger {
 }
 
 fn sub_actions() -> SubActionRegistry {
-    let gate = Arc::new(ConditionGate::new(&Config::default()));
+    let gate = Arc::new(ConditionGate::new(&EngineTunables::default()));
     let mut reg = SubActionRegistry::new();
     reg.register(Box::new(CoreLogicLoopRunner::new(Arc::clone(&gate))))
         .expect("the loop runner registers");

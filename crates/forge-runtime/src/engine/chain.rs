@@ -675,7 +675,7 @@ mod tests {
     }
 
     fn engine(reg: Arc<SubActionRegistry>, max_nesting_depth: u32) -> Arc<ChainEngine> {
-        let config = Config {
+        let config = EngineTunables {
             max_nesting_depth,
             ..Default::default()
         };
@@ -726,7 +726,7 @@ mod tests {
         max_nesting_depth: u32,
     ) -> (Arc<ChainEngine>, Arc<EventBus>) {
         let events = null_bus();
-        let config = Config {
+        let config = EngineTunables {
             max_nesting_depth,
             ..Default::default()
         };
@@ -843,7 +843,7 @@ mod tests {
             probe("lang.first", NamesLanguage::Uk),
             probe("lang.second", NamesLanguage::Uk),
         ]);
-        let config = Config::default();
+        let config = EngineTunables::default();
         let gate = Arc::new(ConditionGate::new(&config));
         let eng = Arc::new(ChainEngine::new(
             reg,

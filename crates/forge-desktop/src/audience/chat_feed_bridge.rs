@@ -233,7 +233,7 @@ mod tests {
 
     use forge_events::EventSource;
     use forge_events::TypedEvent;
-    use forge_runtime::{Config, NullEventLogRepo};
+    use forge_runtime::{BusTunables, NullEventLogRepo};
     use forge_types::{
         ChatModerationAction, ChatModerationPayload, ChatPayload, ChatSegment, EventId,
         ModerationMarks, PlatformId,
@@ -494,9 +494,9 @@ mod tests {
     }
 
     fn small_bus(observer_capacity: usize) -> Arc<EventBus> {
-        let config = Config {
+        let config = BusTunables {
             bus_observer_capacity: observer_capacity,
-            ..Config::default()
+            ..BusTunables::default()
         };
         EventBus::new(
             Arc::new(NullEventLogRepo),

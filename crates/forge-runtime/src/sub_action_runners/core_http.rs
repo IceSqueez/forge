@@ -565,7 +565,7 @@ mod tests {
         let dp = backend().await;
         write_setting(
             dp.settings_repo().as_ref(),
-            &crate::settings::CORE_HTTP_ALLOW_LOCAL,
+            &step_settings::CORE_HTTP_ALLOW_LOCAL,
             &true,
         )
         .await
@@ -608,7 +608,7 @@ mod tests {
         let dp = backend().await;
         write_setting(
             dp.settings_repo().as_ref(),
-            &crate::settings::CORE_HTTP_ALLOW_LOCAL,
+            &step_settings::CORE_HTTP_ALLOW_LOCAL,
             &true,
         )
         .await
@@ -765,7 +765,7 @@ mod tests {
         let dp = backend().await;
         write_setting(
             dp.settings_repo().as_ref(),
-            &crate::settings::CORE_HTTP_ALLOW_LOCAL,
+            &step_settings::CORE_HTTP_ALLOW_LOCAL,
             &true,
         )
         .await

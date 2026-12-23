@@ -7,7 +7,7 @@ use forge_registry::{
     CancelSignal, ChainExecutor, ChainSignal, ChildChainOutcome, ControlCell, ControlSignal,
     RegistryError, RunContext, StopMark, SubActionRunner, TelemetrySink,
 };
-use forge_runtime::{ConditionGate, Config};
+use forge_runtime::{ConditionGate, EngineTunables};
 use forge_runtime::{
     CoreLogicBreakLoopRunner, CoreLogicContinueLoopRunner, CoreLogicStopRunner,
     CoreLogicWaitUntilRunner,
@@ -130,9 +130,9 @@ async fn stop_runner_maps_config_to_the_control_stop_signal() {
 }
 
 fn wait_runner() -> CoreLogicWaitUntilRunner {
-    CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&Config {
+    CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&EngineTunables {
         condition_wall_time_ms: 30_000,
-        ..Config::default()
+        ..EngineTunables::default()
     })))
 }
 

@@ -1102,9 +1102,9 @@ mod tests {
     }
 
     async fn lagged_fan_out() -> LaggedFanOut {
-        let config = forge_runtime::Config {
+        let config = forge_runtime::BusTunables {
             bus_observer_capacity: OBSERVER_CAPACITY,
-            ..forge_runtime::Config::default()
+            ..forge_runtime::BusTunables::default()
         };
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),

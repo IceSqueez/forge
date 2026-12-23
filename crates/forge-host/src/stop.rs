@@ -267,8 +267,8 @@ mod tests {
     use forge_registry::{SubActionRegistry, TriggerRegistry};
     use forge_runtime::TIMER_TICK_KIND;
     use forge_runtime::{
-        ActionCancelRegistry, Catalog, CatchUpSettle, Config, EngineError, HandOff, QueueScheduler,
-        ScheduledRunsParts, spawn_action_engine, spawn_live_viewer_aggregator,
+        ActionCancelRegistry, Catalog, CatchUpSettle, EngineError, EngineTunables, HandOff,
+        QueueScheduler, ScheduledRunsParts, spawn_action_engine, spawn_live_viewer_aggregator,
         spawn_scheduled_runs, spawn_stream_live_signal, spawn_timer_scheduler,
         spawn_trigger_evaluator,
     };
@@ -696,7 +696,7 @@ mod tests {
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_runtime::DateNamesHandle::default(),
-            config: forge_runtime::Config::default(),
+            config: forge_runtime::EngineTunables::default(),
         });
         let scheduler = QueueScheduler::spawn(action_engine.clone(), Arc::clone(&bus), Vec::new());
         let trigger_evaluator = spawn_trigger_evaluator(
@@ -704,7 +704,7 @@ mod tests {
             Arc::new(TriggerRegistry::new()),
             intake.evaluator_catalog,
             scheduler.clone(),
-            Config::default(),
+            EngineTunables::default(),
         );
         let timer_scheduler = spawn_timer_scheduler(
             Arc::clone(&bus),

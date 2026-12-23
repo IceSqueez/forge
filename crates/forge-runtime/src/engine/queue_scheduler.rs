@@ -1404,7 +1404,7 @@ mod tests {
             sub_action_registry: registry,
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
             date_names: crate::DateNamesHandle::default(),
-            config: crate::Config::default(),
+            config: crate::EngineTunables::default(),
         });
         QueueScheduler::spawn(engine, Arc::clone(bus), queues)
     }

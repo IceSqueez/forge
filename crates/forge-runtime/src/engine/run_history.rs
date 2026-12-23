@@ -130,7 +130,7 @@ mod tests {
 
     use super::*;
     use crate::event_flow::delivery_loss::LossCount;
-    use crate::{Config, NullEventLogRepo};
+    use crate::{BusTunables, NullEventLogRepo};
 
     fn context() -> ExecutionContext {
         ExecutionContext {
@@ -158,9 +158,9 @@ mod tests {
     }
 
     fn bus_with_capacity(run_history_capacity: usize) -> Arc<EventBus> {
-        let config = Config {
+        let config = BusTunables {
             run_history_capacity,
-            ..Config::default()
+            ..BusTunables::default()
         };
         EventBus::new(
             Arc::new(NullEventLogRepo),

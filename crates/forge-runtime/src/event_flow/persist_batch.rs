@@ -375,7 +375,7 @@ mod tests {
     }
 
     fn default_policy() -> BatchPolicy {
-        BatchPolicy::from_config(&Config::default())
+        BatchPolicy::from_config(&BusTunables::default())
     }
 
     fn ticket() -> (watch::Sender<bool>, FlushTicket, oneshot::Receiver<()>) {

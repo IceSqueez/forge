@@ -1221,7 +1221,7 @@ pub(crate) mod tests {
             sub_action_registry: Arc::new(sub_actions),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
             date_names: forge_runtime::DateNamesHandle::default(),
-            config: forge_runtime::Config::default(),
+            config: forge_runtime::EngineTunables::default(),
         });
         let scheduler = QueueScheduler::spawn(engine.clone(), Arc::clone(&bus), vec![queue]);
         (

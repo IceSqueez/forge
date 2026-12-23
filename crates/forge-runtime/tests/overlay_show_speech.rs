@@ -327,7 +327,7 @@ async fn wired_stage(kind_id: &str, speaks: Speaks) -> (Harness, FrozenRuntime) 
     );
     let runtime = common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
         date_names: forge_runtime::DateNamesHandle::default(),
         overlay_speech: Some(Arc::clone(&speaker) as Arc<dyn ShowSpeaker>),
         overlay_frames: Arc::clone(&page) as Arc<dyn OverlayFrameSink>,

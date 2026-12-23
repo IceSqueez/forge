@@ -733,7 +733,7 @@ async fn load_allowed_domains(repo: Arc<dyn SettingsRepo>) -> Result<Vec<String>
 
 #[cfg(test)]
 mod tests {
-    use forge_runtime::settings::CORE_HTTP_ALLOW_LOCAL;
+    use forge_runtime::CORE_HTTP_ALLOW_LOCAL;
     use forge_script::settings::{HTTP_ALLOWED_DOMAINS, HTTP_MAX_RESPONSE_BYTES};
     use gpui::TestAppContext;
 

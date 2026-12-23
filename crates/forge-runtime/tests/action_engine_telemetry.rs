@@ -402,7 +402,7 @@ async fn successful_execution_records_one_success_row() {
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
 
@@ -439,7 +439,7 @@ async fn failed_execution_records_one_error_row() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
 
@@ -489,7 +489,7 @@ async fn cancelled_execution_records_no_row_but_saves_history() {
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::clone(&cancel_registry),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
 
@@ -534,7 +534,7 @@ async fn a_failed_telemetry_write_does_not_stop_later_runs_from_recording() {
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     });
 
     engine.dispatch(request(id)).await.unwrap();
@@ -623,7 +623,7 @@ fn spawn_with(
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     })
 }
 

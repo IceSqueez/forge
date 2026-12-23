@@ -468,7 +468,7 @@ pub(crate) fn stub_action_engine(bus: Arc<EventBus>) -> forge_runtime::ActionEng
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
         date_names: forge_runtime::DateNamesHandle::default(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
     })
 }
 

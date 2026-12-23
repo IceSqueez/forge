@@ -10,7 +10,7 @@ use forge_registry::{
     CancelSignal, ChainSignal, FormField, RegistryError, RunContext, StepCatalogEntry,
     SubActionCategory, SubActionRegistry, SubActionRunner,
 };
-use forge_runtime::{ChainEngine, ChainRun, ConditionGate, Config};
+use forge_runtime::{ChainEngine, ChainRun, ConditionGate, EngineTunables};
 use forge_runtime::{
     CoreArgsSetRunner, CoreLogicBreakLoopRunner, CoreLogicContinueLoopRunner,
     CoreLogicIfThenElseRunner, CoreLogicLoopRunner, CoreLogicStopRunner, CoreLogicSwitchCaseRunner,
@@ -88,10 +88,10 @@ impl SubActionRunner for TripRunner {
     }
 }
 
-fn unhurried() -> Config {
-    Config {
+fn unhurried() -> EngineTunables {
+    EngineTunables {
         condition_wall_time_ms: 30_000,
-        ..Config::default()
+        ..EngineTunables::default()
     }
 }
 

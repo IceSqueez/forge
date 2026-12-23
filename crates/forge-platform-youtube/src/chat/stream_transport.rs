@@ -61,9 +61,11 @@ impl ChatStreamTransport {
         page_token: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<ChatStream, StreamOutcome> {
-        let token = (self.access_token_source)()
-            .await
-            .map_err(StreamOutcome::Transport)?;
+        let token = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(StreamOutcome::Cancelled),
+            token = (self.access_token_source)() => token.map_err(StreamOutcome::Transport)?,
+        };
         let message = encode_request(live_chat_id, page_token);
         let request = GrpcRequest::new(STREAM_LIST_PATH, message, MESSAGE_CAP_BYTES)
             .label(STREAM_LABEL)

@@ -129,11 +129,11 @@ impl ChatTransports for LiveTransports {
         page_token: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<ChatMessagesResponse, StreamOutcome> {
-        let token = self
-            .access_tokens
-            .current()
-            .await
-            .map_err(StreamOutcome::Transport)?;
+        let token = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(StreamOutcome::Cancelled),
+            token = self.access_tokens.current() => token.map_err(StreamOutcome::Transport)?,
+        };
         fetch_chat_page(&self.api, &token, live_chat_id, page_token, cancel)
             .await
             .map_err(|failure| match failure {
@@ -304,15 +304,10 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
         session: &mut ChatSession<'_>,
     ) -> Step {
         let cancel = session.cancel;
-        let opened = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Step::Exit(ReceiveExit::Stop),
-            opened = self.transports.open_stream(
-                session.live_chat_id,
-                self.resume_token.as_deref(),
-                cancel,
-            ) => opened,
-        };
+        let opened = self
+            .transports
+            .open_stream(session.live_chat_id, self.resume_token.as_deref(), cancel)
+            .await;
         let mut stream = match opened {
             Ok(stream) => stream,
             Err(outcome) => return self.route(outcome, poller, session).await,
@@ -357,15 +352,10 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
         poll_token: &mut Option<String>,
     ) -> Step {
         let cancel = session.cancel;
-        let polled = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Step::Exit(ReceiveExit::Stop),
-            polled = self.transports.poll_page(
-                session.live_chat_id,
-                poll_token.as_deref(),
-                cancel,
-            ) => polled,
-        };
+        let polled = self
+            .transports
+            .poll_page(session.live_chat_id, poll_token.as_deref(), cancel)
+            .await;
         let page = match polled {
             Ok(page) => page,
             Err(outcome) => return self.route(outcome, poller, session).await,

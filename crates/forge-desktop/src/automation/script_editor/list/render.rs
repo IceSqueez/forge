@@ -652,13 +652,16 @@ mod tests {
                 test_backend_with_scripts_and_actions(Arc::new(scripts), Arc::new(actions));
             let bus = {
                 let _entered = rt.enter();
-                EventBus::new(Arc::new(StubEventLog))
+                EventBus::new(
+                    Arc::new(StubEventLog),
+                    forge_runtime::EventBusConfig::default(),
+                )
             };
             let handle = rt.handle().clone();
             let view = cx.new(|cx| {
                 ScriptEditorView::new(
                     backend,
-                    Arc::new(ScriptCatalog::new()),
+                    Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
                     bus,
                     Arc::new(NothingDisabled),
                     handle,

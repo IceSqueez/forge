@@ -67,7 +67,11 @@ mod tests {
     }
 
     fn eval(expr: &str) -> Result<bool, ScriptError> {
-        ConditionEvaluator::with_config(EngineConfig::default()).eval(expr)
+        ConditionEvaluator::new(crate::EvaluatorSetup {
+            config: EngineConfig::default(),
+            ..crate::EvaluatorSetup::default()
+        })
+        .eval(expr)
     }
 
     #[test]
@@ -110,9 +114,12 @@ mod tests {
 
     #[test]
     fn eval_exceeding_op_limit_returns_typed_error_not_hang() {
-        let evaluator = ConditionEvaluator::with_config(EngineConfig {
-            op_limit: 100,
-            wall_time_ms: 30_000,
+        let evaluator = ConditionEvaluator::new(crate::EvaluatorSetup {
+            config: EngineConfig {
+                op_limit: 100,
+                wall_time_ms: 30_000,
+            },
+            ..crate::EvaluatorSetup::default()
         });
         let err = evaluator
             .eval("let x = 0; while x < 1000000 { x += 1; } x > 0")
@@ -126,7 +133,10 @@ mod tests {
     #[test]
     fn eval_exceeding_wall_budget_returns_typed_timeout() {
         let clock = ScriptedClock::ticking(WALL_LIMIT);
-        let evaluator = ConditionEvaluator::on_clock(bounded(), clock.sandbox());
+        let evaluator = ConditionEvaluator::new(crate::EvaluatorSetup {
+            config: bounded(),
+            clock: clock.sandbox(),
+        });
         let err = evaluator.eval("loop {}").unwrap_err();
         assert!(
             matches!(
@@ -142,7 +152,10 @@ mod tests {
 
     #[test]
     fn a_stopped_clock_leaves_only_the_op_limit_to_end_a_runaway_condition() {
-        let evaluator = ConditionEvaluator::on_clock(bounded(), ScriptedClock::frozen().sandbox());
+        let evaluator = ConditionEvaluator::new(crate::EvaluatorSetup {
+            config: bounded(),
+            clock: ScriptedClock::frozen().sandbox(),
+        });
         let err = evaluator.eval("loop {}").unwrap_err();
         assert!(matches!(err, ScriptError::OperationLimit { .. }), "{err:?}");
     }

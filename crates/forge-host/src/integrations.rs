@@ -661,7 +661,10 @@ mod tests {
     use forge_runtime::NullEventLogRepo;
 
     fn test_bus() -> Arc<EventBus> {
-        EventBus::new(Arc::new(NullEventLogRepo))
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        )
     }
 
     async fn listening_but_silent_port() -> (tokio::net::TcpListener, u16) {

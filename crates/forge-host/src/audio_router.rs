@@ -324,7 +324,10 @@ mod tests {
                 repo: Arc::clone(&overlays) as Arc<dyn OverlayRepo>,
                 settings: backend.settings_repo(),
                 kinds: Arc::new(kinds),
-                bus: EventBus::new(Arc::new(StubEventLog)),
+                bus: EventBus::new(
+                    Arc::new(StubEventLog),
+                    forge_runtime::EventBusConfig::default(),
+                ),
                 frames: Arc::new(Pages { announced: tx }) as Arc<dyn OverlayFrameSink>,
                 media: None,
                 speaker: None,

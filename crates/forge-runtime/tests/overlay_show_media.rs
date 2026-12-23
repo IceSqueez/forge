@@ -206,7 +206,10 @@ async fn harness(materialized: bool) -> Harness {
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: common::builtin_overlay_kinds(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         media: Some(media_library()),
         speaker: None,

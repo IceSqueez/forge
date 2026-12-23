@@ -107,7 +107,13 @@ mod tests {
             bus_observer_capacity: OBSERVER_CAPACITY,
             ..Config::default()
         };
-        let bus = EventBus::with_config(Arc::new(NullEventLogRepo), &config);
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            crate::EventBusConfig {
+                config,
+                ..crate::EventBusConfig::default()
+            },
+        );
         spawn_viewer_tracker(Arc::clone(&bus), Arc::new(repo));
 
         let logins: Vec<String> = (0..BURST).map(|i| format!("viewer-{i}")).collect();

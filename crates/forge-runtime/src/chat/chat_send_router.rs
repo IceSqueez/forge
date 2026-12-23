@@ -477,7 +477,7 @@ mod tests {
     }
 
     fn bus() -> Arc<EventBus> {
-        EventBus::new(Arc::new(NullEventLogRepo))
+        EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default())
     }
 
     async fn route(
@@ -836,7 +836,13 @@ mod tests {
             bus_observer_capacity: OBSERVER_CAPACITY,
             ..Config::default()
         };
-        let bus = EventBus::with_config(Arc::new(NullEventLogRepo), &config);
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            crate::EventBusConfig {
+                config,
+                ..crate::EventBusConfig::default()
+            },
+        );
         let (twitch, mut twitch_rx) = mock(MockSpec::default());
         let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
         for _ in 0..FLOOD {

@@ -205,7 +205,10 @@ async fn gated_queue(concurrency: u32, actions: &[ActionId]) -> GatedQueue {
     let mut registry = SubActionRegistry::new();
     registry.register(Box::new(GateRunner { open })).unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let repo: Arc<dyn ActionRepo> = Arc::new(repo);
     let mut instances = MockTriggerInstanceRepo::new();
     instances

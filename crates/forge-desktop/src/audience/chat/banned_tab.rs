@@ -203,7 +203,15 @@ mod tests {
         rt: &tokio::runtime::Runtime,
         source: &Arc<FakeBans>,
     ) -> Entity<ChatView> {
-        mount_with_bans_on(cx, rt, source, EventBus::new(Arc::new(StubEventLog)))
+        mount_with_bans_on(
+            cx,
+            rt,
+            source,
+            EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            ),
+        )
     }
 
     fn mount_with_bans_on(
@@ -268,7 +276,10 @@ mod tests {
     fn ban_changes_while_the_feed_tab_is_shown_fetch_nothing(cx: &mut TestAppContext) {
         let rt = runtime();
         let source = FakeBans::answering(Vec::new());
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let view = mount_with_bans_on(cx, &rt, &source, Arc::clone(&bus));
         show(cx, &view, ChatTab::Banned);
         settle(cx, &rt);
@@ -333,7 +344,10 @@ mod tests {
         ]);
         view.update(cx, |view, cx| {
             view.banned.builtins = builtins;
-            view.banned.bus = Some(EventBus::new(Arc::new(StubEventLog)));
+            view.banned.bus = Some(EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            ));
             view.services.action_engine = engine.clone();
             view.moderation
                 .update(cx, |moderation, _| moderation.action_engine = engine);
@@ -469,7 +483,10 @@ mod tests {
             PlatformId::Twitch.integration_id(),
             Some(Arc::clone(&source)),
         )]);
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (view, vcx) =
             mount_under_root(cx, &rt, |view, cx| view.with_ban_list(builtins, bus, cx));
 

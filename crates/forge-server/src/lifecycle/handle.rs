@@ -425,7 +425,10 @@ mod tests {
                 &Some(root.to_string_lossy().into_owned()),
             )
             .expect("overlay root setting");
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         OverlayServiceHandle::new(OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
             date_names: forge_runtime::DateNamesHandle::default(),

@@ -278,7 +278,10 @@ struct Rig {
 }
 
 fn spawn_rig(repo: Arc<dyn FollowKnowledgeRepo>, event_log: Arc<dyn EventLogRepo>) -> Rig {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let handle = spawn_follow_knowledge(FollowKnowledgeParts {
         bus: Arc::clone(&bus),
         repo,

@@ -199,9 +199,12 @@ mod tests {
     }
 
     fn evaluated(contract: &ScriptContract, stack: &ArgStack, body: &str) -> Option<Variant> {
-        let engine = crate::Engine::with_config(crate::EngineConfig {
-            wall_time_ms: 30_000,
-            ..crate::EngineConfig::default()
+        let engine = crate::Engine::new(crate::EngineSetup {
+            config: crate::EngineConfig {
+                wall_time_ms: 30_000,
+                ..crate::EngineConfig::default()
+            },
+            ..crate::EngineSetup::default()
         });
         let mut scope = build_scope_for_contract(contract, stack).unwrap();
         engine

@@ -108,7 +108,10 @@ mod tests {
     }
 
     fn hub() -> DeliveryHub {
-        DeliveryHub::new(EventBus::new(Arc::new(NullEventLogRepo)))
+        DeliveryHub::new(EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ))
     }
 
     async fn overlay_page(

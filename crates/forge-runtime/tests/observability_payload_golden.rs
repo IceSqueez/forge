@@ -228,7 +228,10 @@ async fn rig() -> Rig {
     )
     .await
     .unwrap();
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let sub = bus.subscribe();
     let mut wiring = RuntimeWiring::new(common::wiring_parts(dp, Arc::clone(&bus)).await);
     wiring.register_core_sub_actions().unwrap();

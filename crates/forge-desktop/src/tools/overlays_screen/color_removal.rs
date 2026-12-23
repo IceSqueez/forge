@@ -591,7 +591,12 @@ mod tests {
         }
         let reloads = Arc::new(RecordedReloads::default());
         let kinds = Arc::new(builtin_kinds());
-        let bus = rt.block_on(async { EventBus::new(Arc::new(StubEventLog)) });
+        let bus = rt.block_on(async {
+            EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            )
+        });
         let service = OverlayServiceHandle::new(OverlayServiceParts {
             default_root: PathBuf::from(root.path()),
             date_names: forge_runtime::DateNamesHandle::default(),

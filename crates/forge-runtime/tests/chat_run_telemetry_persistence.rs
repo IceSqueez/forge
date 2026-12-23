@@ -143,7 +143,10 @@ async fn run_for_chat_and_follow(chat: &Event, follow: &Event) -> Persisted {
     );
 
     let event_log = Arc::new(StoredEvents::default());
-    let bus = EventBus::new(Arc::clone(&event_log) as Arc<dyn EventLogRepo>);
+    let bus = EventBus::new(
+        Arc::clone(&event_log) as Arc<dyn EventLogRepo>,
+        forge_runtime::EventBusConfig::default(),
+    );
     let mut triggers = TriggerRegistry::new();
     triggers.register(Box::new(ChatDescriptor)).unwrap();
     bus.declare_lanes(&triggers);

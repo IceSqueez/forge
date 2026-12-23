@@ -1140,7 +1140,10 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_page_registered_on_the_hub_still_receives_content_after_a_server_restart() {
-        let hub = crate::DeliveryHub::new(EventBus::new(Arc::new(NullEventLogRepo)));
+        let hub = crate::DeliveryHub::new(EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ));
         let (handle, _port) = hub_backed_server_on_a_persisted_port(&hub).await;
         let identity = forge_storage::OverlayId::new(OVERLAY_IDENTITY);
 
@@ -1169,7 +1172,10 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn the_connect_listener_on_the_hub_hears_an_overlay_page_connecting_after_a_restart() {
-        let hub = crate::DeliveryHub::new(EventBus::new(Arc::new(NullEventLogRepo)));
+        let hub = crate::DeliveryHub::new(EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ));
         let listener = Arc::new(RecordingListener(Mutex::new(Vec::new())));
         hub.set_overlay_connect_listener(listener.clone());
         let (handle, port) = hub_backed_server_on_a_persisted_port(&hub).await;
@@ -1619,7 +1625,10 @@ pub(crate) mod tests {
             overlays.expect_get_by_credential().returning(|credential| {
                 Ok((credential.expose() == OVERLAY_PAGE_CREDENTIAL).then(served_overlay))
             });
-            let hub = crate::DeliveryHub::new(EventBus::new(Arc::new(NullEventLogRepo)));
+            let hub = crate::DeliveryHub::new(EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_runtime::EventBusConfig::default(),
+            ));
 
             let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());
             config.bind_addr = WILDCARD_EPHEMERAL_BIND.parse().expect("addr");

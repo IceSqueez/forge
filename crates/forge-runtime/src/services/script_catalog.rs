@@ -147,12 +147,6 @@ fn has_valid_syntax(record: &ScriptRecord) -> bool {
     }
 }
 
-impl Default for ScriptCatalog {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,7 +186,7 @@ mod tests {
         dp.script_repo().save(r2).await.unwrap();
         dp.script_repo().save(r3).await.unwrap();
 
-        let registry = ScriptCatalog::new();
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
         registry.load_all(dp.script_repo().as_ref()).await.unwrap();
 
         assert!(registry.get_by_name("greet").await.is_some());
@@ -210,7 +204,7 @@ mod tests {
         dp.script_repo().save(shelved).await.unwrap();
         assert!(dp.script_repo().archive_script(shelved_id).await.unwrap());
 
-        let registry = ScriptCatalog::new();
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
         registry.load_all(dp.script_repo().as_ref()).await.unwrap();
 
         assert_eq!(
@@ -228,7 +222,7 @@ mod tests {
         let record = make_record("greet", "let x = 1;", true);
         let id = record.id;
         dp.script_repo().save(record).await.unwrap();
-        let registry = ScriptCatalog::new();
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
         registry.load_all(dp.script_repo().as_ref()).await.unwrap();
 
         let removals = [registry.remove(id).await, registry.remove(id).await];
@@ -248,7 +242,7 @@ mod tests {
         dp.script_repo().save(valid).await.unwrap();
         dp.script_repo().save(invalid).await.unwrap();
 
-        let registry = ScriptCatalog::new();
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
         registry.load_all(dp.script_repo().as_ref()).await.unwrap();
 
         assert!(registry.get_by_name("valid_script").await.is_some());
@@ -261,7 +255,7 @@ mod tests {
         let record = make_record("my_script", "let x = 42;", true);
         dp.script_repo().save(record).await.unwrap();
 
-        let registry = ScriptCatalog::new();
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
         registry.load_all(dp.script_repo().as_ref()).await.unwrap();
 
         let found = registry.get_by_name("my_script").await;
@@ -272,7 +266,7 @@ mod tests {
     #[tokio::test]
     async fn get_by_name_returns_none_for_unknown() {
         let dp = make_dp().await;
-        let registry = ScriptCatalog::new();
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
         registry.load_all(dp.script_repo().as_ref()).await.unwrap();
 
         let found = registry.get_by_name("nonexistent").await;
@@ -281,8 +275,8 @@ mod tests {
 
     #[tokio::test]
     async fn reload_adds_new_entry_and_emits_event() {
-        let registry = ScriptCatalog::new();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let mut sub = bus.subscribe();
 
         let record = make_record("fresh_script", "let x = 1;", true);
@@ -306,8 +300,8 @@ mod tests {
 
     #[tokio::test]
     async fn reload_replaces_existing_entry() {
-        let registry = ScriptCatalog::new();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let id = ScriptId::new();
         let ts = OffsetDateTime::now_utc();
 
@@ -339,8 +333,8 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_reads_and_reload_do_not_deadlock() {
-        let registry = Arc::new(ScriptCatalog::new());
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let registry = Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default()));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
 
         let seed = make_record("concurrent_script", "let v = 99;", true);
         registry.reload(seed, &bus).await.unwrap();
@@ -358,7 +352,8 @@ mod tests {
 
         let writer = {
             let reg = Arc::clone(&registry);
-            let bus_clone = EventBus::new(Arc::new(NullEventLogRepo));
+            let bus_clone =
+                EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
             tokio::spawn(async move {
                 for i in 0..10u32 {
                     let r = make_record("concurrent_script", &format!("let v = {i};"), true);
@@ -381,8 +376,8 @@ mod tests {
 
     #[tokio::test]
     async fn reload_rejects_invalid_syntax() {
-        let registry = ScriptCatalog::new();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let mut sub = bus.subscribe();
 
         let bad = make_record("broken", "@@@invalid@@@", true);
@@ -401,8 +396,8 @@ mod tests {
 
     #[tokio::test]
     async fn reload_of_a_disabled_script_takes_it_out_of_reach() {
-        let registry = ScriptCatalog::new();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let enabled = make_record("greet", "1", true);
         registry.reload(enabled.clone(), &bus).await.unwrap();
 

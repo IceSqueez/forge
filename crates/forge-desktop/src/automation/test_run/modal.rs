@@ -1205,10 +1205,17 @@ pub(crate) mod tests {
             .unwrap()
             .expect("migrations seed the default queue");
         let queue_id = queue.id;
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
             bus: Arc::clone(&bus),
-            catalog: Catalog::from_provider(provider.as_ref()),
+            catalog: Catalog::new(
+                provider.action_repo(),
+                provider.trigger_instance_repo(),
+                provider.catalog_revision(),
+            ),
             actions: provider.action_repo(),
             history: provider.history_repo(),
             sub_action_registry: Arc::new(sub_actions),

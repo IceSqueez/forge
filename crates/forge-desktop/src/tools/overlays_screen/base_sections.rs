@@ -1014,7 +1014,10 @@ mod tests {
                 repo: std::sync::Arc::new(repo),
                 settings: backend.settings_repo(),
                 kinds: std::sync::Arc::new(kinds),
-                bus: forge_runtime::EventBus::new(std::sync::Arc::new(StubEventLog)),
+                bus: forge_runtime::EventBus::new(
+                    std::sync::Arc::new(StubEventLog),
+                    forge_runtime::EventBusConfig::default(),
+                ),
                 frames: std::sync::Arc::clone(&page)
                     as std::sync::Arc<dyn forge_runtime::OverlayFrameSink>,
                 media: None,

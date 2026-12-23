@@ -173,7 +173,10 @@ async fn trigger_evaluator_applies_effective_config_overrides() {
         .await
         .unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let mut sub = bus.subscribe();
     let _runtime = runtime_with_core_steps(Arc::clone(&dp), Arc::clone(&bus)).await;
 
@@ -245,7 +248,10 @@ async fn sub_action_runner_sees_merged_default_and_override() {
         .await
         .unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let mut sub = bus.subscribe();
     let mut wiring =
         RuntimeWiring::new(common::wiring_parts(Arc::clone(&dp), Arc::clone(&bus)).await);
@@ -307,7 +313,10 @@ async fn an_instance_without_a_link_row_dispatches_nothing() {
         .await
         .unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let mut sub = bus.subscribe();
     let _runtime = runtime_with_core_steps(Arc::clone(&dp), Arc::clone(&bus)).await;
 

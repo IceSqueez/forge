@@ -125,7 +125,10 @@ mod tests {
     async fn obs_starting_to_stream_wakes_the_offline_broadcast_lookup() {
         let (base, lookups) = offline_youtube().await;
         let wake = BroadcastLookupWake::new();
-        let bus = EventBus::new(Arc::new(forge_runtime::NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(forge_runtime::NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let relay = spawn_obs_stream_wake(&bus, wake.clone());
         let stop = ChatPollerStop::new();
         let poller = tokio::spawn(poller_at(&base, &wake).run_until_stopped(stop.clone()));

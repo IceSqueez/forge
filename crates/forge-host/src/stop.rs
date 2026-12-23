@@ -783,7 +783,10 @@ mod tests {
                     .with_writer(move || sink.clone())
                     .finish(),
             );
-            let bus = EventBus::new(Arc::new(StuckEventLog));
+            let bus = EventBus::new(
+                Arc::new(StuckEventLog),
+                forge_runtime::EventBusConfig::default(),
+            );
             EventBus::spawn_flush_task(Arc::clone(&bus));
             let handles = handles_over(Arc::clone(&bus), intake());
             for kind in ["a", "b", "c"] {
@@ -802,7 +805,10 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn scheduled_runs_keep_serving_until_the_timer_stop_finishes_or_runs_out_of_budget() {
-        let bus = EventBus::new(Arc::new(RecordedEventLog::default()));
+        let bus = EventBus::new(
+            Arc::new(RecordedEventLog::default()),
+            forge_runtime::EventBusConfig::default(),
+        );
         let handles = handles_over(Arc::clone(&bus), Intake::idle().with_stalled_timer());
         let probe = handles.scheduled_runs.clone();
         settle().await;
@@ -865,7 +871,10 @@ mod tests {
     async fn the_trigger_evaluator_keeps_evaluating_until_the_scheduled_runs_stop_runs_out_of_budget()
      {
         let (probe, evaluator_catalog) = EvaluationProbe::new();
-        let bus = EventBus::new(Arc::new(RecordedEventLog::default()));
+        let bus = EventBus::new(
+            Arc::new(RecordedEventLog::default()),
+            forge_runtime::EventBusConfig::default(),
+        );
         let handles = handles_over(
             Arc::clone(&bus),
             Intake::idle()
@@ -892,7 +901,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_tick_fired_before_shutdown_is_flushed_and_none_fires_after() {
         let log = Arc::new(RecordedEventLog::default());
-        let bus = EventBus::new(Arc::clone(&log) as Arc<dyn EventLogRepo>);
+        let bus = EventBus::new(
+            Arc::clone(&log) as Arc<dyn EventLogRepo>,
+            forge_runtime::EventBusConfig::default(),
+        );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let handles = handles_over(Arc::clone(&bus), Intake::idle().with_armed_timer());
         let mut ticks = bus.subscribe();
@@ -1092,7 +1104,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn runtime_services_end_before_storage_closes() {
         let milestones = Milestones::default();
-        let bus = EventBus::new(Arc::new(RecordedEventLog::default()));
+        let bus = EventBus::new(
+            Arc::new(RecordedEventLog::default()),
+            forge_runtime::EventBusConfig::default(),
+        );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let services = TaskOwner::new();
         let stopped = milestone(&milestones, "services stopped");
@@ -1123,7 +1138,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn integrations_retire_before_storage_closes() {
         let milestones = Milestones::default();
-        let bus = EventBus::new(Arc::new(RecordedEventLog::default()));
+        let bus = EventBus::new(
+            Arc::new(RecordedEventLog::default()),
+            forge_runtime::EventBusConfig::default(),
+        );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let integrations =
             running_integration(settings_store(), false, milestone(&milestones, "teardown")).await;
@@ -1144,7 +1162,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_hung_integration_costs_its_budget_and_storage_still_closes() {
         let milestones = Milestones::default();
-        let bus = EventBus::new(Arc::new(RecordedEventLog::default()));
+        let bus = EventBus::new(
+            Arc::new(RecordedEventLog::default()),
+            forge_runtime::EventBusConfig::default(),
+        );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let integrations =
             running_integration(settings_store(), true, milestone(&milestones, "teardown")).await;
@@ -1195,7 +1216,10 @@ mod tests {
     async fn an_event_published_by_a_retiring_integration_is_flushed() {
         const FAREWELL: &str = "integration.farewell";
         let log = Arc::new(RecordedEventLog::default());
-        let bus = EventBus::new(Arc::clone(&log) as Arc<dyn EventLogRepo>);
+        let bus = EventBus::new(
+            Arc::clone(&log) as Arc<dyn EventLogRepo>,
+            forge_runtime::EventBusConfig::default(),
+        );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let publisher = Arc::clone(&bus);
         let integrations = running_integration(settings_store(), false, move || {

@@ -162,7 +162,13 @@ mod tests {
             run_history_capacity,
             ..Config::default()
         };
-        EventBus::with_config(Arc::new(NullEventLogRepo), &config)
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            crate::EventBusConfig {
+                config,
+                ..crate::EventBusConfig::default()
+            },
+        )
     }
 
     fn run_history_loss(bus: &EventBus) -> LossCount {

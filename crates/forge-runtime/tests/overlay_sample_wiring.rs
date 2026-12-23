@@ -332,7 +332,10 @@ fn wired(catalog: Catalog) -> Wired {
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: overlay_kinds(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: Arc::clone(&page) as Arc<dyn OverlayFrameSink>,
         media: None,
         speaker: Some(Arc::clone(&speaker) as Arc<dyn ShowSpeaker>),

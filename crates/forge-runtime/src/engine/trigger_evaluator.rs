@@ -643,7 +643,11 @@ mod tests {
         dp: &Arc<dyn DataProvider>,
         queues: Vec<Queue>,
     ) -> (Arc<Catalog>, QueueSchedulerHandle) {
-        let catalog = Catalog::from_provider(dp.as_ref());
+        let catalog = Catalog::new(
+            dp.action_repo(),
+            dp.trigger_instance_repo(),
+            dp.catalog_revision(),
+        );
         let engine = crate::engine::action_engine::spawn_action_engine(crate::ActionEngineParts {
             bus: Arc::clone(bus),
             catalog: Arc::clone(&catalog),
@@ -730,7 +734,7 @@ mod tests {
 
     #[tokio::test]
     async fn matching_custom_event_dispatches_action() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let fixture = fixture(Arc::clone(&bus)).await;
         let mut sub = bus.subscribe();
         let _handle = fixture.spawn_evaluator();
@@ -750,7 +754,7 @@ mod tests {
 
     #[tokio::test]
     async fn non_matching_custom_event_does_not_dispatch() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let fixture = fixture(Arc::clone(&bus)).await;
         let mut sub = bus.subscribe();
         let _handle = fixture.spawn_evaluator();
@@ -798,7 +802,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_idle_evaluator_returns_from_stop_without_waiting_for_another_event() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let fixture = fixture(Arc::clone(&bus)).await;
         let handle = fixture.spawn_evaluator();
         let_spawned_tasks_park().await;
@@ -813,7 +817,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stop_heard_before_the_first_poll_still_dispatches_every_queued_event() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let fixture = fixture(Arc::clone(&bus)).await;
         let mut sub = bus.subscribe();
         let handle = fixture.spawn_evaluator();
@@ -827,7 +831,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_event_in_hand_when_the_stop_arrives_is_still_dispatched() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let fixture = fixture(Arc::clone(&bus)).await;
         let mut sub = bus.subscribe();
         let handle = fixture.spawn_evaluator();
@@ -842,9 +846,9 @@ mod tests {
 
     #[tokio::test]
     async fn run_returns_without_a_stop_once_the_bus_feeding_it_is_gone() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let fixture = fixture(Arc::clone(&bus)).await;
-        let gone = EventBus::new(Arc::new(NullEventLogRepo));
+        let gone = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let evaluator = fixture.evaluator(gone.subscribe_critical(TRIGGER_EVALUATOR));
         drop(gone);
 
@@ -1022,7 +1026,7 @@ mod tests {
     }
 
     fn decide_harness_with(registry: TriggerRegistry) -> (Arc<EventBus>, TriggerEvaluator) {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let actions: Arc<dyn forge_storage::ActionRepo> =
             Arc::new(forge_storage::MockActionRepo::new());
         let catalog = Catalog::new(
@@ -1056,7 +1060,7 @@ mod tests {
     async fn stored_harness(descriptor: CommandDescriptor) -> (EvaluatorFixture, TriggerEvaluator) {
         let mut registry = TriggerRegistry::new();
         registry.register(Box::new(descriptor)).unwrap();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let fixture = fixture(Arc::clone(&bus)).await;
         let evaluator = TriggerEvaluator {
             bus: Arc::clone(&bus),
@@ -1691,7 +1695,7 @@ mod tests {
     }
 
     async fn catalog_rig(write: CatalogWrite) -> CatalogRig {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let backend = make_backend().await;
         let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
         let queue = Queue {

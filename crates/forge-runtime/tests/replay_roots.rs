@@ -107,7 +107,10 @@ async fn spawn_pipeline() -> PipelineFixture {
     );
     dp.action_repo().save(&action).await.unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: forge_runtime::Catalog::new(

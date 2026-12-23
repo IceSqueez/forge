@@ -8,7 +8,11 @@ fn survives_on_worker_stack(script: String) {
     let joined = std::thread::Builder::new()
         .stack_size(WORKER_STACK)
         .spawn(move || {
-            let outcome = Engine::with_config(EngineConfig::default()).eval_script(&script);
+            let outcome = Engine::new(forge_script::EngineSetup {
+                config: EngineConfig::default(),
+                ..forge_script::EngineSetup::default()
+            })
+            .eval_script(&script);
             drop(outcome);
         })
         .expect("a thread")

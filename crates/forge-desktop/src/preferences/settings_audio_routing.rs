@@ -1038,7 +1038,10 @@ mod tests {
             repo: Arc::new(StubOverlays),
             settings: backend.settings_repo(),
             kinds: Arc::new(forge_overlay::OverlayKindRegistry::new()),
-            bus: forge_runtime::EventBus::new(Arc::new(StubEventLog)),
+            bus: forge_runtime::EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            ),
             frames: Arc::new(NoOverlayPages),
             media: None,
             speaker: None,

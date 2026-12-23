@@ -1109,7 +1109,9 @@ mod tests {
         let repo = GatedEventLog::new();
         let bus = {
             let repo = Arc::clone(&repo);
-            rt.block_on(async move { EventBus::new(repo) })
+            rt.block_on(
+                async move { EventBus::new(repo, forge_runtime::EventBusConfig::default()) },
+            )
         };
         let log = cx.new(|_| {
             let mut log = EventLog::new();

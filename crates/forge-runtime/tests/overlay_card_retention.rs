@@ -53,7 +53,10 @@ fn rig(kind_id: &str, saved: OverlayConfig, stores: bool) -> Rig {
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: common::builtin_overlay_kinds(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: common::no_pages(),
         media: None,
         speaker: None,

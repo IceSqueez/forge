@@ -149,7 +149,10 @@ fn harness_with(definitions: Vec<OverlayDefinition>, absent_for: usize) -> Harne
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: Arc::new(kinds),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         media: None,
         speaker: None,
@@ -185,7 +188,10 @@ async fn wired_stage(definitions: Vec<OverlayDefinition>) -> (Harness, FrozenRun
         .overlay()
         .expect_get_retained_content()
         .returning(|_| Ok(None));
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let sink = Arc::new(TimedSink::new(0));
     let runtime = common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),

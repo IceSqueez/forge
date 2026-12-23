@@ -53,7 +53,10 @@ async fn rig() -> Rig {
         .await
         .unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let runtime = common::frozen_runtime(common::wiring_parts(dp, Arc::clone(&bus)).await).await;
     Rig {
         bus,
@@ -215,11 +218,14 @@ async fn paused_queue_skip_payload_matches_the_golden() {
 
 #[tokio::test]
 async fn script_reload_payload_matches_the_golden() {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let mut sub = bus.subscribe();
     let stamp = OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap();
 
-    ScriptCatalog::new()
+    ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())
         .reload(
             ScriptRecord {
                 id: serde_json::from_value(json!(SCRIPT_ID)).unwrap(),

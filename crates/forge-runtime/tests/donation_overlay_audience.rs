@@ -248,7 +248,10 @@ fn overlays(pages: &[Page], readable: bool) -> OverlayServiceHandle {
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: Arc::new(kinds),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: Arc::new(connected) as Arc<dyn OverlayFrameSink>,
         media: None,
         speaker: None,

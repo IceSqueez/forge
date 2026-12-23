@@ -57,7 +57,10 @@ fn shown<T>(result: Result<T, ScriptError>) -> Result<T, String> {
 }
 
 async fn fixed_clock_runtime(dp: Arc<dyn DataProvider>) -> FrozenRuntime {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: forge_runtime::Config::default(),

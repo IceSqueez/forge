@@ -519,7 +519,7 @@ impl ChainExecutor for ChainScope {
 
 #[cfg(test)]
 mod tests {
-    use forge_events::test_support::NullPublisher;
+    use forge_events::Event;
     use std::collections::BTreeMap;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -535,7 +535,6 @@ mod tests {
 
     use super::*;
 
-    use forge_events::test_support::CapturingPublisher;
     use rand::SeedableRng;
     use rand::rngs::StdRng;
 
@@ -676,7 +675,6 @@ mod tests {
     }
 
     fn engine(reg: Arc<SubActionRegistry>, max_nesting_depth: u32) -> Arc<ChainEngine> {
-        let publisher: Arc<dyn EventPublisher> = Arc::new(NullPublisher);
         let config = Config {
             max_nesting_depth,
             ..Default::default()
@@ -684,7 +682,7 @@ mod tests {
         let gate = Arc::new(ConditionGate::new(&config));
         Arc::new(ChainEngine::new(
             reg,
-            publisher,
+            null_bus(),
             gate,
             crate::DateNamesHandle::default(),
             config,
@@ -726,9 +724,8 @@ mod tests {
     fn capturing_engine(
         reg: Arc<SubActionRegistry>,
         max_nesting_depth: u32,
-    ) -> (Arc<ChainEngine>, Arc<CapturingPublisher>) {
-        let events = CapturingPublisher::shared();
-        let publisher: Arc<dyn EventPublisher> = events.clone();
+    ) -> (Arc<ChainEngine>, Arc<EventBus>) {
+        let events = null_bus();
         let config = Config {
             max_nesting_depth,
             ..Default::default()
@@ -736,7 +733,7 @@ mod tests {
         let gate = Arc::new(ConditionGate::new(&config));
         let eng = Arc::new(ChainEngine::new(
             reg,
-            publisher,
+            Arc::clone(&events),
             gate,
             crate::DateNamesHandle::default(),
             config,
@@ -744,9 +741,21 @@ mod tests {
         (eng, events)
     }
 
-    fn done_events(events: &Arc<CapturingPublisher>) -> Vec<(usize, String, Option<EventId>)> {
+    fn null_bus() -> Arc<EventBus> {
+        EventBus::new(
+            Arc::new(crate::NullEventLogRepo),
+            crate::EventBusConfig::default(),
+        )
+    }
+
+    fn published(bus: &EventBus) -> Vec<Event> {
+        let mut events = bus.recent(usize::MAX);
+        events.reverse();
         events
-            .events()
+    }
+
+    fn done_events(events: &EventBus) -> Vec<(usize, String, Option<EventId>)> {
+        published(events)
             .iter()
             .filter(|e| e.kind == "subaction.done")
             .map(|e| {
@@ -757,9 +766,8 @@ mod tests {
             .collect()
     }
 
-    fn run_ids(events: &Arc<CapturingPublisher>) -> BTreeMap<usize, EventId> {
-        events
-            .events()
+    fn run_ids(events: &EventBus) -> BTreeMap<usize, EventId> {
+        published(events)
             .iter()
             .filter(|e| e.kind == "subaction.run")
             .map(|e| (e.payload["step_index"].as_u64().unwrap() as usize, e.id))
@@ -839,7 +847,7 @@ mod tests {
         let gate = Arc::new(ConditionGate::new(&config));
         let eng = Arc::new(ChainEngine::new(
             reg,
-            Arc::new(NullPublisher),
+            null_bus(),
             gate,
             date_names.clone(),
             config,
@@ -1301,8 +1309,7 @@ mod tests {
             vec![(0, "success"), (1, "failed"), (2, "skipped")],
         );
 
-        let failed_msg = events
-            .events()
+        let failed_msg = published(&events)
             .iter()
             .find(|e| e.kind == "subaction.done" && e.payload["outcome"] == "failed")
             .and_then(|e| e.payload["message"].as_str().map(str::to_owned));
@@ -1562,8 +1569,7 @@ mod tests {
         );
         assert_eq!(twitch_runs.load(Ordering::Relaxed), 0);
         assert_eq!(core_runs.load(Ordering::Relaxed), 0, "the chain must stop");
-        let done = events
-            .events()
+        let done = published(&events)
             .iter()
             .find(|e| e.kind == "subaction.done")
             .cloned()
@@ -1592,8 +1598,7 @@ mod tests {
         )
         .await;
 
-        let done = events
-            .events()
+        let done = published(&events)
             .iter()
             .find(|e| e.kind == "subaction.done")
             .cloned()
@@ -1651,9 +1656,8 @@ mod tests {
         }
     }
 
-    fn send_requests(events: &Arc<CapturingPublisher>) -> usize {
-        events
-            .events()
+    fn send_requests(events: &EventBus) -> usize {
+        published(events)
             .iter()
             .filter(|e| e.kind == "chat.send.request")
             .count()

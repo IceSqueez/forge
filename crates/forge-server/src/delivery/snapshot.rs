@@ -135,7 +135,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_server_console_counts_the_browser_source_and_leaves_out_the_preview_tab() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let adapter = BusAdapter::new(bus);
         let info = ServerInfo::serving(std::collections::BTreeSet::new());
         let identity = forge_storage::OverlayId::new("goal-box");

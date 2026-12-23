@@ -293,7 +293,7 @@ mod tests {
         let backend = sandboxed_backend().await;
         let sink = sink_over(
             backend.chat_history_repo(),
-            &EventBus::new(Arc::new(NullEventLogRepo)),
+            &EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default()),
         );
         Rig { backend, sink }
     }
@@ -693,7 +693,7 @@ mod tests {
                 reason: "disk full".to_string(),
             })
         });
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let mut sink = sink_over(Arc::new(repo), &bus);
         let now = OffsetDateTime::now_utc();
 
@@ -739,7 +739,10 @@ mod tests {
                 tx.send(authors.to_vec()).unwrap();
                 Ok(0)
             });
-        let mut sink = sink_over(Arc::new(repo), &EventBus::new(Arc::new(NullEventLogRepo)));
+        let mut sink = sink_over(
+            Arc::new(repo),
+            &EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default()),
+        );
 
         flush(&mut sink, batch).await;
 
@@ -797,7 +800,10 @@ mod tests {
         };
         let mut sink = ChatHistorySink {
             per_viewer_limit,
-            ..sink_over(Arc::new(repo), &EventBus::new(Arc::new(NullEventLogRepo)))
+            ..sink_over(
+                Arc::new(repo),
+                &EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default()),
+            )
         };
 
         let mut retained = Vec::new();
@@ -888,7 +894,7 @@ mod tests {
             let repo = ScriptedRepo::new(append, Outcome::Succeeds);
             let mut sink = sink_over(
                 Arc::new(ScriptedChatHistoryRepo(repo.clone())),
-                &EventBus::new(Arc::new(NullEventLogRepo)),
+                &EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default()),
             );
 
             flush(&mut sink, vec![by("m", PlatformId::Twitch, Some("u1"))]).await;
@@ -900,7 +906,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_failed_or_stalled_retention_is_skipped_and_the_next_batch_is_still_written() {
         for retention in [Outcome::Fails, Outcome::Stalls] {
-            let bus = EventBus::new(Arc::new(NullEventLogRepo));
+            let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
             let repo = ScriptedRepo::new(Outcome::Succeeds, retention);
             let mut sink = sink_over(Arc::new(ScriptedChatHistoryRepo(repo.clone())), &bus);
 
@@ -941,7 +947,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_abandon_while_rows_before_a_mark_are_committing_counts_the_rows_after_it_too() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let appending = Arc::new(tokio::sync::Notify::new());
         let sink = sink_over(
             Arc::new(ScriptedChatHistoryRepo(Arc::new(StuckAppends {

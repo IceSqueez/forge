@@ -115,7 +115,10 @@ mod tests {
         let mut history = MockHistoryRepo::new();
         history.expect_save().returning(|_| Ok(()));
         spawn_action_engine(forge_runtime::ActionEngineParts {
-            bus: EventBus::new(Arc::new(StubEventLog)),
+            bus: EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            ),
             catalog: crate::test_support::stub_catalog(),
             actions: Arc::new(StubActions),
             history: Arc::new(history),

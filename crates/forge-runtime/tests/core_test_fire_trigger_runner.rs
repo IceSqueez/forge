@@ -57,7 +57,10 @@ async fn harness(queue: Queue) -> Harness {
     let (backend, media) = backend().await;
     backend.queue_repo().save(&queue).await.unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
     let mut wiring = common::with_every_core_step(RuntimeWiring::new(
         common::wiring_parts(dp, Arc::clone(&bus)).await,

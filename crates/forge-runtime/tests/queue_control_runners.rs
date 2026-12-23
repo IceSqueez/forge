@@ -45,7 +45,10 @@ impl Rig {
 async fn live_runtime(queue: Queue) -> Rig {
     let (dp, media) = make_dp().await;
     dp.queue_repo().save(&queue).await.unwrap();
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let runtime = common::frozen_runtime(common::wiring_parts(dp, Arc::clone(&bus)).await).await;
     Rig {
         runtime,

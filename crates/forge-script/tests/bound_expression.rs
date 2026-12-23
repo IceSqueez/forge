@@ -23,9 +23,12 @@ fn unhurried() -> EngineConfig {
 
 fn condition(expr: &str, stack: &ArgStack) -> bool {
     let bound = BoundExpression::bind(expr, stack);
-    ConditionEvaluator::with_config(unhurried())
-        .eval_bound(&bound)
-        .unwrap_or_else(|e| panic!("{expr:?} -> {:?} failed: {e}", bound.source()))
+    ConditionEvaluator::new(forge_script::EvaluatorSetup {
+        config: unhurried(),
+        ..forge_script::EvaluatorSetup::default()
+    })
+    .eval_bound(&bound)
+    .unwrap_or_else(|e| panic!("{expr:?} -> {:?} failed: {e}", bound.source()))
 }
 
 fn rhai_literal(value: &str) -> String {
@@ -38,9 +41,12 @@ fn rhai_literal(value: &str) -> String {
 
 fn math(expr: &str, stack: &ArgStack) -> Variant {
     let bound = BoundExpression::bind(expr, stack);
-    MathEvaluator::with_config(unhurried())
-        .eval_bound(&bound)
-        .unwrap_or_else(|e| panic!("{expr:?} -> {:?} failed: {e}", bound.source()))
+    MathEvaluator::new(forge_script::EvaluatorSetup {
+        config: unhurried(),
+        ..forge_script::EvaluatorSetup::default()
+    })
+    .eval_bound(&bound)
+    .unwrap_or_else(|e| panic!("{expr:?} -> {:?} failed: {e}", bound.source()))
 }
 
 #[test]

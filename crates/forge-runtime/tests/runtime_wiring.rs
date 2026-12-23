@@ -47,7 +47,10 @@ async fn sqlite() -> (Arc<SqliteBackend>, TempDir) {
 }
 
 fn bus() -> Arc<EventBus> {
-    EventBus::new(Arc::new(NullEventLogRepo))
+    EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    )
 }
 
 fn queue(name: &str) -> Queue {
@@ -402,7 +405,7 @@ async fn script_outcome(registry: ScriptCatalog, body: &str) -> SubActionOutcome
 #[tokio::test]
 async fn a_script_speaks_through_the_voice_the_registry_was_built_with() {
     let voice = Arc::new(RecordingVoice::default());
-    let registry = ScriptCatalog::with_parts(ScriptApiDeps {
+    let registry = ScriptCatalog::new(ScriptApiDeps {
         speak_requester: Some(Arc::clone(&voice) as Arc<dyn SpeakRequester>),
         ..bare_parts()
     });
@@ -419,7 +422,7 @@ async fn a_script_speaks_through_the_voice_the_registry_was_built_with() {
 async fn a_script_reads_latest_values_only_from_a_registry_built_with_a_reader() {
     let reader: Arc<dyn LatestValueReader> = Arc::new(NoStoredValues);
     for (latest_values, succeeds) in [(Some(reader), true), (None, false)] {
-        let registry = ScriptCatalog::with_parts(ScriptApiDeps {
+        let registry = ScriptCatalog::new(ScriptApiDeps {
             latest_values,
             ..bare_parts()
         });
@@ -436,7 +439,7 @@ async fn a_script_reads_latest_values_only_from_a_registry_built_with_a_reader()
 
 #[test]
 fn a_registry_built_without_scheduling_offers_no_scheduler() {
-    let registry = ScriptCatalog::with_parts(bare_parts());
+    let registry = ScriptCatalog::new(bare_parts());
 
     let scheduler = registry.action_scheduler(SchedulingContext::outside_any_run(ArgStack::new()));
 

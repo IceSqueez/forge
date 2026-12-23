@@ -23,7 +23,10 @@ use tokio::time::{Duration, timeout};
 const RECV_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn bus() -> Arc<EventBus> {
-    EventBus::new(Arc::new(NullEventLogRepo))
+    EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    )
 }
 
 fn chat_event(msg_id: &str) -> Event {
@@ -421,7 +424,10 @@ impl ChatHistoryScript for StuckChatHistory {
 
 #[tokio::test]
 async fn abandoning_the_flush_returns_the_rows_every_stuck_writer_gave_up_in_total() {
-    let bus = EventBus::new(Arc::new(StuckEventLog));
+    let bus = EventBus::new(
+        Arc::new(StuckEventLog),
+        forge_runtime::EventBusConfig::default(),
+    );
     EventBus::spawn_flush_task(Arc::clone(&bus));
     spawn_chat_history_persistence(
         Arc::clone(&bus),

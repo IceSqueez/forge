@@ -73,7 +73,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn stopping_projects_what_was_already_delivered_and_ends_with_the_bus_still_open() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let values = loaded_values(&bus).await;
         let tasks = TaskOwner::new();
         spawn_latest_projector(&bus, values.clone(), &tasks);
@@ -91,7 +91,7 @@ mod tests {
 
     #[tokio::test]
     async fn bus_donation_reaches_the_slot_and_comes_back_as_a_change_event() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let values = loaded_values(&bus).await;
         spawn_latest_projector(&bus, values.clone(), &TaskOwner::new());
         let mut watcher = bus.subscribe();

@@ -75,7 +75,10 @@ async fn await_history(runs: &mut SavedRuns, id: ActionId) -> ExecutionOutcome {
 #[tokio::test]
 async fn cancel_runner_aborts_a_live_in_flight_execution() {
     let (dp, _media) = make_dp().await;
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let cancel_registry = Arc::new(ActionCancelRegistry::new());
 
     let running = Arc::new(Notify::new());
@@ -150,7 +153,10 @@ async fn cancel_runner_aborts_a_live_in_flight_execution() {
 #[tokio::test]
 async fn cancel_guard_deregisters_after_a_run_completes() {
     let (dp, _media) = make_dp().await;
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let cancel_registry = Arc::new(ActionCancelRegistry::new());
 
     let (history, mut runs) = observed_history();
@@ -287,7 +293,10 @@ async fn a_run_cancelled_inside_a_composite_step_is_recorded_as_cancelled() {
         .unwrap();
     reg.register(Box::new(CoreActionRunRunner::new(dp.action_repo())))
         .unwrap();
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let (history, mut runs) = observed_history();
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),

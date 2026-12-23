@@ -236,14 +236,20 @@ mod tests {
 
     #[test]
     fn eval_script_arithmetic() {
-        let engine = Engine::with_config(unhurried());
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            ..crate::EngineSetup::default()
+        });
         let result = engine.eval_script("1 + 2").unwrap();
         assert_eq!(result.cast::<i64>(), 3);
     }
 
     #[test]
     fn eval_script_compile_error() {
-        let engine = Engine::with_config(unhurried());
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            ..crate::EngineSetup::default()
+        });
         let err = engine.eval_script("@@@invalid").unwrap_err();
         assert!(matches!(err, ScriptError::Compile { .. }));
     }
@@ -251,7 +257,10 @@ mod tests {
     #[test]
     fn failed_eval_message_omits_script_body() {
         const SECRET: &str = "sk-live-0123456789";
-        let engine = Engine::with_config(unhurried());
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            ..crate::EngineSetup::default()
+        });
         for body in [
             format!("let token = \"{SECRET}\"; @@@"),
             format!("let token = \"{SECRET}\"; let x = 1 / 0;"),
@@ -285,7 +294,10 @@ mod tests {
 
     #[test]
     fn validation_agrees_with_the_sandbox_at_every_nesting_depth() {
-        let sandbox = Engine::with_config(EngineConfig::default());
+        let sandbox = Engine::new(crate::EngineSetup {
+            config: EngineConfig::default(),
+            ..crate::EngineSetup::default()
+        });
         for depth in 0..=80 {
             let body = nested_parens(depth);
             assert_eq!(
@@ -325,11 +337,11 @@ mod tests {
         let dp = open_test_dp().await;
         let clock = ScriptedClock::frozen();
         let before = clock.peek();
-        let engine = Engine::with_api_on_clock(
-            unhurried(),
-            make_api_with_deadline(dp.clone(), before + WALL_LIMIT),
-            clock.sandbox(),
-        );
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(make_api_with_deadline(dp.clone(), before + WALL_LIMIT)),
+            clock: clock.sandbox(),
+        });
         tokio::task::spawn_blocking(move || {
             drop(
                 engine
@@ -347,11 +359,11 @@ mod tests {
         let dp = open_test_dp().await;
         let clock = ScriptedClock::frozen();
         let deadline = clock.peek() + Duration::from_millis(5);
-        let engine = Engine::with_api_on_clock(
-            unhurried(),
-            make_api_with_deadline(dp.clone(), deadline),
-            clock.sandbox(),
-        );
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(make_api_with_deadline(dp.clone(), deadline)),
+            clock: clock.sandbox(),
+        });
         tokio::task::spawn_blocking(move || engine.eval_script("forge::sleep(1000)").map(|_| ()))
             .await
             .unwrap()
@@ -365,11 +377,11 @@ mod tests {
         let dp = open_test_dp().await;
         let clock = ScriptedClock::frozen();
         let deadline = clock.peek() + Duration::from_millis(BUDGET_MS);
-        let engine = Engine::with_api_on_clock(
-            unhurried(),
-            make_api_with_deadline(dp.clone(), deadline),
-            clock.sandbox(),
-        );
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(make_api_with_deadline(dp.clone(), deadline)),
+            clock: clock.sandbox(),
+        });
         let result =
             tokio::task::spawn_blocking(move || engine.eval_script("loop { forge::sleep(1) }"))
                 .await
@@ -388,7 +400,11 @@ mod tests {
             .checked_sub(Duration::from_millis(50))
             .unwrap();
         let api = quiet_api_until(repo_globals(dp.globals_repo()), expired_deadline);
-        let engine = Engine::with_api(unhurried(), api);
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api),
+            ..crate::EngineSetup::default()
+        });
         let result = tokio::task::spawn_blocking(move || engine.eval_script("forge::sleep(100)"))
             .await
             .unwrap();
@@ -468,7 +484,10 @@ mod tests {
         let store = MemorySettings::new();
         store.seed_raw(&settings::OP_LIMIT, "500");
         let cfg = EngineConfig::read(&store).await;
-        let engine = Engine::with_config(cfg);
+        let engine = Engine::new(crate::EngineSetup {
+            config: cfg,
+            ..crate::EngineSetup::default()
+        });
         let err = tokio::task::spawn_blocking(move || engine.eval_script("loop {}"))
             .await
             .unwrap()
@@ -481,7 +500,11 @@ mod tests {
 
     #[test]
     fn a_runaway_script_is_stopped_at_the_wall_budget_with_the_time_it_took() {
-        let engine = Engine::on_clock(bounded(), ScriptedClock::ticking(WALL_LIMIT).sandbox());
+        let engine = Engine::new(crate::EngineSetup {
+            config: bounded(),
+            clock: ScriptedClock::ticking(WALL_LIMIT).sandbox(),
+            ..crate::EngineSetup::default()
+        });
         let err = engine.eval_script("loop {}").unwrap_err();
         assert!(
             matches!(
@@ -495,7 +518,11 @@ mod tests {
 
     #[test]
     fn a_stopped_clock_leaves_only_the_op_limit_to_end_a_runaway_script() {
-        let engine = Engine::on_clock(bounded(), ScriptedClock::frozen().sandbox());
+        let engine = Engine::new(crate::EngineSetup {
+            config: bounded(),
+            clock: ScriptedClock::frozen().sandbox(),
+            ..crate::EngineSetup::default()
+        });
         let err = engine.eval_script("loop {}").unwrap_err();
         assert!(matches!(err, ScriptError::OperationLimit { .. }), "{err:?}");
     }
@@ -503,7 +530,11 @@ mod tests {
     #[test]
     fn each_evaluation_gets_a_fresh_wall_budget() {
         let clock = ScriptedClock::frozen();
-        let engine = Engine::on_clock(bounded(), clock.sandbox());
+        let engine = Engine::new(crate::EngineSetup {
+            config: bounded(),
+            clock: clock.sandbox(),
+            ..crate::EngineSetup::default()
+        });
         for _ in 0..2 {
             assert!(engine.eval_script("1 + 1").is_ok());
             clock.advance(WALL_LIMIT);
@@ -517,7 +548,11 @@ mod tests {
             .set("counter", Variant::Int(42), false)
             .await
             .unwrap();
-        let engine = Engine::with_api(unhurried(), make_api(Arc::clone(&dp)));
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(make_api(Arc::clone(&dp))),
+            ..crate::EngineSetup::default()
+        });
         let result = tokio::task::spawn_blocking(move || {
             engine.eval_script(r#"forge::globals::get("counter")"#)
         })
@@ -530,7 +565,11 @@ mod tests {
     #[tokio::test]
     async fn with_api_globals_get_missing_key_returns_unit() {
         let dp = open_test_dp().await;
-        let engine = Engine::with_api(unhurried(), make_api(Arc::clone(&dp)));
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(make_api(Arc::clone(&dp))),
+            ..crate::EngineSetup::default()
+        });
         let result = tokio::task::spawn_blocking(move || {
             engine.eval_script(r#"forge::globals::get("no_such_key")"#)
         })
@@ -544,7 +583,11 @@ mod tests {
     async fn with_api_globals_set_writes_and_get_round_trips() {
         let dp = open_test_dp().await;
         let dp_check = Arc::clone(&dp);
-        let engine = Engine::with_api(unhurried(), make_api(dp.clone()));
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(make_api(dp.clone())),
+            ..crate::EngineSetup::default()
+        });
         tokio::task::spawn_blocking(move || {
             drop(
                 engine
@@ -565,7 +608,11 @@ mod tests {
         let publisher = Arc::clone(&captured);
         let caused_by = EventId::new();
         let api = api_publishing_to(publisher, repo_globals(dp.globals_repo()), caused_by);
-        let engine = Engine::with_api(unhurried(), api);
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api),
+            ..crate::EngineSetup::default()
+        });
 
         tokio::task::spawn_blocking(move || {
             drop(
@@ -589,7 +636,10 @@ mod tests {
 
     #[test]
     fn a_script_returning_nothing_converts_to_no_value() {
-        let engine = Engine::with_config(unhurried());
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            ..crate::EngineSetup::default()
+        });
         for body in ["()", "let x = 1;", "if false { 1 }"] {
             let result = engine.eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
             assert!(matches!(result, Ok(None)), "{body}: {result:?}");
@@ -598,7 +648,10 @@ mod tests {
 
     #[test]
     fn a_script_returning_an_unstorable_value_fails_as_a_runtime_error() {
-        let engine = Engine::with_config(unhurried());
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            ..crate::EngineSetup::default()
+        });
         for body in ["[1, ()]", "#{a: ()}", "0.0 / 0.0", "Fn(\"x\")"] {
             let result = engine.eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
             assert!(
@@ -630,7 +683,11 @@ mod tests {
             ("when", Variant::Datetime(when)),
         ] {
             let dp = open_test_dp().await;
-            let engine = Engine::with_api(unhurried(), make_api(Arc::clone(&dp)));
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(make_api(Arc::clone(&dp))),
+                ..crate::EngineSetup::default()
+            });
             let body = format!(r#"forge::globals::set("stored", {value_expr}, false)"#);
             let result = tokio::task::spawn_blocking(move || {
                 let mut scope = rhai::Scope::new();
@@ -662,7 +719,11 @@ mod tests {
                 .set("source", original.clone(), false)
                 .await
                 .unwrap();
-            let engine = Engine::with_api(unhurried(), make_api(Arc::clone(&dp)));
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(make_api(Arc::clone(&dp))),
+                ..crate::EngineSetup::default()
+            });
             let result = tokio::task::spawn_blocking(move || {
                 engine
                     .eval_script(

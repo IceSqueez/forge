@@ -12,7 +12,10 @@ const RECV_TIMEOUT: Duration = Duration::from_secs(30);
 type Recorded = (PlatformId, String, String);
 
 fn bus() -> Arc<EventBus> {
-    EventBus::new(Arc::new(NullEventLogRepo))
+    EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    )
 }
 
 fn chat_event(source: EventSource, kind: &str, payload: serde_json::Value) -> Event {

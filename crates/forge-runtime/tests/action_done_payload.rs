@@ -63,7 +63,10 @@ async fn rig() -> Rig {
     }
     registry.register(Box::new(CoreLogicWaitRunner)).unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let cancel = Arc::new(ActionCancelRegistry::new());
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),

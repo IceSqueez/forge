@@ -12,9 +12,12 @@ fn run_on_worker_stack(script: String) -> Result<Option<Variant>, ScriptError> {
     std::thread::Builder::new()
         .stack_size(WORKER_STACK)
         .spawn(move || {
-            Engine::with_config(EngineConfig {
-                op_limit: HIGHEST_OP_LIMIT,
-                wall_time_ms: HANG_GUARD_MS,
+            Engine::new(forge_script::EngineSetup {
+                config: EngineConfig {
+                    op_limit: HIGHEST_OP_LIMIT,
+                    wall_time_ms: HANG_GUARD_MS,
+                },
+                ..forge_script::EngineSetup::default()
             })
             .eval_in_scope_as_variant(&script, &mut rhai::Scope::new())
         })

@@ -294,18 +294,19 @@ mod tests {
     #[tokio::test]
     async fn every_catalog_entry_is_callable_at_its_arity_on_an_engine_without_dependencies() {
         let unresolved = tokio::task::spawn_blocking(|| {
-            let engine = Engine::with_api(
-                EngineConfig {
+            let engine = Engine::new(crate::EngineSetup {
+                config: EngineConfig {
                     wall_time_ms: 30_000,
                     ..EngineConfig::default()
                 },
-                ForgeApi::new(
+                api: Some(ForgeApi::new(
                     Arc::new(DescribeOnly),
                     Arc::new(DescribeOnly),
                     EventId::new(),
                     Instant::now() + Duration::from_secs(30),
-                ),
-            );
+                )),
+                ..crate::EngineSetup::default()
+            });
             assert!(
                 resolves_no_function(&eval_with_a_datetime_bound(&engine, "forge::time::now(1)")),
                 "a call at an unregistered arity must be detected as unresolved"

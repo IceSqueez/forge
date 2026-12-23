@@ -617,7 +617,10 @@ mod tests {
     }
 
     fn bus() -> Arc<EventBus> {
-        EventBus::new(Arc::new(NullEventLogRepo))
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        )
     }
 
     #[tokio::test(start_paused = true)]

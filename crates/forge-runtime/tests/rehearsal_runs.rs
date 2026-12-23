@@ -77,7 +77,10 @@ impl Harness {
             concurrency: std::num::NonZeroU32::new(1).unwrap(),
         };
         dp.queue_repo().save(&queue).await.unwrap();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let runtime = common::frozen_runtime(RuntimeWiringParts {
             paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
             config: forge_runtime::Config::default(),
@@ -112,7 +115,7 @@ impl Harness {
 
     fn script_step(&self, body: &str) -> SubActionStep {
         let runner = ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new()),
+            Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
             self.backend.globals_repo(),
             Arc::clone(&self.bus) as Arc<dyn EventPublisher>,
             self.backend.settings_repo(),

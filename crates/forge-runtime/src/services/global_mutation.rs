@@ -228,13 +228,14 @@ mod tests {
                 cause,
                 Instant::now() + Duration::from_secs(30),
             );
-            let engine = Engine::with_api(
-                EngineConfig {
+            let engine = Engine::new(forge_script::EngineSetup {
+                config: EngineConfig {
                     wall_time_ms: 30_000,
                     ..EngineConfig::default()
                 },
-                api,
-            );
+                api: Some(api),
+                ..forge_script::EngineSetup::default()
+            });
             let script = self.script();
             tokio::task::spawn_blocking(move || {
                 engine

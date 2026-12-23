@@ -123,8 +123,15 @@ impl Harness {
             concurrency: std::num::NonZeroU32::new(8).unwrap(),
         };
         dp.queue_repo().save(&queue).await.unwrap();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
-        let catalog = Catalog::from_provider(dp.as_ref());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
+        let catalog = Catalog::new(
+            dp.action_repo(),
+            dp.trigger_instance_repo(),
+            dp.catalog_revision(),
+        );
         let (runs_tx, runs) = mpsc::unbounded_channel();
         let mut history = MockHistoryRepo::new();
         history.expect_save_batch().returning(move |contexts| {
@@ -1248,7 +1255,10 @@ fn mock_parts(
     revision: CatalogRevision,
     catch_up: CatchUpSettle,
 ) -> ScheduledRunsParts {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let catalog = Catalog::new(
         Arc::new(MockActionRepo::new()),
         Arc::new(MockTriggerInstanceRepo::new()),
@@ -1784,7 +1794,10 @@ async fn a_run_waiting_on_a_paused_queue_is_rechecked_no_faster_than_the_wall_cl
         Arc::new(triggers),
         CatalogRevision::new(),
     );
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: Arc::clone(&catalog),

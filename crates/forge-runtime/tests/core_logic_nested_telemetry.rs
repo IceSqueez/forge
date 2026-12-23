@@ -3,7 +3,6 @@ mod common;
 use common::chain::{
     args_set, case, chain_step, if_cfg, inline, loop_cfg, run_top, step, switch_cfg,
 };
-use forge_events::test_support::NullPublisher;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -111,7 +110,10 @@ fn engine() -> Arc<ChainEngine> {
     reg.register(Box::new(TripRunner)).unwrap();
     Arc::new(ChainEngine::new(
         Arc::new(reg),
-        Arc::new(NullPublisher),
+        forge_runtime::EventBus::new(
+            Arc::new(forge_runtime::NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         gate,
         forge_runtime::DateNamesHandle::default(),
         unhurried(),

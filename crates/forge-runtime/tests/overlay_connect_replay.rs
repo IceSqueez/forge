@@ -152,7 +152,10 @@ fn harness(
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: common::builtin_overlay_kinds(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         media: None,
         speaker: None,

@@ -337,7 +337,11 @@ mod tests {
             Arc::clone(&port) as Arc<dyn ScriptGlobals>,
             caused_by,
         );
-        let engine = Engine::with_api(unhurried(), api);
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api),
+            ..crate::EngineSetup::default()
+        });
         let result = tokio::task::spawn_blocking(move || engine.eval_script(script).unwrap())
             .await
             .unwrap();
@@ -411,7 +415,11 @@ mod tests {
             caused_by,
         )
         .with_http(http_client);
-        Engine::with_api(unhurried(), api)
+        Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api),
+            ..crate::EngineSetup::default()
+        })
     }
 
     #[tokio::test]
@@ -503,7 +511,11 @@ mod tests {
                 caused_by,
             )
             .with_script_id(script_id);
-            let engine = Engine::with_api(unhurried(), api);
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
 
             tokio::task::spawn_blocking(move || {
                 drop(engine.eval_script(call).unwrap());
@@ -545,7 +557,11 @@ mod tests {
             caused_by,
         );
         let counter = api.error_count_handle();
-        let engine = Engine::with_api(unhurried(), api);
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api),
+            ..crate::EngineSetup::default()
+        });
 
         tokio::task::spawn_blocking(move || {
             drop(engine
@@ -569,7 +585,11 @@ mod tests {
         let dp = open_dp().await;
         let captured = CapturingPublisher::shared();
         let (api, _caused_by) = make_api_with_publisher(Arc::clone(&dp), Arc::clone(&captured));
-        let engine = Engine::with_api(unhurried(), api);
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api),
+            ..crate::EngineSetup::default()
+        });
 
         tokio::task::spawn_blocking(move || {
             drop(engine.eval_script(r#"forge::log("x")"#).unwrap());
@@ -713,7 +733,11 @@ mod tests {
             let dp = open_dp().await;
             let captured = CapturingPublisher::shared();
             let (api, caused_by) = make_api_with_publisher(Arc::clone(&dp), Arc::clone(&captured));
-            let engine = Engine::with_api(unhurried(), api);
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
 
             tokio::task::spawn_blocking(move || {
                 drop(engine.eval_script(call).unwrap());
@@ -775,7 +799,11 @@ mod tests {
             let dp = open_dp().await;
             let captured = CapturingPublisher::shared();
             let (api, caused_by) = make_api_with_publisher(Arc::clone(&dp), Arc::clone(&captured));
-            let engine = Engine::with_api(unhurried(), api);
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
 
             tokio::task::spawn_blocking(move || {
                 drop(engine.eval_script(call).unwrap());
@@ -931,7 +959,14 @@ mod tests {
         let dp = open_dp().await;
         let (api, _) = make_api_with_publisher(Arc::clone(&dp), captured);
         let api = api.with_integration_availability(Arc::new(availability));
-        (Engine::with_api(unhurried(), api), dp)
+        (
+            Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            }),
+            dp,
+        )
     }
 
     fn sent_requests(captured: &CapturingPublisher) -> usize {
@@ -1272,10 +1307,11 @@ mod tests {
     async fn eval_latest(reader: Arc<LatestReader>, script: &'static str) -> rhai::Dynamic {
         let dp = open_dp().await;
         let (api, _) = make_api_with_publisher(Arc::clone(&dp), CapturingPublisher::shared());
-        let engine = Engine::with_api(
-            unhurried(),
-            api.with_latest_values(reader as Arc<dyn LatestValueReader>),
-        );
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api.with_latest_values(reader as Arc<dyn LatestValueReader>)),
+            ..crate::EngineSetup::default()
+        });
         tokio::task::spawn_blocking(move || engine.eval_script(script).unwrap())
             .await
             .unwrap()
@@ -1362,10 +1398,11 @@ mod tests {
         });
         let dp = open_dp().await;
         let (api, _) = make_api_with_publisher(Arc::clone(&dp), CapturingPublisher::shared());
-        let engine = Engine::with_api(
-            unhurried(),
-            api.with_speak_requester(Arc::clone(&requester) as Arc<dyn SpeakRequester>),
-        );
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api.with_speak_requester(Arc::clone(&requester) as Arc<dyn SpeakRequester>)),
+            ..crate::EngineSetup::default()
+        });
         let result = tokio::task::spawn_blocking(move || engine.eval_script(script))
             .await
             .unwrap();
@@ -1457,7 +1494,11 @@ mod tests {
         ] {
             let dp = open_dp().await;
             let (api, _) = make_api_with_publisher(Arc::clone(&dp), CapturingPublisher::shared());
-            let engine = Engine::with_api(unhurried(), api);
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
 
             let result = tokio::task::spawn_blocking(move || engine.eval_script(script))
                 .await

@@ -221,10 +221,10 @@ mod tests {
         backend: Sandboxed<Arc<SqliteBackend>>,
         body: &str,
     ) -> (SubActionOutcome, Option<Event>, Option<Event>) {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let publisher: Arc<dyn EventPublisher> = Arc::clone(&bus) as Arc<dyn EventPublisher>;
         let runner = ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new()),
+            Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
             backend.globals_repo(),
             publisher,
             backend.settings_repo(),

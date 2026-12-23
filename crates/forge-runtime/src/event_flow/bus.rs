@@ -515,7 +515,13 @@ mod tests {
             bus_ring_retention: ring_retention,
             ..Config::default()
         };
-        EventBus::with_config(event_log, &config)
+        EventBus::new(
+            event_log,
+            crate::EventBusConfig {
+                config,
+                ..crate::EventBusConfig::default()
+            },
+        )
     }
 
     fn core_event(kind: &str) -> Event {
@@ -1193,7 +1199,13 @@ mod tests {
             critical_bulk_capacity: 1,
             ..Config::default()
         };
-        let bus = EventBus::with_config(Arc::new(NullEventLogRepo), &config);
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            crate::EventBusConfig {
+                config,
+                ..crate::EventBusConfig::default()
+            },
+        );
         let _critical = bus.subscribe_critical("probe");
         let mut watch = bus.watch_loss();
         for _ in 0..3 {

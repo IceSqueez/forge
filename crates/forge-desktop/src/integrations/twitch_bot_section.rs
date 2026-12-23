@@ -845,7 +845,10 @@ mod tests {
         install_language(Language::En);
         let rt = runtime();
         let (backend, _writes) = test_backend();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let bot = crate::test_support::default_twitch_bot(
             backend.credentials_repo(),
             bus as Arc<dyn EventPublisher>,

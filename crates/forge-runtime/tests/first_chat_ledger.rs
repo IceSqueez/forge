@@ -27,7 +27,13 @@ fn bus_with(ledger: Option<FirstChatLedger>) -> Arc<EventBus> {
         .into_iter()
         .map(|ledger| Box::new(ledger) as Box<dyn EventStamp>)
         .collect();
-    EventBus::with_stamps(Arc::new(NullEventLogRepo), stamps)
+    EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig {
+            stamps,
+            ..forge_runtime::EventBusConfig::default()
+        },
+    )
 }
 
 async fn empty_history_ledger() -> FirstChatLedger {

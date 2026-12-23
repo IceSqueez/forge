@@ -68,7 +68,11 @@ mod tests {
     }
 
     fn eval(expr: &str) -> Result<Variant, ScriptError> {
-        MathEvaluator::with_config(EngineConfig::default()).eval(expr)
+        MathEvaluator::new(crate::EvaluatorSetup {
+            config: EngineConfig::default(),
+            ..crate::EvaluatorSetup::default()
+        })
+        .eval(expr)
     }
 
     #[test]
@@ -111,9 +115,12 @@ mod tests {
     #[test]
     fn eval_past_the_op_limit_returns_the_typed_limit_error() {
         const OP_LIMIT: u64 = 500;
-        let evaluator = MathEvaluator::with_config(EngineConfig {
-            op_limit: OP_LIMIT,
-            wall_time_ms: 30_000,
+        let evaluator = MathEvaluator::new(crate::EvaluatorSetup {
+            config: EngineConfig {
+                op_limit: OP_LIMIT,
+                wall_time_ms: 30_000,
+            },
+            ..crate::EvaluatorSetup::default()
         });
         let err = evaluator
             .eval("let x = 0; while x < 100000000 { x += 1; } x")
@@ -127,7 +134,10 @@ mod tests {
     #[test]
     fn eval_past_the_wall_budget_returns_the_typed_timeout() {
         let clock = ScriptedClock::ticking(WALL_LIMIT);
-        let evaluator = MathEvaluator::on_clock(bounded(), clock.sandbox());
+        let evaluator = MathEvaluator::new(crate::EvaluatorSetup {
+            config: bounded(),
+            clock: clock.sandbox(),
+        });
         let err = evaluator.eval("loop {}").unwrap_err();
         assert!(
             matches!(
@@ -143,7 +153,10 @@ mod tests {
 
     #[test]
     fn a_stopped_clock_leaves_only_the_op_limit_to_end_a_runaway_expression() {
-        let evaluator = MathEvaluator::on_clock(bounded(), ScriptedClock::frozen().sandbox());
+        let evaluator = MathEvaluator::new(crate::EvaluatorSetup {
+            config: bounded(),
+            clock: ScriptedClock::frozen().sandbox(),
+        });
         let err = evaluator.eval("loop {}").unwrap_err();
         assert!(matches!(err, ScriptError::OperationLimit { .. }), "{err:?}");
     }

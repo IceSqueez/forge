@@ -232,7 +232,13 @@ impl Harness {
     }
 
     fn standalone(overlays: &[Overlay]) -> Self {
-        Self::new(overlays, EventBus::new(Arc::new(NullEventLogRepo)))
+        Self::new(
+            overlays,
+            EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_runtime::EventBusConfig::default(),
+            ),
+        )
     }
 
     fn retain(&self, id: &str, headline: &str) {
@@ -412,7 +418,10 @@ async fn refreshing_one_slot_pushes_only_enabled_latest_overlays_bound_to_it() {
 
 #[tokio::test]
 async fn a_latest_changed_event_refreshes_the_overlays_bound_to_that_slot() {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let harness = Harness::new(
         &[
             latest("now-playing", NOW_PLAYING_SLOT),
@@ -442,11 +451,14 @@ async fn a_latest_changed_event_refreshes_the_overlays_bound_to_that_slot() {
 
 #[tokio::test]
 async fn a_feed_that_fell_behind_the_bus_refreshes_every_slot() {
-    let bus = EventBus::with_config(
+    let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        &Config {
-            bus_observer_capacity: 1,
-            ..Config::default()
+        forge_runtime::EventBusConfig {
+            config: Config {
+                bus_observer_capacity: 1,
+                ..Config::default()
+            },
+            ..forge_runtime::EventBusConfig::default()
         },
     );
     let harness = Harness::new(
@@ -484,7 +496,10 @@ async fn a_feed_that_fell_behind_the_bus_refreshes_every_slot() {
 
 #[tokio::test(start_paused = true)]
 async fn stopping_the_owner_ends_the_latest_feed_and_a_pending_preview_restore() {
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let harness = Harness::new(
         &[latest("last-donation", LATEST_DONATION_SLOT)],
         Arc::clone(&bus),

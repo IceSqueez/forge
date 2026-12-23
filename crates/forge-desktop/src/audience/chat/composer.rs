@@ -389,7 +389,10 @@ mod tests {
         composer: &Entity<ChatComposer>,
         vcx: &mut VisualTestContext,
     ) -> Arc<EventBus> {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let handed = Arc::clone(&bus);
         vcx.update(|_window, cx| composer.update(cx, |composer, cx| composer.set_bus(handed, cx)));
         bus

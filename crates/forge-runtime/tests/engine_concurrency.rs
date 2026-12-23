@@ -294,7 +294,10 @@ async fn rig(queues: Vec<Queue>, actions: &[&Action]) -> Rig {
 
     let (saved_tx, saved) = mpsc::unbounded_channel();
     let (save_gate, save_open) = watch::channel(true);
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let repo_handle = Arc::clone(&repo);
     let repo: Arc<dyn ActionRepo> = repo;
     let cancel_registry = Arc::new(ActionCancelRegistry::new());

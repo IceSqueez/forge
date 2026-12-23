@@ -781,7 +781,11 @@ mod tests {
     ) -> ActionEngineHandle {
         spawn_action_engine(crate::ActionEngineParts {
             bus: Arc::clone(bus),
-            catalog: crate::Catalog::from_provider(dp.as_ref()),
+            catalog: crate::Catalog::new(
+                dp.action_repo(),
+                dp.trigger_instance_repo(),
+                dp.catalog_revision(),
+            ),
             actions: dp.action_repo(),
             history,
             sub_action_registry: Arc::new(registry),
@@ -917,7 +921,7 @@ mod tests {
     #[tokio::test]
     async fn chain_signal_maps_to_recorded_execution_outcome() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
 
         let mut reg = SubActionRegistry::new();
         reg.register(Box::new(FixedOutcomeRunner {
@@ -1006,7 +1010,7 @@ mod tests {
     #[tokio::test]
     async fn quick_action_resolves_effective_config_before_execute() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
 
         let last = Arc::new(Mutex::new(None));
         let runner = Box::new(RecordingRunner {
@@ -1053,7 +1057,7 @@ mod tests {
     #[tokio::test]
     async fn quick_path_emits_action_quick_done_and_links_subaction_run_causation() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let engine = engine_over(&dp, &bus, SubActionRegistry::new());
 
         let parent = EventId::new();
@@ -1153,7 +1157,7 @@ mod tests {
     #[tokio::test]
     async fn quick_action_run_maps_subaction_outcome_to_execution_outcome() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let (history, mut rx) = capturing_history();
 
         let mut reg = SubActionRegistry::new();
@@ -1203,7 +1207,7 @@ mod tests {
     #[tokio::test]
     async fn quick_action_run_records_quick_action_metadata() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let (history, mut rx) = capturing_history();
         let engine = spawn_action_engine(crate::ActionEngineParts {
             bus: Arc::clone(&bus),
@@ -1247,7 +1251,7 @@ mod tests {
     #[tokio::test]
     async fn quick_action_runs_receive_distinct_action_ids() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let (history, mut rx) = capturing_history();
         let engine = spawn_action_engine(crate::ActionEngineParts {
             bus: Arc::clone(&bus),
@@ -1295,7 +1299,7 @@ mod tests {
     #[tokio::test]
     async fn quick_action_history_captures_merged_config_as_args_in() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let (history, mut rx) = capturing_history();
 
         let mut reg = SubActionRegistry::new();
@@ -1453,7 +1457,7 @@ mod tests {
 
     async fn self_loop_rig() -> SelfLoopRig {
         self_loop_rig_with(
-            EventBus::new(Arc::new(NullEventLogRepo)),
+            EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default()),
             vec![action_step(EMIT_KIND, BTreeMap::new())],
         )
         .await
@@ -1474,7 +1478,13 @@ mod tests {
             bus_ring_retention: SMALL_RING,
             ..Config::default()
         };
-        EventBus::with_config(Arc::new(NullEventLogRepo), &config)
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            crate::EventBusConfig {
+                config,
+                ..crate::EventBusConfig::default()
+            },
+        )
     }
 
     async fn small_ring_rig(steps: Vec<SubActionStep>) -> SelfLoopRig {
@@ -1811,7 +1821,7 @@ mod tests {
     #[tokio::test]
     async fn a_run_started_after_an_action_edit_returns_executes_the_edited_action() {
         let dp = engine_provider().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let engine = engine_over(&dp, &bus, SubActionRegistry::new());
         let default_queue = forge_types::DEFAULT_QUEUE_ID;
         let mut action = forge_types::Action {

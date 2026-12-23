@@ -822,7 +822,10 @@ mod tests {
         use forge_registry::{RunContext, SubActionRunner};
         use forge_types::{ArgStack, SubActionConfig, Variant};
 
-        let bus = forge_runtime::EventBus::new(Arc::new(forge_runtime::NullEventLogRepo));
+        let bus = forge_runtime::EventBus::new(
+            Arc::new(forge_runtime::NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let lexicon = forge_runtime::TwitchEmoteLexicon::default();
         forge_runtime::spawn_twitch_emote_learning(
             &bus,
@@ -1152,7 +1155,10 @@ mod tests {
                 repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
                 settings: backend.settings_repo(),
                 kinds: Arc::new(kinds),
-                bus: forge_runtime::EventBus::new(Arc::new(crate::test_support::StubEventLog)),
+                bus: forge_runtime::EventBus::new(
+                    Arc::new(crate::test_support::StubEventLog),
+                    forge_runtime::EventBusConfig::default(),
+                ),
                 frames: Arc::clone(&pages) as Arc<dyn forge_runtime::OverlayFrameSink>,
                 media: None,
                 speaker: Some(Arc::new(SpeakBridge::new(handle))),

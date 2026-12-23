@@ -1054,7 +1054,10 @@ pub(crate) mod tests {
             repo: Arc::clone(&repo) as Arc<dyn OverlayRepo>,
             settings: backend.settings_repo(),
             kinds: Arc::new(kinds),
-            bus: EventBus::new(Arc::new(StubEventLog)),
+            bus: EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            ),
             frames: Arc::new(crate::test_support::NoOverlayPages),
             media: None,
             speaker: None,

@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use forge_events::test_support::NullPublisher;
 use forge_registry::{CancelSignal, SubActionRegistry};
 use forge_runtime::{ChainEngine, ConditionGate, Config, CoreTimeFormatRunner, DateNamesHandle};
 use forge_types::{ArgStack, EventId, NamesLanguage, SubActionConfig, SubActionStep, Variant};
@@ -25,7 +24,10 @@ fn engine(date_names: DateNamesHandle) -> Arc<ChainEngine> {
     registry.register(Box::new(CoreTimeFormatRunner)).unwrap();
     Arc::new(ChainEngine::new(
         Arc::new(registry),
-        Arc::new(NullPublisher),
+        forge_runtime::EventBus::new(
+            Arc::new(forge_runtime::NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         gate,
         date_names,
         config,

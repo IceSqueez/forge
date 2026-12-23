@@ -301,7 +301,10 @@ mod tests {
         fn spawn(rt: &tokio::runtime::Runtime) -> Self {
             let store = rt.block_on(sandboxed_backend());
             let _enter = rt.enter();
-            let bus = EventBus::new(Arc::new(StubEventLog));
+            let bus = EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            );
             let repo = store.follow_knowledge_repo();
             let handle = spawn_follow_knowledge(FollowKnowledgeParts {
                 bus: Arc::clone(&bus),

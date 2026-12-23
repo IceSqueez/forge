@@ -423,7 +423,10 @@ mod tests {
 
     #[test]
     fn declaring_lanes_replaces_the_previous_declaration() {
-        let bus = crate::EventBus::new(Arc::new(crate::NullEventLogRepo));
+        let bus = crate::EventBus::new(
+            Arc::new(crate::NullEventLogRepo),
+            crate::EventBusConfig::default(),
+        );
         let chat = event(EventSource::Twitch, "twitch.channel.chat.message");
         let bulk_chat = || {
             registry(vec![LaneDescriptor {
@@ -869,7 +872,10 @@ mod tests {
 
     fn mixed_bus() -> (Arc<crate::EventBus>, Arc<StoredIds>) {
         let repo = Arc::new(StoredIds(std::sync::Mutex::new(Vec::new())));
-        let bus = crate::EventBus::new(Arc::clone(&repo) as Arc<dyn forge_storage::EventLogRepo>);
+        let bus = crate::EventBus::new(
+            Arc::clone(&repo) as Arc<dyn forge_storage::EventLogRepo>,
+            crate::EventBusConfig::default(),
+        );
         bus.declare_lanes(&registry(vec![LaneDescriptor {
             source: Some(EventSource::Twitch),
             kind_prefix: "twitch.channel.chat.message",

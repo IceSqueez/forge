@@ -401,7 +401,7 @@ mod tests {
         let (source, live_reports) = channel_viewer_source();
         viewers.register(PlatformId::Twitch, source);
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let ticks = bus.subscribe();
         let stop = spawn_timer_scheduler(Arc::clone(&bus), catalog, stream_live, Shared::default());
         let rig = Rig {

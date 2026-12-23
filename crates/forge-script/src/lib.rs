@@ -29,7 +29,7 @@ pub use catalog::ParamDescriptor;
 pub use catalog::{MethodDescriptor, ScriptValueKind, catalog, is_engine_bound_name};
 pub use condition::ConditionEvaluator;
 pub use contract::inert_annotation_lines;
-pub use engine::{Engine, EngineConfig, validate_syntax};
+pub use engine::{Engine, EngineConfig, EngineSetup, EvaluatorSetup, validate_syntax};
 pub use error::ScriptError;
 pub use format::format_script;
 pub use globals_port::{GlobalDeletion, GlobalIncrement, ScriptGlobals};
@@ -42,3 +42,4 @@ pub use runner::{
 pub use schedule::{
     ActionScheduler, ScriptScheduleDue, ScriptSchedulePlacement, ScriptScheduleRequest,
 };
+pub use wall_budget::SandboxClock;

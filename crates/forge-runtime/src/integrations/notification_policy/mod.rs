@@ -220,7 +220,7 @@ mod tests {
     }
 
     async fn rig(preferences: NotificationPreferences) -> Rig {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let policy = spawn_notification_policy(&bus, preferences, &TaskOwner::new());
         let intents = policy.take_intents().unwrap();
         settle().await;

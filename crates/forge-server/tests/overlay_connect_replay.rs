@@ -71,7 +71,10 @@ fn overlay_service(hub: &DeliveryHub, tasks: &forge_net::TaskOwner) -> OverlaySe
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: Arc::new(kinds),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: Arc::new(hub.clone()) as Arc<dyn OverlayFrameSink>,
         media: None,
         speaker: None,
@@ -89,7 +92,10 @@ struct Running {
 
 async fn server_replaying_through_the_runtime() -> Running {
     let root = tempfile::tempdir().unwrap();
-    let hub = DeliveryHub::new(EventBus::new(Arc::new(NullEventLogRepo)));
+    let hub = DeliveryHub::new(EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    ));
     let tasks = forge_net::TaskOwner::new();
     hub.set_overlay_connect_listener(Arc::new(overlay_service(&hub, &tasks)));
 

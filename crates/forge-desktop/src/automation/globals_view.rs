@@ -794,7 +794,10 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (writes, repo) = persist_recording_repo(vec![entry(SCORE)]);
         let (_globals, view) = mount(cx, &rt, repo, &bus);
 
@@ -811,7 +814,10 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (writes, repo) = persist_recording_repo(vec![entry(SCORE)]);
         let (_globals, view) = mount(cx, &rt, repo, &bus);
 
@@ -850,7 +856,10 @@ mod tests {
     fn saving_a_renamed_global_writes_the_name_and_value_in_one_call(cx: &mut TestAppContext) {
         with_toasts(cx);
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let saved = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&saved);
         let mut repo = MockGlobalsRepo::new();
@@ -911,7 +920,10 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (stored, repo) = stored_repo();
         let (globals, _view) = mount(cx, &rt, repo, &bus);
 
@@ -927,7 +939,10 @@ mod tests {
     #[gpui::test]
     fn an_event_about_anything_but_globals_does_not_reload_the_list(cx: &mut TestAppContext) {
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (stored, repo) = stored_repo();
         let (globals, _view) = mount(cx, &rt, repo, &bus);
 
@@ -954,7 +969,10 @@ mod tests {
     #[gpui::test]
     fn a_slow_reload_never_overwrites_a_newer_one_that_landed_first(cx: &mut TestAppContext) {
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (_stored, repo) = stored_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
         let (older_tx, older_rx) = tokio::sync::oneshot::channel::<()>();
@@ -1006,7 +1024,10 @@ mod tests {
     fn a_failed_write_toasts_even_with_a_newer_reload_in_flight(cx: &mut TestAppContext) {
         with_toasts(cx);
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (_stored, repo) = stored_repo();
         let (_globals, view) = mount(cx, &rt, repo, &bus);
         let (_held, reload_gate) = tokio::sync::oneshot::channel::<()>();
@@ -1035,7 +1056,10 @@ mod tests {
     fn a_successful_write_relists_and_shows_what_it_wrote(cx: &mut TestAppContext) {
         with_toasts(cx);
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (stored, repo) = stored_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
         let rows = Arc::clone(&stored.rows);
@@ -1060,7 +1084,10 @@ mod tests {
     fn a_stale_reload_that_failed_is_dropped_without_a_toast(cx: &mut TestAppContext) {
         with_toasts(cx);
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (stored, repo) = stored_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
         let (release_stale, stale_gate) = tokio::sync::oneshot::channel::<()>();
@@ -1114,7 +1141,10 @@ mod tests {
     fn undoing_a_delete_brings_the_global_back(cx: &mut TestAppContext) {
         with_toasts(cx);
         let rt = runtime();
-        let bus = EventBus::new(Arc::new(StubEventLog));
+        let bus = EventBus::new(
+            Arc::new(StubEventLog),
+            forge_runtime::EventBusConfig::default(),
+        );
         let (_rows, repo) = archiving_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
         pump_until(&rt, || {
@@ -1149,7 +1179,10 @@ mod tests {
             (true, GlobalsFilter::All, "globals_empty_caption"),
         ] {
             let rt = runtime();
-            let bus = EventBus::new(Arc::new(StubEventLog));
+            let bus = EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            );
             let (rows, repo) = stored_repo();
             if stored {
                 rows.rows.lock().unwrap().push(entry(SCORE));
@@ -1275,7 +1308,10 @@ mod tests {
     impl ListRig {
         fn mount(cx: &mut TestAppContext) -> Self {
             let rt = runtime();
-            let bus = EventBus::new(Arc::new(StubEventLog));
+            let bus = EventBus::new(
+                Arc::new(StubEventLog),
+                forge_runtime::EventBusConfig::default(),
+            );
             let (stored, repo) = stored_repo();
             stored.rows.lock().unwrap().extend(LISTED.map(entry));
             let (_globals, view) = mount(cx, &rt, repo, &bus);

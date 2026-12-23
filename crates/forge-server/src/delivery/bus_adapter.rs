@@ -555,7 +555,10 @@ mod tests {
     use forge_runtime::{EventBus, NullEventLogRepo};
 
     fn make_bus() -> Arc<EventBus> {
-        EventBus::new(Arc::new(NullEventLogRepo))
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        )
     }
 
     #[test]
@@ -1094,7 +1097,13 @@ mod tests {
             bus_observer_capacity: OBSERVER_CAPACITY,
             ..forge_runtime::Config::default()
         };
-        let bus = EventBus::with_config(Arc::new(NullEventLogRepo), &config);
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig {
+                config,
+                ..forge_runtime::EventBusConfig::default()
+            },
+        );
         let adapter = BusAdapter::new(bus.clone());
         adapter.spawn();
         let (_, subscribed) = adapter.register_client(wildcard_filter()).await;

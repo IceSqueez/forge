@@ -377,7 +377,10 @@ async fn successful_execution_records_one_success_row() {
     let id = action.id;
     repo.seed(action);
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
@@ -411,7 +414,10 @@ async fn failed_execution_records_one_error_row() {
     let mut reg = SubActionRegistry::new();
     reg.register(Box::new(FailRunner)).unwrap();
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
@@ -458,7 +464,10 @@ async fn cancelled_execution_records_no_row_but_saves_history() {
 
     let history = Arc::new(SpyHistoryRepo::new());
     let cancel_registry = Arc::new(ActionCancelRegistry::new());
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
@@ -500,7 +509,10 @@ async fn a_failed_telemetry_write_does_not_stop_later_runs_from_recording() {
     let id = action.id;
     repo.seed(action);
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
         catalog: catalog_over(&repo),
@@ -588,7 +600,10 @@ fn spawn_with(
     reg: SubActionRegistry,
 ) -> forge_runtime::ActionEngineHandle {
     spawn_action_engine(forge_runtime::ActionEngineParts {
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         catalog: catalog_over(repo),
         actions: repo.clone(),
         history: history.clone(),
@@ -775,7 +790,7 @@ impl ScriptHarness {
         let published = CapturingPublisher::shared();
         let mut reg = SubActionRegistry::new();
         reg.register(Box::new(ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new()),
+            Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
             backend.globals_repo() as Arc<dyn forge_storage::GlobalsRepo>,
             Arc::clone(&published) as Arc<dyn forge_events::EventPublisher>,
             backend.settings_repo() as Arc<dyn forge_storage::SettingsRepo>,

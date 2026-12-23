@@ -188,9 +188,12 @@ mod tests {
     async fn fast_path_verdict_never_diverges_from_full_evaluation() {
         let cfg = unhurried();
         let gate = ConditionGate::new(&cfg);
-        let evaluator = ConditionEvaluator::with_config(EngineConfig {
-            op_limit: cfg.condition_op_limit,
-            wall_time_ms: cfg.condition_wall_time_ms,
+        let evaluator = ConditionEvaluator::new(EvaluatorSetup {
+            config: EngineConfig {
+                op_limit: cfg.condition_op_limit,
+                wall_time_ms: cfg.condition_wall_time_ms,
+            },
+            ..EvaluatorSetup::default()
         });
 
         let rows: &[(&str, bool, bool)] = &[
@@ -390,9 +393,12 @@ mod tests {
     async fn numeric_literal_forms_outside_the_shared_grammar_agree_with_full_evaluation() {
         let cfg = unhurried();
         let gate = ConditionGate::new(&cfg);
-        let evaluator = ConditionEvaluator::with_config(EngineConfig {
-            op_limit: cfg.condition_op_limit,
-            wall_time_ms: cfg.condition_wall_time_ms,
+        let evaluator = ConditionEvaluator::new(EvaluatorSetup {
+            config: EngineConfig {
+                op_limit: cfg.condition_op_limit,
+                wall_time_ms: cfg.condition_wall_time_ms,
+            },
+            ..EvaluatorSetup::default()
         });
         for expr in [
             ".5 < 1.0",

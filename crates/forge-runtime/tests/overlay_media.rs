@@ -284,7 +284,10 @@ fn harness(config: OverlayConfig, library_world: Option<MediaWorld>) -> Harness 
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: registry(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: common::no_pages(),
         media: wire_library.then(|| media_library(&world)),
         speaker: None,

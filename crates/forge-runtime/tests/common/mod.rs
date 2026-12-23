@@ -275,7 +275,10 @@ pub(crate) async fn frozen_runtime(parts: RuntimeWiringParts) -> FrozenRuntime {
 
 pub(crate) async fn core_steps() -> Arc<SubActionRegistry> {
     let provider: Arc<dyn DataProvider> = Arc::new(StubProvider::idle());
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     frozen_runtime(wiring_parts(provider, bus).await)
         .await
         .sub_action_registry

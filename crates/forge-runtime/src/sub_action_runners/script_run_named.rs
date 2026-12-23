@@ -311,7 +311,7 @@ mod tests {
 
     async fn run_named_into(body: &str, target_var: &str) -> NamedRun {
         let backend = sandboxed_backend().await.map(Arc::new);
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let publisher: Arc<dyn EventPublisher> = Arc::clone(&bus) as Arc<dyn EventPublisher>;
 
         let script_id = ScriptId::new();
@@ -328,7 +328,7 @@ mod tests {
         backend.script_repo().save(record).await.unwrap();
 
         let runner = ScriptRunNamedRunner::new(
-            Arc::new(ScriptCatalog::new()),
+            Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
             backend.globals_repo(),
             publisher,
             backend.settings_repo(),
@@ -472,8 +472,8 @@ mod tests {
     impl NamedScript {
         async fn saved(body: &str) -> Self {
             let backend = sandboxed_backend().await.map(Arc::new);
-            let bus = EventBus::new(Arc::new(NullEventLogRepo));
-            let registry = Arc::new(ScriptCatalog::new());
+            let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+            let registry = Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default()));
             let runner = ScriptRunNamedRunner::new(
                 Arc::clone(&registry),
                 backend.globals_repo(),
@@ -688,9 +688,9 @@ mod tests {
             })
         });
         let backend = sandboxed_backend().await.map(Arc::new);
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let runner = ScriptRunNamedRunner::new(
-            Arc::new(ScriptCatalog::new()),
+            Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
             backend.globals_repo(),
             bus,
             backend.settings_repo(),

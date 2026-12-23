@@ -20,9 +20,12 @@ const EMPTY_FRAME_CALLS: usize = 2_000;
 const REPEAT_RUNS: usize = 3;
 
 fn engine() -> Engine {
-    Engine::with_config(EngineConfig {
-        op_limit: LIMIT_NOT_REACHED_FIRST,
-        wall_time_ms: HANG_GUARD_MS,
+    Engine::new(forge_script::EngineSetup {
+        config: EngineConfig {
+            op_limit: LIMIT_NOT_REACHED_FIRST,
+            wall_time_ms: HANG_GUARD_MS,
+        },
+        ..forge_script::EngineSetup::default()
     })
 }
 
@@ -107,14 +110,20 @@ fn dynamic_code_evaluation_is_refused_at_compile_time_everywhere() {
         Err(ScriptError::Compile { .. })
     ));
     assert!(
-        ConditionEvaluator::with_config(EngineConfig::default())
-            .eval(SOURCE)
-            .is_err()
+        ConditionEvaluator::new(forge_script::EvaluatorSetup {
+            config: EngineConfig::default(),
+            ..forge_script::EvaluatorSetup::default()
+        })
+        .eval(SOURCE)
+        .is_err()
     );
     assert!(
-        MathEvaluator::with_config(EngineConfig::default())
-            .eval(SOURCE)
-            .is_err()
+        MathEvaluator::new(forge_script::EvaluatorSetup {
+            config: EngineConfig::default(),
+            ..forge_script::EvaluatorSetup::default()
+        })
+        .eval(SOURCE)
+        .is_err()
     );
 }
 
@@ -274,9 +283,12 @@ fn wrapping_this_past_the_nesting_limit_is_refused_without_any_variable_read() {
         let outcome = std::thread::Builder::new()
             .stack_size(STACK_FOR_A_DEEP_WRAP)
             .spawn(move || {
-                Engine::with_config(EngineConfig {
-                    op_limit: OPS_FOR_A_DEEP_WRAP,
-                    wall_time_ms: HANG_GUARD_MS,
+                Engine::new(forge_script::EngineSetup {
+                    config: EngineConfig {
+                        op_limit: OPS_FOR_A_DEEP_WRAP,
+                        wall_time_ms: HANG_GUARD_MS,
+                    },
+                    ..forge_script::EngineSetup::default()
                 })
                 .eval_script(&script)
                 .map(|_| ())
@@ -415,15 +427,21 @@ fn currying_is_refused_at_compile_time_everywhere() {
             "{source}"
         );
         assert!(
-            ConditionEvaluator::with_config(EngineConfig::default())
-                .eval(source)
-                .is_err(),
+            ConditionEvaluator::new(forge_script::EvaluatorSetup {
+                config: EngineConfig::default(),
+                ..forge_script::EvaluatorSetup::default()
+            })
+            .eval(source)
+            .is_err(),
             "{source}"
         );
         assert!(
-            MathEvaluator::with_config(EngineConfig::default())
-                .eval(source)
-                .is_err(),
+            MathEvaluator::new(forge_script::EvaluatorSetup {
+                config: EngineConfig::default(),
+                ..forge_script::EvaluatorSetup::default()
+            })
+            .eval(source)
+            .is_err(),
             "{source}"
         );
     }

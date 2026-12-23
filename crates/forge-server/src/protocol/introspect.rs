@@ -131,7 +131,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_wire_client_list_answers_with_the_browser_source_and_drops_the_preview_tab() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let adapter = BusAdapter::new(bus);
         let identity = forge_storage::OverlayId::new("goal-box");
         let addr: std::net::SocketAddr = "203.0.113.7:5555".parse().unwrap();
@@ -170,7 +173,10 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_row_preserves_identity_addr_and_subscriptions() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        );
         let adapter = BusAdapter::new(bus);
         let filters = ClientFilterSet::new(HashSet::from([EventFilter::new(
             Some(EventSource::Twitch),

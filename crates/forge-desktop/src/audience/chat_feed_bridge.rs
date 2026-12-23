@@ -498,7 +498,13 @@ mod tests {
             bus_observer_capacity: observer_capacity,
             ..Config::default()
         };
-        EventBus::with_config(Arc::new(NullEventLogRepo), &config)
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig {
+                config,
+                ..forge_runtime::EventBusConfig::default()
+            },
+        )
     }
 
     #[tokio::test]

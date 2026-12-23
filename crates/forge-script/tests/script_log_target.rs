@@ -52,13 +52,14 @@ fn engine() -> Engine {
         EventId::new(),
         Instant::now() + Duration::from_secs(10),
     );
-    Engine::with_api(
-        EngineConfig {
+    Engine::new(forge_script::EngineSetup {
+        config: EngineConfig {
             wall_time_ms: 30_000,
             ..EngineConfig::default()
         },
-        api,
-    )
+        api: Some(api),
+        ..forge_script::EngineSetup::default()
+    })
 }
 
 #[tokio::test]

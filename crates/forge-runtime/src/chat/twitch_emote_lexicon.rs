@@ -200,7 +200,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_learning_task_learns_from_the_bus_until_stopped() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo));
+        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
         let lexicon = TwitchEmoteLexicon::default();
         let tasks = TaskOwner::new();
         spawn_twitch_emote_learning(&bus, lexicon.clone(), &tasks);

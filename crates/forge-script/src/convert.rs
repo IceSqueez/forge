@@ -116,9 +116,12 @@ mod tests {
     }
 
     fn engine() -> Engine {
-        Engine::with_config(EngineConfig {
-            wall_time_ms: 30_000,
-            ..EngineConfig::default()
+        Engine::new(crate::EngineSetup {
+            config: EngineConfig {
+                wall_time_ms: 30_000,
+                ..EngineConfig::default()
+            },
+            ..crate::EngineSetup::default()
         })
     }
 

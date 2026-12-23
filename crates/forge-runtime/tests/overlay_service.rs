@@ -255,7 +255,10 @@ fn harness(definitions: Vec<OverlayDefinition>, attach_sink: bool) -> Harness {
         )
         .expect("overlay root setting");
 
-    let bus = EventBus::new(Arc::new(NullEventLogRepo));
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_runtime::EventBusConfig::default(),
+    );
     let sink = Arc::new(RecordingSink::default());
     let frames: Arc<dyn OverlayFrameSink> = if attach_sink {
         Arc::clone(&sink) as Arc<dyn OverlayFrameSink>
@@ -1259,7 +1262,10 @@ async fn an_overlay_root_setting_that_names_nowhere_falls_back_to_the_default_di
             repo: Arc::new(MockOverlayRepo::new()) as Arc<dyn OverlayRepo>,
             settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
             kinds: registry(),
-            bus: EventBus::new(Arc::new(NullEventLogRepo)),
+            bus: EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_runtime::EventBusConfig::default(),
+            ),
             frames: common::no_pages(),
             media: None,
             speaker: None,
@@ -1342,7 +1348,10 @@ fn service_whose_repo_answers(removed: bool, enabled_changed: bool) -> OverlaySe
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: registry(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: common::no_pages(),
         media: None,
         speaker: None,
@@ -1664,7 +1673,10 @@ async fn raced_overlay() -> RacedOverlay {
         }),
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: registry(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: common::no_pages(),
         media: None,
         speaker: None,
@@ -1726,7 +1738,10 @@ async fn a_config_write_the_look_refuses_stores_nothing() {
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: registry(),
-        bus: EventBus::new(Arc::new(NullEventLogRepo)),
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
         frames: common::no_pages(),
         media: None,
         speaker: None,

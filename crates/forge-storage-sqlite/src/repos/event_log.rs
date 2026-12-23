@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{Event, EventSource};
+use forge_events::{Event, EventSeverity, EventSource};
 use forge_storage::{EventLogRepo, StorageError};
 use forge_types::EventId;
 use time::OffsetDateTime;
@@ -15,7 +15,7 @@ use crate::pool::SqlitePools;
 
 macro_rules! event_log_columns {
     () => {
-        "id, source, kind, timestamp, payload, caused_by, replay, data_origin"
+        "id, source, kind, timestamp, payload, caused_by, replay, data_origin, severity"
     };
 }
 
@@ -23,7 +23,7 @@ fn parse_id<T: serde::de::DeserializeOwned>(s: &str, label: &str) -> Result<T, S
     parse_label(s).map_err(|e| SqliteStorageError::Decode(format!("invalid {label} '{s}': {e}")))
 }
 
-const EVENT_LOG_INSERT_COLUMNS: usize = 8;
+const EVENT_LOG_INSERT_COLUMNS: usize = 9;
 
 struct EncodedEvent {
     id: String,
@@ -34,6 +34,7 @@ struct EncodedEvent {
     caused_by: Option<String>,
     replay: i64,
     data_origin: &'static str,
+    severity: &'static str,
 }
 
 impl EncodedEvent {
@@ -47,6 +48,7 @@ impl EncodedEvent {
             caused_by: event.caused_by.map(|cid| cid.to_string()),
             replay: i64::from(event.replay),
             data_origin: event.data_origin.as_str(),
+            severity: event.severity.as_str(),
         })
     }
 }
@@ -61,6 +63,7 @@ struct EventLogRow {
     caused_by: Option<String>,
     replay: i64,
     data_origin: String,
+    severity: String,
 }
 
 fn decode_row(row: EventLogRow) -> Result<Event, SqliteStorageError> {
@@ -86,6 +89,7 @@ fn decode_row(row: EventLogRow) -> Result<Event, SqliteStorageError> {
         replay: row.replay != 0,
         causation_depth: 0,
         data_origin: parse_data_origin(&row.data_origin)?,
+        severity: EventSeverity::from_label(&row.severity),
     })
 }
 
@@ -148,7 +152,8 @@ impl EventLogRepo for SqliteEventLogRepo {
                     .push_bind(row.payload.as_str())
                     .push_bind(row.caused_by.as_deref())
                     .push_bind(row.replay)
-                    .push_bind(row.data_origin);
+                    .push_bind(row.data_origin)
+                    .push_bind(row.severity);
             },
         )
         .await?;

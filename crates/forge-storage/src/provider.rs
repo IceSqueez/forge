@@ -12,7 +12,7 @@ use crate::{
     TtsFiltersRepo, UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
 
-pub const EXPECTED_SCHEMA_VERSION: u32 = 89;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 90;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
 pub const RESTORE_AGE_OUT_MARKER_FILE_NAME: &str = "restore-age-out-pending";

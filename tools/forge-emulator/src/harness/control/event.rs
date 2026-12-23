@@ -1,4 +1,4 @@
-use forge_events::{Event, EventSource};
+use forge_events::{Event, EventSeverity, EventSource};
 use forge_types::{DataOrigin, EventId};
 use serde::Deserialize;
 use serde_json::Value;
@@ -38,6 +38,7 @@ pub(crate) fn decode_push(frame: Value) -> Result<Event, serde_json::Error> {
         caused_by: event.caused_by,
         replay: event.replay,
         causation_depth: 0,
+        severity: EventSeverity::Neutral,
         data_origin: event.source.platform_origin_or(match event.caused_by {
             Some(_) => DataOrigin::Unattributed,
             None => DataOrigin::Local,

@@ -2,12 +2,17 @@ use forge_types::EventId;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Event, EventPublisher, EventSource};
+use crate::{Event, EventPublisher, EventSeverity, EventSource};
 
 pub trait TypedEvent: Serialize + DeserializeOwned {
     const KIND: &'static str;
 
+    fn severity(&self) -> EventSeverity {
+        EventSeverity::Neutral
+    }
+
     fn into_event(self, source: EventSource, caused_by: Option<EventId>) -> Event {
+        let severity = self.severity();
         let payload = serde_json::to_value(&self).unwrap_or_else(|error| {
             tracing::error!(
                 kind = Self::KIND,
@@ -16,10 +21,12 @@ pub trait TypedEvent: Serialize + DeserializeOwned {
             );
             serde_json::Value::Null
         });
-        match caused_by {
+        let mut event = match caused_by {
             Some(parent) => Event::child_of(source, Self::KIND, payload, parent),
             None => Event::new(source, Self::KIND, payload),
-        }
+        };
+        event.severity = severity;
+        event
     }
 
     fn publish(

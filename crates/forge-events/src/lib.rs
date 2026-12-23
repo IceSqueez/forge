@@ -11,6 +11,7 @@ mod publisher;
 mod request;
 mod run;
 mod script;
+mod severity;
 mod source;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -46,6 +47,7 @@ pub use script::{
     CUSTOM_EVENT_PREFIX, ScriptFailed, ScriptHttpCall, ScriptHttpMethod, ScriptLogLevel,
     ScriptLogged, ScriptReloaded, ScriptStarted,
 };
+pub use severity::EventSeverity;
 pub use source::{EventSource, UnknownEventSource};
 pub use timer::TimerTick;
 pub use trigger::{CommandMatched, TRIGGER_BLOCKED_KIND};
@@ -74,6 +76,8 @@ pub struct Event {
     pub causation_depth: u16,
     #[serde(default)]
     pub data_origin: DataOrigin,
+    #[serde(default)]
+    pub severity: EventSeverity,
 }
 
 impl fmt::Debug for Event {
@@ -87,6 +91,7 @@ impl fmt::Debug for Event {
             .field("replay", &self.replay)
             .field("causation_depth", &self.causation_depth)
             .field("data_origin", &self.data_origin)
+            .field("severity", &self.severity)
             .finish_non_exhaustive()
     }
 }
@@ -103,6 +108,7 @@ impl Event {
             replay: false,
             causation_depth: 0,
             data_origin: source.platform_origin_or(DataOrigin::Local),
+            severity: EventSeverity::Neutral,
         }
     }
 

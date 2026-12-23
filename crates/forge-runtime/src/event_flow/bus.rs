@@ -364,6 +364,7 @@ impl EventBus {
             replay: true,
             causation_depth: 0,
             data_origin: original.data_origin,
+            severity: original.severity,
         };
 
         self.publish(replayed);

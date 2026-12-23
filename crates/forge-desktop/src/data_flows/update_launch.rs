@@ -116,9 +116,14 @@ fn retire_oversized_log(path: &Path) -> std::io::Result<()> {
 fn init_supervisor_logging(data_dir: &Path) {
     let log_dir = data_dir.join(forge_paths::LOGS_DIR_NAME);
     let log_path = log_dir.join(SUPERVISOR_LOG_FILE);
-    let file = std::fs::create_dir_all(&log_dir).and_then(|()| {
+    let file = forge_durable::create_private_dir_all(&log_dir).and_then(|()| {
         retire_oversized_log(&log_path)?;
-        OpenOptions::new().create(true).append(true).open(&log_path)
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)?;
+        forge_durable::restrict_to_owner(&log_path)?;
+        Ok(file)
     });
     let builder = tracing_subscriber::fmt()
         .with_target(false)

@@ -8,6 +8,8 @@ const STAGED_SUFFIX: &str = ".tmp";
 
 #[cfg(unix)]
 const OWNER_ONLY_MODE: u32 = 0o600;
+#[cfg(unix)]
+const OWNER_ONLY_DIR_MODE: u32 = 0o700;
 
 static STAGED_WRITES: AtomicU64 = AtomicU64::new(0);
 
@@ -27,6 +29,45 @@ pub fn create_private(path: &Path) -> io::Result<File> {
         .write(true)
         .create_new(true)
         .open(path)
+}
+
+#[cfg(unix)]
+pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(OWNER_ONLY_DIR_MODE)
+        .create(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(OWNER_ONLY_DIR_MODE))
+}
+
+#[cfg(not(unix))]
+pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
+#[cfg(unix)]
+pub fn restrict_to_owner(file: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::set_permissions(file, std::fs::Permissions::from_mode(OWNER_ONLY_MODE)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        outcome => outcome,
+    }
+}
+
+#[cfg(not(unix))]
+pub fn restrict_to_owner(_file: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+pub fn restrict_files_to_owner(directory: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            restrict_to_owner(&entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {

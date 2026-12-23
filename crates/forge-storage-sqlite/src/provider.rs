@@ -138,6 +138,8 @@ impl Drop for SqliteBackend {
 
 impl SqliteBackend {
     pub async fn open(url: &str, paths: &AppPaths) -> Result<Self, SqliteStorageError> {
+        #[cfg(unix)]
+        crate::database_privacy::restrict_database_files(url)?;
         let pool = Self::migrate_and_gate(url).await?;
         crate::restore_age_out::settle_restored_database(&pool, paths).await;
         let key_file = forge_paths::credentials_key_path_in(&paths.data_dir());

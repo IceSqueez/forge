@@ -142,14 +142,17 @@ fn init_tracing() -> (Option<tracing_appender::non_blocking::WorkerGuard>, LogTa
     const RETAINED_LOG_FILES: usize = 14;
 
     let log_dir = crate::app::app_paths::app_paths().logs_dir();
-    let appender = std::fs::create_dir_all(&log_dir).ok().and_then(|()| {
-        tracing_appender::rolling::Builder::new()
-            .rotation(tracing_appender::rolling::Rotation::DAILY)
-            .filename_prefix(app::log_archive::LOG_PREFIX)
-            .max_log_files(RETAINED_LOG_FILES)
-            .build(&log_dir)
-            .ok()
-    });
+    let appender = forge_durable::create_private_dir_all(&log_dir)
+        .ok()
+        .and_then(|()| {
+            tracing_appender::rolling::Builder::new()
+                .rotation(tracing_appender::rolling::Rotation::DAILY)
+                .filename_prefix(app::log_archive::LOG_PREFIX)
+                .max_log_files(RETAINED_LOG_FILES)
+                .build(&log_dir)
+                .ok()
+        });
+    let logs_privacy = forge_durable::restrict_files_to_owner(&log_dir);
     let (file_layer, guard) = match appender {
         Some(appender) => {
             let (writer, guard) = tracing_appender::non_blocking(appender);
@@ -172,6 +175,9 @@ fn init_tracing() -> (Option<tracing_appender::non_blocking::WorkerGuard>, LogTa
         tracing::warn!(
             "file logging disabled: could not create log directory or init rolling appender"
         );
+    }
+    if let Err(error) = logs_privacy {
+        tracing::warn!(error = %error, "log files could not be restricted to their owner");
     }
     (guard, log_tail)
 }
@@ -525,7 +531,12 @@ fn main() {
         return;
     };
 
+    let data_dir_privacy =
+        forge_durable::create_private_dir_all(&crate::app::app_paths::app_paths().data_dir());
     let (log_guard, log_tail) = init_tracing();
+    if let Err(error) = data_dir_privacy {
+        tracing::warn!(error = %error, "data directory could not be restricted to its owner");
+    }
     if let Some(error) = deferred_update_error {
         tracing::warn!(error = %error, "pending update could not be resumed at start");
     }

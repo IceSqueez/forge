@@ -198,7 +198,7 @@ fn sqlite_url(db_path: &std::path::Path) -> String {
 async fn open_backend() -> Result<Arc<dyn DataProvider>, BootFailure> {
     let db_path = default_db_path();
     if let Some(parent) = db_path.parent()
-        && let Err(e) = std::fs::create_dir_all(parent)
+        && let Err(e) = forge_durable::create_private_dir_all(parent)
     {
         return Err(BootFailure::Retry {
             failure: RepoFailure::data_dir_unavailable(parent, &e),

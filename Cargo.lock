@@ -2585,6 +2585,7 @@ dependencies = [
  "forge-components",
  "forge-discord",
  "forge-donatello",
+ "forge-durable",
  "forge-events",
  "forge-host",
  "forge-hotkey",

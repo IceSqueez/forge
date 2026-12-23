@@ -9,6 +9,8 @@
 mod batch;
 mod codec;
 mod credential_reseal_v063;
+#[cfg(unix)]
+mod database_privacy;
 mod error;
 #[cfg(feature = "settings-test-support")]
 mod foreign_settings;

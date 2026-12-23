@@ -11,13 +11,14 @@ use forge_registry::{
 };
 use forge_types::{
     ArgStack, COMMAND_TAIL_VARIABLE, ChatPayload, EventId, PermissionRung, SynthesisHint,
-    TriggerConfig, TriggerInstance, TriggerInstanceId, Variant, authored_by_connected_bot,
+    TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
 };
 use serde::Deserialize;
 use serde_json::json;
 use tracing::{Level, debug, enabled, trace, warn};
 
 use crate::delivery::{CriticalSubscription, TRIGGER_EVALUATOR};
+use crate::engine::chat_authorship::{ChatAuthor, ChatAuthorship};
 use crate::engine::cooldown::{CooldownKey, CooldownMap};
 use crate::event_flow::event_log_bridge::identity_digest;
 use crate::services::catalog::{Catalog, CatalogSnapshot};
@@ -40,6 +41,7 @@ pub(crate) struct TriggerEvaluator {
     subscription: CriticalSubscription,
     cooldowns: CooldownMap,
     resolved: ResolvedBindings,
+    authorship: ChatAuthorship,
 }
 
 #[derive(Default)]
@@ -66,6 +68,7 @@ impl TriggerEvaluator {
             subscription,
             cooldowns: CooldownMap::new(config.max_cooldown_entries),
             resolved: ResolvedBindings::default(),
+            authorship: ChatAuthorship::default(),
         };
         let tasks = TaskOwner::new();
         let stop = tasks.clone();
@@ -95,6 +98,7 @@ impl TriggerEvaluator {
     }
 
     async fn handle(&mut self, event: &Event) {
+        self.authorship.observe(event);
         let catalog = match self.catalog.current().await {
             Ok(catalog) => catalog,
             Err(e) => {
@@ -247,10 +251,11 @@ impl TriggerEvaluator {
         }
 
         let effective = effective_config(&descriptor.default_config(), &instance.overrides);
-        if chat_family.is_some()
-            && authored_by_connected_bot(&event.payload)
-            && ignores_bot_messages(&effective)
-        {
+        let author = match chat_family {
+            Some(_) => self.authorship.author_of(event),
+            None => ChatAuthor::Audience,
+        };
+        if author == ChatAuthor::Forge && ignores_bot_messages(&effective) {
             log_rejected(instance, event, is_command, Rejection::BotAuthor);
             return None;
         }
@@ -277,7 +282,10 @@ impl TriggerEvaluator {
         }
 
         if chat_family.is_some() {
-            let resolved = resolve_rung(event);
+            let resolved = match author {
+                ChatAuthor::Forge => PermissionRung::Everyone,
+                ChatAuthor::Audience => resolve_rung(event),
+            };
             if resolved < instance.permission_rung {
                 self.publish_blocked(
                     instance,
@@ -713,6 +721,7 @@ mod tests {
                 subscription,
                 cooldowns: CooldownMap::new(Config::default().max_cooldown_entries),
                 resolved: ResolvedBindings::default(),
+                authorship: ChatAuthorship::default(),
             }
         }
     }
@@ -1035,6 +1044,7 @@ mod tests {
             subscription: bus.subscribe_critical(TRIGGER_EVALUATOR),
             cooldowns: CooldownMap::new(Config::default().max_cooldown_entries),
             resolved: ResolvedBindings::default(),
+            authorship: ChatAuthorship::default(),
         };
         (bus, evaluator)
     }
@@ -1052,6 +1062,7 @@ mod tests {
             subscription: bus.subscribe_critical(TRIGGER_EVALUATOR),
             cooldowns: CooldownMap::new(Config::default().max_cooldown_entries),
             resolved: ResolvedBindings::default(),
+            authorship: ChatAuthorship::default(),
         };
         (fixture, evaluator)
     }

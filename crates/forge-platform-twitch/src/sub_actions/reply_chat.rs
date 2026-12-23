@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::EventPublisher;
+use forge_events::{ChatSendAttempt, ChatSendFailed, EventPublisher, EventSource, TypedEvent};
 use forge_platform_core::SenderPreference;
 use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TextEditor, TextField, TypedField,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, EventId, PlatformId, SubActionTelemetry};
 
 use super::fields::{ResolvedIdField, SENDER, SendAs};
 use crate::account::identity::SelfIdentity;
@@ -70,15 +70,33 @@ impl ReplyChatRunner {
         parent_message_id: &str,
         sender: SenderPreference,
         events: &dyn EventPublisher,
+        caused_by: EventId,
     ) -> StepResult {
         if message.chars().count() > MAX_MESSAGE_LEN {
             return failed_step(messages::message_too_long(MAX_MESSAGE_LEN));
         }
+        let channel = PlatformId::Twitch.as_str();
+        let attempt = ChatSendAttempt {
+            channel: channel.to_owned(),
+            message: message.to_owned(),
+        }
+        .into_event(EventSource::Twitch, Some(caused_by));
+        let attempt_id = attempt.id;
+        events.publish(attempt);
+
         let delivery = ChatDelivery::Reply {
             text: message,
             parent_message_id,
         };
-        step_result(self.senders.deliver(delivery, sender, events).await)
+        let delivered = self.senders.deliver(delivery, sender, events).await;
+        if let Err(failure) = &delivered {
+            ChatSendFailed {
+                channel: channel.to_owned(),
+                error: failure.to_string(),
+            }
+            .publish(events, EventSource::Twitch, Some(attempt_id));
+        }
+        step_result(delivered)
     }
 }
 
@@ -126,6 +144,7 @@ impl SubActionRunner for ReplyChatRunner {
                 &read.parent_message_id,
                 read.sender.0,
                 ctx.publisher,
+                ctx.parent_event_id,
             )
             .await;
         let mut telemetry = timer.finish(outcome);

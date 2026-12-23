@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{ChatSent, EventSource, TypedEvent};
+use forge_events::{ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, TypedEvent};
 use forge_platform_core::PlatformError;
 use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TextEditor, TextField, ToggleField, TypedField,
 };
-use forge_types::{ArgStack, PlatformId, SubActionOutcome, SubActionTelemetry};
+use forge_types::{ArgStack, PlatformId, SubActionOutcome, SubActionTelemetry, UserText};
 use futures::future::BoxFuture;
 
 use super::step_failure;
@@ -61,29 +61,32 @@ impl SendMessageRunner {
         }
     }
 
-    async fn send(&self, message: &str, as_bot: bool) -> SubActionOutcome {
-        let token = match (self.token_source)().await {
-            Ok(token) => token,
-            Err(e) => {
-                return SubActionOutcome::Failed(step_failure::token_failed(&e));
-            }
-        };
+    async fn send(&self, message: &str, as_bot: bool) -> Result<(), Box<SendFailure>> {
+        let token = (self.token_source)()
+            .await
+            .map_err(|cause| SendFailure::new(step_failure::token_failed(&cause), cause))?;
         let broadcaster_user_id = if as_bot {
             BROADCASTER_IGNORED_FOR_BOT
         } else {
-            match (self.broadcaster_id_source)().await {
-                Ok(id) => id,
-                Err(e) => {
-                    return SubActionOutcome::Failed(step_failure::broadcaster_failed(&e));
-                }
-            }
+            (self.broadcaster_id_source)().await.map_err(|cause| {
+                SendFailure::new(step_failure::broadcaster_failed(&cause), cause)
+            })?
         };
-        step_failure::outcome(
-            &self
-                .client
-                .send(message, &token, broadcaster_user_id, as_bot)
-                .await,
-        )
+        self.client
+            .send(message, &token, broadcaster_user_id, as_bot)
+            .await
+            .map_err(|cause| SendFailure::new(step_failure::failed(&cause), cause))
+    }
+}
+
+struct SendFailure {
+    step: UserText,
+    cause: PlatformError,
+}
+
+impl SendFailure {
+    fn new(step: UserText, cause: PlatformError) -> Box<Self> {
+        Box::new(Self { step, cause })
     }
 }
 
@@ -126,16 +129,39 @@ impl SubActionRunner for SendMessageRunner {
             Err(problem) => return (timer.invalid_config(&problem), None),
         };
 
-        let outcome = self.send(&message, as_bot).await;
-        if matches!(outcome, SubActionOutcome::Success) {
-            ChatSent {
-                channel: PlatformId::Kick.as_str().to_owned(),
-                message,
-                reply_to_message_id: None,
-                sent_as: None,
-            }
-            .publish(ctx.publisher, EventSource::Kick, Some(ctx.parent_event_id));
+        let channel = PlatformId::Kick.as_str().to_owned();
+        let attempt = ChatSendAttempt {
+            channel: channel.clone(),
+            message: message.clone(),
         }
+        .into_event(EventSource::Kick, Some(ctx.parent_event_id));
+        let attempt_id = attempt.id;
+        ctx.publisher.publish(attempt);
+
+        let outcome = match self.send(&message, as_bot).await {
+            Ok(()) => {
+                ChatSent {
+                    channel,
+                    message,
+                    reply_to_message_id: None,
+                    sent_as: None,
+                }
+                .publish(
+                    ctx.publisher,
+                    EventSource::Kick,
+                    Some(ctx.parent_event_id),
+                );
+                SubActionOutcome::Success
+            }
+            Err(failure) => {
+                ChatSendFailed {
+                    channel,
+                    error: failure.cause.to_string(),
+                }
+                .publish(ctx.publisher, EventSource::Kick, Some(attempt_id));
+                SubActionOutcome::Failed(failure.step)
+            }
+        };
         (timer.finish(outcome), None)
     }
 }

@@ -1,6 +1,7 @@
 pub(crate) mod action_cancel;
 pub(crate) mod action_engine;
 pub(crate) mod chain;
+pub(crate) mod chat_authorship;
 pub(crate) mod condition;
 pub(crate) mod cooldown;
 pub(crate) mod frozen_triggers;

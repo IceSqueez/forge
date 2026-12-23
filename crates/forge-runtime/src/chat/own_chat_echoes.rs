@@ -1,8 +1,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use forge_types::{ChatSegment, PlatformId, UnifiedChatRow};
+use forge_types::{PlatformId, UnifiedChatRow};
 use tokio::time::Instant;
+
+use crate::chat::chat_fingerprint::{segments_fingerprint, text_fingerprint};
 
 const ECHO_WINDOW: Duration = Duration::from_secs(60);
 const TRACKED_MESSAGES_PER_SOURCE: usize = 64;
@@ -31,7 +33,7 @@ impl OwnChatEchoes {
         message: &str,
         now: Instant,
     ) -> Option<Instant> {
-        let fingerprint = fingerprint_of(message);
+        let fingerprint = text_fingerprint(message);
         if fingerprint.is_empty() {
             return None;
         }
@@ -110,31 +112,13 @@ fn push_bounded(seen: &mut VecDeque<Seen>, entry: Seen) {
     seen.push_back(entry);
 }
 
-fn fingerprint_of(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_whitespace())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 fn row_fingerprint(row: &UnifiedChatRow) -> String {
-    let mut text = String::new();
-    for segment in &row.body_segments {
-        match segment {
-            ChatSegment::Text { text: part } => text.push_str(part),
-            ChatSegment::Emote { name, .. } => text.push_str(name),
-            ChatSegment::Mention { username } => {
-                text.push('@');
-                text.push_str(username);
-            }
-        }
-    }
-    fingerprint_of(&text)
+    segments_fingerprint(&row.body_segments)
 }
 
 #[cfg(test)]
 mod tests {
-    use forge_types::{EventId, ModerationMarks};
+    use forge_types::{ChatSegment, EventId, ModerationMarks};
     use time::OffsetDateTime;
 
     use super::*;

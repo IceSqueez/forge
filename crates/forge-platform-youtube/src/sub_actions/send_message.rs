@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{ChatSent, EventSource, TypedEvent};
+use forge_events::{ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, TypedEvent};
 use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
@@ -72,20 +72,39 @@ impl SubActionRunner for SendMessageRunner {
             Err(problem) => return (timer.invalid_config(&problem), None),
         };
 
-        let outcome = step_failure::outcome(&self.sender.send(&message).await);
-        if matches!(outcome, SubActionOutcome::Success) {
-            ChatSent {
-                channel: PlatformId::YouTube.as_str().to_owned(),
-                message,
-                reply_to_message_id: None,
-                sent_as: None,
-            }
-            .publish(
-                ctx.publisher,
-                EventSource::YouTube,
-                Some(ctx.parent_event_id),
-            );
+        let channel = PlatformId::YouTube.as_str().to_owned();
+        let attempt = ChatSendAttempt {
+            channel: channel.clone(),
+            message: message.clone(),
         }
+        .into_event(EventSource::YouTube, Some(ctx.parent_event_id));
+        let attempt_id = attempt.id;
+        ctx.publisher.publish(attempt);
+
+        let outcome = match self.sender.send(&message).await {
+            Ok(()) => {
+                ChatSent {
+                    channel,
+                    message,
+                    reply_to_message_id: None,
+                    sent_as: None,
+                }
+                .publish(
+                    ctx.publisher,
+                    EventSource::YouTube,
+                    Some(ctx.parent_event_id),
+                );
+                SubActionOutcome::Success
+            }
+            Err(cause) => {
+                ChatSendFailed {
+                    channel,
+                    error: cause.to_string(),
+                }
+                .publish(ctx.publisher, EventSource::YouTube, Some(attempt_id));
+                SubActionOutcome::Failed(step_failure::failed(&cause))
+            }
+        };
         (timer.finish(outcome), None)
     }
 }

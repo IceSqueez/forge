@@ -43,6 +43,16 @@ impl TypedEvent for ChatSendRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSendAttempt {
+    pub channel: String,
+    pub message: String,
+}
+
+impl TypedEvent for ChatSendAttempt {
+    const KIND: &'static str = "chat.send.attempt";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatSent {
     pub channel: String,
     pub message: String,

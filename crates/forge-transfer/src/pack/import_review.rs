@@ -7,7 +7,7 @@ use forge_types::{IntegrationId, SubActionStep};
 
 use crate::documents::closure::ClosureRegistries;
 use crate::documents::convert::action_of;
-use crate::documents::model::ClipSourceDocument;
+use crate::documents::model::{ClipSourceDocument, PackDocuments};
 use crate::pack::import_plan::{ExecutableContent, PackWarning};
 use crate::pack::reader::StagedPack;
 
@@ -27,7 +27,6 @@ pub(crate) fn review_pack(staged: &StagedPack, registries: ClosureRegistries<'_>
     );
     let catalog = registries.catalog(&schema);
     let mut warnings = BTreeSet::new();
-    let mut executable = BTreeSet::new();
 
     for integration in &manifest.required_integrations {
         if !integration_known(registries, integration) {
@@ -41,12 +40,6 @@ pub(crate) fn review_pack(staged: &StagedPack, registries: ClosureRegistries<'_>
         let action = action_of(action);
         let listing = catalog.action_references(&action);
         unknown_kinds.extend(listing.unknown_kinds.into_iter().map(|kind| kind.kind_id));
-        collect_executable(
-            &action.name,
-            &action.sub_actions,
-            registries.sub_actions,
-            &mut executable,
-        );
     }
     for trigger in &documents.triggers {
         if registries.triggers.get(&trigger.kind_id).is_none() {
@@ -80,6 +73,21 @@ pub(crate) fn review_pack(staged: &StagedPack, registries: ClosureRegistries<'_>
         }
     }
 
+    PackReview {
+        warnings: warnings.into_iter().collect(),
+        executable: executable_content(documents, registries.sub_actions),
+    }
+}
+
+pub(crate) fn executable_content(
+    documents: &PackDocuments,
+    registry: &SubActionRegistry,
+) -> Vec<ExecutableContent> {
+    let mut executable = BTreeSet::new();
+    for action in &documents.actions {
+        let action = action_of(action);
+        collect_executable(&action.name, &action.sub_actions, registry, &mut executable);
+    }
     executable.extend(
         documents
             .scripts
@@ -99,11 +107,7 @@ pub(crate) fn review_pack(staged: &StagedPack, registries: ClosureRegistries<'_>
                 }),
         );
     }
-
-    PackReview {
-        warnings: warnings.into_iter().collect(),
-        executable: executable.into_iter().collect(),
-    }
+    executable.into_iter().collect()
 }
 
 fn integration_known(registries: ClosureRegistries<'_>, integration: &IntegrationId) -> bool {

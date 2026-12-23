@@ -152,6 +152,7 @@ setup_confirm_part_settings = Settings
 setup_confirm_replaces = ALL current configuration is replaced. Items that are not in the setup are removed.
 setup_confirm_keeps = Logins, history and machine-specific settings stay as they are on this machine.
 setup_confirm_snapshot = A safety backup of your current data is taken first.
+setup_confirm_runs_code_notice = This setup contains content that runs code with your connected accounts. Review it before you import:
 setup_confirm_btn = Replace configuration
 setup_confirm_btn_busy = Importing...
 setup_import_failed = Nothing was changed: { $error }

@@ -4,10 +4,10 @@ use forge_components::{
     Density, ForgePalette, Icon, ModalSize, Radius, Spacing, destructive_button, failure_note,
     ghost_button, modal, modal_width, radius, spacing, tr,
 };
-use forge_transfer::{PackItemKind, SetupDocuments};
+use forge_transfer::{ExecutableContent, PackItemKind, SetupDocuments};
 use gpui::{AnyElement, App, ClickEvent, Window, div, prelude::*, px};
 
-use crate::data_flows::pack_import_modal::kind_label;
+use crate::data_flows::pack_import_modal::{executable_notice, kind_label};
 use crate::data_flows::restore_confirm::{fact, statement};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +84,7 @@ pub(crate) fn setup_counts(documents: &SetupDocuments) -> Vec<SetupCount> {
 
 pub(crate) struct SetupConfirmCard<'a> {
     pub counts: &'a [SetupCount],
+    pub executable: &'a [ExecutableContent],
     pub applying: bool,
     pub failure: Option<&'a str>,
 }
@@ -166,8 +167,17 @@ impl SetupConfirmCard<'_> {
             .flex()
             .flex_col()
             .gap(spacing(Spacing::Md, density))
-            .child(counts)
-            .child(statements);
+            .child(counts);
+        if !self.executable.is_empty() {
+            body = body.child(executable_notice(
+                tr!("setup_confirm_runs_code_notice"),
+                self.executable,
+                palette,
+                density,
+                cx,
+            ));
+        }
+        body = body.child(statements);
         if let Some(failure) = self.failure {
             body = body.child(failure_note(failure, palette, density, cx));
         }

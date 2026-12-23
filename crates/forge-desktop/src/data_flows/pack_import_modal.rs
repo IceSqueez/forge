@@ -199,6 +199,44 @@ fn executable_lines(contents: &[ExecutableContent]) -> Vec<String> {
     lines
 }
 
+pub(crate) fn executable_notice(
+    notice: String,
+    contents: &[ExecutableContent],
+    palette: &ForgePalette,
+    density: Density,
+    cx: &App,
+) -> AnyElement {
+    let lines = executable_lines(contents).into_iter().map(|line| {
+        div()
+            .w_full()
+            .font_family(cx.mono_family())
+            .text_size(FONT_XXS)
+            .text_color(palette.text_secondary)
+            .child(line)
+    });
+    card(
+        palette.warning,
+        with_alpha(palette.warning, NOTICE_TINT_ALPHA),
+        density,
+    )
+    .child(summary_line(
+        notice,
+        palette.warning,
+        Icon::Code,
+        density,
+        cx,
+    ))
+    .child(
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(spacing(Spacing::Xxs, density))
+            .children(lines),
+    )
+    .into_any_element()
+}
+
 fn limit_text(limit: PackImportLimit) -> String {
     match limit {
         PackImportLimit::NamesInScriptsAndTextNotFollowed => tr!("pack_import_limit_names"),
@@ -579,7 +617,13 @@ impl PackImportModal {
             column = column.child(self.render_warnings(palette, density, cx));
         }
         if !self.plan.executable_content().is_empty() {
-            column = column.child(self.render_executable(palette, density, cx));
+            column = column.child(executable_notice(
+                tr!("pack_import_runs_code_notice"),
+                self.plan.executable_content(),
+                palette,
+                density,
+                cx,
+            ));
         }
         let mut notes = div()
             .w_full()
@@ -643,40 +687,6 @@ impl PackImportModal {
             );
         }
         card.into_any_element()
-    }
-
-    fn render_executable(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
-        let lines = executable_lines(self.plan.executable_content())
-            .into_iter()
-            .map(|line| {
-                div()
-                    .w_full()
-                    .font_family(cx.mono_family())
-                    .text_size(FONT_XXS)
-                    .text_color(palette.text_secondary)
-                    .child(line)
-            });
-        card(
-            palette.warning,
-            with_alpha(palette.warning, NOTICE_TINT_ALPHA),
-            density,
-        )
-        .child(summary_line(
-            tr!("pack_import_runs_code_notice"),
-            palette.warning,
-            Icon::Code,
-            density,
-            cx,
-        ))
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(spacing(Spacing::Xxs, density))
-                .children(lines),
-        )
-        .into_any_element()
     }
 
     fn render_warnings(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {

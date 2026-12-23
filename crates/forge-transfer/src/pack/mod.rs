@@ -2,7 +2,7 @@ mod import_apply;
 mod import_conflicts;
 mod import_names;
 mod import_plan;
-mod import_review;
+pub(crate) mod import_review;
 mod manifest;
 mod reader;
 mod writer;

@@ -67,7 +67,7 @@ pub use setup::{
     SETUP_DOCUMENTS_VERSION, SetupDocuments, SetupExportRequest, SetupImportOutcome,
     SetupImportRequest, SetupLivePart, SetupManifest, SetupQueueChanges, SkippedSetting,
     StagedSetup, TtsDocument, VoicesDocument, apply_setup_import, discard_staged_setup,
-    setup_staging_root, stage_setup, write_setup,
+    setup_executable_content, setup_staging_root, stage_setup, write_setup,
 };
 pub use staging_sweep::sweep_import_staging;
 #[cfg(feature = "test-support")]

@@ -7,8 +7,8 @@ use forge_components::{
 };
 use forge_storage::SettingSkip;
 use forge_transfer::{
-    SetupImportOutcome, SetupImportRequest, SkippedSetting, StagedSetup, TransferError,
-    apply_setup_import, discard_staged_setup, stage_setup,
+    ExecutableContent, SetupImportOutcome, SetupImportRequest, SkippedSetting, StagedSetup,
+    TransferError, apply_setup_import, discard_staged_setup, setup_executable_content, stage_setup,
 };
 use gpui::{App, ClickEvent, Context, EventEmitter, Window, div, prelude::*};
 
@@ -43,6 +43,7 @@ pub(crate) enum SetupApplied {
 
 struct Confirming {
     counts: Vec<SetupCount>,
+    executable: Vec<ExecutableContent>,
     staged: Option<StagedSetup>,
     failure: Option<String>,
 }
@@ -51,6 +52,11 @@ impl Confirming {
     fn is_applying(&self) -> bool {
         self.staged.is_none()
     }
+}
+
+struct StagedReview {
+    staged: StagedSetup,
+    executable: Vec<ExecutableContent>,
 }
 
 enum SetupImportStep {
@@ -99,12 +105,16 @@ impl SetupImportFlow {
         }
         self.step = SetupImportStep::Staging;
         let data_dir = self.data_dir.clone();
+        let services = self.services.clone();
         async_bridge::run_async(
             &self.services.rt_handle,
             async move {
-                stage_setup(bundle, data_dir)
+                let staged = stage_setup(bundle, data_dir)
                     .await
-                    .map_err(|error| RestoreProblem::of(&error))
+                    .map_err(|error| RestoreProblem::of(&error))?;
+                let executable =
+                    setup_executable_content(staged.documents(), services.registries());
+                Ok::<_, RestoreProblem>(StagedReview { staged, executable })
             },
             |this, result, cx| {
                 this.staged(
@@ -117,11 +127,12 @@ impl SetupImportFlow {
         cx.notify();
     }
 
-    fn staged(&mut self, result: Result<StagedSetup, RepoFailure>, cx: &mut Context<Self>) {
+    fn staged(&mut self, result: Result<StagedReview, RepoFailure>, cx: &mut Context<Self>) {
         match result {
-            Ok(staged) => {
+            Ok(StagedReview { staged, executable }) => {
                 self.step = SetupImportStep::Confirming(Box::new(Confirming {
                     counts: setup_counts(staged.documents()),
+                    executable,
                     staged: Some(staged),
                     failure: None,
                 }));
@@ -395,6 +406,7 @@ impl Render for SetupImportFlow {
         let density = cx.density();
         let card = SetupConfirmCard {
             counts: &confirming.counts,
+            executable: &confirming.executable,
             applying: confirming.is_applying(),
             failure: confirming.failure.as_deref(),
         }

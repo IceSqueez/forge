@@ -3445,7 +3445,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "time",
  "tokio",
  "tokio-stream",
  "tokio-tungstenite 0.30.0",

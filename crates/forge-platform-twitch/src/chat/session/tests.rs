@@ -60,6 +60,42 @@ fn non_url_websocket_error_keeps_its_diagnostic_detail() {
     );
 }
 
+const EVENTSUB_ENDPOINT: &str = "wss://eventsub.wss.twitch.tv/ws";
+
+#[test]
+fn a_reconnect_url_on_the_endpoint_host_or_a_subdomain_is_trusted() {
+    for candidate in [
+        "wss://eventsub.wss.twitch.tv/ws?reconnect_token=abc",
+        "wss://EVENTSUB.WSS.Twitch.TV/ws",
+        "wss://edge-7.eventsub.wss.twitch.tv/ws",
+    ] {
+        assert!(
+            is_under_endpoint(candidate, EVENTSUB_ENDPOINT),
+            "{candidate} must be trusted"
+        );
+    }
+}
+
+#[test]
+fn a_reconnect_url_outside_the_endpoint_is_refused() {
+    for candidate in [
+        "wss://evil.com/ws",
+        "ws://eventsub.wss.twitch.tv/ws",
+        "wss://evileventsub.wss.twitch.tv/ws",
+        "wss://eventsub.wss.twitch.tv.evil.com/ws",
+        "wss://eventsub.wss.twitch.tv@evil.com/ws",
+        "wss://wss.twitch.tv/ws",
+        "/ws?reconnect_token=abc",
+        "wss://eventsub wss twitch tv/ws",
+        "",
+    ] {
+        assert!(
+            !is_under_endpoint(candidate, EVENTSUB_ENDPOINT),
+            "{candidate:?} must be refused"
+        );
+    }
+}
+
 #[test]
 fn ws_frame_message_id_defaults_to_empty_when_absent() {
     let raw = r#"{"metadata":{"message_type":"session_keepalive"},"payload":{}}"#;
@@ -917,8 +953,16 @@ async fn the_welcome_pass_reports_an_unavailable_token_on_a_storage_failure() {
 async fn a_welcome_sets_the_keepalive_timeout_to_its_value_plus_the_grace() {
     let cases = [
         (
+            serde_json::json!({ "id": "s", "keepalive_timeout_seconds": 10 }),
+            Duration::from_secs(10) + crate::config::KEEPALIVE_GRACE,
+        ),
+        (
             serde_json::json!({ "id": "s", "keepalive_timeout_seconds": 30 }),
             Duration::from_secs(30) + crate::config::KEEPALIVE_GRACE,
+        ),
+        (
+            serde_json::json!({ "id": "s", "keepalive_timeout_seconds": 600 }),
+            Duration::from_secs(600) + crate::config::KEEPALIVE_GRACE,
         ),
         (
             serde_json::json!({ "id": "s" }),
@@ -942,6 +986,29 @@ async fn a_welcome_sets_the_keepalive_timeout_to_its_value_plus_the_grace() {
 
         assert!(matches!(action, FrameAction::Subscribe(_)));
         assert_eq!(session.keepalive_timeout, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_welcome_keepalive_outside_the_documented_range_keeps_the_current_timeout() {
+    let current = Duration::from_secs(45);
+    for seconds in [0, 9, 601, u64::MAX] {
+        let frame = serde_json::json!({
+            "metadata": { "message_type": "session_welcome", "message_id": "w" },
+            "payload": { "session": { "id": "s", "keepalive_timeout_seconds": seconds } },
+        })
+        .to_string();
+        let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+        let mut session = session_over_creds(&bus, Arc::new(MockCreds::with_identity()));
+        session.keepalive_timeout = current;
+
+        let action = session.handle_frame(&frame, &mut None).await;
+
+        assert!(matches!(action, FrameAction::Subscribe(_)));
+        assert_eq!(
+            session.keepalive_timeout, current,
+            "keepalive_timeout_seconds {seconds} must be ignored"
+        );
     }
 }
 
@@ -1651,6 +1718,31 @@ async fn a_repeated_reconnect_while_the_successor_dials_is_ignored() {
     assert!(
         second_socket.no_dial_pending(),
         "a reconnect arriving while a successor dials must not open a second connection"
+    );
+}
+
+#[tokio::test]
+async fn a_reconnect_outside_the_endpoint_keeps_the_session_instead_of_dialing_it() {
+    let mut live = live_session().await;
+    let mut foreign = FakeEventSub::bind().await;
+    let foreign_url = foreign.url.replace("127.0.0.1", "localhost");
+    let mut successor_socket = FakeEventSub::bind().await;
+
+    live.predecessor.send(reconnect_frame(&foreign_url));
+    live.predecessor
+        .send(reconnect_frame(&successor_socket.url));
+    let successor = successor_socket.accept().await;
+    successor.send(welcome_frame("sess-2"));
+    successor.send(chat_frame("after", "on the trusted successor"));
+
+    assert_eq!(
+        next_chat_text(&mut live.events).await,
+        "on the trusted successor",
+        "a refused reconnect must leave the session free to follow the next trusted one"
+    );
+    assert!(
+        foreign.no_dial_pending(),
+        "a reconnect URL outside the configured endpoint must never be dialed"
     );
 }
 

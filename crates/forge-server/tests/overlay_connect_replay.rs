@@ -8,10 +8,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-use forge_runtime::{
-    EventBus, NullEventLogRepo, OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts,
-};
+use forge_runtime::{OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts};
 use forge_server::test_support::ServerDeps;
 use forge_server::{DeliveryHub, ServerHandle, start_server};
 use forge_storage::test_support::MemorySettings;
@@ -66,14 +65,14 @@ fn overlay_service(hub: &DeliveryHub, tasks: &forge_net::TaskOwner) -> OverlaySe
     register_builtin_kinds(&mut kinds).unwrap();
     OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: tasks.clone(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: Arc::new(kinds),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: Arc::new(hub.clone()) as Arc<dyn OverlayFrameSink>,
         media: None,
@@ -94,7 +93,7 @@ async fn server_replaying_through_the_runtime() -> Running {
     let root = tempfile::tempdir().unwrap();
     let hub = DeliveryHub::new(EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     ));
     let tasks = forge_net::TaskOwner::new();
     hub.set_overlay_connect_listener(Arc::new(overlay_service(&hub, &tasks)));

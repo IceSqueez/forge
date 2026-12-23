@@ -2,13 +2,14 @@ use forge_types::IntegrationId;
 use std::sync::{Arc, Mutex};
 
 use crate::audience::chat_row::ChatBody;
+use forge_bus::EventBus;
 use forge_components::{FORGE_DEFAULT, InputEvent};
 use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRegistry, SubActionRunner,
 };
-use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, EventBus, spawn_action_engine};
+use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
 use forge_storage::Language;
 use forge_storage::MockChatHistoryRepo;
 use forge_storage::MockHistoryRepo;
@@ -262,7 +263,7 @@ pub(super) fn new_view(
     viewers.expect_get().returning(|_, _| Ok(None));
     let engine = crate::test_support::stub_action_engine(EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     ));
     ChatView::new(
         feed,
@@ -937,14 +938,14 @@ fn reply_recording_engine(sent: SentConfigs) -> ActionEngineHandle {
     spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         catalog: crate::test_support::stub_catalog(),
         actions: Arc::new(StubActions),
         history: Arc::new(history),
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     })
 }

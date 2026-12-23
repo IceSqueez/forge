@@ -11,13 +11,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventPublisher, EventSource, EventSubscription};
 use forge_overlay::config::HEADLINE;
 use forge_registry::SubActionRunner;
 use forge_runtime::{
-    ActionEngineHandle, CatchUpSettle, EventBus, NullEventLogRepo, QueueAdmission,
-    QueueSchedulerHandle, RuntimeWiringParts, ScheduledRunsHandle, SchedulerRequest, ScriptCatalog,
-    ScriptRunInlineRunner, TriggerEvaluatorHandle,
+    ActionEngineHandle, CatchUpSettle, QueueAdmission, QueueSchedulerHandle, RuntimeWiringParts,
+    ScheduledRunsHandle, SchedulerRequest, ScriptCatalog, ScriptRunInlineRunner,
+    TriggerEvaluatorHandle,
 };
 use forge_storage::{DataProvider, OverlayId};
 use forge_storage_sqlite::SqliteBackend;
@@ -79,12 +80,12 @@ impl Harness {
         dp.queue_repo().save(&queue).await.unwrap();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let runtime = common::frozen_runtime(RuntimeWiringParts {
             paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
             config: forge_runtime::EngineTunables::default(),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             clock: Arc::new(FixedClock),
             ..common::wiring_parts(dp, Arc::clone(&bus)).await
         })

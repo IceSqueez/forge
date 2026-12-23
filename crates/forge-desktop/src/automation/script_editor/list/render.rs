@@ -550,8 +550,8 @@ impl ScriptList {
 
 #[cfg(test)]
 mod tests {
+    use forge_bus::EventBus;
     use forge_components::{InputEvent, Presentation, ThemeId};
-    use forge_runtime::EventBus;
     use forge_storage::MockActionRepo;
     use forge_storage::MockScriptRepo;
     use forge_storage::{
@@ -654,7 +654,7 @@ mod tests {
                 let _entered = rt.enter();
                 EventBus::new(
                     Arc::new(NullEventLogRepo),
-                    forge_runtime::EventBusConfig::default(),
+                    forge_bus::EventBusConfig::default(),
                 )
             };
             let handle = rt.handle().clone();

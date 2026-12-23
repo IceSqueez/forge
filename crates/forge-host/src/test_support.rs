@@ -15,11 +15,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use forge_audio::{AudioError, AudioSink, ControlledPlayback, PlaybackControl};
+use forge_bus::EventBus;
 use forge_platform_core::PlatformEndpoints;
 use forge_platform_core::PlatformError;
 use forge_registry::{SubActionRegistry, TriggerRegistry};
+use forge_runtime::Catalog;
 use forge_runtime::DonationIngest;
-use forge_runtime::{Catalog, EventBus};
 use forge_server::test_support::ServerDeps;
 use forge_server::{ServerHandle, stopped_server};
 use forge_speech_types::PcmBuffer;
@@ -1377,8 +1378,8 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
             .map(|backend| Arc::new(backend) as Arc<dyn DataProvider>);
     let backend = Arc::clone(&*sandbox);
     let bus = EventBus::new(
-        Arc::new(forge_runtime::NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        Arc::new(forge_bus::NullEventLogRepo),
+        forge_bus::EventBusConfig::default(),
     );
     let latest_values = forge_runtime::LatestValues::load(
         backend.latest_value_repo(),
@@ -1392,7 +1393,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: forge_runtime::EngineTunables::default(),
         os: forge_runtime::OsPorts::unavailable(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         bus: Arc::clone(&bus),
         provider: Arc::clone(&backend),

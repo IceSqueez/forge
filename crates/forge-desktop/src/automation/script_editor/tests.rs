@@ -294,7 +294,7 @@ mod unsaved_work {
             let _entered = rt.enter();
             EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             )
         };
         let mut actions = forge_storage::MockActionRepo::new();
@@ -345,7 +345,7 @@ mod unsaved_work {
                 let _entered = rt.enter();
                 EventBus::new(
                     Arc::new(NullEventLogRepo),
-                    forge_runtime::EventBusConfig::default(),
+                    forge_bus::EventBusConfig::default(),
                 )
             };
             let backend = test_backend_with_scripts(Arc::new(repo(store))).with_stub_actions();
@@ -730,7 +730,7 @@ mod lifecycle {
                 let _entered = rt.enter();
                 EventBus::new(
                     Arc::new(NullEventLogRepo),
-                    forge_runtime::EventBusConfig::default(),
+                    forge_bus::EventBusConfig::default(),
                 )
             };
             let backend = test_backend_with_scripts(Arc::clone(&scripts) as Arc<dyn ScriptRepo>)

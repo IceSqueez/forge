@@ -10,11 +10,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSubscription, EventsError};
-use forge_runtime::{
-    EventBus, FrozenRuntime, NullEventLogRepo, QueueAdmission, QueueMode, SchedulerRequest,
-    ScriptCatalog,
-};
+use forge_runtime::{FrozenRuntime, QueueAdmission, QueueMode, SchedulerRequest, ScriptCatalog};
 use forge_storage::{DataProvider, ScriptRecord};
 use forge_types::{ArgStack, EventId, Queue, ScriptContract, SubActionStep, Variant};
 use serde_json::{Value, json};
@@ -55,7 +53,7 @@ async fn rig() -> Rig {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let runtime = common::frozen_runtime(common::wiring_parts(dp, Arc::clone(&bus)).await).await;
     Rig {
@@ -220,7 +218,7 @@ async fn paused_queue_skip_payload_matches_the_golden() {
 async fn script_reload_payload_matches_the_golden() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let mut sub = bus.subscribe();
     let stamp = OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap();

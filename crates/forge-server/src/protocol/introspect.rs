@@ -65,7 +65,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicU64;
 
-    use forge_runtime::{EventBus, NullEventLogRepo};
+    use forge_bus::{EventBus, NullEventLogRepo};
 
     use super::{EventSource, build_connected_accounts, build_connected_clients};
     use crate::delivery::bus_adapter::{
@@ -133,7 +133,7 @@ mod tests {
     async fn the_wire_client_list_answers_with_the_browser_source_and_drops_the_preview_tab() {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let adapter = BusAdapter::new(bus);
         let identity = forge_storage::OverlayId::new("goal-box");
@@ -175,7 +175,7 @@ mod tests {
     async fn snapshot_row_preserves_identity_addr_and_subscriptions() {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let adapter = BusAdapter::new(bus);
         let filters = ClientFilterSet::new(HashSet::from([EventFilter::new(

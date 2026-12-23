@@ -158,8 +158,8 @@ mod tests {
         let (base, lookups) = offline_youtube().await;
         let wake = BroadcastLookupWake::new();
         let bus = EventBus::new(
-            Arc::new(forge_runtime::NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            Arc::new(forge_bus::NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
         );
         let relay = spawn_obs_stream_wake(&bus, wake.clone());
         let platform = signed_in_platform_at(&base, &wake).await;

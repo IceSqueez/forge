@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
 use forge_registry::{CancelSignal, SubActionRegistry};
 use forge_runtime::{
-    DonationIngest, EventBus, NullEventLogRepo, RuntimeWiring, SpeakDispatcher, SpeakQueueControl,
-    SpeechPorts, SpeechRequest, TwitchEmoteLexicon, VoiceAliasWriter, VoiceDescriptor,
-    register_donation_sub_actions, register_latest_sub_actions, register_speech_sub_actions,
+    DonationIngest, RuntimeWiring, SpeakDispatcher, SpeakQueueControl, SpeechPorts, SpeechRequest,
+    TwitchEmoteLexicon, VoiceAliasWriter, VoiceDescriptor, register_donation_sub_actions,
+    register_latest_sub_actions, register_speech_sub_actions,
 };
 use forge_storage::{DataProvider, MockDonationRepo};
 use forge_types::{LatestScope, LatestValue, LatestValueReader, MessageRef, Shared};
@@ -104,7 +105,7 @@ async fn every_runtime_step() -> (Arc<SubActionRegistry>, TempDir) {
     let dp: Arc<dyn DataProvider> = Arc::new(backend);
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let publisher = Arc::clone(&bus) as Arc<dyn EventPublisher>;
     let mut wiring =

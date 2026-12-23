@@ -340,7 +340,7 @@ mod tests {
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::{BusTunables, NullEventLogRepo};
+    use forge_bus::{BusTunables, NullEventLogRepo};
 
     const ARRIVAL: Duration = Duration::from_secs(30);
 
@@ -478,7 +478,10 @@ mod tests {
     }
 
     fn bus() -> Arc<EventBus> {
-        EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default())
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        )
     }
 
     async fn route(
@@ -839,9 +842,9 @@ mod tests {
         };
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            crate::EventBusConfig {
+            forge_bus::EventBusConfig {
                 config,
-                ..crate::EventBusConfig::default()
+                ..forge_bus::EventBusConfig::default()
             },
         );
         let (twitch, mut twitch_rx) = mock(MockSpec::default());

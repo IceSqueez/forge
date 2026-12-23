@@ -5,14 +5,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventSubscription;
 use forge_events::{Event, EventSource};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRunner,
 };
-use forge_runtime::{
-    EventBus, FrozenRuntime, NullEventLogRepo, RuntimeWiring, register_core_triggers,
-};
+use forge_runtime::{FrozenRuntime, RuntimeWiring, register_core_triggers};
 use forge_storage::DataProvider;
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{
@@ -175,7 +174,7 @@ async fn trigger_evaluator_applies_effective_config_overrides() {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let mut sub = bus.subscribe();
     let _runtime = runtime_with_core_steps(Arc::clone(&dp), Arc::clone(&bus)).await;
@@ -250,7 +249,7 @@ async fn sub_action_runner_sees_merged_default_and_override() {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let mut sub = bus.subscribe();
     let mut wiring =
@@ -315,7 +314,7 @@ async fn an_instance_without_a_link_row_dispatches_nothing() {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let mut sub = bus.subscribe();
     let _runtime = runtime_with_core_steps(Arc::clone(&dp), Arc::clone(&bus)).await;

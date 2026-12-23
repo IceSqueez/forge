@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource};
 use forge_registry::SubActionRegistry;
 use forge_runtime::MAX_PENDING_PER_QUEUE;
 use forge_runtime::{
-    ActionCancelRegistry, Catalog, CatchUpSettle, EngineError, EventBus, HandOff, NullEventLogRepo,
-    QueueAdmission, QueueMode, QueueScheduler, QueueSchedulerHandle, ScheduleDue, ScheduleRequest,
-    ScheduledRunsHandle, ScheduledRunsParts, SchedulerRequest, WaitingRuns, spawn_action_engine,
-    spawn_scheduled_runs,
+    ActionCancelRegistry, Catalog, CatchUpSettle, EngineError, HandOff, QueueAdmission, QueueMode,
+    QueueScheduler, QueueSchedulerHandle, ScheduleDue, ScheduleRequest, ScheduledRunsHandle,
+    ScheduledRunsParts, SchedulerRequest, WaitingRuns, spawn_action_engine, spawn_scheduled_runs,
 };
 use forge_runtime::{
     CATCH_UP_SETTLE_LIMIT, MAX_LATE_TOLERANCE, MAX_PENDING_SCHEDULED_RUNS,
@@ -125,7 +125,7 @@ impl Harness {
         dp.queue_repo().save(&queue).await.unwrap();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let catalog = Catalog::new(
             dp.action_repo(),
@@ -151,7 +151,7 @@ impl Harness {
             history: Arc::new(history),
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             config: forge_runtime::EngineTunables::default(),
         });
         let queues = QueueScheduler::spawn(engine, Arc::clone(&bus), vec![queue.clone()]);
@@ -1257,7 +1257,7 @@ fn mock_parts(
 ) -> ScheduledRunsParts {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let catalog = Catalog::new(
         Arc::new(MockActionRepo::new()),
@@ -1271,7 +1271,7 @@ fn mock_parts(
         history: Arc::new(MockHistoryRepo::new()),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     ScheduledRunsParts {
@@ -1796,7 +1796,7 @@ async fn a_run_waiting_on_a_paused_queue_is_rechecked_no_faster_than_the_wall_cl
     );
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
@@ -1805,7 +1805,7 @@ async fn a_run_waiting_on_a_paused_queue_is_rechecked_no_faster_than_the_wall_cl
         history: Arc::new(MockHistoryRepo::new()),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     let queues = QueueScheduler::spawn(engine, Arc::clone(&bus), vec![queue.clone()]);

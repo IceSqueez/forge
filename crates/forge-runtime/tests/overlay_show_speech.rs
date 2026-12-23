@@ -12,17 +12,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::Event;
 use forge_overlay::config::{SHOW, SPEECH, SPEECH_VOICE};
 use forge_overlay::motion::{EXIT, EXIT_MS, NO_MOTION};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_registry::{CancelSignal, RunContext, SubActionRunner};
 use forge_runtime::{
-    EventBus, FrozenRuntime, NullEventLogRepo, OVERLAY_NAME_KEY, OVERLAY_SEND_KIND_ID,
-    OVERLAY_SPEECH_FAILED_KIND, OVERLAY_TARGET_KEY, OverlayDispatch, OverlayFrameSink,
-    OverlayReceivers, OverlayServiceHandle, OverlayServiceParts, RuntimeWiringParts, SHOW_CEILING,
-    SHOW_SPEECH_START_WAIT, SPEECH_FAILURE_ERROR_KEY, SPEECH_FAILURE_MESSAGE_KEY, ShowEnd,
-    ShowSpeaker, ShowSpeech, ShowTicket, SpeakingViewer, SpeechOrigin, SpeechStartSignal,
+    FrozenRuntime, OVERLAY_NAME_KEY, OVERLAY_SEND_KIND_ID, OVERLAY_SPEECH_FAILED_KIND,
+    OVERLAY_TARGET_KEY, OverlayDispatch, OverlayFrameSink, OverlayReceivers, OverlayServiceHandle,
+    OverlayServiceParts, RuntimeWiringParts, SHOW_CEILING, SHOW_SPEECH_START_WAIT,
+    SPEECH_FAILURE_ERROR_KEY, SPEECH_FAILURE_MESSAGE_KEY, ShowEnd, ShowSpeaker, ShowSpeech,
+    ShowTicket, SpeakingViewer, SpeechOrigin, SpeechStartSignal,
 };
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{
@@ -271,12 +272,12 @@ fn harness_checking_voice(
     });
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
 
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
@@ -323,12 +324,12 @@ async fn wired_stage(kind_id: &str, speaks: Speaks) -> (Harness, FrozenRuntime) 
     });
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let runtime = common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: forge_runtime::EngineTunables::default(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         overlay_speech: Some(Arc::clone(&speaker) as Arc<dyn ShowSpeaker>),
         overlay_frames: Arc::clone(&page) as Arc<dyn OverlayFrameSink>,
         ..common::wiring_parts(Arc::new(provider), Arc::clone(&bus)).await

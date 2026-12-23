@@ -76,7 +76,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::{BusTunables, NullEventLogRepo};
+    use forge_bus::{BusTunables, NullEventLogRepo};
 
     const OBSERVER_CAPACITY: usize = 16;
     const BURST: usize = OBSERVER_CAPACITY * 4;
@@ -110,9 +110,9 @@ mod tests {
         };
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            crate::EventBusConfig {
+            forge_bus::EventBusConfig {
                 config,
-                ..crate::EventBusConfig::default()
+                ..forge_bus::EventBusConfig::default()
             },
         );
         spawn_viewer_tracker(Arc::clone(&bus), Arc::new(repo));

@@ -4,15 +4,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::{DEFAULT_ICON, FONT, ICON, IMAGE, SOUND};
 use forge_overlay::{
     CONFIG_FILE, GENERATED_MEDIA_DIRECTORY, ICON_FILE_FIELD, ICON_TINTABLE_FIELD,
     MaterializeReport, MediaIssue, OverlayKindRegistry, clip_reference, glyph_media,
     image_reference, register_builtin_kinds,
 };
-use forge_runtime::{
-    EventBus, NullEventLogRepo, OverlayMediaLibrary, OverlayServiceHandle, OverlayServiceParts,
-};
+use forge_runtime::{OverlayMediaLibrary, OverlayServiceHandle, OverlayServiceParts};
 use forge_storage::MockSoundboardClipsRepo;
 use forge_storage::settings::core_settings;
 use forge_storage::test_support::MemorySettings;
@@ -279,14 +278,14 @@ fn harness(config: OverlayConfig, library_world: Option<MediaWorld>) -> Harness 
 
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: registry(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: common::no_pages(),
         media: wire_library.then(|| media_library(&world)),

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use forge_bus::EventBus;
 use forge_overlay::SampleContext;
 use forge_registry::ActorRole;
 use forge_registry::{
@@ -16,7 +17,7 @@ use forge_registry::{
     TriggerRegistry, TriggerVariables,
 };
 use forge_runtime::{
-    ActionCancelRegistry, EventBus, OverlayFrameSink, OverlayReceivers, OverlaySampleSource,
+    ActionCancelRegistry, OverlayFrameSink, OverlayReceivers, OverlaySampleSource,
     spawn_action_engine,
 };
 use forge_speech_types::PcmBuffer;
@@ -24,6 +25,7 @@ use forge_storage::{DataProvider, OverlayId, SettingsRepo, StorageError};
 use forge_types::{Action, ActionId, EventId, PlatformId, TriggerConfig};
 
 pub(crate) use actions_screen::{ActionsRepos, actions_deps, actions_screen};
+pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
     GatedSchedule, ReadFault, RecordingSink, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED,
     SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend, alive_tasks,
@@ -36,7 +38,6 @@ pub(crate) use forge_host::test_support::{
     test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
     writes_to, yield_until,
 };
-pub(crate) use forge_runtime::NullEventLogRepo;
 pub(crate) use memory_scripts::MemoryScripts;
 
 pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::RuntimeHandles {
@@ -487,7 +488,7 @@ pub(crate) fn stub_action_engine(bus: Arc<EventBus>) -> forge_runtime::ActionEng
         history: Arc::new(StubHistory),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     })
 }
@@ -499,7 +500,7 @@ pub(crate) fn held_queue_scheduler(
     rt.block_on(async {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
         let id = queue.id;
@@ -1213,7 +1214,7 @@ pub(crate) fn quiet_bus(rt: &tokio::runtime::Runtime) -> Arc<EventBus> {
     rt.block_on(async {
         EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         )
     })
 }

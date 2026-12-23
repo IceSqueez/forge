@@ -126,7 +126,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicU64;
 
-    use forge_runtime::{EventBus, NullEventLogRepo};
+    use forge_bus::{EventBus, NullEventLogRepo};
 
     use super::build_server_snapshot;
     use crate::delivery::bus_adapter::{BusAdapter, ClientFilterSet, OverlayClientClass};
@@ -137,7 +137,7 @@ mod tests {
     async fn the_server_console_counts_the_browser_source_and_leaves_out_the_preview_tab() {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let adapter = BusAdapter::new(bus);
         let info = ServerInfo::serving(std::collections::BTreeSet::new());

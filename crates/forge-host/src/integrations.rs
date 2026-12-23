@@ -659,13 +659,13 @@ mod tests {
     use forge_events::{Event, EventChannel, EventSource};
     use forge_types::MessageCode;
 
+    use forge_bus::NullEventLogRepo;
     use forge_platform_core::ConnectionState;
-    use forge_runtime::NullEventLogRepo;
 
     fn test_bus() -> Arc<EventBus> {
         EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         )
     }
 

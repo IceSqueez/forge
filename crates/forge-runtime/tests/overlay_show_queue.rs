@@ -12,14 +12,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::motion::{DEFAULT_EXIT_MS, EXIT, EXIT_MS, NO_MOTION};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_registry::{RunContext, SubActionRunner};
 use forge_runtime::{
-    EventBus, FrozenRuntime, NullEventLogRepo, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY,
-    OverlayDelivery, OverlayDeliveryError, OverlayDispatch, OverlayFrameSink, OverlayReceivers,
-    OverlayServiceHandle, OverlayServiceParts, RuntimeWiringParts, SHOW_CEILING,
-    SHOW_QUEUE_CAPACITY, ShowDepthWatch, ShowEnd, ShowTicket,
+    FrozenRuntime, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayDelivery, OverlayDeliveryError,
+    OverlayDispatch, OverlayFrameSink, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
+    RuntimeWiringParts, SHOW_CEILING, SHOW_QUEUE_CAPACITY, ShowDepthWatch, ShowEnd, ShowTicket,
 };
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{
@@ -144,14 +144,14 @@ fn harness_with(definitions: Vec<OverlayDefinition>, absent_for: usize) -> Harne
     let tasks = forge_net::TaskOwner::new();
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: tasks.clone(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: Arc::new(kinds),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         media: None,
@@ -190,13 +190,13 @@ async fn wired_stage(definitions: Vec<OverlayDefinition>) -> (Harness, FrozenRun
         .returning(|_| Ok(None));
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let sink = Arc::new(TimedSink::new(0));
     let runtime = common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: forge_runtime::EngineTunables::default(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         overlay_frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         ..common::wiring_parts(Arc::new(provider), bus).await
     })

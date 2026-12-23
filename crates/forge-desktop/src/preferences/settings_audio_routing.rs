@@ -1034,14 +1034,14 @@ mod tests {
         let _entered = rt.enter();
         let overlay_service = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),
             repo: Arc::new(StubOverlays),
             settings: backend.settings_repo(),
             kinds: Arc::new(forge_overlay::OverlayKindRegistry::new()),
-            bus: forge_runtime::EventBus::new(
+            bus: forge_bus::EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
             frames: Arc::new(NoOverlayPages),
             media: None,

@@ -29,11 +29,12 @@ pub(crate) async fn run_quick_step(
 mod tests {
     use std::sync::Arc;
 
+    use forge_bus::EventBus;
     use forge_registry::{
         FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
         SubActionRegistry, SubActionRunner,
     };
-    use forge_runtime::{ActionCancelRegistry, EngineError, EventBus, spawn_action_engine};
+    use forge_runtime::{ActionCancelRegistry, EngineError, spawn_action_engine};
     use forge_storage::MockHistoryRepo;
     use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
@@ -118,14 +119,14 @@ mod tests {
         spawn_action_engine(forge_runtime::ActionEngineParts {
             bus: EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
             catalog: crate::test_support::stub_catalog(),
             actions: Arc::new(StubActions),
             history: Arc::new(history),
             sub_action_registry: Arc::new(registry),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             config: forge_runtime::EngineTunables::default(),
         })
     }

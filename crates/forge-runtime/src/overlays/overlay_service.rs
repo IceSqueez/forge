@@ -1180,7 +1180,7 @@ mod tests {
     use forge_storage::test_support::MemorySettings;
 
     use super::*;
-    use crate::NullEventLogRepo;
+    use forge_bus::NullEventLogRepo;
 
     const STAGE: &str = "stage-audio";
 
@@ -1243,7 +1243,10 @@ mod tests {
             repo: Arc::new(MockOverlayRepo::new()),
             settings: Arc::new(MemorySettings::new()),
             kinds: Arc::new(OverlayKindRegistry::new()),
-            bus: EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default()),
+            bus: EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            ),
             frames,
             media: None,
             speaker: None,
@@ -1322,7 +1325,10 @@ mod tests {
             repo: Arc::new(repo),
             settings: Arc::new(MemorySettings::new()),
             kinds: Arc::new(OverlayKindRegistry::new()),
-            bus: EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default()),
+            bus: EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            ),
             frames: Arc::clone(log) as Arc<dyn OverlayFrameSink>,
             media: None,
             speaker: None,

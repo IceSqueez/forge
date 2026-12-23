@@ -166,7 +166,7 @@ fn has_valid_syntax(record: &ScriptRecord) -> bool {
 mod tests {
     use super::*;
     use crate::test_support::{Sandboxed, sandboxed_backend};
-    use crate::{EventBus, NullEventLogRepo};
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_storage::DataProvider;
     use forge_storage_sqlite::SqliteBackend;
     use forge_types::{ScriptContract, ScriptId};
@@ -291,7 +291,10 @@ mod tests {
     #[tokio::test]
     async fn reload_adds_new_entry_and_emits_event() {
         let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let mut sub = bus.subscribe();
 
         let record = make_record("fresh_script", "let x = 1;", true);
@@ -316,7 +319,10 @@ mod tests {
     #[tokio::test]
     async fn reload_replaces_existing_entry() {
         let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let id = ScriptId::new();
         let ts = OffsetDateTime::now_utc();
 
@@ -349,7 +355,10 @@ mod tests {
     #[tokio::test]
     async fn concurrent_reads_and_reload_do_not_deadlock() {
         let registry = Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default()));
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
 
         let seed = make_record("concurrent_script", "let v = 99;", true);
         registry.reload(seed, &bus).await.unwrap();
@@ -367,8 +376,10 @@ mod tests {
 
         let writer = {
             let reg = Arc::clone(&registry);
-            let bus_clone =
-                EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+            let bus_clone = EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
             tokio::spawn(async move {
                 for i in 0..10u32 {
                     let r = make_record("concurrent_script", &format!("let v = {i};"), true);
@@ -392,7 +403,10 @@ mod tests {
     #[tokio::test]
     async fn reload_rejects_invalid_syntax() {
         let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let mut sub = bus.subscribe();
 
         let bad = make_record("broken", "@@@invalid@@@", true);
@@ -412,7 +426,10 @@ mod tests {
     #[tokio::test]
     async fn reload_of_a_disabled_script_takes_it_out_of_reach() {
         let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let enabled = make_record("greet", "1", true);
         registry.reload(enabled.clone(), &bus).await.unwrap();
 

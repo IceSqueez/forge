@@ -834,6 +834,7 @@ impl Render for OverlayPropertyPanel {
 pub(crate) mod tests {
     use std::sync::Mutex;
 
+    use forge_bus::EventBus;
     use forge_components::{Density, ThemeId};
     use forge_overlay::config::{
         ACCENT, ACCENT_MAUVE_HEX, ACCENT_OPTIONS, ACCENT_SKY_HEX, HEADLINE, ICON, ICON_OPTIONS_KEY,
@@ -847,7 +848,6 @@ pub(crate) mod tests {
     use forge_overlay::kinds::goal::GoalOverlayKind;
     use forge_overlay::{OverlayKindDescriptor, OverlayKindRegistry, image_reference};
     use forge_registry::FormField;
-    use forge_runtime::EventBus;
     use forge_storage::OverlayRepo;
     use forge_storage::{OverlayDefinition, StorageError};
     use forge_types::OverlayCredential;
@@ -1038,14 +1038,14 @@ pub(crate) mod tests {
         forge_overlay::register_builtin_kinds(&mut kinds).expect("builtin kinds register");
         let service = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),
             repo: Arc::clone(&repo) as Arc<dyn OverlayRepo>,
             settings: backend.settings_repo(),
             kinds: Arc::new(kinds),
             bus: EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
             frames: Arc::new(crate::test_support::NoOverlayPages),
             media: None,

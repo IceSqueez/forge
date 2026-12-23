@@ -2,8 +2,9 @@
 mod common;
 use std::sync::{Arc, Mutex};
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::{HEADLINE, SPEECH, SUBLINE, TEXT_COLOR};
-use forge_runtime::{EventBus, NullEventLogRepo, OverlayServiceHandle, OverlayServiceParts};
+use forge_runtime::{OverlayServiceHandle, OverlayServiceParts};
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{
     MockOverlayRepo, OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo, SettingsRepo,
@@ -48,14 +49,14 @@ fn rig(kind_id: &str, saved: OverlayConfig, stores: bool) -> Rig {
 
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: common::builtin_overlay_kinds(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: common::no_pages(),
         media: None,

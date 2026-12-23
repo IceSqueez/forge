@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::HEADLINE;
 use forge_runtime::{
-    EventBus, NullEventLogRepo, OverlayFrameSink, OverlayReceivers, OverlaySendOptions,
-    OverlayServiceHandle, OverlayServiceParts,
+    OverlayFrameSink, OverlayReceivers, OverlaySendOptions, OverlayServiceHandle,
+    OverlayServiceParts,
 };
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{MockOverlayRepo, OverlayConfig, OverlayId, OverlayRepo, SettingsRepo};
@@ -98,14 +99,14 @@ fn rig() -> Rig {
     let sink = Arc::new(RecordingSink::default());
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: common::builtin_overlay_kinds(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         media: None,

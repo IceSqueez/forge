@@ -267,10 +267,10 @@ mod tests {
     use tokio::sync::mpsc::UnboundedSender;
 
     use super::*;
-    use crate::NullEventLogRepo;
     use crate::chat::live_viewers::{LiveViewerAggregatorHandle, spawn_live_viewer_aggregator};
     use crate::chat::stream_live::spawn_stream_live_signal;
     use crate::test_support::channel_viewer_source;
+    use forge_bus::NullEventLogRepo;
 
     const MINUTE: Duration = Duration::from_secs(60);
     const SECOND: Duration = Duration::from_secs(1);
@@ -402,7 +402,10 @@ mod tests {
         let (source, live_reports) = channel_viewer_source();
         viewers.register(PlatformId::Twitch, source);
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let ticks = bus.subscribe();
         let stop = spawn_timer_scheduler(Arc::clone(&bus), catalog, stream_live, Shared::default());
         let rig = Rig {

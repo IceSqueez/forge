@@ -545,13 +545,13 @@ impl BusAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::{EventChannel, EventSubscription};
-    use forge_runtime::{EventBus, NullEventLogRepo};
 
     fn make_bus() -> Arc<EventBus> {
         EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         )
     }
 
@@ -1102,15 +1102,15 @@ mod tests {
     }
 
     async fn lagged_fan_out() -> LaggedFanOut {
-        let config = forge_runtime::BusTunables {
+        let config = forge_bus::BusTunables {
             bus_observer_capacity: OBSERVER_CAPACITY,
-            ..forge_runtime::BusTunables::default()
+            ..forge_bus::BusTunables::default()
         };
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig {
+            forge_bus::EventBusConfig {
                 config,
-                ..forge_runtime::EventBusConfig::default()
+                ..forge_bus::EventBusConfig::default()
             },
         );
         let adapter = BusAdapter::new(bus.clone());

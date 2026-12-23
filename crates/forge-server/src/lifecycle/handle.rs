@@ -349,7 +349,8 @@ impl ServerHandle {
 mod tests {
     use std::collections::HashSet;
 
-    use forge_runtime::{EventBus, NullEventLogRepo, OverlayServiceParts};
+    use forge_bus::{EventBus, NullEventLogRepo};
+    use forge_runtime::OverlayServiceParts;
     use forge_storage::{CredentialsRepo, SettingsRepo};
 
     use super::*;
@@ -436,11 +437,11 @@ mod tests {
             .expect("overlay root setting");
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         OverlayServiceHandle::new(OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),
             repo: Arc::new(repo),
             settings: settings as Arc<dyn SettingsRepo>,

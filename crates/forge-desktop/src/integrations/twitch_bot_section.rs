@@ -820,9 +820,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::SystemTime;
 
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::EventPublisher;
     use forge_platform_twitch::{BotModerator, BotStatus, DeviceCodeInfo, TwitchError};
-    use forge_runtime::{EventBus, NullEventLogRepo};
 
     use gpui::{AppContext as _, Entity, TestAppContext};
 
@@ -849,7 +849,7 @@ mod tests {
         let (backend, _writes) = test_backend();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let bot = crate::test_support::default_twitch_bot(
             backend.credentials_repo(),

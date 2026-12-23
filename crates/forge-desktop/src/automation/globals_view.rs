@@ -796,7 +796,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (writes, repo) = persist_recording_repo(vec![entry(SCORE)]);
         let (_globals, view) = mount(cx, &rt, repo, &bus);
@@ -816,7 +816,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (writes, repo) = persist_recording_repo(vec![entry(SCORE)]);
         let (_globals, view) = mount(cx, &rt, repo, &bus);
@@ -858,7 +858,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let saved = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&saved);
@@ -922,7 +922,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
         let (globals, _view) = mount(cx, &rt, repo, &bus);
@@ -941,7 +941,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
         let (globals, _view) = mount(cx, &rt, repo, &bus);
@@ -971,7 +971,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (_stored, repo) = stored_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
@@ -1026,7 +1026,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (_stored, repo) = stored_repo();
         let (_globals, view) = mount(cx, &rt, repo, &bus);
@@ -1058,7 +1058,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
@@ -1086,7 +1086,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
@@ -1143,7 +1143,7 @@ mod tests {
         let rt = runtime();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (_rows, repo) = archiving_repo();
         let (globals, view) = mount(cx, &rt, repo, &bus);
@@ -1181,7 +1181,7 @@ mod tests {
             let rt = runtime();
             let bus = EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             );
             let (rows, repo) = stored_repo();
             if stored {
@@ -1310,7 +1310,7 @@ mod tests {
             let rt = runtime();
             let bus = EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             );
             let (stored, repo) = stored_repo();
             stored.rows.lock().unwrap().extend(LISTED.map(entry));

@@ -5,12 +5,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{BusTunables, EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource, LatestChanged, TypedEvent};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_runtime::{
-    BusTunables, EventBus, NullEventLogRepo, OverlayConnectListener, OverlayDeliveryError,
-    OverlayFrameSink, OverlayPage, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
-    spawn_latest_overlay_feed,
+    OverlayConnectListener, OverlayDeliveryError, OverlayFrameSink, OverlayPage, OverlayReceivers,
+    OverlayServiceHandle, OverlayServiceParts, spawn_latest_overlay_feed,
 };
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{
@@ -210,7 +210,7 @@ impl Harness {
         let tasks = forge_net::TaskOwner::new();
         let service = OverlayServiceHandle::new(OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: tasks.clone(),
             repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
             settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
@@ -236,7 +236,7 @@ impl Harness {
             overlays,
             EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
         )
     }
@@ -420,7 +420,7 @@ async fn refreshing_one_slot_pushes_only_enabled_latest_overlays_bound_to_it() {
 async fn a_latest_changed_event_refreshes_the_overlays_bound_to_that_slot() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let harness = Harness::new(
         &[
@@ -453,12 +453,12 @@ async fn a_latest_changed_event_refreshes_the_overlays_bound_to_that_slot() {
 async fn a_feed_that_fell_behind_the_bus_refreshes_every_slot() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig {
+        forge_bus::EventBusConfig {
             config: BusTunables {
                 bus_observer_capacity: 1,
                 ..BusTunables::default()
             },
-            ..forge_runtime::EventBusConfig::default()
+            ..forge_bus::EventBusConfig::default()
         },
     );
     let harness = Harness::new(
@@ -498,7 +498,7 @@ async fn a_feed_that_fell_behind_the_bus_refreshes_every_slot() {
 async fn stopping_the_owner_ends_the_latest_feed_and_a_pending_preview_restore() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let harness = Harness::new(
         &[latest("last-donation", LATEST_DONATION_SLOT)],

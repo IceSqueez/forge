@@ -128,10 +128,11 @@ mod tests {
     use async_trait::async_trait;
     use forge_audio::AudioRoute;
     use forge_audio::CpalSinkFactory;
+    use forge_bus::EventBus;
     use forge_overlay::kinds::alert::KIND_ID as ALERT_KIND;
     use forge_overlay::kinds::blank::KIND_ID as BLANK_KIND;
     use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
-    use forge_runtime::{EventBus, OverlayFrameSink, OverlayReceivers};
+    use forge_runtime::{OverlayFrameSink, OverlayReceivers};
     use forge_soundboard::NullAudioEventSink;
     use forge_soundboard::{ClipLibrary, SoundboardSettingsHandle};
     use forge_storage::MockSoundboardClipsRepo;
@@ -148,7 +149,7 @@ mod tests {
         RecordingSink, TestBackend, overlay_named, stopped_server_handle,
         test_backend_with_overlays, tone,
     };
-    use forge_runtime::NullEventLogRepo;
+    use forge_bus::NullEventLogRepo;
 
     const BLANK_RECEIVER: &str = "blank-receiver";
     const ALERT_RECEIVER: &str = "alert-receiver";
@@ -315,14 +316,14 @@ mod tests {
             let (tx, announced) = unbounded_channel();
             let service = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
                 default_root: std::path::PathBuf::new(),
-                date_names: forge_runtime::DateNamesHandle::default(),
+                date_names: forge_bus::DateNamesHandle::default(),
                 tasks: forge_net::TaskOwner::new(),
                 repo: Arc::clone(&overlays) as Arc<dyn OverlayRepo>,
                 settings: backend.settings_repo(),
                 kinds: Arc::new(kinds),
                 bus: EventBus::new(
                     Arc::new(NullEventLogRepo),
-                    forge_runtime::EventBusConfig::default(),
+                    forge_bus::EventBusConfig::default(),
                 ),
                 frames: Arc::new(Pages { announced: tx }) as Arc<dyn OverlayFrameSink>,
                 media: None,

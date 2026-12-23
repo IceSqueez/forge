@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use forge_bus::EventBus;
 use forge_components::{Density, ThemeId};
 use forge_events::{Event, EventSource, PlatformDataErased, TypedEvent};
 use forge_platform_core::{
@@ -14,7 +15,7 @@ use forge_platform_core::{
 use forge_registry::{
     RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRegistry, SubActionRunner,
 };
-use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, EventBus, spawn_action_engine};
+use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
 use forge_storage::Language;
 use forge_storage::MockHistoryRepo;
 use forge_types::PlatformId;
@@ -174,14 +175,14 @@ pub(crate) fn engine_with(registry: SubActionRegistry) -> ActionEngineHandle {
     spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         catalog: crate::test_support::stub_catalog(),
         actions: Arc::new(StubActions),
         history: Arc::new(history),
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     })
 }
@@ -671,7 +672,7 @@ fn a_burst_of_ban_events_relists_the_platform_once_after_the_quiet_debounce(
     let rt = runtime();
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let twitch = FakeBans::answering(Vec::new());
     let mut mount = Mount::over(registry_with(&[(
@@ -706,7 +707,7 @@ fn events_that_are_not_twitch_ban_changes_never_relist_twitch(cx: &mut TestAppCo
     let rt = runtime();
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let twitch = FakeBans::answering(Vec::new());
     let mut mount = Mount::over(registry_with(&[(
@@ -736,7 +737,7 @@ fn an_erasure_drops_that_platforms_listed_bans_and_leaves_other_platforms_alone(
     let rt = runtime();
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let twitch = FakeBans::answering(vec![
         outcome(&["1", "2"], Some("p2")),
@@ -1007,7 +1008,7 @@ fn with_bus(
 ) -> (Entity<BannedPanel>, Arc<EventBus>) {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let mut mount = Mount::over(registry_with(sources));
     mount.bus = Some(Arc::clone(&bus));

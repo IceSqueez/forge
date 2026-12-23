@@ -306,9 +306,9 @@ impl Render for ChatComposer {
 mod tests {
     use std::sync::Arc;
 
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_components::{FORGE_DEFAULT, ToastKind, tr};
     use forge_events::{Event, EventSource};
-    use forge_runtime::{EventBus, NullEventLogRepo};
     use forge_types::{IntegrationId, PlatformId};
     use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
@@ -392,7 +392,7 @@ mod tests {
     ) -> Arc<EventBus> {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let handed = Arc::clone(&bus);
         vcx.update(|_window, cx| composer.update(cx, |composer, cx| composer.set_bus(handed, cx)));

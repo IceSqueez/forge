@@ -9,12 +9,13 @@ pub(crate) mod stub_provider;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
 use forge_overlay::{OverlayConfig, OverlayKindRegistry, SampleContext, register_builtin_kinds};
 use forge_registry::SubActionRegistry;
 use forge_runtime::{
-    EventBus, FrozenRuntime, LatestValues, NullEventLogRepo, OverlayFrameSink, OverlayReceivers,
-    OverlaySampleSource, RuntimeWiring, RuntimeWiringParts,
+    FrozenRuntime, LatestValues, OverlayFrameSink, OverlayReceivers, OverlaySampleSource,
+    RuntimeWiring, RuntimeWiringParts,
 };
 use forge_storage::{DataProvider, OverlayDefinition, OverlayId};
 use forge_storage_sqlite::{OpenConfig, SqliteBackend};
@@ -247,7 +248,7 @@ pub(crate) async fn wiring_parts(
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: forge_runtime::EngineTunables::default(),
         os: forge_runtime::OsPorts::unavailable(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         bus,
         provider,
@@ -276,7 +277,7 @@ pub(crate) async fn core_steps() -> Arc<SubActionRegistry> {
     let provider: Arc<dyn DataProvider> = Arc::new(StubProvider::idle());
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     frozen_runtime(wiring_parts(provider, bus).await)
         .await

@@ -130,8 +130,8 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::*;
-    use crate::event_flow::delivery_loss::LossCount;
-    use crate::{BusTunables, NullEventLogRepo};
+    use forge_bus::LossCount;
+    use forge_bus::{BusTunables, NullEventLogRepo};
 
     fn context() -> ExecutionContext {
         ExecutionContext {
@@ -165,9 +165,9 @@ mod tests {
         };
         EventBus::new(
             Arc::new(NullEventLogRepo),
-            crate::EventBusConfig {
+            forge_bus::EventBusConfig {
                 config,
-                ..crate::EventBusConfig::default()
+                ..forge_bus::EventBusConfig::default()
             },
         )
     }

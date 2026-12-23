@@ -232,12 +232,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use crate::integration_presence::platform_visuals::BadgeKind;
+    use forge_bus::EventBus;
     use forge_components::{DateShape, FORGE_DEFAULT, fmt_display, tr};
     use forge_platform_core::{FollowLookup, FollowStatus};
     use forge_registry::TriggerRegistry;
     use forge_runtime::{
-        EventBus, FollowKnowledgeHandle, FollowKnowledgeParts, LifecycleState,
-        spawn_follow_knowledge,
+        FollowKnowledgeHandle, FollowKnowledgeParts, LifecycleState, spawn_follow_knowledge,
     };
     use forge_storage::{
         DataProvider, FollowKnowledgeEntry, FollowKnowledgeKey, FollowKnowledgeRepo, KnownFollow,
@@ -305,7 +305,7 @@ mod tests {
             let _enter = rt.enter();
             let bus = EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             );
             let repo = store.follow_knowledge_repo();
             let handle = spawn_follow_knowledge(FollowKnowledgeParts {

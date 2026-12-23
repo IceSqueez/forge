@@ -75,7 +75,7 @@ mod tests {
             let queue_id = queue.id;
             let bus = EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             );
             let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
                 bus: Arc::clone(&bus),
@@ -88,7 +88,7 @@ mod tests {
                 history: provider.history_repo(),
                 sub_action_registry: Arc::new(SubActionRegistry::new()),
                 cancel_registry: Arc::new(ActionCancelRegistry::new()),
-                date_names: forge_runtime::DateNamesHandle::default(),
+                date_names: forge_bus::DateNamesHandle::default(),
                 config: forge_runtime::EngineTunables::default(),
             });
             let scheduler = QueueScheduler::spawn(engine, Arc::clone(&bus), vec![queue]);

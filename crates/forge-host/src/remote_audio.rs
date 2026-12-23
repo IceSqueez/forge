@@ -267,14 +267,15 @@ mod tests {
     use std::time::Duration;
 
     use forge_audio::{PlaybackCorrelation, RemoteClip};
+    use forge_bus::EventBus;
     use forge_overlay::kinds::alert::KIND_ID as RECEIVER_KIND;
     use forge_overlay::{OverlayKindRegistry, config, register_builtin_kinds};
-    use forge_runtime::{EventBus, OverlayFrameSink, OverlayReceivers};
+    use forge_runtime::{OverlayFrameSink, OverlayReceivers};
     use forge_storage::{MockOverlayRepo, OverlayRepo};
 
     use super::*;
     use crate::test_support::{overlay_named, stopped_server_handle, test_backend};
-    use forge_runtime::NullEventLogRepo;
+    use forge_bus::NullEventLogRepo;
 
     const DESTINATION: &str = "stage-audio";
 
@@ -357,14 +358,14 @@ mod tests {
 
         let overlays = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),
             repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
             settings: backend.settings_repo(),
             kinds: Arc::new(kinds),
             bus: EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
             frames: Arc::clone(&pages) as Arc<dyn OverlayFrameSink>,
             media: None,

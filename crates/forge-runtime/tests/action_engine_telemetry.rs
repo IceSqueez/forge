@@ -10,13 +10,13 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRegistry,
     SubActionRunner,
 };
 use forge_runtime::{
-    ActionCancelRegistry, Catalog, EventBus, ExecutionRequest, NullEventLogRepo, ScriptCatalog,
-    spawn_action_engine,
+    ActionCancelRegistry, Catalog, ExecutionRequest, ScriptCatalog, spawn_action_engine,
 };
 use forge_runtime::{ChatSendMessageRunner, ScriptRunInlineRunner};
 use forge_storage::MockTriggerInstanceRepo;
@@ -392,7 +392,7 @@ async fn successful_execution_records_one_success_row() {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
@@ -401,7 +401,7 @@ async fn successful_execution_records_one_success_row() {
         history: Arc::new(SpyHistoryRepo::new()),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
@@ -429,7 +429,7 @@ async fn failed_execution_records_one_error_row() {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
@@ -438,7 +438,7 @@ async fn failed_execution_records_one_error_row() {
         history: Arc::new(SpyHistoryRepo::new()),
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
@@ -479,7 +479,7 @@ async fn cancelled_execution_records_no_row_but_saves_history() {
     let cancel_registry = Arc::new(ActionCancelRegistry::new());
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
@@ -488,7 +488,7 @@ async fn cancelled_execution_records_no_row_but_saves_history() {
         history: history.clone(),
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::clone(&cancel_registry),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     engine.dispatch(request(id)).await.unwrap();
@@ -524,7 +524,7 @@ async fn a_failed_telemetry_write_does_not_stop_later_runs_from_recording() {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
@@ -533,7 +533,7 @@ async fn a_failed_telemetry_write_does_not_stop_later_runs_from_recording() {
         history: Arc::new(SpyHistoryRepo::new()),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
 
@@ -615,14 +615,14 @@ fn spawn_with(
     spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         catalog: catalog_over(repo),
         actions: repo.clone(),
         history: history.clone(),
         sub_action_registry: Arc::new(reg),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     })
 }

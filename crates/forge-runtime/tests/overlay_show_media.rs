@@ -10,14 +10,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::HEADLINE;
 use forge_overlay::motion::{EXIT, NO_MOTION};
 use forge_overlay::{
     SHOW_IMAGE, SHOW_MEDIA_DIRECTORY, SHOW_SOUND, clip_reference, image_reference,
 };
 use forge_runtime::{
-    EventBus, NullEventLogRepo, OverlayDispatch, OverlayFrameSink, OverlayMediaLibrary,
-    OverlayReceivers, OverlaySendOptions, OverlayServiceHandle, OverlayServiceParts, ShowEnd,
+    OverlayDispatch, OverlayFrameSink, OverlayMediaLibrary, OverlayReceivers, OverlaySendOptions,
+    OverlayServiceHandle, OverlayServiceParts, ShowEnd,
 };
 use forge_storage::settings::core_settings;
 use forge_storage::test_support::MemorySettings;
@@ -201,14 +202,14 @@ async fn harness(materialized: bool) -> Harness {
     let sink = Arc::new(RecordingSink::default());
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: common::builtin_overlay_kinds(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         media: Some(media_library()),

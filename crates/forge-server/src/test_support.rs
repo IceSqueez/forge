@@ -2,10 +2,9 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_registry::SubActionRegistry;
-use forge_runtime::{
-    ActionCancelRegistry, Catalog, EventBus, NullEventLogRepo, spawn_action_engine,
-};
+use forge_runtime::{ActionCancelRegistry, Catalog, spawn_action_engine};
 use forge_storage::test_support::{MemoryCredentials, MemorySettings};
 use forge_storage::{
     ActionRepo, CatalogRevision, CredentialsRepo, GlobalsRepo, MockActionRepo, MockGlobalsRepo,
@@ -81,7 +80,7 @@ impl ServerDeps {
     pub fn build(self) -> ServerConfig {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let engine = Arc::new(spawn_action_engine(forge_runtime::ActionEngineParts {
             bus: Arc::clone(&bus),
@@ -94,7 +93,7 @@ impl ServerDeps {
             history: Arc::new(MockHistoryRepo::new()),
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             config: forge_runtime::EngineTunables::default(),
         }));
         let mut config = ServerConfig::new(
@@ -122,11 +121,9 @@ pub(crate) mod fixtures {
     use std::sync::atomic::AtomicU64;
 
     use async_trait::async_trait;
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_registry::SubActionRegistry;
-    use forge_runtime::{
-        ActionCancelRegistry, ActionEngineHandle, Catalog, EventBus, NullEventLogRepo,
-        spawn_action_engine,
-    };
+    use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, Catalog, spawn_action_engine};
     use forge_storage::CatalogRevision;
     use forge_storage::MockActionRepo;
     use forge_storage::MockBanLedgerRepo;
@@ -434,7 +431,7 @@ pub(crate) mod fixtures {
             history: dp.history_repo(),
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             config: forge_runtime::EngineTunables::default(),
         }))
     }
@@ -446,7 +443,7 @@ pub(crate) mod fixtures {
     ) -> AppState {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let bus_adapter = BusAdapter::new(bus.clone());
         bus_adapter.spawn();
@@ -488,7 +485,7 @@ pub(crate) mod fixtures {
     ) -> ServerConfig {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let action_engine = test_engine(&bus, &*dp);
         ServerConfig::new(
@@ -536,7 +533,7 @@ pub(crate) mod fixtures {
     ) -> DispatchContext {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let bus_adapter = BusAdapter::new(bus.clone());
         let client = Arc::new(WsClient::new(
@@ -553,7 +550,7 @@ pub(crate) mod fixtures {
     ) -> DispatchContext {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let bus_adapter = BusAdapter::new(bus.clone());
         let (handle, _rx) = bus_adapter

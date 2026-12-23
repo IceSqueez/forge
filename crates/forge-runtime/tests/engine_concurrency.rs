@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::Event;
 use forge_events::EventSubscription;
 use forge_net::TaskShutdown;
@@ -20,9 +21,9 @@ use forge_registry::{
     SubActionRegistry, SubActionRunner,
 };
 use forge_runtime::{
-    ActionCancelRegistry, ActionEngineHandle, Catalog, EngineError, EventBus, ExecutionRequest,
-    MAX_PENDING_PER_QUEUE, NullEventLogRepo, PendingQuickAction, QueueAdmission, QueueMode,
-    QueueRuntimeState, QueueScheduler, QueueSchedulerHandle, RunEnd, SchedulerRequest, WatchedRun,
+    ActionCancelRegistry, ActionEngineHandle, Catalog, EngineError, ExecutionRequest,
+    MAX_PENDING_PER_QUEUE, PendingQuickAction, QueueAdmission, QueueMode, QueueRuntimeState,
+    QueueScheduler, QueueSchedulerHandle, RunEnd, SchedulerRequest, WatchedRun,
     spawn_action_engine,
 };
 use forge_runtime::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
@@ -299,7 +300,7 @@ async fn rig(queues: Vec<Queue>, actions: &[&Action]) -> Rig {
     let (save_gate, save_open) = watch::channel(true);
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let repo_handle = Arc::clone(&repo);
     let repo: Arc<dyn ActionRepo> = repo;
@@ -325,7 +326,7 @@ async fn rig(queues: Vec<Queue>, actions: &[&Action]) -> Rig {
         }),
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::clone(&cancel_registry),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     let sched = QueueScheduler::spawn(engine.clone(), Arc::clone(&bus), queues);

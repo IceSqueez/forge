@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::Event;
 use forge_events::EventSubscription;
 use forge_registry::{
@@ -18,9 +19,8 @@ use forge_registry::{
     SubActionRegistry, SubActionRunner,
 };
 use forge_runtime::{
-    ActionCancelRegistry, Catalog, EventBus, MAX_PENDING_PER_QUEUE, NullEventLogRepo,
-    QueueAdmission, QueueMode, QueueRuntimeState, QueueScheduler, QueueSchedulerHandle,
-    SchedulerRequest, spawn_action_engine,
+    ActionCancelRegistry, Catalog, MAX_PENDING_PER_QUEUE, QueueAdmission, QueueMode,
+    QueueRuntimeState, QueueScheduler, QueueSchedulerHandle, SchedulerRequest, spawn_action_engine,
 };
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::{ActionRepo, ActionStats, CatalogRevision, HistoryRepo, StorageError};
@@ -201,7 +201,7 @@ async fn gated_queue(concurrency: u32, actions: &[ActionId]) -> GatedQueue {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let repo: Arc<dyn ActionRepo> = Arc::new(repo);
     let mut instances = MockTriggerInstanceRepo::new();
@@ -222,7 +222,7 @@ async fn gated_queue(concurrency: u32, actions: &[ActionId]) -> GatedQueue {
         history: Arc::new(NullHistoryRepo),
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     let sched = QueueScheduler::spawn(

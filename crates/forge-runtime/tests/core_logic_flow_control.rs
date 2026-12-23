@@ -37,12 +37,12 @@ fn engine() -> Arc<ChainEngine> {
     reg.register(Box::new(CancelsItsRunRunner)).unwrap();
     Arc::new(ChainEngine::new(
         Arc::new(reg),
-        forge_runtime::EventBus::new(
-            Arc::new(forge_runtime::NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBus::new(
+            Arc::new(forge_bus::NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
         ),
         gate,
-        forge_runtime::DateNamesHandle::default(),
+        forge_bus::DateNamesHandle::default(),
         config,
     ))
 }

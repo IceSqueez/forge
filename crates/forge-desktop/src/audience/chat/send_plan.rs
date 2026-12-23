@@ -242,8 +242,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::{Event, EventSource};
-    use forge_runtime::{EventBus, NullEventLogRepo};
     use forge_types::EventId;
     use forge_types::PlatformId;
 
@@ -620,7 +620,7 @@ mod tests {
     fn bus() -> Arc<EventBus> {
         EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         )
     }
 

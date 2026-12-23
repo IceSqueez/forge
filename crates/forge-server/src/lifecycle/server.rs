@@ -284,7 +284,7 @@ pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
-    use forge_runtime::{EventBus, NullEventLogRepo};
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_storage::{CredentialsRepo, SettingsRepo};
     use time::OffsetDateTime;
     use tokio::net::TcpListener;
@@ -1144,7 +1144,7 @@ pub(crate) mod tests {
     async fn a_page_registered_on_the_hub_still_receives_content_after_a_server_restart() {
         let hub = crate::DeliveryHub::new(EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ));
         let (handle, _port) = hub_backed_server_on_a_persisted_port(&hub).await;
         let identity = forge_storage::OverlayId::new(OVERLAY_IDENTITY);
@@ -1176,7 +1176,7 @@ pub(crate) mod tests {
     async fn the_connect_listener_on_the_hub_hears_an_overlay_page_connecting_after_a_restart() {
         let hub = crate::DeliveryHub::new(EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ));
         let listener = Arc::new(RecordingListener(Mutex::new(Vec::new())));
         hub.set_overlay_connect_listener(listener.clone());
@@ -1629,7 +1629,7 @@ pub(crate) mod tests {
             });
             let hub = crate::DeliveryHub::new(EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ));
 
             let mut config = loopback_config(mem_settings(), EPHEMERAL_PORT, Vec::new());

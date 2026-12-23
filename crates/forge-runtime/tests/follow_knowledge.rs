@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource};
 use forge_platform_core::{FollowLookup, FollowStatus};
 use forge_registry::{
@@ -14,8 +15,7 @@ use forge_registry::{
     TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerRegistry,
 };
 use forge_runtime::{
-    EventBus, FollowKnowledgeChanges, FollowKnowledgeHandle, FollowKnowledgeParts,
-    NullEventLogRepo, spawn_follow_knowledge,
+    FollowKnowledgeChanges, FollowKnowledgeHandle, FollowKnowledgeParts, spawn_follow_knowledge,
 };
 use forge_storage::{
     DataProvider, EventLogRepo, FollowKnowledgeEntry, FollowKnowledgeKey, FollowKnowledgeRepo,
@@ -286,7 +286,7 @@ struct Rig {
 fn spawn_rig(repo: Arc<dyn FollowKnowledgeRepo>, event_log: Arc<dyn EventLogRepo>) -> Rig {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let handle = spawn_follow_knowledge(FollowKnowledgeParts {
         bus: Arc::clone(&bus),

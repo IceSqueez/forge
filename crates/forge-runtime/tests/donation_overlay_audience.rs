@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::DONATION_RECEIVED_KIND;
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_registry::SubActionRegistry;
 use forge_runtime::{
-    Catalog, DonationAudience, DonationOverlayAudience, EventBus, NullEventLogRepo,
-    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayFrameSink, OverlayReceivers,
-    OverlayServiceHandle, OverlayServiceParts,
+    Catalog, DonationAudience, DonationOverlayAudience, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY,
+    OverlayFrameSink, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
 };
 use forge_storage::MockActionRepo;
 use forge_storage::MockTriggerInstanceRepo;
@@ -243,14 +243,14 @@ fn overlays(pages: &[Page], readable: bool) -> OverlayServiceHandle {
     register_builtin_kinds(&mut kinds).expect("the builtin overlay kinds register");
     OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: Arc::new(kinds),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: Arc::new(connected) as Arc<dyn OverlayFrameSink>,
         media: None,

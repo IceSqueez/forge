@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_runtime::{
-    EventBus, NullEventLogRepo, OverlayConnectListener, OverlayFrameSink, OverlayPage,
-    OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
+    OverlayConnectListener, OverlayFrameSink, OverlayPage, OverlayReceivers, OverlayServiceHandle,
+    OverlayServiceParts,
 };
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{
@@ -168,14 +169,14 @@ fn harness(overlays: &[(&str, &str)]) -> Harness {
     });
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: Arc::new(kinds),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: Arc::clone(&sink) as Arc<dyn OverlayFrameSink>,
         media: None,

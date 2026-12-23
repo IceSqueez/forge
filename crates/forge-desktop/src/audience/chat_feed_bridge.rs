@@ -231,9 +231,9 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
+    use forge_bus::{BusTunables, NullEventLogRepo};
     use forge_events::EventSource;
     use forge_events::TypedEvent;
-    use forge_runtime::{BusTunables, NullEventLogRepo};
     use forge_types::{
         ChatModerationAction, ChatModerationPayload, ChatPayload, ChatSegment, EventId,
         ModerationMarks, PlatformId,
@@ -500,9 +500,9 @@ mod tests {
         };
         EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig {
+            forge_bus::EventBusConfig {
                 config,
-                ..forge_runtime::EventBusConfig::default()
+                ..forge_bus::EventBusConfig::default()
             },
         )
     }

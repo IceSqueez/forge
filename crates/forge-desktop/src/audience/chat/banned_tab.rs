@@ -191,9 +191,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use forge_bus::EventBus;
     use forge_events::{Event, EventSource};
     use forge_registry::SubActionRegistry;
-    use forge_runtime::EventBus;
     use forge_storage::MockChatHistoryRepo;
 
     use forge_types::PlatformId;
@@ -224,7 +224,7 @@ mod tests {
             source,
             EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
         )
     }
@@ -294,7 +294,7 @@ mod tests {
         let source = FakeBans::answering(Vec::new());
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let view = mount_with_bans_on(cx, &rt, &source, Arc::clone(&bus));
         show(cx, &view, ChatTab::Banned);
@@ -362,7 +362,7 @@ mod tests {
             view.banned.builtins = builtins;
             view.banned.bus = Some(EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ));
             view.services.action_engine = engine.clone();
             view.moderation
@@ -501,7 +501,7 @@ mod tests {
         )]);
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let (view, vcx) = mount_under_root(cx, &rt, |view, cx| {
             view.with_ban_list(

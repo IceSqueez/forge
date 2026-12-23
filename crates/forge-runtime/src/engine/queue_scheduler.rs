@@ -1177,7 +1177,8 @@ mod tests {
     use forge_types::{Action, ActionId, EventId, Queue, QueueId, SubActionStep};
 
     use super::*;
-    use crate::{EventBus, NullEventLogRepo, spawn_action_engine};
+    use crate::spawn_action_engine;
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::EventSubscription;
 
     async fn make_dp() -> Sandboxed<Arc<dyn DataProvider>> {
@@ -1404,7 +1405,7 @@ mod tests {
             history: dp.history_repo(),
             sub_action_registry: registry,
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
-            date_names: crate::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             config: crate::EngineTunables::default(),
         });
         QueueScheduler::spawn(engine, Arc::clone(bus), queues)
@@ -1458,7 +1459,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1486,7 +1490,10 @@ mod tests {
             action_ids.push(a_id);
         }
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1510,7 +1517,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1561,7 +1571,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1590,7 +1603,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1613,7 +1629,10 @@ mod tests {
         let queue = nonblocking(q_id);
         dp.queue_repo().save(&queue).await.unwrap();
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1648,7 +1667,10 @@ mod tests {
         let queue = nonblocking(q_id);
         dp.queue_repo().save(&queue).await.unwrap();
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
 
         sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
@@ -1675,7 +1697,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1708,7 +1733,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
         let mut sub = bus.subscribe();
 
@@ -1733,7 +1761,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(
             &dp,
             &bus,
@@ -1770,7 +1801,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -1829,7 +1863,10 @@ mod tests {
 
     #[tokio::test]
     async fn deregister_unknown_queue_returns_not_found_without_panic() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let dp = make_dp().await;
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
 
@@ -1842,7 +1879,10 @@ mod tests {
     async fn ensure_live_adds_a_queue_the_scheduler_does_not_hold() {
         let dp = make_dp().await;
         let q_id = QueueId::new();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
 
         let outcome = sched.ensure_live(nonblocking(q_id)).await.unwrap();
@@ -1879,7 +1919,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(
             &dp,
             &bus,
@@ -1910,7 +1953,10 @@ mod tests {
         let action = log_action(a_id, q_id);
         seed(&dp, &queue, &action).await;
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(
             &dp,
             &bus,
@@ -1940,7 +1986,10 @@ mod tests {
 
     #[tokio::test]
     async fn reconfigure_unknown_queue_returns_not_found() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let dp = make_dp().await;
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
 
@@ -2021,7 +2070,10 @@ mod tests {
         }
         let (registry, held) = held_registry();
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, registry, vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -2070,7 +2122,10 @@ mod tests {
         }
         let (registry, mut held) = held_registry();
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, registry, vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -2102,7 +2157,10 @@ mod tests {
         let queue = nonblocking(q_id);
         dp.queue_repo().save(&queue).await.unwrap();
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
 
         sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
@@ -2119,7 +2177,10 @@ mod tests {
 
     #[tokio::test]
     async fn clear_unknown_queue_returns_queue_not_found() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let dp = make_dp().await;
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
 
@@ -2138,7 +2199,10 @@ mod tests {
         let queue = nonblocking(q_id);
         dp.queue_repo().save(&queue).await.unwrap();
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
         let mut sub = bus.subscribe();
 
@@ -2169,7 +2233,10 @@ mod tests {
                 .unwrap();
         }
         let (registry, held) = held_registry();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, registry, vec![blocking_q(q_id)]);
         (dp, bus, sched, held)
     }
@@ -2346,7 +2413,10 @@ mod tests {
             .await
             .unwrap();
 
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(
             &dp,
             &bus,
@@ -2524,7 +2594,10 @@ mod tests {
         for q_id in q_ids {
             seed(&dp, &nonblocking(*q_id), &log_action(a_id, *q_id)).await;
         }
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let queues = q_ids.iter().map(|q_id| nonblocking(*q_id)).collect();
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), queues);
         for q_id in q_ids {
@@ -2646,7 +2719,10 @@ mod tests {
     #[tokio::test]
     async fn a_registered_queue_joins_the_depths_and_a_deregistered_one_leaves_them() {
         let dp = make_dp().await;
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
         let q_id = QueueId::new();
         let mut watch = sched.watch_depths();
@@ -2885,7 +2961,10 @@ mod tests {
     async fn an_offer_a_holding_queue_buffers_is_accepted_up_to_the_cap() {
         let dp = make_dp().await;
         let q_id = QueueId::new();
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let sched = spawn_sched(
             &dp,
             &bus,

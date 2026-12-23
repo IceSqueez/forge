@@ -1,5 +1,6 @@
 use super::*;
 use crate::integrations::integration_quick_actions::reachable_quick_actions;
+use forge_bus::EventBus;
 use forge_events::EventPublisher;
 use forge_host::integration_sign_out::{
     IntegrationSignOut, SignOutRoute, SignOutRoutes, SlotRebuild,
@@ -13,7 +14,6 @@ use forge_platform_core::{
     CapabilityFlags, DetailSection, HeaderAction, HealthMetric, QuickActions, SectionIcon,
 };
 use forge_registry::TriggerRegistry;
-use forge_runtime::EventBus;
 use forge_storage::CredentialsRepo;
 use forge_types::VerbatimText;
 use std::sync::Arc;
@@ -438,7 +438,7 @@ mod quick_action_bridge {
         });
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
         let (backend, _writes) = test_backend();
@@ -955,7 +955,7 @@ mod quick_action_bridge {
         let (backend, _writes) = test_backend();
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let bot = crate::test_support::default_twitch_bot(
             backend.credentials_repo(),
@@ -1648,7 +1648,7 @@ mod sign_out {
             backend.credentials_repo(),
             EventBus::new(
                 Arc::new(crate::test_support::NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ) as Arc<dyn EventPublisher>,
         );
         let presence =

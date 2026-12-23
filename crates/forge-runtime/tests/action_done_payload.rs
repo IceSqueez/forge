@@ -10,12 +10,13 @@ use common::runners::FixedOutcomeRunner;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::Event;
 use forge_events::EventSubscription;
 use forge_registry::SubActionRegistry;
 use forge_runtime::{
-    ActionCancelRegistry, Catalog, EventBus, NullEventLogRepo, QueueAdmission, QueueScheduler,
-    QueueSchedulerHandle, SchedulerRequest, spawn_action_engine,
+    ActionCancelRegistry, Catalog, QueueAdmission, QueueScheduler, QueueSchedulerHandle,
+    SchedulerRequest, spawn_action_engine,
 };
 use forge_runtime::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
 use forge_storage::DataProvider;
@@ -65,7 +66,7 @@ async fn rig() -> Rig {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let cancel = Arc::new(ActionCancelRegistry::new());
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
@@ -79,7 +80,7 @@ async fn rig() -> Rig {
         history: dp.history_repo(),
         sub_action_registry: Arc::new(registry),
         cancel_registry: Arc::clone(&cancel),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     let sched = QueueScheduler::spawn(

@@ -2,10 +2,9 @@
 
 use std::sync::Arc;
 
+use forge_bus::DateNamesHandle;
 use forge_registry::{CancelSignal, SubActionRegistry};
-use forge_runtime::{
-    ChainEngine, ConditionGate, CoreTimeFormatRunner, DateNamesHandle, EngineTunables,
-};
+use forge_runtime::{ChainEngine, ConditionGate, CoreTimeFormatRunner, EngineTunables};
 use forge_types::{ArgStack, EventId, NamesLanguage, SubActionConfig, SubActionStep, Variant};
 use time::{Date, Month, OffsetDateTime};
 
@@ -26,9 +25,9 @@ fn engine(date_names: DateNamesHandle) -> Arc<ChainEngine> {
     registry.register(Box::new(CoreTimeFormatRunner)).unwrap();
     Arc::new(ChainEngine::new(
         Arc::new(registry),
-        forge_runtime::EventBus::new(
-            Arc::new(forge_runtime::NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBus::new(
+            Arc::new(forge_bus::NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
         ),
         gate,
         date_names,

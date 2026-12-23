@@ -127,10 +127,10 @@ mod tests {
 
     use std::collections::BTreeMap;
 
+    use forge_bus::{BusError, EventHistory};
     use forge_events::{
         Event, EventChannel, EventObserver, EventPublisher, EventSource, EventSubscription,
     };
-    use forge_runtime::{BusError, EventHistory};
     use forge_storage::{DataProvider, StorageError};
 
     use super::*;

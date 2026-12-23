@@ -5,9 +5,10 @@ use forge_events::test_support::NullPublisher;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventSubscription;
 use forge_registry::{RunContext, SubActionRunner};
-use forge_runtime::{EventBus, FrozenRuntime, NullEventLogRepo, QueueMode};
+use forge_runtime::{FrozenRuntime, QueueMode};
 use forge_storage::DataProvider;
 use forge_types::{ArgStack, EventId, Queue, QueueId, SubActionConfig, SubActionOutcome, Variant};
 use tempfile::TempDir;
@@ -47,7 +48,7 @@ async fn live_runtime(queue: Queue) -> Rig {
     dp.queue_repo().save(&queue).await.unwrap();
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let runtime = common::frozen_runtime(common::wiring_parts(dp, Arc::clone(&bus)).await).await;
     Rig {

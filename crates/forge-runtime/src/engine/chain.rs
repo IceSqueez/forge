@@ -684,7 +684,7 @@ mod tests {
             reg,
             null_bus(),
             gate,
-            crate::DateNamesHandle::default(),
+            forge_bus::DateNamesHandle::default(),
             config,
         ))
     }
@@ -735,7 +735,7 @@ mod tests {
             reg,
             Arc::clone(&events),
             gate,
-            crate::DateNamesHandle::default(),
+            forge_bus::DateNamesHandle::default(),
             config,
         ));
         (eng, events)
@@ -743,8 +743,8 @@ mod tests {
 
     fn null_bus() -> Arc<EventBus> {
         EventBus::new(
-            Arc::new(crate::NullEventLogRepo),
-            crate::EventBusConfig::default(),
+            Arc::new(forge_bus::NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
         )
     }
 
@@ -776,7 +776,7 @@ mod tests {
 
     struct LanguageProbe {
         id: &'static str,
-        date_names: crate::DateNamesHandle,
+        date_names: forge_bus::DateNamesHandle,
         switch_to: NamesLanguage,
         seen: Arc<Mutex<Vec<NamesLanguage>>>,
     }
@@ -829,7 +829,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_step_reads_the_language_current_when_it_starts() {
-        let date_names = crate::DateNamesHandle::new(NamesLanguage::En);
+        let date_names = forge_bus::DateNamesHandle::new(NamesLanguage::En);
         let seen = Arc::new(Mutex::new(Vec::new()));
         let probe = |id, switch_to| -> Box<dyn SubActionRunner> {
             Box::new(LanguageProbe {

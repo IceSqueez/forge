@@ -286,7 +286,7 @@ mod tests {
     use super::*;
     use crate::test_support::failure::{detail_of, failure_message, verbatim_arg};
     use crate::test_support::{Sandboxed, sandboxed_backend};
-    use crate::{EventBus, NullEventLogRepo};
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::Event;
     use forge_events::test_support::NullPublisher;
     use forge_storage::DataProvider;
@@ -312,7 +312,10 @@ mod tests {
 
     async fn run_named_into(body: &str, target_var: &str) -> NamedRun {
         let backend = sandboxed_backend().await.map(Arc::new);
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let publisher: Arc<dyn EventPublisher> = Arc::clone(&bus) as Arc<dyn EventPublisher>;
 
         let script_id = ScriptId::new();
@@ -473,7 +476,10 @@ mod tests {
     impl NamedScript {
         async fn saved(body: &str) -> Self {
             let backend = sandboxed_backend().await.map(Arc::new);
-            let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+            let bus = EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
             let registry = Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default()));
             let runner = ScriptRunNamedRunner::new(
                 Arc::clone(&registry),
@@ -688,7 +694,10 @@ mod tests {
             })
         });
         let backend = sandboxed_backend().await.map(Arc::new);
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let runner = ScriptRunNamedRunner::new(
             Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
             backend.globals_repo(),

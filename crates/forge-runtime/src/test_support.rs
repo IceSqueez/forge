@@ -8,9 +8,10 @@ use forge_storage_sqlite::SqliteBackend;
 use forge_types::{Shared, SystemWallClock};
 
 use crate::{
-    EventBus, FrozenRuntime, LatestValues, NullEventLogRepo, OverlayFrameSink, OverlayReceivers,
-    RuntimeWiring, RuntimeWiringParts,
+    FrozenRuntime, LatestValues, OverlayFrameSink, OverlayReceivers, RuntimeWiring,
+    RuntimeWiringParts,
 };
+use forge_bus::{EventBus, NullEventLogRepo};
 
 pub(crate) use forge_storage::test_support::MemoryGlobals as MapGlobals;
 pub(crate) use forge_storage_sqlite::test_support::{Sandboxed, sandboxed_backend};
@@ -36,7 +37,10 @@ impl OverlayFrameSink for NoPages {
 pub(crate) async fn frozen_core_runtime() -> (FrozenRuntime, Sandboxed<Arc<SqliteBackend>>) {
     let backend = sandboxed_backend().await.map(Arc::new);
     let provider = Arc::clone(&*backend) as Arc<dyn DataProvider>;
-    let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+    let bus = EventBus::new(
+        Arc::new(NullEventLogRepo),
+        forge_bus::EventBusConfig::default(),
+    );
     let latest_values = LatestValues::load(
         provider.latest_value_repo(),
         Arc::clone(&bus) as Arc<dyn EventPublisher>,
@@ -47,7 +51,7 @@ pub(crate) async fn frozen_core_runtime() -> (FrozenRuntime, Sandboxed<Arc<Sqlit
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: crate::EngineTunables::default(),
         os: crate::sub_action_runners::OsPorts::unavailable(),
-        date_names: crate::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         bus,
         provider,

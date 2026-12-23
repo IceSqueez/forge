@@ -359,12 +359,13 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Mutex;
 
+    use forge_bus::EventBus;
     use forge_components::{Density, Presentation, ThemeId, Toasts};
     use forge_overlay::config::{
         ACCENT, BACKGROUND_COLOR, BORDER_COLOR, HEADLINE, MAIN_TEXT_COLOR, TEXT_COLOR,
     };
     use forge_overlay::kinds::alert::KIND_ID;
-    use forge_runtime::{EventBus, OverlayFrameSink, OverlayReceivers, OverlayServiceParts};
+    use forge_runtime::{OverlayFrameSink, OverlayReceivers, OverlayServiceParts};
     use forge_storage::{StorageError, read_stored_setting};
     use forge_types::OverlayCredential;
     use gpui::{AppContext, Subscription, TestAppContext};
@@ -591,12 +592,12 @@ mod tests {
         let bus = rt.block_on(async {
             EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             )
         });
         let service = OverlayServiceHandle::new(OverlayServiceParts {
             default_root: PathBuf::from(root.path()),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),
             repo: Arc::clone(&repo) as Arc<dyn OverlayRepo>,
             settings: settings.settings_repo(),

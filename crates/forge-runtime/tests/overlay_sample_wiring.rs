@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::config::SPEECH;
 use forge_overlay::{OverlayKindRegistry, SAMPLE_FILE, register_builtin_kinds};
 use forge_registry::{
@@ -21,9 +22,9 @@ use forge_registry::{
 };
 use forge_runtime::OverlayWiringService;
 use forge_runtime::{
-    EventBus, NullEventLogRepo, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayDispatch,
-    OverlayFrameSink, OverlayReceivers, OverlaySampleSource, OverlaySamples, OverlayServiceHandle,
-    OverlayServiceParts, ShowSpeaker, ShowSpeech, SpeechStartSignal,
+    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayDispatch, OverlayFrameSink, OverlayReceivers,
+    OverlaySampleSource, OverlaySamples, OverlayServiceHandle, OverlayServiceParts, ShowSpeaker,
+    ShowSpeech, SpeechStartSignal,
 };
 use forge_storage::MockActionRepo;
 use forge_storage::MockQueueRepo;
@@ -325,14 +326,14 @@ fn wired(catalog: Catalog) -> Wired {
     let speaker = Arc::new(ListeningSpeaker::default());
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
         kinds: overlay_kinds(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: Arc::clone(&page) as Arc<dyn OverlayFrameSink>,
         media: None,
@@ -343,7 +344,7 @@ fn wired(catalog: Catalog) -> Wired {
         wiring_service(catalog),
         sub_actions(),
         triggers(),
-        forge_runtime::DateNamesHandle::default(),
+        forge_bus::DateNamesHandle::default(),
     ));
 
     Wired {

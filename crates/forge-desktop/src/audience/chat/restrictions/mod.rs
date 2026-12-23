@@ -481,9 +481,10 @@ mod tests {
     use gpui::{AppContext, Entity, TestAppContext};
     use time::OffsetDateTime;
 
+    use forge_bus::EventBus;
     use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
     use forge_platform_core::{BanListOutcome, BanListSource, BanPageToken, ViewerRestriction};
-    use forge_runtime::{EventBus, LifecycleState};
+    use forge_runtime::LifecycleState;
 
     use super::book::{IssuedRestriction, Restriction};
     use super::signals::RestrictionSignal;

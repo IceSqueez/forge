@@ -104,7 +104,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::NullEventLogRepo;
+    use forge_bus::NullEventLogRepo;
 
     fn chat_event(source: EventSource, codes: &[String]) -> Event {
         let segments: Vec<serde_json::Value> = codes
@@ -201,7 +201,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_learning_task_learns_from_the_bus_until_stopped() {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let lexicon = TwitchEmoteLexicon::default();
         let tasks = TaskOwner::new();
         spawn_twitch_emote_learning(&bus, lexicon.clone(), &tasks);

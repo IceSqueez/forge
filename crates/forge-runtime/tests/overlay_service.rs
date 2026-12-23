@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_overlay::{
     AudioAnnouncement, CONFIG_FILE, GENERATOR_VERSION, MARKUP_FILE, OverlayKindRegistry,
     RESERVED_DIRECTORY, RowAvatar, RowRemoval, RowRemovalScope, STYLE_FILE, announcement_content,
@@ -13,9 +14,9 @@ use forge_overlay::{
 };
 use forge_runtime::OVERLAY_TEST_FIRE_KIND;
 use forge_runtime::{
-    EventBus, MaterializePass, NullEventLogRepo, OverlayConnectFanout, OverlayConnectListener,
-    OverlayDefinitionChanges, OverlayDelivery, OverlayDeliveryError, OverlayDispatch,
-    OverlayFrameSink, OverlayPage, OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
+    MaterializePass, OverlayConnectFanout, OverlayConnectListener, OverlayDefinitionChanges,
+    OverlayDelivery, OverlayDeliveryError, OverlayDispatch, OverlayFrameSink, OverlayPage,
+    OverlayReceivers, OverlayServiceHandle, OverlayServiceParts,
 };
 
 use forge_storage::settings::core_settings;
@@ -257,7 +258,7 @@ fn harness(definitions: Vec<OverlayDefinition>, attach_sink: bool) -> Harness {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let sink = Arc::new(RecordingSink::default());
     let frames: Arc<dyn OverlayFrameSink> = if attach_sink {
@@ -268,7 +269,7 @@ fn harness(definitions: Vec<OverlayDefinition>, attach_sink: bool) -> Harness {
 
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
@@ -1263,14 +1264,14 @@ async fn an_overlay_root_setting_that_names_nowhere_falls_back_to_the_default_di
 
         let service = OverlayServiceHandle::new(OverlayServiceParts {
             default_root: std::path::PathBuf::from("/default/overlays"),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),
             repo: Arc::new(MockOverlayRepo::new()) as Arc<dyn OverlayRepo>,
             settings: Arc::new(settings) as Arc<dyn SettingsRepo>,
             kinds: registry(),
             bus: EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
             frames: common::no_pages(),
             media: None,
@@ -1349,14 +1350,14 @@ fn service_whose_repo_answers(removed: bool, enabled_changed: bool) -> OverlaySe
         .returning(move |_, _| Ok(enabled_changed));
     OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: registry(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: common::no_pages(),
         media: None,
@@ -1667,7 +1668,7 @@ async fn raced_overlay() -> RacedOverlay {
         .unwrap();
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(ChangesAfterRead {
             inner: Arc::clone(&stored),
@@ -1676,7 +1677,7 @@ async fn raced_overlay() -> RacedOverlay {
         kinds: registry(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: common::no_pages(),
         media: None,
@@ -1734,14 +1735,14 @@ async fn a_config_write_the_look_refuses_stores_nothing() {
     repo.expect_update_config().never();
     let service = OverlayServiceHandle::new(OverlayServiceParts {
         default_root: std::path::PathBuf::new(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
         settings: Arc::new(MemorySettings::new()) as Arc<dyn SettingsRepo>,
         kinds: registry(),
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ),
         frames: common::no_pages(),
         media: None,

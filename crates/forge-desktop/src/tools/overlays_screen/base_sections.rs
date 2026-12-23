@@ -1009,14 +1009,14 @@ mod tests {
         panel_launch.service =
             forge_runtime::OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
                 default_root: std::path::PathBuf::new(),
-                date_names: forge_runtime::DateNamesHandle::default(),
+                date_names: forge_bus::DateNamesHandle::default(),
                 tasks: forge_net::TaskOwner::new(),
                 repo: std::sync::Arc::new(repo),
                 settings: backend.settings_repo(),
                 kinds: std::sync::Arc::new(kinds),
-                bus: forge_runtime::EventBus::new(
+                bus: forge_bus::EventBus::new(
                     std::sync::Arc::new(NullEventLogRepo),
-                    forge_runtime::EventBusConfig::default(),
+                    forge_bus::EventBusConfig::default(),
                 ),
                 frames: std::sync::Arc::clone(&page)
                     as std::sync::Arc<dyn forge_runtime::OverlayFrameSink>,

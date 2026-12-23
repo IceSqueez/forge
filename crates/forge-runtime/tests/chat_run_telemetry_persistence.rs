@@ -3,14 +3,13 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use forge_bus::EventBus;
 use forge_events::{DeliveryLane, Event, EventSource};
 use forge_registry::{
     EventFilter, KindPlatformContract, SubActionRegistry, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerRegistry,
 };
-use forge_runtime::{
-    ActionCancelRegistry, Catalog, EventBus, ExecutionRequest, spawn_action_engine,
-};
+use forge_runtime::{ActionCancelRegistry, Catalog, ExecutionRequest, spawn_action_engine};
 use forge_storage::MockActionRepo;
 use forge_storage::MockHistoryRepo;
 use forge_storage::MockTriggerInstanceRepo;
@@ -145,7 +144,7 @@ async fn run_for_chat_and_follow(chat: &Event, follow: &Event) -> Persisted {
     let event_log = Arc::new(StoredEvents::default());
     let bus = EventBus::new(
         Arc::clone(&event_log) as Arc<dyn EventLogRepo>,
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let mut triggers = TriggerRegistry::new();
     triggers.register(Box::new(ChatDescriptor)).unwrap();
@@ -158,7 +157,7 @@ async fn run_for_chat_and_follow(chat: &Event, follow: &Event) -> Persisted {
         history: Arc::new(history),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
 

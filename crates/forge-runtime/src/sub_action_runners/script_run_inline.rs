@@ -182,10 +182,11 @@ impl SubActionRunner for ScriptRunInlineRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ScriptCatalog;
     use crate::sub_action_runners::step_messages;
     use crate::test_support::failure::{detail_of, failure_message};
     use crate::test_support::{Sandboxed, sandboxed_backend};
-    use crate::{EventBus, NullEventLogRepo, ScriptCatalog};
+    use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::Event;
     use forge_events::EventPublisher;
     use forge_storage::DataProvider;
@@ -221,7 +222,10 @@ mod tests {
         backend: Sandboxed<Arc<SqliteBackend>>,
         body: &str,
     ) -> (SubActionOutcome, Option<Event>, Option<Event>) {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let publisher: Arc<dyn EventPublisher> = Arc::clone(&bus) as Arc<dyn EventPublisher>;
         let runner = ScriptRunInlineRunner::new(
             Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),

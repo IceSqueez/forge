@@ -8,13 +8,11 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventSubscription;
 use forge_events::{Event, EventSource, EventsError};
 use forge_registry::SubActionRegistry;
-use forge_runtime::{
-    EventBus, NullEventLogRepo, QueueAdmission, QueueScheduler, SchedulerRequest,
-    spawn_action_engine,
-};
+use forge_runtime::{QueueAdmission, QueueScheduler, SchedulerRequest, spawn_action_engine};
 use forge_storage::DataProvider;
 use forge_types::{ActionId, ArgStack, SubActionStep};
 use tempfile::TempDir;
@@ -109,7 +107,7 @@ async fn spawn_pipeline() -> PipelineFixture {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: Arc::clone(&bus),
@@ -122,7 +120,7 @@ async fn spawn_pipeline() -> PipelineFixture {
         history: dp.history_repo(),
         sub_action_registry: Arc::new(SubActionRegistry::new()),
         cancel_registry: Arc::new(forge_runtime::ActionCancelRegistry::new()),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         config: forge_runtime::EngineTunables::default(),
     });
     let scheduler = QueueScheduler::spawn(engine, Arc::clone(&bus), vec![queue]);

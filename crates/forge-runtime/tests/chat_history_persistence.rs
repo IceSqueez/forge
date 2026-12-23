@@ -2,8 +2,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource};
-use forge_runtime::{EventBus, NullEventLogRepo, spawn_chat_history_persistence};
+use forge_runtime::spawn_chat_history_persistence;
 use forge_storage::MockChatHistoryRepo;
 use forge_storage::settings::core_settings::CHAT_HISTORY_PER_VIEWER_LIMIT;
 use forge_storage::test_support::MemorySettings;
@@ -25,7 +26,7 @@ const RECV_TIMEOUT: Duration = Duration::from_secs(30);
 fn bus() -> Arc<EventBus> {
     EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     )
 }
 
@@ -421,7 +422,7 @@ impl ChatHistoryScript for StuckChatHistory {
 async fn abandoning_the_flush_returns_the_rows_every_stuck_writer_gave_up_in_total() {
     let bus = EventBus::new(
         Arc::new(StuckEventLog),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     EventBus::spawn_flush_task(Arc::clone(&bus));
     spawn_chat_history_persistence(

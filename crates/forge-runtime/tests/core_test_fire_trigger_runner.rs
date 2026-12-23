@@ -6,11 +6,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventSubscription;
 use forge_registry::{ConfigProblem, ConfigReason, RegistryError, RunContext, SubActionRunner};
 use forge_runtime::{
-    EventBus, FrozenRuntime, NullEventLogRepo, QueueAdmission, QueueSchedulerHandle, RuntimeWiring,
-    SchedulerRequest, register_core_triggers,
+    FrozenRuntime, QueueAdmission, QueueSchedulerHandle, RuntimeWiring, SchedulerRequest,
+    register_core_triggers,
 };
 use forge_storage::{ActionRepo, DataProvider, GlobalsRepo, TriggerInstanceRepo};
 use forge_storage_sqlite::SqliteBackend;
@@ -59,7 +60,7 @@ async fn harness(queue: Queue) -> Harness {
 
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
     let mut wiring = common::with_every_core_step(RuntimeWiring::new(

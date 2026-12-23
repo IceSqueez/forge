@@ -4,10 +4,9 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, EventStamp, NullEventLogRepo};
 use forge_events::{Event, EventSource};
-use forge_runtime::{
-    EventBus, EventStamp, FirstChatLedger, NullEventLogRepo, spawn_viewer_tracker,
-};
+use forge_runtime::{FirstChatLedger, spawn_viewer_tracker};
 use forge_storage::MockViewerRepo;
 use forge_storage::{DataProvider, ViewerRepo};
 use forge_types::ChatViewer;
@@ -29,9 +28,9 @@ fn bus_with(ledger: Option<FirstChatLedger>) -> Arc<EventBus> {
         .collect();
     EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig {
+        forge_bus::EventBusConfig {
             stamps,
-            ..forge_runtime::EventBusConfig::default()
+            ..forge_bus::EventBusConfig::default()
         },
     )
 }

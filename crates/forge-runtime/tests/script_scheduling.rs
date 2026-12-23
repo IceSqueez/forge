@@ -7,10 +7,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_registry::{RunContext, SubActionRegistry};
 use forge_runtime::{
-    CatchUpSettle, EngineError, EventBus, FrozenRuntime, NullEventLogRepo, RuntimeWiringParts,
-    ScheduledRunsHandle, SchedulingContext, ScriptCatalog,
+    CatchUpSettle, EngineError, FrozenRuntime, RuntimeWiringParts, ScheduledRunsHandle,
+    SchedulingContext, ScriptCatalog,
 };
 use forge_runtime::{MAX_SCHEDULE_DELAY, MIN_LATE_TOLERANCE};
 use forge_script::{
@@ -59,12 +60,12 @@ fn shown<T>(result: Result<T, ScriptError>) -> Result<T, String> {
 async fn fixed_clock_runtime(dp: Arc<dyn DataProvider>) -> FrozenRuntime {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     common::frozen_runtime(RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: forge_runtime::EngineTunables::default(),
-        date_names: forge_runtime::DateNamesHandle::default(),
+        date_names: forge_bus::DateNamesHandle::default(),
         clock: Arc::new(FixedClock),
         ..common::wiring_parts(dp, bus).await
     })

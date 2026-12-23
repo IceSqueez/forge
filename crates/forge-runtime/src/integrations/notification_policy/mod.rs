@@ -197,7 +197,7 @@ mod tests {
     use super::action_failures::ACTION_NOTICE_WINDOW;
     use super::connection_loss::{CONNECTION_LOSS_GRACE, MIN_CUE_SPACING};
     use super::*;
-    use crate::NullEventLogRepo;
+    use forge_bus::NullEventLogRepo;
 
     const TWITCH: &str = "twitch";
     const RUNTIME_IDLE_TICK: Duration = Duration::from_millis(1);
@@ -222,7 +222,10 @@ mod tests {
     }
 
     async fn rig(preferences: NotificationPreferences) -> Rig {
-        let bus = EventBus::new(Arc::new(NullEventLogRepo), crate::EventBusConfig::default());
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
         let policy = spawn_notification_policy(&bus, preferences, &TaskOwner::new());
         let intents = policy.take_intents().unwrap();
         settle().await;

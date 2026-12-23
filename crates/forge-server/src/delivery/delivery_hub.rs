@@ -81,7 +81,7 @@ mod tests {
     use std::collections::HashSet;
     use std::sync::Mutex;
 
-    use forge_runtime::{EventBus, NullEventLogRepo};
+    use forge_bus::{EventBus, NullEventLogRepo};
 
     use tokio::sync::broadcast;
 
@@ -110,7 +110,7 @@ mod tests {
     fn hub() -> DeliveryHub {
         DeliveryHub::new(EventBus::new(
             Arc::new(NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         ))
     }
 

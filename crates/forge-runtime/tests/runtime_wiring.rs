@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use common::stub_provider::StubProvider;
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
 use forge_registry::RunContext;
 use forge_runtime::ScriptRunInlineRunner;
 use forge_runtime::{
-    CatchUpSettle, EngineError, EventBus, FrozenRuntime, NullEventLogRepo, QueueAdmission,
-    QueueMode, RuntimeWiring, ScheduleDue, ScheduleRequest, ScheduledRunsHandle, SchedulerRequest,
-    SchedulingContext, ScriptApiDeps, ScriptCatalog, register_core_triggers,
+    CatchUpSettle, EngineError, FrozenRuntime, QueueAdmission, QueueMode, RuntimeWiring,
+    ScheduleDue, ScheduleRequest, ScheduledRunsHandle, SchedulerRequest, SchedulingContext,
+    ScriptApiDeps, ScriptCatalog, register_core_triggers,
 };
 use forge_script::{ScriptError, SpeakRequester};
 use forge_storage::MockQueueRepo;
@@ -49,7 +50,7 @@ async fn sqlite() -> (Arc<SqliteBackend>, TempDir) {
 fn bus() -> Arc<EventBus> {
     EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     )
 }
 

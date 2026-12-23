@@ -696,7 +696,7 @@ mod tests {
             history: Arc::new(MockHistoryRepo::new()),
             sub_action_registry: Arc::new(SubActionRegistry::new()),
             cancel_registry: Arc::new(ActionCancelRegistry::new()),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             config: forge_runtime::EngineTunables::default(),
         });
         let scheduler = QueueScheduler::spawn(action_engine.clone(), Arc::clone(&bus), Vec::new());
@@ -770,7 +770,7 @@ mod tests {
             );
             let bus = EventBus::new(
                 Arc::new(StuckEventLog),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             );
             EventBus::spawn_flush_task(Arc::clone(&bus));
             let handles = handles_over(Arc::clone(&bus), intake());
@@ -792,7 +792,7 @@ mod tests {
     async fn scheduled_runs_keep_serving_until_the_timer_stop_finishes_or_runs_out_of_budget() {
         let bus = EventBus::new(
             Arc::new(RecordedEventLog::default()),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let handles = handles_over(Arc::clone(&bus), Intake::idle().with_stalled_timer());
         let probe = handles.scheduled_runs.clone();
@@ -858,7 +858,7 @@ mod tests {
         let (probe, evaluator_catalog) = EvaluationProbe::new();
         let bus = EventBus::new(
             Arc::new(RecordedEventLog::default()),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         let handles = handles_over(
             Arc::clone(&bus),
@@ -888,7 +888,7 @@ mod tests {
         let log = Arc::new(RecordedEventLog::default());
         let bus = EventBus::new(
             Arc::clone(&log) as Arc<dyn EventLogRepo>,
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let handles = handles_over(Arc::clone(&bus), Intake::idle().with_armed_timer());
@@ -1038,7 +1038,7 @@ mod tests {
         > {
             Ok(forge_runtime::RunningIntegration::idle().with_teardown(
                 crate::integration_factories::platform_teardown(
-                    forge_runtime::TaskGroup::default(),
+                    forge_bus::TaskGroup::default(),
                     crate::integrations::EventRelay::stalled(Arc::new(())),
                     std::future::ready(()),
                 ),
@@ -1091,7 +1091,7 @@ mod tests {
         let milestones = Milestones::default();
         let bus = EventBus::new(
             Arc::new(RecordedEventLog::default()),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let services = TaskOwner::new();
@@ -1125,7 +1125,7 @@ mod tests {
         let milestones = Milestones::default();
         let bus = EventBus::new(
             Arc::new(RecordedEventLog::default()),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let integrations =
@@ -1149,7 +1149,7 @@ mod tests {
         let milestones = Milestones::default();
         let bus = EventBus::new(
             Arc::new(RecordedEventLog::default()),
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let integrations =
@@ -1203,7 +1203,7 @@ mod tests {
         let log = Arc::new(RecordedEventLog::default());
         let bus = EventBus::new(
             Arc::clone(&log) as Arc<dyn EventLogRepo>,
-            forge_runtime::EventBusConfig::default(),
+            forge_bus::EventBusConfig::default(),
         );
         EventBus::spawn_flush_task(Arc::clone(&bus));
         let publisher = Arc::clone(&bus);

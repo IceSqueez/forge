@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource};
-use forge_runtime::{EventBus, NullEventLogRepo, spawn_viewer_tracker};
+use forge_runtime::spawn_viewer_tracker;
 use forge_storage::MockViewerRepo;
 use forge_types::PlatformId;
 use tokio::sync::mpsc;
@@ -14,7 +15,7 @@ type Recorded = (PlatformId, String, String);
 fn bus() -> Arc<EventBus> {
     EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     )
 }
 

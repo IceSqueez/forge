@@ -613,9 +613,9 @@ async fn load_websocket_settings(
 
 #[cfg(test)]
 mod tests {
+    use forge_bus::EventBus;
     use forge_components::ThemeId;
     use forge_overlay::OverlayKindRegistry;
-    use forge_runtime::EventBus;
     use forge_server::settings::{
         ADDITIONAL_ORIGINS, AUTH_REQUIRED_FOR_READS, BIND_ADDRESS, ENABLED,
         HTTP_OVERLAY_REQUIRE_TOKEN, OVERLAY_CORS_ANY_ORIGIN, PORT,
@@ -653,14 +653,14 @@ mod tests {
     ) -> Entity<SettingsWebSocketView> {
         let overlays = OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
             default_root: std::path::PathBuf::new(),
-            date_names: forge_runtime::DateNamesHandle::default(),
+            date_names: forge_bus::DateNamesHandle::default(),
             tasks: forge_net::TaskOwner::new(),
             repo: Arc::new(StubOverlays),
             settings: backend.settings_repo(),
             kinds: Arc::new(OverlayKindRegistry::new()),
             bus: EventBus::new(
                 Arc::new(NullEventLogRepo),
-                forge_runtime::EventBusConfig::default(),
+                forge_bus::EventBusConfig::default(),
             ),
             frames: Arc::new(crate::test_support::NoOverlayPages),
             media: None,

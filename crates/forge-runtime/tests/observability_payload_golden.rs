@@ -10,15 +10,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource, EventSubscription, EventsError};
 use forge_registry::{
     ChatTriggerFamily, EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor,
 };
 use forge_runtime::TimerSchedule;
-use forge_runtime::{
-    EventBus, FrozenRuntime, NullEventLogRepo, QueueMode, QueueSchedulerHandle, RuntimeWiring,
-};
+use forge_runtime::{FrozenRuntime, QueueMode, QueueSchedulerHandle, RuntimeWiring};
 use forge_storage::DataProvider;
 use forge_types::{
     Action, ArgStack, ChatPayload, ChatSegment, ModerationMarks, PermissionRung, Queue, QueueId,
@@ -230,7 +229,7 @@ async fn rig() -> Rig {
     .unwrap();
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let sub = bus.subscribe();
     let mut wiring = RuntimeWiring::new(common::wiring_parts(dp, Arc::clone(&bus)).await);

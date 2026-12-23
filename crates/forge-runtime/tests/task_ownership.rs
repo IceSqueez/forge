@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::{EventBus, NullEventLogRepo, spawn_event_log_bridge};
 use forge_net::{TaskOwner, TaskShutdown};
 use forge_platform_core::{LiveViewerSource, StreamOutputSignal, ViewerReportStream};
 use forge_runtime::{
-    EventBus, NotificationPreferences, NullEventLogRepo, TwitchEmoteLexicon,
-    spawn_event_log_bridge, spawn_live_viewer_aggregator, spawn_notification_policy,
-    spawn_stream_live_signal, spawn_twitch_emote_learning,
+    NotificationPreferences, TwitchEmoteLexicon, spawn_live_viewer_aggregator,
+    spawn_notification_policy, spawn_stream_live_signal, spawn_twitch_emote_learning,
 };
 use forge_types::PlatformId;
 
@@ -42,7 +42,7 @@ impl LiveViewerSource for SilentSource {
 async fn the_bus_observers_end_on_stop_while_the_bus_stays_open() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
-        forge_runtime::EventBusConfig::default(),
+        forge_bus::EventBusConfig::default(),
     );
     let tasks = TaskOwner::new();
     spawn_event_log_bridge(Arc::clone(&bus), &tasks);

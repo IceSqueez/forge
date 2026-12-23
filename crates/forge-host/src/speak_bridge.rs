@@ -822,9 +822,9 @@ mod tests {
         use forge_registry::{RunContext, SubActionRunner};
         use forge_types::{ArgStack, SubActionConfig, Variant};
 
-        let bus = forge_runtime::EventBus::new(
-            Arc::new(forge_runtime::NullEventLogRepo),
-            forge_runtime::EventBusConfig::default(),
+        let bus = forge_bus::EventBus::new(
+            Arc::new(forge_bus::NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
         );
         let lexicon = forge_runtime::TwitchEmoteLexicon::default();
         forge_runtime::spawn_twitch_emote_learning(
@@ -1150,14 +1150,14 @@ mod tests {
         let overlays =
             forge_runtime::OverlayServiceHandle::new(forge_runtime::OverlayServiceParts {
                 default_root: std::path::PathBuf::new(),
-                date_names: forge_runtime::DateNamesHandle::default(),
+                date_names: forge_bus::DateNamesHandle::default(),
                 tasks: forge_net::TaskOwner::new(),
                 repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
                 settings: backend.settings_repo(),
                 kinds: Arc::new(kinds),
-                bus: forge_runtime::EventBus::new(
-                    Arc::new(forge_runtime::NullEventLogRepo),
-                    forge_runtime::EventBusConfig::default(),
+                bus: forge_bus::EventBus::new(
+                    Arc::new(forge_bus::NullEventLogRepo),
+                    forge_bus::EventBusConfig::default(),
                 ),
                 frames: Arc::clone(&pages) as Arc<dyn forge_runtime::OverlayFrameSink>,
                 media: None,

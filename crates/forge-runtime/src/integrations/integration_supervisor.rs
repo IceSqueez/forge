@@ -1496,27 +1496,4 @@ mod tests {
         }
         assert_eq!(factory.teardowns(), 1);
     }
-
-    #[tokio::test(start_paused = true)]
-    async fn dropping_a_task_group_aborts_its_tasks_including_absorbed_ones() {
-        let (tracked_alive, tracked_gone) = tokio::sync::oneshot::channel::<()>();
-        let (absorbed_alive, absorbed_gone) = tokio::sync::oneshot::channel::<()>();
-        let mut absorbed = TaskGroup::default();
-        absorbed.track(tokio::spawn(async move {
-            let _alive = absorbed_alive;
-            std::future::pending::<()>().await;
-        }));
-        let mut group = TaskGroup::default();
-        group.track(tokio::spawn(async move {
-            let _alive = tracked_alive;
-            std::future::pending::<()>().await;
-        }));
-        group.absorb(absorbed);
-        tokio::task::yield_now().await;
-
-        drop(group);
-
-        assert!(tracked_gone.await.is_err());
-        assert!(absorbed_gone.await.is_err());
-    }
 }

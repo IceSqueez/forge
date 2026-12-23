@@ -1315,7 +1315,7 @@ mod tests {
             let (stored, repo) = stored_repo();
             stored.rows.lock().unwrap().extend(LISTED.map(entry));
             let (_globals, view) = mount(cx, &rt, repo, &bus);
-            cx.update(crate::app::actions::register_key_bindings);
+            cx.update(crate::ui_base::actions::register_key_bindings);
             let hosted = view.clone();
             let window = cx.add_window(|_, _| Hosting(hosted));
             let vcx = gpui::VisualTestContext::from_window(window.into(), cx);

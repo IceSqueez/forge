@@ -424,7 +424,7 @@ mod tests {
                 writes.try_recv().ok(),
                 active_display_formats().date_format,
                 cx.update(|cx| cx
-                    .global::<crate::app::presentation::LocaleState>()
+                    .global::<crate::ui_base::presentation::LocaleState>()
                     .formats
                     .date_format),
             ),

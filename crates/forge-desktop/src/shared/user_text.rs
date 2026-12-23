@@ -106,7 +106,8 @@ mod tests {
     use time::{Date, Month, OffsetDateTime, Time};
 
     use super::*;
-    use crate::app::i18n::{app_catalogs, catalog_language};
+    use crate::app::i18n::app_catalogs;
+    use crate::ui_base::presentation::catalog_language;
 
     const PROBE_EN: &str = "msg-probe-count = { $count ->\n    [one] { $count } item\n   *[other] { $count } items\n}\nmsg-probe-when = At { $when }\nmsg-probe-took = Took { $span }\nmsg-probe-service = Via { $service }\nmsg-probe-site = On { $site }\nmsg-probe-raw = Said { $text }\nmsg-probe-ratio = Ratio { $ratio }\nmsg-probe-plain = Plain\n";
     const PROBE_UK: &str = "msg-probe-count = { $count ->\n    [one] { $count } елемент\n    [few] { $count } елементи\n   *[many] { $count } елементів\n}\nmsg-probe-when = О { $when }\nmsg-probe-took = Тривало { $span }\nmsg-probe-service = Через { $service }\nmsg-probe-site = На { $site }\nmsg-probe-raw = Сказано { $text }\nmsg-probe-ratio = Частка { $ratio }\nmsg-probe-plain = Просто\n";

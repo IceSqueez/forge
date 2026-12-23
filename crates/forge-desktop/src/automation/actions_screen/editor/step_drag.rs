@@ -509,7 +509,7 @@ mod tests {
     fn mount_failing(cx: &mut TestAppContext, rendered: bool, failures: usize) -> Fixture<'_> {
         crate::app::i18n::install_language(forge_storage::Language::En);
         cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-        cx.update(crate::app::actions::register_key_bindings);
+        cx.update(crate::ui_base::actions::register_key_bindings);
         let rt = runtime();
         let opened = detail(chain());
         let store = Arc::new(Store {

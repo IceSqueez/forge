@@ -411,8 +411,8 @@ mod tests {
     use forge_storage::settings::core_settings::{ACCENT, FONT_BODY, FONT_MONO, THEME};
     use forge_storage::write_setting;
 
-    use crate::app::window_chrome::INTEGRATED_TITLEBAR;
     use crate::preferences::settings_catalog::DENSITY;
+    use crate::ui_base::window_chrome::INTEGRATED_TITLEBAR;
 
     use super::{
         APPEARANCE_READ_BUDGET, BackendOpening, BootFailure, BootPresentation, PresentationRead,

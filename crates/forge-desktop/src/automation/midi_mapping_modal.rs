@@ -728,11 +728,11 @@ mod tests {
     use gpui::{Entity, TestAppContext};
 
     use super::*;
-    use crate::app::async_bridge::Loadable;
     use crate::app::i18n::install_language;
     use crate::test_support::{
         action_running, install_presentation, pump, runtime, shown_in_english,
     };
+    use crate::ui_base::async_bridge::Loadable;
 
     #[test]
     fn channel_entry_reads_blank_as_any_and_keeps_only_the_midi_channel_range() {

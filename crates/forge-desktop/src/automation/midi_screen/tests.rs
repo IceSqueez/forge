@@ -1,8 +1,8 @@
 use super::Capture;
 use super::mapping_store::{MIDI_KNOWN_DEVICES, load_mappings, save_mapping};
 use super::selection::{follow_device, resolve_selection, visible_mappings};
-use crate::app::navigable_list::{ListStep, NavigableList};
 use crate::automation::midi_mapping_modal::MappingDraft;
+use crate::ui_base::navigable_list::{ListStep, NavigableList};
 use forge_types::{
     Action, ExecutionMode, PermissionRung, PlatformScope, QueueId, RecoverMutex, TriggerConfig,
     TriggerInstance, Variant,
@@ -772,7 +772,9 @@ fn the_crumb_leads_back_to_the_midi_category_on_the_hub(cx: &mut gpui::TestAppCo
 
     assert_eq!(
         targets,
-        vec![crate::app::navigation::Screen::Integrations(Some(category))]
+        vec![crate::ui_base::navigation::Screen::Integrations(Some(
+            category
+        ))]
     );
 }
 

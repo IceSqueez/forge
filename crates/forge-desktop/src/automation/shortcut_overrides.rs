@@ -278,7 +278,7 @@ mod tests {
     };
 
     fn entry(id: &str) -> &'static ShortcutEntry {
-        crate::app::actions::shortcut_entry(id).expect("roster entry")
+        crate::ui_base::actions::shortcut_entry(id).expect("roster entry")
     }
 
     fn chord(overrides: &ShortcutOverrides, id: &str) -> Option<String> {

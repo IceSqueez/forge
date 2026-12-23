@@ -46,3 +46,109 @@ pub(crate) fn raise_boot_warnings(warnings: &BootWarnings, navigator: Navigator,
         STICKY_TOAST,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_components::Toasts;
+    use forge_components::tr_find_warned;
+    use forge_storage::Language;
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::app::i18n::install_language;
+
+    const EVERY_WARNING: [BootWarning; 14] = [
+        BootWarning::Scripts,
+        BootWarning::CoreSubActions,
+        BootWarning::ScheduledRunSubActions,
+        BootWarning::DonationSubActions,
+        BootWarning::LatestValueSubActions,
+        BootWarning::CoreTriggers,
+        BootWarning::SoundboardSubActions,
+        BootWarning::SpeechSubActions,
+        BootWarning::TriggerDefaults,
+        BootWarning::Queues,
+        BootWarning::OverlayTypes,
+        BootWarning::BotAccounts,
+        BootWarning::VoiceGate,
+        BootWarning::VoiceAliases,
+    ];
+
+    fn raised(warnings: &BootWarnings, cx: &mut TestAppContext) -> Vec<(ToastKind, String, bool)> {
+        install_language(Language::En);
+        cx.update(|cx| {
+            cx.set_global(Toasts::new());
+            raise_boot_warnings(warnings, Navigator::new(|_, _| {}), cx);
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| {
+                    (
+                        toast.kind,
+                        toast
+                            .message
+                            .replace(crate::test_support::FORMAT_ISOLATES, ""),
+                        toast.action.is_some(),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_warning_recorded_twice_is_listed_once_in_first_seen_order() {
+        let mut warnings = BootWarnings::default();
+
+        for warning in [
+            BootWarning::Queues,
+            BootWarning::Scripts,
+            BootWarning::Queues,
+        ] {
+            warnings.record(warning);
+        }
+
+        assert_eq!(
+            warnings.iter().collect::<Vec<_>>(),
+            [BootWarning::Queues, BootWarning::Scripts]
+        );
+    }
+
+    #[test]
+    fn every_warning_has_its_own_text_in_both_languages() {
+        for language in [Language::En, Language::Uk] {
+            install_language(language);
+            let mut seen = std::collections::BTreeSet::new();
+            for warning in EVERY_WARNING {
+                assert!(
+                    tr_find_warned(message_key(warning), None).is_some(),
+                    "{warning:?} has no text"
+                );
+                assert!(
+                    seen.insert(boot_warning_message(warning)),
+                    "{warning:?} repeats a text"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_clean_boot_raises_no_notice(cx: &mut TestAppContext) {
+        assert_eq!(raised(&BootWarnings::default(), cx), Vec::new());
+    }
+
+    #[gpui::test]
+    fn a_degraded_boot_raises_one_warning_that_counts_the_failures_and_offers_the_details(
+        cx: &mut TestAppContext,
+    ) {
+        let mut warnings = BootWarnings::default();
+        warnings.record(BootWarning::Queues);
+        warnings.record(BootWarning::VoiceGate);
+
+        let toasts = raised(&warnings, cx);
+
+        assert_eq!(toasts.len(), 1);
+        let (kind, message, offers_details) = &toasts[0];
+        assert_eq!((*kind, *offers_details), (ToastKind::Warn, true));
+        assert!(message.contains('2'), "{message}");
+    }
+}

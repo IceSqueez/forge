@@ -33,7 +33,7 @@ struct KeyedList {
 impl KeyedList {
     fn mount(cx: &mut gpui::TestAppContext) -> Self {
         let list = open_trigger_list(cx, LISTED.map(row_named).to_vec());
-        cx.update(crate::app::actions::register_key_bindings);
+        cx.update(crate::ui_base::actions::register_key_bindings);
         let hosted = list.host.clone();
         let window = cx.add_window(|_, _| Hosting(hosted));
         let vcx = VisualTestContext::from_window(window.into(), cx);
@@ -705,7 +705,7 @@ fn open_bulk_list(cx: &mut gpui::TestAppContext, seeds: &[BulkSeed]) -> BulkList
 
 impl KeyedList {
     fn over(cx: &mut gpui::TestAppContext, list: ListRig) -> Self {
-        cx.update(crate::app::actions::register_key_bindings);
+        cx.update(crate::ui_base::actions::register_key_bindings);
         let hosted = list.host.clone();
         let window = cx.add_window(|_, _| Hosting(hosted));
         let vcx = VisualTestContext::from_window(window.into(), cx);

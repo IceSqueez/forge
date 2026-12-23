@@ -436,12 +436,12 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::app::async_bridge::Loadable;
     use crate::app::i18n::install_language;
     use crate::test_support::{
         action_running, install_presentation, open_under_root, pump, runtime, settle_focus,
         shown_in_english,
     };
+    use crate::ui_base::async_bridge::Loadable;
 
     fn outage() -> StorageError {
         StorageError::Connection {

@@ -627,10 +627,10 @@ mod tests {
         EXIT_RAISED_RUNNING_INSTANCE, EXIT_STARTUP_FAILURE, FLAG_SCREEN, FLAG_SELECT,
         StartupRequest, await_previous_then_claim, claim_instance, parse_startup_request,
     };
-    use crate::app::instance_lock::{LockOutcome, acquire};
     use crate::app::instance_raise;
-    use crate::app::navigation::Screen;
     use crate::data_flows::restore_relaunch::PREVIOUS_INSTANCE_FLAG;
+    use crate::ui_base::instance_lock::{LockOutcome, acquire};
+    use crate::ui_base::navigation::Screen;
 
     const CLAIM_CHILD_MARKER: &str = "FORGE_CLAIM_CHILD";
 
@@ -659,7 +659,7 @@ mod tests {
         );
     }
 
-    fn holding_the_lock(data_dir: &std::path::Path) -> crate::app::instance_lock::InstanceLock {
+    fn holding_the_lock(data_dir: &std::path::Path) -> crate::ui_base::instance_lock::InstanceLock {
         match acquire(data_dir) {
             LockOutcome::Acquired(lock) => lock,
             LockOutcome::AlreadyRunning | LockOutcome::Unavailable(_) => {

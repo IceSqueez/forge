@@ -10,12 +10,12 @@ use forge_storage::StorageError;
 use forge_types::{PlatformScope, TriggerConfig, TriggerInstance, TriggerInstanceId, Variant};
 
 use super::*;
-use crate::app::screen_shortcuts::ScreenShortcuts;
 use crate::automation::triggers_screen::TriggersRegistryView;
 use crate::test_support::{
     Declares, FakeCollections, StubActions, StubTrigger, error_toasts, owned_reward, pump,
     pump_until, runtime, test_backend, trigger_registry,
 };
+use crate::ui_base::screen_shortcuts::ScreenShortcuts;
 use forge_components::Presentation;
 use forge_host::integrations::BuiltinRegistry;
 

@@ -436,13 +436,13 @@ mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext};
 
     use super::*;
-    use crate::app::navigation::Screen;
     use crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
     use crate::test_support::{
         ReadFault, SETTINGS_READ_FAILED, Sandboxed, SettingWrite, TestBackend,
         click_outside_the_list, hub_crumb_targets, install_presentation, open_under_root,
         quiet_bus, runtime, sandboxed_provider, settle_focus, test_backend, writes_to,
     };
+    use crate::ui_base::navigation::Screen;
     use capture::Capture;
     use forge_components::Toasts;
 
@@ -676,7 +676,7 @@ mod tests {
         id: &str,
         cx: &mut TestAppContext,
     ) -> Option<String> {
-        let entry = crate::app::actions::shortcut_entry(id).unwrap();
+        let entry = crate::ui_base::actions::shortcut_entry(id).unwrap();
         view.read_with(cx, |v, _| {
             v.shortcuts
                 .loaded()
@@ -764,7 +764,7 @@ mod tests {
     fn an_app_shortcut_cannot_be_opened_or_captured_until_the_shortcuts_load(
         cx: &mut TestAppContext,
     ) {
-        let entry = crate::app::actions::shortcut_entry(HOME).unwrap();
+        let entry = crate::ui_base::actions::shortcut_entry(HOME).unwrap();
         for (state, fault) in [
             ("failed", ReadFault::Fails),
             (
@@ -810,7 +810,7 @@ mod tests {
             .map(|raw| {
                 let restored = crate::test_support::stored_shortcut_overrides(Some(raw)).unwrap();
                 let chord_of = |id| {
-                    restored.resolved_chord_of(crate::app::actions::shortcut_entry(id).unwrap())
+                    restored.resolved_chord_of(crate::ui_base::actions::shortcut_entry(id).unwrap())
                 };
                 (chord_of(HOME), chord_of(CHAT))
             })

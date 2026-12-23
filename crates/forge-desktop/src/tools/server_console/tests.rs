@@ -4,7 +4,7 @@ use super::polling::{
     ServerPoll, client_row_from_snapshot, count_recent_clients, subscription_chip,
 };
 use super::*;
-use crate::app::async_bridge;
+use crate::ui_base::async_bridge;
 use forge_components::ToastKind;
 use forge_overlay::MARKUP_FILE;
 use forge_overlay::RESERVED_DIRECTORY;

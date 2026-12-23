@@ -6,10 +6,10 @@ use super::document::input_parsing::{
 };
 use super::list::{PendingRename, RowMenu, ScriptList};
 use super::*;
-use crate::app::async_bridge::Loadable;
-use crate::app::navigation::Screen;
 use crate::automation::script_lifecycle::delete_hint;
 use crate::shared::repo_failure::RepoFailure;
+use crate::ui_base::async_bridge::Loadable;
+use crate::ui_base::navigation::Screen;
 use forge_components::ToastKind;
 use forge_storage::{ScriptRecord, ScriptReferences, ScriptRepo};
 use forge_types::{ActionId, ScriptContract, ScriptId, Variant, VariantKind};
@@ -201,12 +201,12 @@ mod unsaved_work {
     use super::*;
     use crate::app::i18n::install_language;
     use crate::app::navigation_guard::{LeaveTarget, NavigationGuard};
-    use crate::app::screen_shortcuts::ScreenShortcuts;
     use crate::shared::unsaved_work::UnsavedWorkHandle;
     use crate::test_support::{
         NullEventLogRepo, pump, pump_until, runtime, test_backend_with_scripts,
         test_backend_with_scripts_and_actions,
     };
+    use crate::ui_base::screen_shortcuts::ScreenShortcuts;
     use forge_components::Presentation;
 
     const SAVED_BODY: &str = "let greeting = \"hi\";";
@@ -504,9 +504,9 @@ mod unsaved_work {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let shell_saves = Arc::clone(&self.shell_saves);
             div()
-                .key_context(crate::app::actions::SHELL_CONTEXT)
+                .key_context(crate::ui_base::actions::SHELL_CONTEXT)
                 .track_focus(&self.focus)
-                .on_action(move |_: &crate::app::actions::SaveFocused, _, _| {
+                .on_action(move |_: &crate::ui_base::actions::SaveFocused, _, _| {
                     shell_saves.fetch_add(1, Ordering::SeqCst);
                 })
                 .size_full()
@@ -519,7 +519,7 @@ mod unsaved_work {
         cx: &mut TestAppContext,
         in_code_editor: bool,
     ) -> Arc<AtomicUsize> {
-        cx.update(crate::app::actions::register_key_bindings);
+        cx.update(crate::ui_base::actions::register_key_bindings);
         let shell_saves = Arc::new(AtomicUsize::new(0));
         let hosted = rig.view.clone();
         let counted = Arc::clone(&shell_saves);

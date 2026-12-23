@@ -87,7 +87,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{ExitHandoff, ExitRelaunch};
-    use crate::app::instance_lock::{LockOutcome, acquire};
+    use crate::ui_base::instance_lock::{LockOutcome, acquire};
 
     impl ExitHandoff {
         pub(crate) fn armed_update_dir(&self) -> Option<PathBuf> {

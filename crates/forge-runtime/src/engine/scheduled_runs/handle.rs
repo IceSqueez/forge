@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,11 +14,11 @@ use forge_types::WallClock;
 pub(super) enum Command {
     Schedule(
         Box<ScheduleRequest>,
-        oneshot::Sender<Result<ScheduledPlacement, RuntimeError>>,
+        oneshot::Sender<Result<ScheduledPlacement, EngineError>>,
     ),
     RunNow(
         ScheduledRunId,
-        oneshot::Sender<Result<HandOff, RuntimeError>>,
+        oneshot::Sender<Result<HandOff, EngineError>>,
     ),
 }
 
@@ -59,33 +59,33 @@ impl ScheduledRunsHandle {
     pub async fn schedule(
         &self,
         request: ScheduleRequest,
-    ) -> Result<ScheduledPlacement, RuntimeError> {
+    ) -> Result<ScheduledPlacement, EngineError> {
         let (reply, placed) = oneshot::channel();
         self.send(Command::Schedule(Box::new(request), reply))
             .await?;
-        placed.await.map_err(|_| RuntimeError::SchedulerStopped)?
+        placed.await.map_err(|_| EngineError::SchedulerStopped)?
     }
 
-    pub async fn cancel(&self, id: ScheduledRunId) -> Result<bool, RuntimeError> {
+    pub async fn cancel(&self, id: ScheduledRunId) -> Result<bool, EngineError> {
         Ok(self.repo.cancel(id, self.clock.now()).await?)
     }
 
-    pub async fn cancel_by_key(&self, key: &str) -> Result<bool, RuntimeError> {
+    pub async fn cancel_by_key(&self, key: &str) -> Result<bool, EngineError> {
         let Some(key) = normalized_key(Some(key.to_owned()))? else {
             return Ok(false);
         };
         Ok(self.repo.cancel_by_key(&key, self.clock.now()).await?)
     }
-    pub async fn run_now(&self, id: ScheduledRunId) -> Result<HandOff, RuntimeError> {
+    pub async fn run_now(&self, id: ScheduledRunId) -> Result<HandOff, EngineError> {
         let (reply, handed) = oneshot::channel();
         self.send(Command::RunNow(id, reply)).await?;
-        handed.await.map_err(|_| RuntimeError::SchedulerStopped)?
+        handed.await.map_err(|_| EngineError::SchedulerStopped)?
     }
 
-    async fn send(&self, command: Command) -> Result<(), RuntimeError> {
+    async fn send(&self, command: Command) -> Result<(), EngineError> {
         self.commands
             .send(command)
             .await
-            .map_err(|_| RuntimeError::SchedulerStopped)
+            .map_err(|_| EngineError::SchedulerStopped)
     }
 }

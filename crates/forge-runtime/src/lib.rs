@@ -3,7 +3,6 @@ mod config;
 mod core_messages;
 pub mod delivery;
 mod engine;
-mod error;
 mod event_flow;
 mod integrations;
 mod overlays;
@@ -38,6 +37,7 @@ pub use engine::action_engine::{
 };
 pub use engine::chain::{ChainEngine, ChainRun};
 pub use engine::condition::ConditionGate;
+pub use engine::error::EngineError;
 pub use engine::queue_depth::{
     QueueDepth, QueueDepthWatch, QueueDepths, QueueRunning, RunningAction,
 };
@@ -56,9 +56,9 @@ pub use engine::trigger_evaluator::{
     COMMAND_LINE_TARGET, TRIGGER_BLOCKED_KIND, TriggerEvaluatorHandle, spawn_trigger_evaluator,
 };
 pub use engine::triggers::register_core_triggers;
-pub use error::RuntimeError;
 pub use event_flow::bus::{EventBus, EventBusConfig, EventHistory, EventStamp};
 pub use event_flow::delivery_loss::{ConsumerLoss, DeliveryTier, LossCount, LossWatch};
+pub use event_flow::error::BusError;
 pub use event_flow::event_log_bridge::spawn_event_log_bridge;
 #[cfg(any(test, feature = "test-support"))]
 pub use event_flow::null_event_log::NullEventLogRepo;
@@ -77,6 +77,7 @@ pub use overlays::chat_avatars::{
 };
 pub use overlays::chat_emotes::ChatEmotes;
 pub use overlays::chat_removal_feed::{removal_of, spawn_chat_removal_feed};
+pub use overlays::error::OverlayDeliveryError;
 pub use overlays::latest_overlay_feed::spawn_latest_overlay_feed;
 pub use overlays::overlay_definition_revision::OverlayDefinitionChanges;
 pub use overlays::overlay_media::OverlayMediaLibrary;
@@ -99,7 +100,7 @@ pub use services::donations::{
 pub use services::global_mutation::RuntimeScriptGlobals;
 pub use services::latest::{LatestValues, register_latest_sub_actions, spawn_latest_projector};
 pub use services::lifecycle_messages::LIFECYCLE_MESSAGES;
-pub use services::script_catalog::{ScriptApiDeps, ScriptCatalog};
+pub use services::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
 pub use speech::audio_runners::register_speech_sub_actions;
 pub use speech::engine_voice_ref::EngineVoiceRef;
 pub use speech::speak_dispatcher::{
@@ -139,9 +140,9 @@ pub use overlays::overlay_service::OverlaySendOptions;
 pub use runtime_builder::ScheduledRunsWorker;
 pub use services::actions::types::ActionSummary;
 pub use services::actions::{
-    ActionDetail, ActionsService, OverlayFeed, OverlayWiringOutcome, OverlayWiringPlan,
-    OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest,
-    PlannedAction, PlannedTrigger, WiringTarget, suggest_overlay_content,
+    ActionDetail, ActionsService, OverlayFeed, OverlayWiringError, OverlayWiringOutcome,
+    OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal,
+    OverlayWiringRequest, PlannedAction, PlannedTrigger, WiringTarget, suggest_overlay_content,
 };
 pub use services::catalog::CatalogBinding;
 pub use services::catalog::CatalogSnapshot;
@@ -165,9 +166,9 @@ pub use sub_action_runners::{
     CoreStringUppercaseRunner, CoreTimeFormatRunner, CoreTimeNowRunner, CoreTimeParseRunner,
     CoreTriggerStateRunner, CoreUsersGetVarRunner, CoreUsersIncrementVarRunner,
     CoreUsersSetVarRunner, DesktopNotice, FILE_READ_KIND_ID, GLOBAL_INCREMENT_KIND_ID,
-    GLOBAL_SET_KIND_ID, GLOBAL_VALUE_KEY, NotifyPort, NotifyUrgency, OsPorts, RANDOM_INT_KIND_ID,
-    SCHEDULE_ACTION_KIND_ID, ScriptRunInlineRunner, ServerBroadcastRunner, UrlOpenPort,
-    WAIT_KIND_ID, WAIT_MS_KEY,
+    GLOBAL_SET_KIND_ID, GLOBAL_VALUE_KEY, NotifyPort, NotifyUrgency, OsPortError, OsPorts,
+    RANDOM_INT_KIND_ID, SCHEDULE_ACTION_KIND_ID, ScriptRunInlineRunner, ServerBroadcastRunner,
+    UrlOpenPort, WAIT_KIND_ID, WAIT_MS_KEY,
 };
 pub use sub_action_runners::{
     DEFAULT_CHAIN_KEY, ELSE_CHAIN_KEY, LOOP_BODY_KEY, MAX_FOREACH_ITERATIONS,

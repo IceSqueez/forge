@@ -16,9 +16,9 @@ use forge_components::{
 use forge_overlay::{OverlayConfig, OverlayKindRegistry, accepts_event_wiring, content_fields};
 use forge_registry::{SubActionRegistry, TriggerRegistry, variables_in_scope};
 use forge_runtime::{
-    ActionsService, OverlayFeed, OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview,
-    OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest, RuntimeError, WiringTarget,
-    suggest_overlay_content,
+    ActionsService, OverlayFeed, OverlayWiringError, OverlayWiringOutcome, OverlayWiringPlan,
+    OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest,
+    WiringTarget, suggest_overlay_content,
 };
 use forge_storage::{OverlayDefinition, OverlayId, QueueRepo, SettingsRepo};
 use forge_types::ActionId;
@@ -136,7 +136,7 @@ async fn plan_wiring(context: &PlanContext, input: &PlanInput) -> Check {
     {
         Ok(OverlayWiringPreview::Ready(plan)) => Check::Planned(plan),
         Ok(OverlayWiringPreview::AlreadyWired { action_id }) => Check::Wired(action_id),
-        Err(RuntimeError::OverlayWiringRefused(refusal)) => Check::Refused(refusal),
+        Err(OverlayWiringError::Refused(refusal)) => Check::Refused(refusal),
         Err(error) => Check::Failed(RepoFailure::operation(error)),
     }
 }
@@ -563,10 +563,10 @@ impl EventWiringView {
                         Landing::AlreadyWired(action_id)
                     }
                     Ok(OverlayWiringOutcome::Wired(records)) => Landing::Wired(records),
-                    Err(RuntimeError::OverlayWiringRefused(OverlayWiringRefusal::PlanOutdated)) => {
+                    Err(OverlayWiringError::Refused(OverlayWiringRefusal::PlanOutdated)) => {
                         Landing::Replanned(plan_wiring(&context, &input).await)
                     }
-                    Err(RuntimeError::OverlayWiringRefused(refusal)) => {
+                    Err(OverlayWiringError::Refused(refusal)) => {
                         Landing::Replanned(Check::Refused(refusal))
                     }
                     Err(error) => Landing::Failed(RepoFailure::operation(error)),

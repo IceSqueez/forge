@@ -1,5 +1,5 @@
 use crate::engine::chain::skipped_telemetry;
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -56,8 +56,8 @@ struct QuickActionRequest {
 pub struct PendingQuickAction(oneshot::Receiver<SubActionOutcome>);
 
 impl PendingQuickAction {
-    pub async fn outcome(self) -> Result<SubActionOutcome, RuntimeError> {
-        self.0.await.map_err(|_| RuntimeError::EngineNoOutcome)
+    pub async fn outcome(self) -> Result<SubActionOutcome, EngineError> {
+        self.0.await.map_err(|_| EngineError::EngineNoOutcome)
     }
 }
 
@@ -85,7 +85,7 @@ struct EngineJob {
 }
 
 impl ActionEngineHandle {
-    pub async fn dispatch(&self, req: ExecutionRequest) -> Result<(), RuntimeError> {
+    pub async fn dispatch(&self, req: ExecutionRequest) -> Result<(), EngineError> {
         self.sender
             .send(EngineJob {
                 request: req,
@@ -94,7 +94,7 @@ impl ActionEngineHandle {
                 on_complete: None,
             })
             .await
-            .map_err(|_| RuntimeError::EngineChannelClosed)
+            .map_err(|_| EngineError::EngineChannelClosed)
     }
 
     pub(crate) async fn dispatch_tracked(
@@ -102,7 +102,7 @@ impl ActionEngineHandle {
         req: ExecutionRequest,
         cancel: CancelSignal,
         on_complete: oneshot::Sender<RunEnd>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), EngineError> {
         self.send_tracked(req, None, cancel, on_complete).await
     }
 
@@ -112,7 +112,7 @@ impl ActionEngineHandle {
         origin: ScheduledOrigin,
         cancel: CancelSignal,
         on_complete: oneshot::Sender<RunEnd>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), EngineError> {
         self.send_tracked(req, Some(origin), cancel, on_complete)
             .await
     }
@@ -123,7 +123,7 @@ impl ActionEngineHandle {
         origin: Option<ScheduledOrigin>,
         cancel: CancelSignal,
         on_complete: oneshot::Sender<RunEnd>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), EngineError> {
         self.sender
             .send(EngineJob {
                 request: req,
@@ -132,7 +132,7 @@ impl ActionEngineHandle {
                 on_complete: Some(on_complete),
             })
             .await
-            .map_err(|_| RuntimeError::EngineChannelClosed)
+            .map_err(|_| EngineError::EngineChannelClosed)
     }
 
     pub async fn execute_quick_action(
@@ -140,7 +140,7 @@ impl ActionEngineHandle {
         step: SubActionStep,
         origin: QuickActionOrigin,
         caused_by: Option<EventId>,
-    ) -> Result<PendingQuickAction, RuntimeError> {
+    ) -> Result<PendingQuickAction, EngineError> {
         let QuickActionOrigin { builtin_id, label } = origin;
         let (outcome, pending) = oneshot::channel();
         self.quick_sender
@@ -152,7 +152,7 @@ impl ActionEngineHandle {
                 outcome,
             })
             .await
-            .map_err(|_| RuntimeError::EngineChannelClosed)?;
+            .map_err(|_| EngineError::EngineChannelClosed)?;
         Ok(PendingQuickAction(pending))
     }
 

@@ -1,6 +1,13 @@
 use std::sync::Arc;
 
-use crate::error::RuntimeError;
+#[derive(Debug, thiserror::Error)]
+pub enum OsPortError {
+    #[error("os service unavailable: {0}")]
+    ServiceUnavailable(String),
+
+    #[error("os operation failed: {0}")]
+    OperationFailed(String),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotifyUrgency {
@@ -19,16 +26,16 @@ pub struct DesktopNotice {
 }
 
 pub trait NotifyPort: Send + Sync {
-    fn show(&self, notice: DesktopNotice) -> Result<(), RuntimeError>;
+    fn show(&self, notice: DesktopNotice) -> Result<(), OsPortError>;
 }
 
 pub trait ClipboardPort: Send + Sync {
-    fn copy(&self, text: String) -> Result<(), RuntimeError>;
-    fn read(&self) -> Result<String, RuntimeError>;
+    fn copy(&self, text: String) -> Result<(), OsPortError>;
+    fn read(&self) -> Result<String, OsPortError>;
 }
 
 pub trait UrlOpenPort: Send + Sync {
-    fn open(&self, url: String) -> Result<(), RuntimeError>;
+    fn open(&self, url: String) -> Result<(), OsPortError>;
 }
 
 #[derive(Clone)]
@@ -42,33 +49,33 @@ pub struct OsPorts {
 mod unavailable {
     use std::sync::Arc;
 
+    use super::OsPortError;
     use super::{ClipboardPort, DesktopNotice, NotifyPort, OsPorts, UrlOpenPort};
-    use crate::error::RuntimeError;
 
     struct NoDesktop;
 
-    fn refused() -> RuntimeError {
-        RuntimeError::OsServiceUnavailable("no desktop in this harness".to_owned())
+    fn refused() -> OsPortError {
+        OsPortError::ServiceUnavailable("no desktop in this harness".to_owned())
     }
 
     impl NotifyPort for NoDesktop {
-        fn show(&self, _notice: DesktopNotice) -> Result<(), RuntimeError> {
+        fn show(&self, _notice: DesktopNotice) -> Result<(), OsPortError> {
             Err(refused())
         }
     }
 
     impl ClipboardPort for NoDesktop {
-        fn copy(&self, _text: String) -> Result<(), RuntimeError> {
+        fn copy(&self, _text: String) -> Result<(), OsPortError> {
             Err(refused())
         }
 
-        fn read(&self) -> Result<String, RuntimeError> {
+        fn read(&self) -> Result<String, OsPortError> {
             Err(refused())
         }
     }
 
     impl UrlOpenPort for NoDesktop {
-        fn open(&self, _url: String) -> Result<(), RuntimeError> {
+        fn open(&self, _url: String) -> Result<(), OsPortError> {
             Err(refused())
         }
     }
@@ -91,7 +98,7 @@ pub(crate) mod test_ports {
 
     use time::{Date, Month, OffsetDateTime, Time};
 
-    use super::{ClipboardPort, DesktopNotice, NotifyPort, RuntimeError, UrlOpenPort};
+    use super::{ClipboardPort, DesktopNotice, NotifyPort, OsPortError, UrlOpenPort};
 
     pub(crate) fn utc(y: i32, m: Month, d: u8, h: u8, min: u8, s: u8) -> OffsetDateTime {
         OffsetDateTime::new_utc(
@@ -107,12 +114,12 @@ pub(crate) mod test_ports {
     }
 
     impl MockErr {
-        fn into_error(self) -> RuntimeError {
+        fn into_error(self) -> OsPortError {
             match self {
                 MockErr::Unavailable => {
-                    RuntimeError::OsServiceUnavailable("mock unavailable".to_owned())
+                    OsPortError::ServiceUnavailable("mock unavailable".to_owned())
                 }
-                MockErr::Failed => RuntimeError::OsOperationFailed("mock failed".to_owned()),
+                MockErr::Failed => OsPortError::OperationFailed("mock failed".to_owned()),
             }
         }
     }
@@ -147,7 +154,7 @@ pub(crate) mod test_ports {
     }
 
     impl UrlOpenPort for RecordingUrlOpenPort {
-        fn open(&self, url: String) -> Result<(), RuntimeError> {
+        fn open(&self, url: String) -> Result<(), OsPortError> {
             self.opened.lock().unwrap().push(url);
             match self.err {
                 Some(e) => Err(e.into_error()),
@@ -192,7 +199,7 @@ pub(crate) mod test_ports {
     }
 
     impl ClipboardPort for RecordingClipboardPort {
-        fn copy(&self, text: String) -> Result<(), RuntimeError> {
+        fn copy(&self, text: String) -> Result<(), OsPortError> {
             self.written.lock().unwrap().push(text);
             match self.copy_err {
                 Some(e) => Err(e.into_error()),
@@ -200,7 +207,7 @@ pub(crate) mod test_ports {
             }
         }
 
-        fn read(&self) -> Result<String, RuntimeError> {
+        fn read(&self) -> Result<String, OsPortError> {
             self.read.clone().map_err(MockErr::into_error)
         }
     }
@@ -235,7 +242,7 @@ pub(crate) mod test_ports {
     }
 
     impl NotifyPort for RecordingNotifyPort {
-        fn show(&self, notice: DesktopNotice) -> Result<(), RuntimeError> {
+        fn show(&self, notice: DesktopNotice) -> Result<(), OsPortError> {
             self.shown.lock().unwrap().push(notice);
             match self.err {
                 Some(e) => Err(e.into_error()),

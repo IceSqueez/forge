@@ -5,8 +5,8 @@ use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::{
     ActionsService, Catalog, DateNamesHandle, DonationIngest, DonationOverlayAudience, EventBus,
-    MaterializePass, OverlayConnectFanout, OverlayConnectListener, OverlaySampleSource,
-    OverlaySamples, OverlayServiceHandle, RuntimeError, spawn_chat_removal_feed,
+    MaterializePass, OverlayConnectFanout, OverlayConnectListener, OverlayDeliveryError,
+    OverlaySampleSource, OverlaySamples, OverlayServiceHandle, spawn_chat_removal_feed,
     spawn_latest_overlay_feed,
 };
 use forge_server::DeliveryHub;
@@ -43,7 +43,10 @@ pub(crate) struct OverlayInputs<'a> {
 
 pub(crate) async fn start_overlays(
     inputs: OverlayInputs<'_>,
-) -> (OverlayHandles, Result<MaterializePass, RuntimeError>) {
+) -> (
+    OverlayHandles,
+    Result<MaterializePass, OverlayDeliveryError>,
+) {
     let OverlayInputs {
         backend,
         bus,

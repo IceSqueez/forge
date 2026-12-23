@@ -2,8 +2,8 @@ use crate::config::Config;
 use crate::delivery::{
     CriticalSink, CriticalSinks, CriticalSubscription, EVENT_LOG, LaneTable, UNNAMED_OBSERVER,
 };
-use crate::error::RuntimeError;
 use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier, LossLedger, LossWatch};
+use crate::event_flow::error::BusError;
 use crate::event_flow::event_log_writer::EventLogSink;
 use crate::event_flow::event_ring::EventRing;
 use crate::event_flow::persist_batch::{BarrierAck, BatchPolicy, FlushTicket, run_batched};
@@ -343,15 +343,15 @@ impl EventBus {
         }
     }
 
-    pub async fn replay_and_publish(&self, event_id: EventId) -> Result<(), RuntimeError> {
+    pub async fn replay_and_publish(&self, event_id: EventId) -> Result<(), BusError> {
         let original = match self.lookup(event_id) {
             Some(e) => e,
             None => self
                 .event_log
                 .get(event_id)
                 .await
-                .map_err(RuntimeError::Storage)?
-                .ok_or(RuntimeError::EventNotFound(event_id))?,
+                .map_err(BusError::Storage)?
+                .ok_or(BusError::EventNotFound(event_id))?,
         };
 
         let replayed = Event {
@@ -466,7 +466,7 @@ impl EventPublisher for EventBus {
 #[async_trait]
 pub trait EventHistory: EventPublisher + EventObserver {
     async fn recent_since(&self, limit: usize, since: Option<EventId>) -> Vec<Event>;
-    async fn replay_and_publish(&self, event_id: EventId) -> Result<(), RuntimeError>;
+    async fn replay_and_publish(&self, event_id: EventId) -> Result<(), BusError>;
 }
 
 #[async_trait]
@@ -475,7 +475,7 @@ impl EventHistory for EventBus {
         EventBus::recent_since(self, limit, since).await
     }
 
-    async fn replay_and_publish(&self, event_id: EventId) -> Result<(), RuntimeError> {
+    async fn replay_and_publish(&self, event_id: EventId) -> Result<(), BusError> {
         EventBus::replay_and_publish(self, event_id).await
     }
 }

@@ -1,5 +1,5 @@
 use forge_events::{CUSTOM_EVENT_PREFIX, Event, EventSource, GlobalSet, TypedEvent};
-use forge_runtime::{ExecutionRequest, RuntimeError};
+use forge_runtime::{BusError, ExecutionRequest};
 use forge_storage::{GlobalsRepo, UserGlobalsRepo};
 use forge_types::{EventId, PlatformId, Variant};
 use time::OffsetDateTime;
@@ -404,7 +404,7 @@ pub(crate) async fn handle_replay_event(event_id: String, services: &Services) -
     };
     match services.bus.replay_and_publish(eid).await {
         Ok(()) => WsResponse::Ok(serde_json::json!({ "ok": true })),
-        Err(RuntimeError::EventNotFound(_)) => {
+        Err(BusError::EventNotFound(_)) => {
             WsResponse::error(WsErrorCode::NotFound, "event not found")
         }
         Err(error) => runtime_failure(&error),

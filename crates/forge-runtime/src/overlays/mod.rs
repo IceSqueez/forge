@@ -1,6 +1,7 @@
 pub(crate) mod chat_avatars;
 pub(crate) mod chat_emotes;
 pub(crate) mod chat_removal_feed;
+pub(crate) mod error;
 pub(crate) mod latest_overlay_feed;
 pub(crate) mod overlay_definition_revision;
 pub(crate) mod overlay_lanes;

@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::overlays::error::OverlayDeliveryError;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -51,7 +51,7 @@ impl DonationOverlayAudience {
         });
     }
 
-    async fn donation_overlays(&self) -> Result<Vec<OverlayId>, RuntimeError> {
+    async fn donation_overlays(&self) -> Result<Vec<OverlayId>, OverlayDeliveryError> {
         let snapshot = self.catalog.current().await?;
         let targeted: HashSet<String> = snapshot
             .binding_indexes_for_kinds([DONATION_RECEIVED_KIND])

@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::overlays::error::OverlayDeliveryError;
 use crate::services::date_names::DateNamesHandle;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -281,7 +281,9 @@ impl OverlayServiceHandle {
         self.inner.definitions.subscribe()
     }
 
-    pub(crate) async fn enabled_overlays(&self) -> Result<Vec<EnabledOverlay>, RuntimeError> {
+    pub(crate) async fn enabled_overlays(
+        &self,
+    ) -> Result<Vec<EnabledOverlay>, OverlayDeliveryError> {
         let definitions = self.inner.repo.list().await?;
         Ok(definitions
             .into_iter()
@@ -320,7 +322,7 @@ impl OverlayServiceHandle {
     pub async fn materialize_all(
         &self,
         samples: &dyn OverlaySampleSource,
-    ) -> Result<MaterializePass, RuntimeError> {
+    ) -> Result<MaterializePass, OverlayDeliveryError> {
         let root = self.root().await;
         blocking(move || ensure_shared_directory(&root)).await??;
 
@@ -355,7 +357,10 @@ impl OverlayServiceHandle {
         Ok(pass)
     }
 
-    async fn refresh_credential(&self, definition: &OverlayDefinition) -> Result<(), RuntimeError> {
+    async fn refresh_credential(
+        &self,
+        definition: &OverlayDefinition,
+    ) -> Result<(), OverlayDeliveryError> {
         let root = self.root().await;
         let identity = definition.id.as_str().to_owned();
         let credential = definition.credential.expose().to_owned();
@@ -367,10 +372,10 @@ impl OverlayServiceHandle {
         &self,
         id: &OverlayId,
         samples: &dyn OverlaySampleSource,
-    ) -> Result<MaterializeReport, RuntimeError> {
+    ) -> Result<MaterializeReport, OverlayDeliveryError> {
         let definition = self.load(id).await?;
         if self.inner.kinds.get(&definition.kind_id).is_none() {
-            return Err(RuntimeError::UnavailableOverlayKind {
+            return Err(OverlayDeliveryError::UnavailableOverlayKind {
                 id: definition.id,
                 kind_id: definition.kind_id,
             });
@@ -386,7 +391,7 @@ impl OverlayServiceHandle {
         &self,
         id: &OverlayId,
         file: &str,
-    ) -> Result<Option<String>, RuntimeError> {
+    ) -> Result<Option<String>, OverlayDeliveryError> {
         let root = self.root().await;
         let identity = id.as_str().to_owned();
         let name = file.to_owned();
@@ -398,7 +403,7 @@ impl OverlayServiceHandle {
         id: &OverlayId,
         file: &str,
         body: String,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), OverlayDeliveryError> {
         let root = self.root().await;
         let identity = id.as_str().to_owned();
         let name = file.to_owned();
@@ -410,7 +415,7 @@ impl OverlayServiceHandle {
         id: &OverlayId,
         file: &str,
         body: String,
-    ) -> Result<bool, RuntimeError> {
+    ) -> Result<bool, OverlayDeliveryError> {
         let Some(mut definition) = self.inner.repo.get(id).await? else {
             return Ok(false);
         };
@@ -437,7 +442,7 @@ impl OverlayServiceHandle {
         id: &OverlayId,
         file: &str,
         samples: &dyn OverlaySampleSource,
-    ) -> Result<Option<MaterializeReport>, RuntimeError> {
+    ) -> Result<Option<MaterializeReport>, OverlayDeliveryError> {
         let Some(mut definition) = self.inner.repo.get(id).await? else {
             return Ok(None);
         };
@@ -452,7 +457,7 @@ impl OverlayServiceHandle {
         kind_id: String,
         config: OverlayConfig,
         config_schema_version: u32,
-    ) -> Result<bool, RuntimeError> {
+    ) -> Result<bool, OverlayDeliveryError> {
         let Some(mut definition) = self.inner.repo.get(id).await? else {
             return Ok(false);
         };
@@ -463,27 +468,27 @@ impl OverlayServiceHandle {
         Ok(true)
     }
 
-    pub async fn discard_assets(&self, id: &OverlayId) -> Result<bool, RuntimeError> {
+    pub async fn discard_assets(&self, id: &OverlayId) -> Result<bool, OverlayDeliveryError> {
         if let Err(error) = self.release_media(id).await {
             tracing::warn!(overlay = %id, %error, "overlay media references not released");
         }
         self.remove_folder(id).await
     }
 
-    pub async fn release_media(&self, id: &OverlayId) -> Result<u64, RuntimeError> {
+    pub async fn release_media(&self, id: &OverlayId) -> Result<u64, OverlayDeliveryError> {
         let Some(library) = &self.inner.media else {
             return Ok(0);
         };
         Ok(library.release(id).await?)
     }
 
-    pub async fn remove_folder(&self, id: &OverlayId) -> Result<bool, RuntimeError> {
+    pub async fn remove_folder(&self, id: &OverlayId) -> Result<bool, OverlayDeliveryError> {
         let root = self.root().await;
         let identity = id.as_str().to_owned();
         Ok(blocking(move || remove_overlay_directory(&root, &identity)).await??)
     }
 
-    pub async fn delete(&self, id: &OverlayId) -> Result<bool, RuntimeError> {
+    pub async fn delete(&self, id: &OverlayId) -> Result<bool, OverlayDeliveryError> {
         let removed = self.inner.repo.delete(id).await?;
         if removed {
             self.inner.definitions.advance();
@@ -494,7 +499,7 @@ impl OverlayServiceHandle {
         Ok(removed)
     }
 
-    pub async fn save(&self, definition: &OverlayDefinition) -> Result<(), RuntimeError> {
+    pub async fn save(&self, definition: &OverlayDefinition) -> Result<(), OverlayDeliveryError> {
         self.inner
             .kinds
             .validate_stored(&definition.kind_id, &definition.config)?;
@@ -505,7 +510,7 @@ impl OverlayServiceHandle {
         &self,
         id: &OverlayId,
         config: &OverlayConfig,
-    ) -> Result<bool, RuntimeError> {
+    ) -> Result<bool, OverlayDeliveryError> {
         let Some(definition) = self.inner.repo.get(id).await? else {
             return Ok(false);
         };
@@ -523,7 +528,7 @@ impl OverlayServiceHandle {
         &self,
         before: &OverlayDefinition,
         after: &OverlayConfig,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), OverlayDeliveryError> {
         let Some(descriptor) = self.inner.kinds.get(&before.kind_id) else {
             return Ok(());
         };
@@ -541,11 +546,19 @@ impl OverlayServiceHandle {
         Ok(())
     }
 
-    pub async fn rename(&self, id: &OverlayId, display_name: &str) -> Result<bool, RuntimeError> {
+    pub async fn rename(
+        &self,
+        id: &OverlayId,
+        display_name: &str,
+    ) -> Result<bool, OverlayDeliveryError> {
         Ok(self.inner.repo.rename(id, display_name).await?)
     }
 
-    pub async fn set_enabled(&self, id: &OverlayId, enabled: bool) -> Result<bool, RuntimeError> {
+    pub async fn set_enabled(
+        &self,
+        id: &OverlayId,
+        enabled: bool,
+    ) -> Result<bool, OverlayDeliveryError> {
         let changed = self.inner.repo.set_enabled(id, enabled).await?;
         if changed {
             self.inner.definitions.advance();
@@ -596,7 +609,7 @@ impl OverlayServiceHandle {
         &self,
         id: &OverlayId,
         content: OverlayConfig,
-    ) -> Result<OverlayDelivery, RuntimeError> {
+    ) -> Result<OverlayDelivery, OverlayDeliveryError> {
         let definition = self.load(id).await?;
         Ok(self.send(&definition.id, &content, None).await)
     }
@@ -607,7 +620,7 @@ impl OverlayServiceHandle {
         supplied: &OverlayConfig,
         args: &ArgStack,
         options: OverlaySendOptions,
-    ) -> Result<OverlayDispatch, RuntimeError> {
+    ) -> Result<OverlayDispatch, OverlayDeliveryError> {
         self.dispatch(id, supplied, args, options, ContentRetention::Retain)
             .await
     }
@@ -618,7 +631,7 @@ impl OverlayServiceHandle {
         supplied: &OverlayConfig,
         args: &ArgStack,
         options: OverlaySendOptions,
-    ) -> Result<OverlayDispatch, RuntimeError> {
+    ) -> Result<OverlayDispatch, OverlayDeliveryError> {
         self.dispatch(
             id,
             supplied,
@@ -636,20 +649,20 @@ impl OverlayServiceHandle {
         args: &ArgStack,
         options: OverlaySendOptions,
         retention: ContentRetention,
-    ) -> Result<OverlayDispatch, RuntimeError> {
+    ) -> Result<OverlayDispatch, OverlayDeliveryError> {
         let OverlaySendOptions {
             duration_ms,
             caused_by,
         } = options;
         let definition = self.load(id).await?;
         let Some(descriptor) = self.inner.kinds.get(&definition.kind_id) else {
-            return Err(RuntimeError::UnavailableOverlayKind {
+            return Err(OverlayDeliveryError::UnavailableOverlayKind {
                 id: definition.id,
                 kind_id: definition.kind_id,
             });
         };
         if latest_binding(descriptor, &definition.config).is_some() {
-            return Err(RuntimeError::SlotBound(definition.id));
+            return Err(OverlayDeliveryError::SlotBound(definition.id));
         }
         let mut content = delivered_content(descriptor, supplied, args);
         if descriptor.withholds(&definition.config, &content, args) {
@@ -719,7 +732,7 @@ impl OverlayServiceHandle {
             .shows
             .enqueue(&definition.id, show)
             .map(OverlayDispatch::Queued)
-            .map_err(|QueueFull| RuntimeError::ShowQueueFull {
+            .map_err(|QueueFull| OverlayDeliveryError::ShowQueueFull {
                 id: definition.id,
                 capacity: SHOW_QUEUE_CAPACITY,
             })
@@ -755,7 +768,7 @@ impl OverlayServiceHandle {
         let holds = self.inner.show_media.clone();
         let written = blocking(move || holds.place(root, identity, &resolved))
             .await
-            .and_then(|written| written.map_err(RuntimeError::from));
+            .and_then(|written| written.map_err(OverlayDeliveryError::from));
         match written {
             Ok(Some(lease)) => {
                 for (key, path) in placed {
@@ -871,10 +884,10 @@ impl OverlayServiceHandle {
         id: &OverlayId,
         sample: &OverlayConfig,
         samples: &dyn OverlaySampleSource,
-    ) -> Result<TestFire, RuntimeError> {
+    ) -> Result<TestFire, OverlayDeliveryError> {
         let definition = self.load(id).await?;
         let Some(descriptor) = self.inner.kinds.get(&definition.kind_id) else {
-            return Err(RuntimeError::UnavailableOverlayKind {
+            return Err(OverlayDeliveryError::UnavailableOverlayKind {
                 id: definition.id,
                 kind_id: definition.kind_id,
             });
@@ -975,7 +988,7 @@ impl OverlayServiceHandle {
         &self,
         id: &OverlayId,
         page: Option<OverlayPage>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), OverlayDeliveryError> {
         let _lane = self.inner.lanes.enter(id).await;
         let definition = self.load(id).await?;
         let Some(descriptor) = self.inner.kinds.get(&definition.kind_id) else {
@@ -1017,7 +1030,7 @@ impl OverlayServiceHandle {
         disposition: DeliveryDisposition,
         content: &OverlayConfig,
         duration_ms: Option<u64>,
-    ) -> Result<OverlayDelivery, RuntimeError> {
+    ) -> Result<OverlayDelivery, OverlayDeliveryError> {
         if !disposition.retains_last_content() {
             return Ok(self.send(id, content, duration_ms).await);
         }
@@ -1042,19 +1055,19 @@ impl OverlayServiceHandle {
             .outcome()
     }
 
-    async fn load(&self, id: &OverlayId) -> Result<OverlayDefinition, RuntimeError> {
+    async fn load(&self, id: &OverlayId) -> Result<OverlayDefinition, OverlayDeliveryError> {
         self.inner
             .repo
             .get(id)
             .await?
-            .ok_or_else(|| RuntimeError::UnknownOverlay(id.clone()))
+            .ok_or_else(|| OverlayDeliveryError::UnknownOverlay(id.clone()))
     }
 
     async fn write_files(
         &self,
         definition: &OverlayDefinition,
         samples: &dyn OverlaySampleSource,
-    ) -> Result<MaterializeReport, RuntimeError> {
+    ) -> Result<MaterializeReport, OverlayDeliveryError> {
         let root = self.root().await;
         let instance = instance_of(
             definition,
@@ -1150,14 +1163,14 @@ fn instance_of(
     }
 }
 
-async fn blocking<T, F>(work: F) -> Result<T, RuntimeError>
+async fn blocking<T, F>(work: F) -> Result<T, OverlayDeliveryError>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|_| RuntimeError::OverlayFileWorkInterrupted)
+        .map_err(|_| OverlayDeliveryError::FileWorkInterrupted)
 }
 
 #[cfg(test)]

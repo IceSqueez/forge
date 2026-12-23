@@ -1,4 +1,3 @@
-use crate::error::RuntimeError;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -11,10 +10,10 @@ use forge_types::{Action, ActionId, ExecutionContext, TriggerInstance, TriggerIn
 use time::OffsetDateTime;
 
 use super::overlay_wiring::{
-    OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords,
-    OverlayWiringRefusal, OverlayWiringRequest, PlannedAction, PlannedTrigger, WiringTarget,
-    assemble, chosen_queue_id, ensure_eligible, extended, new_action, new_action_name, new_trigger,
-    send_step,
+    OverlayWiringError, OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview,
+    OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest, PlannedAction,
+    PlannedTrigger, WiringTarget, assemble, chosen_queue_id, ensure_eligible, extended, new_action,
+    new_action_name, new_trigger, send_step,
 };
 use super::types::{ActionDetail, ActionSummary, OverlayFeed};
 use crate::sub_action_runners::feeds_overlay;
@@ -213,7 +212,7 @@ impl ActionsService {
         &self,
         request: OverlayWiringRequest<'_>,
         sub_actions: &SubActionRegistry,
-    ) -> Result<OverlayWiringPreview, RuntimeError> {
+    ) -> Result<OverlayWiringPreview, OverlayWiringError> {
         let OverlayWiringRequest {
             overlay,
             kind,
@@ -273,20 +272,20 @@ impl ActionsService {
         &self,
         plan: &OverlayWiringPlan,
         sub_actions: &SubActionRegistry,
-    ) -> Result<OverlayWiringOutcome, RuntimeError> {
+    ) -> Result<OverlayWiringOutcome, OverlayWiringError> {
         let _one_wiring_at_a_time = self.wiring_turn.lock().await;
 
         let wiring = match self.wiring_to_write(plan, sub_actions).await {
             Ok(Ok(wiring)) => wiring,
             Ok(Err(action_id)) => return Ok(OverlayWiringOutcome::AlreadyWired { action_id }),
-            Err(RuntimeError::Storage(source)) => {
-                return Err(RuntimeError::OverlayWiringNothingWritten { source });
+            Err(OverlayWiringError::Storage(source)) => {
+                return Err(OverlayWiringError::NothingWritten { source });
             }
             Err(error) => return Err(error),
         };
 
         if let Err(source) = self.trigger_instances.commit_overlay_wiring(&wiring).await {
-            return Err(RuntimeError::OverlayWiringNothingWritten { source });
+            return Err(OverlayWiringError::NothingWritten { source });
         }
 
         Ok(OverlayWiringOutcome::Wired(OverlayWiringRecords {
@@ -301,7 +300,7 @@ impl ActionsService {
         &self,
         plan: &OverlayWiringPlan,
         sub_actions: &SubActionRegistry,
-    ) -> Result<Result<TriggerWiring, ActionId>, RuntimeError> {
+    ) -> Result<Result<TriggerWiring, ActionId>, OverlayWiringError> {
         match plan.action() {
             PlannedAction::Create { action, .. } => {
                 if self.queues.get(action.queue_id).await?.is_none() {
@@ -353,7 +352,7 @@ impl ActionsService {
         overlay: &OverlayId,
         trigger_kind_id: &str,
         sub_actions: &SubActionRegistry,
-    ) -> Result<CurrentWiring, RuntimeError> {
+    ) -> Result<CurrentWiring, OverlayWiringError> {
         let action = self
             .actions
             .get(action_id)

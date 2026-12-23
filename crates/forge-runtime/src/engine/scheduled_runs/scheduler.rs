@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -208,7 +208,7 @@ impl ScheduledRunsTask {
                 let _ = reply.send(self.schedule(*request).await);
             }
             Command::RunNow(id, reply) => {
-                let handed = self.path.now(id).await.map_err(RuntimeError::from);
+                let handed = self.path.now(id).await.map_err(EngineError::from);
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "the requester may stop waiting for the reply"
@@ -221,9 +221,9 @@ impl ScheduledRunsTask {
     async fn schedule(
         &mut self,
         request: ScheduleRequest,
-    ) -> Result<ScheduledPlacement, RuntimeError> {
+    ) -> Result<ScheduledPlacement, EngineError> {
         let Some(target) = self.actions.get(request.target_action_id).await? else {
-            return Err(RuntimeError::ScheduleUnknownAction);
+            return Err(EngineError::ScheduleUnknownAction);
         };
         let causes = [request.cause, request.trigger_event_id];
         let replay = causes
@@ -252,7 +252,7 @@ impl ScheduledRunsTask {
             .unwrap_or(DataOrigin::Unattributed)
     }
 
-    async fn check_caps(&self, spec: &ScheduledRunSpec) -> Result<(), RuntimeError> {
+    async fn check_caps(&self, spec: &ScheduledRunSpec) -> Result<(), EngineError> {
         let pending = self.repo.count_pending().await?;
         let for_action = self
             .repo
@@ -277,10 +277,10 @@ impl ScheduledRunsTask {
             replaced.is_some_and(|run| run.spec.target_action_id == spec.target_action_id),
         );
         if pending.saturating_sub(freed) >= MAX_PENDING_SCHEDULED_RUNS {
-            return Err(RuntimeError::PendingCapReached);
+            return Err(EngineError::PendingCapReached);
         }
         if for_action.saturating_sub(freed_for_action) >= MAX_PENDING_SCHEDULED_RUNS_PER_ACTION {
-            return Err(RuntimeError::ActionPendingCapReached);
+            return Err(EngineError::ActionPendingCapReached);
         }
         Ok(())
     }

@@ -6,8 +6,9 @@ use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::{
     ActionEngineHandle, ActionsService, ChatHistoryRetentionHandle, EventBus,
     FollowKnowledgeHandle, IntegrationSupervisor, LatestValues, LifecycleStates,
-    LiveViewerAggregatorHandle, MaterializePass, NotificationPolicyHandle, OverlaySampleSource,
-    OverlayServiceHandle, QueueSchedulerHandle, RuntimeError, ScheduledRunsHandle, ScriptCatalog,
+    LiveViewerAggregatorHandle, MaterializePass, NotificationPolicyHandle, OverlayDeliveryError,
+    OverlaySampleSource, OverlayServiceHandle, QueueSchedulerHandle, ScheduledRunsHandle,
+    ScriptCatalog,
 };
 use forge_server::ServerHandle;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
@@ -85,7 +86,7 @@ pub struct OverlayHandles {
 pub struct BootOutcomes {
     pub warnings: BootWarnings,
     pub server_unavailable: Option<ServerUnavailable>,
-    pub overlay_pass: Result<MaterializePass, RuntimeError>,
+    pub overlay_pass: Result<MaterializePass, OverlayDeliveryError>,
     pub integration_states: LifecycleStates,
 }
 

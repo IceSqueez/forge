@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -147,7 +147,7 @@ impl TriggerEvaluator {
                 Ok(()) => {
                     admitted.insert(instance.id);
                 }
-                Err(RuntimeError::QueueRefused(reason)) => {
+                Err(EngineError::QueueRefused(reason)) => {
                     debug!(
                         target: DECISION_TARGET,
                         event = %event.id,

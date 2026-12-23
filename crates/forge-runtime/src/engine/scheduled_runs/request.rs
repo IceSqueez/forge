@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -52,7 +52,7 @@ impl ScheduleRequest {
         label: String,
         replay: bool,
         data_origin: DataOrigin,
-    ) -> Result<ScheduledRunSpec, RuntimeError> {
+    ) -> Result<ScheduledRunSpec, EngineError> {
         let due_at = match self.due {
             ScheduleDue::After(delay) => {
                 check_delay(delay)?;
@@ -60,7 +60,7 @@ impl ScheduleRequest {
             }
             ScheduleDue::At(instant) => {
                 match check_delay(Duration::try_from(instant - now).unwrap_or(Duration::ZERO)) {
-                    Err(RuntimeError::DelayTooShort) => return Err(RuntimeError::DueTooSoon),
+                    Err(EngineError::DelayTooShort) => return Err(EngineError::DueTooSoon),
                     checked => checked?,
                 }
                 instant
@@ -86,17 +86,17 @@ impl ScheduleRequest {
     }
 }
 
-fn check_delay(delay: Duration) -> Result<(), RuntimeError> {
+fn check_delay(delay: Duration) -> Result<(), EngineError> {
     if delay < MIN_SCHEDULE_DELAY {
-        return Err(RuntimeError::DelayTooShort);
+        return Err(EngineError::DelayTooShort);
     }
     if delay > MAX_SCHEDULE_DELAY {
-        return Err(RuntimeError::DelayTooLong);
+        return Err(EngineError::DelayTooLong);
     }
     Ok(())
 }
 
-fn check_policy(policy: MissedRunPolicy) -> Result<(), RuntimeError> {
+fn check_policy(policy: MissedRunPolicy) -> Result<(), EngineError> {
     match policy {
         MissedRunPolicy::RunLateOnce => Ok(()),
         MissedRunPolicy::SkipIfLateBy(tolerance)
@@ -104,11 +104,11 @@ fn check_policy(policy: MissedRunPolicy) -> Result<(), RuntimeError> {
         {
             Ok(())
         }
-        MissedRunPolicy::SkipIfLateBy(_) => Err(RuntimeError::LateToleranceOutOfRange),
+        MissedRunPolicy::SkipIfLateBy(_) => Err(EngineError::LateToleranceOutOfRange),
     }
 }
 
-pub(super) fn normalized_key(key: Option<String>) -> Result<Option<String>, RuntimeError> {
+pub(super) fn normalized_key(key: Option<String>) -> Result<Option<String>, EngineError> {
     let Some(key) = key else {
         return Ok(None);
     };
@@ -117,15 +117,15 @@ pub(super) fn normalized_key(key: Option<String>) -> Result<Option<String>, Runt
         return Ok(None);
     }
     if trimmed.chars().count() > MAX_SCHEDULE_KEY_CHARS {
-        return Err(RuntimeError::KeyTooLong);
+        return Err(EngineError::KeyTooLong);
     }
     Ok(Some(trimmed.to_owned()))
 }
 
-fn check_args_size(args: &BTreeMap<String, Variant>) -> Result<(), RuntimeError> {
+fn check_args_size(args: &BTreeMap<String, Variant>) -> Result<(), EngineError> {
     let bytes = serde_json::to_vec(args)?.len();
     if bytes > MAX_SCHEDULED_ARGS_BYTES {
-        return Err(RuntimeError::ArgsTooLarge { bytes });
+        return Err(EngineError::ArgsTooLarge { bytes });
     }
     Ok(())
 }

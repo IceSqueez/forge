@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -221,10 +221,10 @@ impl HandOffPath {
     }
 }
 
-fn refusal_reason(refusal: &RuntimeError) -> RunRefusal {
+fn refusal_reason(refusal: &EngineError) -> RunRefusal {
     match refusal {
-        RuntimeError::QueueRefused(reason) => *reason,
-        RuntimeError::QueueNotFound(_) => RunRefusal::QueueNotFound,
+        EngineError::QueueRefused(reason) => *reason,
+        EngineError::QueueNotFound(_) => RunRefusal::QueueNotFound,
         _ => RunRefusal::QueuesClosed,
     }
 }

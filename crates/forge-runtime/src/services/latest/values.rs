@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::overlays::error::OverlayDeliveryError;
 use forge_types::{
     EventId, LatestScope, LatestValue, LatestValueReader, PlatformId, RecoverRwLock, Shared,
     Variant,
@@ -64,9 +64,9 @@ impl LatestValues {
         }
     }
 
-    pub async fn reset(&self, slot: &str) -> Result<(), RuntimeError> {
+    pub async fn reset(&self, slot: &str) -> Result<(), OverlayDeliveryError> {
         let declaration = slot_declaration(slot)
-            .ok_or_else(|| RuntimeError::UnknownLatestSlot(slot.to_owned()))?;
+            .ok_or_else(|| OverlayDeliveryError::UnknownLatestSlot(slot.to_owned()))?;
         let _store_write = self.store_writes.lock().await;
         if declaration.retention == SlotRetention::SurvivesRestart {
             with_timeout(self.repo.reset_slot(declaration.slot)).await?;

@@ -1,4 +1,3 @@
-use crate::error::RuntimeError;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -11,6 +10,15 @@ use tracing::warn;
 
 use crate::EventBus;
 use crate::engine::scheduled_runs::{SchedulingContext, ScriptScheduling};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ScriptCatalogError {
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+
+    #[error("compile: {0}")]
+    Compile(String),
+}
 
 pub(crate) const SCRIPT_PANIC_ERROR_TYPE: &str = "panic";
 
@@ -61,8 +69,11 @@ impl ScriptCatalog {
             .map(|scheduling| scheduling.for_context(context))
     }
 
-    pub async fn load_all(&self, repo: &dyn ScriptRepo) -> Result<(), RuntimeError> {
-        let records = repo.list_enabled().await.map_err(RuntimeError::Storage)?;
+    pub async fn load_all(&self, repo: &dyn ScriptRepo) -> Result<(), ScriptCatalogError> {
+        let records = repo
+            .list_enabled()
+            .await
+            .map_err(ScriptCatalogError::Storage)?;
 
         let mut new_map = HashMap::new();
         for record in records {
@@ -76,9 +87,13 @@ impl ScriptCatalog {
         Ok(())
     }
 
-    pub async fn reload(&self, record: ScriptRecord, bus: &EventBus) -> Result<(), RuntimeError> {
+    pub async fn reload(
+        &self,
+        record: ScriptRecord,
+        bus: &EventBus,
+    ) -> Result<(), ScriptCatalogError> {
         forge_script::validate_syntax(&record.body)
-            .map_err(|e| RuntimeError::ScriptCompile(e.to_string()))?;
+            .map_err(|e| ScriptCatalogError::Compile(e.to_string()))?;
 
         let script_id = record.id;
         let script_name = record.name.clone();

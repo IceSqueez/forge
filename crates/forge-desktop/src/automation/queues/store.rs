@@ -64,7 +64,7 @@ impl From<QueueApplyError> for LiveApplyFailure {
             QueueApplyError::Missing => Self::QueueMissing,
             QueueApplyError::SchedulerLost => Self::SchedulerLostQueue,
             QueueApplyError::Storage(error) => Self::Failed(error.into()),
-            QueueApplyError::Runtime(error) => Self::Failed(error.into()),
+            QueueApplyError::Engine(error) => Self::Failed(error.into()),
         }
     }
 }

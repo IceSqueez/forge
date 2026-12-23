@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use forge_events::{ActingSender, EventSource};
 use forge_registry::TriggerCategory;
-use forge_runtime::{EventBus, RuntimeError};
+use forge_runtime::{BusError, EventBus};
 use forge_types::{EventId, PlatformId};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Pixels, Rems, Rgba,
@@ -110,16 +110,12 @@ fn parse_event_id(raw: &str) -> Option<EventId> {
     serde_json::from_value(serde_json::Value::String(raw.to_owned())).ok()
 }
 
-fn replay_failure_message(error: &RuntimeError) -> String {
+fn replay_failure_message(error: &BusError) -> String {
     match error {
-        RuntimeError::EventNotFound(_) => tr!("event_feed_replay_not_found"),
-        RuntimeError::Storage(e) => tr!(
+        BusError::EventNotFound(_) => tr!("event_feed_replay_not_found"),
+        BusError::Storage(e) => tr!(
             "event_feed_replay_failed",
             error = RepoFailure::from_storage_ref(e).text()
-        ),
-        other => tr!(
-            "event_feed_replay_failed",
-            error = RepoFailure::operation(other).text()
         ),
     }
 }

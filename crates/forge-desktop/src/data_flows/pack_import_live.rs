@@ -3,7 +3,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use forge_hotkey::HotkeyReconciler;
-use forge_runtime::{MembershipOutcome, RuntimeError};
+use forge_runtime::{MembershipOutcome, OverlayDeliveryError};
 use forge_speak_queue::{
     PipelineConfigHandle, SpeakCommand, SpeakQueueHandle, build_config, repeat_window,
 };
@@ -228,7 +228,7 @@ async fn materialize_stored_overlays(services: &PackServices) -> bool {
             .await
         {
             Ok(_) => {}
-            Err(RuntimeError::UnavailableOverlayKind { id, kind_id }) => {
+            Err(OverlayDeliveryError::UnavailableOverlayKind { id, kind_id }) => {
                 tracing::info!(overlay = %id, %kind_id, "imported overlay type is not in this build");
             }
             Err(error) => {

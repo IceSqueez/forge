@@ -3,8 +3,8 @@ use std::sync::Arc;
 use forge_storage::{QueueRepo, StorageError};
 use forge_types::{Queue, QueueId};
 
+use crate::engine::error::EngineError;
 use crate::engine::queue_scheduler::{MembershipOutcome, QueueSchedulerHandle};
-use crate::error::RuntimeError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum QueueApplyError {
@@ -15,7 +15,7 @@ pub enum QueueApplyError {
     #[error(transparent)]
     Storage(#[from] StorageError),
     #[error(transparent)]
-    Runtime(#[from] RuntimeError),
+    Engine(#[from] EngineError),
 }
 
 #[derive(Clone)]
@@ -32,7 +32,7 @@ impl QueueService {
     pub async fn save_live(
         &self,
         queue: Queue,
-    ) -> Result<Result<MembershipOutcome, RuntimeError>, StorageError> {
+    ) -> Result<Result<MembershipOutcome, EngineError>, StorageError> {
         self.repo.save(&queue).await?;
         Ok(self.scheduler.ensure_live(queue).await)
     }

@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::cmp::Ordering;
 
 use forge_script::{BoundExpression, ConditionEvaluator, EngineConfig, EvaluatorSetup};
@@ -28,7 +28,7 @@ impl ConditionGate {
         &self,
         condition: &str,
         args: &ArgStack,
-    ) -> Result<bool, RuntimeError> {
+    ) -> Result<bool, EngineError> {
         let bound = BoundExpression::bind(condition, args);
         if let Some(verdict) = literal_compare(bound.source()) {
             return Ok(verdict);
@@ -39,13 +39,13 @@ impl ConditionGate {
             (outcome, bound.unresolved().to_vec())
         })
         .await
-        .map_err(|_| RuntimeError::ConditionCanceled)?;
+        .map_err(|_| EngineError::ConditionCanceled)?;
         match outcome {
             Ok(verdict) => Ok(verdict),
             Err(_) if !unresolved.is_empty() => {
-                Err(RuntimeError::UndefinedVariables { names: unresolved })
+                Err(EngineError::UndefinedVariables { names: unresolved })
             }
-            Err(e) => Err(RuntimeError::Script(e)),
+            Err(e) => Err(EngineError::Script(e)),
         }
     }
 }

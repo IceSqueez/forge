@@ -4,6 +4,7 @@ pub(crate) mod chain;
 pub(crate) mod chat_authorship;
 pub(crate) mod condition;
 pub(crate) mod cooldown;
+pub(crate) mod error;
 pub(crate) mod frozen_triggers;
 pub(crate) mod queue_depth;
 pub(crate) mod queue_scheduler;

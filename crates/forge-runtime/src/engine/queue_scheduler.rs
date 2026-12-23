@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use forge_storage::RunRefusal;
 use forge_types::{Action, ActionId, ArgStack, EventId, Queue, QueueId, RecoverMutex};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -201,22 +201,18 @@ pub enum ClearMode {
 
 enum SchedulerCommand {
     Enqueue(SchedulerRequest, Option<RunWatch>),
-    Offer(SchedulerRequest, oneshot::Sender<Result<(), RuntimeError>>),
+    Offer(SchedulerRequest, oneshot::Sender<Result<(), EngineError>>),
     Admit(
         SchedulerRequest,
         ScheduledOrigin,
-        oneshot::Sender<Result<(), RuntimeError>>,
+        oneshot::Sender<Result<(), EngineError>>,
     ),
     IntakeRefusal(QueueId, bool, oneshot::Sender<Option<RunRefusal>>),
-    SetMode(
-        QueueId,
-        QueueMode,
-        oneshot::Sender<Result<(), RuntimeError>>,
-    ),
+    SetMode(QueueId, QueueMode, oneshot::Sender<Result<(), EngineError>>),
     Clear(
         QueueId,
         ClearMode,
-        oneshot::Sender<Result<usize, RuntimeError>>,
+        oneshot::Sender<Result<usize, EngineError>>,
     ),
     Register(Queue, oneshot::Sender<MembershipOutcome>),
     Deregister(QueueId, oneshot::Sender<MembershipOutcome>),
@@ -494,50 +490,50 @@ impl QueueTask {
 }
 
 impl QueueSchedulerHandle {
-    pub fn dispatch(&self, req: SchedulerRequest) -> Result<(), RuntimeError> {
+    pub fn dispatch(&self, req: SchedulerRequest) -> Result<(), EngineError> {
         self.sender
             .send(SchedulerCommand::Enqueue(req, None))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)
+            .map_err(|_| EngineError::SchedulerChannelClosed)
     }
 
-    pub fn dispatch_watched(&self, req: SchedulerRequest) -> Result<WatchedRun, RuntimeError> {
+    pub fn dispatch_watched(&self, req: SchedulerRequest) -> Result<WatchedRun, EngineError> {
         let (watch, watched) = watch_run();
         self.sender
             .send(SchedulerCommand::Enqueue(req, Some(watch)))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
         Ok(watched)
     }
 
-    pub(crate) async fn offer(&self, req: SchedulerRequest) -> Result<(), RuntimeError> {
+    pub(crate) async fn offer(&self, req: SchedulerRequest) -> Result<(), EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::Offer(req, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)?
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)?
     }
 
     pub(crate) async fn admit(
         &self,
         req: SchedulerRequest,
         origin: ScheduledOrigin,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::Admit(req, origin, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)?
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)?
     }
 
     pub(crate) async fn intake_refusal(
         &self,
         queue_id: QueueId,
         bypass_pause: bool,
-    ) -> Result<Option<RunRefusal>, RuntimeError> {
+    ) -> Result<Option<RunRefusal>, EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::IntakeRefusal(queue_id, bypass_pause, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)
     }
 
     pub(crate) fn intake_changes(&self) -> watch::Receiver<()> {
@@ -546,51 +542,51 @@ impl QueueSchedulerHandle {
         changes
     }
 
-    pub async fn set_mode(&self, queue_id: QueueId, mode: QueueMode) -> Result<(), RuntimeError> {
+    pub async fn set_mode(&self, queue_id: QueueId, mode: QueueMode) -> Result<(), EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::SetMode(queue_id, mode, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)?
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)?
     }
 
-    pub async fn clear(&self, queue_id: QueueId, mode: ClearMode) -> Result<usize, RuntimeError> {
+    pub async fn clear(&self, queue_id: QueueId, mode: ClearMode) -> Result<usize, EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::Clear(queue_id, mode, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)?
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)?
     }
 
-    pub async fn register(&self, queue: Queue) -> Result<MembershipOutcome, RuntimeError> {
+    pub async fn register(&self, queue: Queue) -> Result<MembershipOutcome, EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::Register(queue, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)
     }
 
-    pub async fn deregister(&self, queue_id: QueueId) -> Result<MembershipOutcome, RuntimeError> {
+    pub async fn deregister(&self, queue_id: QueueId) -> Result<MembershipOutcome, EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::Deregister(queue_id, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)
     }
 
-    pub async fn ensure_live(&self, queue: Queue) -> Result<MembershipOutcome, RuntimeError> {
+    pub async fn ensure_live(&self, queue: Queue) -> Result<MembershipOutcome, EngineError> {
         match self.register(queue.clone()).await? {
             MembershipOutcome::AlreadyRegistered => self.reconfigure(queue).await,
             outcome => Ok(outcome),
         }
     }
 
-    pub async fn reconfigure(&self, queue: Queue) -> Result<MembershipOutcome, RuntimeError> {
+    pub async fn reconfigure(&self, queue: Queue) -> Result<MembershipOutcome, EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::Reconfigure(queue, tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)
     }
 
     pub fn watch_depths(&self) -> QueueDepthWatch {
@@ -610,12 +606,12 @@ impl QueueSchedulerHandle {
         self.tasks.shutdown(grace).await
     }
 
-    pub async fn queue_states(&self) -> Result<HashMap<QueueId, QueueRuntimeState>, RuntimeError> {
+    pub async fn queue_states(&self) -> Result<HashMap<QueueId, QueueRuntimeState>, EngineError> {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(SchedulerCommand::QueryStates(tx))
-            .map_err(|_| RuntimeError::SchedulerChannelClosed)?;
-        rx.await.map_err(|_| RuntimeError::SchedulerChannelClosed)
+            .map_err(|_| EngineError::SchedulerChannelClosed)?;
+        rx.await.map_err(|_| EngineError::SchedulerChannelClosed)
     }
 }
 
@@ -877,7 +873,7 @@ impl QueueScheduler {
                 }
                 SchedulerCommand::Offer(req, reply) => {
                     let admitted = Self::enqueue(req, Arrival::Triggered(None), &mut slots, &bus)
-                        .map_err(RuntimeError::QueueRefused);
+                        .map_err(EngineError::QueueRefused);
                     #[expect(
                         clippy::let_underscore_must_use,
                         reason = "the requester may stop waiting for the reply"
@@ -886,7 +882,7 @@ impl QueueScheduler {
                 }
                 SchedulerCommand::Admit(req, origin, reply) => {
                     let admitted = Self::enqueue(req, Arrival::Scheduled(origin), &mut slots, &bus)
-                        .map_err(RuntimeError::QueueRefused);
+                        .map_err(EngineError::QueueRefused);
                     #[expect(
                         clippy::let_underscore_must_use,
                         reason = "the requester may stop waiting for the reply"
@@ -1093,10 +1089,10 @@ impl QueueScheduler {
         mode: QueueMode,
         slots: &mut HashMap<QueueId, QueueSlot>,
         bus: &Arc<EventBus>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<(), EngineError> {
         let slot = slots
             .get_mut(queue_id)
-            .ok_or(RuntimeError::QueueNotFound(*queue_id))?;
+            .ok_or(EngineError::QueueNotFound(*queue_id))?;
 
         if slot.mode == mode {
             return Ok(());
@@ -1145,10 +1141,10 @@ impl QueueScheduler {
         queue_id: &QueueId,
         mode: ClearMode,
         bus: &Arc<EventBus>,
-    ) -> Result<usize, RuntimeError> {
+    ) -> Result<usize, EngineError> {
         let slot = slots
             .get(queue_id)
-            .ok_or(RuntimeError::QueueNotFound(*queue_id))?;
+            .ok_or(EngineError::QueueNotFound(*queue_id))?;
 
         if mode == ClearMode::CancelCurrent {
             slot.inflight.cancel_all();

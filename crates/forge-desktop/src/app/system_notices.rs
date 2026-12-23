@@ -5,7 +5,7 @@ use forge_components::{PushToast, ToastKind, tr};
 use forge_runtime::{
     ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,
 };
-use forge_runtime::{DesktopNotice, NotifyPort, NotifyUrgency, RuntimeError};
+use forge_runtime::{DesktopNotice, NotifyPort, NotifyUrgency, OsPortError};
 use gpui::AsyncApp;
 use tokio::runtime::Handle;
 
@@ -158,13 +158,11 @@ pub(crate) async fn show_off_thread(
     rt: &Handle,
     port: Arc<dyn NotifyPort>,
     notice: DesktopNotice,
-) -> Result<(), RuntimeError> {
+) -> Result<(), OsPortError> {
     let reply = crate::app::async_bridge::on_runtime_blocking(rt, move || port.show(notice));
-    reply.await.unwrap_or_else(|_| {
-        Err(RuntimeError::OsOperationFailed(
-            "notice task ended".to_owned(),
-        ))
-    })
+    reply
+        .await
+        .unwrap_or_else(|_| Err(OsPortError::OperationFailed("notice task ended".to_owned())))
 }
 
 fn play_cue_detached(rt: &Handle) {

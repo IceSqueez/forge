@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -112,7 +112,7 @@ impl SubActionRunner for CoreLogicIfThenElseRunner {
             .await
         {
             Ok(value) => value,
-            Err(RuntimeError::UndefinedVariables { .. }) if undefined_is_false => false,
+            Err(EngineError::UndefinedVariables { .. }) if undefined_is_false => false,
             Err(e) => {
                 return (
                     timer.failed(core_messages::condition_failed(e).into()),

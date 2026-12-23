@@ -7,7 +7,10 @@ use forge_host::server_boot::ServerUnavailable;
 use forge_hotkey::HotkeyError;
 use forge_hotkey::vocabulary::messages::failure;
 use forge_overlay::OverlayError;
-use forge_runtime::{IntegrationStartError, RuntimeError, script_input_failure};
+use forge_runtime::{
+    BusError, EngineError, IntegrationStartError, OsPortError, OverlayDeliveryError,
+    OverlayWiringError, ScriptCatalogError, script_input_failure,
+};
 use forge_script::ScriptError;
 use forge_server::ServerError;
 use forge_speak_queue::vocabulary::messages::{audio_failure, queue_failure, tts_failure};
@@ -330,58 +333,87 @@ impl From<ScriptError> for RepoFailure {
     }
 }
 
-impl From<RuntimeError> for RepoFailure {
-    fn from(error: RuntimeError) -> Self {
+impl From<BusError> for RepoFailure {
+    fn from(error: BusError) -> Self {
+        match &error {
+            BusError::Storage(storage) => Self::from_storage_ref(storage),
+            BusError::EventNotFound(_) => Self::operation(&error),
+        }
+    }
+}
+
+impl From<EngineError> for RepoFailure {
+    fn from(error: EngineError) -> Self {
         let message = match &error {
-            RuntimeError::Storage(storage) => return Self::from_storage_ref(storage),
-            RuntimeError::Script(script) => return Self::from(script),
-            RuntimeError::Overlay(overlay) => return Self::from(overlay),
-            RuntimeError::ScheduleUnknownAction => return Self::action_gone(),
-            RuntimeError::ScriptCompile(detail) => MessageRef::new(SCRIPT_REJECTED)
-                .with_detail(UpstreamDetail::from_redacted(detail.as_str())),
-            RuntimeError::QueueNotFound(_)
-            | RuntimeError::UnknownOverlay(_)
-            | RuntimeError::UnknownLatestSlot(_) => MessageRef::new(ITEM_GONE),
-            RuntimeError::UnavailableOverlayKind { kind_id, .. } => {
+            EngineError::Storage(storage) => return Self::from_storage_ref(storage),
+            EngineError::Script(script) => return Self::from(script),
+            EngineError::ScheduleUnknownAction => return Self::action_gone(),
+            EngineError::QueueNotFound(_) => MessageRef::new(ITEM_GONE),
+            EngineError::DelayTooShort
+            | EngineError::DueTooSoon
+            | EngineError::DelayTooLong
+            | EngineError::LateToleranceOutOfRange
+            | EngineError::KeyTooLong
+            | EngineError::ArgsTooLarge { .. }
+            | EngineError::ArgsNotStorable(_)
+            | EngineError::PendingCapReached
+            | EngineError::ActionPendingCapReached
+            | EngineError::SchedulerStopped => MessageRef::new(VALUE_REJECTED),
+            EngineError::ConditionCanceled
+            | EngineError::UndefinedVariables { .. }
+            | EngineError::SchedulerChannelClosed
+            | EngineError::QueueRefused(_)
+            | EngineError::EngineChannelClosed
+            | EngineError::EngineNoOutcome => return Self::operation(&error),
+        };
+        Self::shown(message, error)
+    }
+}
+
+impl From<OverlayDeliveryError> for RepoFailure {
+    fn from(error: OverlayDeliveryError) -> Self {
+        let message = match &error {
+            OverlayDeliveryError::Storage(storage) => return Self::from_storage_ref(storage),
+            OverlayDeliveryError::Overlay(overlay) => return Self::from(overlay),
+            OverlayDeliveryError::UnknownOverlay(_)
+            | OverlayDeliveryError::UnknownLatestSlot(_) => MessageRef::new(ITEM_GONE),
+            OverlayDeliveryError::UnavailableOverlayKind { kind_id, .. } => {
                 MessageRef::new(OVERLAY_KIND_UNAVAILABLE)
                     .with_arg(KIND_ARG, VerbatimText::new(kind_id.as_str()))
             }
-            RuntimeError::ShowQueueFull { capacity, .. } => MessageRef::new(OVERLAY_QUEUE_FULL)
-                .with_arg(CAPACITY_ARG, i64::try_from(*capacity).unwrap_or(i64::MAX)),
-            RuntimeError::SlotBound(_) => MessageRef::new(OVERLAY_SLOT_BOUND),
-            RuntimeError::DelayTooShort
-            | RuntimeError::DueTooSoon
-            | RuntimeError::DelayTooLong
-            | RuntimeError::LateToleranceOutOfRange
-            | RuntimeError::KeyTooLong
-            | RuntimeError::ArgsTooLarge { .. }
-            | RuntimeError::ArgsNotStorable(_)
-            | RuntimeError::PendingCapReached
-            | RuntimeError::ActionPendingCapReached
-            | RuntimeError::SchedulerStopped => MessageRef::new(VALUE_REJECTED),
-            RuntimeError::ConditionCanceled
-            | RuntimeError::UndefinedVariables { .. }
-            | RuntimeError::EventNotFound(_)
-            | RuntimeError::SchedulerChannelClosed
-            | RuntimeError::QueueRefused(_)
-            | RuntimeError::EngineChannelClosed
-            | RuntimeError::EngineNoOutcome
-            | RuntimeError::InvalidUrl
-            | RuntimeError::SchemeNotAllowed
-            | RuntimeError::BlockedAddress
-            | RuntimeError::UnresolvableHost
-            | RuntimeError::TooManyRedirects
-            | RuntimeError::EgressTimeout
-            | RuntimeError::EgressNetwork(_)
-            | RuntimeError::OverlayWiringRefused(_)
-            | RuntimeError::OverlayWiringNothingWritten { .. }
-            | RuntimeError::OsServiceUnavailable(_)
-            | RuntimeError::OsOperationFailed(_)
-            | RuntimeError::TimestampOutOfRange(_)
-            | RuntimeError::UnreadableDatetime(_) => return Self::operation(&error),
-            RuntimeError::OverlayFileWorkInterrupted => MessageRef::new(OPERATION_FAILED),
+            OverlayDeliveryError::ShowQueueFull { capacity, .. } => {
+                MessageRef::new(OVERLAY_QUEUE_FULL)
+                    .with_arg(CAPACITY_ARG, i64::try_from(*capacity).unwrap_or(i64::MAX))
+            }
+            OverlayDeliveryError::SlotBound(_) => MessageRef::new(OVERLAY_SLOT_BOUND),
+            OverlayDeliveryError::FileWorkInterrupted => MessageRef::new(OPERATION_FAILED),
         };
         Self::shown(message, error)
+    }
+}
+
+impl From<OverlayWiringError> for RepoFailure {
+    fn from(error: OverlayWiringError) -> Self {
+        Self::operation(error)
+    }
+}
+
+impl From<ScriptCatalogError> for RepoFailure {
+    fn from(error: ScriptCatalogError) -> Self {
+        match &error {
+            ScriptCatalogError::Storage(storage) => Self::from_storage_ref(storage),
+            ScriptCatalogError::Compile(detail) => Self::shown(
+                MessageRef::new(SCRIPT_REJECTED)
+                    .with_detail(UpstreamDetail::from_redacted(detail.as_str())),
+                error,
+            ),
+        }
+    }
+}
+
+impl From<OsPortError> for RepoFailure {
+    fn from(error: OsPortError) -> Self {
+        Self::operation(error)
     }
 }
 

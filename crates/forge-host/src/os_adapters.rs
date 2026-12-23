@@ -1,4 +1,4 @@
-use forge_runtime::{ClipboardPort, DesktopNotice, NotifyPort, OsPorts, RuntimeError, UrlOpenPort};
+use forge_runtime::{ClipboardPort, DesktopNotice, NotifyPort, OsPortError, OsPorts, UrlOpenPort};
 use std::sync::Arc;
 
 #[cfg(target_os = "windows")]
@@ -11,19 +11,19 @@ pub struct SystemNotifyPort;
 
 impl SystemNotifyPort {
     #[cfg(target_os = "macos")]
-    pub fn adopt_app_identity() -> Result<(), RuntimeError> {
+    pub fn adopt_app_identity() -> Result<(), OsPortError> {
         notify_rust::set_application(forge_paths::MACOS_BUNDLE_ID)
-            .map_err(|e| RuntimeError::OsServiceUnavailable(e.to_string()))
+            .map_err(|e| OsPortError::ServiceUnavailable(e.to_string()))
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn adopt_app_identity() -> Result<(), RuntimeError> {
+    pub fn adopt_app_identity() -> Result<(), OsPortError> {
         Ok(())
     }
 }
 
 impl NotifyPort for SystemNotifyPort {
-    fn show(&self, notice: DesktopNotice) -> Result<(), RuntimeError> {
+    fn show(&self, notice: DesktopNotice) -> Result<(), OsPortError> {
         let mut builder = notify_rust::Notification::new();
         #[cfg(target_os = "windows")]
         builder.app_id(WINDOWS_APP_USER_MODEL_ID);
@@ -48,7 +48,7 @@ impl NotifyPort for SystemNotifyPort {
         builder
             .show()
             .map(|_| ())
-            .map_err(|e| RuntimeError::OsServiceUnavailable(e.to_string()))
+            .map_err(|e| OsPortError::ServiceUnavailable(e.to_string()))
     }
 }
 
@@ -56,36 +56,36 @@ impl NotifyPort for SystemNotifyPort {
 pub(crate) struct SystemClipboardPort;
 
 impl ClipboardPort for SystemClipboardPort {
-    fn copy(&self, text: String) -> Result<(), RuntimeError> {
+    fn copy(&self, text: String) -> Result<(), OsPortError> {
         clipboard()?
             .set_text(text)
-            .map_err(|e| RuntimeError::OsOperationFailed(e.to_string()))
+            .map_err(|e| OsPortError::OperationFailed(e.to_string()))
     }
 
-    fn read(&self) -> Result<String, RuntimeError> {
+    fn read(&self) -> Result<String, OsPortError> {
         match clipboard()?.get_text() {
             Ok(text) => Ok(text),
             Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
-            Err(e) => Err(RuntimeError::OsOperationFailed(e.to_string())),
+            Err(e) => Err(OsPortError::OperationFailed(e.to_string())),
         }
     }
 }
 
-fn clipboard() -> Result<arboard::Clipboard, RuntimeError> {
-    arboard::Clipboard::new().map_err(|e| RuntimeError::OsServiceUnavailable(e.to_string()))
+fn clipboard() -> Result<arboard::Clipboard, OsPortError> {
+    arboard::Clipboard::new().map_err(|e| OsPortError::ServiceUnavailable(e.to_string()))
 }
 
 #[derive(Default)]
 pub(crate) struct SystemUrlOpenPort;
 
 impl UrlOpenPort for SystemUrlOpenPort {
-    fn open(&self, url: String) -> Result<(), RuntimeError> {
+    fn open(&self, url: String) -> Result<(), OsPortError> {
         open::that_detached(url).map_err(|e| launcher_failure(&e))
     }
 }
 
-fn launcher_failure(error: &std::io::Error) -> RuntimeError {
-    RuntimeError::OsOperationFailed(format!("launcher failed: {}", error.kind()))
+fn launcher_failure(error: &std::io::Error) -> OsPortError {
+    OsPortError::OperationFailed(format!("launcher failed: {}", error.kind()))
 }
 
 pub(crate) fn system_os_ports() -> OsPorts {

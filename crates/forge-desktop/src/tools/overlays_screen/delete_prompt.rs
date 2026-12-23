@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use forge_components::{ConfirmTone, ForgePalette, ToastKind, confirm_modal, overlay, tr};
 use forge_host::overlay_removal::{OverlayRemoval, remove_overlay};
-use forge_runtime::RuntimeError;
+use forge_runtime::OverlayDeliveryError;
 use forge_storage::OverlayId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
@@ -58,7 +58,7 @@ impl OverlaysView {
         async_bridge::run_async(
             &self.handles.rt_handle,
             async move { remove_overlay(&service, settings.as_ref(), &router, &id).await },
-            move |this, result: Result<OverlayRemoval, RuntimeError>, cx| match result {
+            move |this, result: Result<OverlayRemoval, OverlayDeliveryError>, cx| match result {
                 Ok(OverlayRemoval::Removed { folder_left }) => {
                     if this.receiver.as_ref() == Some(&deleted) {
                         this.apply_receiver(None, cx);

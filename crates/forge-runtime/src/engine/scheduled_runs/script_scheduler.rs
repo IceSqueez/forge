@@ -1,4 +1,4 @@
-use crate::error::RuntimeError;
+use crate::engine::error::EngineError;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -112,6 +112,6 @@ fn schedule_due(due: ScriptScheduleDue) -> Result<ScheduleDue, ScriptError> {
     }
 }
 
-fn rejected(error: RuntimeError) -> ScriptError {
+fn rejected(error: EngineError) -> ScriptError {
     ScriptError::ScheduleRejected(error.to_string())
 }

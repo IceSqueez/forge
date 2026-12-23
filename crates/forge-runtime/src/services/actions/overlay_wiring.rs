@@ -3,7 +3,7 @@ use forge_overlay::{
     suggested_content,
 };
 use forge_registry::{TriggerKindDescriptor, declared_variables};
-use forge_storage::{OverlayDefinition, OverlayId};
+use forge_storage::{OverlayDefinition, OverlayId, StorageError};
 use forge_types::{
     Action, ActionId, DEFAULT_QUEUE_ID, ExecutionMode, Queue, QueueId, SubActionStep,
     TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
@@ -101,6 +101,27 @@ pub enum OverlayWiringRefusal {
     ActionMissing { action_id: ActionId },
     QueueMissing { queue_id: QueueId },
     PlanOutdated,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum OverlayWiringError {
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+
+    #[error("overlay wiring refused: {0:?}")]
+    Refused(OverlayWiringRefusal),
+
+    #[error("nothing was written: {source}")]
+    NothingWritten {
+        #[source]
+        source: StorageError,
+    },
+}
+
+impl From<OverlayWiringRefusal> for OverlayWiringError {
+    fn from(refusal: OverlayWiringRefusal) -> Self {
+        Self::Refused(refusal)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

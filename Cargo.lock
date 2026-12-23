@@ -2689,7 +2689,6 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tracing",
- "tracing-subscriber",
  "wiremock",
 ]
 
@@ -2848,7 +2847,6 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tracing",
- "tracing-subscriber",
  "wiremock",
 ]
 
@@ -2949,7 +2947,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "wiremock",
 ]
 
 [[package]]
@@ -2976,7 +2973,6 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "wiremock",
 ]
 
@@ -2990,7 +2986,6 @@ dependencies = [
  "forge-platform-core",
  "forge-registry",
  "forge-storage",
- "forge-storage-sqlite",
  "forge-test-support",
  "forge-types",
  "futures-util",
@@ -3039,7 +3034,6 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "wiremock",
 ]
 

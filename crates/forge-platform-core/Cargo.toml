@@ -33,4 +33,3 @@ tracing-subscriber = { workspace = true }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 reqwest = { workspace = true }
-wiremock = { workspace = true }

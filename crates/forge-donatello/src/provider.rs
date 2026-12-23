@@ -55,11 +55,7 @@ impl DonatelloProvider {
         self.poll.status()
     }
 
-    pub fn is_polling_enabled(&self) -> bool {
-        self.poll.is_enabled()
-    }
-
-    pub fn bounded_poll_interval(&self, requested: Duration) -> Duration {
+    pub(crate) fn bounded_poll_interval(&self, requested: Duration) -> Duration {
         self.timing.bounded_poll_interval(requested)
     }
 

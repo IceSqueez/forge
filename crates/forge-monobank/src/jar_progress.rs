@@ -16,7 +16,7 @@ pub struct JarProgressed {
     pub jar_id: String,
     pub jar_title: Option<String>,
     pub balance_micros: u64,
-    pub goal_micros: Option<u64>,
+    pub(crate) goal_micros: Option<u64>,
     pub currency: CurrencyCode,
     pub is_synced: bool,
 }

@@ -70,10 +70,6 @@ impl MonobankProvider {
         self.poll.status()
     }
 
-    pub fn is_polling_enabled(&self) -> bool {
-        self.poll.is_enabled()
-    }
-
     pub async fn verify_token(&self, raw: &str) -> Result<Vec<MonobankJar>, MonobankError> {
         let token = parse_token(raw)?;
         self.jars.jars(&self.api, &token).await
@@ -84,7 +80,7 @@ impl MonobankProvider {
         self.jars.jars(&self.api, &credential.token).await
     }
 
-    pub async fn selected_jar_id(&self) -> Result<Option<JarId>, MonobankError> {
+    pub(crate) async fn selected_jar_id(&self) -> Result<Option<JarId>, MonobankError> {
         Ok(credentials::load(self.creds.as_ref())
             .await?
             .and_then(|credential| credential.jar_id))

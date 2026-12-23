@@ -356,8 +356,8 @@ mod tests {
     use crate::data_flows::update_exit::ExitHandoff;
     use crate::data_flows::update_flow::UpdateFlow;
     use crate::test_support::{
-        StalledDownloader, error_toasts, install_presentation, pump, runtime, staged_restore_in,
-        test_backend,
+        StalledDownloader, alive_tasks, error_toasts, install_presentation, pump_until, runtime,
+        staged_restore_in, test_backend,
     };
 
     struct Harness {
@@ -379,7 +379,7 @@ mod tests {
     }
 
     fn finish_background_work(rt: tokio::runtime::Runtime) {
-        pump(&rt);
+        pump_until(&rt, || alive_tasks(&rt) == 0);
         drop(rt);
     }
 

@@ -11,7 +11,7 @@ pub(crate) const HEALTH_MARKER_FILE: &str = "update-health.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HealthMarker {
-    pub version: String,
+    pub(crate) version: String,
 }
 
 impl HealthMarker {

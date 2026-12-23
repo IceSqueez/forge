@@ -31,11 +31,10 @@ pub use apply_state::{APPLY_STATE_FILE, ApplyMode, HandoffPlan, HandoffRequest};
 pub use check::fetch_release_offer;
 pub use database::{DatabaseUnit, SchemaProbe};
 pub use digest::Sha256Digest;
-pub use download::ProgressReceiver;
-pub use download::ProgressSender;
 pub use download::{
     CancelSignal, DownloadProgress, StagedArtifact, download_artifact, progress_channel,
 };
+pub use download::{ProgressReceiver, ProgressSender};
 pub use error::UpdateError;
 pub use github::{GithubRepo, PublishedRelease, fetch_latest_release, parse_latest_release};
 pub use health::write_health_marker;
@@ -55,8 +54,7 @@ pub use supervisor::{
     SupervisorSettings, launch_role, launch_supervisor, pending_start_action, run_supervisor,
 };
 pub use trust::TrustedKeys;
-pub use version::Version;
-pub use version::{is_newer, parse_version};
+pub use version::{Version, is_newer, parse_version};
 
 #[cfg(test)]
 pub(crate) use health::{HealthMarker, read_health_marker};

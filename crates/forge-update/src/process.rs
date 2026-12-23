@@ -17,11 +17,11 @@ pub enum ChildExit {
 }
 
 impl ChildExit {
-    pub const fn is_success(self) -> bool {
+    pub(crate) const fn is_success(self) -> bool {
         matches!(self, Self::Code(0))
     }
 
-    pub const fn code(self) -> Option<i32> {
+    pub(crate) const fn code(self) -> Option<i32> {
         match self {
             Self::Code(code) => Some(code),
             Self::Terminated => None,

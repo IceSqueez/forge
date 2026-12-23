@@ -10,7 +10,7 @@ const HEX_DIGITS_PER_BYTE: usize = 2;
 pub struct Sha256Digest([u8; SHA256_LEN]);
 
 impl Sha256Digest {
-    pub fn from_hex(hex: &str) -> Option<Self> {
+    pub(crate) fn from_hex(hex: &str) -> Option<Self> {
         let hex = hex.trim();
         if hex.len() != SHA256_LEN * HEX_DIGITS_PER_BYTE
             || !hex.bytes().all(|byte| byte.is_ascii_hexdigit())

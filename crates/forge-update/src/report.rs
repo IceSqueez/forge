@@ -59,7 +59,7 @@ pub enum ApplyFailure {
 }
 
 impl ApplyFailure {
-    pub fn from_error(error: &UpdateError) -> Self {
+    pub(crate) fn from_error(error: &UpdateError) -> Self {
         match error {
             UpdateError::ParentStillRunning => Self::ParentStillRunning,
             UpdateError::InstallerFailed(code) => Self::InstallerFailed {

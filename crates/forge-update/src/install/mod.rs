@@ -52,7 +52,7 @@ pub enum InstallLayout {
 }
 
 impl InstallLayout {
-    pub const fn artifact_kind(self) -> ArtifactKind {
+    pub(crate) const fn artifact_kind(self) -> ArtifactKind {
         match self {
             Self::MacAppBundle => ArtifactKind::AppBundleArchive,
             Self::WindowsPerUserMsi => ArtifactKind::Msi,

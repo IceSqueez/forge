@@ -22,14 +22,6 @@ impl DatabaseUnit {
             sidecars: names.collect(),
         })
     }
-
-    pub fn main(&self) -> &str {
-        &self.main
-    }
-
-    pub fn sidecars(&self) -> &[String] {
-        &self.sidecars
-    }
 }
 
 pub trait SchemaProbe {

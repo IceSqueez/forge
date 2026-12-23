@@ -36,13 +36,13 @@ const DEFAULT_FILE_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SupervisorSettings {
-    pub health_timeout: Duration,
-    pub parent_exit_timeout: Duration,
-    pub installer_timeout: Duration,
-    pub child_exit_grace: Duration,
-    pub poll_interval: Duration,
-    pub file_retry_attempts: u32,
-    pub file_retry_delay: Duration,
+    pub(crate) health_timeout: Duration,
+    pub(crate) parent_exit_timeout: Duration,
+    pub(crate) installer_timeout: Duration,
+    pub(crate) child_exit_grace: Duration,
+    pub(crate) poll_interval: Duration,
+    pub(crate) file_retry_attempts: u32,
+    pub(crate) file_retry_delay: Duration,
 }
 
 impl Default for SupervisorSettings {

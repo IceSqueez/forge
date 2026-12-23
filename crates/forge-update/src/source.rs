@@ -15,11 +15,11 @@ impl ManifestSource {
         }
     }
 
-    pub fn manifest_url(&self) -> &str {
+    pub(crate) fn manifest_url(&self) -> &str {
         &self.manifest_url
     }
 
-    pub fn signature_url(&self) -> &str {
+    pub(crate) fn signature_url(&self) -> &str {
         &self.signature_url
     }
 }

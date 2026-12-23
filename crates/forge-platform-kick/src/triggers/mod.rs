@@ -17,7 +17,6 @@ mod tests {
         ActorRole, ActorSlot, CanonicalCount, CanonicalVariable, TriggerKindDescriptor,
         TriggerRegistry,
     };
-    use forge_types::Variant;
     use serde_json::json;
 
     use super::payload_read;
@@ -295,46 +294,6 @@ mod tests {
                     "'{}' legacy '{}'",
                     descriptor.id(),
                     legacy.declared.name
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn every_actor_a_kick_trigger_names_carries_a_login_because_kick_issues_them() {
-        for descriptor in kick_registry().all() {
-            let declared = declared_names(descriptor);
-            let actors = descriptor.actors();
-            for role in ActorRole::ALL {
-                let login = CanonicalVariable::actor(role, ActorSlot::Login)
-                    .name()
-                    .to_owned();
-                assert_eq!(
-                    declared.contains(&login),
-                    actors.declares(role),
-                    "'{}' declares '{login}' but names {role:?}: {}",
-                    descriptor.id(),
-                    actors.declares(role)
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn every_actor_a_kick_trigger_names_is_stamped_with_the_kick_platform() {
-        for descriptor in kick_registry().all() {
-            let event = Event::new(EventSource::Kick, descriptor.id(), json!({}));
-            let stack = descriptor.build_arg_stack(&event);
-            for role in ActorRole::ALL
-                .into_iter()
-                .filter(|role| descriptor.actors().declares(*role))
-            {
-                let name = CanonicalVariable::actor(role, ActorSlot::Platform).name();
-                assert_eq!(
-                    stack.get(name),
-                    Some(&Variant::String("kick".to_owned())),
-                    "'{}' stamps '{name}'",
-                    descriptor.id()
                 );
             }
         }

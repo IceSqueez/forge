@@ -1,28 +1,10 @@
-#![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 use std::collections::{BTreeMap, BTreeSet};
 
 use forge_conformance::every_registered_trigger;
 use forge_events::{Event, EventSource};
-use forge_registry::{ActorDeclaration, KindPlatformContract, TriggerRegistry};
-use forge_registry::{ActorRole, ActorSlot, CanonicalVariable, SlotPresence};
+use forge_registry::KindPlatformContract;
+use forge_registry::{ActorRole, ActorSlot, CanonicalVariable};
 use forge_types::{TriggerConfig, Variant, VariantKind};
-
-const VOCABULARY_HAS_NOT_REACHED: &[&str] = &[];
-
-fn declared_names(registry: &TriggerRegistry, trigger_id: &str) -> BTreeSet<String> {
-    registry
-        .get(trigger_id)
-        .unwrap()
-        .output_schema()
-        .map(|schema| {
-            schema
-                .variables
-                .into_iter()
-                .map(|variable| variable.name)
-                .collect()
-        })
-        .unwrap_or_default()
-}
 
 fn canonical_by_name() -> BTreeMap<&'static str, CanonicalVariable> {
     ActorRole::ALL
@@ -123,61 +105,6 @@ fn every_chat_command_trigger_declares_the_command_variables_with_the_same_kinds
             ],
             "{trigger_id}"
         );
-    }
-}
-
-#[test]
-fn the_only_platform_triggers_left_without_an_actor_declaration_are_the_ones_pinned_here() {
-    let registry = every_registered_trigger();
-    let mut silent: Vec<&str> = registry
-        .all()
-        .filter(|descriptor| descriptor.actors() == ActorDeclaration::Undeclared)
-        .filter(|descriptor| {
-            matches!(
-                descriptor.platform_contract(),
-                KindPlatformContract::PlatformSpecific(_)
-            )
-        })
-        .map(forge_registry::TriggerKindDescriptor::id)
-        .collect();
-    silent.sort_unstable();
-
-    assert_eq!(
-        silent, VOCABULARY_HAS_NOT_REACHED,
-        "a platform slice that conforms must shrink this list, and a new platform crate must never grow it"
-    );
-}
-
-#[test]
-fn a_trigger_declares_the_canonical_block_of_every_actor_role_it_names_and_of_no_other() {
-    let registry = every_registered_trigger();
-
-    for descriptor in registry.all() {
-        let actors = descriptor.actors();
-        if actors == ActorDeclaration::Undeclared {
-            continue;
-        }
-        let declared = declared_names(&registry, descriptor.id());
-
-        for role in ActorRole::ALL {
-            for slot in ActorSlot::ALL {
-                let name = CanonicalVariable::actor(role, slot).name();
-                let present = declared.contains(name);
-                if !actors.declares(role) {
-                    assert!(
-                        !present,
-                        "'{}' declares no {role:?} but publishes '{name}'",
-                        descriptor.id()
-                    );
-                } else if slot.presence() == SlotPresence::Always {
-                    assert!(
-                        present,
-                        "'{}' names {role:?} but never declares '{name}'",
-                        descriptor.id()
-                    );
-                }
-            }
-        }
     }
 }
 

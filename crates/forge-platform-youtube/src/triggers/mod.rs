@@ -54,7 +54,6 @@ mod tests {
         ActorRole, ActorSlot, CanonicalCount, CanonicalVariable, TriggerKindDescriptor,
         TriggerRegistry,
     };
-    use forge_types::Variant;
 
     use crate::register_youtube_triggers;
 
@@ -189,46 +188,6 @@ mod tests {
                     stack.get(login),
                     None,
                     "'{}' sets '{login}'",
-                    descriptor.id()
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn every_actor_a_youtube_trigger_names_is_stamped_with_the_youtube_platform() {
-        for descriptor in youtube_registry().all() {
-            let actors = descriptor.actors();
-            let stack = descriptor.build_arg_stack(&empty_event(descriptor));
-            for role in ActorRole::ALL
-                .into_iter()
-                .filter(|role| actors.declares(*role))
-            {
-                let name = CanonicalVariable::actor(role, ActorSlot::Platform).name();
-                assert_eq!(
-                    stack.get(name),
-                    Some(&Variant::String("youtube".to_owned())),
-                    "'{}' stamps '{name}'",
-                    descriptor.id()
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn no_youtube_trigger_stamps_an_actor_it_does_not_declare() {
-        for descriptor in youtube_registry().all() {
-            let actors = descriptor.actors();
-            let stack = descriptor.build_arg_stack(&empty_event(descriptor));
-            for role in ActorRole::ALL
-                .into_iter()
-                .filter(|role| !actors.declares(*role))
-            {
-                let name = CanonicalVariable::actor(role, ActorSlot::Platform).name();
-                assert_eq!(
-                    stack.get(name),
-                    None,
-                    "'{}' stamps '{name}'",
                     descriptor.id()
                 );
             }

@@ -93,6 +93,10 @@ pub use overlays::latest_overlay_feed::spawn_latest_overlay_feed;
 pub use overlays::overlay_definition_revision::OverlayDefinitionChanges;
 pub use overlays::overlay_media::OverlayMediaLibrary;
 pub use overlays::overlay_samples::{OverlaySampleSource, OverlaySamples};
+pub use overlays::overlay_send::{
+    CONTENT_SCHEMA_KEY, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlaySendTarget, feeds_overlay,
+    overlay_send_targets,
+};
 pub use overlays::overlay_service::{
     MaterializePass, OVERLAY_NAME_KEY, OVERLAY_SPEECH_FAILED_KIND, OverlayConnectFanout,
     OverlayConnectListener, OverlayDelivery, OverlayDispatch, OverlayFrameSink, OverlayPage,
@@ -101,10 +105,6 @@ pub use overlays::overlay_service::{
 };
 pub use overlays::overlay_shows::{
     SHOW_CEILING, SHOW_QUEUE_CAPACITY, SHOW_SPEECH_START_WAIT, ShowDepthWatch, ShowEnd, ShowTicket,
-};
-pub use overlays::overlay_targets::{
-    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlaySendTarget, feeds_overlay,
-    overlay_send_targets,
 };
 pub use runtime_builder::{FrozenRuntime, RuntimeWiring, RuntimeWiringParts};
 pub use speech::audio_runners::register_speech_sub_actions;
@@ -115,9 +115,7 @@ pub use speech::speak_dispatcher::{
 };
 pub use sub_action_runners::global_mutation::RuntimeScriptGlobals;
 pub use sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
-pub use sub_action_runners::{
-    CONTENT_SCHEMA_KEY, register_core_sub_actions, register_scheduled_run_sub_actions,
-};
+pub use sub_action_runners::{register_core_sub_actions, register_scheduled_run_sub_actions};
 
 pub use chat::stream_live::LiveSource;
 pub use chat::stream_live::StreamLiveHandle;

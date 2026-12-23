@@ -72,7 +72,6 @@ mod event_payload;
 mod file_sandbox;
 pub(crate) mod global_mutation;
 mod os_ports;
-mod overlay_send;
 mod regex_pattern;
 pub(crate) mod script_catalog;
 mod script_emit_event;
@@ -153,8 +152,6 @@ pub use core_users_set_var::CoreUsersSetVarRunner;
 pub use os_ports::{
     ClipboardPort, DesktopNotice, NotifyPort, NotifyUrgency, OsPortError, OsPorts, UrlOpenPort,
 };
-pub use overlay_send::CONTENT_SCHEMA_KEY;
-pub(crate) use overlay_send::OverlaySendRunner;
 pub(crate) use script_emit_event::ScriptEmitEventRunner;
 pub use script_run_inline::ScriptRunInlineRunner;
 pub(crate) use script_run_named::ScriptRunNamedRunner;
@@ -175,7 +172,6 @@ use crate::engine::condition::ConditionGate;
 use crate::engine::frozen_triggers::FrozenTriggers;
 use crate::engine::scheduled_runs::ScheduledRunsHandle;
 use crate::integrations::egress::{EgressClient, HttpMethod};
-use crate::overlays::overlay_service::OverlayServiceHandle;
 use script_catalog::ScriptCatalog;
 
 pub fn register_scheduled_run_sub_actions(
@@ -203,7 +199,6 @@ pub struct CoreSubActionDeps {
     pub actions: Arc<dyn ActionRepo>,
     pub script_repo: Arc<dyn ScriptRepo>,
     pub cancel_registry: Arc<ActionCancelRegistry>,
-    pub overlays: OverlayServiceHandle,
     pub config: Config,
     pub assets_root: PathBuf,
     pub os: OsPorts,
@@ -225,7 +220,6 @@ pub fn register_core_sub_actions(
         actions,
         script_repo,
         cancel_registry,
-        overlays,
         config,
         assets_root,
         os,
@@ -330,7 +324,6 @@ pub fn register_core_sub_actions(
     )))?;
     reg.register(Box::new(ScriptEmitEventRunner::new(Arc::clone(&publisher))))?;
     reg.register(Box::new(ServerBroadcastRunner::new(Arc::clone(&publisher))))?;
-    reg.register(Box::new(OverlaySendRunner::new(overlays)))?;
     reg.register(Box::new(CoreStringConcatRunner))?;
     reg.register(Box::new(CoreStringSubstringRunner))?;
     reg.register(Box::new(CoreStringReplaceRunner))?;

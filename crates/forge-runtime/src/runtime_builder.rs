@@ -23,6 +23,7 @@ use crate::event_flow::bus::EventBus;
 use crate::event_flow::date_names::DateNamesHandle;
 use crate::overlays::latest::LatestValues;
 use crate::overlays::overlay_media::OverlayMediaLibrary;
+use crate::overlays::overlay_send::register_overlay_sub_actions;
 use crate::overlays::overlay_service::{
     OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts,
 };
@@ -175,12 +176,12 @@ impl RuntimeWiring {
                 actions: self.provider.action_repo(),
                 script_repo: self.provider.script_repo(),
                 cancel_registry: Arc::clone(&self.cancel_registry),
-                overlays: self.overlays.clone(),
                 config: self.config.clone(),
                 assets_root: self.paths.assets_dir(),
                 os: self.os.clone(),
             },
-        )
+        )?;
+        register_overlay_sub_actions(&mut self.sub_actions, self.overlays.clone())
     }
 
     pub fn register_scheduled_run_sub_actions(&mut self) -> Result<(), RegistryError> {

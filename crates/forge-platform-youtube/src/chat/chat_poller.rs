@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_events::{Event, EventSource};
-use forge_net::{DedupSet, ExpectedRefusal, GatewayRequest};
+use forge_net::{DedupSet, ExpectedRefusal, GatewayFailure, GatewayRequest};
 use forge_platform_core::{PlatformError, ViewerReport};
 use forge_storage::BanLedgerRepo;
 use forge_types::Secret;
@@ -258,6 +258,18 @@ impl YouTubeChatPoller {
                             tracing::warn!(
                                 "quota exhausted before broadcast resolution: {}",
                                 PlatformError::QuotaExhausted
+                            );
+                            tokio::select! {
+                                () = tokio::time::sleep(self.timings.broadcast_cadence) => {}
+                                () = cancel.cancelled() => return Ok(()),
+                            }
+                            continue 'outer;
+                        }
+                        Err(FetchFailure::LocallyThrottled { .. }) => {
+                            health.failed();
+                            tracing::warn!(
+                                "broadcast resolution failed: {}",
+                                PlatformError::RateLimitExhausted
                             );
                             tokio::select! {
                                 () = tokio::time::sleep(self.timings.broadcast_cadence) => {}

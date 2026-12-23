@@ -4,6 +4,7 @@ pub(crate) enum FetchFailure {
     Cancelled,
     QuotaExhausted,
     ChatEnded,
+    LocallyThrottled { retry_after: Option<Duration> },
     Failed(PlatformError),
 }
 
@@ -89,6 +90,7 @@ pub(crate) async fn fetch_chat_page(
             LIVE_CHAT_ENDED_STATUS,
             LIVE_CHAT_ENDED_REASON,
         ))
+        .without_limiter_wait()
         .cancel_on(cancel.clone());
     if let Some(pt) = page_token {
         request = request.query("pageToken", pt);
@@ -100,6 +102,9 @@ pub(crate) async fn fetch_chat_page(
             .map_err(|e| FetchFailure::Failed(malformed(e)))?,
         Err(error) if error.forbidden_with_reason(LIVE_CHAT_ENDED_REASON) => {
             return Err(FetchFailure::ChatEnded);
+        }
+        Err(DataApiError::Gateway(GatewayFailure::BudgetExhausted { retry_after })) => {
+            return Err(FetchFailure::LocallyThrottled { retry_after });
         }
         Err(error) => return Err(error.into()),
     };

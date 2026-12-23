@@ -12,8 +12,23 @@ pub(crate) struct ChatSession<'a> {
 
 impl ChatSession<'_> {
     pub(crate) fn broadcast_moved_on(&self) -> bool {
-        !matches!(
-            &*self.checked_chat.borrow(),
+        !self.holds_open(&self.checked_chat.borrow())
+    }
+
+    pub(crate) async fn until_broadcast_moved_on(&self) {
+        let mut checked_chat = self.checked_chat.clone();
+        if checked_chat
+            .wait_for(|checked| !self.holds_open(checked))
+            .await
+            .is_err()
+        {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    fn holds_open(&self, checked: &CheckedChat) -> bool {
+        matches!(
+            checked,
             CheckedChat::Open { live_chat_id } if live_chat_id == self.live_chat_id
         )
     }

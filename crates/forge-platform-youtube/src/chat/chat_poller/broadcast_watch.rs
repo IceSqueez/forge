@@ -108,7 +108,9 @@ impl YouTubeChatPoller {
                     );
                     self.note_check_failure(watch);
                 }
-                Err(FetchFailure::ChatEnded) => self.note_check_failure(watch),
+                Err(FetchFailure::ChatEnded | FetchFailure::LocallyThrottled { .. }) => {
+                    self.note_check_failure(watch);
+                }
                 Err(FetchFailure::Failed(error)) => {
                     tracing::warn!(
                         "broadcast check failed: {}",

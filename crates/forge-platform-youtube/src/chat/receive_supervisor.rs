@@ -140,6 +140,9 @@ impl ChatTransports for LiveTransports {
                 FetchFailure::Cancelled => StreamOutcome::Cancelled,
                 FetchFailure::QuotaExhausted => StreamOutcome::QuotaExhausted,
                 FetchFailure::ChatEnded => StreamOutcome::ChatEnded,
+                FetchFailure::LocallyThrottled { retry_after } => StreamOutcome::RateLimited {
+                    retry_after: retry_after.unwrap_or(DEFAULT_RETRY_AFTER),
+                },
                 FetchFailure::Failed(error) => outcome_of(error),
             })
     }
@@ -348,10 +351,9 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
         session: &mut ChatSession<'_>,
         poll_token: &mut Option<String>,
     ) -> Step {
-        let cancel = session.cancel;
         let polled = self
             .transports
-            .poll_page(session.live_chat_id, poll_token.as_deref(), cancel)
+            .poll_page(session.live_chat_id, poll_token.as_deref(), session.cancel)
             .await;
         let page = match polled {
             Ok(page) => page,
@@ -366,7 +368,7 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
         let wait =
             Duration::from_millis(page.polling_interval_millis).max(self.poll_floor(poller).await);
         *poll_token = page.next_page_token;
-        pause(wait, cancel).await
+        pause_in_session(wait, session).await
     }
 
     async fn route(
@@ -379,7 +381,7 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
         match outcome {
             StreamOutcome::Closed => {
                 self.note_success(session);
-                pause(self.reconnect_pause(poller).await, cancel).await
+                pause_in_session(self.reconnect_pause(poller).await, session).await
             }
             StreamOutcome::Cancelled => Step::Exit(ReceiveExit::Stop),
             StreamOutcome::ChatEnded => {
@@ -398,7 +400,7 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
                     retry_after_secs = retry_after.as_secs(),
                     "youtube chat receive throttled"
                 );
-                pause(retry_after, cancel).await
+                pause_in_session(retry_after, session).await
             }
             StreamOutcome::Unauthorized => {
                 if self.token_refreshed {
@@ -442,7 +444,7 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
                 self.enter_polling();
             }
         }
-        pause(self.backoff.next_delay(), session.cancel).await
+        pause_in_session(self.backoff.next_delay(), session).await
     }
 
     async fn wait_for_quota_reset(&mut self, cancel: &CancellationToken) -> Step {
@@ -459,6 +461,15 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
             Step::Continue => Step::Exit(ReceiveExit::Resolve),
             exit => exit,
         }
+    }
+}
+
+async fn pause_in_session(duration: Duration, session: &ChatSession<'_>) -> Step {
+    tokio::select! {
+        biased;
+        () = session.cancel.cancelled() => Step::Exit(ReceiveExit::Stop),
+        () = session.until_broadcast_moved_on() => Step::Exit(ReceiveExit::Resolve),
+        () = tokio::time::sleep(duration) => Step::Continue,
     }
 }
 

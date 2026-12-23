@@ -5,13 +5,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use forge_audience_state::TwitchEmoteLexicon;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
 use forge_registry::{CancelSignal, SubActionRegistry};
 use forge_runtime::{
     DonationIngest, RuntimeWiring, SpeakDispatcher, SpeakQueueControl, SpeechPorts, SpeechRequest,
-    TwitchEmoteLexicon, VoiceAliasWriter, VoiceDescriptor, register_donation_sub_actions,
-    register_latest_sub_actions, register_speech_sub_actions,
+    VoiceAliasWriter, VoiceDescriptor, register_donation_sub_actions, register_latest_sub_actions,
+    register_speech_sub_actions,
 };
 use forge_storage::{DataProvider, MockDonationRepo};
 use forge_types::{LatestScope, LatestValue, LatestValueReader, MessageRef, Shared};

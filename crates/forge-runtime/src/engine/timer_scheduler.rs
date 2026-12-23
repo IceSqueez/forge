@@ -273,9 +273,9 @@ mod tests {
     use tokio::sync::mpsc::UnboundedSender;
 
     use super::*;
-    use crate::chat::live_viewers::{LiveViewerAggregatorHandle, spawn_live_viewer_aggregator};
-    use crate::chat::stream_live::spawn_stream_live_signal;
     use crate::test_support::channel_viewer_source;
+    use forge_audience_state::spawn_stream_live_signal;
+    use forge_audience_state::{LiveViewerAggregatorHandle, spawn_live_viewer_aggregator};
     use forge_bus::NullEventLogRepo;
 
     const MINUTE: Duration = Duration::from_secs(60);

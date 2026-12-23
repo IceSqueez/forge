@@ -576,7 +576,7 @@ mod tests {
         register_speech_sub_actions(
             &mut reg,
             SpeechPorts::from_shared(RecordingDispatcher::ok()),
-            crate::TwitchEmoteLexicon::default(),
+            forge_audience_state::TwitchEmoteLexicon::default(),
         )
         .unwrap();
         reg

@@ -826,8 +826,8 @@ mod tests {
             Arc::new(forge_bus::NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
         );
-        let lexicon = forge_runtime::TwitchEmoteLexicon::default();
-        forge_runtime::spawn_twitch_emote_learning(
+        let lexicon = forge_audience_state::TwitchEmoteLexicon::default();
+        forge_audience_state::spawn_twitch_emote_learning(
             &bus,
             lexicon.clone(),
             &forge_net::TaskOwner::new(),

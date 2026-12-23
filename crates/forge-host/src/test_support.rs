@@ -1430,7 +1430,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
     forge_runtime::register_speech_sub_actions(
         &mut *sub_actions,
         forge_runtime::SpeechPorts::from_shared(Arc::new(SilentSpeaker)),
-        forge_runtime::TwitchEmoteLexicon::default(),
+        forge_audience_state::TwitchEmoteLexicon::default(),
     )
     .unwrap();
     forge_runtime::register_donation_sub_actions(

@@ -348,3 +348,567 @@ fn settled_echo_grace(platform: PlatformId) -> Duration {
         PlatformId::YouTube => POLLED_ECHO_GRACE,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VIEWER: EchoSpeaker = EchoSpeaker {
+        broadcaster: false,
+        connected_bot: false,
+        bot_badge: false,
+    };
+    const BROADCASTER: EchoSpeaker = EchoSpeaker {
+        broadcaster: true,
+        ..VIEWER
+    };
+    const CONNECTED_BOT: EchoSpeaker = EchoSpeaker {
+        connected_bot: true,
+        bot_badge: true,
+        ..VIEWER
+    };
+    const BADGED_BOT: EchoSpeaker = EchoSpeaker {
+        bot_badge: true,
+        ..VIEWER
+    };
+    const SENT: &str = "!scene ending";
+    const OTHER: &str = "!uptime";
+    const PAST_ECHO_WINDOW: u64 = 301;
+    const IN_FLIGHT_LIMIT: u64 = 320;
+
+    struct Rig {
+        sends: OwnChatSends,
+        start: Instant,
+        platform: PlatformId,
+    }
+
+    impl Rig {
+        fn on(platform: PlatformId) -> Self {
+            Self {
+                sends: OwnChatSends::default(),
+                start: Instant::now(),
+                platform,
+            }
+        }
+
+        fn at(&self, secs: u64) -> Instant {
+            self.start + Duration::from_secs(secs)
+        }
+
+        fn send(&mut self, message: &str, sender: Option<SenderRole>) -> EventId {
+            let origin = EventId::new();
+            self.sends
+                .record(self.platform, origin, message, sender, self.start);
+            origin
+        }
+
+        fn attempt(
+            &mut self,
+            request: Option<EventId>,
+            message: &str,
+            sender: Option<SenderRole>,
+            secs: u64,
+        ) {
+            let origin = match request {
+                Some(request) => AttemptOrigin::Routed { request },
+                None => AttemptOrigin::Direct {
+                    attempt: EventId::new(),
+                },
+            };
+            let now = self.at(secs);
+            self.sends
+                .attempted(self.platform, origin, message, sender, now);
+        }
+
+        fn deliver(&mut self, origin: EventId, message_id: Option<&str>, secs: u64) {
+            let now = self.at(secs);
+            self.sends.delivered(
+                self.platform,
+                origin,
+                message_id.map(str::to_owned),
+                None,
+                now,
+            );
+        }
+
+        fn judge_id(
+            &mut self,
+            message_id: &str,
+            text: &str,
+            speaker: EchoSpeaker,
+            secs: u64,
+        ) -> EchoVerdict {
+            let segments = [ChatSegment::Text {
+                text: text.to_owned(),
+            }];
+            let line = ChatLine {
+                message_id,
+                segments: &segments,
+                speaker,
+            };
+            let now = self.at(secs);
+            self.sends.judge(self.platform, &line, now)
+        }
+
+        fn judge(&mut self, text: &str, speaker: EchoSpeaker, secs: u64) -> EchoVerdict {
+            self.judge_id("echo-id", text, speaker, secs)
+        }
+    }
+
+    fn grace_of(platform: PlatformId) -> u64 {
+        match platform {
+            PlatformId::Twitch | PlatformId::Kick => 105,
+            PlatformId::YouTube => 145,
+        }
+    }
+
+    #[test]
+    fn an_echo_carrying_the_delivered_message_id_is_claimed_once_whoever_it_seems_to_come_from() {
+        for platform in PlatformId::ALL {
+            let mut rig = Rig::on(platform);
+            let origin = rig.send(SENT, Some(SenderRole::Bot));
+            rig.deliver(origin, Some("sent-1"), 0);
+
+            let first = rig.judge_id("sent-1", "rewritten by the platform", VIEWER, 1);
+            let second = rig.judge_id("sent-1", "rewritten by the platform", VIEWER, 2);
+
+            assert_eq!(
+                (first, second),
+                (EchoVerdict::Claimed, EchoVerdict::Unrelated),
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_send_delivered_with_an_id_closes_to_text_on_twitch_and_youtube_but_not_on_kick() {
+        for (platform, verdict) in [
+            (PlatformId::Twitch, EchoVerdict::Unrelated),
+            (PlatformId::YouTube, EchoVerdict::Unrelated),
+            (PlatformId::Kick, EchoVerdict::Claimed),
+        ] {
+            let mut rig = Rig::on(platform);
+            let origin = rig.send(SENT, None);
+            rig.deliver(origin, Some("sent-1"), 0);
+
+            assert_eq!(rig.judge(SENT, BROADCASTER, 1), verdict, "{platform:?}");
+        }
+    }
+
+    #[test]
+    fn a_same_text_line_claims_only_when_its_speaker_could_have_sent_the_role_on_record() {
+        for (sender, speaker, verdict) in [
+            (None, BROADCASTER, EchoVerdict::Claimed),
+            (
+                Some(SenderRole::Streamer),
+                BROADCASTER,
+                EchoVerdict::Claimed,
+            ),
+            (Some(SenderRole::Bot), BROADCASTER, EchoVerdict::Possible),
+            (None, CONNECTED_BOT, EchoVerdict::Claimed),
+            (Some(SenderRole::Bot), CONNECTED_BOT, EchoVerdict::Claimed),
+            (
+                Some(SenderRole::Streamer),
+                CONNECTED_BOT,
+                EchoVerdict::Possible,
+            ),
+            (Some(SenderRole::Bot), BADGED_BOT, EchoVerdict::Possible),
+            (None, VIEWER, EchoVerdict::Possible),
+        ] {
+            let mut rig = Rig::on(PlatformId::Twitch);
+            rig.send(SENT, sender);
+
+            assert_eq!(
+                rig.judge(SENT, speaker, 1),
+                verdict,
+                "{sender:?} {speaker:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn where_the_connected_bot_is_not_flagged_a_bot_badge_claims_only_a_bot_send() {
+        for platform in [PlatformId::Kick, PlatformId::YouTube] {
+            for (sender, verdict) in [
+                (Some(SenderRole::Bot), EchoVerdict::Claimed),
+                (Some(SenderRole::Streamer), EchoVerdict::Possible),
+                (None, EchoVerdict::Possible),
+            ] {
+                let mut rig = Rig::on(platform);
+                rig.send(SENT, sender);
+
+                assert_eq!(
+                    rig.judge(SENT, BADGED_BOT, 1),
+                    verdict,
+                    "{platform:?} {sender:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_badge_only_echo_keeps_the_bot_send_for_later_copies_but_ends_its_role_demotion() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        rig.send(SENT, Some(SenderRole::Bot));
+        let before = rig.judge(OTHER, BROADCASTER, 1);
+
+        let verdicts = (
+            rig.judge(SENT, BADGED_BOT, 2),
+            rig.judge(SENT, BADGED_BOT, 3),
+            rig.judge(OTHER, BROADCASTER, 4),
+            rig.judge(SENT, VIEWER, 5),
+        );
+
+        assert_eq!(
+            (before, verdicts),
+            (
+                EchoVerdict::Concurrent,
+                (
+                    EchoVerdict::Claimed,
+                    EchoVerdict::Claimed,
+                    EchoVerdict::Unrelated,
+                    EchoVerdict::Possible
+                )
+            )
+        );
+    }
+
+    #[test]
+    fn a_line_that_cannot_claim_leaves_the_send_open_for_its_real_echo() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        rig.send(SENT, Some(SenderRole::Streamer));
+
+        let viewer = rig.judge(SENT, VIEWER, 1);
+        let echo = rig.judge(SENT, BROADCASTER, 2);
+        let after = rig.judge(SENT, BROADCASTER, 3);
+
+        assert_eq!(
+            (viewer, echo, after),
+            (
+                EchoVerdict::Possible,
+                EchoVerdict::Claimed,
+                EchoVerdict::Unrelated
+            )
+        );
+    }
+
+    #[test]
+    fn a_settled_send_demotes_by_role_only_until_its_platform_grace_runs_out() {
+        for platform in PlatformId::ALL {
+            let grace = grace_of(platform);
+            for (sender, within) in [
+                (None, EchoVerdict::Possible),
+                (Some(SenderRole::Bot), EchoVerdict::Concurrent),
+            ] {
+                let mut rig = Rig::on(platform);
+                let origin = rig.send(SENT, sender);
+                rig.deliver(origin, None, 10);
+
+                let verdicts = (
+                    rig.judge(OTHER, BROADCASTER, 10 + grace),
+                    rig.judge(OTHER, BROADCASTER, 10 + grace + 1),
+                );
+
+                assert_eq!(
+                    verdicts,
+                    (within, EchoVerdict::Unrelated),
+                    "{platform:?} {sender:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_queued_send_stays_due_for_the_whole_echo_window() {
+        let mut rig = Rig::on(PlatformId::Twitch);
+        rig.send(SENT, None);
+
+        let verdicts = (
+            rig.judge(OTHER, BROADCASTER, 300),
+            rig.judge(OTHER, BROADCASTER, 301),
+        );
+
+        assert_eq!(verdicts, (EchoVerdict::Possible, EchoVerdict::Unrelated));
+    }
+
+    #[test]
+    fn an_unconfirmed_send_starts_the_grace_but_stays_claimable_by_its_text() {
+        let mut rig = Rig::on(PlatformId::Twitch);
+        let origin = rig.send(SENT, None);
+        let settled = rig.at(5);
+        rig.sends.unconfirmed(PlatformId::Twitch, origin, settled);
+
+        let verdicts = (
+            rig.judge(OTHER, BROADCASTER, 5 + grace_of(PlatformId::Twitch) + 1),
+            rig.judge(SENT, BROADCASTER, 299),
+        );
+
+        assert_eq!(verdicts, (EchoVerdict::Unrelated, EchoVerdict::Claimed));
+    }
+
+    #[test]
+    fn a_matching_text_marks_a_line_possible_for_the_whole_echo_window() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let origin = rig.send(SENT, Some(SenderRole::Bot));
+        rig.deliver(origin, None, 0);
+
+        let verdicts = (rig.judge(SENT, VIEWER, 300), rig.judge(SENT, VIEWER, 301));
+
+        assert_eq!(verdicts, (EchoVerdict::Possible, EchoVerdict::Unrelated));
+    }
+
+    #[test]
+    fn a_send_the_platform_never_delivered_is_forgotten() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let origin = rig.send(SENT, None);
+
+        rig.sends.abandon(PlatformId::Kick, origin);
+
+        assert_eq!(rig.judge(SENT, BROADCASTER, 1), EchoVerdict::Unrelated);
+    }
+
+    #[test]
+    fn the_oldest_send_makes_room_once_a_platform_holds_its_limit() {
+        for (sends, oldest_kept) in [(256, true), (257, false)] {
+            let mut rig = Rig::on(PlatformId::Kick);
+            for index in 0..sends {
+                rig.send(&format!("line {index}"), None);
+            }
+
+            let oldest = rig.judge("line 0", VIEWER, 1);
+
+            assert_eq!(
+                oldest == EchoVerdict::Possible,
+                oldest_kept,
+                "{sends} sends"
+            );
+        }
+    }
+
+    #[test]
+    fn a_blank_send_and_a_send_on_another_platform_leave_nothing_open() {
+        let mut rig = Rig::on(PlatformId::Twitch);
+        rig.send(" \t ", None);
+        rig.sends
+            .record(PlatformId::Kick, EventId::new(), SENT, None, rig.start);
+
+        assert_eq!(rig.judge(SENT, BROADCASTER, 1), EchoVerdict::Unrelated);
+    }
+
+    #[test]
+    fn an_attempt_promotes_its_queued_request_instead_of_opening_a_second_send() {
+        for attempted_at in [0, PAST_ECHO_WINDOW + 1] {
+            let mut rig = Rig::on(PlatformId::Kick);
+            let request = rig.send(SENT, None);
+            rig.attempt(Some(request), SENT, None, attempted_at);
+            rig.deliver(request, None, attempted_at + 10);
+
+            let after_window = rig.judge(SENT, VIEWER, attempted_at + 10 + PAST_ECHO_WINDOW);
+
+            assert_eq!(after_window, EchoVerdict::Unrelated, "{attempted_at} s");
+        }
+    }
+
+    #[test]
+    fn a_promoted_request_takes_the_role_its_attempt_reports() {
+        let mut rig = Rig::on(PlatformId::Twitch);
+        let request = rig.send(SENT, None);
+        rig.attempt(Some(request), SENT, Some(SenderRole::Bot), 1);
+
+        assert_eq!(rig.judge(SENT, BROADCASTER, 2), EchoVerdict::Possible);
+    }
+
+    #[test]
+    fn an_in_flight_send_stays_due_until_the_send_request_ceiling_passes_the_echo_window() {
+        for (wait, verdict) in [
+            (IN_FLIGHT_LIMIT, EchoVerdict::Claimed),
+            (IN_FLIGHT_LIMIT + 1, EchoVerdict::Unrelated),
+        ] {
+            let mut rig = Rig::on(PlatformId::Kick);
+            let request = rig.send(SENT, None);
+            rig.attempt(Some(request), SENT, None, 10);
+
+            assert_eq!(rig.judge(SENT, BROADCASTER, 10 + wait), verdict, "{wait} s");
+        }
+    }
+
+    #[test]
+    fn an_in_flight_send_past_its_ceiling_returns_when_its_outcome_arrives() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let request = rig.send(SENT, None);
+        rig.attempt(Some(request), SENT, None, 0);
+        rig.judge(OTHER, BROADCASTER, IN_FLIGHT_LIMIT + 1);
+
+        rig.deliver(request, None, IN_FLIGHT_LIMIT + 2);
+
+        assert_eq!(
+            rig.judge(SENT, BROADCASTER, IN_FLIGHT_LIMIT + 3),
+            EchoVerdict::Claimed
+        );
+    }
+
+    #[test]
+    fn a_direct_attempt_is_settled_by_its_own_outcome_and_leaves_a_queued_request_alone() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        rig.send(SENT, None);
+        let direct = EventId::new();
+        let now = rig.at(0);
+        rig.sends.attempted(
+            PlatformId::Kick,
+            AttemptOrigin::Direct { attempt: direct },
+            SENT,
+            None,
+            now,
+        );
+        rig.deliver(direct, None, 10);
+
+        assert_eq!(
+            rig.judge(SENT, VIEWER, 10 + PAST_ECHO_WINDOW),
+            EchoVerdict::Unrelated
+        );
+    }
+
+    #[test]
+    fn an_attempt_with_other_text_than_its_request_opens_its_own_send() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let request = rig.send(SENT, None);
+        rig.attempt(Some(request), OTHER, None, 0);
+
+        let verdicts = (
+            rig.judge(OTHER, BROADCASTER, 1),
+            rig.judge(SENT, BROADCASTER, 2),
+        );
+
+        assert_eq!(verdicts, (EchoVerdict::Claimed, EchoVerdict::Claimed));
+    }
+
+    #[test]
+    fn an_attempt_for_a_request_never_seen_is_settled_by_the_outcome_of_that_request() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let request = EventId::new();
+        rig.attempt(Some(request), SENT, None, 0);
+        rig.deliver(request, None, 10);
+
+        assert_eq!(
+            rig.judge(SENT, VIEWER, 10 + PAST_ECHO_WINDOW),
+            EchoVerdict::Unrelated
+        );
+    }
+
+    #[test]
+    fn an_attempt_for_a_request_never_seen_is_closed_when_that_request_is_not_delivered() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let request = EventId::new();
+        rig.attempt(Some(request), SENT, None, 0);
+
+        rig.sends.abandon(PlatformId::Kick, request);
+
+        assert_eq!(rig.judge(SENT, BROADCASTER, 1), EchoVerdict::Unrelated);
+    }
+
+    #[test]
+    fn a_request_queued_past_the_echo_window_is_claimed_once_its_outcome_arrives() {
+        for unconfirmed in [false, true] {
+            let mut rig = Rig::on(PlatformId::Kick);
+            let request = rig.send(SENT, None);
+            let parked = rig.judge(SENT, BROADCASTER, PAST_ECHO_WINDOW);
+            let outcome_at = PAST_ECHO_WINDOW + 100;
+            if unconfirmed {
+                let now = rig.at(outcome_at);
+                rig.sends.unconfirmed(PlatformId::Kick, request, now);
+            } else {
+                rig.deliver(request, None, outcome_at);
+            }
+
+            let echo = rig.judge(SENT, BROADCASTER, outcome_at + 1);
+
+            assert_eq!(
+                (parked, echo),
+                (EchoVerdict::Unrelated, EchoVerdict::Claimed),
+                "unconfirmed {unconfirmed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_request_attempted_after_its_echo_window_is_closed_when_not_delivered() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let request = rig.send(SENT, None);
+        rig.attempt(Some(request), SENT, None, PAST_ECHO_WINDOW + 1);
+
+        rig.sends.abandon(PlatformId::Kick, request);
+
+        assert_eq!(
+            rig.judge(SENT, BROADCASTER, PAST_ECHO_WINDOW + 2),
+            EchoVerdict::Unrelated
+        );
+    }
+
+    #[test]
+    fn a_parked_request_the_platform_never_delivered_cannot_return() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let request = rig.send(SENT, None);
+        rig.judge(SENT, BROADCASTER, PAST_ECHO_WINDOW);
+
+        rig.sends.abandon(PlatformId::Kick, request);
+        rig.deliver(request, None, PAST_ECHO_WINDOW + 1);
+
+        assert_eq!(
+            rig.judge(SENT, BROADCASTER, PAST_ECHO_WINDOW + 2),
+            EchoVerdict::Unrelated
+        );
+    }
+
+    #[test]
+    fn a_full_platform_drops_its_oldest_settled_send_before_any_unsettled_one() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let origins: Vec<EventId> = (0..256)
+            .map(|index| rig.send(&format!("line {index}"), None))
+            .collect();
+        rig.deliver(origins[5], None, 0);
+        rig.deliver(origins[9], None, 0);
+
+        rig.send("line 256", None);
+
+        assert_eq!(
+            (
+                rig.judge("line 0", VIEWER, 1),
+                rig.judge("line 5", VIEWER, 1),
+                rig.judge("line 9", VIEWER, 1),
+            ),
+            (
+                EchoVerdict::Possible,
+                EchoVerdict::Unrelated,
+                EchoVerdict::Possible
+            )
+        );
+    }
+
+    #[test]
+    fn an_unsettled_send_pushed_out_of_a_full_platform_returns_on_its_outcome() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let oldest = rig.send("line 0", None);
+        for index in 1..=256 {
+            rig.send(&format!("line {index}"), None);
+        }
+
+        rig.deliver(oldest, None, 1);
+
+        assert_eq!(rig.judge("line 0", BROADCASTER, 2), EchoVerdict::Claimed);
+    }
+
+    #[test]
+    fn parked_sends_past_the_platform_limit_forget_the_oldest() {
+        let mut rig = Rig::on(PlatformId::Kick);
+        let origins: Vec<EventId> = (0..513)
+            .map(|index| rig.send(&format!("line {index}"), None))
+            .collect();
+
+        let returned = [0, 1].map(|index| {
+            rig.deliver(origins[index], None, 1);
+            rig.judge(&format!("line {index}"), VIEWER, 2)
+        });
+
+        assert_eq!(returned, [EchoVerdict::Unrelated, EchoVerdict::Possible]);
+    }
+}

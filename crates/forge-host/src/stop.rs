@@ -264,14 +264,14 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use forge_audience_state::{spawn_live_viewer_aggregator, spawn_stream_live_signal};
     use forge_events::{Event, EventSource};
     use forge_registry::{SubActionRegistry, TriggerRegistry};
     use forge_runtime::TIMER_TICK_KIND;
     use forge_runtime::{
         ActionCancelRegistry, Catalog, CatchUpSettle, EngineError, EngineTunables, HandOff,
-        QueueScheduler, ScheduledRunsParts, spawn_action_engine, spawn_live_viewer_aggregator,
-        spawn_scheduled_runs, spawn_stream_live_signal, spawn_timer_scheduler,
-        spawn_trigger_evaluator,
+        QueueScheduler, ScheduledRunsParts, spawn_action_engine, spawn_scheduled_runs,
+        spawn_timer_scheduler, spawn_trigger_evaluator,
     };
     use forge_storage::MockActionRepo;
     use forge_storage::MockHistoryRepo;

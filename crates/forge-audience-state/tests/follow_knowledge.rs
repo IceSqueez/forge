@@ -7,15 +7,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_audience_state::{
+    FollowKnowledgeChanges, FollowKnowledgeHandle, FollowKnowledgeParts, spawn_follow_knowledge,
+};
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource};
 use forge_platform_core::{FollowLookup, FollowStatus};
 use forge_registry::{
     ActorRole, ActorSlot, CanonicalVariable, ChatEventKind, EventFilter, KindPlatformContract,
     TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerRegistry,
-};
-use forge_runtime::{
-    FollowKnowledgeChanges, FollowKnowledgeHandle, FollowKnowledgeParts, spawn_follow_knowledge,
 };
 use forge_storage::{
     DataProvider, EventLogRepo, FollowKnowledgeEntry, FollowKnowledgeKey, FollowKnowledgeRepo,

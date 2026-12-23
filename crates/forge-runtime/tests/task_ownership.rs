@@ -1,13 +1,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_audience_state::{
+    TwitchEmoteLexicon, spawn_live_viewer_aggregator, spawn_stream_live_signal,
+    spawn_twitch_emote_learning,
+};
 use forge_bus::{EventBus, NullEventLogRepo, spawn_event_log_bridge};
 use forge_net::{TaskOwner, TaskShutdown};
 use forge_platform_core::{LiveViewerSource, StreamOutputSignal, ViewerReportStream};
-use forge_runtime::{
-    NotificationPreferences, TwitchEmoteLexicon, spawn_live_viewer_aggregator,
-    spawn_notification_policy, spawn_stream_live_signal, spawn_twitch_emote_learning,
-};
+use forge_runtime::{NotificationPreferences, spawn_notification_policy};
 use forge_types::PlatformId;
 
 const GRACE: Duration = Duration::from_secs(1);

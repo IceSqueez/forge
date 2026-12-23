@@ -281,7 +281,7 @@ mod tests {
             backend.settings_repo(),
             forge_runtime::IntegrationGate::new(),
             Arc::new(crate::integrations::BuiltinRegistry::default()),
-            forge_runtime::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
+            forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
         )
     }
 

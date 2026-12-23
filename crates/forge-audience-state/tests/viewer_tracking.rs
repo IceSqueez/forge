@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use forge_audience_state::spawn_viewer_tracker;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::{Event, EventSource};
-use forge_runtime::spawn_viewer_tracker;
 use forge_storage::MockViewerRepo;
 use forge_types::PlatformId;
 use tokio::sync::mpsc;

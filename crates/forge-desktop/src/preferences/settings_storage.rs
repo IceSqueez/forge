@@ -754,9 +754,9 @@ fn parse_history_retention_days(raw: &str) -> Option<u32> {
 mod tests {
     use std::sync::Arc;
 
+    use forge_audience_state::spawn_chat_history_persistence;
     use forge_bus::EventBus;
     use forge_events::{Event, EventSource};
-    use forge_runtime::spawn_chat_history_persistence;
     use forge_storage::MockChatHistoryRepo;
     use forge_storage::{
         DataProvider, chat_history_per_viewer_limit, set_action_history_retention_days,

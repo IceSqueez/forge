@@ -66,3 +66,72 @@ fn viewer_message(event: &Event) -> Option<ViewerMessage> {
         username: viewer.name,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forge_events::{Event, EventSource};
+    use forge_storage::MockViewerRepo;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use forge_bus::{BusTunables, NullEventLogRepo};
+
+    const OBSERVER_CAPACITY: usize = 16;
+    const BURST: usize = OBSERVER_CAPACITY * 4;
+    const RECORD_TIMEOUT: Duration = Duration::from_secs(30);
+
+    fn chat_message(login: &str) -> Event {
+        Event::new(
+            EventSource::Twitch,
+            "twitch.channel.chat.message",
+            serde_json::json!({ (ChatViewer::KEY): { "id": login, "name": login } }),
+        )
+    }
+
+    #[tokio::test]
+    async fn the_tracker_records_every_message_of_a_burst_larger_than_the_observer_buffer() {
+        let (recorded_tx, mut recorded) = mpsc::unbounded_channel();
+        let mut repo = MockViewerRepo::new();
+        repo.expect_record_messages().returning(move |messages| {
+            for message in messages {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the receiver may already be gone"
+                )]
+                let _ = recorded_tx.send(message.username.clone());
+            }
+            Ok(())
+        });
+        let config = BusTunables {
+            bus_observer_capacity: OBSERVER_CAPACITY,
+            ..BusTunables::default()
+        };
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig {
+                config,
+                ..forge_bus::EventBusConfig::default()
+            },
+        );
+        spawn_viewer_tracker(Arc::clone(&bus), Arc::new(repo));
+
+        let logins: Vec<String> = (0..BURST).map(|i| format!("viewer-{i}")).collect();
+        for login in &logins {
+            bus.publish(chat_message(login));
+        }
+
+        let mut seen = Vec::with_capacity(BURST);
+        while seen.len() < BURST {
+            match tokio::time::timeout(RECORD_TIMEOUT, recorded.recv()).await {
+                Ok(Some(login)) => seen.push(login),
+                _ => break,
+            }
+        }
+        assert_eq!(
+            seen, logins,
+            "the tracker is a lossless consumer; a burst must not cost it any viewer"
+        );
+    }
+}

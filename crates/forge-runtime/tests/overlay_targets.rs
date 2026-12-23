@@ -5,13 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use forge_registry::SubActionRegistry;
-use forge_runtime::ActionsService;
+use forge_runtime::OverlayWiringService;
 use forge_runtime::{
     OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlaySendTarget, feeds_overlay,
     overlay_send_targets,
 };
 use forge_storage::MockActionRepo;
-use forge_storage::MockHistoryRepo;
 use forge_storage::MockQueueRepo;
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::OverlayId;
@@ -381,7 +380,7 @@ const DIRECT: &str = "feeds the overlay directly";
 const NESTED: &str = "feeds the overlay from a branch";
 const SHUT_OFF: &str = "feeds the overlay while switched off";
 
-fn service_over(seed: Vec<(Action, Vec<TriggerInstance>)>) -> ActionsService {
+fn service_over(seed: Vec<(Action, Vec<TriggerInstance>)>) -> OverlayWiringService {
     let actions: Vec<Action> = seed.iter().map(|(action, _)| action.clone()).collect();
     let triggers: HashMap<ActionId, Vec<TriggerInstance>> = seed
         .into_iter()
@@ -402,15 +401,14 @@ fn service_over(seed: Vec<(Action, Vec<TriggerInstance>)>) -> ActionsService {
         .expect_list_for_action()
         .returning(move |id| Ok(triggers.get(&id).cloned().unwrap_or_default()));
 
-    ActionsService::new(
+    OverlayWiringService::new(
         Arc::new(action_repo),
         Arc::new(MockQueueRepo::new()),
-        Arc::new(MockHistoryRepo::new()),
         Arc::new(trigger_repo),
     )
 }
 
-fn seeded_service() -> ActionsService {
+fn seeded_service() -> OverlayWiringService {
     service_over(vec![
         (
             action(DIRECT, true, vec![send(OVERLAY, true)]),

@@ -723,6 +723,11 @@ mod tests {
                 Arc::new(MockHistoryRepo::new()),
                 Arc::new(MockTriggerInstanceRepo::new()),
             )),
+            wiring: Arc::new(OverlayWiringService::new(
+                Arc::new(MockActionRepo::new()),
+                Arc::new(MockQueueRepo::new()),
+                Arc::new(MockTriggerInstanceRepo::new()),
+            )),
             queues: Arc::new(MockQueueRepo::new()),
             triggers: Arc::new(trigger_registry(vec![
                 StubTrigger::new(
@@ -952,10 +957,9 @@ mod tests {
                 concurrency: std::num::NonZeroU32::MIN,
             }))
         });
-        let service = ActionsService::new(
+        let service = OverlayWiringService::new(
             Arc::new(MockActionRepo::new()),
             Arc::new(queues),
-            Arc::new(MockHistoryRepo::new()),
             Arc::new(MockTriggerInstanceRepo::new()),
         );
         let triggers = trigger_registry(vec![StubTrigger::new(

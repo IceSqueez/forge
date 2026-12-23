@@ -13,9 +13,9 @@ use forge_registry::{
     TriggerKindDescriptor, TriggerVariables,
 };
 use forge_runtime::{
-    ActionsService, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayWiringError,
-    OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords,
-    OverlayWiringRefusal, OverlayWiringRequest, PlannedTrigger, WAIT_KIND_ID, WAIT_MS_KEY,
+    OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayWiringError, OverlayWiringOutcome,
+    OverlayWiringPlan, OverlayWiringPreview, OverlayWiringRecords, OverlayWiringRefusal,
+    OverlayWiringRequest, OverlayWiringService, PlannedTrigger, WAIT_KIND_ID, WAIT_MS_KEY,
     WiringTarget,
 };
 use forge_storage::{DataProvider, OverlayDefinition};
@@ -79,7 +79,7 @@ impl TriggerKindDescriptor for StubTrigger {
 
 struct Stored {
     provider: Arc<dyn DataProvider>,
-    service: ActionsService,
+    service: OverlayWiringService,
     steps: Arc<SubActionRegistry>,
     overlay: OverlayDefinition,
     _media_root: tempfile::TempDir,
@@ -95,10 +95,9 @@ async fn stored() -> Stored {
     .await
     .expect("an in-memory backend");
     let provider: Arc<dyn DataProvider> = Arc::new(backend);
-    let service = ActionsService::new(
+    let service = OverlayWiringService::new(
         provider.action_repo(),
         provider.queue_repo(),
-        provider.history_repo(),
         provider.trigger_instance_repo(),
     );
     Stored {

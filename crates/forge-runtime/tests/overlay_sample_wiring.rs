@@ -19,14 +19,13 @@ use forge_registry::{
     CancelSignal, EventFilter, KindPlatformContract, SubActionRegistry, TriggerCatalogEntry,
     TriggerCategory, TriggerKindDescriptor, TriggerRegistry, TriggerVariables,
 };
-use forge_runtime::ActionsService;
+use forge_runtime::OverlayWiringService;
 use forge_runtime::{
     EventBus, NullEventLogRepo, OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayDispatch,
     OverlayFrameSink, OverlayReceivers, OverlaySampleSource, OverlaySamples, OverlayServiceHandle,
     OverlayServiceParts, ShowSpeaker, ShowSpeech, SpeechStartSignal,
 };
 use forge_storage::MockActionRepo;
-use forge_storage::MockHistoryRepo;
 use forge_storage::MockQueueRepo;
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::settings::core_settings;
@@ -267,7 +266,7 @@ fn feeding_action() -> (Action, Vec<TriggerInstance>) {
     (action, vec![instance])
 }
 
-fn actions_service(catalog: Catalog) -> Arc<ActionsService> {
+fn wiring_service(catalog: Catalog) -> Arc<OverlayWiringService> {
     let (action, instances) = feeding_action();
     let listed = match catalog {
         Catalog::FeedsTheOverlay => vec![action.clone()],
@@ -292,10 +291,9 @@ fn actions_service(catalog: Catalog) -> Arc<ActionsService> {
         .expect_list_for_action()
         .returning(move |id| Ok(linked.get(&id).cloned().unwrap_or_default()));
 
-    Arc::new(ActionsService::new(
+    Arc::new(OverlayWiringService::new(
         Arc::new(action_repo),
         Arc::new(MockQueueRepo::new()),
-        Arc::new(MockHistoryRepo::new()),
         Arc::new(trigger_repo),
     ))
 }
@@ -342,7 +340,7 @@ fn wired(catalog: Catalog) -> Wired {
         latest: None,
     });
     let samples = Arc::new(OverlaySamples::new(
-        actions_service(catalog),
+        wiring_service(catalog),
         sub_actions(),
         triggers(),
         forge_runtime::DateNamesHandle::default(),

@@ -22,8 +22,10 @@ use forge_runtime::{
     FrozenRuntime, OVERLAY_NAME_KEY, OVERLAY_SEND_KIND_ID, OVERLAY_SPEECH_FAILED_KIND,
     OVERLAY_TARGET_KEY, OverlayDispatch, OverlayFrameSink, OverlayReceivers, OverlayServiceHandle,
     OverlayServiceParts, RuntimeWiringParts, SHOW_CEILING, SHOW_SPEECH_START_WAIT,
-    SPEECH_FAILURE_ERROR_KEY, SPEECH_FAILURE_MESSAGE_KEY, ShowEnd, ShowSpeaker, ShowSpeech,
-    ShowTicket, SpeakingViewer, SpeechOrigin, SpeechStartSignal,
+    SPEECH_FAILURE_ERROR_KEY, SPEECH_FAILURE_MESSAGE_KEY, ShowEnd, ShowTicket,
+};
+use forge_speech_dispatch::{
+    ShowSpeaker, ShowSpeech, SpeakingViewer, SpeechOrigin, SpeechStartSignal,
 };
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{

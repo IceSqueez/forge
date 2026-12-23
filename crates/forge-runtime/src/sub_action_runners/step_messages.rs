@@ -475,7 +475,7 @@ pub(crate) fn script_panicked(cause: impl Display) -> MessageRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::catalog_parity::assert_localizes_exactly;
+    use forge_test_support::assert_localizes_exactly;
 
     #[test]
     fn the_step_catalog_localizes_exactly_its_constructors_with_their_variables() {

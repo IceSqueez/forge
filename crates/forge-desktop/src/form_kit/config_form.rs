@@ -1015,8 +1015,8 @@ mod tests {
             ("acme.widget_ids", true),
             (DONATION_PROVIDER_OPTIONS_KEY, true),
             ("action.ids", false),
-            (forge_runtime::ENGINE_OPTIONS_KEY, false),
-            (forge_runtime::VOICE_OPTIONS_PREFIX, false),
+            (forge_speech_types::ENGINE_OPTIONS_KEY, false),
+            (forge_speech_types::VOICE_OPTIONS_PREFIX, false),
             (forge_speech_types::ENGINE_VOICE_OPTIONS_KEY, false),
         ] {
             let (_host, fields) = build(
@@ -1040,7 +1040,7 @@ mod tests {
         let choices = CollectionChoices::for_specs(&[
             dynamic_select("acme.widget_ids"),
             dynamic_select(DONATION_PROVIDER_OPTIONS_KEY),
-            dynamic_select(forge_runtime::ENGINE_OPTIONS_KEY),
+            dynamic_select(forge_speech_types::ENGINE_OPTIONS_KEY),
         ]);
 
         assert_eq!(choices.option_keys(), ["acme.widget_ids"]);

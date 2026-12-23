@@ -10,9 +10,11 @@ use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
 use forge_registry::{CancelSignal, SubActionRegistry};
 use forge_runtime::{
-    DonationIngest, RuntimeWiring, SpeakDispatcher, SpeakQueueControl, SpeechPorts, SpeechRequest,
-    VoiceAliasWriter, VoiceDescriptor, register_donation_sub_actions, register_latest_sub_actions,
-    register_speech_sub_actions,
+    DonationIngest, RuntimeWiring, register_donation_sub_actions, register_latest_sub_actions,
+};
+use forge_speech_dispatch::{
+    SpeakDispatcher, SpeakQueueControl, SpeechPorts, SpeechRequest, VoiceAliasWriter,
+    VoiceDescriptor, register_speech_sub_actions,
 };
 use forge_storage::{DataProvider, MockDonationRepo};
 use forge_types::{LatestScope, LatestValue, LatestValueReader, MessageRef, Shared};

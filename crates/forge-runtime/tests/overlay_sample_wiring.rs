@@ -23,9 +23,9 @@ use forge_registry::{
 use forge_runtime::OverlayWiringService;
 use forge_runtime::{
     OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY, OverlayDispatch, OverlayFrameSink, OverlayReceivers,
-    OverlaySampleSource, OverlaySamples, OverlayServiceHandle, OverlayServiceParts, ShowSpeaker,
-    ShowSpeech, SpeechStartSignal,
+    OverlaySampleSource, OverlaySamples, OverlayServiceHandle, OverlayServiceParts,
 };
+use forge_speech_dispatch::{ShowSpeaker, ShowSpeech, SpeechStartSignal};
 use forge_storage::MockActionRepo;
 use forge_storage::MockQueueRepo;
 use forge_storage::MockTriggerInstanceRepo;

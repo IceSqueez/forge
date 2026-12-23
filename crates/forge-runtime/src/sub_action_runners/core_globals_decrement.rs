@@ -102,9 +102,9 @@ impl SubActionRunner for CoreGlobalsDecrementRunner {
 mod tests {
     use super::*;
     use crate::test_support::MapGlobals;
-    use crate::test_support::failure::failure_message;
     use forge_events::Event;
     use forge_events::test_support::CapturingPublisher;
+    use forge_test_support::failure_message;
 
     use forge_events::test_support::NullPublisher;
     use forge_types::{EventId, Variant};

@@ -72,28 +72,7 @@ pub(crate) async fn frozen_core_runtime() -> (FrozenRuntime, Sandboxed<Arc<Sqlit
 }
 
 pub(crate) mod failure {
-    use forge_types::{MessageArg, MessageRef, SubActionOutcome, UserText};
-
-    pub(crate) fn message_of(text: &UserText) -> &MessageRef {
-        match text {
-            UserText::Message(message) => message,
-            UserText::Verbatim(verbatim) => panic!("expected a coded message, got {verbatim:?}"),
-        }
-    }
-
-    pub(crate) fn failure_message(outcome: &SubActionOutcome) -> &MessageRef {
-        match outcome {
-            SubActionOutcome::Failed(text) => message_of(text),
-            other => panic!("expected Failed, got {other:?}"),
-        }
-    }
-
-    pub(crate) fn verbatim_arg<'a>(message: &'a MessageRef, name: &str) -> Option<&'a str> {
-        match message.arg(name) {
-            Some(MessageArg::Verbatim(text)) => Some(text.as_str()),
-            _ => None,
-        }
-    }
+    use forge_types::{MessageArg, MessageRef, UserText};
 
     pub(crate) fn detail_of(message: &MessageRef) -> Option<&str> {
         message.detail().map(|detail| detail.as_str())
@@ -138,33 +117,5 @@ pub(crate) mod failure {
             forge_types::MessageCode::parse(code).unwrap(),
         ));
         step_problem(kind, &forge_registry::ConfigProblem::field(key, reason))
-    }
-}
-
-pub(crate) mod catalog_parity {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    use forge_test_support::ftl_variables;
-    use forge_types::{MessageCatalog, MessageRef};
-
-    pub(crate) fn assert_localizes_exactly(catalog: &MessageCatalog, messages: &[MessageRef]) {
-        let passed: BTreeMap<String, BTreeSet<String>> = messages
-            .iter()
-            .map(|message| {
-                (
-                    message.code().ftl_key(),
-                    message.args().map(|(name, _)| name.to_owned()).collect(),
-                )
-            })
-            .collect();
-        let declared: BTreeSet<String> = catalog.codes.iter().map(|code| code.ftl_key()).collect();
-        assert_eq!(
-            declared,
-            passed.keys().cloned().collect::<BTreeSet<_>>(),
-            "declared codes"
-        );
-        for (language, ftl) in [("en", catalog.en_ftl), ("uk", catalog.uk_ftl)] {
-            assert_eq!(ftl_variables(ftl), passed, "{language}");
-        }
     }
 }

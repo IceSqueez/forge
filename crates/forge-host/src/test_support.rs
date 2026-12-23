@@ -1285,17 +1285,17 @@ impl forge_soundboard::SoundboardControl for SilentSoundboard {
 struct SilentSpeaker;
 
 #[async_trait::async_trait]
-impl forge_runtime::SpeakDispatcher for SilentSpeaker {
+impl forge_speech_dispatch::SpeakDispatcher for SilentSpeaker {
     async fn speak(
         &self,
-        _request: forge_runtime::SpeechRequest,
+        _request: forge_speech_dispatch::SpeechRequest,
     ) -> Result<(), forge_types::MessageRef> {
         Ok(())
     }
 
     async fn speak_queued_for_run(
         &self,
-        _request: forge_runtime::SpeechRequest,
+        _request: forge_speech_dispatch::SpeechRequest,
         _run: forge_registry::CancelSignal,
     ) -> Result<(), forge_types::MessageRef> {
         Ok(())
@@ -1303,19 +1303,19 @@ impl forge_runtime::SpeakDispatcher for SilentSpeaker {
 
     async fn speak_and_wait(
         &self,
-        _request: forge_runtime::SpeechRequest,
+        _request: forge_speech_dispatch::SpeechRequest,
         _cancel: forge_registry::CancelSignal,
     ) -> Result<(), forge_types::MessageRef> {
         Ok(())
     }
 
-    async fn available_voices(&self) -> Vec<forge_runtime::VoiceDescriptor> {
+    async fn available_voices(&self) -> Vec<forge_speech_dispatch::VoiceDescriptor> {
         Vec::new()
     }
 }
 
 #[async_trait::async_trait]
-impl forge_runtime::SpeakQueueControl for SilentSpeaker {
+impl forge_speech_dispatch::SpeakQueueControl for SilentSpeaker {
     async fn stop_current(&self) -> Result<(), forge_types::MessageRef> {
         Ok(())
     }
@@ -1338,7 +1338,7 @@ impl forge_runtime::SpeakQueueControl for SilentSpeaker {
 }
 
 #[async_trait::async_trait]
-impl forge_runtime::VoiceAliasWriter for SilentSpeaker {
+impl forge_speech_dispatch::VoiceAliasWriter for SilentSpeaker {
     async fn alias_set(
         &self,
         _viewer_id: String,
@@ -1427,9 +1427,9 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         Arc::new(SilentSoundboard),
     )
     .unwrap();
-    forge_runtime::register_speech_sub_actions(
+    forge_speech_dispatch::register_speech_sub_actions(
         &mut *sub_actions,
-        forge_runtime::SpeechPorts::from_shared(Arc::new(SilentSpeaker)),
+        forge_speech_dispatch::SpeechPorts::from_shared(Arc::new(SilentSpeaker)),
         forge_audience_state::TwitchEmoteLexicon::default(),
     )
     .unwrap();

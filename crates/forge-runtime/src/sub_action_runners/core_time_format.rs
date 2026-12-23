@@ -255,7 +255,7 @@ mod tests {
             &crate::sub_action_runners::step_messages::TIME_PATTERN_INVALID
         );
         assert_eq!(
-            crate::test_support::failure::verbatim_arg(&problem, "pattern"),
+            forge_test_support::verbatim_arg(&problem, "pattern"),
             Some("yyyy qqq")
         );
         assert!(out.is_none());

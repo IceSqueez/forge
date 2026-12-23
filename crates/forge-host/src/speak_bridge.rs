@@ -854,7 +854,7 @@ mod tests {
             ..Harness::default()
         }
         .spawn();
-        let runner = forge_runtime::SpeakRunner::new(Arc::new(SpeakBridge::new(handle)))
+        let runner = forge_speech_dispatch::SpeakRunner::new(Arc::new(SpeakBridge::new(handle)))
             .with_reward_emotes(lexicon);
         let stack = ArgStack::new()
             .set(

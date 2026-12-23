@@ -47,7 +47,7 @@ pub(crate) fn overlay_send_failed(cause: impl Display) -> MessageRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::catalog_parity::assert_localizes_exactly;
+    use forge_test_support::assert_localizes_exactly;
 
     #[test]
     fn the_overlay_delivery_catalog_localizes_exactly_its_constructors_with_their_variables() {

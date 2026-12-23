@@ -85,8 +85,8 @@ mod tests {
 
     use std::sync::Arc;
 
-    use forge_runtime::{SpeakDispatcher, SpeechOrigin, SpeechRequest};
     use forge_speak_queue::SpeakEvent;
+    use forge_speech_dispatch::{SpeakDispatcher, SpeechOrigin, SpeechRequest};
     use forge_speech_types::{AliasId, AliasState, EngineId, VoiceAlias, VoiceId};
     use forge_types::ArgStack;
 

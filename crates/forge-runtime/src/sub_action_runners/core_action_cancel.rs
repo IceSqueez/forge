@@ -171,7 +171,7 @@ mod tests {
         let outcome = run_with(Arc::clone(&registry), &cfg("%target%"), &stack).await;
 
         assert_eq!(
-            crate::test_support::failure::failure_message(&outcome).code(),
+            forge_test_support::failure_message(&outcome).code(),
             &step_messages::FIELD_REQUIRED
         );
         assert!(!untouched.is_cancelled());

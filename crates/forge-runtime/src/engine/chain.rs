@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use tracing::warn;
 
-use crate::Config;
+use crate::EngineTunables;
 use crate::engine::condition::ConditionGate;
 use crate::engine::engine_messages;
 use crate::event_flow::bus::EventBus;
@@ -195,7 +195,7 @@ pub struct ChainEngine {
     gate: Arc<ConditionGate>,
     integrations: IntegrationGate,
     date_names: DateNamesHandle,
-    config: Config,
+    config: EngineTunables,
 }
 
 enum ConditionVerdict {
@@ -216,7 +216,7 @@ impl ChainEngine {
         bus: Arc<EventBus>,
         gate: Arc<ConditionGate>,
         date_names: DateNamesHandle,
-        config: Config,
+        config: EngineTunables,
     ) -> Self {
         Self {
             registry,

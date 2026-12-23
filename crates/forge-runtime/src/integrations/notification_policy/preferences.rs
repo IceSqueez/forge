@@ -1,7 +1,7 @@
 use forge_storage::{SettingsRepo, read_setting_or_default};
 
 use super::intent::NotificationIntent;
-use crate::settings;
+use super::notification_settings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotificationPreferences {
@@ -12,8 +12,10 @@ pub struct NotificationPreferences {
 impl Default for NotificationPreferences {
     fn default() -> Self {
         Self {
-            action_failure_notice: settings::ACTION_FAILURE_OS_NOTICE.codec().default,
-            connection_loss_cue: settings::CONNECTION_LOSS_SOUND.codec().default,
+            action_failure_notice: notification_settings::ACTION_FAILURE_OS_NOTICE
+                .codec()
+                .default,
+            connection_loss_cue: notification_settings::CONNECTION_LOSS_SOUND.codec().default,
         }
     }
 }
@@ -23,11 +25,14 @@ impl NotificationPreferences {
         Self {
             action_failure_notice: read_setting_or_default(
                 repo,
-                &settings::ACTION_FAILURE_OS_NOTICE,
+                &notification_settings::ACTION_FAILURE_OS_NOTICE,
             )
             .await,
-            connection_loss_cue: read_setting_or_default(repo, &settings::CONNECTION_LOSS_SOUND)
-                .await,
+            connection_loss_cue: read_setting_or_default(
+                repo,
+                &notification_settings::CONNECTION_LOSS_SOUND,
+            )
+            .await,
         }
     }
 

@@ -1,5 +1,4 @@
 mod chat;
-mod config;
 mod donations;
 mod engine;
 mod event_flow;
@@ -27,7 +26,6 @@ pub use chat::live_viewers::{
 pub use chat::stream_live::spawn_stream_live_signal;
 pub use chat::twitch_emote_lexicon::{TwitchEmoteLexicon, spawn_twitch_emote_learning};
 pub use chat::viewer_tracker::spawn_viewer_tracker;
-pub use config::Config;
 pub use donations::{
     DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
 };
@@ -39,6 +37,7 @@ pub use engine::action_engine::{
 pub use engine::catalog::Catalog;
 pub use engine::chain::{ChainEngine, ChainRun};
 pub use engine::condition::ConditionGate;
+pub use engine::engine_tunables::EngineTunables;
 pub use engine::error::EngineError;
 pub use engine::queue_depth::{
     QueueDepth, QueueDepthWatch, QueueDepths, QueueRunning, RunningAction,
@@ -59,6 +58,7 @@ pub use engine::trigger_evaluator::{
 };
 pub use engine::triggers::register_core_triggers;
 pub use event_flow::bus::{EventBus, EventBusConfig, EventHistory, EventStamp};
+pub use event_flow::bus_tunables::BusTunables;
 pub use event_flow::date_names::DateNamesHandle;
 pub use event_flow::delivery::{
     CHAT_HISTORY, EVENT_LOG, EVENT_TRAIL, FOLLOW_KNOWLEDGE, LATEST_OVERLAYS, LATEST_VALUES,
@@ -77,6 +77,9 @@ pub use integrations::integration_supervisor::{
     LifecycleStates, RunningIntegration,
 };
 pub use integrations::lifecycle_messages::LIFECYCLE_MESSAGES;
+pub use integrations::notification_policy::notification_settings::{
+    ACTION_FAILURE_OS_NOTICE, CONNECTION_LOSS_SOUND,
+};
 pub use integrations::notification_policy::{
     ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,
     NotificationPreferences, spawn_notification_policy,
@@ -116,6 +119,7 @@ pub use speech::speak_dispatcher::{
 pub use sub_action_runners::global_mutation::RuntimeScriptGlobals;
 pub use sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
 pub use sub_action_runners::step_messages::script_input_failure;
+pub use sub_action_runners::step_settings::CORE_HTTP_ALLOW_LOCAL;
 pub use sub_action_runners::{register_core_sub_actions, register_scheduled_run_sub_actions};
 
 pub use chat::stream_live::LiveSource;

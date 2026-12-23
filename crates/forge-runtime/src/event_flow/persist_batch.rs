@@ -7,7 +7,7 @@ use forge_events::Event;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::config::Config;
+use crate::event_flow::bus_tunables::BusTunables;
 use crate::event_flow::delivery::CriticalSubscription;
 
 pub(crate) const BATCH_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -19,7 +19,7 @@ pub(crate) struct BatchPolicy {
 }
 
 impl BatchPolicy {
-    pub(crate) fn from_config(config: &Config) -> Self {
+    pub(crate) fn from_config(config: &BusTunables) -> Self {
         Self {
             max_rows: config.persist_batch_max_rows.max(1),
             linger: Duration::from_millis(config.persist_batch_linger_ms),

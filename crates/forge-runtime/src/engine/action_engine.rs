@@ -32,7 +32,7 @@ use crate::engine::scheduled_runs::ScheduledOrigin;
 use crate::event_flow::bus::LineageHold;
 use crate::event_flow::date_names::DateNamesHandle;
 use crate::integrations::integration_gate::{GatedLeafExecutor, IntegrationGate};
-use crate::{Config, EventBus};
+use crate::{EngineTunables, EventBus};
 
 const EXECUTION_INTAKE_CAPACITY: usize = 256;
 const CAUSATION_DEPTH_SKIP_REASON: &str = "causation_depth_exceeded";
@@ -733,7 +733,7 @@ pub struct ActionEngineParts {
     pub sub_action_registry: Arc<SubActionRegistry>,
     pub cancel_registry: Arc<ActionCancelRegistry>,
     pub date_names: DateNamesHandle,
-    pub config: Config,
+    pub config: EngineTunables,
 }
 
 pub fn spawn_action_engine(parts: ActionEngineParts) -> ActionEngineHandle {

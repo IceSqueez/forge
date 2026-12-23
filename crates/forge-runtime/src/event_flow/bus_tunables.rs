@@ -1,9 +1,5 @@
 #[derive(Debug, Clone)]
-pub struct Config {
-    pub max_nesting_depth: u32,
-    pub condition_op_limit: u64,
-    pub condition_wall_time_ms: u64,
-    pub max_cooldown_entries: usize,
+pub struct BusTunables {
     pub bus_ring_retention: usize,
     pub bus_observer_capacity: usize,
     pub critical_priority_capacity: usize,
@@ -13,13 +9,9 @@ pub struct Config {
     pub run_history_capacity: usize,
 }
 
-impl Default for Config {
+impl Default for BusTunables {
     fn default() -> Self {
         Self {
-            max_nesting_depth: 32,
-            condition_op_limit: 10_000,
-            condition_wall_time_ms: 50,
-            max_cooldown_entries: 4096,
             bus_ring_retention: 131_072,
             bus_observer_capacity: 65_536,
             critical_priority_capacity: 16_384,

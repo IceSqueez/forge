@@ -4,14 +4,14 @@ use std::cmp::Ordering;
 use forge_script::{BoundExpression, ConditionEvaluator, EngineConfig, EvaluatorSetup};
 use forge_types::ArgStack;
 
-use crate::config::Config;
+use crate::engine::engine_tunables::EngineTunables;
 
 pub struct ConditionGate {
     evaluator: ConditionEvaluator,
 }
 
 impl ConditionGate {
-    pub fn new(config: &Config) -> Self {
+    pub fn new(config: &EngineTunables) -> Self {
         let cfg = EngineConfig {
             op_limit: config.condition_op_limit,
             wall_time_ms: config.condition_wall_time_ms,

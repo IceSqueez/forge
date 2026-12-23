@@ -79,6 +79,7 @@ mod script_run_inline;
 mod script_run_named;
 mod server_broadcast;
 pub(crate) mod step_messages;
+pub(crate) mod step_settings;
 mod time_pattern;
 mod variant_text;
 
@@ -167,9 +168,9 @@ use forge_storage::{
 };
 
 use crate::QueueSchedulerHandle;
-use crate::config::Config;
 use crate::engine::action_cancel::ActionCancelRegistry;
 use crate::engine::condition::ConditionGate;
+use crate::engine::engine_tunables::EngineTunables;
 use crate::engine::frozen_triggers::FrozenTriggers;
 use crate::engine::scheduled_runs::ScheduledRunsHandle;
 use crate::integrations::egress::{EgressClient, HttpMethod};
@@ -200,7 +201,7 @@ pub struct CoreSubActionDeps {
     pub actions: Arc<dyn ActionRepo>,
     pub script_repo: Arc<dyn ScriptRepo>,
     pub cancel_registry: Arc<ActionCancelRegistry>,
-    pub config: Config,
+    pub config: EngineTunables,
     pub assets_root: PathBuf,
     pub os: OsPorts,
 }

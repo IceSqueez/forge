@@ -28,12 +28,8 @@ impl NotificationToggle {
 
     fn declaration(self) -> &'static Setting<Flag> {
         match self {
-            NotificationToggle::ActionFailureNotice => {
-                &forge_runtime::settings::ACTION_FAILURE_OS_NOTICE
-            }
-            NotificationToggle::ConnectionLossCue => {
-                &forge_runtime::settings::CONNECTION_LOSS_SOUND
-            }
+            NotificationToggle::ActionFailureNotice => &forge_runtime::ACTION_FAILURE_OS_NOTICE,
+            NotificationToggle::ConnectionLossCue => &forge_runtime::CONNECTION_LOSS_SOUND,
         }
     }
 

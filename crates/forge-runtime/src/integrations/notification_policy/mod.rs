@@ -1,6 +1,7 @@
 mod action_failures;
 mod connection_loss;
 mod intent;
+pub(crate) mod notification_settings;
 mod preferences;
 
 use forge_types::{ActionId, RecoverMutex};

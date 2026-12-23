@@ -22,7 +22,7 @@ use crate::engine::chat_authorship::{ChatAuthor, ChatAuthorship};
 use crate::engine::cooldown::{CooldownKey, CooldownMap};
 use crate::event_flow::delivery::{CriticalSubscription, TRIGGER_EVALUATOR};
 use crate::event_flow::event_log_bridge::identity_digest;
-use crate::{Config, EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
+use crate::{EngineTunables, EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
 
 const DECISION_TARGET: &str = "forge::trigger";
 
@@ -56,7 +56,7 @@ impl TriggerEvaluator {
         registry: Arc<TriggerRegistry>,
         catalog: Arc<Catalog>,
         scheduler: QueueSchedulerHandle,
-        config: Config,
+        config: EngineTunables,
     ) -> TriggerEvaluatorHandle {
         let subscription = bus.subscribe_critical(TRIGGER_EVALUATOR);
         let evaluator = Self {
@@ -519,7 +519,7 @@ pub fn spawn_trigger_evaluator(
     registry: Arc<TriggerRegistry>,
     catalog: Arc<Catalog>,
     scheduler: QueueSchedulerHandle,
-    config: Config,
+    config: EngineTunables,
 ) -> TriggerEvaluatorHandle {
     TriggerEvaluator::spawn(bus, registry, catalog, scheduler, config)
 }

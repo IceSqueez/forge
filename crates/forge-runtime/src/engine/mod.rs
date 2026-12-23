@@ -8,6 +8,7 @@ pub(crate) mod condition;
 pub(crate) mod cooldown;
 pub(crate) mod dashboard;
 pub(crate) mod engine_messages;
+pub(crate) mod engine_tunables;
 pub(crate) mod error;
 pub(crate) mod frozen_triggers;
 pub(crate) mod queue_depth;

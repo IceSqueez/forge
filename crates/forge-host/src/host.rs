@@ -102,7 +102,7 @@ pub async fn build_host(inputs: HostInputs) -> Host {
         clock: Arc::new(SystemWallClock),
         date_names: date_names.clone(),
         paths: paths.clone(),
-        config: forge_runtime::Config::default(),
+        config: forge_runtime::EngineTunables::default(),
         os: crate::os_adapters::system_os_ports(),
     });
     if let Err(e) = wiring

@@ -1,4 +1,4 @@
-use crate::config::Config;
+use crate::event_flow::bus_tunables::BusTunables;
 use crate::event_flow::delivery::{
     CriticalSink, CriticalSinks, CriticalSubscription, EVENT_LOG, LaneTable, UNNAMED_OBSERVER,
 };
@@ -116,7 +116,7 @@ impl Drop for LineageHold<'_> {
 
 #[derive(Default)]
 pub struct EventBusConfig {
-    pub config: Config,
+    pub config: BusTunables,
     pub stamps: Vec<Box<dyn EventStamp>>,
 }
 

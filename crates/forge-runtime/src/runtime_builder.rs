@@ -8,10 +8,10 @@ use forge_script::SpeakRequester;
 use forge_storage::{ActionRepo, CatalogRevision, DataProvider};
 use forge_types::{LatestValueReader, Queue, WallClock};
 
-use crate::config::Config;
 use crate::engine::action_cancel::ActionCancelRegistry;
 use crate::engine::action_engine::{ActionEngineHandle, spawn_action_engine};
 use crate::engine::catalog::Catalog;
+use crate::engine::engine_tunables::EngineTunables;
 use crate::engine::frozen_triggers::FrozenTriggers;
 use crate::engine::queue_scheduler::{QueueScheduler, QueueSchedulerHandle, QueueSchedulerStart};
 use crate::engine::scheduled_runs::{
@@ -46,7 +46,7 @@ pub struct RuntimeWiringParts {
     pub date_names: DateNamesHandle,
     pub tasks: TaskOwner,
     pub paths: AppPaths,
-    pub config: Config,
+    pub config: EngineTunables,
     pub os: OsPorts,
 }
 
@@ -65,7 +65,7 @@ pub struct RuntimeWiring {
     triggers: TriggerRegistry,
     frozen_triggers: FrozenTriggers,
     paths: AppPaths,
-    config: Config,
+    config: EngineTunables,
     os: OsPorts,
 }
 
@@ -241,7 +241,7 @@ impl RuntimeWiring {
             Arc::clone(&trigger_registry),
             Arc::clone(&catalog),
             scheduler.clone(),
-            Config::default(),
+            EngineTunables::default(),
         );
         let scheduled_runs_worker = ScheduledRunsWorker {
             start: scheduled_runs_start,

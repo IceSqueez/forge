@@ -13,8 +13,8 @@ use forge_storage::{SettingsRepo, read_setting_or_default};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 
 use crate::integrations::egress::{EgressClient, EgressRequest, EgressResponse, HttpMethod};
-use crate::settings;
 use crate::sub_action_runners::step_messages;
+use crate::sub_action_runners::step_settings;
 
 const TIMEOUT_MIN_MS: i64 = 100;
 const TIMEOUT_MAX_MS: i64 = 60_000;
@@ -253,7 +253,11 @@ impl CoreHttpRunner {
     }
 
     async fn allow_local(&self) -> bool {
-        read_setting_or_default(self.settings.as_ref(), &settings::CORE_HTTP_ALLOW_LOCAL).await
+        read_setting_or_default(
+            self.settings.as_ref(),
+            &step_settings::CORE_HTTP_ALLOW_LOCAL,
+        )
+        .await
     }
 
     async fn request(&self, call: HttpCall) -> EgressRequest {

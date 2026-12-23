@@ -2181,6 +2181,7 @@ twitch_device_expired_title = This code expired before you finished
 twitch_device_denied_title = Authorization denied
 twitch_device_failed_title = Could not start authorization
 twitch_device_denied_detail = You declined access on Twitch. Retry to request a new code.
+twitch_device_unsafe_link = Twitch returned a sign-in link that is not a secure https address, so it was not opened. Retry to request a new code.
 
 ## Server screen
 

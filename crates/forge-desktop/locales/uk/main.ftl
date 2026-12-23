@@ -2228,6 +2228,7 @@ twitch_device_expired_title = Цей код сплив, перш ніж ви з�
 twitch_device_denied_title = Авторизацію відхилено
 twitch_device_failed_title = Не вдалося почати авторизацію
 twitch_device_denied_detail = Ви відмовили в доступі на Twitch. Повторіть, щоб отримати новий код.
+twitch_device_unsafe_link = Twitch повернув посилання для входу, що не є захищеною https-адресою, тому його не відкрито. Повторіть, щоб отримати новий код.
 
 ## Екран сервера
 

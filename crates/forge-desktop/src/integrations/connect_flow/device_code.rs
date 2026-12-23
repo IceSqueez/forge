@@ -57,6 +57,14 @@ struct DeviceCodeData {
     poll_interval: Duration,
 }
 
+const SECURE_WEB_PREFIX: &str = "https://";
+
+fn is_secure_web_link(uri: &str) -> bool {
+    uri.get(..SECURE_WEB_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(SECURE_WEB_PREFIX))
+        && uri.len() > SECURE_WEB_PREFIX.len()
+}
+
 impl DeviceCodeData {
     fn remaining(&self) -> Duration {
         self.expires_at
@@ -277,6 +285,15 @@ impl ConnectFlow {
                 return;
             }
         };
+        if !is_secure_web_link(&info.verification_uri) {
+            tracing::warn!("twitch device authorization returned a non-https verification link");
+            self.set_device(Some(TwitchDeviceState::failed(
+                TwitchDevicePhase::Failed,
+                tr!("twitch_device_unsafe_link"),
+            )));
+            cx.notify();
+            return;
+        }
         if let Some(dev) = self.device_mut() {
             dev.phase = TwitchDevicePhase::Waiting;
             dev.error = None;
@@ -457,6 +474,7 @@ impl ConnectFlow {
             .device()
             .and_then(|d| d.code.as_ref())
             .map(|c| c.verification_uri.clone())
+            .filter(|uri| is_secure_web_link(uri))
         else {
             return;
         };

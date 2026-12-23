@@ -31,7 +31,7 @@ impl ChatRowFilter {
         self.is_command(message) || self.hides_account(login)
     }
 
-    pub fn hides_account(&self, login: &str) -> bool {
+    pub(crate) fn hides_account(&self, login: &str) -> bool {
         self.hidden_logins.contains(&normalized_login(login))
     }
 

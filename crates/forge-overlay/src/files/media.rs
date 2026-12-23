@@ -288,7 +288,7 @@ pub struct OverlayMedia {
 }
 
 impl OverlayMedia {
-    pub fn for_key(&self, key: &str) -> Option<&ResolvedMedia> {
+    pub(crate) fn for_key(&self, key: &str) -> Option<&ResolvedMedia> {
         self.resolved.iter().find(|media| media.key == key)
     }
 }

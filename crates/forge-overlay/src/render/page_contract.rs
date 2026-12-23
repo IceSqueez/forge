@@ -3,7 +3,6 @@ use crate::config::{
     BORDER_COLOR, FONT, MAIN_TEXT_COLOR, MARGIN_BOTTOM, MARGIN_LEFT, MARGIN_RIGHT, MARGIN_TOP,
     POSITION, TEXT_COLOR, TEXT_SIZE,
 };
-use crate::files::assets::RUNTIME_ASSET;
 use crate::metrics::{
     BORDER_COLOR_PROPERTY, FONT_PROPERTY, MAIN_TEXT_COLOR_PROPERTY, MARGIN_BOTTOM_PROPERTY,
     MARGIN_LEFT_PROPERTY, MARGIN_RIGHT_PROPERTY, MARGIN_TOP_PROPERTY, TEXT_COLOR_PROPERTY,
@@ -56,7 +55,6 @@ pub struct RuntimeAttribute {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageContract {
-    pub runtime_asset: &'static str,
     pub namespace: &'static str,
     pub functions: &'static [PageFunction],
     pub bind: BindRule,
@@ -76,7 +74,6 @@ impl PageContract {
 }
 
 pub const PAGE_CONTRACT: PageContract = PageContract {
-    runtime_asset: RUNTIME_ASSET,
     namespace: PAGE_NAMESPACE,
     functions: &[
         PageFunction {

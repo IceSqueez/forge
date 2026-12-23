@@ -1,11 +1,11 @@
 pub const SURFACE_RGB: [u8; 3] = [20, 20, 28];
 pub const BRIGHT_INK_RGB: [u8; 3] = [255, 255, 255];
-pub const PILL_RADIUS: f32 = 999.0;
+pub(crate) const PILL_RADIUS: f32 = 999.0;
 
 pub const MAIN_TEXT_COLOR_PROPERTY: &str = "--main-text-color";
 pub const TEXT_COLOR_PROPERTY: &str = "--text-color";
 pub const BORDER_COLOR_PROPERTY: &str = "--border-color";
-pub const FONT_PROPERTY: &str = "--font";
+pub(crate) const FONT_PROPERTY: &str = "--font";
 pub const TEXT_SIZE_PROPERTY: &str = "--text-size";
 pub const TEXT_SCALE_PROPERTY: &str = "--text-scale";
 pub const MARGIN_TOP_PROPERTY: &str = "--margin-top";
@@ -206,47 +206,47 @@ pub enum AxisBound {
 pub struct ElementSizing {
     pub width: Option<AxisBound>,
     pub height: Option<AxisBound>,
-    pub base_text_size: f32,
+    pub(crate) base_text_size: f32,
 }
 
-pub const ALERT_SIZING: ElementSizing = ElementSizing {
+pub(crate) const ALERT_SIZING: ElementSizing = ElementSizing {
     width: Some(AxisBound::AtMostCardMax),
     height: Some(AxisBound::AtMostCardMax),
     base_text_size: ALERT.headline_size,
 };
 
-pub const CHAT_SIZING: ElementSizing = ElementSizing {
+pub(crate) const CHAT_SIZING: ElementSizing = ElementSizing {
     width: Some(AxisBound::Exact),
     height: Some(AxisBound::Exact),
     base_text_size: CHAT.message_size,
 };
 
-pub const FRAME_SIZING: ElementSizing = ElementSizing {
+pub(crate) const FRAME_SIZING: ElementSizing = ElementSizing {
     width: None,
     height: None,
     base_text_size: FRAME.headline_size,
 };
 
-pub const GOAL_SIZING: ElementSizing = ElementSizing {
+pub(crate) const GOAL_SIZING: ElementSizing = ElementSizing {
     width: Some(AxisBound::Exact),
     height: Some(AxisBound::AtMost),
     base_text_size: GOAL.label_size,
 };
 
-pub const LATEST_SIZING: ElementSizing = ElementSizing {
+pub(crate) const LATEST_SIZING: ElementSizing = ElementSizing {
     width: Some(AxisBound::Exact),
     height: Some(AxisBound::AtMost),
     base_text_size: LATEST.headline_size,
 };
 
-pub const TICKER_SIZING: ElementSizing = ElementSizing {
+pub(crate) const TICKER_SIZING: ElementSizing = ElementSizing {
     width: Some(AxisBound::Exact),
     height: Some(AxisBound::AtMost),
     base_text_size: TICKER.headline_size,
 };
 
 impl ElementSizing {
-    pub fn default_text_size_px(self) -> u32 {
+    pub(crate) fn default_text_size_px(self) -> u32 {
         self.base_text_size.round() as u32
     }
 

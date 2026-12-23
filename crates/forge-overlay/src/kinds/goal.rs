@@ -15,7 +15,7 @@ use crate::render::preview::{PreviewComposition, PreviewShape, compose};
 
 pub const KIND_ID: &str = "overlay.goal";
 
-pub const CONFIG_SCHEMA_VERSION: u32 = 5;
+pub(crate) const CONFIG_SCHEMA_VERSION: u32 = 5;
 
 const DESIGN_WIDTH_PX: u32 = 640;
 const DESIGN_HEIGHT_PX: u32 = 160;

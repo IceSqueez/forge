@@ -21,7 +21,7 @@ pub enum PreviewShape {
 }
 
 impl PreviewShape {
-    pub fn draws_card(self) -> bool {
+    pub(crate) fn draws_card(self) -> bool {
         matches!(self, Self::BadgeBanner | Self::Card)
     }
 }

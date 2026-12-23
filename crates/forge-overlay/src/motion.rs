@@ -16,20 +16,20 @@ pub const EXIT: &str = "exit";
 pub const EXIT_MS: &str = "exit_ms";
 pub const INTENSITY: &str = "intensity";
 
-pub const STAGE_ID: &str = "stage";
+pub(crate) const STAGE_ID: &str = "stage";
 
 pub const NO_MOTION: &str = "none";
 
-pub const FADE: &str = "fade";
-pub const SLIDE_UP: &str = "slide-up";
-pub const SLIDE_DOWN: &str = "slide-down";
-pub const SLIDE_LEFT: &str = "slide-left";
-pub const SLIDE_RIGHT: &str = "slide-right";
-pub const POP: &str = "pop";
-pub const WIPE: &str = "wipe";
-pub const SPARKS: &str = "sparks";
-pub const ASSEMBLE: &str = "assemble";
-pub const GLOW_BURST: &str = "glow-burst";
+pub(crate) const FADE: &str = "fade";
+pub(crate) const SLIDE_UP: &str = "slide-up";
+pub(crate) const SLIDE_DOWN: &str = "slide-down";
+pub(crate) const SLIDE_LEFT: &str = "slide-left";
+pub(crate) const SLIDE_RIGHT: &str = "slide-right";
+pub(crate) const POP: &str = "pop";
+pub(crate) const WIPE: &str = "wipe";
+pub(crate) const SPARKS: &str = "sparks";
+pub(crate) const ASSEMBLE: &str = "assemble";
+pub(crate) const GLOW_BURST: &str = "glow-burst";
 
 pub const ENTRANCE_OPTIONS: &[&str] = &[
     NO_MOTION,
@@ -48,7 +48,7 @@ pub const ENTRANCE_OPTIONS: &[&str] = &[
 pub const TEXT_EFFECT_OPTIONS: &[&str] =
     &[NO_MOTION, "typewriter", "fly-in", "spin", "wave", "bounce"];
 
-pub const TEXT_UNIT_LETTER: &str = "letter";
+pub(crate) const TEXT_UNIT_LETTER: &str = "letter";
 pub const TEXT_UNIT_WORD: &str = "word";
 pub const TEXT_UNIT_OPTIONS: &[&str] = &[TEXT_UNIT_LETTER, TEXT_UNIT_WORD];
 
@@ -68,7 +68,7 @@ pub const EXIT_OPTIONS: &[&str] = &[
     "burst",
 ];
 
-pub const INTENSITY_MEDIUM: &str = "medium";
+pub(crate) const INTENSITY_MEDIUM: &str = "medium";
 pub const INTENSITY_OPTIONS: &[&str] = &["low", INTENSITY_MEDIUM, "high"];
 
 pub const MOTION_MS_MIN: i64 = 100;
@@ -87,22 +87,22 @@ pub struct MotionAxes {
 }
 
 impl MotionAxes {
-    pub const STILL: Self = Self {
+    pub(crate) const STILL: Self = Self {
         entrance: false,
         text_effect: false,
         exit: false,
     };
-    pub const ENTRANCE_ONLY: Self = Self {
+    pub(crate) const ENTRANCE_ONLY: Self = Self {
         entrance: true,
         text_effect: false,
         exit: false,
     };
-    pub const ENTRANCE_AND_TEXT: Self = Self {
+    pub(crate) const ENTRANCE_AND_TEXT: Self = Self {
         entrance: true,
         text_effect: true,
         exit: false,
     };
-    pub const ALL: Self = Self {
+    pub(crate) const ALL: Self = Self {
         entrance: true,
         text_effect: true,
         exit: true,
@@ -116,15 +116,15 @@ impl MotionAxes {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MotionProfile {
     pub axes: MotionAxes,
-    pub entrance: &'static str,
-    pub entrance_ms: i64,
-    pub exit: &'static str,
-    pub exit_ms: i64,
+    pub(crate) entrance: &'static str,
+    pub(crate) entrance_ms: i64,
+    pub(crate) exit: &'static str,
+    pub(crate) exit_ms: i64,
     pub reveal_target_id: &'static str,
 }
 
 impl MotionProfile {
-    pub const STILL: Self = Self {
+    pub(crate) const STILL: Self = Self {
         axes: MotionAxes::STILL,
         entrance: NO_MOTION,
         entrance_ms: DEFAULT_ENTRANCE_MS,

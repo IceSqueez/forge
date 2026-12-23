@@ -4,7 +4,7 @@ pub const ACCENT: &str = "accent";
 pub const MAIN_TEXT_COLOR: &str = "main_text_color";
 pub const TEXT_COLOR: &str = "text_color";
 pub const BORDER_COLOR: &str = "border_color";
-pub const ACCENT_SPLIT_KEYS: [&str; 2] = [TEXT_COLOR, BORDER_COLOR];
+pub(crate) const ACCENT_SPLIT_KEYS: [&str; 2] = [TEXT_COLOR, BORDER_COLOR];
 pub const FONT: &str = "font";
 pub const POSITION: &str = "position";
 pub const DESIGN_WIDTH: &str = "design_width";
@@ -70,8 +70,8 @@ pub const PLACEHOLDER: &str = "placeholder";
 pub const CLIP_ID: &str = "clip_id";
 pub const CLIP_PATH: &str = "clip_path";
 pub const REPORT_PATH: &str = "report_path";
-pub const CLIP_MEDIA_TYPE: &str = "clip_media_type";
-pub const CLIP_DURATION_MS: &str = "clip_duration_ms";
+pub(crate) const CLIP_MEDIA_TYPE: &str = "clip_media_type";
+pub(crate) const CLIP_DURATION_MS: &str = "clip_duration_ms";
 pub const COMMAND: &str = "command";
 
 pub const SOUND_OPTIONS_KEY: &str = forge_registry::OVERLAY_SOUND_OPTIONS_KEY;
@@ -100,14 +100,15 @@ pub const ACCENT_OPTIONS: &[&str] = &[
     ACCENT_RED,
 ];
 
-pub const FONT_INTER: &str = "Inter";
-pub const FONT_JETBRAINS_MONO: &str = "JetBrains Mono";
-pub const FONT_RUBIK: &str = "Rubik";
-pub const FONT_BEBAS_NEUE: &str = "Bebas Neue";
-pub const FONT_OPTIONS: &[&str] = &[FONT_INTER, FONT_JETBRAINS_MONO, FONT_RUBIK, FONT_BEBAS_NEUE];
+pub(crate) const FONT_INTER: &str = "Inter";
+pub(crate) const FONT_JETBRAINS_MONO: &str = "JetBrains Mono";
+pub(crate) const FONT_RUBIK: &str = "Rubik";
+pub(crate) const FONT_BEBAS_NEUE: &str = "Bebas Neue";
+pub(crate) const FONT_OPTIONS: &[&str] =
+    &[FONT_INTER, FONT_JETBRAINS_MONO, FONT_RUBIK, FONT_BEBAS_NEUE];
 
-pub const POSITION_TOP: &str = "top";
-pub const POSITION_BOTTOM: &str = "bottom";
+pub(crate) const POSITION_TOP: &str = "top";
+pub(crate) const POSITION_BOTTOM: &str = "bottom";
 pub const POSITION_OPTIONS: &[&str] = &[POSITION_TOP, POSITION_BOTTOM];
 
 pub const IMAGE_POSITION_ABOVE: &str = "above";
@@ -124,12 +125,13 @@ pub const IMAGE_POSITION_OPTIONS: &[&str] = &[
 pub const LABEL_SIDE_LEFT: &str = "left";
 pub const LABEL_SIDE_CENTER: &str = "center";
 pub const LABEL_SIDE_RIGHT: &str = "right";
-pub const LABEL_SIDE_OPTIONS: &[&str] = &[LABEL_SIDE_LEFT, LABEL_SIDE_CENTER, LABEL_SIDE_RIGHT];
+pub(crate) const LABEL_SIDE_OPTIONS: &[&str] =
+    &[LABEL_SIDE_LEFT, LABEL_SIDE_CENTER, LABEL_SIDE_RIGHT];
 
 pub const LABEL_OFFSET_MIN_PX: i64 = -4000;
 pub const LABEL_OFFSET_MAX_PX: i64 = 4000;
 
-pub const DEFAULT_MAIN_TEXT_COLOR: &str = "#ffffff";
+pub(crate) const DEFAULT_MAIN_TEXT_COLOR: &str = "#ffffff";
 pub const MAIN_TEXT_COLOR_OPTIONS: &[&str] = &[
     DEFAULT_MAIN_TEXT_COLOR,
     ACCENT_MAUVE_HEX,
@@ -150,21 +152,21 @@ pub const BACKGROUND_COLOR_OPTIONS: &[&str] = &[
     ACCENT_YELLOW_HEX,
     ACCENT_RED_HEX,
 ];
-pub const BACKGROUND_OPACITY_MIN_PERCENT: i64 = 0;
-pub const BACKGROUND_OPACITY_MAX_PERCENT: i64 = 100;
+pub(crate) const BACKGROUND_OPACITY_MIN_PERCENT: i64 = 0;
+pub(crate) const BACKGROUND_OPACITY_MAX_PERCENT: i64 = 100;
 pub const DEFAULT_BACKGROUND_OPACITY_PERCENT: i64 = 86;
-pub const DEFAULT_CHAT_BACKGROUND_OPACITY_PERCENT: i64 = 78;
+pub(crate) const DEFAULT_CHAT_BACKGROUND_OPACITY_PERCENT: i64 = 78;
 
 pub const IMAGE_HEIGHT_MIN_PX: i64 = 16;
 pub const IMAGE_HEIGHT_MAX_PX: i64 = 480;
 pub const DEFAULT_IMAGE_HEIGHT_PX: i64 = 120;
 
-pub const CARD_SIZE_UNBOUNDED_PX: i64 = 0;
+pub(crate) const CARD_SIZE_UNBOUNDED_PX: i64 = 0;
 pub const CARD_SIZE_MAX_PX: i64 = DESIGN_SIZE_MAX_PX;
 
 pub const TEXT_OVERFLOW_WRAP: &str = "wrap";
 pub const TEXT_OVERFLOW_ELLIPSIS: &str = "ellipsis";
-pub const TEXT_OVERFLOW_OPTIONS: &[&str] = &[TEXT_OVERFLOW_WRAP, TEXT_OVERFLOW_ELLIPSIS];
+pub(crate) const TEXT_OVERFLOW_OPTIONS: &[&str] = &[TEXT_OVERFLOW_WRAP, TEXT_OVERFLOW_ELLIPSIS];
 
 pub const DURATION_MIN_SECS: i64 = 1;
 pub const DURATION_MAX_SECS: i64 = 15;
@@ -175,13 +177,13 @@ pub const DEFAULT_ROW_LIMIT: i64 = 15;
 
 pub const HIDE_ROWS_AFTER_MIN_SECS: i64 = 1;
 pub const HIDE_ROWS_AFTER_MAX_SECS: i64 = 300;
-pub const DEFAULT_HIDE_ROWS_AFTER_SECS: i64 = 30;
+pub(crate) const DEFAULT_HIDE_ROWS_AFTER_SECS: i64 = 30;
 
-pub const DEFAULT_COMMAND_PREFIX: &str = "!";
+pub(crate) const DEFAULT_COMMAND_PREFIX: &str = "!";
 
 pub const ROW_WIDTH_FULL: &str = "full";
 pub const ROW_WIDTH_FIT: &str = "fit";
-pub const ROW_WIDTH_OPTIONS: &[&str] = &[ROW_WIDTH_FULL, ROW_WIDTH_FIT];
+pub(crate) const ROW_WIDTH_OPTIONS: &[&str] = &[ROW_WIDTH_FULL, ROW_WIDTH_FIT];
 
 pub const DESIGN_SIZE_MIN_PX: i64 = 40;
 pub const DESIGN_SIZE_MAX_PX: i64 = 7680;
@@ -194,5 +196,5 @@ pub const MARGIN_SIDES: [&str; 4] = [MARGIN_TOP, MARGIN_RIGHT, MARGIN_BOTTOM, MA
 pub const TEXT_SIZE_MIN_PX: i64 = 8;
 pub const TEXT_SIZE_MAX_PX: i64 = 200;
 
-pub const CLIP_DURATION_MIN_MS: i64 = 0;
-pub const CLIP_DURATION_MAX_MS: i64 = 60 * 60 * 1_000;
+pub(crate) const CLIP_DURATION_MIN_MS: i64 = 0;
+pub(crate) const CLIP_DURATION_MAX_MS: i64 = 60 * 60 * 1_000;

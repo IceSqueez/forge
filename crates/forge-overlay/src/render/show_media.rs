@@ -44,7 +44,7 @@ fn offered_slots(
     })
 }
 
-pub fn show_media_fields(descriptor: &dyn OverlayKindDescriptor) -> Vec<FormField> {
+pub(crate) fn show_media_fields(descriptor: &dyn OverlayKindDescriptor) -> Vec<FormField> {
     offered_slots(descriptor)
         .map(|slot| FormField::DynamicSelect {
             key: slot.show_key,

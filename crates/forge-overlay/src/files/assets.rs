@@ -45,7 +45,7 @@ pub struct PageAssets {
 }
 
 impl PageAssets {
-    pub fn files(&self) -> [(&'static str, &'static str); 3] {
+    pub(crate) fn files(&self) -> [(&'static str, &'static str); 3] {
         [
             (MARKUP_FILE, self.markup),
             (STYLE_FILE, self.style),

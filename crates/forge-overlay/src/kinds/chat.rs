@@ -19,7 +19,7 @@ use crate::render::row_filter::ChatRowFilter;
 
 pub const KIND_ID: &str = "overlay.chat";
 
-pub const CONFIG_SCHEMA_VERSION: u32 = 8;
+pub(crate) const CONFIG_SCHEMA_VERSION: u32 = 8;
 
 const ROW_ENTRANCE_MS: i64 = 300;
 const ROW_TEMPLATE_ID: &str = "row-template";

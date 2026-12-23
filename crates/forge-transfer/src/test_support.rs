@@ -9,7 +9,7 @@ use forge_registry::{
     SOUNDBOARD_CLIP_OPTIONS_KEY,
 };
 use forge_registry::{
-    EventFilter, KindPlatformContract, ReferenceField, RunContext, StepCatalogEntry,
+    EventFilter, KindPlatformContract, ReferenceField, RunContext, StepCatalogEntry, StepExposure,
     SubActionCategory, SubActionRegistry, SubActionRunner, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerRegistry,
 };
@@ -30,6 +30,9 @@ pub(crate) const PLAIN_STEP: &str = "fixture.plain";
 pub(crate) const HTTP_STEP: &str = "fixture.http";
 pub(crate) const SCRIPT_STEP: &str = "fixture.script";
 pub(crate) const OWNED_STEP: &str = "fixture.owned_step";
+pub(crate) const UNMARKED_UTIL_STEP: &str = "fixture.unmarked_util";
+pub(crate) const MODERATION_STEP: &str = "fixture.moderation";
+pub(crate) const WEBHOOK_STEP: &str = "fixture.webhook";
 pub(crate) const PLAIN_TRIGGER: &str = "fixture.plain_trigger";
 pub(crate) const OWNED_TRIGGER: &str = "fixture.owned_trigger";
 pub(crate) const STEP_OWNER: &str = "fixture-step-owner";
@@ -45,11 +48,16 @@ pub(crate) const SCENE_NAMESPACE: &str = "fixture_scene";
 struct FixtureRunner {
     id: &'static str,
     category: SubActionCategory,
+    exposure: Option<StepExposure>,
 }
 
 impl StepCatalogEntry for FixtureRunner {
     fn category(&self) -> SubActionCategory {
         self.category
+    }
+    fn exposure(&self) -> StepExposure {
+        self.exposure
+            .unwrap_or_else(|| StepExposure::of_category(self.category))
     }
     fn label(&self) -> &str {
         self.id
@@ -149,13 +157,21 @@ pub(crate) struct FixtureRegistries {
 impl FixtureRegistries {
     pub(crate) fn new() -> Self {
         let mut sub_actions = SubActionRegistry::new();
-        for (id, category) in [
-            (PLAIN_STEP, SubActionCategory::Util),
-            (HTTP_STEP, SubActionCategory::Http),
-            (SCRIPT_STEP, SubActionCategory::Scripts),
+        let contained = Some(StepExposure::Contained);
+        for (id, category, exposure) in [
+            (PLAIN_STEP, SubActionCategory::Util, contained),
+            (HTTP_STEP, SubActionCategory::Http, None),
+            (SCRIPT_STEP, SubActionCategory::Scripts, None),
+            (UNMARKED_UTIL_STEP, SubActionCategory::Util, None),
+            (MODERATION_STEP, SubActionCategory::Moderation, None),
+            (WEBHOOK_STEP, SubActionCategory::Integration, None),
         ] {
             sub_actions
-                .register(Box::new(FixtureRunner { id, category }))
+                .register(Box::new(FixtureRunner {
+                    id,
+                    category,
+                    exposure,
+                }))
                 .unwrap();
         }
         sub_actions
@@ -163,6 +179,7 @@ impl FixtureRegistries {
             .register(Box::new(FixtureRunner {
                 id: OWNED_STEP,
                 category: SubActionCategory::Util,
+                exposure: contained,
             }))
             .unwrap();
         let mut triggers = TriggerRegistry::new();

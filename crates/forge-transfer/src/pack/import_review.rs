@@ -162,9 +162,9 @@ mod tests {
     };
     use crate::documents::reference::PackReference;
     use crate::test_support::{
-        FixtureRegistries, HTTP_STEP, OWNED_TRIGGER, PLAIN_STEP, PLAIN_TRIGGER, SCRIPT_STEP,
-        STEP_OWNER, TRIGGER_OWNER, action, blank_manifest, clip, no_documents, overlay, script,
-        staged, step, trigger,
+        FixtureRegistries, HTTP_STEP, MODERATION_STEP, OWNED_TRIGGER, PLAIN_STEP, PLAIN_TRIGGER,
+        SCRIPT_STEP, STEP_OWNER, TRIGGER_OWNER, UNMARKED_UTIL_STEP, WEBHOOK_STEP, action,
+        blank_manifest, clip, no_documents, overlay, script, staged, step, trigger,
     };
 
     const UNKNOWN_KIND: &str = "fixture.unknown";
@@ -309,6 +309,32 @@ mod tests {
                     file: "custom.css".to_owned()
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn steps_that_act_outside_forge_are_listed_by_label_and_contained_ones_are_not() {
+        let mut documents = no_documents();
+        documents.actions.push(action_document(
+            "Acts",
+            vec![
+                step(MODERATION_STEP, &[]),
+                step(WEBHOOK_STEP, &[]),
+                step(UNMARKED_UTIL_STEP, &[]),
+                step(PLAIN_STEP, &[]),
+            ],
+        ));
+        let registries = FixtureRegistries::new();
+        let review = review_pack(&staged(blank_manifest(), documents), registries.closure());
+        assert_eq!(
+            review.executable,
+            [MODERATION_STEP, UNMARKED_UTIL_STEP, WEBHOOK_STEP].map(|kind_id| {
+                ExecutableContent::SensitiveStep {
+                    action: "Acts".to_owned(),
+                    kind_id: kind_id.to_owned(),
+                    label: kind_id.to_owned(),
+                }
+            })
         );
     }
 

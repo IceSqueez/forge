@@ -1116,7 +1116,7 @@ async fn applying_a_plan_after_the_conflicts_changed_is_refused_as_stale_without
 }
 
 #[tokio::test]
-async fn the_preview_flags_scripts_http_and_script_steps_and_overlay_sources_as_executable() {
+async fn the_preview_flags_scripts_overlay_sources_and_every_outward_step_as_executable() {
     let registries = Registries::real().await;
     let source = Store::open().await;
     let f = seed(&source).await;
@@ -1141,6 +1141,16 @@ async fn the_preview_flags_scripts_http_and_script_steps_and_overlay_sources_as_
             ExecutableContent::ScriptStep {
                 action: "Root".to_owned(),
                 kind_id: SCRIPT_STEP.to_owned(),
+            },
+            ExecutableContent::SensitiveStep {
+                action: "Root".to_owned(),
+                kind_id: SCENE_STEP.to_owned(),
+                label: registries
+                    .sub_actions
+                    .get(SCENE_STEP)
+                    .unwrap()
+                    .label()
+                    .to_owned(),
             },
             ExecutableContent::OverlaySource {
                 overlay: OVERLAY_NAME.to_owned(),
@@ -1192,5 +1202,63 @@ async fn the_preview_flags_an_http_step_nested_under_a_disabled_branch_as_execut
             action: "Nested".to_owned(),
             kind_id: HTTP_STEP.to_owned(),
         }]
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_clip_whose_source_is_not_a_local_path_is_exported_without_its_sound() {
+    let registries = Registries::real().await;
+    let source = Store::open().await;
+    let sound = tempfile::Builder::new().suffix(".ogg").tempfile().unwrap();
+    std::fs::write(sound.path(), OGG).unwrap();
+    let clip = forge_storage::StoredClip {
+        id: forge_types::ClipId::new(),
+        name: CLIP_NAME.to_owned(),
+        file_path: PathBuf::from(format!(r"\\.\{}", sound.path().display())),
+        volume: 1.0,
+        output_device: forge_types::OutputDevice::Default,
+        hotkey: None,
+        created_at: time::OffsetDateTime::UNIX_EPOCH,
+        category: String::new(),
+        loop_playback: false,
+        duration_secs: None,
+        builtin_id: None,
+    };
+    source
+        .provider
+        .soundboard_clips_repo()
+        .save(&clip)
+        .await
+        .unwrap();
+    let queue = Queue {
+        id: QueueId::new(),
+        name: QUEUE_NAME.to_owned(),
+        description: "pack queue".to_owned(),
+        concurrency: std::num::NonZeroU32::MIN,
+    };
+    source.provider.queue_repo().save(&queue).await.unwrap();
+    let root = action(
+        ActionId::new(),
+        "Root",
+        queue.id,
+        vec![step(
+            "soundboard.sound.play",
+            config(&[("clip_id", text(&clip.id.to_string()))]),
+        )],
+    );
+    source.provider.action_repo().save(&root).await.unwrap();
+    let bundle = export(&source, &registries, &[root.id]).await;
+    let target = Store::open().await;
+
+    let (_staged, plan) = preview(&target, &registries, &bundle).await;
+
+    assert!(
+        plan.warnings()
+            .contains(&forge_transfer::PackWarning::ClipWithoutSound {
+                clip: CLIP_NAME.to_owned()
+            }),
+        "{:?}",
+        plan.warnings()
     );
 }

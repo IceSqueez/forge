@@ -18,9 +18,8 @@ const ACTUAL_ARG: &str = "actual";
 const EXPECTED_ARG: &str = "expected";
 
 const UNKNOWN_ACTION: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "unknown_action");
-pub const STORAGE_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "storage_failed");
-pub const CONDITION_FAILED: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "condition_failed");
+const STORAGE_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "storage_failed");
+const CONDITION_FAILED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "condition_failed");
 const ACTION_DISABLED: MessageCode = MessageCode::from_static(CORE_NAMESPACE, "action_disabled");
 const NESTED_STEPS_UNAVAILABLE: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "nested_steps_unavailable");

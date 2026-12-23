@@ -35,8 +35,7 @@ pub use chain::{ChainEngine, ChainRun, ChainScope, pick_steps};
 pub use condition::ConditionGate;
 pub use dashboard::{DashboardStats, compute_stats};
 pub use engine_messages::{
-    CONDITION_FAILED, ENGINE_MESSAGES, STORAGE_FAILED, condition_failed, script_input_failure,
-    storage_failed, unknown_action,
+    ENGINE_MESSAGES, condition_failed, script_input_failure, storage_failed, unknown_action,
 };
 pub use engine_tunables::EngineTunables;
 pub use error::EngineError;

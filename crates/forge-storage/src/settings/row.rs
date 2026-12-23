@@ -72,18 +72,3 @@ pub async fn load_setting_rows<R: SettingsRepo + ?Sized>(
 ) -> Result<Vec<SettingRow>, StorageError> {
     repo.load_rows(RowGate::open()).await
 }
-
-pub async fn restore_row<R: SettingsRepo + ?Sized>(
-    repo: &R,
-    row: &SettingRow,
-) -> Result<(), StorageError> {
-    repo.put_row(RowGate::open(), row.key(), row.value(), row.classes())
-        .await
-}
-
-pub async fn remove_row<R: SettingsRepo + ?Sized>(
-    repo: &R,
-    row: &SettingRow,
-) -> Result<bool, StorageError> {
-    repo.delete_raw(RowGate::open(), row.key()).await
-}

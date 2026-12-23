@@ -402,7 +402,7 @@ pub const SAFETY_COPIES_DELETE_AFTER_DAYS: Setting<Count> = Setting::new(
     Withheld,
 );
 
-pub const CORE_SETTINGS: &[SettingSpec] = &[
+pub(crate) const CORE_SETTINGS: &[SettingSpec] = &[
     THEME.spec(),
     ACCENT.spec(),
     FONT_BODY.spec(),

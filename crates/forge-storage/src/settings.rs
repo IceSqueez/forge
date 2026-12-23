@@ -16,14 +16,14 @@ use typed::{
 
 pub const SERVER_HTTP_OVERLAY_REQUIRE_TOKEN_DEFAULT: bool = true;
 
-pub mod catalog;
+pub(crate) mod catalog;
 pub mod core_settings;
-pub mod disclosure;
-pub mod favorites;
-pub mod portability;
-pub mod row;
-pub mod spec;
-pub mod typed;
+pub(crate) mod disclosure;
+pub(crate) mod favorites;
+pub(crate) mod portability;
+pub(crate) mod row;
+pub(crate) mod spec;
+pub(crate) mod typed;
 
 pub const DEFAULT_NOTIFICATIONS_SCHEDULED_BACKUP_FAILURE_OS_NOTICE: bool = true;
 pub const DEFAULT_BACKUP_SCHEDULE_ENABLED: bool = false;
@@ -43,7 +43,7 @@ pub const MAX_SAFETY_COPIES_KEEP_NEWEST: u32 = 1000;
 pub const SAFETY_COPIES_MODE_KEEP_NEWEST: &str = "keep_newest";
 pub const SAFETY_COPIES_MODE_DELETE_AFTER_DAYS: &str = "delete_after_days";
 pub const SAFETY_COPIES_MODE_NEVER: &str = "never";
-pub const SAFETY_COPIES_MODES: &[&str] = &[
+pub(crate) const SAFETY_COPIES_MODES: &[&str] = &[
     SAFETY_COPIES_MODE_KEEP_NEWEST,
     SAFETY_COPIES_MODE_DELETE_AFTER_DAYS,
     SAFETY_COPIES_MODE_NEVER,
@@ -56,10 +56,10 @@ pub const DEFAULT_CHAT_HISTORY_PER_VIEWER_LIMIT: u32 = 50;
 pub const UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT: u32 = 0;
 pub const MIN_CHAT_HISTORY_PER_VIEWER_LIMIT: u32 = 1;
 pub const MAX_CHAT_HISTORY_PER_VIEWER_LIMIT: u32 = 10_000;
-pub const MIN_CHAT_HISTORY_DISPLAY_LIMIT: u32 = 1;
-pub const MAX_CHAT_HISTORY_DISPLAY_LIMIT: u32 = 10_000;
-pub const MIN_VOICE_GATE_HOLD_MS: u32 = 0;
-pub const MAX_VOICE_GATE_HOLD_MS: u32 = 10_000;
+pub(crate) const MIN_CHAT_HISTORY_DISPLAY_LIMIT: u32 = 1;
+pub(crate) const MAX_CHAT_HISTORY_DISPLAY_LIMIT: u32 = 10_000;
+pub(crate) const MIN_VOICE_GATE_HOLD_MS: u32 = 0;
+pub(crate) const MAX_VOICE_GATE_HOLD_MS: u32 = 10_000;
 pub const SILENT_LEVEL: f32 = 0.0;
 pub const FULL_LEVEL: f32 = 1.0;
 

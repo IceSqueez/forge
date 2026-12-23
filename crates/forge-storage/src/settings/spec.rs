@@ -15,7 +15,7 @@ impl SettingKey {
         }
     }
 
-    pub fn matches(self, stored_key: &str) -> bool {
+    pub(crate) fn matches(self, stored_key: &str) -> bool {
         match self {
             Self::Exact(name) => name == stored_key,
             Self::Prefix(prefix) => stored_key.starts_with(prefix),
@@ -33,7 +33,7 @@ pub enum SettingEncoding {
 }
 
 impl SettingEncoding {
-    pub fn accepts(self, raw: &str) -> bool {
+    pub(crate) fn accepts(self, raw: &str) -> bool {
         match self {
             Self::Text => true,
             Self::Flag => decode_bool_setting(raw).is_some(),
@@ -50,7 +50,7 @@ impl SettingEncoding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SettingSpec {
     pub key: SettingKey,
-    pub encoding: SettingEncoding,
+    pub(crate) encoding: SettingEncoding,
     pub portability: SettingPortability,
     pub disclosure: SettingDisclosure,
 }
@@ -70,7 +70,7 @@ impl SettingSpec {
         }
     }
 
-    pub const fn prefix(
+    pub(crate) const fn prefix(
         prefix: &'static str,
         encoding: SettingEncoding,
         portability: SettingPortability,

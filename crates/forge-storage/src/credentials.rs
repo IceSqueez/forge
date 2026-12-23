@@ -6,7 +6,7 @@ use crate::error::StorageError;
 
 pub const SERVER_BEARER_CREDENTIAL_ID: &str = "server:bearer";
 pub const SERVER_OVERLAY_TOKEN_CREDENTIAL_ID: &str = "server:overlay_token";
-pub const REGENERABLE_CREDENTIAL_IDS: [&str; 2] = [
+pub(crate) const REGENERABLE_CREDENTIAL_IDS: [&str; 2] = [
     SERVER_BEARER_CREDENTIAL_ID,
     SERVER_OVERLAY_TOKEN_CREDENTIAL_ID,
 ];

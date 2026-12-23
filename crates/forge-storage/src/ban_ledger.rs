@@ -69,7 +69,7 @@ impl BanLedgerEntry {
         self.expires_at.is_none_or(|expires_at| expires_at > now)
     }
 
-    pub fn has_same_term_as(&self, other: &Self) -> bool {
+    pub(crate) fn has_same_term_as(&self, other: &Self) -> bool {
         match (self.expires_at, other.expires_at) {
             (None, None) => true,
             (Some(own_expiry), Some(other_expiry)) => {

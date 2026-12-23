@@ -97,13 +97,16 @@ pub use script::{
 };
 pub use settings::catalog::{SettingSkip, SettingsCatalog};
 pub use settings::disclosure::{SettingDisclosure, disclose_rows};
+pub use settings::engine_params;
 pub use settings::favorites::rename_favorite_ids;
 pub use settings::portability::SettingPortability;
+pub use settings::record_credentials_key_loss;
 pub use settings::row::{RowClasses, RowGate, SettingRow, load_setting_rows};
 pub use settings::spec::{SettingEncoding, SettingKey, SettingSpec};
+pub use settings::typed::{Choice, OptionalInstant, Verbosity};
 pub use settings::typed::{
-    Choice, Count, Flag, JsonDocument, Level, OptionalInstant, OptionalText, PlainText, Setting,
-    SettingCodec, SettingFamily, Tally, read_family_setting, read_setting, read_setting_or_default,
+    Count, Flag, JsonDocument, Level, OptionalText, PlainText, Setting, SettingCodec,
+    SettingFamily, Tally, read_family_setting, read_setting, read_setting_or_default,
     read_stored_setting, reset_family_setting, reset_setting, setting_row, write_family_setting,
     write_setting,
 };
@@ -112,14 +115,22 @@ pub use settings::{
     DEFAULT_DIAGNOSTIC_LOG_LEVEL, EngineParams, Language, MAX_CHAT_HISTORY_PER_VIEWER_LIMIT,
     MIN_CHAT_HISTORY_PER_VIEWER_LIMIT, SERVER_HTTP_OVERLAY_REQUIRE_TOKEN_DEFAULT, SettingsRepo,
     UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT, VOICE_GATE_DEFAULT_HOLD_MS,
-    VOICE_GATE_DEFAULT_THRESHOLD, VoiceGateSettings, chat_history_display_limit,
-    chat_history_per_viewer_limit, clamp_chat_history_per_viewer_limit, diagnostic_log_level,
-    disabled_tts_engines, disclosure, engine_params, log_level_as_str, master_volume,
-    record_credentials_key_loss, set_chat_history_display_limit, set_chat_history_per_viewer_limit,
-    set_diagnostic_log_level, set_disabled_tts_engines, set_engine_params, set_master_volume,
-    set_voice_gate_enabled, set_voice_gate_hold_ms, set_voice_gate_input_device_id,
-    set_voice_gate_threshold, set_voice_test_text, stored_display_formats, synthesis_defaults,
-    take_credentials_key_loss, voice_gate_settings, voice_test_text,
+    VOICE_GATE_DEFAULT_THRESHOLD, VoiceGateSettings,
+};
+pub use settings::{
+    chat_history_display_limit, chat_history_per_viewer_limit, clamp_chat_history_per_viewer_limit,
+    diagnostic_log_level, disabled_tts_engines,
+};
+pub use settings::{log_level_as_str, master_volume};
+pub use settings::{
+    set_chat_history_display_limit, set_chat_history_per_viewer_limit, set_diagnostic_log_level,
+    set_disabled_tts_engines, set_engine_params, set_master_volume, set_voice_gate_enabled,
+    set_voice_gate_hold_ms, set_voice_gate_input_device_id, set_voice_gate_threshold,
+    set_voice_test_text,
+};
+pub use settings::{
+    stored_display_formats, synthesis_defaults, take_credentials_key_loss, voice_gate_settings,
+    voice_test_text,
 };
 pub use sign_out_intent::{
     PendingSignOut, clear_sign_out_intent, move_sign_out_instant, pending_sign_outs,

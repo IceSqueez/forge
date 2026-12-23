@@ -6,13 +6,13 @@ const NESTED_STEP_CONFIG_KEY: &str = "config";
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScriptNameUses {
-    pub literal: bool,
-    pub templated: bool,
+    pub(crate) literal: bool,
+    pub(crate) templated: bool,
 }
 
 pub(crate) struct ScriptNameEdit<'a> {
-    pub old_name: &'a str,
-    pub new_name: Option<&'a str>,
+    pub(crate) old_name: &'a str,
+    pub(crate) new_name: Option<&'a str>,
 }
 
 pub(crate) fn apply_script_name_edit(

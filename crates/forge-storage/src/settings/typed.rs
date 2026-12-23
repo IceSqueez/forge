@@ -57,7 +57,7 @@ pub struct Count {
 }
 
 impl Count {
-    pub fn clamp(&self, value: u32) -> u32 {
+    pub(crate) fn clamp(&self, value: u32) -> u32 {
         if self.unclamped == Some(value) {
             return value;
         }
@@ -134,7 +134,7 @@ pub fn log_level_as_str(level: &LogLevel) -> &'static str {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verbosity {
-    pub default: LogLevel,
+    pub(crate) default: LogLevel,
 }
 
 impl SettingCodec for Verbosity {
@@ -251,8 +251,8 @@ impl SettingCodec for OptionalInstant {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Choice {
-    pub default: &'static str,
-    pub options: &'static [&'static str],
+    pub(crate) default: &'static str,
+    pub(crate) options: &'static [&'static str],
 }
 
 impl SettingCodec for Choice {
@@ -362,7 +362,7 @@ impl<C: SettingCodec> Setting<C> {
         self.spec.key.name()
     }
 
-    pub fn decode_or_default(&self, raw: Option<&str>) -> C::Value {
+    pub(crate) fn decode_or_default(&self, raw: Option<&str>) -> C::Value {
         let Some(raw) = raw else {
             return self.codec.default_value();
         };
@@ -477,7 +477,7 @@ pub struct SettingFamily<C> {
 }
 
 impl<C: SettingCodec> SettingFamily<C> {
-    pub const fn new(
+    pub(crate) const fn new(
         prefix: &'static str,
         codec: C,
         portability: SettingPortability,
@@ -489,7 +489,7 @@ impl<C: SettingCodec> SettingFamily<C> {
         }
     }
 
-    pub const fn spec(&self) -> SettingSpec {
+    pub(crate) const fn spec(&self) -> SettingSpec {
         self.spec
     }
 
@@ -536,7 +536,7 @@ pub async fn read_family_setting<C: SettingCodec, R: SettingsRepo + ?Sized>(
     Ok(family.decode_or_default(&key, raw.as_deref()))
 }
 
-pub async fn read_stored_family_setting<C: SettingCodec, R: SettingsRepo + ?Sized>(
+pub(crate) async fn read_stored_family_setting<C: SettingCodec, R: SettingsRepo + ?Sized>(
     repo: &R,
     family: &SettingFamily<C>,
     member: &str,
@@ -576,7 +576,7 @@ pub async fn reset_family_setting<C: SettingCodec, R: SettingsRepo + ?Sized>(
     repo.delete_raw(RowGate::open(), &key).await
 }
 
-pub async fn family_members<C: SettingCodec, R: SettingsRepo + ?Sized>(
+pub(crate) async fn family_members<C: SettingCodec, R: SettingsRepo + ?Sized>(
     repo: &R,
     family: &SettingFamily<C>,
 ) -> Result<Vec<(String, C::Value)>, StorageError> {

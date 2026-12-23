@@ -33,7 +33,7 @@ impl SqlitePools {
         &self.writer
     }
 
-    pub fn busy_timeout(&self) -> Duration {
+    pub(crate) fn busy_timeout(&self) -> Duration {
         self.busy_timeout
     }
 

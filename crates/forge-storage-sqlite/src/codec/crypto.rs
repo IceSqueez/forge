@@ -19,8 +19,8 @@ pub(crate) fn load_or_create_key(path: &Path) -> Result<CredentialsKey, SqliteSt
 }
 
 pub(crate) struct CredentialsKey {
-    pub key: Zeroizing<[u8; 32]>,
-    pub minted: bool,
+    pub(crate) key: Zeroizing<[u8; 32]>,
+    pub(crate) minted: bool,
 }
 
 fn key_file_error(error: impl std::fmt::Display) -> SqliteStorageError {

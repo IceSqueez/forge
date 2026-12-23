@@ -64,8 +64,6 @@ pub use repos::script::SqliteScriptRepo;
 #[cfg(feature = "test-support")]
 pub use repos::settings::SqliteSettingsRepo;
 #[cfg(feature = "test-support")]
-pub use repos::soundboard::SqliteSoundboardClipsRepo;
-#[cfg(feature = "test-support")]
 pub use repos::tts_filters::SqliteTtsFiltersRepo;
 #[cfg(feature = "test-support")]
 pub use repos::user_globals::SqliteUserGlobalsRepo;
@@ -74,10 +72,9 @@ pub use repos::viewer::SqliteViewerRepo;
 #[cfg(feature = "test-support")]
 pub use repos::voice_alias::SqliteVoiceAliasRepo;
 #[cfg(feature = "test-support")]
-pub use schema::migrations::classify as classify_journal;
-#[cfg(feature = "test-support")]
 pub use schema::migrations::{
     BASELINE_VERSION, JournalState, MIGRATIONS, apply as apply_migrations,
+    classify as classify_journal,
 };
 #[cfg(feature = "test-support")]
 pub use schema::registry_migration::migrate_registry_format;

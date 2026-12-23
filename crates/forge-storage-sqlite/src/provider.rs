@@ -334,13 +334,13 @@ impl SqliteBackend {
         Ok(())
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn soundboard_clips_repo_impl(&self) -> &SqliteSoundboardClipsRepo {
+    #[cfg(test)]
+    pub(crate) fn soundboard_clips_repo_impl(&self) -> &SqliteSoundboardClipsRepo {
         &self.soundboard
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn viewer_repo_impl(&self) -> &SqliteViewerRepo {
+    #[cfg(test)]
+    pub(crate) fn viewer_repo_impl(&self) -> &SqliteViewerRepo {
         &self.viewer
     }
 }

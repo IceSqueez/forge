@@ -69,7 +69,7 @@ pub enum MediaKind {
 }
 
 impl MediaKind {
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Audio => KIND_TOKEN_AUDIO,
             Self::Image => KIND_TOKEN_IMAGE,
@@ -159,7 +159,7 @@ impl MediaFormat {
             .find(|format| format.as_str() == token)
     }
 
-    pub fn from_extension(extension: &str) -> Option<Self> {
+    pub(crate) fn from_extension(extension: &str) -> Option<Self> {
         let lowered = extension.to_ascii_lowercase();
         match lowered.as_str() {
             EXTENSION_ALIAS_MP4 | EXTENSION_ALIAS_M4B => Some(Self::M4a),

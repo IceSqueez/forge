@@ -23,7 +23,7 @@ fn parse_clip_id(s: &str) -> Result<ClipId, StorageError> {
     })
 }
 
-pub struct SqliteSoundboardClipsRepo {
+pub(crate) struct SqliteSoundboardClipsRepo {
     db: SqlitePools,
     files: MediaFiles,
 }

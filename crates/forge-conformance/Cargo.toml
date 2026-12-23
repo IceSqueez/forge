@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 forge-events = { path = "../forge-events", features = ["test-support"] }
-forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-hotkey = { path = "../forge-hotkey" }
 forge-midi = { path = "../forge-midi" }
 forge-monobank = { path = "../forge-monobank" }
@@ -37,3 +36,6 @@ tempfile = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
 ulid = { workspace = true }
+
+[dev-dependencies]
+forge-host = { path = "../forge-host", features = ["test-support"] }

@@ -15,6 +15,19 @@ const OVERLAY_ROOT_NAME: &str = "overlays";
 
 static ONE_SERVER_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+const BELOW_EPHEMERAL_FLOOR: u16 = 10_000;
+const BELOW_EPHEMERAL_SPAN: u32 = 10_000;
+const PROCESS_PORT_STRIDE: u32 = 1_009;
+
+fn port_no_ephemeral_bind_can_take() -> u16 {
+    let start = std::process::id().wrapping_mul(PROCESS_PORT_STRIDE) % BELOW_EPHEMERAL_SPAN;
+    (0..BELOW_EPHEMERAL_SPAN)
+        .map(|step| (start + step) % BELOW_EPHEMERAL_SPAN)
+        .map(|offset| BELOW_EPHEMERAL_FLOOR + u16::try_from(offset).unwrap())
+        .find(|port| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, *port)).is_ok())
+        .unwrap()
+}
+
 fn config(
     settings: Arc<MemorySettings>,
     credentials: Arc<dyn CredentialsRepo>,
@@ -48,17 +61,19 @@ impl Server {
     }
 
     async fn running_with(credentials: Arc<dyn CredentialsRepo>) -> Self {
+        Self::running_on(credentials, None).await
+    }
+
+    async fn running_on(credentials: Arc<dyn CredentialsRepo>, port: Option<u16>) -> Self {
         let root = tempfile::tempdir().unwrap();
         let overlays = root.path().join(OVERLAY_ROOT_NAME);
         std::fs::create_dir(&overlays).unwrap();
         std::fs::write(overlays.join("page.html"), "<p>live</p>").unwrap();
-        let handle = start_server(config(
-            Arc::new(MemorySettings::new()),
-            credentials,
-            &overlays,
-        ))
-        .await
-        .unwrap();
+        let mut server_config = config(Arc::new(MemorySettings::new()), credentials, &overlays);
+        if let Some(port) = port {
+            server_config.bind_addr.set_port(port);
+        }
+        let handle = start_server(server_config).await.unwrap();
         let addr = handle.bind_addr().await;
         Self {
             handle,
@@ -107,7 +122,11 @@ async fn a_started_server_binds_a_real_port_serves_reads_and_reports_itself_runn
 #[tokio::test]
 async fn a_stopped_server_refuses_connections_and_reports_itself_stopped() {
     let _released_port_stays_ours = ONE_SERVER_AT_A_TIME.lock().await;
-    let server = Server::running().await;
+    let server = Server::running_on(
+        Arc::new(MemoryCredentials::default()),
+        Some(port_no_ephemeral_bind_can_take()),
+    )
+    .await;
 
     server.handle.stop().await.unwrap();
 

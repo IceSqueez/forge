@@ -1,8 +1,8 @@
 use forge_events::Event;
 use forge_events::EventSource;
 use forge_registry::{
-    ActorDeclaration, EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
-    TriggerKindDescriptor, TriggerVariables,
+    EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
+    TriggerVariables,
 };
 use forge_types::{DeclaredVariable, PlatformId, TriggerConfig, Variant, VariantKind};
 
@@ -74,10 +74,6 @@ impl TriggerKindDescriptor for ChannelBroadcastStartedDescriptor {
                     |event| Variant::String(payload_read::text(event, fields::BROADCAST_ID)),
                 ),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::Actorless
     }
 }
 

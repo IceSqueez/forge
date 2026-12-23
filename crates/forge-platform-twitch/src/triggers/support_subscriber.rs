@@ -3,9 +3,7 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::ChatEventKind;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, Variant, VariantKind};
 
 use super::payload_read::{self, twitch_actor};
@@ -43,7 +41,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch subscribe subscribed subbed sub subscriber new subscription tier",
     icon: "user-plus",
     kind: event_kinds::CHANNEL_SUBSCRIBE,
-    actors: ActorDeclaration::principal(),
     variables,
     chat_event: Some(ChatEventKind::Subscription),
     ..TwitchTriggerSpec::BASE

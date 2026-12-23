@@ -1,8 +1,8 @@
 use super::spec::{TwitchTriggerSpec, Variable, table_variables};
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
+use forge_registry::TriggerCategory;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, TriggerCategory};
 
 use crate::vocabulary::fields::prediction as fields;
 
@@ -32,7 +32,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch prediction locked closed outcome",
     icon: "chart-bar",
     kind: event_kinds::CHANNEL_PREDICTION_LOCK,
-    actors: ActorDeclaration::Actorless,
     variables,
     ..TwitchTriggerSpec::BASE
 };

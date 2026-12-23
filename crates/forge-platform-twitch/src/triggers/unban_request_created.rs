@@ -3,8 +3,7 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, TriggerCategory,
-    TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, TriggerCategory, TriggerVariables,
 };
 use forge_types::{DeclaredVariable, Variant, VariantKind};
 
@@ -42,7 +41,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch unban request created submitted appeal moderation",
     icon: "shield-question",
     kind: event_kinds::CHANNEL_UNBAN_REQUEST_CREATE,
-    actors: ActorDeclaration::principal(),
     variables,
     ..TwitchTriggerSpec::BASE
 };

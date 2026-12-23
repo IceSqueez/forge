@@ -1,8 +1,8 @@
 use super::spec::{TwitchTriggerSpec, Variable, table_variables};
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
+use forge_registry::TriggerCategory;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, TriggerCategory};
 
 use crate::vocabulary::fields::guest_star as guest_star_fields;
 
@@ -31,7 +31,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch guest star session began started host",
     icon: "star",
     kind: event_kinds::CHANNEL_GUEST_STAR_SESSION_BEGIN,
-    actors: ActorDeclaration::Actorless,
     variables,
     ..TwitchTriggerSpec::BASE
 };

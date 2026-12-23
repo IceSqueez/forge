@@ -4,8 +4,8 @@ use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, CanonicalCount, CanonicalVariable, FormField, SubActionConfigExt,
-    TriggerCategory, TriggerVariables,
+    CanonicalCount, CanonicalVariable, FormField, SubActionConfigExt, TriggerCategory,
+    TriggerVariables,
 };
 use forge_types::{TriggerConfig, UserText, Variant};
 
@@ -97,7 +97,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch cheer bits chat message min max",
     icon: "diamond",
     kind: event_kinds::CHANNEL_CHAT_MESSAGE,
-    actors: ActorDeclaration::principal(),
     variables,
     matches,
     default_config,

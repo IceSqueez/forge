@@ -1,7 +1,7 @@
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter,
-    FormField, KindPlatformContract, SubActionConfigExt, TriggerCatalogEntry, TriggerCategory,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, FormField,
+    KindPlatformContract, SubActionConfigExt, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerVariables,
 };
 use forge_types::{
@@ -133,10 +133,6 @@ impl TriggerKindDescriptor for ChannelUserBannedDescriptor {
                     CanonicalVariable::actor(ActorRole::Moderator, ActorSlot::Name),
                 ),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::Actors(&[ActorRole::Moderator])
     }
 }
 

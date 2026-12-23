@@ -1,8 +1,8 @@
 use super::spec::{TwitchTriggerSpec, Variable, table_variables};
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
+use forge_registry::TriggerCategory;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, TriggerCategory};
 use forge_types::SynthesisHint;
 
 use crate::vocabulary::fields::stream as stream_fields;
@@ -44,7 +44,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch stream online live started broadcast",
     icon: "broadcast",
     kind: event_kinds::STREAM_ONLINE,
-    actors: ActorDeclaration::Actorless,
     variables,
     ..TwitchTriggerSpec::BASE
 };

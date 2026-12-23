@@ -3,8 +3,8 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalCount, CanonicalVariable,
-    TriggerCategory, TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalCount, CanonicalVariable, TriggerCategory,
+    TriggerVariables,
 };
 use forge_types::{DeclaredVariable, VariantKind};
 
@@ -48,7 +48,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch shoutout sent give raid moderation",
     icon: "megaphone",
     kind: event_kinds::CHANNEL_SHOUTOUT_CREATE,
-    actors: ActorDeclaration::principal(),
     variables,
     ..TwitchTriggerSpec::BASE
 };

@@ -1,8 +1,8 @@
 use forge_events::Event;
 use forge_events::EventSource;
 use forge_registry::{
-    ActorDeclaration, EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
-    TriggerKindDescriptor, TriggerVariables,
+    EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
+    TriggerVariables,
 };
 use forge_types::PlatformId;
 use forge_types::TriggerConfig;
@@ -60,10 +60,6 @@ impl TriggerKindDescriptor for ChatMessageDeletedDescriptor {
             TriggerVariables::new()
                 .chat_message_id(|event| payload_read::text(event, fields::MESSAGE_ID)),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::Actorless
     }
 }
 

@@ -2,9 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 
 use super::payload_read::{self, twitch_actor};
 use crate::vocabulary::fields::vip as vip_fields;
@@ -21,7 +19,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch vip removed revoked unvip diamond moderation",
     icon: "diamond-off",
     kind: event_kinds::CHANNEL_VIP_REMOVE,
-    actors: ActorDeclaration::principal(),
     variables,
     ..TwitchTriggerSpec::BASE
 };

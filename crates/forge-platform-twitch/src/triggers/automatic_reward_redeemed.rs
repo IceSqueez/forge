@@ -2,9 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, SynthesisHint, Variant, VariantKind};
 
 use super::payload_read::{self, twitch_actor};
@@ -70,7 +68,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch channel points automatic reward redeemed built-in highlight message",
     icon: "star",
     kind: event_kinds::CHANNEL_CHANNEL_POINTS_AUTOMATIC_REWARD_REDEMPTION_ADD,
-    actors: ActorDeclaration::principal(),
     variables,
     ..TwitchTriggerSpec::BASE
 };

@@ -1,9 +1,8 @@
 use forge_events::{Event, EventSource};
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter,
-    KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, KindPlatformContract,
+    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
 };
 use forge_types::PlatformId;
 use forge_types::TriggerConfig;
@@ -75,10 +74,6 @@ impl TriggerKindDescriptor for SupportNewMemberDescriptor {
                 )
                 .legacy(variables::member::LEVEL_NAME, CanonicalVariable::SubTier),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::principal()
     }
 }
 

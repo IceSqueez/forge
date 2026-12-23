@@ -3,8 +3,8 @@ use crate::vocabulary::trigger_ids;
 use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, FormField,
-    SubActionConfigExt, TriggerCategory, TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, FormField, SubActionConfigExt,
+    TriggerCategory, TriggerVariables,
 };
 use forge_types::{DeclaredVariable, SynthesisHint, TriggerConfig, UserText, Variant, VariantKind};
 
@@ -157,7 +157,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch guest star guest update state slot invited accepted ready backstage live removed host video audio volume",
     icon: "star",
     kind: event_kinds::CHANNEL_GUEST_STAR_GUEST_UPDATE,
-    actors: ActorDeclaration::principal(),
     variables,
     matches,
     default_config,

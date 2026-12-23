@@ -2,9 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, SynthesisHint, Variant, VariantKind};
 
 use super::payload_read::{self, twitch_actor};
@@ -104,7 +102,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch automod message held review moderation",
     icon: "shield",
     kind: event_kinds::AUTOMOD_MESSAGE_HOLD,
-    actors: ActorDeclaration::principal(),
     variables,
     ..TwitchTriggerSpec::BASE
 };

@@ -3,7 +3,7 @@ use crate::vocabulary::trigger_ids;
 use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, FormField, SubActionConfigExt, TriggerCategory};
+use forge_registry::{FormField, SubActionConfigExt, TriggerCategory};
 use forge_types::{SynthesisHint, TriggerConfig, UserText, Variant};
 
 use crate::vocabulary::fields::hype_train as fields;
@@ -84,7 +84,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch hype train progress level update",
     icon: "train",
     kind: event_kinds::CHANNEL_HYPE_TRAIN_PROGRESS,
-    actors: ActorDeclaration::Actorless,
     variables,
     matches,
     default_config,

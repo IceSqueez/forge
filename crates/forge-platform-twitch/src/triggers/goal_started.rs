@@ -1,8 +1,8 @@
 use super::spec::{TwitchTriggerSpec, Variable, table_variables};
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
+use forge_registry::TriggerCategory;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, TriggerCategory};
 use forge_types::SynthesisHint;
 
 use crate::vocabulary::fields::goal as fields;
@@ -38,7 +38,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch goal started begin follower subscription",
     icon: "flag",
     kind: event_kinds::CHANNEL_GOAL_BEGIN,
-    actors: ActorDeclaration::Actorless,
     variables,
     ..TwitchTriggerSpec::BASE
 };

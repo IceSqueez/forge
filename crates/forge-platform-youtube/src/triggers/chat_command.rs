@@ -1,9 +1,9 @@
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    ActorDeclaration, ActorRole, ActorSlot, COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY,
-    CanonicalVariable, ChatTriggerFamily, EventFilter, FormField, KindPlatformContract,
-    SubActionConfigExt, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables, command_phrase_matches,
+    ActorRole, ActorSlot, COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, CanonicalVariable,
+    ChatTriggerFamily, EventFilter, FormField, KindPlatformContract, SubActionConfigExt,
+    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
+    command_phrase_matches,
 };
 use forge_types::{PlatformId, TriggerConfig, UserText, Variant};
 
@@ -118,10 +118,6 @@ impl TriggerKindDescriptor for ChatCommandDescriptor {
                     CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Id),
                 ),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::principal()
     }
 
     fn chat_trigger_family(&self) -> Option<ChatTriggerFamily> {

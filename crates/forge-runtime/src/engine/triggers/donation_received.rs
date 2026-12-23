@@ -4,9 +4,8 @@ use forge_events::{
 };
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, EventFilter, FormField, KindPlatformContract,
-    LoginSlot, SourcedActor, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables,
+    ActorIdentity, ActorRole, EventFilter, FormField, KindPlatformContract, LoginSlot,
+    SourcedActor, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
 };
 use forge_types::{DeclaredVariable, TriggerConfig, UserText, Variant, VariantKind};
 
@@ -137,10 +136,6 @@ impl TriggerKindDescriptor for DonationReceivedDescriptor {
                     )
                 }),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::principal()
     }
 }
 

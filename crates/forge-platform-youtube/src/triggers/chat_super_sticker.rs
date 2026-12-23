@@ -1,7 +1,7 @@
 use forge_events::{Event, EventSource};
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, ActorRole, ActorSlot, CanonicalVariable, EventFilter, KindPlatformContract,
+    ActorRole, ActorSlot, CanonicalVariable, EventFilter, KindPlatformContract,
     TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
 };
 use forge_types::{
@@ -103,10 +103,6 @@ impl TriggerKindDescriptor for SupportSuperStickerDescriptor {
                     CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Id),
                 ),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::principal()
     }
 }
 

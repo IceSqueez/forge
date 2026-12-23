@@ -1,8 +1,8 @@
 use super::spec::{TwitchTriggerSpec, Variable, table_variables};
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
+use forge_registry::TriggerCategory;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, TriggerCategory};
 
 use crate::vocabulary::fields::channel_update as fields;
 
@@ -29,7 +29,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch channel update title category game language",
     icon: "broadcast",
     kind: event_kinds::CHANNEL_UPDATE,
-    actors: ActorDeclaration::Actorless,
     variables,
     ..TwitchTriggerSpec::BASE
 };

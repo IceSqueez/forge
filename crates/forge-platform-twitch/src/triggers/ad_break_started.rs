@@ -3,8 +3,7 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, TriggerCategory,
-    TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, TriggerCategory, TriggerVariables,
 };
 use forge_types::{DeclaredVariable, SynthesisHint, Variant, VariantKind};
 
@@ -72,7 +71,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch ad break commercial started begun automatic",
     icon: "broadcast",
     kind: event_kinds::CHANNEL_AD_BREAK_BEGIN,
-    actors: ActorDeclaration::principal(),
     variables,
     ..TwitchTriggerSpec::BASE
 };

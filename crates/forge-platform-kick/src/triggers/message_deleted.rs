@@ -1,8 +1,7 @@
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter,
-    KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, KindPlatformContract,
+    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
 };
 use forge_types::PlatformId;
 use forge_types::TriggerConfig;
@@ -65,10 +64,6 @@ impl TriggerKindDescriptor for MessageDeletedDescriptor {
                     CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Id),
                 ),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::principal()
     }
 }
 

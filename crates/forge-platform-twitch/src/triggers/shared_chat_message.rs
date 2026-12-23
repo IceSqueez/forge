@@ -2,7 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::trigger_ids;
 use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
-use forge_registry::{ActorDeclaration, TriggerCategory, TriggerVariables};
+use forge_registry::{TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, SynthesisHint, TriggerConfig, UserText, Variant, VariantKind};
 
 use super::chat_arg_stack::base_chat_variables;
@@ -51,7 +51,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch shared chat session source channel cross-channel",
     icon: "messages",
     kind: event_kinds::CHANNEL_CHAT_MESSAGE,
-    actors: ActorDeclaration::principal(),
     variables,
     matches,
     condition_display,

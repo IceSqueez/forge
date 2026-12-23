@@ -4,8 +4,7 @@ use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, CanonicalCount, CanonicalVariable, TriggerCategory,
-    TriggerVariables,
+    ActorIdentity, ActorRole, CanonicalCount, CanonicalVariable, TriggerCategory, TriggerVariables,
 };
 
 use super::payload_read::{self, twitch_actor};
@@ -44,7 +43,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch resub resubscribed resubscribe renewal subscription months streak",
     icon: "repeat",
     kind: event_kinds::CHANNEL_SUBSCRIPTION_MESSAGE,
-    actors: ActorDeclaration::principal(),
     variables,
     chat_event: Some(ChatEventKind::Resubscription),
     ..TwitchTriggerSpec::BASE

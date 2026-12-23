@@ -1,8 +1,8 @@
 use super::spec::{TwitchTriggerSpec, Variable, table_variables};
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
+use forge_registry::TriggerCategory;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, TriggerCategory};
 
 use crate::vocabulary::fields::chat_mod as chat_mod_fields;
 
@@ -58,7 +58,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch chat settings emote follower slow subscriber unique mode updated",
     icon: "settings",
     kind: event_kinds::CHANNEL_CHAT_SETTINGS_UPDATE,
-    actors: ActorDeclaration::Actorless,
     variables,
     ..TwitchTriggerSpec::BASE
 };

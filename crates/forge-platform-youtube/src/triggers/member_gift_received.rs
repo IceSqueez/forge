@@ -1,9 +1,8 @@
 use forge_events::{Event, EventSource};
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter,
-    KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, EventFilter, KindPlatformContract,
+    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
 };
 use forge_types::PlatformId;
 use forge_types::TriggerConfig;
@@ -88,10 +87,6 @@ impl TriggerKindDescriptor for ChannelMemberGiftReceivedDescriptor {
                     CanonicalVariable::actor(ActorRole::Recipient, ActorSlot::Name),
                 ),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::Actors(&[ActorRole::Gifter, ActorRole::Recipient])
     }
 }
 

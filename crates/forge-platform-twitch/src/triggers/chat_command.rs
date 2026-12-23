@@ -3,7 +3,7 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily, FormField,
+    COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily, FormField,
     SubActionConfigExt, TriggerCategory, TriggerVariables, command_phrase_matches,
 };
 use forge_types::{TriggerConfig, UserText, Variant};
@@ -69,7 +69,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch chat command trigger phrase prefix",
     icon: "terminal-2",
     kind: event_kinds::CHANNEL_CHAT_MESSAGE,
-    actors: ActorDeclaration::principal(),
     variables,
     matches,
     default_config,

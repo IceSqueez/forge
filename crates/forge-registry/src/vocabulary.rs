@@ -77,12 +77,6 @@ pub enum MoneySlot {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlotPresence {
-    Always,
-    WhereThePlatformHasOne,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VariableStanding {
     Canonical(CanonicalVariable),
     EventSpecific,
@@ -113,13 +107,6 @@ impl ActorSlot {
         ActorSlot::Login,
         ActorSlot::Platform,
     ];
-
-    pub const fn presence(self) -> SlotPresence {
-        match self {
-            ActorSlot::Login => SlotPresence::WhereThePlatformHasOne,
-            ActorSlot::Id | ActorSlot::Name | ActorSlot::Platform => SlotPresence::Always,
-        }
-    }
 }
 
 const MIN_GIFT_COUNT: i64 = 1;

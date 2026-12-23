@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use forge_events::{Event, EventSource, TimerTick, TypedEvent};
 use forge_registry::{
-    ActorDeclaration, DurationBounds, EventFilter, FormField, KindPlatformContract,
-    SubActionConfigExt, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables, joined_condition,
+    DurationBounds, EventFilter, FormField, KindPlatformContract, SubActionConfigExt,
+    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables,
+    joined_condition,
 };
 use forge_types::{
     DeclaredVariable, MessageRef, SynthesisHint, TriggerConfig, TriggerInstanceId, UserText,
@@ -163,10 +163,6 @@ impl TriggerKindDescriptor for TimerTickDescriptor {
 
     fn targeted_instance_field(&self) -> Option<&'static str> {
         Some(INSTANCE_ID_FIELD)
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::Actorless
     }
 
     fn variables(&self) -> Option<TriggerVariables> {

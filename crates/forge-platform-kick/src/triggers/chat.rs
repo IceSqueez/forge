@@ -1,9 +1,9 @@
 use forge_events::{DeliveryLane, Event, EventSource};
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, ChatTriggerFamily,
-    EventFilter, FIRST_CHATTERS_ONLY, FormField, KindPlatformContract, TriggerCatalogEntry,
-    TriggerCategory, TriggerKindDescriptor, TriggerVariables, admits_chatter,
-    chat_message_condition, first_chatters_only_field,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, ChatTriggerFamily, EventFilter,
+    FIRST_CHATTERS_ONLY, FormField, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
+    TriggerKindDescriptor, TriggerVariables, admits_chatter, chat_message_condition,
+    first_chatters_only_field,
 };
 use forge_types::{DeclaredVariable, PlatformId, TriggerConfig, UserText, Variant, VariantKind};
 
@@ -69,10 +69,6 @@ impl TriggerKindDescriptor for ChatDescriptor {
 
     fn variables(&self) -> Option<TriggerVariables> {
         Some(with_sender_aliases(chat_line_variables()))
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::principal()
     }
 
     fn chat_trigger_family(&self) -> Option<ChatTriggerFamily> {

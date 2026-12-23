@@ -2,9 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 
 use super::payload_read::{self, twitch_actor};
 use crate::vocabulary::fields::moderator as moderator_fields;
@@ -21,7 +19,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch moderator mod removed unmodded demoted moderation",
     icon: "shield-x",
     kind: event_kinds::CHANNEL_MODERATOR_REMOVE,
-    actors: ActorDeclaration::principal(),
     variables,
     ..TwitchTriggerSpec::BASE
 };

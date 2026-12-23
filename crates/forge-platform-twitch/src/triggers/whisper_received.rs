@@ -1,8 +1,8 @@
 use super::spec::TwitchTriggerSpec;
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, ConfigProblem,
-    ConfigReason, FormField, TriggerCategory, TriggerVariables, joined_condition,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, ConfigProblem, ConfigReason, FormField,
+    TriggerCategory, TriggerVariables, joined_condition,
 };
 use forge_types::{
     DeclaredVariable, MessageRef, RecoverMutex, TriggerConfig, UserText, Variant, VariantKind,
@@ -201,7 +201,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch whisper dm direct message private received bot chat",
     icon: "message-circle",
     kind: event_kinds::USER_WHISPER_MESSAGE,
-    actors: ActorDeclaration::principal(),
     variables,
     matches,
     config_fields,

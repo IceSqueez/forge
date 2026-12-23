@@ -3,9 +3,7 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::ChatEventKind;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, VariantKind};
 use time::OffsetDateTime;
 
@@ -35,7 +33,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch follow follower new",
     icon: "heart",
     kind: event_kinds::CHANNEL_FOLLOW,
-    actors: ActorDeclaration::principal(),
     variables,
     chat_event: Some(ChatEventKind::Follow),
     follow_moment,

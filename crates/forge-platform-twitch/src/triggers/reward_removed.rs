@@ -2,7 +2,7 @@ use super::families;
 use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
-use forge_registry::{ActorDeclaration, TriggerCategory};
+use forge_registry::TriggerCategory;
 
 pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     id: trigger_ids::CHANNEL_POINTS_REWARD_REMOVED,
@@ -12,7 +12,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch channel points reward removed deleted",
     icon: "star",
     kind: event_kinds::CHANNEL_CHANNEL_POINTS_CUSTOM_REWARD_REMOVE,
-    actors: ActorDeclaration::Actorless,
     variables: families::reward_variables,
     ..TwitchTriggerSpec::BASE
 };

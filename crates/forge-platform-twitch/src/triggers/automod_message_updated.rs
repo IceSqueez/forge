@@ -3,8 +3,7 @@ use crate::vocabulary::trigger_ids;
 use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, FormField, SubActionConfigExt, TriggerCategory,
-    TriggerVariables,
+    ActorIdentity, ActorRole, FormField, SubActionConfigExt, TriggerCategory, TriggerVariables,
 };
 use forge_types::{DeclaredVariable, TriggerConfig, UserText, Variant, VariantKind};
 
@@ -122,7 +121,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch automod message approved denied expired moderator held decision status",
     icon: "shield",
     kind: event_kinds::AUTOMOD_MESSAGE_UPDATE,
-    actors: ActorDeclaration::Actors(&[ActorRole::Moderator]),
     variables,
     matches,
     default_config,

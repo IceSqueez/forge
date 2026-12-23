@@ -2,7 +2,7 @@ use super::families;
 use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
-use forge_registry::{ActorDeclaration, TriggerCategory};
+use forge_registry::TriggerCategory;
 
 pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     id: trigger_ids::SUPPORT_CHARITY_STARTED,
@@ -12,7 +12,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch charity campaign start begin",
     icon: "heart",
     kind: event_kinds::CHANNEL_CHARITY_CAMPAIGN_START,
-    actors: ActorDeclaration::Actorless,
     variables: families::charity_variables,
     ..TwitchTriggerSpec::BASE
 };

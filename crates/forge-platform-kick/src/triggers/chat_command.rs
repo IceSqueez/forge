@@ -1,8 +1,8 @@
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    ActorDeclaration, COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily,
-    EventFilter, FormField, KindPlatformContract, SubActionConfigExt, TriggerCatalogEntry,
-    TriggerCategory, TriggerKindDescriptor, TriggerVariables, command_phrase_matches,
+    COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily, EventFilter, FormField,
+    KindPlatformContract, SubActionConfigExt, TriggerCatalogEntry, TriggerCategory,
+    TriggerKindDescriptor, TriggerVariables, command_phrase_matches,
 };
 use forge_types::{PlatformId, TriggerConfig, UserText, Variant};
 
@@ -97,10 +97,6 @@ impl TriggerKindDescriptor for ChatCommandDescriptor {
         Some(with_sender_aliases(chat_line_variables().command_line(
             |event| payload_read::text(event, fields::CONTENT),
         )))
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::principal()
     }
 
     fn chat_trigger_family(&self) -> Option<ChatTriggerFamily> {

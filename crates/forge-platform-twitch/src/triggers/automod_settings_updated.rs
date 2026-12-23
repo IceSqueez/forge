@@ -2,9 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, SynthesisHint, Variant, VariantKind};
 
 use super::payload_read::{self, twitch_actor};
@@ -40,7 +38,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch automod settings filter level moderator updated changed",
     icon: "shield",
     kind: event_kinds::AUTOMOD_SETTINGS_UPDATE,
-    actors: ActorDeclaration::Actors(&[ActorRole::Moderator]),
     variables,
     ..TwitchTriggerSpec::BASE
 };

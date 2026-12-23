@@ -2,8 +2,8 @@ use super::families::build_outcomes_variant;
 use super::spec::{TwitchTriggerSpec, Variable, table_variables};
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
+use forge_registry::TriggerCategory;
 use forge_registry::TriggerVariables;
-use forge_registry::{ActorDeclaration, TriggerCategory};
 use forge_types::VariantKind;
 
 use crate::vocabulary::fields::prediction as fields;
@@ -40,7 +40,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch prediction started begin outcome",
     icon: "chart-bar",
     kind: event_kinds::CHANNEL_PREDICTION_BEGIN,
-    actors: ActorDeclaration::Actorless,
     variables,
     ..TwitchTriggerSpec::BASE
 };

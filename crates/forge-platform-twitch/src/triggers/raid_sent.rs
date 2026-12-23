@@ -4,8 +4,8 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalCount, CanonicalVariable,
-    TriggerCategory, TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalCount, CanonicalVariable, TriggerCategory,
+    TriggerVariables,
 };
 use forge_types::TriggerConfig;
 
@@ -46,7 +46,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch raid outgoing send host viewers streamer",
     icon: "sword",
     kind: event_kinds::CHANNEL_RAID,
-    actors: ActorDeclaration::principal(),
     variables,
     matches,
     ..TwitchTriggerSpec::BASE

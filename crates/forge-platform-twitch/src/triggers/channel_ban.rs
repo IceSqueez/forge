@@ -2,7 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{ActorDeclaration, ActorRole, TriggerCategory, TriggerVariables};
+use forge_registry::{ActorRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, TriggerConfig, Variant, VariantKind};
 
 use super::payload_read::{self, twitch_actor};
@@ -54,7 +54,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch ban banned permanent moderation",
     icon: "ban",
     kind: event_kinds::CHANNEL_BAN,
-    actors: ActorDeclaration::Actors(&[ActorRole::Moderator]),
     variables,
     matches,
     ..TwitchTriggerSpec::BASE

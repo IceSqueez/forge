@@ -53,28 +53,6 @@ pub struct SourcedActor {
     pub source: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ActorDeclaration {
-    Undeclared,
-    Actorless,
-    Actors(&'static [ActorRole]),
-}
-
-impl ActorDeclaration {
-    pub const fn principal() -> Self {
-        ActorDeclaration::Actors(&[])
-    }
-
-    pub fn declares(self, role: ActorRole) -> bool {
-        match self {
-            ActorDeclaration::Undeclared | ActorDeclaration::Actorless => false,
-            ActorDeclaration::Actors(roles) => {
-                role == ActorRole::Principal || roles.contains(&role)
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriggerVariable {
     pub declared: DeclaredVariable,

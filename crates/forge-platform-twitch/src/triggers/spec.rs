@@ -1,9 +1,8 @@
 use forge_events::{DeliveryLane, Event, EventSource};
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, ChatTriggerFamily, ConfigProblem, EventFilter, FormField,
-    KindPlatformContract, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerVariables, any_condition,
+    ChatTriggerFamily, ConfigProblem, EventFilter, FormField, KindPlatformContract,
+    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables, any_condition,
 };
 use forge_types::{
     DeclaredVariable, PlatformId, SynthesisHint, TriggerConfig, UserText, Variant, VariantKind,
@@ -21,7 +20,6 @@ pub(super) struct TwitchTriggerSpec {
     pub search_text: &'static str,
     pub icon: &'static str,
     pub kind: &'static str,
-    pub actors: ActorDeclaration,
     pub variables: fn() -> Option<TriggerVariables>,
     pub matches: fn(&TriggerConfig, &Event) -> bool,
     pub default_config: fn() -> TriggerConfig,
@@ -71,7 +69,6 @@ impl TwitchTriggerSpec {
         search_text: "",
         icon: "",
         kind: "",
-        actors: ActorDeclaration::Undeclared,
         variables: no_variables,
         matches: always_matches,
         default_config: empty_config,
@@ -145,10 +142,6 @@ impl TriggerKindDescriptor for TwitchTriggerSpec {
 
     fn variables(&self) -> Option<TriggerVariables> {
         (self.variables)()
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        self.actors
     }
 
     fn chat_event(&self) -> Option<ChatEventKind> {

@@ -11,7 +11,7 @@ use crate::form::FormField;
 use crate::kind_platform_contract::KindPlatformContract;
 use crate::references::ReferenceField;
 use crate::refinement::FormRefinement;
-use crate::variables::{ActorDeclaration, TriggerVariables};
+use crate::variables::TriggerVariables;
 use crate::vocabulary::ACTOR_IDENTITY_VARIABLES;
 
 pub const IGNORE_BOT_MESSAGES_KEY: &str = "ignore_bot_messages";
@@ -71,9 +71,6 @@ pub trait TriggerKindDescriptor: TriggerCatalogEntry + Send + Sync {
     fn matches_trigger(&self, config: &TriggerConfig, event: &Event) -> bool;
     fn variables(&self) -> Option<TriggerVariables> {
         None
-    }
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::Undeclared
     }
     fn follow_moment(&self, _: &Event) -> Option<OffsetDateTime> {
         None

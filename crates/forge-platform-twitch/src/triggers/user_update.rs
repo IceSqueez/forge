@@ -3,8 +3,7 @@ use crate::vocabulary::trigger_ids;
 use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, TriggerCategory,
-    TriggerVariables,
+    ActorIdentity, ActorRole, ActorSlot, CanonicalVariable, TriggerCategory, TriggerVariables,
 };
 use forge_types::{DeclaredVariable, TriggerConfig, UserText, Variant, VariantKind};
 
@@ -56,7 +55,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch user update profile description display name account changed",
     icon: "user-pen",
     kind: event_kinds::USER_UPDATE,
-    actors: ActorDeclaration::principal(),
     variables,
     condition_display,
     ..TwitchTriggerSpec::BASE

@@ -1,8 +1,7 @@
 use forge_events::{Event, EventSource, TypedEvent};
 use forge_registry::{
-    ActorDeclaration, EventFilter, KindPlatformContract, MoneySlot, RegistryError,
-    TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerRegistry, TriggerVariables,
-    money_value,
+    EventFilter, KindPlatformContract, MoneySlot, RegistryError, TriggerCatalogEntry,
+    TriggerCategory, TriggerKindDescriptor, TriggerRegistry, TriggerVariables, money_value,
 };
 use forge_types::{DeclaredVariable, TriggerConfig, Variant, VariantKind};
 
@@ -123,10 +122,6 @@ impl TriggerKindDescriptor for JarProgressDescriptor {
                     )
                 }),
         )
-    }
-
-    fn actors(&self) -> ActorDeclaration {
-        ActorDeclaration::Actorless
     }
 }
 

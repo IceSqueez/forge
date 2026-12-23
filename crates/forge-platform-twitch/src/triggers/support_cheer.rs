@@ -4,8 +4,8 @@ use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
 use forge_registry::ChatEventKind;
 use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, CanonicalCount, CanonicalVariable, FormField,
-    SubActionConfigExt, TriggerCategory, TriggerVariables,
+    ActorIdentity, ActorRole, CanonicalCount, CanonicalVariable, FormField, SubActionConfigExt,
+    TriggerCategory, TriggerVariables,
 };
 use forge_types::{DeclaredVariable, TriggerConfig, UserText, Variant, VariantKind};
 
@@ -75,7 +75,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch cheer bits donation anonymous",
     icon: "diamond",
     kind: event_kinds::CHANNEL_CHEER,
-    actors: ActorDeclaration::principal(),
     variables,
     matches,
     default_config,

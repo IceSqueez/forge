@@ -2,9 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{
-    ActorDeclaration, ActorIdentity, ActorRole, TriggerCategory, TriggerVariables,
-};
+use forge_registry::{ActorIdentity, ActorRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, VariantKind};
 
 use super::payload_read::{self, twitch_actor};
@@ -40,7 +38,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch shield mode protection moderation started activated",
     icon: "shield",
     kind: event_kinds::CHANNEL_SHIELD_MODE_BEGIN,
-    actors: ActorDeclaration::Actors(&[ActorRole::Moderator]),
     variables,
     ..TwitchTriggerSpec::BASE
 };

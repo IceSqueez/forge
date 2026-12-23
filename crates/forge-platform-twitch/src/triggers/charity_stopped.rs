@@ -1,7 +1,7 @@
 use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
-use forge_registry::{ActorDeclaration, TriggerCategory};
+use forge_registry::TriggerCategory;
 
 use super::families;
 
@@ -13,7 +13,6 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     search_text: "twitch charity campaign stop end finish",
     icon: "heart",
     kind: event_kinds::CHANNEL_CHARITY_CAMPAIGN_STOP,
-    actors: ActorDeclaration::Actorless,
     variables: families::charity_variables,
     ..TwitchTriggerSpec::BASE
 };

@@ -359,4 +359,97 @@ mod tests {
         assert!(telemetry.produced.is_empty());
         assert_eq!(transport.call_count(), 0);
     }
+
+    fn published_kinds_and_causes(
+        publisher: &forge_events::test_support::CapturingPublisher,
+    ) -> Vec<(EventSource, String, Option<EventId>)> {
+        publisher
+            .events()
+            .into_iter()
+            .map(|event| (event.source, event.kind, event.caused_by))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_sent_reply_publishes_its_attempt_caused_by_the_run() {
+        let (_transport, runner) = runner_with(sent(), self_identity());
+        let publisher = forge_events::test_support::CapturingPublisher::default();
+        let parent = EventId::new();
+        let stack = ArgStack::new();
+
+        runner
+            .execute(
+                &config("hello", "parent-1"),
+                &RunContext::leaf(&stack, 0, parent, &publisher),
+            )
+            .await;
+
+        let attempt = publisher.events().into_iter().next().unwrap();
+        assert_eq!(
+            (published_kinds_and_causes(&publisher), attempt.payload),
+            (
+                vec![(
+                    EventSource::Twitch,
+                    "chat.send.attempt".to_owned(),
+                    Some(parent)
+                )],
+                serde_json::json!({ "channel": "twitch", "message": "hello" })
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_reply_publishes_a_failure_caused_by_its_attempt_without_the_token() {
+        let (_transport, runner) = runner_with(
+            Err(TwitchError::Http {
+                status: 400,
+                body: format!("message_id not found {TOKEN_SENTINEL}"),
+            }),
+            self_identity(),
+        );
+        let publisher = forge_events::test_support::CapturingPublisher::default();
+        let parent = EventId::new();
+        let stack = ArgStack::new();
+
+        runner
+            .execute(
+                &config("hello", "parent-1"),
+                &RunContext::leaf(&stack, 0, parent, &publisher),
+            )
+            .await;
+
+        let events = publisher.events();
+        assert_eq!(
+            published_kinds_and_causes(&publisher),
+            vec![
+                (
+                    EventSource::Twitch,
+                    "chat.send.attempt".to_owned(),
+                    Some(parent)
+                ),
+                (
+                    EventSource::Twitch,
+                    "chat.send.failed".to_owned(),
+                    Some(events[0].id)
+                ),
+            ]
+        );
+        assert!(!events[1].payload.to_string().contains(TOKEN_SENTINEL));
+    }
+
+    #[tokio::test]
+    async fn an_over_limit_reply_publishes_no_attempt() {
+        let (_transport, runner) = runner_with(sent(), self_identity());
+        let publisher = forge_events::test_support::CapturingPublisher::default();
+        let stack = ArgStack::new().set("msg".to_owned(), Variant::String("я".repeat(501)));
+
+        runner
+            .execute(
+                &config("%msg%", "parent-1"),
+                &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+            )
+            .await;
+
+        assert_eq!(published_kinds_and_causes(&publisher), vec![]);
+    }
 }

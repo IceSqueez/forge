@@ -299,7 +299,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_delivered_message_publishes_chat_send_caused_by_the_run() {
+    async fn a_delivered_message_publishes_its_attempt_then_chat_send_caused_by_the_run() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/liveChat/messages"))
@@ -320,49 +320,81 @@ mod tests {
             )
             .await;
 
+        let line = json!({ "channel": "youtube", "message": "Welcome viewer42!" });
         assert_eq!(
             published(&publisher),
-            vec![(
-                EventSource::YouTube,
-                "chat.send".to_owned(),
-                json!({ "channel": "youtube", "message": "Welcome viewer42!" }),
-                Some(parent),
-            )]
+            vec![
+                (
+                    EventSource::YouTube,
+                    "chat.send.attempt".to_owned(),
+                    line.clone(),
+                    Some(parent),
+                ),
+                (
+                    EventSource::YouTube,
+                    "chat.send".to_owned(),
+                    line,
+                    Some(parent)
+                ),
+            ]
         );
     }
 
     #[tokio::test]
-    async fn an_undelivered_message_publishes_no_chat_send() {
-        for (label, status, template) in [
-            (
-                "youtube rejects the send",
-                reqwest::StatusCode::FORBIDDEN,
-                "hello",
-            ),
-            (
-                "empty after interpolation",
-                reqwest::StatusCode::OK,
-                "%greeting%",
-            ),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/liveChat/messages"))
-                .respond_with(ResponseTemplate::new(status).set_body_json(json!({"kind": "x"})))
-                .mount(&server)
-                .await;
-            let runner = runner_on(&server);
-            let stack = ArgStack::new().set("greeting".to_owned(), Variant::String(String::new()));
-            let publisher = CapturingPublisher::default();
+    async fn a_rejected_message_publishes_a_failure_caused_by_its_attempt() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/liveChat/messages"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN)
+                    .set_body_json(json!({"kind": "x"})),
+            )
+            .mount(&server)
+            .await;
+        let runner = runner_on(&server);
+        let stack = ArgStack::new();
+        let publisher = CapturingPublisher::default();
+        let parent = EventId::new();
 
-            runner
-                .execute(
-                    &config(template),
-                    &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
-                )
-                .await;
+        runner
+            .execute(
+                &config("hello"),
+                &RunContext::leaf(&stack, 0, parent, &publisher),
+            )
+            .await;
 
-            assert_eq!(published(&publisher), vec![], "{label}");
-        }
+        let events = publisher.events();
+        let shape: Vec<_> = events
+            .iter()
+            .map(|event| (event.source, event.kind.as_str(), &event.payload["channel"]))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (EventSource::YouTube, "chat.send.attempt", &json!("youtube")),
+                (EventSource::YouTube, "chat.send.failed", &json!("youtube")),
+            ]
+        );
+        assert_eq!(
+            (events[0].caused_by, events[1].caused_by),
+            (Some(parent), Some(events[0].id))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_message_empty_after_interpolation_publishes_nothing() {
+        let server = MockServer::start().await;
+        let runner = runner_on(&server);
+        let stack = ArgStack::new().set("greeting".to_owned(), Variant::String(String::new()));
+        let publisher = CapturingPublisher::default();
+
+        runner
+            .execute(
+                &config("%greeting%"),
+                &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+            )
+            .await;
+
+        assert_eq!(published(&publisher), vec![]);
     }
 }

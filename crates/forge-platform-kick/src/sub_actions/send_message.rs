@@ -328,7 +328,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_delivered_message_publishes_chat_send_caused_by_the_run() {
+    async fn a_delivered_message_publishes_its_attempt_then_chat_send_caused_by_the_run() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/chat"))
@@ -347,37 +347,38 @@ mod tests {
             )
             .await;
 
+        let line = serde_json::json!({ "channel": "kick", "message": "hi alice" });
         assert_eq!(
             published(&publisher),
-            vec![(
-                EventSource::Kick,
-                "chat.send".to_owned(),
-                serde_json::json!({ "channel": "kick", "message": "hi alice" }),
-                Some(parent),
-            )]
+            vec![
+                (
+                    EventSource::Kick,
+                    "chat.send.attempt".to_owned(),
+                    line.clone(),
+                    Some(parent),
+                ),
+                (
+                    EventSource::Kick,
+                    "chat.send".to_owned(),
+                    line,
+                    Some(parent)
+                ),
+            ]
         );
     }
 
     #[tokio::test]
-    async fn an_undelivered_message_publishes_no_chat_send() {
-        for (label, status, broadcaster_ids, template) in [
+    async fn an_undelivered_message_publishes_a_failure_caused_by_its_attempt() {
+        for (label, status, broadcaster_ids) in [
             (
                 "kick rejects the send",
                 reqwest::StatusCode::INTERNAL_SERVER_ERROR,
                 broadcaster_id_source(42),
-                "hi",
             ),
             (
                 "broadcaster id unresolved",
                 reqwest::StatusCode::OK,
                 failing_broadcaster_id_source(),
-                "hi",
-            ),
-            (
-                "empty after interpolation",
-                reqwest::StatusCode::OK,
-                broadcaster_id_source(42),
-                "%u%",
             ),
         ] {
             let server = MockServer::start().await;
@@ -388,17 +389,60 @@ mod tests {
                 .await;
             let client = KickSendChat::new(crate::test_support::api_at(&server.uri()));
             let runner = SendMessageRunner::new(Arc::new(client), token_source(), broadcaster_ids);
-            let stack = ArgStack::new().set("u".to_owned(), Variant::String(String::new()));
+            let stack = ArgStack::new();
             let publisher = CapturingPublisher::default();
+            let parent = EventId::new();
 
             runner
                 .execute(
-                    &config(template),
-                    &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+                    &config("hi"),
+                    &RunContext::leaf(&stack, 0, parent, &publisher),
                 )
                 .await;
 
-            assert_eq!(published(&publisher), vec![], "{label}");
+            let events = publisher.events();
+            let shape: Vec<_> = events
+                .iter()
+                .map(|event| (event.source, event.kind.as_str(), &event.payload["channel"]))
+                .collect();
+            assert_eq!(
+                shape,
+                [
+                    (
+                        EventSource::Kick,
+                        "chat.send.attempt",
+                        &serde_json::json!("kick")
+                    ),
+                    (
+                        EventSource::Kick,
+                        "chat.send.failed",
+                        &serde_json::json!("kick")
+                    ),
+                ],
+                "{label}"
+            );
+            assert_eq!(
+                (events[0].caused_by, events[1].caused_by),
+                (Some(parent), Some(events[0].id)),
+                "{label}"
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn a_message_empty_after_interpolation_publishes_nothing() {
+        let server = MockServer::start().await;
+        let runner = runner_on(&server);
+        let stack = ArgStack::new().set("u".to_owned(), Variant::String(String::new()));
+        let publisher = CapturingPublisher::default();
+
+        runner
+            .execute(
+                &config("%u%"),
+                &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+            )
+            .await;
+
+        assert_eq!(published(&publisher), vec![]);
     }
 }

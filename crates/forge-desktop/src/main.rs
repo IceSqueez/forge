@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "macos", allow(linker_messages))]
+
 mod app;
 mod audience;
 mod audio;

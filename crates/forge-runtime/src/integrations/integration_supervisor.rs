@@ -10,7 +10,6 @@ use forge_storage::{
 use forge_types::{IntegrationId, MessageCode, MessageRef, PlatformId};
 use futures_util::future::{BoxFuture, join_all};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::services::lifecycle_messages::{
     INTEGRATION_ARG, SECONDS_ARG, SIGNED_OUT, START_INTERRUPTED, START_TIMED_OUT, STATE_NOT_SAVED,
@@ -43,31 +42,6 @@ impl LifecycleState {
 }
 
 pub type LifecycleStates = BTreeMap<IntegrationId, LifecycleState>;
-
-#[derive(Default)]
-pub struct TaskGroup(Vec<AbortHandle>);
-
-impl TaskGroup {
-    pub fn track(&mut self, task: JoinHandle<()>) {
-        self.0.push(task.abort_handle());
-    }
-
-    pub fn absorb(&mut self, mut other: TaskGroup) {
-        self.0.append(&mut other.0);
-    }
-
-    pub fn abort_all(&self) {
-        for task in &self.0 {
-            task.abort();
-        }
-    }
-}
-
-impl Drop for TaskGroup {
-    fn drop(&mut self) {
-        self.abort_all();
-    }
-}
 
 pub struct RunningIntegration<O> {
     object: Option<O>,

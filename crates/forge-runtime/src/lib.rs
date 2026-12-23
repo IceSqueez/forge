@@ -65,11 +65,12 @@ pub use event_flow::error::BusError;
 pub use event_flow::event_log_bridge::spawn_event_log_bridge;
 #[cfg(any(test, feature = "test-support"))]
 pub use event_flow::null_event_log::NullEventLogRepo;
+pub use event_flow::task_group::TaskGroup;
 pub use integrations::integration_gate::IntegrationGate;
 pub use integrations::integration_start_error::{IntegrationStartError, StartFailureCategory};
 pub use integrations::integration_supervisor::{
     IntegrationFactory, IntegrationObjects, IntegrationSlot, IntegrationSupervisor, LifecycleState,
-    LifecycleStates, RunningIntegration, TaskGroup,
+    LifecycleStates, RunningIntegration,
 };
 pub use integrations::notification_policy::{
     ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,

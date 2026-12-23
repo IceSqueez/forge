@@ -10,7 +10,8 @@ use forge_types::{EventId, PlatformId, requested_chat_target};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::{EventBus, TaskGroup};
+use crate::event_flow::bus::EventBus;
+use crate::event_flow::task_group::TaskGroup;
 
 const CHAT_SEND_QUEUE_CAPACITY: usize = 64;
 

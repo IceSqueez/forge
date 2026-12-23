@@ -8,3 +8,4 @@ pub(crate) mod event_ring;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod null_event_log;
 pub(crate) mod persist_batch;
+pub(crate) mod task_group;

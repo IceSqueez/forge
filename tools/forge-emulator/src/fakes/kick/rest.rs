@@ -14,6 +14,7 @@ use super::state::{Inner, Shared};
 
 pub(crate) const PUBLIC_API_PREFIX: &str = "/public/v1";
 pub(crate) const CHANNEL_API_PREFIX: &str = "/api/v2";
+pub(crate) const REALTIME_API_PREFIX: &str = "/api/v1";
 pub(crate) const OAUTH_PREFIX: &str = "/oauth";
 
 pub const CHANNELS_PATH: &str = "/public/v1/channels";
@@ -24,6 +25,9 @@ const TOKEN_LIFETIME_SECS: u64 = 3600;
 const STREAM_STARTED_AT: &str = "2026-10-04T12:00:00Z";
 const TOKEN_SCOPES: &str = "user:read channel:read channel:write channel:rewards:read channel:rewards:write chat:write moderation:chat_message:manage moderation:ban";
 const OAUTH_REFUSAL: &str = "Invalid request";
+const REALTIME_CHANNELS: &str = "/realtime/channels/";
+const CHAT_CONNECTION: &str = "/chat/connection";
+const PUSHER_PROVIDER: &str = "pusher";
 
 #[derive(Debug, Clone)]
 enum Route {
@@ -32,6 +36,7 @@ enum Route {
     Channels,
     PendingRedemptions,
     ChannelInfo(String),
+    ChatConnection(String),
     Token,
 }
 
@@ -57,6 +62,17 @@ fn locate(method: &Method, path: &str) -> (KickSurface, Option<Route>) {
             _ => None,
         };
         return (KickSurface::ChannelApi, route);
+    }
+    if let Some(rest) = path.strip_prefix(REALTIME_API_PREFIX) {
+        let channel_id = rest
+            .strip_prefix(REALTIME_CHANNELS)
+            .and_then(|rest| rest.strip_suffix(CHAT_CONNECTION))
+            .filter(|id| !id.is_empty() && !id.contains('/'));
+        let route = match (method, channel_id) {
+            (&Method::POST, Some(id)) => Some(Route::ChatConnection(id.to_owned())),
+            _ => None,
+        };
+        return (KickSurface::RealtimeApi, route);
     }
     if let Some(rest) = path.strip_prefix(OAUTH_PREFIX) {
         let route = (*method == Method::POST && rest == "/token").then_some(Route::Token);
@@ -84,9 +100,10 @@ async fn handle(
     let (status, response) = shared.mutate(|inner| {
         let credentials = match surface {
             KickSurface::PublicApi => check_bearer(&headers, &inner.tokens.access),
-            KickSurface::ChannelApi | KickSurface::OAuth | KickSurface::Unknown => {
-                KickCredentialCheck::NotRequired
-            }
+            KickSurface::ChannelApi
+            | KickSurface::RealtimeApi
+            | KickSurface::OAuth
+            | KickSurface::Unknown => KickCredentialCheck::NotRequired,
         };
         let (status, response) = match &route {
             None => message(StatusCode::NOT_FOUND, "Not Found"),
@@ -164,6 +181,7 @@ fn serve(
         Route::Channels => channels(inner, config, query),
         Route::PendingRedemptions => (StatusCode::OK, json!({ "data": [], "message": "OK" })),
         Route::ChannelInfo(slug) => channel_info(inner, config, slug),
+        Route::ChatConnection(channel_id) => chat_connection(config, channel_id, body),
         Route::Token => refresh(inner, config, body),
     }
 }
@@ -255,6 +273,41 @@ fn channel_info(inner: &Inner, config: &FakeKickConfig, slug: &str) -> (StatusCo
             "slug": config.username,
             "chatroom": { "id": config.chatroom_id, "channel_id": config.user_id },
             "livestream": livestream
+        }),
+    )
+}
+
+fn chat_connection(
+    config: &FakeKickConfig,
+    channel_id: &str,
+    body: Option<&Value>,
+) -> (StatusCode, Value) {
+    if channel_id != config.user_id.to_string() {
+        return message(StatusCode::NOT_FOUND, "Channel not found");
+    }
+    let accepts_pusher = body
+        .and_then(|body| body.pointer("/capabilities/accepted_providers"))
+        .and_then(Value::as_array)
+        .is_some_and(|providers| {
+            providers.iter().any(|provider| {
+                provider.get("provider").and_then(Value::as_str) == Some(PUSHER_PROVIDER)
+            })
+        });
+    if !accepts_pusher {
+        return message(StatusCode::BAD_REQUEST, "no accepted provider is offered");
+    }
+    (
+        StatusCode::OK,
+        json!({
+            "data": {
+                "connections": [{
+                    "provider": PUSHER_PROVIDER,
+                    "credentials": {
+                        "app_key": super::pusher::PUSHER_APP_KEY,
+                        "cluster": super::pusher::PUSHER_CLUSTER
+                    }
+                }]
+            }
         }),
     )
 }

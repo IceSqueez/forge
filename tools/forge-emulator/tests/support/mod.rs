@@ -169,3 +169,20 @@ pub mod http_status {
 }
 
 pub const YOUTUBE_CLIENT_ID: &str = "emulator-youtube-client";
+
+pub fn kick_realtime(
+    endpoints: &PlatformEndpoints,
+) -> Arc<forge_platform_kick::PusherSettingsSource> {
+    let mut store = forge_storage::MockRealtimeConnectionRepo::new();
+    store.expect_get().returning(|_| Ok(None));
+    store.expect_replace().returning(|_, _| Ok(()));
+    Arc::new(forge_platform_kick::PusherSettingsSource::new(
+        forge_platform_kick::kick_realtime_gateway(
+            endpoints,
+            Arc::new(forge_net::test_support::RecordingRateLimiter::granting()),
+            Arc::new(forge_events::test_support::NullPublisher),
+        )
+        .unwrap(),
+        Arc::new(store),
+    ))
+}

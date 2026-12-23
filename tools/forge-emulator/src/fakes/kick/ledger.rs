@@ -6,6 +6,7 @@ use serde_json::Value;
 pub enum KickSurface {
     PublicApi,
     ChannelApi,
+    RealtimeApi,
     OAuth,
     Unknown,
 }

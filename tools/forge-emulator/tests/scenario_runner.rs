@@ -1618,6 +1618,7 @@ async fn forge_kick_echo(fake: &FakeKick) -> forge_platform_kick::KickChatHandle
         &endpoints,
         fake.config().username.clone(),
         kick_channel_info(&endpoints),
+        support::kick_realtime(&endpoints),
     )
     .connect(event_tx)
     .await

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use forge_platform_kick::protocol::PUSHER_APP_KEY;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
@@ -14,6 +13,8 @@ use tokio_tungstenite::tungstenite::handshake::server::{
 use super::state::Shared;
 
 pub(crate) const SOCKET_PATH_PREFIX: &str = "/app";
+pub const PUSHER_APP_KEY: &str = "forgeemulatorapp0key";
+pub const PUSHER_CLUSTER: &str = "emu1";
 
 const OUTBOX_CAPACITY: usize = 256;
 const ACTIVITY_TIMEOUT_SECS: u64 = 120;

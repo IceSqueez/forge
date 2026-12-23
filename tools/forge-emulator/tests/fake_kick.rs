@@ -6,14 +6,13 @@ use std::time::Duration;
 use forge_emulator::EmulatorError;
 use forge_emulator::fakes::kick::{
     FakeKick, FakeKickConfig, FakeKickSetup, KickChatter, KickCredentialCheck, KickLedger,
-    KickSurface, RefreshAnswer,
+    KickSurface, PUSHER_APP_KEY, RefreshAnswer,
 };
 use forge_emulator::fixture::KickAccount;
 use forge_events::Event;
 use forge_net::{Gateway, RateLimiter};
 use forge_platform_core::{EndpointSurface, PlatformEndpoints, PlatformError};
 use forge_platform_kick::error::KickError;
-use forge_platform_kick::protocol::PUSHER_APP_KEY;
 use forge_platform_kick::{
     ChannelInfoFetcher, KickAuthBundle, KickChannel, KickChat, KickChatHandle,
     KickCredentialsManager, KickOAuthClient, KickRewards, KickSendChat, kick_api_gateway,
@@ -79,6 +78,7 @@ async fn join_chat(fake: &FakeKick) -> (KickChatHandle, mpsc::Receiver<Event>) {
         &endpoints(fake),
         fake.config().username.clone(),
         channel_info(fake),
+        support::kick_realtime(&endpoints(fake)),
     )
     .connect(event_tx)
     .await
@@ -157,6 +157,7 @@ async fn overrides_cover_every_kick_surface_and_pass_forges_own_validation() {
         vec![
             forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API,
             forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
+            forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
             forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
             forge_platform_kick::endpoint_surfaces::KICK_OAUTH,
         ]
@@ -164,26 +165,65 @@ async fn overrides_cover_every_kick_surface_and_pass_forges_own_validation() {
 }
 
 #[tokio::test]
-async fn forge_chat_joins_the_chatroom_the_channel_api_names() {
+async fn forge_chat_looks_up_the_channel_then_dials_pusher_with_the_key_the_realtime_api_hands_out()
+{
     let fake = start(FakeKickSetup::default()).await;
     let (handle, _events) = join_chat(&fake).await;
     let ledger = fake.ledger();
     handle.shutdown();
-    let lookup = &ledger.requests[0];
+    let routes: Vec<(KickSurface, &str, u16)> = ledger
+        .requests
+        .iter()
+        .map(|request| (request.surface, request.path.as_str(), request.status))
+        .collect();
+    let realtime_route = format!(
+        "/api/v1/realtime/channels/{}/chat/connection",
+        fake.config().user_id
+    );
     assert_eq!(
+        (routes, ledger.sessions[0].app_key.as_str()),
         (
-            lookup.surface,
-            lookup.path.as_str(),
-            lookup.status,
-            ledger.sessions[0].app_key.as_str()
-        ),
-        (
-            KickSurface::ChannelApi,
-            "/api/v2/channels/forge_emulator",
-            http_status::OK,
+            vec![
+                (
+                    KickSurface::ChannelApi,
+                    "/api/v2/channels/forge_emulator",
+                    http_status::OK
+                ),
+                (
+                    KickSurface::RealtimeApi,
+                    realtime_route.as_str(),
+                    http_status::OK
+                ),
+            ],
             PUSHER_APP_KEY
         )
     );
+}
+
+#[tokio::test]
+async fn chat_connection_answers_only_the_own_channel_when_pusher_is_an_accepted_provider() {
+    let fake = start(FakeKickSetup::default()).await;
+    let own = fake.config().user_id;
+    let pusher = json!({ "capabilities": { "accepted_providers": [{ "provider": "pusher" }] } });
+    let other = json!({ "capabilities": { "accepted_providers": [{ "provider": "centrifugo" }] } });
+    for (channel_id, body, expected) in [
+        (own + 1, pusher.clone(), http_status::NOT_FOUND),
+        (own, other, http_status::BAD_REQUEST),
+        (own, json!({}), http_status::BAD_REQUEST),
+        (own, pusher, http_status::OK),
+    ] {
+        let status = reqwest::Client::new()
+            .post(format!(
+                "{}/api/v1/realtime/channels/{channel_id}/chat/connection",
+                fake.http_base()
+            ))
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status.as_u16(), expected, "{channel_id} {body}");
+    }
 }
 
 #[tokio::test]
@@ -540,6 +580,11 @@ async fn unmodeled_routes_are_recorded_as_unexpected_404s() {
             "GET",
             "/api/v2/channels/forge_emulator/messages",
             KickSurface::ChannelApi,
+        ),
+        (
+            "GET",
+            "/api/v1/realtime/channels/1/chat/connection",
+            KickSurface::RealtimeApi,
         ),
         ("GET", "/oauth/token", KickSurface::OAuth),
         ("GET", "/elsewhere", KickSurface::Unknown),

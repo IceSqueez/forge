@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use super::config::FakeKickConfig;
 use super::ledger::KickLedger;
 use super::pusher::{self, SOCKET_PATH_PREFIX};
-use super::rest::{self, CHANNEL_API_PREFIX, OAUTH_PREFIX, PUBLIC_API_PREFIX};
+use super::rest::{self, CHANNEL_API_PREFIX, OAUTH_PREFIX, PUBLIC_API_PREFIX, REALTIME_API_PREFIX};
 use super::state::Shared;
 use crate::EmulatorError;
 use crate::fakes::support::{ServerTasks, bind_loopback, local_addr, serve_http};
@@ -74,7 +74,7 @@ impl FakeKick {
             .map(|(_, url)| url)
     }
 
-    pub fn endpoint_overrides(&self) -> [(&'static str, String); 4] {
+    pub fn endpoint_overrides(&self) -> [(&'static str, String); 5] {
         [
             (
                 forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API.env_var(),
@@ -83,6 +83,10 @@ impl FakeKick {
             (
                 forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API.env_var(),
                 format!("{}{CHANNEL_API_PREFIX}", self.http_base),
+            ),
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API.env_var(),
+                format!("{}{REALTIME_API_PREFIX}", self.http_base),
             ),
             (
                 forge_platform_kick::endpoint_surfaces::KICK_OAUTH.env_var(),

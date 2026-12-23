@@ -45,5 +45,4 @@ pub use switchable_sink::SwitchableObsSink;
 pub use timing::ObsTiming;
 pub use triggers::register_obs_triggers;
 
-fn _assert_object_safe(_: &dyn ObsSink) {}
 pub use probe::ObsProbeResult;

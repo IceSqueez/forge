@@ -24,32 +24,32 @@ pub(crate) const DROPPED_METRIC: HealthMetricId =
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct FrameCounterSample {
-    pub skipped: u32,
-    pub total: u32,
+    pub(crate) skipped: u32,
+    pub(crate) total: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct StreamByteSample {
-    pub bytes: u64,
-    pub at: Duration,
+    pub(crate) bytes: u64,
+    pub(crate) at: Duration,
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HealthSnapshot {
-    pub stream_active: bool,
-    pub stream_duration: Option<Duration>,
-    pub stream_byte_sample: Option<StreamByteSample>,
-    pub bitrate_kbps: Option<u32>,
-    pub record_active: bool,
-    pub record_paused: bool,
-    pub record_duration: Option<Duration>,
-    pub cpu_percent: f64,
-    pub fps: f64,
-    pub render_lag: bool,
-    pub dropped_frames: u64,
-    pub total_frames: u64,
-    pub render_frame_sample: Option<FrameCounterSample>,
-    pub output_frame_sample: Option<FrameCounterSample>,
+    pub(crate) stream_active: bool,
+    pub(crate) stream_duration: Option<Duration>,
+    pub(crate) stream_byte_sample: Option<StreamByteSample>,
+    pub(crate) bitrate_kbps: Option<u32>,
+    pub(crate) record_active: bool,
+    pub(crate) record_paused: bool,
+    pub(crate) record_duration: Option<Duration>,
+    pub(crate) cpu_percent: f64,
+    pub(crate) fps: f64,
+    pub(crate) render_lag: bool,
+    pub(crate) dropped_frames: u64,
+    pub(crate) total_frames: u64,
+    pub(crate) render_frame_sample: Option<FrameCounterSample>,
+    pub(crate) output_frame_sample: Option<FrameCounterSample>,
 }
 
 impl HealthSnapshot {

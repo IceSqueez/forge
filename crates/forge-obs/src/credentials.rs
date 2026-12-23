@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ObsClient, ObsEndpoint, ObsError};
 
-pub const OBS_CREDENTIAL_ID: &str = "obs:default";
+const OBS_CREDENTIAL_ID: &str = "obs:default";
 
 #[derive(Serialize, Deserialize)]
 struct StoredBundle {

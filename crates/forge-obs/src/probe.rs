@@ -8,7 +8,6 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub struct ObsProbeResult {
-    pub obs_version: String,
     pub obs_websocket_version: String,
     pub scene_count: usize,
     pub round_trip_ms: u64,
@@ -50,7 +49,6 @@ async fn run_probe(endpoint: &ObsEndpoint) -> Result<ObsProbeResult, ObsError> {
     client.disconnect().await;
 
     Ok(ObsProbeResult {
-        obs_version: version.obs_studio_version.to_string(),
         obs_websocket_version: version.obs_web_socket_version.to_string(),
         scene_count: scenes,
         round_trip_ms,

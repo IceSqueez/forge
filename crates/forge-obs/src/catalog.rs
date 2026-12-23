@@ -26,12 +26,12 @@ pub(crate) fn write_lock<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 
 #[derive(Default)]
 pub(crate) struct ObsCatalog {
-    pub scenes: Vec<String>,
-    pub current_scene: Option<String>,
-    pub current_preview_scene: Option<String>,
-    pub sources: HashMap<String, Vec<SourceInfo>>,
-    pub audio_inputs: Vec<String>,
-    pub revision: u64,
+    pub(crate) scenes: Vec<String>,
+    pub(crate) current_scene: Option<String>,
+    pub(crate) current_preview_scene: Option<String>,
+    pub(crate) sources: HashMap<String, Vec<SourceInfo>>,
+    pub(crate) audio_inputs: Vec<String>,
+    pub(crate) revision: u64,
 }
 
 impl ObsCatalog {

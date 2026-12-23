@@ -126,6 +126,7 @@ fn signed_out_kick(endpoints: &PlatformEndpoints) -> Arc<dyn ChatPlatform> {
             Arc::new(MockRealtimeConnectionRepo::new()),
         )),
         ban_ledger(),
+        forge_platform_kick::chat::PusherTiming::default(),
     ))
 }
 

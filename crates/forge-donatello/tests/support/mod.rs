@@ -95,6 +95,7 @@ impl RateLimiter for ScriptedLimiter {
 pub(crate) fn config(base_url: &str) -> DonatelloConfig {
     DonatelloConfig {
         base_url: base_url.to_owned(),
+        timing: DonatelloTiming::default(),
     }
 }
 
@@ -123,9 +124,12 @@ fn ticking_provider_on(
     creds: Arc<dyn CredentialsRepo>,
     limiter: Arc<dyn RateLimiter>,
 ) -> DonatelloProvider {
-    let config = config(base_url);
+    let config = DonatelloConfig {
+        timing: ticking_timing(),
+        ..config(base_url)
+    };
     let gateway = donatello_gateway(&config, limiter).unwrap();
-    let provider = DonatelloProvider::new(config, creds, gateway).with_timing(ticking_timing());
+    let provider = DonatelloProvider::new(config, creds, gateway);
     provider.set_poll_interval(TICK);
     provider
 }

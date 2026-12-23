@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use forge_net::{Gateway, RateLimiter};
 use forge_platform_core::{ChatPlatform, EndpointSurface, PlatformEndpoints};
+use forge_platform_kick::chat::PusherTiming;
 use forge_platform_kick::{
     BanNote, BanSubject, ChannelInfoFetcher, KickAuthBundle, KickCategories, KickChannel, KickChat,
     KickCredentialsManager, KickModeration, KickOAuthClient, KickPlatform, KickRewards,
@@ -347,6 +348,7 @@ async fn realtime_and_chat_socket_overrides_carry_the_offered_key_handshake_to_t
         "streamer".to_owned(),
         channel_info(&endpoints),
         realtime(&endpoints),
+        PusherTiming::default(),
     )
     .connect(event_tx)
     .await
@@ -405,6 +407,7 @@ async fn platform_carries_its_overrides_into_the_chat_session_and_the_sender() {
         channel_info(&endpoints),
         realtime(&endpoints),
         ban_ledger(),
+        PusherTiming::default(),
     );
 
     platform.connect().await.unwrap();

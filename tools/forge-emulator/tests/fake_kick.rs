@@ -79,6 +79,7 @@ async fn join_chat(fake: &FakeKick) -> (KickChatHandle, mpsc::Receiver<Event>) {
         fake.config().username.clone(),
         channel_info(fake),
         support::kick_realtime(&endpoints(fake)),
+        forge_platform_kick::chat::PusherTiming::default(),
     )
     .connect(event_tx)
     .await

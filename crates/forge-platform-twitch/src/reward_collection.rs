@@ -573,14 +573,12 @@ mod tests {
     use forge_registry::SubActionRunner;
     use forge_types::{ArgStack, Variant};
     use serde_json::{Value, json};
-    use tokio::sync::watch;
 
     use super::*;
     use crate::account::identity::SelfIdentity;
     use crate::chat::ChatSessionState;
     use crate::helix::{HelixMethod, HelixTransport};
     use crate::sub_actions::{DeleteRewardRunner, RewardToggleRunner, UpdateRewardRunner};
-    use crate::subscriptions::SubscriptionTracker;
     use crate::test_support::bot_account::RecordingBus;
     use crate::test_support::{MockCreds, MockTransport, SELF_USER_ID, TOKEN_SENTINEL, make_ctx};
     use crate::test_support::{REQUEST_FAIL_KIND, observed_helix_at};
@@ -598,16 +596,14 @@ mod tests {
         broadcaster_id: &str,
     ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
         let transport = Arc::new(MockTransport::returning_sequence(responses));
-        let (_tx, rx) = watch::channel(ChatSessionState::Connected);
-        let bundle = TwitchIntegrationBundle::for_test_with_transport(
-            Some("streamer".to_owned()),
-            rx,
-            SubscriptionTracker::default(),
-            Arc::new(MockCreds::with_identity()),
+        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            state: ChatSessionState::Connected,
+            creds: Arc::new(MockCreds::with_identity()),
             tier,
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            broadcaster_id,
-        );
+            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
+            broadcaster_id: broadcaster_id.to_owned(),
+            ..crate::test_support::TestBundle::default()
+        });
         (transport, bundle)
     }
 
@@ -1374,16 +1370,14 @@ mod tests {
             .mount(&server)
             .await;
         let (transport, bus) = observed_helix_at(&server.uri());
-        let (_tx, rx) = watch::channel(ChatSessionState::Connected);
-        let bundle = TwitchIntegrationBundle::for_test_with_transport(
-            Some("streamer".to_owned()),
-            rx,
-            SubscriptionTracker::default(),
-            Arc::new(MockCreds::with_identity()),
-            BroadcasterTier::Affiliate,
+        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            state: ChatSessionState::Connected,
+            creds: Arc::new(MockCreds::with_identity()),
+            tier: BroadcasterTier::Affiliate,
             transport,
-            SELF_USER_ID,
-        );
+            broadcaster_id: SELF_USER_ID.to_owned(),
+            ..crate::test_support::TestBundle::default()
+        });
         (server, bus, bundle)
     }
 

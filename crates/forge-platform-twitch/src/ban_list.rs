@@ -192,7 +192,6 @@ mod tests {
 
     use forge_types::OAuthToken;
     use serde_json::{Value, json};
-    use tokio::sync::watch;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -200,7 +199,6 @@ mod tests {
     use crate::BroadcasterTier;
     use crate::chat::ChatSessionState;
     use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
-    use crate::subscriptions::SubscriptionTracker;
     use crate::test_support::{MockCreds, MockTransport, helix_gateway_at};
 
     const BROADCASTER: &str = "100000001";
@@ -283,16 +281,14 @@ mod tests {
         transport: Arc<dyn HelixTransport>,
         broadcaster_id: &str,
     ) -> Arc<TwitchIntegrationBundle> {
-        let (_tx, rx) = watch::channel(ChatSessionState::Connected);
-        TwitchIntegrationBundle::for_test_with_transport(
-            Some("streamer".to_owned()),
-            rx,
-            SubscriptionTracker::default(),
-            Arc::new(MockCreds::with_identity()),
-            BroadcasterTier::Affiliate,
+        TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            state: ChatSessionState::Connected,
+            creds: Arc::new(MockCreds::with_identity()),
+            tier: BroadcasterTier::Affiliate,
             transport,
-            broadcaster_id,
-        )
+            broadcaster_id: broadcaster_id.to_owned(),
+            ..crate::test_support::TestBundle::default()
+        })
     }
 
     fn answering(

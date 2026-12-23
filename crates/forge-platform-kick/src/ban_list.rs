@@ -188,17 +188,17 @@ mod tests {
             crate::test_support::unreachable_channel_info(),
             crate::test_support::offline_realtime(),
             ledger,
+            crate::pusher::chat::PusherTiming::default(),
         ));
         let (_viewer_tx, viewer_rx) = watch::channel(ViewerReport::Absent);
         let (_auth_tx, auth_rx) = watch::channel(PollerAuth::Authorized);
-        KickIntegrationBundle::with_feeds(
+        KickIntegrationBundle::new(
             "streamer".to_owned(),
             42,
             platform,
             manager,
             crate::test_support::granting_limiter(),
-            viewer_rx,
-            auth_rx,
+            &crate::api::poller::KickViewerSource::for_test(viewer_rx, auth_rx),
         )
     }
 

@@ -15,9 +15,9 @@ use forge_emulator::vocabulary::REDACTED;
 use forge_events::Event;
 use forge_platform_core::{PlatformEndpoints, PlatformError};
 use forge_platform_youtube::{
-    ActiveBroadcastIdHandle, ChatPollTimings, ChatPollerStop, GOOGLE_OAUTH_BUDGET_CAPACITY,
-    GOOGLE_OAUTH_BUDGET_WINDOW, GoogleOAuthClient, LiveChatIdHandle, SharedQuota,
-    YouTubeAuthBundle, YouTubeChatPoller, YouTubeCredentialsManager, YouTubeDataApi,
+    ActiveBroadcastIdHandle, ChatPollTimings, ChatPollerConfig, ChatPollerStop,
+    GOOGLE_OAUTH_BUDGET_CAPACITY, GOOGLE_OAUTH_BUDGET_WINDOW, GoogleOAuthClient, LiveChatIdHandle,
+    SharedQuota, YouTubeAuthBundle, YouTubeChatPoller, YouTubeCredentialsManager, YouTubeDataApi,
     YouTubeSendChat, google_oauth_gateway,
 };
 use forge_types::OAuthToken;
@@ -163,12 +163,14 @@ impl ForgePoller {
             youtube_data_api(&endpoints(fake)),
             static_token_source(fake.access_token()),
             tx,
-            fake.config().channel_id.clone(),
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             Arc::new(forge_storage::MockBanLedgerRepo::new()),
-        )
-        .with_timings(timings);
+            ChatPollerConfig {
+                channel_id: fake.config().channel_id.clone(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                timings,
+            },
+        );
         let task = tokio::spawn(async move {
             poller.run_until_stopped(ChatPollerStop::new()).await.ok();
         });

@@ -87,12 +87,8 @@ mod tests {
 
     use forge_platform_core::{BuiltinControl, ControlFailure};
     use forge_storage::StorageError;
-    use tokio::sync::watch;
 
-    use crate::account::identity::BroadcasterTier;
     use crate::builtin::TwitchIntegrationBundle;
-    use crate::chat::ChatSessionState;
-    use crate::subscriptions::SubscriptionTracker;
     use crate::test_support::bot_account::KeyedRepo;
 
     fn undecryptable() -> StorageError {
@@ -106,14 +102,10 @@ mod tests {
     }
 
     fn bundle_over(repo: Arc<KeyedRepo>) -> Arc<TwitchIntegrationBundle> {
-        let (_tx, rx) = watch::channel(ChatSessionState::Disconnected);
-        TwitchIntegrationBundle::for_test(
-            Some("streamer".to_owned()),
-            rx,
-            SubscriptionTracker::default(),
-            repo,
-            BroadcasterTier::Standard,
-        )
+        TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            creds: repo,
+            ..crate::test_support::TestBundle::default()
+        })
     }
 
     #[tokio::test]

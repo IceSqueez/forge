@@ -15,7 +15,7 @@ use forge_events::{PlatformConnectionChanged, TypedEvent};
 use forge_net::{Gateway, TokenBucketRateLimiter};
 use forge_platform_core::{BuiltinControl, ChatPlatform, PlatformEndpoints};
 use forge_platform_twitch::{
-    BroadcasterIdentity, ChatSessionConfig, ChatSessionState, HELIX_BUDGET_CAPACITY,
+    BroadcasterIdentity, ChatSessionConfig, ChatSessionState, ChatTiming, HELIX_BUDGET_CAPACITY,
     HELIX_BUDGET_WINDOW, HelixHttpTransport, HelixTokenSource, SubscriptionTracker,
     TWITCH_OAUTH_BUDGET_CAPACITY, TWITCH_OAUTH_BUDGET_WINDOW, TwitchAssembly, TwitchChat,
     TwitchChatHandle, TwitchCredentialsManager, TwitchError, TwitchIntegrationBundle,
@@ -70,6 +70,7 @@ impl Forge {
                 )
                 .unwrap(),
                 endpoints,
+                timing: ChatTiming::default(),
             },
             bus,
             events,

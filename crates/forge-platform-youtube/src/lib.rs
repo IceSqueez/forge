@@ -48,7 +48,9 @@ pub use broadcast::thumbnail::YouTubeThumbnail;
 pub use builtin::YouTubeIntegrationBundle;
 pub use chat::chat_platform::YouTubePlatform;
 pub use chat::chat_poller::ChatPollTimings;
-pub use chat::chat_poller::{ChatPollerStop, ChatPollerStopGuard, YouTubeChatPoller};
+pub use chat::chat_poller::{ChatPollerConfig, YouTubeChatPoller};
+#[cfg(any(test, feature = "test-support"))]
+pub use chat::chat_poller::{ChatPollerStop, ChatPollerStopGuard};
 pub use chat::moderation::YouTubeModeration;
 pub use chat::send_chat::{ChatSendError, YouTubeSendChat};
 pub use integration::{YOUTUBE_CHAT_LIMITS, YOUTUBE_INTEGRATION};

@@ -875,17 +875,17 @@ mod tests {
             crate::test_support::unreachable_channel_info(),
             crate::test_support::offline_realtime(),
             crate::test_support::MemoryBanLedger::shared(),
+            crate::pusher::chat::PusherTiming::default(),
         ));
         let (_viewers, viewer_rx) = tokio::sync::watch::channel(ViewerReport::Absent);
         let (_poller, auth_rx) = tokio::sync::watch::channel(PollerAuth::Authorized);
-        let bundle = crate::builtin::KickIntegrationBundle::with_feeds(
+        let bundle = crate::builtin::KickIntegrationBundle::new(
             "test_channel".to_owned(),
             777,
             platform,
             Arc::clone(&rig.manager),
             crate::test_support::granting_limiter(),
-            viewer_rx,
-            auth_rx,
+            &crate::api::poller::KickViewerSource::for_test(viewer_rx, auth_rx),
         );
         let mut revisions = bundle.status_revisions().unwrap();
 

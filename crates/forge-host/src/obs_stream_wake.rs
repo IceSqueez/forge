@@ -38,8 +38,8 @@ mod tests {
     use forge_platform_core::{PlatformEndpoints, TokenSource};
     use forge_platform_youtube::endpoint_surfaces::{ENDPOINT_SURFACES, YOUTUBE_DATA_API};
     use forge_platform_youtube::{
-        ActiveBroadcastIdHandle, ChatPollTimings, ChatPollerStop, LiveChatIdHandle, SharedQuota,
-        YouTubeChatPoller, YouTubeDataApi,
+        ActiveBroadcastIdHandle, ChatPollTimings, ChatPollerConfig, ChatPollerStop,
+        LiveChatIdHandle, SharedQuota, YouTubeChatPoller, YouTubeDataApi,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -98,16 +98,18 @@ mod tests {
             api,
             token,
             tx,
-            "UCtest".to_owned(),
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             Arc::new(forge_storage::MockBanLedgerRepo::new()),
+            ChatPollerConfig {
+                channel_id: "UCtest".to_owned(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                timings: ChatPollTimings {
+                    offline_cadence: NEVER_WITHIN_THE_TEST,
+                    wake_follow_up_interval: NEVER_WITHIN_THE_TEST,
+                    ..ChatPollTimings::DEFAULT
+                },
+            },
         )
-        .with_timings(ChatPollTimings {
-            offline_cadence: NEVER_WITHIN_THE_TEST,
-            wake_follow_up_interval: NEVER_WITHIN_THE_TEST,
-            ..ChatPollTimings::DEFAULT
-        })
         .with_lookup_wake(wake.clone())
     }
 

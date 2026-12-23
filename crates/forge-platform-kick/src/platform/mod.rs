@@ -275,6 +275,7 @@ pub(crate) mod tests {
             crate::test_support::unreachable_channel_info(),
             crate::test_support::offline_realtime(),
             crate::test_support::MemoryBanLedger::shared(),
+            PusherTiming::default(),
         )
     }
 
@@ -487,6 +488,14 @@ pub(crate) mod tests {
         socket_base: String,
         ledger: Arc<dyn BanLedgerRepo>,
     ) -> (KickPlatform, wiremock::MockServer) {
+        platform_on_socket_timed(socket_base, ledger, PusherTiming::default()).await
+    }
+
+    async fn platform_on_socket_timed(
+        socket_base: String,
+        ledger: Arc<dyn BanLedgerRepo>,
+        timing: PusherTiming,
+    ) -> (KickPlatform, wiremock::MockServer) {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -502,7 +511,12 @@ pub(crate) mod tests {
             )
             .mount(&server)
             .await;
-        let platform = platform_on(socket_base, format!("{}/api/v2", server.uri()), ledger);
+        let platform = platform_on_timed(
+            socket_base,
+            format!("{}/api/v2", server.uri()),
+            ledger,
+            timing,
+        );
         (platform, server)
     }
 
@@ -531,6 +545,20 @@ pub(crate) mod tests {
         channel_api_base: String,
         ledger: Arc<dyn BanLedgerRepo>,
     ) -> KickPlatform {
+        platform_on_timed(
+            socket_base,
+            channel_api_base,
+            ledger,
+            PusherTiming::default(),
+        )
+    }
+
+    fn platform_on_timed(
+        socket_base: String,
+        channel_api_base: String,
+        ledger: Arc<dyn BanLedgerRepo>,
+        timing: PusherTiming,
+    ) -> KickPlatform {
         let endpoints = endpoints_on(socket_base, channel_api_base);
         let channel_info = ChannelInfoFetcher::new(
             crate::gateway::kick_channel_info_gateway(
@@ -540,11 +568,12 @@ pub(crate) mod tests {
             )
             .unwrap(),
         );
-        platform_sharing(
+        platform_sharing_timed(
             &endpoints,
             Arc::new(channel_info),
             crate::test_support::offline_realtime_with_stored_settings(),
             ledger,
+            timing,
         )
     }
 
@@ -553,6 +582,22 @@ pub(crate) mod tests {
         channel_info: Arc<ChannelInfoFetcher>,
         realtime: Arc<PusherSettingsSource>,
         ledger: Arc<dyn BanLedgerRepo>,
+    ) -> KickPlatform {
+        platform_sharing_timed(
+            endpoints,
+            channel_info,
+            realtime,
+            ledger,
+            PusherTiming::default(),
+        )
+    }
+
+    fn platform_sharing_timed(
+        endpoints: &PlatformEndpoints,
+        channel_info: Arc<ChannelInfoFetcher>,
+        realtime: Arc<PusherSettingsSource>,
+        ledger: Arc<dyn BanLedgerRepo>,
+        timing: PusherTiming,
     ) -> KickPlatform {
         let manager = Arc::new(KickCredentialsManager::new(
             repo_with_valid_creds(),
@@ -569,6 +614,7 @@ pub(crate) mod tests {
             channel_info,
             realtime,
             ledger,
+            timing,
         )
     }
 
@@ -853,16 +899,16 @@ pub(crate) mod tests {
             .respond_with(channel_found())
             .mount(&channel_api)
             .await;
-        let platform = platform_on(
+        let platform = platform_on_timed(
             pusher_peer_dropping_only_the_first_link().await,
             channel_api.uri(),
             crate::test_support::MemoryBanLedger::shared(),
-        )
-        .with_pusher_timing(PusherTiming {
-            reconnect_backoff_base: BEYOND_ANY_GUARD,
-            reconnect_backoff_cap: BEYOND_ANY_GUARD,
-            ..PusherTiming::default()
-        });
+            PusherTiming {
+                reconnect_backoff_base: BEYOND_ANY_GUARD,
+                reconnect_backoff_cap: BEYOND_ANY_GUARD,
+                ..PusherTiming::default()
+            },
+        );
         let mut stream = platform.events();
         platform.connect().await.unwrap();
         await_link_state(&mut stream, "reconnecting").await;
@@ -881,17 +927,17 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn disconnect_during_reconnect_backoff_settles_disconnected_expected_once_without_waiting_it_out()
      {
-        let (platform, _server) = platform_on_socket(
+        let (platform, _server) = platform_on_socket_timed(
             pusher_peer_ending(PeerEnding::DropsTheSocket).await,
             crate::test_support::MemoryBanLedger::shared(),
+            PusherTiming {
+                session_stop_grace: BEYOND_ANY_GUARD,
+                reconnect_backoff_base: BEYOND_ANY_GUARD,
+                reconnect_backoff_cap: BEYOND_ANY_GUARD,
+                ..PusherTiming::default()
+            },
         )
         .await;
-        let platform = platform.with_pusher_timing(PusherTiming {
-            session_stop_grace: BEYOND_ANY_GUARD,
-            reconnect_backoff_base: BEYOND_ANY_GUARD,
-            reconnect_backoff_cap: BEYOND_ANY_GUARD,
-            ..PusherTiming::default()
-        });
         let mut stream = platform.events();
         platform.connect().await.unwrap();
         await_link_state(&mut stream, "reconnecting").await;
@@ -985,12 +1031,15 @@ pub(crate) mod tests {
     async fn an_unacknowledged_subscription_reconnects_at_the_ack_deadline_without_ever_announcing_connected()
      {
         let (socket_base, subscribed) = pusher_peer_that_never_acknowledges().await;
-        let (platform, _server) =
-            platform_on_socket(socket_base, crate::test_support::MemoryBanLedger::shared()).await;
-        let platform = platform.with_pusher_timing(PusherTiming {
-            subscription_ack_timeout: ACK_BOUND,
-            ..PusherTiming::default()
-        });
+        let (platform, _server) = platform_on_socket_timed(
+            socket_base,
+            crate::test_support::MemoryBanLedger::shared(),
+            PusherTiming {
+                subscription_ack_timeout: ACK_BOUND,
+                ..PusherTiming::default()
+            },
+        )
+        .await;
         let mut stream = platform.events();
         let started = tokio::time::Instant::now();
         platform.connect().await.unwrap();
@@ -1145,16 +1194,16 @@ pub(crate) mod tests {
     async fn a_first_connect_to_a_silent_pusher_socket_fails_as_network_after_the_connect_bound() {
         let (channel_info, server) = primed_channel_info().await;
         let endpoints = endpoints_on(silent_pusher_socket().await, server.uri());
-        let platform = platform_sharing(
+        let platform = platform_sharing_timed(
             &endpoints,
             channel_info,
             crate::test_support::offline_realtime_with_stored_settings(),
             crate::test_support::MemoryBanLedger::shared(),
-        )
-        .with_pusher_timing(PusherTiming {
-            connect_timeout: PUSHER_CONNECT_BOUND,
-            ..PusherTiming::default()
-        });
+            PusherTiming {
+                connect_timeout: PUSHER_CONNECT_BOUND,
+                ..PusherTiming::default()
+            },
+        );
         let started = tokio::time::Instant::now();
 
         let result = platform.connect().await;
@@ -1175,18 +1224,18 @@ pub(crate) mod tests {
             let (channel_info, server) = primed_channel_info().await;
             let (socket_base, accepted) = pusher_peer_answering_only_the_first_link().await;
             let endpoints = endpoints_on(socket_base, server.uri());
-            let platform = platform_sharing(
+            let platform = platform_sharing_timed(
                 &endpoints,
                 channel_info,
                 crate::test_support::offline_realtime_with_stored_settings(),
                 crate::test_support::MemoryBanLedger::shared(),
-            )
-            .with_pusher_timing(PusherTiming {
-                connect_timeout: connect_bound,
-                reconnect_backoff_base: REDIAL_BACKOFF,
-                reconnect_backoff_cap: REDIAL_BACKOFF,
-                ..PusherTiming::default()
-            });
+                PusherTiming {
+                    connect_timeout: connect_bound,
+                    reconnect_backoff_base: REDIAL_BACKOFF,
+                    reconnect_backoff_cap: REDIAL_BACKOFF,
+                    ..PusherTiming::default()
+                },
+            );
             if platform.connect().await.is_ok() {
                 break (platform, accepted, server);
             }
@@ -1314,17 +1363,17 @@ pub(crate) mod tests {
             offer.mount(&server).await;
         }
         let endpoints = endpoints_on(socket_base, server.uri());
-        let platform = platform_sharing(
+        let platform = platform_sharing_timed(
             &endpoints,
             Arc::new(crate::test_support::channel_info_at(&server.uri())),
             crate::test_support::realtime_at(&server.uri(), store),
             crate::test_support::MemoryBanLedger::shared(),
-        )
-        .with_pusher_timing(PusherTiming {
-            reconnect_backoff_base: REDIAL_BACKOFF,
-            reconnect_backoff_cap: REDIAL_BACKOFF,
-            ..PusherTiming::default()
-        });
+            PusherTiming {
+                reconnect_backoff_base: REDIAL_BACKOFF,
+                reconnect_backoff_cap: REDIAL_BACKOFF,
+                ..PusherTiming::default()
+            },
+        );
         (platform, server)
     }
 

@@ -7,7 +7,7 @@ use forge_events::test_support::CapturingPublisher;
 use forge_monobank::{JAR_PROGRESS_KIND, JarProgressed, MonobankProvider};
 use forge_platform_core::DonationProvider;
 use support::{
-    Bank, JAR, Limits, STATEMENT_PREFIX, creds_with, jar_id, mount, now_unix, provider_on,
+    Bank, JAR, Limits, STATEMENT_PREFIX, creds_with, jar_id, mount, now_unix, provider_timed,
     ticking_timing, top_up,
 };
 use tokio::task::JoinHandle;
@@ -31,12 +31,12 @@ impl Progressing {
         let server = MockServer::start().await;
         mount(&server, &bank).await;
         let events = CapturingPublisher::shared();
-        let provider = provider_on(
+        let provider = provider_timed(
             &server.uri(),
             creds_with(support::TOKEN, Some(JAR)),
             Limits::open().shared(),
+            ticking_timing(),
         )
-        .with_timing(ticking_timing())
         .with_event_publisher(events.clone());
         let mut stream = provider.donations();
         let drain = tokio::spawn(async move { while stream.next().await.is_some() {} });

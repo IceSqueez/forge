@@ -820,8 +820,6 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use tokio::sync::watch;
-
     use super::*;
     use crate::subscriptions::{
         SubStatus, SubscriptionFailure, SubscriptionRecord, SubscriptionTracker,
@@ -850,14 +848,12 @@ mod tests {
         tracker: SubscriptionTracker,
         tier: BroadcasterTier,
     ) -> Arc<TwitchIntegrationBundle> {
-        let (_, rx) = watch::channel(state);
-        TwitchIntegrationBundle::for_test(
-            Some("streamer".to_owned()),
-            rx,
+        TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            state,
             tracker,
-            Arc::new(MemoryCredentials::default()),
             tier,
-        )
+            ..crate::test_support::TestBundle::default()
+        })
     }
 
     fn moved(revisions: &mut CollectionRevisions) -> bool {
@@ -1222,16 +1218,11 @@ mod tests {
         let transport = Arc::new(crate::test_support::MockTransport::returning_sequence(
             Vec::new(),
         ));
-        let (_, rx) = watch::channel(ChatSessionState::Disconnected);
-        let bundle = TwitchIntegrationBundle::for_test_with_transport(
-            Some("streamer".to_owned()),
-            rx,
-            SubscriptionTracker::default(),
-            Arc::new(MemoryCredentials::default()),
-            BroadcasterTier::Standard,
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            broadcaster_id,
-        );
+        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
+            broadcaster_id: broadcaster_id.to_owned(),
+            ..crate::test_support::TestBundle::default()
+        });
         (bundle, transport)
     }
 
@@ -1675,16 +1666,13 @@ mod tests {
     #[tokio::test]
     async fn a_poisoned_token_expiry_lock_still_takes_the_stored_expiry() {
         let expiry = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
-        let (_tx, rx) = watch::channel(ChatSessionState::Connected);
-        let b = TwitchIntegrationBundle::for_test(
-            Some("streamer".to_owned()),
-            rx,
-            SubscriptionTracker::default(),
-            crate::credentials_manager::tests::seeded_repo(
+        let b = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            state: ChatSessionState::Connected,
+            creds: crate::credentials_manager::tests::seeded_repo(
                 &crate::credentials_manager::tests::stub_cred(expiry),
             ),
-            BroadcasterTier::Standard,
-        );
+            ..crate::test_support::TestBundle::default()
+        });
         poison(&b.token_expires_at);
 
         b.refresh_identity().await;
@@ -1995,19 +1983,15 @@ mod tests {
         let repo: Arc<dyn CredentialsRepo> = crate::credentials_manager::tests::seeded_repo(
             &crate::credentials_manager::tests::stub_cred(stale_expiry),
         );
-        let (_, state_rx) = watch::channel(ChatSessionState::Disconnected);
         let credentials_manager = Arc::new(TwitchCredentialsManager::new(
             crate::test_support::oauth_client_at(&server.uri(), "test-client"),
             Arc::clone(&repo),
         ));
-        let bundle = TwitchIntegrationBundle::for_test_with_credentials_manager(
-            Some("streamer".to_owned()),
-            state_rx,
-            SubscriptionTracker::default(),
-            repo,
-            BroadcasterTier::Standard,
-            credentials_manager,
-        );
+        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            creds: repo,
+            credentials_manager: Some(credentials_manager),
+            ..crate::test_support::TestBundle::default()
+        });
         TwitchIntegrationBundle::spawn_token_expiry_bridge(&bundle);
         let health = BuiltinHealth::stream(bundle.as_ref());
         ExpiryBridgeFixture {

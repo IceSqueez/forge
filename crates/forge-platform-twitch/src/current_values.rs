@@ -78,7 +78,6 @@ mod tests {
 
     use forge_types::{ArgStack, SubActionOutcome, Variant};
     use serde_json::json;
-    use tokio::sync::watch;
 
     use super::*;
     use crate::BroadcasterTier;
@@ -86,7 +85,6 @@ mod tests {
     use crate::error::TwitchError;
     use crate::helix::HelixTransport;
     use crate::sub_actions::UpdateTagsRunner;
-    use crate::subscriptions::SubscriptionTracker;
     use crate::test_support::{MockCreds, MockTransport, make_ctx, runner_with};
     use forge_registry::SubActionRunner;
 
@@ -96,16 +94,14 @@ mod tests {
         reply: Result<Value, TwitchError>,
     ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
         let transport = Arc::new(MockTransport::returning(reply));
-        let (_tx, rx) = watch::channel(ChatSessionState::Connected);
-        let bundle = TwitchIntegrationBundle::for_test_with_transport(
-            Some("streamer".to_owned()),
-            rx,
-            SubscriptionTracker::default(),
-            Arc::new(MockCreds::with_identity()),
-            BroadcasterTier::Affiliate,
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            BROADCASTER,
-        );
+        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            state: ChatSessionState::Connected,
+            creds: Arc::new(MockCreds::with_identity()),
+            tier: BroadcasterTier::Affiliate,
+            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
+            broadcaster_id: BROADCASTER.to_owned(),
+            ..crate::test_support::TestBundle::default()
+        });
         (transport, bundle)
     }
 

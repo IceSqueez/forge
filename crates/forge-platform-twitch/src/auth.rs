@@ -431,6 +431,7 @@ mod tests {
         TwitchAuthFlow::new(
             oauth_client_at(&server.uri(), CLIENT),
             helix_gateway_at(&server.uri()),
+            TwitchAuthFlowConfig::default(),
         )
     }
 
@@ -557,6 +558,7 @@ mod tests {
         let mut flow = TwitchAuthFlow::new(
             crate::test_support::unreachable_oauth_client(CLIENT),
             crate::test_support::unreachable_helix_gateway(),
+            TwitchAuthFlowConfig::default(),
         );
 
         let err = flow
@@ -829,6 +831,7 @@ mod tests {
             let mut flow = armed(TwitchAuthFlow::new(
                 oauth_client_at(&server.uri(), CLIENT),
                 helix,
+                TwitchAuthFlowConfig::default(),
             ));
             let cancel = CancellationToken::new();
 
@@ -964,8 +967,11 @@ mod tests {
             let mut flow = TwitchAuthFlow::new(
                 TwitchOAuthClient::new(gateway, CLIENT.to_owned()),
                 crate::test_support::unreachable_helix_gateway(),
-            )
-            .with_timing(timing);
+                TwitchAuthFlowConfig {
+                    timing,
+                    ..TwitchAuthFlowConfig::default()
+                },
+            );
             let started = std::time::Instant::now();
             let cadence = flow.start().await.unwrap().poll_cadence;
             let cancel = CancellationToken::new();

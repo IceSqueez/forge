@@ -15,10 +15,13 @@ fn idle_poller() -> YouTubeChatPoller {
         crate::endpoints_test_support::unreachable_data_api(),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     )
 }
 

@@ -49,7 +49,9 @@ pub use auth::{
     TwitchSignIn, UserInfo, client_id,
 };
 pub use bot_account::{BotModerator, BotStatus, BotUnavailable, TwitchBotAccount};
-pub use builtin::{BroadcasterTierWatch, ChatSessionWatch, TwitchIntegrationBundle};
+pub use builtin::TwitchIntegrationBundle;
+#[cfg(any(test, feature = "test-support"))]
+pub use builtin::{BroadcasterTierWatch, ChatSessionWatch};
 pub use chat::{TwitchChat, TwitchChatHandle, send_chat};
 pub use config::{ChatSessionConfig, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW};
 pub use credentials::TWITCH_CREDENTIAL_ID;
@@ -69,8 +71,8 @@ pub use triggers::register_twitch_triggers;
 pub use viewer_step::{TWITCH_TIMEOUT_RANGE, viewer_step};
 
 pub use assembly::TwitchSession;
-pub use auth::DeviceTiming;
 pub use auth::TwitchAuthBundle;
+pub use auth::{DeviceTiming, TwitchAccountRole, TwitchAuthFlowConfig};
 pub use chat::SHUTDOWN_GRACE;
 pub use chat::{ChatSessionState, SentMessageId};
 pub use chat_platform::TwitchPlatform;

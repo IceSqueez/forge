@@ -226,7 +226,6 @@ mod tests {
 
     use reqwest::StatusCode;
     use serde_json::json;
-    use tokio::sync::watch;
 
     use super::*;
     use crate::account::identity::BroadcasterTier;
@@ -234,7 +233,6 @@ mod tests {
     use crate::custom_rewards::{CUSTOM_REWARD_REDEMPTIONS_PATH, CUSTOM_REWARDS_PATH};
     use crate::error::TwitchError;
     use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
-    use crate::subscriptions::SubscriptionTracker;
     use crate::test_support::{MockCreds, MockTransport, SELF_USER_ID};
 
     type Reply = Result<Value, TwitchError>;
@@ -244,16 +242,14 @@ mod tests {
         broadcaster_id: &str,
     ) -> (Arc<MockTransport>, Arc<TwitchIntegrationBundle>) {
         let transport = Arc::new(MockTransport::returning_sequence(replies));
-        let (_state, state_rx) = watch::channel(ChatSessionState::Connected);
-        let bundle = TwitchIntegrationBundle::for_test_with_transport(
-            Some("streamer".to_owned()),
-            state_rx,
-            SubscriptionTracker::default(),
-            Arc::new(MockCreds::with_identity()),
-            BroadcasterTier::Affiliate,
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            broadcaster_id,
-        );
+        let bundle = TwitchIntegrationBundle::for_test(crate::test_support::TestBundle {
+            state: ChatSessionState::Connected,
+            creds: Arc::new(MockCreds::with_identity()),
+            tier: BroadcasterTier::Affiliate,
+            transport: Arc::clone(&transport) as Arc<dyn HelixTransport>,
+            broadcaster_id: broadcaster_id.to_owned(),
+            ..crate::test_support::TestBundle::default()
+        });
         (transport, bundle)
     }
 

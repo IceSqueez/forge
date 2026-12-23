@@ -1619,6 +1619,7 @@ async fn forge_kick_echo(fake: &FakeKick) -> forge_platform_kick::KickChatHandle
         fake.config().username.clone(),
         kick_channel_info(&endpoints),
         support::kick_realtime(&endpoints),
+        forge_platform_kick::chat::PusherTiming::default(),
     )
     .connect(event_tx)
     .await
@@ -1838,10 +1839,13 @@ fn forge_youtube_echo(fake: &FakeYouTube) -> EchoForge {
         api.clone(),
         youtube_token(fake),
         event_tx,
-        fake.config().channel_id.clone(),
-        live_chat.clone(),
-        forge_platform_youtube::ActiveBroadcastIdHandle::new(),
         Arc::new(forge_storage::MockBanLedgerRepo::new()),
+        forge_platform_youtube::ChatPollerConfig {
+            channel_id: fake.config().channel_id.clone(),
+            live_chat_id: live_chat.clone(),
+            active_broadcast_id: forge_platform_youtube::ActiveBroadcastIdHandle::new(),
+            timings: forge_platform_youtube::ChatPollTimings::DEFAULT,
+        },
     );
     let sender = forge_platform_youtube::YouTubeSendChat::new(api, youtube_token(fake), live_chat);
     let cancel = forge_platform_youtube::ChatPollerStop::new();

@@ -522,6 +522,7 @@ mod tests {
                 crate::test_support::unreachable_channel_info(),
                 crate::test_support::offline_realtime(),
                 crate::test_support::MemoryBanLedger::shared(),
+                crate::pusher::chat::PusherTiming::default(),
             ));
             bundle_on(platform, manager)
         }
@@ -536,14 +537,13 @@ mod tests {
         ) {
             let (viewer_tx, viewer_rx) = watch::channel(ViewerReport::Absent);
             let (auth_tx, auth_rx) = watch::channel(PollerAuth::Authorized);
-            let bundle = KickIntegrationBundle::with_feeds(
+            let bundle = KickIntegrationBundle::new(
                 "test_channel".to_owned(),
                 777,
                 platform,
                 manager,
                 crate::test_support::granting_limiter(),
-                viewer_rx,
-                auth_rx,
+                &KickViewerSource::for_test(viewer_rx, auth_rx),
             );
             (bundle, viewer_tx, auth_tx)
         }

@@ -114,6 +114,7 @@ pub(crate) fn config(base_url: &str) -> MonobankConfig {
         base_url: base_url.to_owned(),
         history_lookback: DEFAULT_HISTORY_LOOKBACK,
         window_overlap: DEFAULT_WINDOW_OVERLAP,
+        timing: MonobankTiming::default(),
     }
 }
 
@@ -122,7 +123,19 @@ pub(crate) fn provider_on(
     creds: Arc<dyn CredentialsRepo>,
     limits: MonobankRateLimits,
 ) -> MonobankProvider {
-    let config = config(base_url);
+    provider_timed(base_url, creds, limits, MonobankTiming::default())
+}
+
+pub(crate) fn provider_timed(
+    base_url: &str,
+    creds: Arc<dyn CredentialsRepo>,
+    limits: MonobankRateLimits,
+    timing: MonobankTiming,
+) -> MonobankProvider {
+    let config = MonobankConfig {
+        timing,
+        ..config(base_url)
+    };
     let gateways = monobank_gateways(&config, limits).unwrap();
     MonobankProvider::new(config, creds, gateways)
 }
@@ -348,8 +361,7 @@ impl Harness {
         let server = MockServer::start().await;
         mount(&server, &bank).await;
         let limits = Limits::open();
-        let provider =
-            provider_on(&server.uri(), creds.clone(), limits.shared()).with_timing(timing);
+        let provider = provider_timed(&server.uri(), creds.clone(), limits.shared(), timing);
         let stream = provider.donations();
         Self {
             server,

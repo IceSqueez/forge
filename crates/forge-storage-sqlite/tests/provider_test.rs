@@ -172,12 +172,13 @@ async fn a_fresh_database_keeps_every_file_it_writes_readable_by_the_owner_only(
 
     let dir = tempfile::tempdir().expect("a temporary database directory");
     let path = dir.path().join(forge_storage::DATABASE_FILE_NAME);
-    let backend = forge_storage_sqlite::SqliteBackend::open(
-        &common::sqlite_url(&path),
-        &forge_paths::AppPaths::at(dir.path().to_path_buf()),
-    )
-    .await
-    .expect("open backend");
+    let backend =
+        forge_storage_sqlite::SqliteBackend::open(forge_storage_sqlite::OpenConfig::app_data(
+            &common::sqlite_url(&path),
+            &forge_paths::AppPaths::at(dir.path().to_path_buf()),
+        ))
+        .await
+        .expect("open backend");
     backend
         .globals_repo()
         .set("written", Variant::Int(1), true)

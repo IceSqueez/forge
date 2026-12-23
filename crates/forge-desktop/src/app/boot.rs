@@ -448,13 +448,13 @@ mod tests {
         std::fs::create_dir(&directory).unwrap();
         let database = directory.join("forge.db");
 
-        let opened = forge_storage_sqlite::SqliteBackend::open_for_test(
-            &sqlite_url(&database),
-            [0; 32],
-            root.path().join("media"),
-            None,
-        )
-        .await;
+        let opened =
+            forge_storage_sqlite::SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+                &sqlite_url(&database),
+                [0; 32],
+                root.path().join("media"),
+            ))
+            .await;
 
         assert!(opened.is_ok(), "{:?}", opened.err());
         assert!(database.is_file());

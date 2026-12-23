@@ -72,7 +72,7 @@ mod tests {
         BusAdapter, ClientFilterSet, EventFilter, OverlayClientClass,
     };
     use crate::delivery::ws_client::WsClient;
-    use crate::test_helpers::TestDataProvider;
+    use crate::test_support::fixtures::TestDataProvider;
     use forge_storage::DataProvider;
 
     async fn accounts_for(ids: &[&'static str]) -> Vec<serde_json::Value> {

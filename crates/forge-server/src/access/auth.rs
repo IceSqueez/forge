@@ -177,7 +177,7 @@ mod tests {
     use super::{
         AuthState, ServerError, TOKEN_BYTE_LEN, TOKEN_PREFIX, generate_token, masked_token,
     };
-    use crate::test_helpers::MemCreds;
+    use crate::test_support::fixtures::{MemoryCredentials, bearer_creds};
 
     const FIRST_TOKEN: &str = "fg_first-token";
 
@@ -196,7 +196,7 @@ mod tests {
 
     #[tokio::test]
     async fn load_keeps_a_stored_prefixed_token_and_writes_nothing() {
-        let creds = MemCreds::with_token("fg_already-issued");
+        let creds = bearer_creds("fg_already-issued");
 
         let auth = AuthState::load(false, &*creds).await.expect("load");
 
@@ -206,7 +206,7 @@ mod tests {
 
     #[tokio::test]
     async fn load_replaces_an_unprefixed_stored_token_and_rejects_the_old_value() {
-        let creds = MemCreds::with_token("legacy-unprefixed");
+        let creds = bearer_creds("legacy-unprefixed");
 
         let auth = AuthState::load(false, &*creds).await.expect("load");
 
@@ -221,7 +221,7 @@ mod tests {
 
     #[tokio::test]
     async fn load_with_nothing_stored_mints_and_persists_a_prefixed_token() {
-        let creds = MemCreds::new();
+        let creds = Arc::new(MemoryCredentials::default());
 
         let auth = AuthState::load(false, &*creds).await.expect("load");
 
@@ -235,7 +235,7 @@ mod tests {
 
     #[tokio::test]
     async fn regenerated_token_is_prefixed_and_survives_a_fresh_load() {
-        let creds = MemCreds::with_token(FIRST_TOKEN);
+        let creds = bearer_creds(FIRST_TOKEN);
         let auth = AuthState::load(false, &*creds).await.expect("load");
 
         let regenerated = auth.regenerate(&*creds).await.expect("regenerate");

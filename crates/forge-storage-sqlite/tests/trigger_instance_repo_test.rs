@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use forge_storage::{DataProvider, StorageError, TriggerChanges};
 use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::test_support::insert_unscoped_trigger_instance;
 use forge_types::{
     ActionId, PermissionRung, PlatformId, PlatformScope, TriggerInstance, TriggerInstanceId,
     Variant,
@@ -681,14 +682,14 @@ async fn rows_inserted_without_a_permission_rung_read_as_everyone() {
     let repo = backend.trigger_instance_repo();
 
     let instance_id = TriggerInstanceId::new();
-    backend
-        .insert_trigger_instance_without_scope_for_test(
-            &instance_id.to_string(),
-            "twitch.chat.command",
-            "Legacy",
-        )
-        .await
-        .expect("raw insert without permission_rung column");
+    insert_unscoped_trigger_instance(
+        &backend,
+        &instance_id.to_string(),
+        "twitch.chat.command",
+        "Legacy",
+    )
+    .await
+    .expect("raw insert without permission_rung column");
 
     let got = repo
         .get(instance_id)
@@ -708,12 +709,7 @@ async fn rows_inserted_without_a_platform_scope_read_as_any() {
     let repo = backend.trigger_instance_repo();
 
     let instance_id = TriggerInstanceId::new();
-    backend
-        .insert_trigger_instance_without_scope_for_test(
-            &instance_id.to_string(),
-            "core.timer",
-            "Timer",
-        )
+    insert_unscoped_trigger_instance(&backend, &instance_id.to_string(), "core.timer", "Timer")
         .await
         .expect("raw insert without platform_scope column");
 

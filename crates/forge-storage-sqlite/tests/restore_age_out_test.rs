@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use forge_paths::{AppPaths, BACKUPS_DIR_NAME};
 use forge_storage::{DATABASE_FILE_NAME, DataProvider, RESTORE_AGE_OUT_MARKER_FILE_NAME};
 use forge_storage_sqlite::{
-    SqliteBackend, SqlitePools, SqliteStorageError, apply_migrations, connect_pools,
+    OpenConfig, SqliteBackend, SqlitePools, SqliteStorageError, apply_migrations, connect_pools,
 };
 use sqlx::SqlitePool;
 use tempfile::TempDir;
@@ -101,10 +101,10 @@ impl DataDir {
     }
 
     async fn open(&self) -> Result<SqliteBackend, SqliteStorageError> {
-        SqliteBackend::open(
+        SqliteBackend::open(OpenConfig::app_data(
             &url_of(&self.live_database()),
             &AppPaths::at(self.path().to_path_buf()),
-        )
+        ))
         .await
     }
 

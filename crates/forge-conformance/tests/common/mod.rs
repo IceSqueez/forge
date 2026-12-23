@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use forge_storage::DataProvider;
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{
     Action, ActionId, DEFAULT_QUEUE_ID, ExecutionMode, PermissionRung, TriggerInstance,
     TriggerInstanceId,
@@ -22,10 +22,13 @@ pub(crate) struct Store {
 
 pub(crate) async fn store() -> Store {
     let media_root = tempfile::tempdir().unwrap();
-    let backend =
-        SqliteBackend::open_for_test(":memory:", TEST_KEY, media_root.path().into(), None)
-            .await
-            .unwrap();
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
+        ":memory:",
+        TEST_KEY,
+        media_root.path().into(),
+    ))
+    .await
+    .unwrap();
     Store {
         backend,
         _media_root: media_root,

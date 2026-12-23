@@ -257,7 +257,7 @@ mod tests {
     use crate::audience::chat_feed::{ChatFeed, ChatMessage};
     use crate::integrations::integration_lifecycle::IntegrationLifecycle;
     use crate::test_support::{
-        StubEventLog, pump_until, runtime, settle_runtime_work, settle_until, switch_lifecycle,
+        NullEventLogRepo, pump_until, runtime, settle_runtime_work, settle_until, switch_lifecycle,
     };
     use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
 
@@ -302,7 +302,7 @@ mod tests {
             let store = rt.block_on(sandboxed_backend());
             let _enter = rt.enter();
             let bus = EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             );
             let repo = store.follow_knowledge_repo();

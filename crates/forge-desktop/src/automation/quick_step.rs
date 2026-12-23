@@ -37,7 +37,7 @@ mod tests {
     use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
     use super::*;
-    use crate::test_support::{StubActions, StubEventLog, runtime};
+    use crate::test_support::{NullEventLogRepo, StubActions, runtime};
 
     const SUCCEEDS: &str = "test.succeeds";
     const FAILS: &str = "test.fails";
@@ -116,7 +116,7 @@ mod tests {
         history.expect_save().returning(|_| Ok(()));
         spawn_action_engine(forge_runtime::ActionEngineParts {
             bus: EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ),
             catalog: crate::test_support::stub_catalog(),

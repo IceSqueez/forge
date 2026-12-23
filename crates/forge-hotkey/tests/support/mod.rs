@@ -24,14 +24,14 @@ pub(crate) struct Store {
 
 pub(crate) async fn store() -> Store {
     let media_root = tempfile::tempdir().expect("a temporary media root");
-    let backend = forge_storage_sqlite::SqliteBackend::open_for_test(
-        "sqlite::memory:",
-        TEST_KEY,
-        media_root.path().to_owned(),
-        None,
-    )
-    .await
-    .expect("an in-memory backend");
+    let backend =
+        forge_storage_sqlite::SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+            "sqlite::memory:",
+            TEST_KEY,
+            media_root.path().to_owned(),
+        ))
+        .await
+        .expect("an in-memory backend");
     Store {
         provider: Arc::new(backend),
         _media_root: media_root,

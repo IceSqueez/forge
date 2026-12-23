@@ -139,7 +139,9 @@ mod tests {
     use forge_storage::GlobalEntry;
     use time::OffsetDateTime;
 
-    use crate::test_helpers::{TestDataProvider, dispatch_ctx, registered_dispatch_ctx, test_dp};
+    use crate::test_support::fixtures::{
+        TestDataProvider, dispatch_ctx, registered_dispatch_ctx, test_dp,
+    };
 
     const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(120);
 

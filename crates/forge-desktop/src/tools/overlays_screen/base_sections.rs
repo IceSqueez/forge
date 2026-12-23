@@ -982,7 +982,7 @@ mod tests {
         cx: &mut gpui::TestAppContext,
     ) {
         use super::super::property_panel::tests::{defaults, launch, specs};
-        use crate::test_support::{StubEventLog, pump, test_backend};
+        use crate::test_support::{NullEventLogRepo, pump, test_backend};
 
         let edited = OverlayConfig::from([(
             HEADLINE.to_owned(),
@@ -1015,7 +1015,7 @@ mod tests {
                 settings: backend.settings_repo(),
                 kinds: std::sync::Arc::new(kinds),
                 bus: forge_runtime::EventBus::new(
-                    std::sync::Arc::new(StubEventLog),
+                    std::sync::Arc::new(NullEventLogRepo),
                     forge_runtime::EventBusConfig::default(),
                 ),
                 frames: std::sync::Arc::clone(&page)

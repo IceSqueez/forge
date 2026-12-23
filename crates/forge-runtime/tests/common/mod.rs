@@ -17,7 +17,7 @@ use forge_runtime::{
     OverlaySampleSource, RuntimeWiring, RuntimeWiringParts,
 };
 use forge_storage::{DataProvider, OverlayDefinition, OverlayId};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{
     Action, ActionId, ExecutionMode, MessageArg, MessageRef, OverlayCredential, QueueId, Shared,
     SubActionOutcome, SubActionStep, UserText, Variant, VerbatimText,
@@ -35,12 +35,11 @@ const MEDIA_DIR: &str = "media";
 
 pub(crate) async fn sqlite_backend() -> (SqliteBackend, TempDir) {
     let media = tempfile::tempdir().unwrap();
-    let backend = SqliteBackend::open_for_test(
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
         IN_MEMORY_DATABASE,
         TEST_KEY,
         media.path().join(MEDIA_DIR),
-        None,
-    )
+    ))
     .await
     .unwrap();
     (backend, media)

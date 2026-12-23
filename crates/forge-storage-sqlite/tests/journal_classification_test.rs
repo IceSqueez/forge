@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use forge_storage::StorageError;
 use forge_storage_sqlite::classify_journal as classify;
 use forge_storage_sqlite::{
-    BASELINE_VERSION, JournalState, MIGRATIONS, SqliteBackend, SqliteStorageError,
+    BASELINE_VERSION, JournalState, MIGRATIONS, OpenConfig, SqliteBackend, SqliteStorageError,
 };
 use sqlx::SqlitePool;
 use tempfile::TempDir;
@@ -34,8 +34,12 @@ impl Workspace {
     }
 
     async fn open(&self) -> Result<SqliteBackend, SqliteStorageError> {
-        SqliteBackend::open_for_test(&self.url(), TEST_KEY, self.dir.path().join("media"), None)
-            .await
+        SqliteBackend::open(OpenConfig::fixed_key(
+            &self.url(),
+            TEST_KEY,
+            self.dir.path().join("media"),
+        ))
+        .await
     }
 
     async fn reconnect(&self) -> SqlitePool {

@@ -566,7 +566,7 @@ mod tests {
     use super::*;
     use crate::app::i18n::install_language;
     use crate::test_support::{
-        StubEventLog, action_running, runtime, step, test_backend_with_scripts_and_actions,
+        NullEventLogRepo, action_running, runtime, step, test_backend_with_scripts_and_actions,
     };
     use forge_runtime::ScriptCatalog;
     use forge_types::IntegrationAvailability;
@@ -653,7 +653,7 @@ mod tests {
             let bus = {
                 let _entered = rt.enter();
                 EventBus::new(
-                    Arc::new(StubEventLog),
+                    Arc::new(NullEventLogRepo),
                     forge_runtime::EventBusConfig::default(),
                 )
             };

@@ -1274,7 +1274,7 @@ mod tests {
         use tokio::sync::mpsc;
         use tokio::task::JoinHandle;
 
-        use crate::client::tests::{CapturingPublisher, ConnectionEvents, MockCreds};
+        use crate::client::tests::{CapturingPublisher, ConnectionEvents, MemoryCredentials};
         use crate::client::{VTubeClient, VTubeConfig};
         use crate::timing::VTubeTiming;
 
@@ -1331,7 +1331,7 @@ mod tests {
                         ..VTubeConfig::default()
                     },
                     publisher.clone(),
-                    MockCreds::new().creds(),
+                    Arc::new(MemoryCredentials::default()),
                 )
             }
 
@@ -1504,8 +1504,8 @@ mod tests {
 
         use crate::client::VTubeClient;
         use crate::client::tests::{
-            CapturingPublisher, ConnectionEvents, FakeVts, MockCreds, PeerConn, stored_token_creds,
-            wait_until,
+            CapturingPublisher, ConnectionEvents, FakeVts, MemoryCredentials, PeerConn,
+            stored_token_creds, wait_until,
         };
         use crate::sink::VTubeSink;
         use crate::timing::VTubeTiming;
@@ -1982,7 +1982,7 @@ mod tests {
                 ("login", stored_token_creds(), "AuthenticationRequest"),
                 (
                     "approval popup",
-                    MockCreds::new(),
+                    Arc::new(MemoryCredentials::default()),
                     "AuthenticationTokenRequest",
                 ),
             ] {

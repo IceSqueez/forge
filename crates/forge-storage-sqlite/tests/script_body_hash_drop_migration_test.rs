@@ -1,7 +1,7 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 mod common;
 use forge_storage::DataProvider;
-use forge_storage_sqlite::{MIGRATIONS, SqliteBackend, apply_migrations, connect};
+use forge_storage_sqlite::{MIGRATIONS, OpenConfig, SqliteBackend, apply_migrations, connect};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
@@ -205,9 +205,13 @@ async fn schema_56_database_copied_into_place_opens_migrates_and_loads_its_scrip
     std::fs::copy(dir.path().join("backup.db"), &restored).expect("place the backup");
 
     let media = dir.path().join("media");
-    let backend = SqliteBackend::open_for_test(&db_url(&dir, "restored.db"), KEY, media, None)
-        .await
-        .expect("open the restored database");
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
+        &db_url(&dir, "restored.db"),
+        KEY,
+        media,
+    ))
+    .await
+    .expect("open the restored database");
     let scripts = backend.script_repo().list().await.expect("list scripts");
     let alpha = backend
         .script_repo()

@@ -1,9 +1,9 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 use std::sync::Arc;
 
-use forge_storage::test_support::{MemorySettings, OPEN_ROW_GATE};
+use forge_storage::test_support::{FAIL_CLOSED_CLASSES, MemorySettings, OPEN_ROW_GATE};
 use forge_storage::{RowClasses, SettingDisclosure, SettingPortability, SettingsRepo};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use tempfile::TempDir;
 
 const TEST_KEY: [u8; 32] = [0x42; 32];
@@ -12,7 +12,7 @@ const PORTABLE: RowClasses = RowClasses {
     portability: SettingPortability::Portable,
     disclosure: SettingDisclosure::Verbatim,
 };
-const PRIVATE: RowClasses = RowClasses::FAIL_CLOSED;
+const PRIVATE: RowClasses = FAIL_CLOSED_CLASSES;
 
 struct Subject {
     name: &'static str,
@@ -22,9 +22,13 @@ struct Subject {
 
 async fn every_implementation() -> [Subject; 2] {
     let media_root = tempfile::tempdir().unwrap();
-    let sqlite = SqliteBackend::open_for_test(":memory:", TEST_KEY, media_root.path().into(), None)
-        .await
-        .unwrap();
+    let sqlite = SqliteBackend::open(OpenConfig::fixed_key(
+        ":memory:",
+        TEST_KEY,
+        media_root.path().into(),
+    ))
+    .await
+    .unwrap();
     [
         Subject {
             name: "memory",

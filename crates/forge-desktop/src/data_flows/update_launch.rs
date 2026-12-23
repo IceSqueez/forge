@@ -205,10 +205,11 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
-                let backend =
-                    forge_storage_sqlite::SqliteBackend::open_for_test(&url, TEST_KEY, media, None)
-                        .await
-                        .unwrap();
+                let backend = forge_storage_sqlite::SqliteBackend::open(
+                    forge_storage_sqlite::OpenConfig::fixed_key(&url, TEST_KEY, media),
+                )
+                .await
+                .unwrap();
                 backend.shutdown().await;
             });
 

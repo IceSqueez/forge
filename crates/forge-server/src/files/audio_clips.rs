@@ -446,7 +446,7 @@ mod tests {
     use tracing::Level;
 
     use super::*;
-    use crate::test_helpers::log_capture;
+    use crate::test_support::fixtures::log_capture;
 
     const OWNER: &str = "audio-player";
     const CLIP_BYTES: &[u8] = b"RIFF\0\0\0\0WAVEfmt ";

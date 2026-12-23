@@ -297,15 +297,16 @@ pub(crate) mod tests {
     use crate::delivery::bus_adapter::{ClientFilterSet, ClientId, EventFilter, WsFrame};
     use crate::delivery::ws_client::WsClient;
     use crate::files::audio_clips::{ClipMediaType, ClipOffer, ClipOutcome};
-    use crate::test_helpers::{
-        MemCreds, app_state, log_capture, mem_settings, server_config, test_dp,
+    use crate::test_support::fixtures::{
+        MemoryCredentials, app_state, bearer_creds, log_capture, mem_settings, server_config,
+        test_dp,
     };
     use forge_runtime::OverlayFrameSink;
     use forge_storage::test_support::MemorySettings;
 
     async fn make_server(
         auth_required_for_reads: bool,
-        creds: Arc<MemCreds>,
+        creds: Arc<MemoryCredentials>,
     ) -> (ServerHandle, std::net::SocketAddr) {
         let auth = AuthState::load(auth_required_for_reads, &*creds)
             .await
@@ -320,7 +321,7 @@ pub(crate) mod tests {
 
     async fn make_server_with_shared_auth(
         auth_required_for_reads: bool,
-        creds: Arc<MemCreds>,
+        creds: Arc<MemoryCredentials>,
     ) -> (ServerHandle, std::net::SocketAddr, Arc<AuthState>) {
         let auth = AuthState::load(auth_required_for_reads, &*creds)
             .await
@@ -335,7 +336,7 @@ pub(crate) mod tests {
     }
 
     async fn make_server_exposing_state() -> (ServerHandle, AppState) {
-        let creds = MemCreds::new();
+        let creds = Arc::new(MemoryCredentials::default());
         let auth = AuthState::load(false, &*creds).await.expect("auth load");
         let creds_dyn: Arc<dyn CredentialsRepo> = creds;
         let state = app_state(auth, creds_dyn);
@@ -369,7 +370,7 @@ pub(crate) mod tests {
 
     async fn make_server_targeting_a_free_port() -> (ServerHandle, u16) {
         let settings = mem_settings();
-        let creds = MemCreds::with_token("my-token");
+        let creds = bearer_creds("my-token");
         let auth = AuthState::load(false, &*creds).await.expect("auth load");
         let creds_dyn: Arc<dyn CredentialsRepo> = creds;
         let state = AppState {
@@ -425,7 +426,7 @@ pub(crate) mod tests {
     ) -> ServerConfig {
         let mut config = server_config(
             settings as Arc<dyn SettingsRepo>,
-            MemCreds::new(),
+            Arc::new(MemoryCredentials::default()),
             test_dp(),
         );
         config.bind_addr = format!("127.0.0.1:{port}").parse().expect("addr");
@@ -820,7 +821,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn get_info_without_auth_returns_200_when_reads_not_required() {
-        let (handle, addr) = make_server(false, MemCreds::new()).await;
+        let (handle, addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
         let url = format!("http://{}/api/v1/info", addr);
         let resp = reqwest::get(&url).await.expect("HTTP request");
         assert_eq!(resp.status(), reqwest::StatusCode::OK);
@@ -829,7 +830,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn post_without_auth_returns_401() {
-        let creds = MemCreds::with_token("fg_secret-token");
+        let creds = bearer_creds("fg_secret-token");
         let (handle, addr) = make_server(false, creds).await;
         let url = format!("http://{}/api/v1/actions/test-id:do", addr);
         let resp = reqwest::Client::new()
@@ -845,7 +846,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn post_with_valid_bearer_passes_auth() {
-        let creds = MemCreds::with_token("fg_secret-token");
+        let creds = bearer_creds("fg_secret-token");
         let (handle, addr) = make_server(false, creds).await;
         let url = format!("http://{}/api/v1/actions/test-id:do", addr);
         let resp = reqwest::Client::new()
@@ -863,7 +864,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn post_with_wrong_bearer_returns_401() {
-        let creds = MemCreds::with_token("fg_secret-token");
+        let creds = bearer_creds("fg_secret-token");
         let (handle, addr) = make_server(false, creds).await;
         let url = format!("http://{}/api/v1/actions/test-id:do", addr);
         let resp = reqwest::Client::new()
@@ -878,7 +879,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn get_without_auth_returns_401_when_reads_required() {
-        let creds = MemCreds::with_token("fg_secret-token");
+        let creds = bearer_creds("fg_secret-token");
         let (handle, addr) = make_server(true, creds).await;
         let url = format!("http://{}/api/v1/info", addr);
         let resp = reqwest::get(&url).await.expect("HTTP request");
@@ -888,7 +889,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn get_with_valid_auth_passes_when_reads_required() {
-        let creds = MemCreds::with_token("fg_secret-token");
+        let creds = bearer_creds("fg_secret-token");
         let (handle, addr) = make_server(true, creds).await;
         let url = format!("http://{}/api/v1/info", addr);
         let resp = reqwest::Client::new()
@@ -903,7 +904,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn token_regenerate_rejects_old_and_accepts_new() {
-        let creds = MemCreds::with_token("fg_old-token");
+        let creds = bearer_creds("fg_old-token");
         let (handle, addr, auth) = make_server_with_shared_auth(false, Arc::clone(&creds)).await;
         let url = format!("http://{}/api/v1/actions/test-id:do", addr);
 
@@ -944,7 +945,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn stop_is_idempotent_on_repeated_calls() {
-        let (handle, _addr) = make_server(false, MemCreds::new()).await;
+        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
         handle.stop().await.expect("first stop");
         handle.stop().await.expect("second stop must be a no-op Ok");
     }
@@ -1055,14 +1056,14 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn run_state_reports_running_right_after_bind() {
-        let (handle, _addr) = make_server(false, MemCreds::new()).await;
+        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
         assert!(handle.run_state().is_running());
         handle.stop().await.expect("stop");
     }
 
     #[tokio::test]
     async fn stop_flips_run_state_before_the_drain_finishes() {
-        let (handle, _addr) = make_server(false, MemCreds::new()).await;
+        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
         let mut run_state = handle.run_state();
 
         let stopper = {
@@ -1081,7 +1082,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn run_state_subscribed_after_a_stop_reads_stopped() {
-        let (handle, _addr) = make_server(false, MemCreds::new()).await;
+        let (handle, _addr) = make_server(false, Arc::new(MemoryCredentials::default())).await;
         handle.stop().await.expect("stop");
         assert!(
             !handle.run_state().is_running(),
@@ -1215,7 +1216,7 @@ pub(crate) mod tests {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
         let settings = mem_settings();
-        let creds = MemCreds::with_token(BEARER_TOKEN);
+        let creds = bearer_creds(BEARER_TOKEN);
         let auth = AuthState::load(false, &*creds).await.expect("auth load");
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let boot_addr = listener.local_addr().expect("local addr");
@@ -1513,7 +1514,7 @@ pub(crate) mod tests {
     }
 
     async fn state_serving_one_overlay() -> AppState {
-        let creds = MemCreds::with_token(BEARER_TOKEN);
+        let creds = bearer_creds(BEARER_TOKEN);
         let auth = AuthState::load(false, &*creds).await.expect("auth load");
         let creds_dyn: Arc<dyn CredentialsRepo> = creds;
         let mut state = app_state(auth, creds_dyn);
@@ -1966,7 +1967,7 @@ pub(crate) mod tests {
 
     async fn duplex_server(
         auth_required_for_reads: bool,
-        creds: Arc<MemCreds>,
+        creds: Arc<MemoryCredentials>,
     ) -> crate::lifecycle::listener::tests::DuplexDialer {
         let auth = AuthState::load(auth_required_for_reads, &*creds)
             .await
@@ -2073,7 +2074,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn turning_reads_required_on_closes_an_anonymous_session_with_the_policy_code() {
         let (handle, addr, auth) =
-            make_server_with_shared_auth(false, MemCreds::with_token(BEARER_TOKEN)).await;
+            make_server_with_shared_auth(false, bearer_creds(BEARER_TOKEN)).await;
         let mut anonymous = open_ws(addr).await;
         assert_eq!(
             ask(&mut anonymous, get_info_request()).await["status"],
@@ -2092,7 +2093,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn once_reads_are_required_a_new_anonymous_reader_is_refused_on_ws_and_http() {
         let (handle, addr, auth) =
-            make_server_with_shared_auth(false, MemCreds::with_token(BEARER_TOKEN)).await;
+            make_server_with_shared_auth(false, bearer_creds(BEARER_TOKEN)).await;
 
         auth.set_reads_required(true);
 
@@ -2158,7 +2159,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn regenerating_the_token_closes_a_session_authenticated_with_the_old_one() {
-        let creds = MemCreds::with_token(BEARER_TOKEN);
+        let creds = bearer_creds(BEARER_TOKEN);
         let (handle, addr, auth) = make_server_with_shared_auth(false, Arc::clone(&creds)).await;
         let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
 
@@ -2173,7 +2174,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_session_presenting_the_regenerated_token_may_mutate() {
-        let creds = MemCreds::with_token(BEARER_TOKEN);
+        let creds = bearer_creds(BEARER_TOKEN);
         let (handle, addr, auth) = make_server_with_shared_auth(false, Arc::clone(&creds)).await;
         let fresh = auth.regenerate(&*creds).await.expect("regenerate");
 
@@ -2394,7 +2395,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn an_anonymous_frame_past_the_pre_auth_limit_closes_with_the_size_code() {
-        let (handle, addr) = make_server(false, MemCreds::with_token(BEARER_TOKEN)).await;
+        let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
         let mut anonymous = open_ws(addr).await;
 
         send_text(&mut anonymous, "x".repeat(PRE_AUTH_LIMIT)).await;
@@ -2416,7 +2417,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn an_authenticated_session_may_send_frames_past_the_pre_auth_limit() {
-        let (handle, addr) = make_server(false, MemCreds::with_token(BEARER_TOKEN)).await;
+        let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
         let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
 
         send_text(&mut session, "x".repeat(PAST_PRE_AUTH_PAYLOAD)).await;
@@ -2430,7 +2431,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_frame_past_the_protocol_limit_is_refused_before_the_socket_loop_sees_it() {
-        let (handle, addr) = make_server(false, MemCreds::with_token(BEARER_TOKEN)).await;
+        let (handle, addr) = make_server(false, bearer_creds(BEARER_TOKEN)).await;
         let mut session = authenticated_ws(addr, BEARER_TOKEN).await;
 
         let sent = futures_util::SinkExt::send(
@@ -2470,7 +2471,7 @@ pub(crate) mod tests {
     async fn a_connection_that_never_sends_a_request_is_closed_exactly_at_the_read_deadline() {
         use tokio::io::AsyncReadExt as _;
 
-        let dialer = duplex_server(false, MemCreds::new()).await;
+        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
         let mut silent = dialer.dial();
         let opened = tokio::time::Instant::now();
 
@@ -2511,7 +2512,7 @@ pub(crate) mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_upgraded_websocket_outlives_the_read_deadline() {
-        let dialer = duplex_server(false, MemCreds::new()).await;
+        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
         let mut socket = open_duplex_ws(&dialer).await;
         assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
 
@@ -2522,7 +2523,7 @@ pub(crate) mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_silent_socket_is_closed_with_policy_exactly_at_the_pre_auth_window() {
-        let dialer = duplex_server(false, MemCreds::new()).await;
+        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
         let mut socket = open_duplex_ws(&dialer).await;
         let opened = tokio::time::Instant::now();
 
@@ -2558,7 +2559,7 @@ pub(crate) mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_socket_that_spoke_once_stays_open_past_the_window_when_reads_are_open() {
-        let dialer = duplex_server(false, MemCreds::new()).await;
+        let dialer = duplex_server(false, Arc::new(MemoryCredentials::default())).await;
         let mut socket = open_duplex_ws(&dialer).await;
 
         assert_eq!(ask(&mut socket, get_info_request()).await["status"], "ok");
@@ -2570,7 +2571,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_unauthenticated_socket_that_spoke_is_still_closed_at_the_window_when_reads_are_required()
      {
-        let dialer = duplex_server(true, MemCreds::with_token(BEARER_TOKEN)).await;
+        let dialer = duplex_server(true, bearer_creds(BEARER_TOKEN)).await;
         let mut socket = open_duplex_ws(&dialer).await;
 
         assert_eq!(
@@ -2589,7 +2590,7 @@ pub(crate) mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_bearer_authenticated_socket_stays_open_past_the_window_when_reads_are_required() {
-        let dialer = duplex_server(true, MemCreds::with_token(BEARER_TOKEN)).await;
+        let dialer = duplex_server(true, bearer_creds(BEARER_TOKEN)).await;
         let mut session = authenticated_duplex_ws(&dialer, BEARER_TOKEN).await;
 
         tokio::time::sleep(PRE_AUTH_WINDOW + PRE_AUTH_MARGIN).await;
@@ -2624,7 +2625,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_socket_that_joins_after_shutdown_is_signalled_is_closed_at_once() {
-        let creds = MemCreds::new();
+        let creds = Arc::new(MemoryCredentials::default());
         let auth = AuthState::load(false, &*creds).await.expect("auth load");
         let state = app_state(auth, creds as Arc<dyn CredentialsRepo>);
         let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(true);

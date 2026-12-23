@@ -348,9 +348,13 @@ mod tests {
     ) {
         let dir = tempfile::tempdir().unwrap();
         let url = format!("sqlite://{}", dir.path().join(DATABASE_FILE_NAME).display());
-        let backend = SqliteBackend::open_for_test(&url, [7; 32], dir.path().join("media"), None)
-            .await
-            .unwrap();
+        let backend = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+            &url,
+            [7; 32],
+            dir.path().join("media"),
+        ))
+        .await
+        .unwrap();
         let (status, receiver) = watch::channel(ScheduledBackupStatus::initial());
         let service = Service {
             parts: ScheduledBackupParts {
@@ -513,9 +517,13 @@ mod tests {
         use forge_storage::write_setting;
         let dir = tempfile::tempdir().unwrap();
         let url = format!("sqlite://{}", dir.path().join(DATABASE_FILE_NAME).display());
-        let backend = SqliteBackend::open_for_test(&url, [7; 32], dir.path().join("media"), None)
-            .await
-            .unwrap();
+        let backend = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+            &url,
+            [7; 32],
+            dir.path().join("media"),
+        ))
+        .await
+        .unwrap();
         let key = create_schedule_key(&Passphrase::new("correct horse battery staple".to_owned()))
             .unwrap();
         write_setting(

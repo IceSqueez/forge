@@ -518,7 +518,7 @@ mod tests {
     use forge_storage::settings::core_settings;
     use forge_storage::{DataProvider, StoreChange};
 
-    use super::SqliteBackend;
+    use super::{OpenConfig, SqliteBackend};
     use crate::platform_age_out::PlatformStore;
     use crate::platform_age_out::tests::{LOCAL, ORIGIN_AWARE, Rows, count_rows, insert_rows};
 
@@ -529,10 +529,13 @@ mod tests {
             "sqlite://{}",
             dir.path().join(forge_storage::DATABASE_FILE_NAME).display()
         );
-        let backend =
-            SqliteBackend::open_for_test(&url, [0xab; 32], dir.path().join("media"), None)
-                .await
-                .unwrap();
+        let backend = SqliteBackend::open(OpenConfig::fixed_key(
+            &url,
+            [0xab; 32],
+            dir.path().join("media"),
+        ))
+        .await
+        .unwrap();
         sqlx::query("INSERT INTO settings (key, value) VALUES ('committed', 'v')")
             .execute(backend.pool.writer())
             .await
@@ -572,10 +575,13 @@ mod tests {
             "sqlite://{}",
             dir.path().join(forge_storage::DATABASE_FILE_NAME).display()
         );
-        let backend =
-            SqliteBackend::open_for_test(&url, [0xab; 32], dir.path().join("media"), None)
-                .await
-                .unwrap();
+        let backend = SqliteBackend::open(OpenConfig::fixed_key(
+            &url,
+            [0xab; 32],
+            dir.path().join("media"),
+        ))
+        .await
+        .unwrap();
         for (key, value) in settings {
             sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?)")
                 .bind(key)

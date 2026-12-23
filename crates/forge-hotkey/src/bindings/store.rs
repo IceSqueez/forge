@@ -374,14 +374,14 @@ mod tests {
 
     async fn backend() -> (Arc<dyn DataProvider>, tempfile::TempDir) {
         let media_root = tempfile::tempdir().expect("a temporary media root");
-        let backend = forge_storage_sqlite::SqliteBackend::open_for_test(
-            "sqlite::memory:",
-            [0x11; 32],
-            media_root.path().to_owned(),
-            None,
-        )
-        .await
-        .expect("an in-memory backend");
+        let backend =
+            forge_storage_sqlite::SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+                "sqlite::memory:",
+                [0x11; 32],
+                media_root.path().to_owned(),
+            ))
+            .await
+            .expect("an in-memory backend");
         (Arc::new(backend), media_root)
     }
 

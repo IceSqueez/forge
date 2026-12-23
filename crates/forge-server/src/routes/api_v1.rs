@@ -203,13 +203,13 @@ mod tests {
 
     use crate::ServerHandle;
     use crate::access::auth::AuthState;
-    use crate::test_helpers::{MemCreds, TestDataProvider, app_state_over};
+    use crate::test_support::fixtures::{TestDataProvider, app_state_over, bearer_creds};
 
     async fn make_test_server(
         auth_required_for_reads: bool,
         token: &str,
     ) -> (ServerHandle, std::net::SocketAddr) {
-        let creds = MemCreds::with_token(token);
+        let creds = bearer_creds(token);
         let auth = AuthState::load(auth_required_for_reads, &*creds)
             .await
             .expect("auth load");

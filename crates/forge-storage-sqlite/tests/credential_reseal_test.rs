@@ -2,7 +2,7 @@
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use forge_storage::{CredentialId, DataProvider, StorageError};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use sqlx::SqlitePool;
 
 const NONCE: [u8; 12] = [7; 12];
@@ -34,10 +34,10 @@ impl Fixture {
     }
 
     async fn open(&self) -> SqliteBackend {
-        SqliteBackend::open(
+        SqliteBackend::open(OpenConfig::app_data(
             &self.url,
             &forge_paths::AppPaths::at(self.dir.path().to_path_buf()),
-        )
+        ))
         .await
         .expect("open backend")
     }

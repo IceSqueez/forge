@@ -1,6 +1,7 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 use forge_storage::{ActionTelemetry, DataProvider, ExecutionStatus};
 use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::test_support::action_telemetry_at;
 use forge_types::ActionId;
 
 use time::OffsetDateTime;
@@ -16,8 +17,7 @@ const MIDNIGHT: i64 = 1_772_582_400;
 const NOON: i64 = MIDNIGHT + 12 * 3_600;
 
 async fn telemetry_at_noon(backend: &SqliteBackend, id: ActionId) -> ActionTelemetry {
-    backend
-        .action_telemetry_at_for_test(id, at(NOON), MIDNIGHT)
+    action_telemetry_at(backend, id, at(NOON), MIDNIGHT)
         .await
         .expect("telemetry")
 }

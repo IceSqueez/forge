@@ -764,7 +764,7 @@ mod tests {
     use super::*;
     use crate::app::i18n::install_language;
     use crate::test_support::{
-        NoOverlayPages, RecordingSink, StubEventLog, StubOverlays, overlay_named, test_backend,
+        NoOverlayPages, NullEventLogRepo, RecordingSink, StubOverlays, overlay_named, test_backend,
     };
 
     const CHOSEN: &str = "stage-audio";
@@ -1039,7 +1039,7 @@ mod tests {
             settings: backend.settings_repo(),
             kinds: Arc::new(forge_overlay::OverlayKindRegistry::new()),
             bus: forge_runtime::EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ),
             frames: Arc::new(NoOverlayPages),

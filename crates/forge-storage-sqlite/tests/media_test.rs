@@ -10,7 +10,7 @@ use forge_storage::{
     DataProvider, MediaBlobId, MediaFormat, MediaKind, MediaReferrer, MediaReferrerKind, MediaRepo,
     StorageError,
 };
-use forge_storage_sqlite::{SqliteBackend, SqliteMediaRepo, SqlitePools};
+use forge_storage_sqlite::{OpenConfig, SqliteBackend, SqliteMediaRepo, SqlitePools};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
@@ -76,9 +76,13 @@ fn entries(dir: &std::path::Path) -> Vec<String> {
 async fn fixture() -> Fixture {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().join(MEDIA_SUBDIR);
-    let backend = SqliteBackend::open_for_test("sqlite::memory:", TEST_KEY, root.clone(), None)
-        .await
-        .expect("open backend against an isolated media root");
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
+        "sqlite::memory:",
+        TEST_KEY,
+        root.clone(),
+    ))
+    .await
+    .expect("open backend against an isolated media root");
     Fixture { backend, root, dir }
 }
 
@@ -825,9 +829,13 @@ async fn opening_the_backend_sweeps_unindexed_blobs() {
     std::fs::create_dir(&root).expect("create media root");
     staged_file(&root, &wav_file_of('a'), STALE_INCOMING_AGE * 2);
 
-    let _backend = SqliteBackend::open_for_test("sqlite::memory:", TEST_KEY, root.clone(), None)
-        .await
-        .expect("open backend");
+    let _backend = SqliteBackend::open(OpenConfig::fixed_key(
+        "sqlite::memory:",
+        TEST_KEY,
+        root.clone(),
+    ))
+    .await
+    .expect("open backend");
 
     tokio::time::timeout(STARTUP_SWEEP_DEADLINE, async {
         while !entries(&root).is_empty() {
@@ -845,9 +853,13 @@ async fn opening_the_backend_sweeps_abandoned_staging_files() {
     std::fs::create_dir(&root).expect("create media root");
     staged_file(&root, ".incoming-abandoned", STALE_INCOMING_AGE * 2);
 
-    let _backend = SqliteBackend::open_for_test("sqlite::memory:", TEST_KEY, root.clone(), None)
-        .await
-        .expect("open backend");
+    let _backend = SqliteBackend::open(OpenConfig::fixed_key(
+        "sqlite::memory:",
+        TEST_KEY,
+        root.clone(),
+    ))
+    .await
+    .expect("open backend");
 
     tokio::time::timeout(STARTUP_SWEEP_DEADLINE, async {
         while !entries(&root).is_empty() {

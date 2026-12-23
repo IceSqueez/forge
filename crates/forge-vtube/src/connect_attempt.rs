@@ -149,7 +149,7 @@ mod tests {
 
     use super::*;
     use crate::client::tests::{
-        CapturingPublisher, FakeVts, MockCreds, POLL_STEP, stored_token_creds, wait_for,
+        CapturingPublisher, FakeVts, MemoryCredentials, POLL_STEP, stored_token_creds, wait_for,
     };
 
     const HANG_GUARD: Duration = Duration::from_secs(30);
@@ -207,14 +207,14 @@ mod tests {
         (guard, receiver, claim)
     }
 
-    fn begin(endpoint: &str, creds: &Arc<MockCreds>) -> VTubeConnectAttempt {
+    fn begin(endpoint: &str, creds: &Arc<MemoryCredentials>) -> VTubeConnectAttempt {
         VTubeConnectAttempt::begin(
             VTubeConfig {
                 endpoint: endpoint.to_owned(),
                 ..VTubeConfig::default()
             },
             CapturingPublisher::shared(),
-            creds.creds(),
+            creds.clone(),
         )
     }
 
@@ -357,7 +357,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_refused_connection_fails_the_attempt_as_connect_failed() {
-        let mut attempt = begin(REFUSED_ENDPOINT, &MockCreds::new());
+        let mut attempt = begin(REFUSED_ENDPOINT, &Arc::new(MemoryCredentials::default()));
 
         assert_eq!(
             settled(&mut attempt).await,
@@ -393,7 +393,7 @@ mod tests {
     #[tokio::test]
     async fn dropping_an_unclaimed_attempt_disconnects_its_client() {
         let vts = FakeVts::bind().await;
-        let mut attempt = begin(&vts.endpoint, &MockCreds::new());
+        let mut attempt = begin(&vts.endpoint, &Arc::new(MemoryCredentials::default()));
         reach_phase(&mut attempt, VTubeAttemptPhase::AwaitingApproval).await;
         let client = Arc::clone(&attempt.client);
 

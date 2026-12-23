@@ -5,6 +5,7 @@ use forge_hotkey::testing::test_client;
 use forge_hotkey::{HotkeyConfig, HotkeyReconciler, HotkeySyncedClipsRepo};
 use forge_soundboard::ClipLibrary;
 use forge_storage::{DataProvider, StoredClip};
+use forge_storage_sqlite::OpenConfig;
 use forge_types::{ClipId, OutputDevice};
 use time::OffsetDateTime;
 
@@ -12,12 +13,11 @@ use time::OffsetDateTime;
 async fn a_clip_imported_through_the_library_registers_its_combo() {
     let media_root = tempfile::tempdir().expect("a temporary media root");
     let provider: Arc<dyn DataProvider> = Arc::new(
-        forge_storage_sqlite::SqliteBackend::open_for_test(
+        forge_storage_sqlite::SqliteBackend::open(OpenConfig::fixed_key(
             "sqlite::memory:",
             [0x11; 32],
             media_root.path().to_owned(),
-            None,
-        )
+        ))
         .await
         .expect("an in-memory backend"),
     );

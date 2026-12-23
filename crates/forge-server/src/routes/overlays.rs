@@ -241,7 +241,7 @@ mod tests {
     use crate::ServerHandle;
     use crate::access::auth::AuthState;
     use crate::lifecycle::server::AppState;
-    use crate::test_helpers::{MemCreds, app_state, log_capture};
+    use crate::test_support::fixtures::{MemoryCredentials, app_state, log_capture};
 
     const FIXTURE_BIND_ADDR: &str = "127.0.0.1:9515";
     const FIXTURE_OVERLAY_TOKEN: &str = "fgo_fixture";
@@ -250,7 +250,7 @@ mod tests {
     async fn make_overlay_server(
         overlay_root: std::path::PathBuf,
         overlay_cors_any_origin: bool,
-        creds: Arc<MemCreds>,
+        creds: Arc<MemoryCredentials>,
     ) -> (ServerHandle, SocketAddr) {
         make_overlay_server_with_overlays(overlay_root, overlay_cors_any_origin, creds, None).await
     }
@@ -258,7 +258,7 @@ mod tests {
     async fn make_overlay_server_with_overlays(
         overlay_root: std::path::PathBuf,
         overlay_cors_any_origin: bool,
-        creds: Arc<MemCreds>,
+        creds: Arc<MemoryCredentials>,
         overlay_repo: Option<Arc<dyn OverlayRepo>>,
     ) -> (ServerHandle, SocketAddr) {
         creds
@@ -299,8 +299,12 @@ mod tests {
             .await
             .expect("write");
 
-        let (handle, addr) =
-            make_overlay_server(dir.path().to_path_buf(), true, MemCreds::new()).await;
+        let (handle, addr) = make_overlay_server(
+            dir.path().to_path_buf(),
+            true,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await;
 
         let resp = reqwest::get(format!("http://{}/overlays/fgo_fixture/alerts.html", addr))
             .await
@@ -371,7 +375,8 @@ mod tests {
             shared.join(forge_overlay::MOTION_ASSET),
         ];
 
-        let (handle, addr) = make_overlay_server(root.clone(), true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root.clone(), true, Arc::new(MemoryCredentials::default())).await;
 
         for file in files {
             let mode = std::fs::metadata(&file)
@@ -411,8 +416,12 @@ mod tests {
             .await
             .expect("write");
 
-        let (handle, addr) =
-            make_overlay_server(dir.path().to_path_buf(), true, MemCreds::new()).await;
+        let (handle, addr) = make_overlay_server(
+            dir.path().to_path_buf(),
+            true,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await;
 
         let resp = reqwest::get(format!(
             "http://{addr}/overlays/fgo_fixture/wave.gif?play=3"
@@ -429,8 +438,12 @@ mod tests {
     async fn serve_overlay_returns_404_for_missing_file() {
         let dir = tempfile::tempdir().expect("tempdir");
 
-        let (handle, addr) =
-            make_overlay_server(dir.path().to_path_buf(), true, MemCreds::new()).await;
+        let (handle, addr) = make_overlay_server(
+            dir.path().to_path_buf(),
+            true,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await;
 
         let resp = reqwest::get(format!("http://{}/overlays/fgo_fixture/nope.html", addr))
             .await
@@ -489,7 +502,8 @@ mod tests {
         let dir = qa_tempdir();
         let (root, _) = root_with_outside_decoy(dir.path()).await;
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for target in [
             "/overlays/fgo_fixture/%2e%2e%2fsecret.html",
@@ -521,7 +535,8 @@ mod tests {
         let absolute = outside.to_str().expect("utf8 path");
         let encoded = absolute.replace('/', "%2F");
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for target in [
             format!("/overlays/fgo_fixture/{encoded}"),
@@ -550,7 +565,8 @@ mod tests {
         std::os::unix::fs::symlink(dir.path().join(decoy), root.join("link.html"))
             .expect("symlink");
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         let (status, body) = raw_get(addr, "/overlays/fgo_fixture/link.html", "").await;
         assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
@@ -570,7 +586,8 @@ mod tests {
             .expect("write");
         std::os::unix::fs::symlink("real.html", root.join("alias.html")).expect("symlink");
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         let (status, body) = raw_get(addr, "/overlays/fgo_fixture/alias.html", "").await;
         assert_eq!(status, reqwest::StatusCode::OK);
@@ -586,8 +603,12 @@ mod tests {
             .await
             .expect("write");
 
-        let (handle, addr) =
-            make_overlay_server(dir.path().to_path_buf(), true, MemCreds::new()).await;
+        let (handle, addr) = make_overlay_server(
+            dir.path().to_path_buf(),
+            true,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await;
 
         let resp = reqwest::get(format!("http://{}/overlays/fgo_fixture/.secret", addr))
             .await
@@ -611,8 +632,12 @@ mod tests {
         tokio::fs::write(dir.path().join(WIDGET_FILE), b"console.log('hi')")
             .await
             .expect("write");
-        let (handle, addr) =
-            make_overlay_server(dir.path().to_path_buf(), any_origin, MemCreds::new()).await;
+        let (handle, addr) = make_overlay_server(
+            dir.path().to_path_buf(),
+            any_origin,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await;
 
         let mut request =
             reqwest::Client::new().get(format!("http://{addr}/overlays/fgo_fixture/{WIDGET_FILE}"));
@@ -727,7 +752,8 @@ mod tests {
         let root = make_root(dir.path()).await;
         write_at(root.join("alerts").join("index.html"), "<h1>Entry</h1>").await;
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for target in [
             "/overlays/fgo_fixture/alerts/",
@@ -770,7 +796,8 @@ mod tests {
             .await
             .expect("create shadowed");
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for target in [
             "/overlays/fgo_fixture/bare/",
@@ -803,7 +830,8 @@ mod tests {
         )
         .expect("symlink");
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for target in [
             "/overlays/fgo_fixture/alerts/",
@@ -832,7 +860,8 @@ mod tests {
         write_at(root.join("face.woff2"), "font-bytes").await;
         write_at(root.join("blob.unknownext"), "opaque").await;
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for (target, expected) in [
             ("/overlays/fgo_fixture/config.json", "application/json"),
@@ -926,7 +955,8 @@ mod tests {
         let dir = qa_tempdir();
         let root = media_overlay_root(dir.path()).await;
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         let namespace = forge_overlay::GENERATED_MEDIA_DIRECTORY;
         for target in [
@@ -1024,7 +1054,7 @@ mod tests {
         let (handle, addr) = make_overlay_server_with_overlays(
             root,
             true,
-            MemCreds::new(),
+            Arc::new(MemoryCredentials::default()),
             Some(gated_overlay_repo()),
         )
         .await;
@@ -1060,7 +1090,7 @@ mod tests {
         let (handle, addr) = make_overlay_server_with_overlays(
             root,
             true,
-            MemCreds::new(),
+            Arc::new(MemoryCredentials::default()),
             Some(gated_overlay_repo()),
         )
         .await;
@@ -1092,7 +1122,7 @@ mod tests {
         let (handle, addr) = make_overlay_server_with_overlays(
             root,
             true,
-            MemCreds::new(),
+            Arc::new(MemoryCredentials::default()),
             Some(gated_overlay_repo()),
         )
         .await;
@@ -1111,7 +1141,7 @@ mod tests {
         let (handle, addr) = make_overlay_server_with_overlays(
             root,
             true,
-            MemCreds::new(),
+            Arc::new(MemoryCredentials::default()),
             Some(gated_overlay_repo()),
         )
         .await;
@@ -1143,7 +1173,8 @@ mod tests {
         write_at(root.join("a\\b.html"), ESCAPE_MARKER).await;
         write_at(root.join("a:b.html"), ESCAPE_MARKER).await;
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for target in [
             "/overlays/fgo_fixture/a%5Cb.html",
@@ -1170,7 +1201,8 @@ mod tests {
         write_at(root.join("alerts").join(forge_overlay::CONFIG_FILE), "{}").await;
         write_at(root.join("alerts").join(WIDGET_FILE), "console.log('hi')").await;
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         let mut granted = Vec::new();
         for file in [forge_overlay::CONFIG_FILE, WIDGET_FILE] {
@@ -1206,7 +1238,8 @@ mod tests {
             .await
             .expect("write");
 
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         let response = reqwest::get(format!("http://{addr}/overlays/fgo_fixture/clip.wav"))
             .await
@@ -1227,8 +1260,12 @@ mod tests {
     #[tokio::test]
     async fn the_favicon_request_is_answered_with_no_content_and_cached_forever() {
         let dir = qa_tempdir();
-        let (handle, addr) =
-            make_overlay_server(dir.path().to_path_buf(), true, MemCreds::new()).await;
+        let (handle, addr) = make_overlay_server(
+            dir.path().to_path_buf(),
+            true,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await;
 
         let response = reqwest::get(format!("http://{addr}{}", super::FAVICON_PATH))
             .await
@@ -1286,7 +1323,8 @@ mod tests {
     async fn every_overlay_path_without_the_exact_token_is_refused_with_an_empty_no_referrer_404() {
         let dir = qa_tempdir();
         let root = overlay_page_root(dir.path()).await;
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for prefix in [
             "",
@@ -1325,7 +1363,8 @@ mod tests {
     async fn the_overlay_token_opens_every_file_an_overlay_page_loads_under_no_referrer() {
         let dir = qa_tempdir();
         let root = overlay_page_root(dir.path()).await;
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for path in OVERLAY_PAGE_PATHS {
             let target = format!("http://{addr}/overlays/{FIXTURE_OVERLAY_TOKEN}/{path}");
@@ -1347,7 +1386,8 @@ mod tests {
         let dir = qa_tempdir();
         let root = overlay_page_root(dir.path()).await;
         write_at(root.join("index.html"), "<p>root entry</p>").await;
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for required in [true, false] {
             handle.set_http_overlay_token_required(required);
@@ -1377,7 +1417,8 @@ mod tests {
         let dir = qa_tempdir();
         let (root, _) = root_with_outside_decoy(dir.path()).await;
         write_at(root.join("alerts").join("index.html"), "<p>entry</p>").await;
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
 
         for target in [
             format!("/overlays/{FIXTURE_OVERLAY_TOKEN}/../secret.html"),
@@ -1402,7 +1443,8 @@ mod tests {
     async fn switching_the_token_requirement_takes_effect_on_the_next_request() {
         let dir = qa_tempdir();
         let root = overlay_page_root(dir.path()).await;
-        let (handle, addr) = make_overlay_server(root, true, MemCreds::new()).await;
+        let (handle, addr) =
+            make_overlay_server(root, true, Arc::new(MemoryCredentials::default())).await;
         let tokenless = "/overlays/alerts/config.json";
         let tokened = format!("/overlays/{FIXTURE_OVERLAY_TOKEN}/alerts/config.json");
 
@@ -1432,9 +1474,13 @@ mod tests {
         let root = overlay_page_root(dir.path()).await;
         let mut repo = MockOverlayRepo::new();
         repo.expect_get().times(0);
-        let (handle, addr) =
-            make_overlay_server_with_overlays(root, true, MemCreds::new(), Some(Arc::new(repo)))
-                .await;
+        let (handle, addr) = make_overlay_server_with_overlays(
+            root,
+            true,
+            Arc::new(MemoryCredentials::default()),
+            Some(Arc::new(repo)),
+        )
+        .await;
 
         let (status, _) = get_status_and_body(addr, "/overlays/fgo_wrong/alerts/").await;
 
@@ -1458,7 +1504,7 @@ mod tests {
             let (handle, addr) = make_overlay_server_with_overlays(
                 root,
                 true,
-                MemCreds::new(),
+                Arc::new(MemoryCredentials::default()),
                 Some(Arc::new(repo)),
             )
             .await;

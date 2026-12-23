@@ -8,7 +8,7 @@ use forge_storage::{
     ScriptRecord, StorageError, StoreChange, StoredClip, TriggerWiring, clip_source_referrer,
     setting_row,
 };
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{
     Action, ClipId, DEFAULT_QUEUE_ID, OutputDevice, OverlayCredential, PermissionRung, Queue,
     QueueId, ScriptContract, ScriptId, TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
@@ -39,9 +39,13 @@ struct Store {
 async fn open() -> Store {
     let dir = tempfile::tempdir().unwrap();
     let url = format!("sqlite:{}", dir.path().join("test.db").display());
-    let backend = SqliteBackend::open_for_test(&url, [0xab; 32], dir.path().join("media"), None)
-        .await
-        .unwrap();
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
+        &url,
+        [0xab; 32],
+        dir.path().join("media"),
+    ))
+    .await
+    .unwrap();
     let side = SqlitePoolOptions::new()
         .max_connections(1)
         .connect(&url)

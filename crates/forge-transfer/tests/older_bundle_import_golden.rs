@@ -13,8 +13,8 @@ use forge_storage::{
     ActionRepo, DATABASE_FILE_NAME, DataProvider, GlobalsRepo, QueueRepo, load_setting_rows,
 };
 use forge_storage_sqlite::{
-    MIGRATIONS, SqliteActionRepo, SqliteBackend, SqliteDatabaseFileSchema, SqliteGlobalsRepo,
-    SqliteQueueRepo, connect_pools,
+    MIGRATIONS, OpenConfig, SqliteActionRepo, SqliteBackend, SqliteDatabaseFileSchema,
+    SqliteGlobalsRepo, SqliteQueueRepo, connect_pools,
 };
 use forge_transfer::{
     BUNDLE_FORMAT_VERSION, BackupCategory, BundleKind, BundleOrigin, ContentEntry,
@@ -116,12 +116,11 @@ fn database_url(path: &Path) -> String {
 }
 
 async fn open_current(data_dir: &Path) -> Arc<dyn DataProvider> {
-    let backend = SqliteBackend::open_for_test(
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
         &database_url(&data_dir.join(DATABASE_FILE_NAME)),
         SQLITE_KEY,
         data_dir.join(MEDIA_DIR_NAME),
-        None,
-    )
+    ))
     .await
     .unwrap();
     Arc::new(backend)

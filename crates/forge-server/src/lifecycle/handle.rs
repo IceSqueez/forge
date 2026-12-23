@@ -356,16 +356,22 @@ mod tests {
     use crate::delivery::bus_adapter::{BusAdapter, ClientFilterSet, OverlayClientClass};
     use crate::delivery::delivery_hub::DeliveryHub;
     use crate::lifecycle::server::stopped_server;
-    use crate::test_helpers::{MemCreds, TestDataProvider, mem_settings, server_config, test_dp};
+    use crate::test_support::fixtures::{
+        MemoryCredentials, TestDataProvider, mem_settings, server_config, test_dp,
+    };
     use forge_storage::test_support::INJECTED_FAILURE_REASON;
 
     async fn stopped_handle() -> ServerHandle {
-        stopped_handle_over(mem_settings() as Arc<dyn SettingsRepo>, MemCreds::new()).await
+        stopped_handle_over(
+            mem_settings() as Arc<dyn SettingsRepo>,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await
     }
 
     async fn stopped_handle_over(
         settings: Arc<dyn SettingsRepo>,
-        credentials: Arc<MemCreds>,
+        credentials: Arc<MemoryCredentials>,
     ) -> ServerHandle {
         stopped_server(server_config(settings, credentials, test_dp()))
             .await
@@ -374,23 +380,25 @@ mod tests {
 
     const PREVIOUS_OVERLAY_TOKEN: &str = "fgo_previous-live-token";
 
-    fn credentials_refusing_to_restore(previous: &str) -> Arc<MemCreds> {
-        let credentials =
-            MemCreds::with_slot(forge_storage::SERVER_OVERLAY_TOKEN_CREDENTIAL_ID, previous);
+    fn credentials_refusing_to_restore(previous: &str) -> Arc<MemoryCredentials> {
+        let credentials = Arc::new(MemoryCredentials::holding(
+            forge_storage::SERVER_OVERLAY_TOKEN_CREDENTIAL_ID,
+            previous,
+        ));
         credentials.refuse_writes_of(previous);
         credentials
     }
 
     async fn rotation_handle(
         reissue: Result<Vec<OverlayId>, forge_storage::StorageError>,
-    ) -> (ServerHandle, Arc<MemCreds>) {
-        rotation_handle_over(reissue, MemCreds::new()).await
+    ) -> (ServerHandle, Arc<MemoryCredentials>) {
+        rotation_handle_over(reissue, Arc::new(MemoryCredentials::default())).await
     }
 
     async fn rotation_handle_over(
         reissue: Result<Vec<OverlayId>, forge_storage::StorageError>,
-        credentials: Arc<MemCreds>,
-    ) -> (ServerHandle, Arc<MemCreds>) {
+        credentials: Arc<MemoryCredentials>,
+    ) -> (ServerHandle, Arc<MemoryCredentials>) {
         let mut dp = TestDataProvider::new();
         let reissue = std::sync::Mutex::new(Some(reissue));
         dp.overlay()
@@ -580,7 +588,11 @@ mod tests {
 
     async fn regenerate_with_a_failed_reissue_and_restore(
         root: &std::path::Path,
-    ) -> (ServerHandle, Arc<MemCreds>, Result<Secret, ServerError>) {
+    ) -> (
+        ServerHandle,
+        Arc<MemoryCredentials>,
+        Result<Secret, ServerError>,
+    ) {
         let (handle, slots) = rotation_handle_over(
             Err(forge_storage::StorageError::Connection {
                 reason: "database is locked".into(),
@@ -648,7 +660,7 @@ mod tests {
         );
     }
 
-    fn stored_overlay_token(credentials: &MemCreds) -> Option<String> {
+    fn stored_overlay_token(credentials: &MemoryCredentials) -> Option<String> {
         credentials.stored(forge_storage::SERVER_OVERLAY_TOKEN_CREDENTIAL_ID)
     }
 
@@ -659,7 +671,7 @@ mod tests {
     #[tokio::test]
     async fn regenerating_the_bearer_token_makes_the_new_token_live_and_stored_and_refuses_the_old_one()
      {
-        let slots = MemCreds::new();
+        let slots = Arc::new(MemoryCredentials::default());
         let handle =
             stopped_handle_over(mem_settings() as Arc<dyn SettingsRepo>, Arc::clone(&slots)).await;
         let old = handle.bearer_token().await;
@@ -685,7 +697,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bearer_regenerate_the_store_refuses_keeps_the_old_token_live() {
-        let slots = MemCreds::new();
+        let slots = Arc::new(MemoryCredentials::default());
         let handle =
             stopped_handle_over(mem_settings() as Arc<dyn SettingsRepo>, Arc::clone(&slots)).await;
         let old = handle.bearer_token().await;
@@ -694,7 +706,7 @@ mod tests {
         let result = handle.regenerate_bearer_token().await;
 
         assert!(
-            matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains("disk is full")),
+            matches!(&result, Err(ServerError::Storage(reason)) if reason.to_string().contains(forge_storage::test_support::REFUSED_WRITE_REASON)),
             "{result:?}"
         );
         assert_eq!(handle.bearer_token().await, old);
@@ -712,7 +724,7 @@ mod tests {
         let settings = mem_settings();
         let handle = stopped_handle_over(
             Arc::clone(&settings) as Arc<dyn SettingsRepo>,
-            MemCreds::new(),
+            Arc::new(MemoryCredentials::default()),
         )
         .await;
 
@@ -737,7 +749,11 @@ mod tests {
     async fn a_reads_switch_the_settings_store_refuses_leaves_the_live_switch_unchanged() {
         let settings = mem_settings();
         settings.fail_writes(true);
-        let handle = stopped_handle_over(settings as Arc<dyn SettingsRepo>, MemCreds::new()).await;
+        let handle = stopped_handle_over(
+            settings as Arc<dyn SettingsRepo>,
+            Arc::new(MemoryCredentials::default()),
+        )
+        .await;
         let before = handle.reads_require_auth();
 
         let result = handle.set_reads_require_auth(!before).await;

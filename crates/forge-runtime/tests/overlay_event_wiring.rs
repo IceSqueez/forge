@@ -18,7 +18,7 @@ use forge_runtime::{
     OverlayWiringRequest, PlannedTrigger, RuntimeError, WAIT_KIND_ID, WAIT_MS_KEY, WiringTarget,
 };
 use forge_storage::{DataProvider, OverlayDefinition};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{
     Action, ActionId, DEFAULT_QUEUE_ID, PermissionRung, PlatformScope, Queue, QueueId,
     SubActionConfig, SubActionStep, TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
@@ -86,12 +86,11 @@ struct Stored {
 
 async fn stored() -> Stored {
     let media_root = tempfile::tempdir().expect("a temporary media root");
-    let backend = SqliteBackend::open_for_test(
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
         "sqlite::memory:",
         [0x24; 32],
         media_root.path().to_owned(),
-        None,
-    )
+    ))
     .await
     .expect("an in-memory backend");
     let provider: Arc<dyn DataProvider> = Arc::new(backend);

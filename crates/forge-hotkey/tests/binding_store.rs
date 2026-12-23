@@ -11,6 +11,7 @@ use forge_hotkey::{
     persisted_hotkey_combos, rebind_combo, set_binding_enabled, update_binding,
 };
 use forge_storage::DataProvider;
+use forge_storage_sqlite::OpenConfig;
 use forge_types::{ActionId, TriggerInstanceId};
 use support::{
     OTHER_KIND, clip, instance, recording_client, seed_action, seed_disabled_instance,
@@ -511,12 +512,11 @@ async fn rebind_combo_failing_midway_leaves_every_binding_and_link_as_it_was() {
         scratch.path().join("qcg_atomic.db").display()
     );
     let backend: Arc<dyn DataProvider> = Arc::new(
-        forge_storage_sqlite::SqliteBackend::open_for_test(
+        forge_storage_sqlite::SqliteBackend::open(OpenConfig::fixed_key(
             &url,
             [0x11; 32],
             scratch.path().to_owned(),
-            None,
-        )
+        ))
         .await
         .unwrap(),
     );

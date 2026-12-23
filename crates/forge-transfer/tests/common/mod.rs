@@ -12,7 +12,7 @@ use std::process::Command;
 
 use forge_paths::{CREDENTIALS_KEY_FILE_ENV, MEDIA_DIR_NAME};
 use forge_storage::DATABASE_FILE_NAME;
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_transfer::{
     ContentEntry, OverlayDocument, OverlayFileDocument, PACK_DOCUMENTS_VERSION, PackDocuments,
 };
@@ -52,12 +52,11 @@ pub(crate) fn database_url(data_dir: &Path) -> String {
 }
 
 pub(crate) async fn open_backend(data_dir: &Path) -> SqliteBackend {
-    SqliteBackend::open_for_test(
+    SqliteBackend::open(OpenConfig::fixed_key(
         &database_url(data_dir),
         SQLITE_KEY,
         data_dir.join(MEDIA_DIR_NAME),
-        None,
-    )
+    ))
     .await
     .unwrap()
 }

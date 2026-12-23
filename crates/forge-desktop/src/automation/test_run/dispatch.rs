@@ -54,7 +54,7 @@ mod tests {
     use forge_runtime::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
 
     use super::*;
-    use crate::test_support::{StubEventLog, runtime, sandboxed_provider, seed_action};
+    use crate::test_support::{NullEventLogRepo, runtime, sandboxed_provider, seed_action};
 
     const RUN_SETTLE: Duration = Duration::from_secs(30);
 
@@ -72,7 +72,7 @@ mod tests {
                 .expect("migrations seed the default queue");
             let queue_id = queue.id;
             let bus = EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             );
             let engine = spawn_action_engine(forge_runtime::ActionEngineParts {

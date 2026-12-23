@@ -1132,7 +1132,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::test_support::{
-        Sandboxed, StubEventLog, owned_sub_actions, runtime, sandboxed_provider, seed_action,
+        NullEventLogRepo, Sandboxed, owned_sub_actions, runtime, sandboxed_provider, seed_action,
         settle_until, step,
     };
 
@@ -1206,7 +1206,7 @@ pub(crate) mod tests {
             .expect("migrations seed the default queue");
         let queue_id = queue.id;
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let engine = spawn_action_engine(forge_runtime::ActionEngineParts {

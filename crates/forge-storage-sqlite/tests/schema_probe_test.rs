@@ -10,7 +10,7 @@ use forge_storage::{
     StoredDatabase, StoredSchema,
 };
 use forge_storage_sqlite::{
-    SqliteBackend, SqliteCredentialsRepo, SqliteDatabaseFileSchema, SqliteStorageError,
+    OpenConfig, SqliteBackend, SqliteCredentialsRepo, SqliteDatabaseFileSchema, SqliteStorageError,
     apply_migrations, connect_pools, inspect_database_file, read_applied_schema_version,
 };
 use tempfile::TempDir;
@@ -41,7 +41,7 @@ fn migrate_and_shut_down(dir: &TempDir) {
     let db = db_in(dir);
     let media = dir.path().join("media");
     runtime().block_on(async {
-        let backend = SqliteBackend::open_for_test(&url_of(&db), TEST_KEY, media, None)
+        let backend = SqliteBackend::open(OpenConfig::fixed_key(&url_of(&db), TEST_KEY, media))
             .await
             .unwrap();
         backend.shutdown().await;
@@ -175,7 +175,7 @@ fn inspect_reports_holding_credentials_once_one_is_stored() {
         let pools = forge_storage_sqlite::connect_pools(&url_of(&db_in(&dir)))
             .await
             .unwrap();
-        SqliteCredentialsRepo::new_with_key(pools.clone(), TEST_KEY)
+        SqliteCredentialsRepo::new(pools.clone(), TEST_KEY)
             .store(&CredentialId::new("twitch:broadcaster"), "token")
             .await
             .unwrap();

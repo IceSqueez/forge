@@ -2,7 +2,7 @@
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use forge_storage::{CredentialId, CredentialsRepo, DataProvider, StorageError};
-use forge_storage_sqlite::{SqliteBackend, SqliteCredentialsRepo};
+use forge_storage_sqlite::{OpenConfig, SqliteBackend, SqliteCredentialsRepo};
 use sqlx::SqlitePool;
 
 mod common;
@@ -19,7 +19,7 @@ const WRONG_KEY: [u8; 32] = [
 
 async fn setup() -> common::Sandboxed<SqliteCredentialsRepo> {
     let pools = common::migrated_pools().await;
-    pools.map(|pools| SqliteCredentialsRepo::new_with_key(pools, TEST_KEY))
+    pools.map(|pools| SqliteCredentialsRepo::new(pools, TEST_KEY))
 }
 
 #[tokio::test]
@@ -43,11 +43,11 @@ async fn load_missing_returns_none() {
 async fn wrong_key_returns_decryption_error() {
     let pools = common::migrated_pools().await;
 
-    let writer = SqliteCredentialsRepo::new_with_key(pools.clone(), TEST_KEY);
+    let writer = SqliteCredentialsRepo::new(pools.clone(), TEST_KEY);
     let id = CredentialId::new("twitch:bot");
     writer.store(&id, "secret_token").await.expect("store");
 
-    let reader = SqliteCredentialsRepo::new_with_key(pools.clone(), WRONG_KEY);
+    let reader = SqliteCredentialsRepo::new(pools.clone(), WRONG_KEY);
     let result = reader.load(&id).await;
     assert!(
         matches!(result, Err(StorageError::Decryption)),
@@ -113,7 +113,7 @@ async fn mark_refreshed_on_a_missing_credential_returns_not_found() {
 #[tokio::test]
 async fn mark_refreshed_updates_last_refresh_timestamp() {
     let pools = common::migrated_pools().await;
-    let repo = SqliteCredentialsRepo::new_with_key(pools.clone(), TEST_KEY);
+    let repo = SqliteCredentialsRepo::new(pools.clone(), TEST_KEY);
     let id = CredentialId::new("twitch:broadcaster");
     repo.store(&id, "token").await.expect("store");
     sqlx::query("UPDATE credentials SET last_refresh = 1 WHERE id = ?")
@@ -187,9 +187,13 @@ impl Disk {
     }
 
     async fn boot(&self, key: [u8; 32]) -> SqliteBackend {
-        SqliteBackend::open_for_test(&self.url, key, self.dir.path().join("media"), None)
-            .await
-            .expect("the backend opens")
+        SqliteBackend::open(OpenConfig::fixed_key(
+            &self.url,
+            key,
+            self.dir.path().join("media"),
+        ))
+        .await
+        .expect("the backend opens")
     }
 
     async fn side(&self) -> SqlitePool {
@@ -200,7 +204,7 @@ impl Disk {
 #[tokio::test]
 async fn a_row_bound_to_one_id_does_not_decrypt_under_another() {
     let pools = common::migrated_pools().await;
-    let repo = SqliteCredentialsRepo::new_with_key(pools.clone(), TEST_KEY);
+    let repo = SqliteCredentialsRepo::new(pools.clone(), TEST_KEY);
     repo.store(&CredentialId::new(BROADCASTER), "broadcaster_token")
         .await
         .expect("store");
@@ -244,7 +248,7 @@ async fn a_row_sealed_before_id_binding_fails_with_decryption_so_the_user_reauth
 async fn storing_over_an_unreadable_legacy_row_makes_it_readable_again() {
     let pools = common::migrated_pools().await;
     seed_legacy(pools.writer(), BOT, &TEST_KEY, "legacy_token").await;
-    let repo = SqliteCredentialsRepo::new_with_key(pools.clone(), TEST_KEY);
+    let repo = SqliteCredentialsRepo::new(pools.clone(), TEST_KEY);
     let id = CredentialId::new(BOT);
 
     repo.store(&id, "fresh_token").await.expect("store");

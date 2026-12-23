@@ -229,9 +229,13 @@ mod tests {
             "sqlite://{}",
             data.path().join(DATABASE_FILE_NAME).display()
         );
-        let repo = SqliteBackend::open_for_test(&url, [7; 32], data.path().join("media"), None)
-            .await
-            .unwrap();
+        let repo = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+            &url,
+            [7; 32],
+            data.path().join("media"),
+        ))
+        .await
+        .unwrap();
         SafetyCopySettings {
             mode: SafetyCopyMode::KeepNewest,
             keep_newest: 1,

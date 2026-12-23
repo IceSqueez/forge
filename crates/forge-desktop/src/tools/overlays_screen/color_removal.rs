@@ -373,7 +373,8 @@ mod tests {
 
     use super::*;
     use crate::test_support::{
-        NeutralOverlaySamples, StubEventLog, TestBackend, error_toasts, pump, runtime, test_backend,
+        NeutralOverlaySamples, NullEventLogRepo, TestBackend, error_toasts, pump, runtime,
+        test_backend,
     };
 
     const CUSTOM: &str = "#102030";
@@ -593,7 +594,7 @@ mod tests {
         let kinds = Arc::new(builtin_kinds());
         let bus = rt.block_on(async {
             EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             )
         });

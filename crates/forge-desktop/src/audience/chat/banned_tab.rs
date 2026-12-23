@@ -192,7 +192,7 @@ mod tests {
     };
     use crate::audience::chat::tests::{mount_gated, mount_under_root};
     use crate::audience::chat::viewer_actions::ViewerTarget;
-    use crate::test_support::{ClickArea, StubEventLog, click_until, runtime};
+    use crate::test_support::{ClickArea, NullEventLogRepo, click_until, runtime};
     use forge_components::{DurationPick, Toasts};
     use forge_platform_core::{BanDuration, UnbanAbility, ViewerRestriction};
 
@@ -208,7 +208,7 @@ mod tests {
             rt,
             source,
             EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ),
         )
@@ -277,7 +277,7 @@ mod tests {
         let rt = runtime();
         let source = FakeBans::answering(Vec::new());
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let view = mount_with_bans_on(cx, &rt, &source, Arc::clone(&bus));
@@ -345,7 +345,7 @@ mod tests {
         view.update(cx, |view, cx| {
             view.banned.builtins = builtins;
             view.banned.bus = Some(EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ));
             view.services.action_engine = engine.clone();
@@ -484,7 +484,7 @@ mod tests {
             Some(Arc::clone(&source)),
         )]);
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (view, vcx) =

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use forge_storage::test_support::MemoryCredentials;
 use forge_storage::{CredentialId, CredentialsRepo, StorageError};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use tempfile::TempDir;
 
 const TEST_KEY: [u8; 32] = [0x42; 32];
@@ -16,9 +16,13 @@ struct Subject {
 
 async fn every_implementation() -> [Subject; 2] {
     let media_root = tempfile::tempdir().unwrap();
-    let sqlite = SqliteBackend::open_for_test(":memory:", TEST_KEY, media_root.path().into(), None)
-        .await
-        .unwrap();
+    let sqlite = SqliteBackend::open(OpenConfig::fixed_key(
+        ":memory:",
+        TEST_KEY,
+        media_root.path().into(),
+    ))
+    .await
+    .unwrap();
     [
         Subject {
             name: "memory",

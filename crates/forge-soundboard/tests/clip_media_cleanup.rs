@@ -6,8 +6,8 @@ use forge_events::EventPublisher;
 use forge_events::test_support::CapturingPublisher;
 use forge_soundboard::{ClipLibrary, NewClip};
 use forge_storage::{DataProvider, MediaRepo, clip_source_referrer};
-use forge_storage_sqlite::SqliteBackend;
 use forge_storage_sqlite::test_support::TEST_KEY;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::ClipId;
 use tempfile::TempDir;
 
@@ -23,9 +23,13 @@ struct Soundboard {
 async fn soundboard() -> Soundboard {
     let dir = tempfile::tempdir().expect("temp dir");
     let url = format!("sqlite://{}", dir.path().join("forge.db").display());
-    let backend = SqliteBackend::open_for_test(&url, TEST_KEY, dir.path().join("media"), None)
-        .await
-        .expect("a file-backed backend");
+    let backend = SqliteBackend::open(OpenConfig::fixed_key(
+        &url,
+        TEST_KEY,
+        dir.path().join("media"),
+    ))
+    .await
+    .expect("a file-backed backend");
     let media = backend.media_repo();
     let library = ClipLibrary::new(
         backend.soundboard_clips_repo(),

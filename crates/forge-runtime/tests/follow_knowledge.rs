@@ -21,7 +21,7 @@ use forge_storage::{
     DataProvider, EventLogRepo, FollowKnowledgeEntry, FollowKnowledgeKey, FollowKnowledgeRepo,
     KnownFollow, MockFollowKnowledgeRepo, StorageError,
 };
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{ArgStack, EventId, PlatformId, TriggerConfig, Variant};
 use futures_util::FutureExt;
 use tempfile::TempDir;
@@ -245,10 +245,13 @@ struct Sqlite {
 impl Sqlite {
     async fn open() -> Self {
         let media = tempfile::tempdir().unwrap();
-        let backend =
-            SqliteBackend::open_for_test(":memory:", [0x5a; 32], media.path().join("media"), None)
-                .await
-                .unwrap();
+        let backend = SqliteBackend::open(OpenConfig::fixed_key(
+            ":memory:",
+            [0x5a; 32],
+            media.path().join("media"),
+        ))
+        .await
+        .unwrap();
         Self {
             backend,
             _media: media,

@@ -13,7 +13,9 @@ use forge_storage::{
     CredentialId, CredentialsRepo, DATABASE_FILE_NAME, DataProvider, DatabaseFileSchema,
     EXPECTED_SCHEMA_VERSION, StorageError, StoredDatabase, StoredSchema,
 };
-use forge_storage_sqlite::{SqliteBackend, SqliteCredentialsRepo, SqliteDatabaseFileSchema};
+use forge_storage_sqlite::{
+    OpenConfig, SqliteBackend, SqliteCredentialsRepo, SqliteDatabaseFileSchema,
+};
 use forge_transfer::{
     BUNDLE_FORMAT_VERSION, BackupCategory, BackupDestination, BundleKind, BundleOrigin,
     BundleSummary, ContentEntry, ENCRYPTED_PAYLOAD_ENTRY_NAME, EncryptionScheme, FullBackupRequest,
@@ -261,7 +263,7 @@ impl LiveData {
         let url = common::database_url(dir.path());
         let backend = common::open_backend(dir.path()).await;
         let pools = forge_storage_sqlite::connect_pools(&url).await.unwrap();
-        SqliteCredentialsRepo::new_with_key(pools.clone(), SQLITE_KEY)
+        SqliteCredentialsRepo::new(pools.clone(), SQLITE_KEY)
             .store(&CredentialId::new("twitch:broadcaster"), "token")
             .await
             .unwrap();
@@ -1188,12 +1190,11 @@ async fn a_full_backup_restores_its_settings_without_the_schedule_progress() {
     let reopened = tempfile::tempdir().unwrap();
     let copy = reopened.path().join(DATABASE_FILE_NAME);
     std::fs::copy(staged.database_file(), &copy).unwrap();
-    let restored = SqliteBackend::open_for_test(
+    let restored = SqliteBackend::open(OpenConfig::fixed_key(
         &format!("sqlite://{}", copy.display()),
         SQLITE_KEY,
         reopened.path().join(MEDIA_DIR_NAME),
-        None,
-    )
+    ))
     .await
     .unwrap();
     let stored = restored.stored_setting_rows().await.unwrap();

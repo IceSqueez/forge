@@ -1,12 +1,15 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 use forge_storage::DataProvider;
 use forge_storage::{CredentialId, CredentialsKeyLoss, take_credentials_key_loss};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 
 async fn open(url: &str, dir: &std::path::Path) -> SqliteBackend {
-    SqliteBackend::open(url, &forge_paths::AppPaths::at(dir.to_path_buf()))
-        .await
-        .expect("open backend")
+    SqliteBackend::open(OpenConfig::app_data(
+        url,
+        &forge_paths::AppPaths::at(dir.to_path_buf()),
+    ))
+    .await
+    .expect("open backend")
 }
 
 #[tokio::test]

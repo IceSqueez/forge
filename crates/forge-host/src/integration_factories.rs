@@ -988,7 +988,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_platform_teardown_delivers_the_disconnect_its_shutdown_publishes() {
         let bus = EventBus::new(
-            Arc::new(crate::test_support::StubEventLog),
+            Arc::new(forge_runtime::NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let mut observer = bus.subscribe();
@@ -1011,7 +1011,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_platform_teardown_stops_its_other_tasks_before_the_platform_shuts_down() {
         let bus = EventBus::new(
-            Arc::new(crate::test_support::StubEventLog),
+            Arc::new(forge_runtime::NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let platform = forge_events::EventChannel::new(16);
@@ -1065,7 +1065,7 @@ mod tests {
             .expect_load()
             .returning(|_| Err(StorageError::Decryption));
         let bus = EventBus::new(
-            Arc::new(crate::test_support::StubEventLog),
+            Arc::new(forge_runtime::NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let assembly = forge_platform_twitch::TwitchAssembly::new(

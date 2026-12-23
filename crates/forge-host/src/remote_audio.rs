@@ -273,7 +273,8 @@ mod tests {
     use forge_storage::{MockOverlayRepo, OverlayRepo};
 
     use super::*;
-    use crate::test_support::{StubEventLog, overlay_named, stopped_server_handle, test_backend};
+    use crate::test_support::{overlay_named, stopped_server_handle, test_backend};
+    use forge_runtime::NullEventLogRepo;
 
     const DESTINATION: &str = "stage-audio";
 
@@ -362,7 +363,7 @@ mod tests {
             settings: backend.settings_repo(),
             kinds: Arc::new(kinds),
             bus: EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ),
             frames: Arc::clone(&pages) as Arc<dyn OverlayFrameSink>,

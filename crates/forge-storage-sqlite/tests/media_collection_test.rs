@@ -8,7 +8,7 @@ use forge_storage::{
     DataProvider, MediaBlobId, MediaReferrer, MediaReferrerKind, MediaRepo, StorageError,
     StoreChange,
 };
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use tempfile::TempDir;
 
 use common::TEST_KEY;
@@ -34,9 +34,13 @@ struct Fixture {
 
 async fn open_at(dir: &TempDir) -> SqliteBackend {
     let url = common::sqlite_url(&dir.path().join(DATABASE_FILE));
-    SqliteBackend::open_for_test(&url, TEST_KEY, dir.path().join(MEDIA_DIR), None)
-        .await
-        .expect("a file-backed backend over the fixture directory")
+    SqliteBackend::open(OpenConfig::fixed_key(
+        &url,
+        TEST_KEY,
+        dir.path().join(MEDIA_DIR),
+    ))
+    .await
+    .expect("a file-backed backend over the fixture directory")
 }
 
 async fn fixture() -> Fixture {

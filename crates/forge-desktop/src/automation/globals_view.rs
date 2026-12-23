@@ -680,7 +680,7 @@ mod tests {
     use super::*;
     use crate::app::i18n::install_language;
     use crate::test_support::{
-        StubEventLog, error_toasts, install_presentation, press_undo, pump, pump_until, runtime,
+        NullEventLogRepo, error_toasts, install_presentation, press_undo, pump, pump_until, runtime,
     };
 
     #[test]
@@ -795,7 +795,7 @@ mod tests {
     ) {
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (writes, repo) = persist_recording_repo(vec![entry(SCORE)]);
@@ -815,7 +815,7 @@ mod tests {
     ) {
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (writes, repo) = persist_recording_repo(vec![entry(SCORE)]);
@@ -857,7 +857,7 @@ mod tests {
         with_toasts(cx);
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let saved = Arc::new(Mutex::new(Vec::new()));
@@ -921,7 +921,7 @@ mod tests {
     ) {
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
@@ -940,7 +940,7 @@ mod tests {
     fn an_event_about_anything_but_globals_does_not_reload_the_list(cx: &mut TestAppContext) {
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
@@ -970,7 +970,7 @@ mod tests {
     fn a_slow_reload_never_overwrites_a_newer_one_that_landed_first(cx: &mut TestAppContext) {
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (_stored, repo) = stored_repo();
@@ -1025,7 +1025,7 @@ mod tests {
         with_toasts(cx);
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (_stored, repo) = stored_repo();
@@ -1057,7 +1057,7 @@ mod tests {
         with_toasts(cx);
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
@@ -1085,7 +1085,7 @@ mod tests {
         with_toasts(cx);
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (stored, repo) = stored_repo();
@@ -1142,7 +1142,7 @@ mod tests {
         with_toasts(cx);
         let rt = runtime();
         let bus = EventBus::new(
-            Arc::new(StubEventLog),
+            Arc::new(NullEventLogRepo),
             forge_runtime::EventBusConfig::default(),
         );
         let (_rows, repo) = archiving_repo();
@@ -1180,7 +1180,7 @@ mod tests {
         ] {
             let rt = runtime();
             let bus = EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             );
             let (rows, repo) = stored_repo();
@@ -1309,7 +1309,7 @@ mod tests {
         fn mount(cx: &mut TestAppContext) -> Self {
             let rt = runtime();
             let bus = EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             );
             let (stored, repo) = stored_repo();

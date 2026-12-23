@@ -145,9 +145,10 @@ mod tests {
     use super::*;
     use crate::audio_routes::{AudioDomain, RouteFallback, set_destination, set_route};
     use crate::test_support::{
-        RecordingSink, StubEventLog, TestBackend, overlay_named, stopped_server_handle,
+        RecordingSink, TestBackend, overlay_named, stopped_server_handle,
         test_backend_with_overlays, tone,
     };
+    use forge_runtime::NullEventLogRepo;
 
     const BLANK_RECEIVER: &str = "blank-receiver";
     const ALERT_RECEIVER: &str = "alert-receiver";
@@ -325,7 +326,7 @@ mod tests {
                 settings: backend.settings_repo(),
                 kinds: Arc::new(kinds),
                 bus: EventBus::new(
-                    Arc::new(StubEventLog),
+                    Arc::new(NullEventLogRepo),
                     forge_runtime::EventBusConfig::default(),
                 ),
                 frames: Arc::new(Pages { announced: tx }) as Arc<dyn OverlayFrameSink>,

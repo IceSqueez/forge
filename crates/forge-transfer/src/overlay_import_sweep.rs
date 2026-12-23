@@ -166,12 +166,11 @@ mod tests {
     impl Rig {
         async fn open() -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let backend = SqliteBackend::open_for_test(
+            let backend = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
                 "sqlite::memory:",
                 KEY,
                 dir.path().join("media"),
-                None,
-            )
+            ))
             .await
             .unwrap();
             let root = dir.path().join("overlays");

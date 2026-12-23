@@ -77,7 +77,7 @@ pub async fn clear(creds: &dyn CredentialsRepo) -> Result<bool, StorageError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::tests::{CapturingPublisher, MockCreds};
+    use crate::client::tests::{CapturingPublisher, MemoryCredentials};
 
     #[test]
     fn a_bundle_saved_without_an_endpoint_loads_against_the_vts_loopback_defaults() {
@@ -92,14 +92,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_bundle_saved_before_the_secure_flag_existed_dials_plain_websocket() {
-        let repo = MockCreds::new();
-        repo.insert(
+        let repo = Arc::new(MemoryCredentials::default());
+        repo.put(
             VTUBE_CREDENTIAL_ID,
             r#"{"token":"tok","api_version":"1.0","host":"203.0.113.7","port":9123}"#,
         );
         let publisher = CapturingPublisher::shared();
 
-        let client = load_and_connect(&*repo, publisher.clone(), repo.creds())
+        let client = load_and_connect(&*repo, publisher.clone(), repo.clone())
             .await
             .unwrap();
 
@@ -108,7 +108,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_custom_endpoint_survives_a_store_then_load_cycle() {
-        let repo = MockCreds::new();
+        let repo = Arc::new(MemoryCredentials::default());
 
         store(&*repo, "tok-xyz", "192.168.1.50", 9123, false)
             .await
@@ -123,7 +123,7 @@ mod tests {
     #[tokio::test]
     async fn the_secure_flag_survives_a_store_then_load_cycle_in_both_states() {
         for secure in [true, false] {
-            let repo = MockCreds::new();
+            let repo = Arc::new(MemoryCredentials::default());
 
             store(&*repo, "tok", "192.0.2.50", 9123, secure)
                 .await
@@ -147,13 +147,13 @@ mod tests {
                 "ws://203.0.113.7:9123/",
             ),
         ] {
-            let repo = MockCreds::new();
+            let repo = Arc::new(MemoryCredentials::default());
             store(&*repo, "tok", "203.0.113.7", 9123, input)
                 .await
                 .unwrap();
             let publisher = CapturingPublisher::shared();
 
-            let client = load_and_connect(&*repo, publisher.clone(), repo.creds())
+            let client = load_and_connect(&*repo, publisher.clone(), repo.clone())
                 .await
                 .unwrap();
 
@@ -187,13 +187,13 @@ mod tests {
 
     #[tokio::test]
     async fn store_writes_the_saved_bundle_document() {
-        let repo = MockCreds::new();
+        let repo = Arc::new(MemoryCredentials::default());
 
         store(&*repo, "tok-abc123", "192.0.2.50", 9123, false)
             .await
             .unwrap();
 
-        let written = repo.value(VTUBE_CREDENTIAL_ID).expect("a stored bundle");
+        let written = repo.stored(VTUBE_CREDENTIAL_ID).expect("a stored bundle");
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&written).unwrap(),
             serde_json::from_str::<serde_json::Value>(SAVED_BUNDLE).unwrap()
@@ -202,7 +202,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bundle_saved_with_an_api_version_still_loads() {
-        let repo = MockCreds::new();
+        let repo = Arc::new(MemoryCredentials::default());
         repo.store(
             &CredentialId::new(VTUBE_CREDENTIAL_ID),
             r#"{"token":"tok-abc123","api_version":"1.0","host":"192.0.2.50","port":9123,"secure":false}"#,

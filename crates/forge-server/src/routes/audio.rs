@@ -119,7 +119,7 @@ mod tests {
         ClipMediaType, ClipOffer, ClipOutcome, ClipOutcomeHandle, ClipTicket,
     };
     use crate::lifecycle::server::{AppState, serve_on_with_shutdown};
-    use crate::test_helpers::{app_state, log_capture, mem_settings, test_creds};
+    use crate::test_support::fixtures::{app_state, log_capture, mem_settings, test_creds};
     use forge_storage::test_support::MemorySettings;
 
     const OWNER: &str = "audio-player";

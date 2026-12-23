@@ -10,7 +10,7 @@ use forge_storage::{
     DataProvider, ExecutionStatus, MissedRunPolicy, ScheduledRunId, ScheduledRunOutcome,
     ScheduledRunSpec, ScriptRepo, set_action_history_retention_days, set_event_log_retention_days,
 };
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{
     ActionId, EventId, ExecutionContext, ExecutionMetadata, ExecutionOutcome, ScriptId,
 };
@@ -47,10 +47,12 @@ async fn open() -> Db {
 }
 
 async fn open_at(dir: tempfile::TempDir, url: String) -> Db {
-    let backend =
-        SqliteBackend::open_for_test(&url, TEST_KEY, dir.path().join("media"), Some(CADENCE))
-            .await
-            .expect("open");
+    let backend = SqliteBackend::open(OpenConfig {
+        prune_interval: CADENCE,
+        ..OpenConfig::fixed_key(&url, TEST_KEY, dir.path().join("media"))
+    })
+    .await
+    .expect("open");
     let side = SqlitePoolOptions::new()
         .max_connections(1)
         .connect(&url)

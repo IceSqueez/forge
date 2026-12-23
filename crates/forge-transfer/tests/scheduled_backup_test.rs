@@ -46,7 +46,7 @@ impl Source {
         let url = common::database_url(&data);
         let backend = common::open_backend(&data).await;
         let pools = forge_storage_sqlite::connect_pools(&url).await.unwrap();
-        SqliteCredentialsRepo::new_with_key(pools.clone(), SQLITE_KEY)
+        SqliteCredentialsRepo::new(pools.clone(), SQLITE_KEY)
             .store(&CredentialId::new("twitch:broadcaster"), "token")
             .await
             .unwrap();

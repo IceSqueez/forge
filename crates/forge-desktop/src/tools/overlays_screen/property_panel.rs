@@ -863,7 +863,7 @@ pub(crate) mod tests {
     use super::super::base_sections::BaseLaunch;
     use super::super::look_change::look_summary;
     use super::*;
-    use crate::test_support::{StubEventLog, click_selector, pump, runtime, test_backend};
+    use crate::test_support::{NullEventLogRepo, click_selector, pump, runtime, test_backend};
     use forge_components::Presentation;
 
     const OVERLAY: &str = "alert-one";
@@ -1055,7 +1055,7 @@ pub(crate) mod tests {
             settings: backend.settings_repo(),
             kinds: Arc::new(kinds),
             bus: EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ),
             frames: Arc::new(crate::test_support::NoOverlayPages),

@@ -372,9 +372,6 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicU32, Ordering as AO};
     use std::time::Duration;
 
-    use async_trait::async_trait;
-    use forge_storage::{CredentialId, CredentialsRepo, StorageError};
-
     use futures_util::SinkExt;
 
     use super::*;
@@ -415,89 +412,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) struct MockCreds {
-        store: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
-        refused_reads: AtomicU32,
-    }
-
-    impl MockCreds {
-        pub(crate) fn new() -> Arc<Self> {
-            Arc::new(Self {
-                store: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-                refused_reads: AtomicU32::new(0),
-            })
-        }
-
-        pub(crate) fn refuse_next_read(&self) {
-            self.refused_reads.fetch_add(1, AO::SeqCst);
-        }
-
-        pub(crate) fn creds(self: &Arc<Self>) -> Arc<dyn CredentialsRepo> {
-            Arc::clone(self) as Arc<dyn CredentialsRepo>
-        }
-
-        pub(crate) fn has_key(&self, key: &str) -> bool {
-            self.store.lock().unwrap().contains_key(key)
-        }
-
-        pub(crate) fn value(&self, key: &str) -> Option<String> {
-            self.store.lock().unwrap().get(key).cloned()
-        }
-
-        pub(crate) fn insert(&self, key: &str, value: &str) {
-            self.store
-                .lock()
-                .unwrap()
-                .insert(key.to_owned(), value.to_owned());
-        }
-    }
-
-    #[async_trait]
-    impl CredentialsRepo for MockCreds {
-        async fn store(&self, id: &CredentialId, plaintext: &str) -> Result<(), StorageError> {
-            self.store
-                .lock()
-                .unwrap()
-                .insert(id.as_str().to_owned(), plaintext.to_owned());
-            Ok(())
-        }
-
-        async fn load(&self, id: &CredentialId) -> Result<Option<String>, StorageError> {
-            let refused = self
-                .refused_reads
-                .try_update(AO::SeqCst, AO::SeqCst, |left| left.checked_sub(1))
-                .is_ok();
-            if refused {
-                return Err(StorageError::Decryption);
-            }
-            Ok(self.store.lock().unwrap().get(id.as_str()).cloned())
-        }
-
-        async fn delete(&self, id: &CredentialId) -> Result<bool, StorageError> {
-            Ok(self.store.lock().unwrap().remove(id.as_str()).is_some())
-        }
-
-        async fn list_ids(&self) -> Result<Vec<CredentialId>, StorageError> {
-            Ok(self
-                .store
-                .lock()
-                .unwrap()
-                .keys()
-                .map(|k| CredentialId::new(k.clone()))
-                .collect())
-        }
-
-        async fn last_refresh(
-            &self,
-            _id: &CredentialId,
-        ) -> Result<Option<time::OffsetDateTime>, StorageError> {
-            Ok(None)
-        }
-
-        async fn mark_refreshed(&self, _id: &CredentialId) -> Result<(), StorageError> {
-            Ok(())
-        }
-    }
+    pub(crate) use forge_storage::test_support::MemoryCredentials;
 
     pub(crate) async fn wait_for(cond: impl Fn() -> bool) -> bool {
         wait_until(SETTLE, cond).await
@@ -521,9 +436,9 @@ pub(crate) mod tests {
         .is_ok()
     }
 
-    pub(crate) fn stored_token_creds() -> Arc<MockCreds> {
-        let creds = MockCreds::new();
-        creds.insert(
+    pub(crate) fn stored_token_creds() -> Arc<MemoryCredentials> {
+        let creds = Arc::new(MemoryCredentials::default());
+        creds.put(
             "vtube:default",
             &serde_json::json!({ "token": "stored-token", "api_version": "1.0" }).to_string(),
         );
@@ -720,7 +635,7 @@ pub(crate) mod tests {
         pub(crate) fn connect(
             &self,
             publisher: &Arc<CapturingPublisher>,
-            creds: &Arc<MockCreds>,
+            creds: &Arc<MemoryCredentials>,
         ) -> VTubeClient {
             self.connect_with_timing(publisher, creds, VTubeTiming::default())
         }
@@ -728,7 +643,7 @@ pub(crate) mod tests {
         pub(crate) fn connect_with_timing(
             &self,
             publisher: &Arc<CapturingPublisher>,
-            creds: &Arc<MockCreds>,
+            creds: &Arc<MemoryCredentials>,
             timing: VTubeTiming,
         ) -> VTubeClient {
             VTubeClient::connect(
@@ -738,14 +653,14 @@ pub(crate) mod tests {
                     ..VTubeConfig::default()
                 },
                 publisher.clone(),
-                creds.creds(),
+                creds.clone(),
             )
         }
 
         pub(crate) fn connect_with_doomed_write(
             &self,
             publisher: &Arc<CapturingPublisher>,
-            creds: &Arc<MockCreds>,
+            creds: &Arc<MemoryCredentials>,
             timing: VTubeTiming,
             doomed: DoomedWrite,
         ) -> VTubeClient {
@@ -756,7 +671,7 @@ pub(crate) mod tests {
                     ..VTubeConfig::default()
                 },
                 publisher.clone(),
-                creds.creds(),
+                creds.clone(),
                 doomed.on_the_first_dial(),
             )
         }
@@ -821,7 +736,7 @@ pub(crate) mod tests {
     async fn disconnect_emits_connection_changed_false() {
         let mut vts = FakeVts::bind().await;
         let publisher = CapturingPublisher::shared();
-        let _client = vts.connect(&publisher, &MockCreds::new());
+        let _client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
         let mut conn = vts.next_conn(SETTLE).await.unwrap();
         conn.accept_cold_start().await;
 
@@ -837,7 +752,7 @@ pub(crate) mod tests {
     async fn client_reconnects_after_server_close() {
         let mut vts = FakeVts::bind().await;
         let publisher = CapturingPublisher::shared();
-        let _client = vts.connect(&publisher, &MockCreds::new());
+        let _client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
         let mut conn = vts.next_conn(SETTLE).await.unwrap();
         conn.accept_cold_start().await;
 
@@ -853,7 +768,7 @@ pub(crate) mod tests {
     async fn cold_start_auth_stores_token_and_reaches_connected() {
         let mut vts = FakeVts::bind().await;
         let publisher = CapturingPublisher::shared();
-        let creds = MockCreds::new();
+        let creds = Arc::new(MemoryCredentials::default());
         let _client = vts.connect(&publisher, &creds);
         let mut conn = vts.next_conn(SETTLE).await.unwrap();
 
@@ -865,7 +780,7 @@ pub(crate) mod tests {
         );
         assert!(
             creds
-                .value("vtube:default")
+                .stored("vtube:default")
                 .is_some_and(|blob| blob.contains("test-token-abc")),
             "the token from the documented reply must be persisted"
         );
@@ -934,7 +849,7 @@ pub(crate) mod tests {
                 "{shape}: expected the auth_required reason"
             );
             assert!(
-                !creds.has_key("vtube:default"),
+                creds.stored("vtube:default").is_none(),
                 "{shape}: the rejected token must be cleared from the store"
             );
         }
@@ -963,7 +878,7 @@ pub(crate) mod tests {
         for (case, answer, expected) in cases {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
-            let _client = vts.connect(&publisher, &MockCreds::new());
+            let _client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
             let mut conn = vts.next_conn(SETTLE).await.unwrap();
 
             let popup = conn.expect("AuthenticationTokenRequest", SETTLE).await;
@@ -987,7 +902,7 @@ pub(crate) mod tests {
         let publisher = CapturingPublisher::shared();
         let _client = vts.connect_with_timing(
             &publisher,
-            &MockCreds::new(),
+            &Arc::new(MemoryCredentials::default()),
             VTubeTiming {
                 expression_poll_interval: Duration::from_millis(1),
                 ..VTubeTiming::default()
@@ -1002,12 +917,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn connect_failure_emits_connect_failed_reason_with_detail() {
         let publisher = CapturingPublisher::shared();
-        let creds = MockCreds::new();
+        let creds = Arc::new(MemoryCredentials::default());
         let cfg = VTubeConfig {
             endpoint: "ws://127.0.0.1:0".to_owned(),
             ..VTubeConfig::default()
         };
-        let _client = VTubeClient::connect(cfg, publisher.clone(), creds.creds());
+        let _client = VTubeClient::connect(cfg, publisher.clone(), creds.clone());
 
         assert!(
             wait_for(|| publisher.disconnected_with_reason("connect_failed")).await,
@@ -1119,7 +1034,7 @@ pub(crate) mod tests {
                     client: Arc::clone(&slot),
                     tx,
                 }),
-                MockCreds::new().creds(),
+                Arc::new(MemoryCredentials::default()),
             ));
             #[expect(
                 clippy::let_underscore_must_use,
@@ -1184,7 +1099,7 @@ pub(crate) mod tests {
                 ..VTubeConfig::default()
             },
             CapturingPublisher::shared(),
-            MockCreds::new().creds(),
+            Arc::new(MemoryCredentials::default()),
         );
         client.set_auto_reconnect(false);
         assert!(
@@ -1256,7 +1171,7 @@ pub(crate) mod tests {
                 ..VTubeConfig::default()
             },
             publisher.clone(),
-            MockCreds::new().creds(),
+            Arc::new(MemoryCredentials::default()),
         );
         assert!(
             wait_until(SETTLE, || publisher
@@ -1397,8 +1312,8 @@ pub(crate) mod tests {
         let addr = listener.local_addr().unwrap();
         let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
         let server = tokio::spawn(serve_gated_token_rejection(listener, gate_rx));
-        let creds = MockCreds::new();
-        creds.insert(
+        let creds = Arc::new(MemoryCredentials::default());
+        creds.put(
             "vtube:default",
             &serde_json::json!({ "token": "stale-token", "api_version": "1.0" }).to_string(),
         );
@@ -1408,7 +1323,7 @@ pub(crate) mod tests {
                 ..VTubeConfig::default()
             },
             CapturingPublisher::shared(),
-            creds.creds(),
+            creds.clone(),
         );
 
         client.set_auto_reconnect(true);
@@ -1435,8 +1350,8 @@ pub(crate) mod tests {
         let server = tokio::spawn(serve_gated_token_rejection(listener, gate_rx));
         let (tx, mut rx) = mpsc::unbounded_channel();
         let slot: Arc<OnceLock<Arc<VTubeClient>>> = Arc::new(OnceLock::new());
-        let creds = MockCreds::new();
-        creds.insert(
+        let creds = Arc::new(MemoryCredentials::default());
+        creds.put(
             "vtube:default",
             &serde_json::json!({ "token": "stale-token", "api_version": "1.0" }).to_string(),
         );
@@ -1450,7 +1365,7 @@ pub(crate) mod tests {
                 client: Arc::clone(&slot),
                 tx,
             }),
-            creds.creds(),
+            creds.clone(),
         ));
         #[expect(
             clippy::let_underscore_must_use,
@@ -1491,7 +1406,7 @@ pub(crate) mod tests {
                 ..VTubeConfig::default()
             },
             publisher.clone(),
-            MockCreds::new().creds(),
+            Arc::new(MemoryCredentials::default()),
         );
 
         assert!(
@@ -1550,7 +1465,7 @@ pub(crate) mod tests {
                 ..VTubeConfig::default()
             },
             publisher.clone(),
-            MockCreds::new().creds(),
+            Arc::new(MemoryCredentials::default()),
         );
 
         for attempt in 1..=ATTEMPTS_BEFORE_VERDICT {
@@ -1570,7 +1485,7 @@ pub(crate) mod tests {
     async fn a_session_reports_each_step_on_the_vtube_feed_as_well_as_the_shared_one() {
         let mut vts = FakeVts::bind().await;
         let publisher = CapturingPublisher::shared();
-        let client = vts.connect(&publisher, &MockCreds::new());
+        let client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
         let mut conn = vts.next_conn(SETTLE).await.unwrap();
         conn.accept_cold_start().await;
         assert!(wait_for_connected(&publisher).await, "expected connected");
@@ -1599,7 +1514,7 @@ pub(crate) mod tests {
     async fn a_retired_client_stays_silent_when_its_server_speaks_afterwards() {
         let mut vts = FakeVts::bind().await;
         let publisher = CapturingPublisher::shared();
-        let client = vts.connect(&publisher, &MockCreds::new());
+        let client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
         let mut conn = vts.next_conn(SETTLE).await.unwrap();
         conn.accept_cold_start().await;
         assert!(wait_for_connected(&publisher).await, "expected connected");
@@ -1651,7 +1566,7 @@ pub(crate) mod tests {
         ] {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
-            let client = vts.connect(&publisher, &MockCreds::new());
+            let client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
             let mut conn = vts.next_conn(SETTLE).await.unwrap();
             conn.accept_cold_start().await;
             assert!(

@@ -624,7 +624,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::{
-        StubEventLog, StubOverlays, TestBackend, pump, pump_until, runtime, settle_until,
+        NullEventLogRepo, StubOverlays, TestBackend, pump, pump_until, runtime, settle_until,
         stopped_handle, test_backend,
     };
 
@@ -658,7 +658,7 @@ mod tests {
             settings: backend.settings_repo(),
             kinds: Arc::new(OverlayKindRegistry::new()),
             bus: EventBus::new(
-                Arc::new(StubEventLog),
+                Arc::new(NullEventLogRepo),
                 forge_runtime::EventBusConfig::default(),
             ),
             frames: Arc::new(crate::test_support::NoOverlayPages),

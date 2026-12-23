@@ -1156,7 +1156,7 @@ mod tests {
                 settings: backend.settings_repo(),
                 kinds: Arc::new(kinds),
                 bus: forge_runtime::EventBus::new(
-                    Arc::new(crate::test_support::StubEventLog),
+                    Arc::new(forge_runtime::NullEventLogRepo),
                     forge_runtime::EventBusConfig::default(),
                 ),
                 frames: Arc::clone(&pages) as Arc<dyn forge_runtime::OverlayFrameSink>,

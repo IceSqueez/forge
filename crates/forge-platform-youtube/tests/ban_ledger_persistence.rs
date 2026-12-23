@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use forge_platform_youtube::{LiveChatIdHandle, SharedQuota, YouTubeDataApi, YouTubeModeration};
 use forge_storage::{BanLedgerKey, DataProvider};
-use forge_storage_sqlite::SqliteBackend;
+use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::PlatformId;
 use support::{data_api_override, fixed_broadcaster, fixed_token};
 use time::OffsetDateTime;
@@ -25,7 +25,7 @@ const TEST_KEY: [u8; 32] = [0x5a; 32];
 
 async fn open_backend(dir: &Path) -> SqliteBackend {
     let url = format!("sqlite:{}", dir.join("forge.db").display());
-    SqliteBackend::open_for_test(&url, TEST_KEY, dir.join("media"), None)
+    SqliteBackend::open(OpenConfig::fixed_key(&url, TEST_KEY, dir.join("media")))
         .await
         .expect("a sqlite backend")
 }

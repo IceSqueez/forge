@@ -97,10 +97,13 @@ mod tests {
     use forge_storage::credentials::MockCredentialsRepo;
 
     use super::*;
-    use crate::test_helpers::MemCreds;
+    use crate::test_support::fixtures::MemoryCredentials;
 
-    fn seeded(stored: &str) -> Arc<MemCreds> {
-        MemCreds::with_slot(SERVER_OVERLAY_TOKEN_CREDENTIAL_ID, stored)
+    fn seeded(stored: &str) -> Arc<MemoryCredentials> {
+        Arc::new(MemoryCredentials::holding(
+            SERVER_OVERLAY_TOKEN_CREDENTIAL_ID,
+            stored,
+        ))
     }
 
     #[test]
@@ -115,7 +118,7 @@ mod tests {
 
     #[tokio::test]
     async fn load_with_nothing_stored_issues_persists_and_requires_a_token() {
-        let creds = MemCreds::new();
+        let creds = Arc::new(MemoryCredentials::default());
 
         let state = OverlayTokenState::load(&*creds).await.expect("load");
 
@@ -197,7 +200,7 @@ mod tests {
 
     #[test]
     fn verify_admits_only_the_exact_token() {
-        let state = OverlayTokenState::with_token("fgo_secretvalue".to_owned(), true);
+        let state = OverlayTokenState::for_test("fgo_secretvalue".to_owned(), true);
 
         assert!(state.verify("fgo_secretvalue"));
         for wrong in [

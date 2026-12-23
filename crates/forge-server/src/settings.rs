@@ -40,7 +40,7 @@ pub const LAN_BIND_ENABLED: Setting<Flag> = Setting::new(
 
 pub const AUTH_REQUIRED_FOR_READS: Setting<Flag> = Setting::new(
     "server.auth_required_for_reads",
-    Flag { default: false },
+    Flag { default: true },
     MachineLocal,
     Verbatim,
 );

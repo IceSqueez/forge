@@ -83,7 +83,7 @@ impl ServerConfig {
             bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), DEFAULT_PORT),
             overlay_root: default_overlay_root.clone(),
             default_overlay_root,
-            auth_required_for_reads: false,
+            auth_required_for_reads: settings::AUTH_REQUIRED_FOR_READS.codec().default,
             overlay_cors_any_origin: true,
             lan_bind_enabled: false,
             additional_origins: Vec::new(),

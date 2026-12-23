@@ -455,12 +455,15 @@ mod tests {
         window
     }
 
-    fn live(dropped_frames: u64, total_frames: u64) -> ObsStreamStats {
-        ObsStreamStats {
+    fn live(dropped_frames: u64, total_frames: u64) -> StreamHealthReading {
+        StreamHealthReading {
             stream_active: true,
+            stream_duration: None,
+            bitrate_kbps: None,
             dropped_frames,
             total_frames,
-            ..ObsStreamStats::default()
+            fps: 0.0,
+            cpu_percent: 0.0,
         }
     }
 
@@ -510,7 +513,7 @@ mod tests {
     #[test]
     fn a_live_stream_reports_every_reading_with_its_units() {
         crate::app::i18n::install_language(forge_storage::Language::En);
-        let stats = ObsStreamStats {
+        let stats = StreamHealthReading {
             stream_active: true,
             stream_duration: Some(std::time::Duration::from_secs(3_725)),
             bitrate_kbps: Some(600),
@@ -544,12 +547,14 @@ mod tests {
     #[test]
     fn a_stream_that_is_not_live_hides_its_stream_readings_and_keeps_the_app_ones() {
         crate::app::i18n::install_language(forge_storage::Language::En);
-        let stats = ObsStreamStats {
+        let stats = StreamHealthReading {
+            stream_active: false,
+            stream_duration: None,
+            bitrate_kbps: None,
             dropped_frames: 90,
             total_frames: 100,
             fps: 30.0,
             cpu_percent: 2.0,
-            ..ObsStreamStats::default()
         };
 
         assert_eq!(

@@ -64,11 +64,11 @@ impl TypedField for EncodedTextField {
         self.as_text().parse_text(text)
     }
 
-    fn render_template(&self, template: &str, args: &ArgStack) -> String {
+    fn render_template(&self, template: &str, args: &ArgStack) -> Result<String, ConfigReason> {
         match self.encoding {
-            TemplateEncoding::Verbatim => args.interpolate(template),
-            TemplateEncoding::Json => interpolate_json(template, args),
-            TemplateEncoding::FormValues => interpolate_form_values(template, args),
+            TemplateEncoding::Verbatim => Ok(args.interpolate(template)),
+            TemplateEncoding::Json => Ok(interpolate_json(template, args)),
+            TemplateEncoding::FormValues => Ok(interpolate_form_values(template, args)),
             TemplateEncoding::Url => interpolate_url(template, args),
         }
     }

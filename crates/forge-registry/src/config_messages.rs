@@ -43,6 +43,8 @@ const NOT_A_JSON_OBJECT: MessageCode =
     MessageCode::from_static(CONFIG_NAMESPACE, "not_a_json_object");
 const INVALID_ID: MessageCode = MessageCode::from_static(CONFIG_NAMESPACE, "invalid_id");
 const STEP_REJECTED: MessageCode = MessageCode::from_static(CONFIG_NAMESPACE, "step_rejected");
+const URL_HOST_UNSAFE: MessageCode = MessageCode::from_static(CONFIG_NAMESPACE, "url_host_unsafe");
+const URL_DOT_SEGMENT: MessageCode = MessageCode::from_static(CONFIG_NAMESPACE, "url_dot_segment");
 
 pub const CONFIG_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: CONFIG_NAMESPACE,
@@ -71,6 +73,8 @@ pub const CONFIG_MESSAGES: MessageCatalog = MessageCatalog {
         NOT_A_JSON_OBJECT,
         INVALID_ID,
         STEP_REJECTED,
+        URL_HOST_UNSAFE,
+        URL_DOT_SEGMENT,
     ],
     en_ftl: include_str!("../locales/en/config.ftl"),
     uk_ftl: include_str!("../locales/uk/config.ftl"),
@@ -108,6 +112,14 @@ pub(crate) fn not_a_json_object() -> ConfigReason {
 
 pub(crate) fn step_rejected() -> ConfigReason {
     ConfigReason::Coded(MessageRef::new(STEP_REJECTED))
+}
+
+pub(crate) fn url_host_unsafe() -> ConfigReason {
+    ConfigReason::Coded(MessageRef::new(URL_HOST_UNSAFE))
+}
+
+pub(crate) fn url_dot_segment() -> ConfigReason {
+    ConfigReason::Coded(MessageRef::new(URL_DOT_SEGMENT))
 }
 
 impl ConfigProblem {

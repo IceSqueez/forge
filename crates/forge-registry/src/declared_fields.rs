@@ -898,8 +898,8 @@ impl TypedField for JsonObjectField {
         }
     }
 
-    fn render_template(&self, template: &str, args: &ArgStack) -> String {
-        interpolate_json(template, args)
+    fn render_template(&self, template: &str, args: &ArgStack) -> Result<String, ConfigReason> {
+        Ok(interpolate_json(template, args))
     }
 
     fn parse_text(&self, text: &str) -> Result<Self::Value, ConfigReason> {

@@ -46,3 +46,5 @@ msg-config-not_json = Має бути коректним JSON
 msg-config-not_a_json_object = Має бути об'єктом JSON
 msg-config-invalid_id = Некоректний ідентифікатор
 msg-config-step_rejected = Цей крок не вдалося перевірити
+msg-config-url_host_unsafe = Значення в хості URL містить символи, неприпустимі в імені хоста
+msg-config-url_dot_segment = Значення в шляху URL утворює сегмент "." або ".."

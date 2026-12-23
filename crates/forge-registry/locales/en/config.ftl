@@ -34,3 +34,5 @@ msg-config-not_json = Must be valid JSON
 msg-config-not_a_json_object = Must be a JSON object
 msg-config-invalid_id = Not a valid ID
 msg-config-step_rejected = This step could not be checked
+msg-config-url_host_unsafe = A value placed in the URL host has characters a host name cannot contain
+msg-config-url_dot_segment = A value placed in the URL path forms a "." or ".." segment

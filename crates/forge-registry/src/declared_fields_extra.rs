@@ -168,7 +168,7 @@ impl<F: TypedField> TypedField for OptionalField<F> {
         }
     }
 
-    fn render_template(&self, template: &str, args: &ArgStack) -> String {
+    fn render_template(&self, template: &str, args: &ArgStack) -> Result<String, ConfigReason> {
         self.field.render_template(template, args)
     }
 

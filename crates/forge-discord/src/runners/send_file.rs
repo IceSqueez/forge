@@ -1,16 +1,19 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_registry::SubActionConfig;
 use forge_registry::{
-    ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
-    SubActionIo, SubActionRunner, TextEditor, TextField, TypedField,
+    ConfigProblem, ConfigSpec, RunContext, SandboxRefusal, StepCatalogEntry, StepTimer,
+    SubActionCategory, SubActionIo, SubActionRunner, TextEditor, TextField, TypedField,
+    resolve_sandboxed,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, MessageRef, SubActionTelemetry};
 
 use super::fields::{WEBHOOK, filled_text, optional_text};
-use super::mention_fields::{ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, read_mention_policy};
+use super::mention_fields::{
+    ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, read_mention_policy,
+};
 use super::step_failure;
 use super::{message_id_scope_io, message_id_stack};
 use crate::mention::MentionPolicy;
@@ -25,9 +28,9 @@ const CAPTION: TextField = optional_text(config_keys::CONTENT, "Caption", TextEd
 
 const FILE_PATH: TextField = filled_text(
     config_keys::FILE_PATH,
-    "File Path",
+    "File path (relative to the files folder)",
     TextEditor::Line {
-        placeholder: "/home/user/clip.png",
+        placeholder: "clips/clip.png",
     },
 );
 
@@ -55,13 +58,24 @@ fn read_config(config: &SubActionConfig, args: &ArgStack) -> Result<FileUpload, 
     })
 }
 
+fn refusal_message(refusal: SandboxRefusal, file_path: &str) -> MessageRef {
+    match refusal {
+        SandboxRefusal::Empty => messages::file_name_unavailable(file_path),
+        SandboxRefusal::Absolute => messages::file_path_absolute(file_path),
+        SandboxRefusal::Parent => messages::file_path_parent(file_path),
+        SandboxRefusal::Escapes => messages::file_path_escapes(file_path),
+        SandboxRefusal::Io(cause) => messages::files_folder_unavailable(&cause.to_string()),
+    }
+}
+
 pub(crate) struct SendFileRunner {
     sink: Arc<dyn DiscordSink>,
+    files_root: PathBuf,
 }
 
 impl SendFileRunner {
-    pub(crate) fn new(sink: Arc<dyn DiscordSink>) -> Self {
-        Self { sink }
+    pub(crate) fn new(sink: Arc<dyn DiscordSink>, files_root: PathBuf) -> Self {
+        Self { sink, files_root }
     }
 }
 
@@ -73,7 +87,7 @@ impl StepCatalogEntry for SendFileRunner {
         "Send File Attachment"
     }
     fn summary(&self) -> &str {
-        "Uploads a file from disk to a Discord webhook with an optional caption."
+        "Uploads a file from the files folder to a Discord webhook with an optional caption."
     }
     fn search_text(&self) -> &str {
         "discord webhook send file attachment upload"
@@ -119,7 +133,17 @@ impl SubActionRunner for SendFileRunner {
             );
         };
 
-        match tokio::fs::metadata(&upload.file_path).await {
+        let resolved = match resolve_sandboxed(&self.files_root, &upload.file_path).await {
+            Ok(resolved) => resolved,
+            Err(refusal) => {
+                return (
+                    timer.failed(refusal_message(refusal, &upload.file_path).into()),
+                    None,
+                );
+            }
+        };
+
+        match tokio::fs::metadata(&resolved).await {
             Ok(meta) if meta.is_file() && meta.len() <= DISCORD_UPLOAD_LIMIT_BYTES => {}
             Ok(_) => {
                 return (
@@ -137,7 +161,7 @@ impl SubActionRunner for SendFileRunner {
             }
         }
 
-        let file_bytes = match tokio::fs::read(&upload.file_path).await {
+        let file_bytes = match tokio::fs::read(&resolved).await {
             Ok(bytes) => bytes,
             Err(e) => {
                 return (

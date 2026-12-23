@@ -7,6 +7,7 @@ mod post_text;
 mod send_file;
 mod step_failure;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use forge_registry::{RegistryError, SubActionIo, SubActionRegistry};
@@ -45,19 +46,21 @@ pub(crate) fn message_id_stack(
 pub fn register_discord_sub_actions(
     reg: &mut SubActionRegistry,
     client: Arc<DiscordClient>,
+    files_root: PathBuf,
 ) -> Result<(), RegistryError> {
-    register_runners(reg, client)
+    register_runners(reg, client, files_root)
 }
 
 fn register_runners(
     reg: &mut SubActionRegistry,
     sink: Arc<dyn DiscordSink>,
+    files_root: PathBuf,
 ) -> Result<(), RegistryError> {
     let mut reg = reg.owned_by(crate::DISCORD_INTEGRATION.id);
     reg.register(Box::new(PostTextRunner::new(Arc::clone(&sink))))?;
     reg.register(Box::new(PostEmbedRunner::new(Arc::clone(&sink))))?;
     reg.register(Box::new(EditMessageRunner::new(Arc::clone(&sink))))?;
-    reg.register(Box::new(SendFileRunner::new(Arc::clone(&sink))))?;
+    reg.register(Box::new(SendFileRunner::new(Arc::clone(&sink), files_root)))?;
     reg.register(Box::new(DeleteMessageRunner::new(Arc::clone(&sink))))?;
     Ok(())
 }

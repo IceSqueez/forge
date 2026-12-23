@@ -715,6 +715,7 @@ pub(crate) fn wire_discord(
     backend: &Arc<dyn DataProvider>,
     bus: &Arc<EventBus>,
     endpoints: &PlatformEndpoints,
+    files_root: std::path::PathBuf,
 ) -> Option<DiscordFactory> {
     let client = forge_discord::DiscordClient::new(
         endpoints.base_url(forge_discord::endpoint_surfaces::DISCORD_API),
@@ -725,7 +726,9 @@ pub(crate) fn wire_discord(
     .ok()?;
     let boot_sync = Arc::clone(&client);
     tokio::spawn(async move { boot_sync.sync_webhooks().await });
-    if let Err(e) = forge_discord::register_discord_sub_actions(sub_actions, Arc::clone(&client)) {
+    if let Err(e) =
+        forge_discord::register_discord_sub_actions(sub_actions, Arc::clone(&client), files_root)
+    {
         tracing::error!(error = %e, "discord sub-action registration failed");
     }
     Some(DiscordFactory {

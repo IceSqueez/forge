@@ -1460,6 +1460,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
         &backend,
         &bus,
         &PlatformEndpoints::default(),
+        forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")).assets_dir(),
     );
     wire_midi(&mut *sub_actions, &backend, &bus, Vec::new());
     register_twitch_runners(&mut *sub_actions, &backend, &bus);

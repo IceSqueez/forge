@@ -20,6 +20,10 @@ msg-discord-webhook_name_empty = The webhook name is empty.
 msg-discord-body_encoding_failed = The request body could not be encoded for Discord.
 msg-discord-file_name_unavailable = The file name could not be taken from { $path }.
 msg-discord-file_unreadable = The file { $path } could not be read.
+msg-discord-file_path_absolute = The file path { $path } is absolute. Put the file in the files folder and use a path relative to it.
+msg-discord-file_path_parent = The file path { $path } uses "..". The file must stay inside the files folder.
+msg-discord-file_path_escapes = The file path { $path } goes through a link that is broken or leads outside the files folder.
+msg-discord-files_folder_unavailable = The files folder could not be opened.
 msg-discord-health_latency_millis = { $millis } ms
 msg-discord-health_latency_samples = { $count ->
     [one] p50 of the last { $count } send

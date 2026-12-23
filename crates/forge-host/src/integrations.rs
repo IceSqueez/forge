@@ -371,6 +371,7 @@ pub struct IntegrationInputs {
     pub platform_identities: PlatformIdentities,
     pub chat_avatars: ChatAvatars,
     pub chat_emotes: ChatEmotes,
+    pub files_root: std::path::PathBuf,
 }
 
 pub async fn build_integrations(
@@ -387,6 +388,7 @@ pub async fn build_integrations(
         platform_identities,
         chat_avatars,
         chat_emotes,
+        files_root,
     } = inputs;
     let endpoints = &endpoints;
     register_platform_triggers(triggers);
@@ -431,7 +433,7 @@ pub async fn build_integrations(
     sign_out_routes.register(forge_vtube::VTUBE_INTEGRATION.id, vtube.sign_out_route());
     factories.push(Arc::new(vtube));
     let mut discord_client = None;
-    if let Some(discord) = wire_discord(sub_actions, backend, bus, endpoints) {
+    if let Some(discord) = wire_discord(sub_actions, backend, bus, endpoints, files_root) {
         discord_client = Some(discord.client());
         factories.push(Arc::new(discord));
     }

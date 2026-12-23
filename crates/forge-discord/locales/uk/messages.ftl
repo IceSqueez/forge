@@ -20,6 +20,10 @@ msg-discord-webhook_name_empty = Назва вебхука порожня.
 msg-discord-body_encoding_failed = Не вдалося закодувати тіло запиту для Discord.
 msg-discord-file_name_unavailable = Не вдалося взяти назву файлу з { $path }.
 msg-discord-file_unreadable = Не вдалося прочитати файл { $path }.
+msg-discord-file_path_absolute = Шлях до файлу { $path } абсолютний. Покладіть файл у теку файлів і вкажіть шлях відносно неї.
+msg-discord-file_path_parent = Шлях до файлу { $path } містить "..". Файл має лишатися в межах теки файлів.
+msg-discord-file_path_escapes = Шлях до файлу { $path } проходить через посилання, яке зламане або веде за межі теки файлів.
+msg-discord-files_folder_unavailable = Не вдалося відкрити теку файлів.
 msg-discord-health_latency_millis = { $millis } мс
 msg-discord-health_latency_samples = { $count ->
     [one] p50 останньої { $count } відправки

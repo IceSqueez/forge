@@ -45,6 +45,13 @@ const BODY_ENCODING_FAILED: MessageCode =
 const FILE_NAME_UNAVAILABLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "file_name_unavailable");
 const FILE_UNREADABLE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "file_unreadable");
+const FILE_PATH_ABSOLUTE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "file_path_absolute");
+const FILE_PATH_PARENT: MessageCode = MessageCode::from_static(INTEGRATION_ID, "file_path_parent");
+const FILE_PATH_ESCAPES: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "file_path_escapes");
+const FILES_FOLDER_UNAVAILABLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "files_folder_unavailable");
 const CONTENT_TOO_LONG: MessageCode = MessageCode::from_static(INTEGRATION_ID, "content_too_long");
 const NOTHING_TO_EDIT: MessageCode = MessageCode::from_static(INTEGRATION_ID, "nothing_to_edit");
 const FILE_NOT_UPLOADABLE: MessageCode =
@@ -120,6 +127,10 @@ pub const DISCORD_MESSAGES: MessageCatalog = MessageCatalog {
         labels::RECENT_POSTS,
         labels::TEST_WEBHOOK,
         labels::WEBHOOKS,
+        FILE_PATH_ABSOLUTE,
+        FILE_PATH_PARENT,
+        FILE_PATH_ESCAPES,
+        FILES_FOLDER_UNAVAILABLE,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),
@@ -227,6 +238,22 @@ pub(crate) fn body_encoding_failed(text: &str) -> MessageRef {
 
 pub(crate) fn file_name_unavailable(path: &str) -> MessageRef {
     MessageRef::new(FILE_NAME_UNAVAILABLE).with_arg(PATH_ARG, VerbatimText::new(path))
+}
+
+pub(crate) fn file_path_absolute(path: &str) -> MessageRef {
+    MessageRef::new(FILE_PATH_ABSOLUTE).with_arg(PATH_ARG, VerbatimText::new(path))
+}
+
+pub(crate) fn file_path_parent(path: &str) -> MessageRef {
+    MessageRef::new(FILE_PATH_PARENT).with_arg(PATH_ARG, VerbatimText::new(path))
+}
+
+pub(crate) fn file_path_escapes(path: &str) -> MessageRef {
+    MessageRef::new(FILE_PATH_ESCAPES).with_arg(PATH_ARG, VerbatimText::new(path))
+}
+
+pub(crate) fn files_folder_unavailable(text: &str) -> MessageRef {
+    MessageRef::new(FILES_FOLDER_UNAVAILABLE).with_detail(detail(text))
 }
 
 pub(crate) fn content_too_long(length: usize, max: usize) -> MessageRef {

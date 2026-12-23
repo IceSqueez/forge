@@ -163,6 +163,7 @@ pub async fn build_host(inputs: HostInputs) -> Host {
             platform_identities,
             chat_avatars: chat_avatars.clone(),
             chat_emotes,
+            files_root: paths.assets_dir(),
         },
     )
     .await;

@@ -18,6 +18,7 @@ use forge_storage::{
     MediaBlob, MediaBlobId, MediaFormat, MediaReferrer, MediaReferrerKind, MediaRepo,
     SoundboardClipsRepo, StorageError, StoredClip,
 };
+use forge_test_support::local_path;
 use forge_types::{ClipId, OutputDevice};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -26,18 +27,6 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 const SETTLE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 const ADOPTION_EVENT: &str = "soundboard.clip.adopted";
-#[cfg(not(windows))]
-const FANFARE: &str = "/home/streamer/sounds/fanfare.wav";
-#[cfg(not(windows))]
-const AIRHORN: &str = "/home/streamer/sounds/airhorn.wav";
-#[cfg(not(windows))]
-const UNREADABLE: &str = "/home/streamer/sounds/notes.txt";
-#[cfg(windows)]
-const FANFARE: &str = r"C:\Users\streamer\sounds\fanfare.wav";
-#[cfg(windows)]
-const AIRHORN: &str = r"C:\Users\streamer\sounds\airhorn.wav";
-#[cfg(windows)]
-const UNREADABLE: &str = r"C:\Users\streamer\sounds\notes.txt";
 const FANFARE_BLOB: &str =
     "sha256-fafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafa";
 const AIRHORN_BLOB: &str =
@@ -81,10 +70,10 @@ impl FakeMedia {
         )
     }
 
-    fn knows(&self, source: &str, blob: &str, managed: &str) {
+    fn knows(&self, source: &Path, blob: &str, managed: &str) {
         let id = MediaBlobId::from_stored(blob).expect("fixture blob id is well formed");
         let mut state = self.state.lock().unwrap();
-        state.known.insert(PathBuf::from(source), id.clone());
+        state.known.insert(source.to_path_buf(), id.clone());
         state.resolvable.insert(id, PathBuf::from(managed));
     }
 
@@ -351,11 +340,8 @@ impl Harness {
 
     fn adopt_a_later_row_in_background(&self) -> tempfile::NamedTempFile {
         let source = legacy_source(".wav");
-        self.media.knows(
-            &source.path().to_string_lossy(),
-            AIRHORN_BLOB,
-            MANAGED_AIRHORN,
-        );
+        self.media
+            .knows(source.path(), AIRHORN_BLOB, MANAGED_AIRHORN);
         self.library
             .adopt_in_background(ClipId::new(), source.path().to_path_buf());
         source
@@ -366,27 +352,24 @@ impl Harness {
         let adoptable_source = legacy_source(".wav");
         let refused_source = legacy_source(".txt");
 
-        let managed = clip_at("Managed", managed_source.path());
+        let managed = clip("Managed", managed_source.path());
         self.media.knows(
-            &managed_source.path().to_string_lossy(),
+            managed_source.path(),
             FANFARE_BLOB,
             &managed_source.path().to_string_lossy(),
         );
         self.media.already_retained(managed.id, FANFARE_BLOB);
 
-        let adoptable = clip_at("Adoptable", adoptable_source.path());
-        self.media.knows(
-            &adoptable_source.path().to_string_lossy(),
-            AIRHORN_BLOB,
-            MANAGED_AIRHORN,
-        );
+        let adoptable = clip("Adoptable", adoptable_source.path());
+        self.media
+            .knows(adoptable_source.path(), AIRHORN_BLOB, MANAGED_AIRHORN);
 
-        let refused = clip_at("Refused", refused_source.path());
+        let refused = clip("Refused", refused_source.path());
         MixedRows {
             managed,
             adoptable,
             refused,
-            gone: clip("Gone", FANFARE),
+            gone: clip("Gone", &fanfare()),
             refused_label: file_name(refused_source.path()),
             _sources: [managed_source, adoptable_source, refused_source],
         }
@@ -413,11 +396,23 @@ impl MixedRows {
     }
 }
 
-fn clip(name: &str, source: &str) -> StoredClip {
+fn fanfare() -> PathBuf {
+    local_path("sounds/fanfare.wav")
+}
+
+fn airhorn() -> PathBuf {
+    local_path("sounds/airhorn.wav")
+}
+
+fn unreadable() -> PathBuf {
+    local_path("sounds/notes.txt")
+}
+
+fn clip(name: &str, source: &Path) -> StoredClip {
     StoredClip {
         id: ClipId::new(),
         name: name.to_owned(),
-        file_path: PathBuf::from(source),
+        file_path: source.to_path_buf(),
         volume: 1.0,
         output_device: OutputDevice::Default,
         hotkey: None,
@@ -434,10 +429,6 @@ fn legacy_source(suffix: &str) -> tempfile::NamedTempFile {
         .suffix(suffix)
         .tempfile()
         .expect("legacy stand-in")
-}
-
-fn clip_at(name: &str, source: &Path) -> StoredClip {
-    clip(name, &source.to_string_lossy())
 }
 
 fn file_name(path: &Path) -> String {
@@ -458,7 +449,7 @@ fn drain(calls: &mut UnboundedReceiver<MediaCall>) -> Vec<MediaCall> {
 #[tokio::test]
 async fn a_refused_import_on_save_writes_no_clip_row() {
     let mut fx = harness();
-    let row = clip("Notes", UNREADABLE);
+    let row = clip("Notes", &unreadable());
 
     let error = fx.library.save_clip(&row).await.unwrap_err();
 
@@ -470,29 +461,26 @@ async fn a_refused_import_on_save_writes_no_clip_row() {
         "an unsupported source was not reported as a refusal: {error:?}"
     );
     assert!(fx.clips.saved.lock().unwrap().is_empty());
-    assert_eq!(
-        drain(&mut fx.calls),
-        vec![MediaCall::Import(PathBuf::from(UNREADABLE))]
-    );
+    assert_eq!(drain(&mut fx.calls), vec![MediaCall::Import(unreadable())]);
 }
 
 #[tokio::test]
 async fn saving_a_clip_with_a_changed_path_retains_the_blob_of_the_new_file() {
     let mut fx = harness();
-    fx.media.knows(FANFARE, FANFARE_BLOB, MANAGED_FANFARE);
-    fx.media.knows(AIRHORN, AIRHORN_BLOB, MANAGED_AIRHORN);
+    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+    fx.media.knows(&airhorn(), AIRHORN_BLOB, MANAGED_AIRHORN);
 
-    let mut row = clip("Alert", FANFARE);
+    let mut row = clip("Alert", &fanfare());
     fx.library.save_clip(&row).await.expect("first save");
     let _ = drain(&mut fx.calls);
 
-    row.file_path = PathBuf::from(AIRHORN);
+    row.file_path = airhorn();
     fx.library.save_clip(&row).await.expect("second save");
 
     assert_eq!(
         drain(&mut fx.calls),
         vec![
-            MediaCall::Import(PathBuf::from(AIRHORN)),
+            MediaCall::Import(airhorn()),
             MediaCall::Retain(
                 clip_source(row.id),
                 MediaBlobId::from_stored(AIRHORN_BLOB).expect("fixture blob id is well formed")
@@ -504,8 +492,8 @@ async fn saving_a_clip_with_a_changed_path_retains_the_blob_of_the_new_file() {
 #[tokio::test]
 async fn saving_an_untouched_clip_that_is_already_managed_imports_nothing() {
     let mut fx = harness();
-    fx.media.knows(FANFARE, FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", FANFARE);
+    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+    let row = clip("Alert", &fanfare());
     fx.library.save_clip(&row).await.expect("first save");
     let _ = drain(&mut fx.calls);
 
@@ -517,8 +505,8 @@ async fn saving_an_untouched_clip_that_is_already_managed_imports_nothing() {
 #[tokio::test]
 async fn deleting_a_clip_releases_its_reference_and_leaves_the_blob_alone() {
     let mut fx = harness();
-    fx.media.knows(FANFARE, FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", FANFARE);
+    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+    let row = clip("Alert", &fanfare());
     fx.library.save_clip(&row).await.expect("save");
     let _ = drain(&mut fx.calls);
 
@@ -538,18 +526,14 @@ async fn repeated_triggers_import_a_clip_once_while_its_adoption_is_in_flight() 
     const TRIGGERS: usize = 5;
     let gate = Arc::new(Notify::new());
     let mut fx = harness_with_gate(Some(Arc::clone(&gate)));
-    fx.media.knows(FANFARE, FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", FANFARE);
+    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+    let row = clip("Alert", &fanfare());
 
     for _ in 0..TRIGGERS {
-        fx.library
-            .adopt_in_background(row.id, PathBuf::from(FANFARE));
+        fx.library.adopt_in_background(row.id, fanfare());
     }
 
-    assert_eq!(
-        fx.calls.recv().await,
-        Some(MediaCall::Import(PathBuf::from(FANFARE)))
-    );
+    assert_eq!(fx.calls.recv().await, Some(MediaCall::Import(fanfare())));
     gate.notify_one();
 
     assert_eq!(
@@ -566,7 +550,7 @@ async fn repeated_triggers_import_a_clip_once_while_its_adoption_is_in_flight() 
 async fn a_refusal_recorded_while_saving_explains_the_row_in_a_later_availability_sweep() {
     let mut fx = harness();
     let source = legacy_source(".txt");
-    let row = clip_at("Notes", source.path());
+    let row = clip("Notes", source.path());
     fx.clips.save(&row).await.expect("seed the row");
 
     fx.library
@@ -593,7 +577,7 @@ async fn a_recorded_refusal_stops_the_background_path_but_not_an_explicit_adopti
     let mut fx = harness();
     let bus = fx.listen();
     let source = legacy_source(".txt");
-    let row = clip_at("Notes", source.path());
+    let row = clip("Notes", source.path());
 
     let refused = fx
         .library
@@ -610,11 +594,7 @@ async fn a_recorded_refusal_stops_the_background_path_but_not_an_explicit_adopti
     assert_eq!(settled_for(&bus, &row), 1, "the refusal was not announced");
     let _ = drain(&mut fx.calls);
 
-    fx.media.knows(
-        &source.path().to_string_lossy(),
-        FANFARE_BLOB,
-        MANAGED_FANFARE,
-    );
+    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
     fx.library
         .adopt_in_background(row.id, source.path().to_path_buf());
     let later = fx.adopt_a_later_row_in_background();
@@ -644,13 +624,9 @@ async fn a_recorded_refusal_stops_the_background_path_but_not_an_explicit_adopti
 async fn an_adoption_whose_reference_write_fails_is_not_reported_as_copied() {
     let fx = harness();
     let source = legacy_source(".wav");
-    fx.media.knows(
-        &source.path().to_string_lossy(),
-        FANFARE_BLOB,
-        MANAGED_FANFARE,
-    );
+    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
     fx.media.breaks_retain();
-    let row = clip_at("Alert", source.path());
+    let row = clip("Alert", source.path());
 
     let error = fx.library.adopt_now(&row).await.unwrap_err();
 
@@ -664,13 +640,9 @@ async fn an_adoption_whose_reference_write_fails_is_not_reported_as_copied() {
 async fn saving_a_chosen_source_whose_reference_write_fails_reports_the_failure() {
     let fx = harness();
     let source = legacy_source(".wav");
-    fx.media.knows(
-        &source.path().to_string_lossy(),
-        FANFARE_BLOB,
-        MANAGED_FANFARE,
-    );
+    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
     fx.media.breaks_retain();
-    let row = clip_at("Alert", source.path());
+    let row = clip("Alert", source.path());
 
     let error = fx.library.save_clip(&row).await.unwrap_err();
 
@@ -685,7 +657,7 @@ async fn a_transient_import_failure_leaves_the_row_open_to_another_attempt() {
     let fx = harness();
     let source = legacy_source(".wav");
     fx.media.stumbles_on(source.path());
-    let row = clip_at("Alert", source.path());
+    let row = clip("Alert", source.path());
 
     let error = fx.library.adopt_now(&row).await.unwrap_err();
     assert!(
@@ -733,7 +705,7 @@ async fn a_managed_blob_whose_file_vanished_falls_back_to_the_legacy_path() {
     let fx = harness();
     let legacy = tempfile::NamedTempFile::new().expect("legacy stand-in");
     let legacy_path = legacy.path().to_path_buf();
-    let row = clip("Alert", &legacy_path.to_string_lossy());
+    let row = clip("Alert", &legacy_path);
     fx.media.already_retained(row.id, FANFARE_BLOB);
     fx.media.forget_file(FANFARE_BLOB);
 
@@ -745,7 +717,7 @@ async fn a_managed_blob_whose_file_vanished_falls_back_to_the_legacy_path() {
 #[tokio::test]
 async fn source_of_reports_missing_when_no_copy_of_the_clip_resolves() {
     let fx = harness();
-    let row = clip("Alert", FANFARE);
+    let row = clip("Alert", &fanfare());
 
     assert_eq!(fx.library.source_of(&row).await, ClipSource::Missing);
 }
@@ -756,12 +728,12 @@ async fn availability_of_reports_each_clip_in_a_mixed_list() {
     let managed_source = tempfile::NamedTempFile::new().expect("managed stand-in");
     let legacy_source = tempfile::NamedTempFile::new().expect("legacy stand-in");
 
-    let managed = clip("Managed", &managed_source.path().to_string_lossy());
-    let legacy = clip("Legacy", &legacy_source.path().to_string_lossy());
-    let gone = clip("Gone", FANFARE);
+    let managed = clip("Managed", managed_source.path());
+    let legacy = clip("Legacy", legacy_source.path());
+    let gone = clip("Gone", &fanfare());
 
     fx.media.knows(
-        &managed_source.path().to_string_lossy(),
+        managed_source.path(),
         FANFARE_BLOB,
         &managed_source.path().to_string_lossy(),
     );
@@ -828,7 +800,7 @@ async fn a_refused_adoption_names_the_reason_without_leaking_the_source_path() {
     let fx = harness();
     let bus = fx.listen();
     let source = legacy_source(".txt");
-    let row = clip_at("Notes", source.path());
+    let row = clip("Notes", source.path());
 
     fx.library
         .adopt_now(&row)
@@ -857,12 +829,8 @@ async fn an_adoption_already_running_reports_in_flight_and_announces_nothing() {
     let mut fx = harness_with_gate(Some(Arc::clone(&gate)));
     let bus = fx.listen();
     let source = legacy_source(".wav");
-    fx.media.knows(
-        &source.path().to_string_lossy(),
-        FANFARE_BLOB,
-        MANAGED_FANFARE,
-    );
-    let row = clip_at("Alert", source.path());
+    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
+    let row = clip("Alert", source.path());
 
     fx.library
         .adopt_in_background(row.id, source.path().to_path_buf());
@@ -888,12 +856,8 @@ async fn an_adoption_already_running_reports_in_flight_and_announces_nothing() {
 async fn an_adoption_settles_normally_while_no_publisher_is_installed() {
     let fx = harness();
     let source = legacy_source(".wav");
-    fx.media.knows(
-        &source.path().to_string_lossy(),
-        FANFARE_BLOB,
-        MANAGED_FANFARE,
-    );
-    let row = clip_at("Alert", source.path());
+    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
+    let row = clip("Alert", source.path());
 
     assert_eq!(
         fx.library
@@ -925,11 +889,7 @@ fn settled_for(publisher: &CapturingPublisher, row: &StoredClip) -> usize {
 async fn a_new_clip_starts_at_full_volume_on_the_default_output_with_no_known_length() {
     let fx = harness();
     let source = legacy_source(".wav");
-    fx.media.knows(
-        &source.path().to_string_lossy(),
-        AIRHORN_BLOB,
-        MANAGED_AIRHORN,
-    );
+    fx.media.knows(source.path(), AIRHORN_BLOB, MANAGED_AIRHORN);
 
     let id = fx
         .library
@@ -987,8 +947,8 @@ async fn a_refused_source_leaves_no_clip_row() {
 }
 
 #[cfg(windows)]
-fn device_path_to(source: &Path) -> String {
-    format!(r"\\.\{}", source.display())
+fn device_path_to(source: &Path) -> PathBuf {
+    PathBuf::from(format!(r"\\.\{}", source.display()))
 }
 
 #[cfg(windows)]

@@ -3161,6 +3161,7 @@ dependencies = [
  "forge-speech-types",
  "forge-storage",
  "forge-storage-sqlite",
+ "forge-test-support",
  "forge-types",
  "futures",
  "serde",

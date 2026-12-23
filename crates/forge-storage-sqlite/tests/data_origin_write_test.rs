@@ -60,6 +60,7 @@ fn event(source: EventSource, data_origin: DataOrigin) -> Event {
         caused_by: None,
         replay: false,
         causation_depth: 0,
+        severity: Default::default(),
         data_origin,
     }
 }

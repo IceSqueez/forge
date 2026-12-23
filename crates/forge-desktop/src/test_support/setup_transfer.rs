@@ -341,6 +341,7 @@ async fn seed_history(store: &Store, marker: &str) {
                 caused_by: None,
                 replay: false,
                 causation_depth: 0,
+                severity: Default::default(),
                 data_origin: Default::default(),
             })
             .clone(),

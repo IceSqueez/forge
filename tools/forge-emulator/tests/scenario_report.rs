@@ -113,6 +113,7 @@ fn event(id_text: &str, source: EventSource, kind: &str, payload: Value) -> Even
         caused_by: None,
         replay: false,
         causation_depth: 0,
+        severity: Default::default(),
         data_origin: source.platform_origin_or(DataOrigin::Local),
     }
 }

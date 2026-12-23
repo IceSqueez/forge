@@ -80,6 +80,7 @@ fn aged(age: time::Duration) -> Arc<Event> {
         caused_by: None,
         replay: false,
         causation_depth: 0,
+        severity: Default::default(),
         data_origin: forge_types::DataOrigin::Unattributed,
     })
 }

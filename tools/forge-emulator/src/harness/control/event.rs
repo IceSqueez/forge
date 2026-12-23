@@ -90,6 +90,7 @@ mod tests {
             caused_by: None,
             replay: false,
             causation_depth: 0,
+            severity: Default::default(),
             data_origin: DataOrigin::Platform(PlatformId::Twitch),
         };
         let replayed_effect = Event {
@@ -101,6 +102,7 @@ mod tests {
             caused_by: Some(root.id),
             replay: true,
             causation_depth: 0,
+            severity: Default::default(),
             data_origin: DataOrigin::Platform(PlatformId::YouTube),
         };
         let local_root = Event {
@@ -112,6 +114,7 @@ mod tests {
             caused_by: None,
             replay: false,
             causation_depth: 0,
+            severity: Default::default(),
             data_origin: DataOrigin::Local,
         };
         let unattributed_effect = Event {

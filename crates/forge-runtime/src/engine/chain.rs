@@ -1639,40 +1639,86 @@ mod tests {
         assert_eq!(core_runs.load(Ordering::Relaxed), 1);
     }
 
-    fn chat_send_registry() -> Arc<SubActionRegistry> {
-        let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(crate::sub_action_runners::ChatSendMessageRunner))
-            .unwrap();
-        Arc::new(reg)
+    const TARGETED_KIND: &str = "test.targeted";
+    const TARGET_KEY: &str = "target";
+
+    #[derive(Clone, Default)]
+    struct TargetedRunner {
+        runs: Arc<AtomicUsize>,
+        chat_available: Arc<Mutex<Vec<Option<bool>>>>,
     }
 
-    fn chat_send_to(target: &str) -> SubActionStep {
-        SubActionStep {
-            config: BTreeMap::from([
-                ("message".to_owned(), Variant::String("hello".to_owned())),
-                ("target".to_owned(), Variant::String(target.to_owned())),
-            ]),
-            ..step("twitch.chat.send_message")
+    impl StepCatalogEntry for TargetedRunner {
+        fn category(&self) -> SubActionCategory {
+            SubActionCategory::Chat
+        }
+        fn label(&self) -> &str {
+            ""
+        }
+        fn summary(&self) -> &str {
+            ""
+        }
+        fn search_text(&self) -> &str {
+            ""
+        }
+        fn icon_name(&self) -> &str {
+            ""
         }
     }
 
-    fn send_requests(events: &EventBus) -> usize {
-        published(events)
-            .iter()
-            .filter(|e| e.kind == "chat.send.request")
-            .count()
+    #[async_trait]
+    impl SubActionRunner for TargetedRunner {
+        fn id(&self) -> &str {
+            TARGETED_KIND
+        }
+        fn targeted_integration(
+            &self,
+            config: &SubActionConfig,
+            arg_stack: &ArgStack,
+        ) -> Option<IntegrationId> {
+            let Some(Variant::String(target)) = config.get(TARGET_KEY) else {
+                return None;
+            };
+            let target = arg_stack.interpolate(target);
+            (!target.is_empty()).then(|| IntegrationId::new(target))
+        }
+        async fn execute(
+            &self,
+            _config: &SubActionConfig,
+            ctx: &RunContext<'_>,
+        ) -> (SubActionTelemetry, Option<ArgStack>) {
+            self.runs.fetch_add(1, Ordering::Relaxed);
+            self.chat_available.lock().unwrap().push(
+                ctx.executor
+                    .integration_availability()
+                    .map(|integrations| integrations.any_chat_platform_enabled()),
+            );
+            (StepTimer::start(ctx, TARGETED_KIND).success(), None)
+        }
+    }
+
+    fn targeted_engine() -> (Arc<ChainEngine>, TargetedRunner) {
+        let runner = TargetedRunner::default();
+        (engine(registry(vec![Box::new(runner.clone())]), 8), runner)
+    }
+
+    fn targeted_at(target: &str) -> SubActionStep {
+        SubActionStep {
+            config: BTreeMap::from([(TARGET_KEY.to_owned(), Variant::String(target.to_owned()))]),
+            ..step(TARGETED_KIND)
+        }
     }
 
     #[tokio::test]
-    async fn a_chat_send_aimed_by_argument_at_a_disabled_platform_fails_unsent() {
-        let (eng, events) = capturing_engine(chat_send_registry(), 8);
+    async fn a_step_aimed_by_argument_at_a_disabled_integration_fails_without_running() {
+        let (eng, probe) = targeted_engine();
         eng.integration_gate()
             .disable(IntegrationId::from_static("kick"));
         let args = ArgStack::new().set("platform".to_owned(), Variant::String("kick".to_owned()));
 
         let run = eng
             .run_sequential(
-                &[chat_send_to("%platform%")],
+                &[targeted_at("%platform%")],
                 &args,
                 EventId::new(),
                 &CancelSignal::new(),
@@ -1683,18 +1729,18 @@ mod tests {
             run.telemetry[0].outcome,
             SubActionOutcome::IntegrationDisabled(IntegrationId::from_static("kick"))
         );
-        assert_eq!(send_requests(&events), 0);
+        assert_eq!(probe.runs.load(Ordering::Relaxed), 0);
     }
 
     #[tokio::test]
-    async fn a_chat_send_to_an_enabled_platform_is_published_while_another_is_disabled() {
-        let (eng, events) = capturing_engine(chat_send_registry(), 8);
+    async fn a_step_aimed_at_an_enabled_integration_runs_while_another_is_disabled() {
+        let (eng, probe) = targeted_engine();
         eng.integration_gate()
             .disable(IntegrationId::from_static("twitch"));
 
         let run = eng
             .run_sequential(
-                &[chat_send_to("kick")],
+                &[targeted_at("kick")],
                 &ArgStack::new(),
                 EventId::new(),
                 &CancelSignal::new(),
@@ -1702,32 +1748,35 @@ mod tests {
             .await;
 
         assert_eq!(run.signal, ChainSignal::Completed);
-        assert_eq!(send_requests(&events), 1);
+        assert_eq!(probe.runs.load(Ordering::Relaxed), 1);
     }
 
     #[tokio::test]
-    async fn a_blank_target_chat_send_fails_the_run_unsent_when_every_chat_platform_is_disabled() {
-        let (eng, events) = capturing_engine(chat_send_registry(), 8);
-        for platform in ["twitch", "youtube", "kick"] {
-            eng.integration_gate()
-                .disable(IntegrationId::from_static(platform));
-        }
+    async fn an_untargeted_step_sees_the_engine_gate_through_its_integration_availability() {
+        for (disabled, any_chat_enabled) in [
+            (&["twitch", "youtube", "kick"][..], false),
+            (&["twitch", "youtube"][..], true),
+        ] {
+            let (eng, probe) = targeted_engine();
+            for platform in disabled {
+                eng.integration_gate()
+                    .disable(IntegrationId::from_static(platform));
+            }
 
-        let run = eng
-            .run_sequential(
-                &[chat_send_to("")],
+            eng.run_sequential(
+                &[targeted_at("")],
                 &ArgStack::new(),
                 EventId::new(),
                 &CancelSignal::new(),
             )
             .await;
 
-        assert_eq!(
-            run.telemetry[0].outcome,
-            SubActionOutcome::Failed(
-                forge_types::MessageRef::new(forge_types::NO_CHAT_PLATFORM_ENABLED).into()
-            )
-        );
-        assert_eq!(send_requests(&events), 0);
+            assert_eq!(probe.runs.load(Ordering::Relaxed), 1, "{disabled:?}");
+            assert_eq!(
+                *probe.chat_available.lock().unwrap(),
+                vec![Some(any_chat_enabled)],
+                "{disabled:?}"
+            );
+        }
     }
 }

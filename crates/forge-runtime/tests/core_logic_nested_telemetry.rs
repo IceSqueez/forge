@@ -96,6 +96,13 @@ fn unhurried() -> EngineTunables {
 }
 
 fn engine() -> Arc<ChainEngine> {
+    engine_on(forge_bus::EventBus::new(
+        Arc::new(forge_bus::NullEventLogRepo),
+        forge_bus::EventBusConfig::default(),
+    ))
+}
+
+fn engine_on(bus: Arc<forge_bus::EventBus>) -> Arc<ChainEngine> {
     let gate = Arc::new(ConditionGate::new(&unhurried()));
     let mut reg = SubActionRegistry::new();
     reg.register(Box::new(CoreArgsSetRunner)).unwrap();
@@ -110,10 +117,7 @@ fn engine() -> Arc<ChainEngine> {
     reg.register(Box::new(TripRunner)).unwrap();
     Arc::new(ChainEngine::new(
         Arc::new(reg),
-        forge_bus::EventBus::new(
-            Arc::new(forge_bus::NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        ),
+        bus,
         gate,
         forge_bus::DateNamesHandle::default(),
         unhurried(),
@@ -219,6 +223,52 @@ async fn switch_tags_the_nested_step_with_the_matched_case_index_or_default() {
             vec![format!("0.{arm}/0.core.args.set")],
             "selector {selector}: nested step must carry the {arm} arm tag",
         );
+    }
+}
+
+#[tokio::test]
+async fn a_composite_runs_its_body_under_its_own_run_event() {
+    let body = || inline(vec![args_set_step("hit", "X")]);
+    for (kind, cfg) in [
+        (
+            "core.logic.if_then_else",
+            if_cfg("1 == 1", body(), inline(vec![])),
+        ),
+        ("core.logic.loop", loop_cfg(1, body())),
+        (
+            "core.logic.switch_case",
+            switch_cfg(
+                "a",
+                vec![case(Variant::String("a".to_owned()), body())],
+                inline(vec![]),
+            ),
+        ),
+    ] {
+        let bus = forge_bus::EventBus::new(
+            Arc::new(forge_bus::NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        run_top(&engine_on(Arc::clone(&bus)), vec![step(kind, cfg)]).await;
+
+        let runs: Vec<(String, EventId, Option<EventId>)> = bus
+            .recent(usize::MAX)
+            .into_iter()
+            .filter(|event| event.kind == "subaction.run")
+            .map(|event| {
+                (
+                    event.payload["kind"].as_str().unwrap().to_owned(),
+                    event.id,
+                    event.caused_by,
+                )
+            })
+            .collect();
+        let container = runs.iter().find(|(k, ..)| k == kind).unwrap().1;
+        let nested: Vec<Option<EventId>> = runs
+            .iter()
+            .filter(|(k, ..)| k == "core.args.set")
+            .map(|(.., caused_by)| *caused_by)
+            .collect();
+        assert_eq!(nested, vec![Some(container)], "{kind}");
     }
 }
 

@@ -551,7 +551,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::sub_action_runners::CoreLogWriteRunner;
     use crate::{QueueMode, QueueScheduler, engine::triggers::register_core_triggers};
     use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::EventSubscription;
@@ -572,15 +571,8 @@ mod tests {
             execution_mode: forge_types::ExecutionMode::Sequential,
             description: None,
             sub_actions: vec![SubActionStep {
-                kind_id: "core.log.write".to_owned(),
-                config: {
-                    let mut c = std::collections::BTreeMap::new();
-                    c.insert(
-                        "message".to_owned(),
-                        forge_types::Variant::String("ok".to_owned()),
-                    );
-                    c
-                },
+                kind_id: SUCCEEDING_STEP_KIND.to_owned(),
+                config: BTreeMap::new(),
                 enabled: true,
                 continue_on_error: false,
                 condition: None,
@@ -626,9 +618,51 @@ mod tests {
         .flatten()
     }
 
-    fn log_step_registry() -> Arc<SubActionRegistry> {
+    const SUCCEEDING_STEP_KIND: &str = "test.succeed";
+
+    struct SucceedingStep;
+
+    impl forge_registry::StepCatalogEntry for SucceedingStep {
+        fn category(&self) -> forge_registry::SubActionCategory {
+            forge_registry::SubActionCategory::Util
+        }
+        fn label(&self) -> &str {
+            ""
+        }
+        fn summary(&self) -> &str {
+            ""
+        }
+        fn search_text(&self) -> &str {
+            ""
+        }
+        fn icon_name(&self) -> &str {
+            ""
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl forge_registry::SubActionRunner for SucceedingStep {
+        fn id(&self) -> &str {
+            SUCCEEDING_STEP_KIND
+        }
+        async fn execute(
+            &self,
+            _: &forge_registry::SubActionConfig,
+            ctx: &forge_registry::RunContext<'_>,
+        ) -> (
+            forge_types::SubActionTelemetry,
+            Option<forge_types::ArgStack>,
+        ) {
+            (
+                forge_registry::StepTimer::start(ctx, SUCCEEDING_STEP_KIND).success(),
+                None,
+            )
+        }
+    }
+
+    fn succeeding_step_registry() -> Arc<SubActionRegistry> {
         let mut steps = SubActionRegistry::new();
-        steps.register(Box::new(CoreLogWriteRunner)).unwrap();
+        steps.register(Box::new(SucceedingStep)).unwrap();
         Arc::new(steps)
     }
 
@@ -653,7 +687,7 @@ mod tests {
             catalog: Arc::clone(&catalog),
             actions: dp.action_repo(),
             history: dp.history_repo(),
-            sub_action_registry: log_step_registry(),
+            sub_action_registry: succeeding_step_registry(),
             cancel_registry: Arc::new(crate::engine::action_cancel::ActionCancelRegistry::new()),
             date_names: forge_bus::DateNamesHandle::default(),
             config: crate::EngineTunables::default(),

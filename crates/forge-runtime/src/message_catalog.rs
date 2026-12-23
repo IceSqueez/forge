@@ -117,46 +117,25 @@ pub const CORE_MESSAGES: MessageCatalog = MessageCatalog {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
 
     use forge_script::ScriptError;
-    use forge_types::{ActionId, MessageCode, MessageRef, TriggerInstanceId, VariantKind};
+    use forge_test_support::ftl_variables;
+    use forge_types::{MessageRef, TriggerInstanceId, VariantKind};
     use time::OffsetDateTime;
 
     use super::*;
     use crate::donations::donation_messages::*;
-    use crate::engine::engine_messages::*;
     use crate::overlays::overlay_messages::*;
     use crate::speech::speech_messages::*;
     use crate::sub_action_runners::step_messages::*;
 
-    fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
-        let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut current = None;
-        for line in source.lines() {
-            if let Some((id, _)) = line.split_once(" = ").filter(|_| line.starts_with("msg-")) {
-                current = Some(id.trim().to_owned());
-                found.entry(id.trim().to_owned()).or_default();
-            }
-            let Some(id) = &current else { continue };
-            let mut rest = line;
-            while let Some(at) = rest.find('$') {
-                rest = &rest[at + 1..];
-                let name: String = rest
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-                    .collect();
-                found.get_mut(id).unwrap().insert(name);
-            }
-        }
-        found
-    }
+    const ENGINE_EN_FTL: &str = include_str!("../locales/en/core/engine.ftl");
 
     fn every_constructor() -> Vec<MessageRef> {
         vec![
             step_wait_detail(1),
             step_increment_detail("a", 1),
-            unknown_action(ActionId::new()),
             unknown_trigger_instance(TriggerInstanceId::new()),
             action_nesting_too_deep(),
             action_run_cancelled(),
@@ -164,11 +143,9 @@ mod tests {
             action_run_failed("c"),
             scheduler_failed("c"),
             schedule_failed("c"),
-            storage_failed("c"),
             system_service_failed("c"),
             task_failed("c"),
             http_failed("c"),
-            condition_failed("c"),
             field_required("f"),
             file_path_empty(),
             file_path_absolute(),
@@ -180,8 +157,6 @@ mod tests {
             path_not_file(),
             file_too_large(1),
             directory_too_large(1),
-            nested_steps_unavailable(),
-            action_disabled(),
             file_io_failed("c"),
             file_not_json("c"),
             file_not_base64("c"),
@@ -238,11 +213,6 @@ mod tests {
             test_donation_not_announced(),
             voice_not_engine_voice("v"),
             voice_not_installed("v"),
-            run_depth_exceeded(8_i64),
-            action_stopped(),
-            unknown_step_kind("k"),
-            step_disabled(),
-            condition_not_met(),
             regex_invalid("c"),
             entry_without_value("n"),
             random_max_below_min(),
@@ -253,13 +223,6 @@ mod tests {
             output_not_convertible("c"),
             currency_invalid(),
             amount_invalid(),
-            MessageRef::new(CONDITION_ANY_DONATION_SERVICE),
-            MessageRef::new(CONDITION_ANY_EVENT),
-            MessageRef::new(CONDITION_TIMER_LIVE_ONLY),
-            condition_donation_service("s"),
-            condition_event("e"),
-            condition_timer_every(1),
-            condition_timer_min_messages(1),
         ]
     }
 
@@ -282,13 +245,18 @@ mod tests {
     }
 
     #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
+    fn every_catalogued_code_is_an_engine_message_or_has_a_constructor_in_the_table() {
+        let mut covered: BTreeSet<String> = every_constructor()
             .iter()
-            .map(|m| m.code().clone())
+            .map(|m| m.code().ftl_key())
             .collect();
-        let catalogued: BTreeSet<MessageCode> = CORE_MESSAGES.codes.iter().cloned().collect();
-        assert_eq!(produced, catalogued);
+        covered.extend(ftl_variables(ENGINE_EN_FTL).into_keys());
+        let catalogued: BTreeSet<String> = CORE_MESSAGES
+            .codes
+            .iter()
+            .map(|code| code.ftl_key())
+            .collect();
+        assert_eq!(covered, catalogued);
     }
 
     #[test]

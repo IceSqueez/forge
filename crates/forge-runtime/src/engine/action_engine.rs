@@ -1471,6 +1471,52 @@ mod tests {
         }
     }
 
+    const NEST_KIND: &str = "test.nest";
+    const NEST_BODY_KEY: &str = "body";
+
+    struct NestRunner;
+
+    impl forge_registry::StepCatalogEntry for NestRunner {
+        fn category(&self) -> SubActionCategory {
+            SubActionCategory::Util
+        }
+        fn label(&self) -> &str {
+            ""
+        }
+        fn summary(&self) -> &str {
+            ""
+        }
+        fn search_text(&self) -> &str {
+            ""
+        }
+        fn icon_name(&self) -> &str {
+            ""
+        }
+    }
+
+    #[async_trait]
+    impl forge_registry::SubActionRunner for NestRunner {
+        fn id(&self) -> &str {
+            NEST_KIND
+        }
+        async fn execute(
+            &self,
+            config: &forge_registry::SubActionConfig,
+            ctx: &RunContext<'_>,
+        ) -> (SubActionTelemetry, Option<ArgStack>) {
+            let timer = forge_registry::StepTimer::start(ctx, NEST_KIND);
+            let Some(Variant::String(body_kind)) = config.get(NEST_BODY_KEY) else {
+                panic!("a nest step names its body kind");
+            };
+            let body = [action_step(body_kind, BTreeMap::new())];
+            ctx.executor
+                .run_child_chain(&body, ctx.arg_stack, ctx.parent_event_id)
+                .await
+                .expect("the nested body runs");
+            (timer.success(), None)
+        }
+    }
+
     struct SelfLoopRig {
         dp: crate::test_support::Sandboxed<Arc<dyn DataProvider>>,
         bus: Arc<EventBus>,
@@ -1523,18 +1569,7 @@ mod tests {
         for runner in EmitRunner::all() {
             reg.register(Box::new(runner)).unwrap();
         }
-        let gate = Arc::new(crate::ConditionGate::new(&EngineTunables {
-            condition_wall_time_ms: 30_000,
-            ..EngineTunables::default()
-        }));
-        reg.register(Box::new(
-            crate::sub_action_runners::CoreLogicIfThenElseRunner::new(Arc::clone(&gate)),
-        ))
-        .unwrap();
-        reg.register(Box::new(
-            crate::sub_action_runners::CoreLogicLoopRunner::new(gate),
-        ))
-        .unwrap();
+        reg.register(Box::new(NestRunner)).unwrap();
         let engine = engine_over(&dp, &bus, reg);
         let action_id = ActionId::new();
         let action = forge_types::Action {
@@ -1650,31 +1685,13 @@ mod tests {
         }
     }
 
-    fn body_of(kind_id: &str) -> Variant {
-        Variant::Array(vec![Variant::Object(BTreeMap::from([(
-            "kind_id".to_owned(),
-            Variant::String(kind_id.to_owned()),
-        )]))])
-    }
-
-    fn taken_branch_around(kind_id: &str) -> SubActionStep {
+    fn nested_around(kind_id: &str) -> SubActionStep {
         action_step(
-            "core.logic.if_then_else",
-            BTreeMap::from([
-                ("condition".to_owned(), Variant::String("1 == 1".to_owned())),
-                ("then_chain".to_owned(), body_of(kind_id)),
-            ]),
-        )
-    }
-
-    fn single_pass_loop_around(kind_id: &str) -> SubActionStep {
-        action_step(
-            "core.logic.loop",
-            BTreeMap::from([
-                ("mode".to_owned(), Variant::String("count".to_owned())),
-                ("count".to_owned(), Variant::Int(1)),
-                ("body".to_owned(), body_of(kind_id)),
-            ]),
+            NEST_KIND,
+            BTreeMap::from([(
+                NEST_BODY_KEY.to_owned(),
+                Variant::String(kind_id.to_owned()),
+            )]),
         )
     }
 
@@ -1702,25 +1719,20 @@ mod tests {
     #[tokio::test]
     async fn self_loop_stops_at_the_depth_limit_when_a_nested_body_step_floods_its_run_event_out_of_the_ring()
      {
-        for (container, nested) in [
-            ("if", taken_branch_around(FLOOD_THEN_EMIT_KIND)),
-            ("loop", single_pass_loop_around(FLOOD_THEN_EMIT_KIND)),
-        ] {
-            let rig = small_ring_rig(vec![nested]).await;
-            let root = platform_event(&rig.bus);
+        let rig = small_ring_rig(vec![nested_around(FLOOD_THEN_EMIT_KIND)]).await;
+        let root = platform_event(&rig.bus);
 
-            let trace = drive_self_loop(&rig, root).await;
+        let trace = drive_self_loop(&rig, root).await;
 
-            assert_eq!(trace.starts, MAX_CAUSATION_DEPTH, "{container}");
-        }
+        assert_eq!(trace.starts, MAX_CAUSATION_DEPTH);
     }
 
     #[tokio::test]
     async fn finished_run_releases_every_lineage_it_held() {
         let rig = small_ring_rig(vec![
             action_step(EMIT_KIND, BTreeMap::new()),
-            taken_branch_around(EMIT_KIND),
-            single_pass_loop_around(EMIT_KIND),
+            nested_around(EMIT_KIND),
+            nested_around(EMIT_KIND),
         ])
         .await;
         let mut sub = rig.bus.subscribe();
@@ -1734,7 +1746,7 @@ mod tests {
     #[tokio::test]
     async fn cancelled_run_releases_every_lineage_it_held() {
         let rig = small_ring_rig(vec![
-            taken_branch_around(CANCEL_KIND),
+            nested_around(CANCEL_KIND),
             action_step(EMIT_KIND, BTreeMap::new()),
         ])
         .await;

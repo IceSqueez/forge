@@ -296,12 +296,13 @@ mod tests {
         assert!(connectivity.is_connected(&off_roster()));
     }
 
-    fn connection_event(platform_id: &str, state: ConnectionState) -> RuntimeEvent {
-        RuntimeEvent::PlatformConnection(forge_events::PlatformConnectionChanged {
+    fn connection_event(platform_id: &str, state: ConnectionState) -> Event {
+        PlatformConnectionChanged {
             platform_id: platform_id.to_owned(),
             state,
             expected: false,
-        })
+        }
+        .into_event(forge_events::EventSource::Core, None)
     }
 
     #[test]
@@ -314,7 +315,7 @@ mod tests {
             (ConnectionState::Connected, true, "coming online"),
             (ConnectionState::Connected, true, "unchanged online"),
         ] {
-            let changed = connectivity.apply_runtime_event(&connection_event("obs", state));
+            let changed = connectivity.apply_event(&connection_event("obs", state));
 
             assert!(changed, "{case}");
             assert_eq!(
@@ -329,7 +330,7 @@ mod tests {
     fn a_connection_event_for_a_platform_outside_the_roster_changes_nothing() {
         let mut connectivity = PlatformConnectivity::new();
 
-        let changed = connectivity.apply_runtime_event(&connection_event(
+        let changed = connectivity.apply_event(&connection_event(
             off_roster().as_str(),
             ConnectionState::Connected,
         ));

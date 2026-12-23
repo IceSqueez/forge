@@ -228,6 +228,12 @@ pub(crate) fn is_twitch_follow(event: &Event) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use forge_events::PlatformDataErased;
+    use forge_types::ClipId;
+    use forge_vtube::vocabulary::VTubeDisconnectReason;
+
+    use crate::audience::platform_erasure::erased_platform;
+    use crate::integrations::vtube_disconnect::VTubeDisconnect;
     use forge_events::{ActingSender, ConnectionState, RunOutcome, ScriptLogLevel};
     use forge_platform_twitch::BotModerator;
     use forge_platform_twitch::vocabulary::{BotStatusTag, FallbackLevel};

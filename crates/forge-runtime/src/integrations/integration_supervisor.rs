@@ -14,9 +14,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::integrations::lifecycle_messages::{
     INTEGRATION_ARG, SECONDS_ARG, SIGNED_OUT, START_INTERRUPTED, START_TIMED_OUT, STATE_NOT_SAVED,
 };
-use crate::{
-    IntegrationGate, IntegrationStartError, LiveViewerAggregatorHandle, StartFailureCategory,
-};
+use crate::{IntegrationGate, IntegrationStartError, StartFailureCategory};
+use forge_audience_state::LiveViewerAggregatorHandle;
 
 const DEFAULT_TEARDOWN_GRACE: Duration = Duration::from_secs(5);
 const TEARDOWN_MARGIN: Duration = Duration::from_secs(5);

@@ -1,4 +1,3 @@
-mod chat;
 mod donations;
 mod engine;
 mod integrations;
@@ -11,23 +10,6 @@ mod sub_action_runners;
 #[cfg(test)]
 mod test_support;
 
-pub use chat::chat_history_persistence::CHAT_HISTORY;
-pub use chat::chat_history_persistence::{
-    ChatHistoryRetentionHandle, spawn_chat_history_persistence,
-};
-pub use chat::chat_send_router::spawn_chat_send_router;
-pub use chat::first_chat_ledger::FirstChatLedger;
-pub use chat::follow_knowledge::FOLLOW_KNOWLEDGE;
-pub use chat::follow_knowledge::{
-    FollowKnowledgeChanges, FollowKnowledgeHandle, FollowKnowledgeParts, spawn_follow_knowledge,
-};
-pub use chat::live_viewers::{
-    LiveViewerAggregatorHandle, LiveViewerCount, spawn_live_viewer_aggregator,
-};
-pub use chat::stream_live::spawn_stream_live_signal;
-pub use chat::twitch_emote_lexicon::{TwitchEmoteLexicon, spawn_twitch_emote_learning};
-pub use chat::viewer_tracker::VIEWER_TRACKER;
-pub use chat::viewer_tracker::spawn_viewer_tracker;
 pub use donations::{
     DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
 };
@@ -115,9 +97,6 @@ pub use sub_action_runners::step_messages::script_input_failure;
 pub use sub_action_runners::step_settings::CORE_HTTP_ALLOW_LOCAL;
 pub use sub_action_runners::{register_core_sub_actions, register_scheduled_run_sub_actions};
 
-pub use chat::stream_live::LiveSource;
-pub use chat::stream_live::StreamLiveHandle;
-pub use chat::stream_live::StreamLiveState;
 pub use donations::CatchUpWaker;
 pub use engine::action_authoring::{ActionDetail, ActionSummary, ActionsService};
 pub use engine::action_engine::QuickActionOrigin;

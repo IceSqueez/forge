@@ -11,9 +11,9 @@ use forge_types::{
 };
 
 use super::{SPEECH_TEXT, WAIT_FOR_COMPLETION};
-use crate::chat::twitch_emote_lexicon::TwitchEmoteLexicon;
 use crate::speech::engine_voice_ref::EngineVoiceRef;
 use crate::speech::speak_dispatcher::{SpeakDispatcher, SpeechOrigin, SpeechRequest};
+use forge_audience_state::TwitchEmoteLexicon;
 
 const SPEAK_KIND_ID: &str = "tts.speak.text";
 const VOICE_KEY: &str = "voice";

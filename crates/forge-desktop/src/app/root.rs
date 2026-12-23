@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use forge_audience_state::LiveViewerAggregatorHandle;
 use forge_awake::StatusWatch;
 use forge_bus::LossWatch;
 use forge_components::{
@@ -10,7 +11,7 @@ use forge_components::{
 };
 use forge_events::EventSubscription;
 use forge_platform_core::PlatformEndpoints;
-use forge_runtime::{LiveViewerAggregatorHandle, QueueDepthWatch};
+use forge_runtime::QueueDepthWatch;
 use forge_storage::CredentialsKeyLoss;
 use futures_util::StreamExt as _;
 use gpui::{

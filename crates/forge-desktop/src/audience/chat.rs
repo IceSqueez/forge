@@ -181,7 +181,7 @@ impl ChatView {
     pub(crate) fn with_follow_knowledge(
         self,
         builtins: BuiltinRegistry,
-        knowledge: forge_runtime::FollowKnowledgeHandle,
+        knowledge: forge_audience_state::FollowKnowledgeHandle,
         cx: &mut Context<Self>,
     ) -> Self {
         self.drawer.update(cx, |drawer, cx| {

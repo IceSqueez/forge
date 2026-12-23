@@ -1,8 +1,8 @@
 use crate::integration_presence::platform_visuals::BadgeKind;
 
+use forge_audience_state::FollowKnowledgeHandle;
 use forge_components::{DateShape, ForgePalette, fmt_display, tr};
 use forge_platform_core::FollowStatus;
-use forge_runtime::FollowKnowledgeHandle;
 use forge_types::{IntegrationId, PlatformId};
 use gpui::{Context, Rgba, SharedString, Task};
 

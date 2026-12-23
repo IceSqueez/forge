@@ -875,6 +875,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "forge-audience-state"
+version = "0.7.9"
+dependencies = [
+ "forge-bus",
+ "forge-events",
+ "forge-net",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-storage",
+ "forge-types",
+ "futures-core",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+]
+
+[[package]]
 name = "forge-bus"
 version = "0.7.9"
 dependencies = [
@@ -1206,6 +1226,7 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "base64 0.23.1",
+ "forge-audience-state",
  "forge-bus",
  "forge-events",
  "forge-net",
@@ -1217,7 +1238,6 @@ dependencies = [
  "forge-speech-types",
  "forge-storage",
  "forge-types",
- "futures-core",
  "futures-util",
  "rand 0.10.2",
  "regex",
@@ -1226,7 +1246,6 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
- "tokio-stream",
  "tracing",
  "ulid",
 ]

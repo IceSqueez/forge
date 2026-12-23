@@ -9,9 +9,7 @@ use forge_types::{
 use serde::Deserialize;
 use tokio::time::Instant;
 
-use crate::chat::own_chat_sends::{
-    AttemptOrigin, ChatLine, EchoSpeaker, EchoVerdict, OwnChatSends,
-};
+use forge_audience_state::{AttemptOrigin, ChatLine, EchoSpeaker, EchoVerdict, OwnChatSends};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChatAuthor {
@@ -40,7 +38,7 @@ impl ChatAuthorship {
     }
 
     fn track_send(&mut self, event: &Event) {
-        let now = Instant::now();
+        let now = Instant::now().into_std();
         if let Some(request) = automation_request(event) {
             let requested = request.target.as_deref().and_then(requested_chat_target);
             for platform in PlatformId::ALL {
@@ -124,7 +122,7 @@ impl ChatAuthorship {
             segments: &chat.segments,
             speaker,
         };
-        self.sends.judge(platform, &line, Instant::now())
+        self.sends.judge(platform, &line, Instant::now().into_std())
     }
 }
 

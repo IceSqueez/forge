@@ -14,6 +14,7 @@ workspace = true
 forge-types = { path = "../forge-types" }
 forge-events = { path = "../forge-events" }
 forge-bus = { path = "../forge-bus" }
+forge-audience-state = { path = "../forge-audience-state" }
 forge-registry = { path = "../forge-registry" }
 forge-speech-types = { path = "../forge-speech-types" }
 forge-storage = { path = "../forge-storage" }
@@ -27,8 +28,6 @@ base64 = { workspace = true }
 rand = { workspace = true }
 regex = { workspace = true }
 tokio = { workspace = true }
-tokio-stream = { workspace = true }
-futures-core = { workspace = true }
 futures-util = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
@@ -53,4 +52,5 @@ forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 wiremock = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+tokio-stream = { workspace = true }
 tempfile = { workspace = true }

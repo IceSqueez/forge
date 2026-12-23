@@ -1,12 +1,12 @@
 use forge_components::design_rems;
 use std::sync::Arc;
 
+use forge_audience_state::ChatHistoryRetentionHandle;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, ForgePalette, Icon, InputEvent, PushToast, SettingRow,
     Spacing, TextInput, ToastKind, primary_button, secondary_button, segment, segmented,
     setting_groups, setting_row, setting_rows, setting_value_row, spacing, tr,
 };
-use forge_runtime::ChatHistoryRetentionHandle;
 use forge_storage::{
     DEFAULT_CHAT_HISTORY_DISPLAY_LIMIT, DEFAULT_CHAT_HISTORY_PER_VIEWER_LIMIT,
     DEFAULT_EVENT_LOG_RETENTION_DAYS, DataProvider, MAX_ACTION_HISTORY_RETENTION_DAYS,

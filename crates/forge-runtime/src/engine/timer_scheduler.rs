@@ -9,11 +9,11 @@ use forge_types::{PlatformScope, Shared, TriggerInstanceId, UserBadge};
 use tokio::time::Instant;
 use tracing::warn;
 
-use crate::chat::chat_stream::{ChatRecord, ChatRecordMapper};
-use crate::chat::own_chat_echoes::OwnChatEchoes;
-use crate::chat::stream_live::StreamLiveHandle;
 use crate::engine::catalog::{Catalog, CatalogSnapshot};
 use crate::engine::triggers::{TIMER_TICK_KIND, TimerSchedule, TimerTickDescriptor};
+use forge_audience_state::OwnChatEchoes;
+use forge_audience_state::StreamLiveHandle;
+use forge_audience_state::{ChatRecord, ChatRecordMapper};
 use forge_bus::EventBus;
 use forge_events::{Delivery, EventSubscription};
 
@@ -173,10 +173,10 @@ impl TimerScheduler {
         if row.badges.contains(&UserBadge::Broadcaster)
             || row.is_from_bot(&self.bot_accounts.load())
         {
-            self.own_echoes.note_uncounted_row(&row, now);
+            self.own_echoes.note_uncounted_row(&row, now.into_std());
             return;
         }
-        if self.own_echoes.is_own_echo(&row, now) {
+        if self.own_echoes.is_own_echo(&row, now.into_std()) {
             return;
         }
         let platform = event.source.to_platform_id();
@@ -193,13 +193,19 @@ impl TimerScheduler {
         let Some(sent) = ChatSent::from_event(event) else {
             return;
         };
-        let Some(counted_at) = self.own_echoes.record_sent(source, &sent.message, now) else {
+        let Some(counted_at) = self
+            .own_echoes
+            .record_sent(source, &sent.message, now.into_std())
+        else {
             return;
         };
         let platform = event.source.to_platform_id();
         self.armed
             .values_mut()
-            .filter(|timer| timer.scope.matches(platform) && timer.counting_since <= counted_at)
+            .filter(|timer| {
+                timer.scope.matches(platform)
+                    && timer.counting_since <= Instant::from_std(counted_at)
+            })
             .for_each(|timer| timer.chat_messages = timer.chat_messages.saturating_sub(1));
     }
 

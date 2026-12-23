@@ -9,6 +9,7 @@ use forge_components::FONT_ROW;
 use forge_components::FONT_XXL;
 use std::sync::Arc;
 
+use forge_audience_state::ChatHistoryRetentionHandle;
 use forge_components::InterfaceZoom;
 use forge_components::OverflowRevealingFocus;
 use forge_components::viewport_design_width;
@@ -19,7 +20,6 @@ use forge_components::{
     page_frame, radius, scaled, setting_block, setting_groups, setting_row, setting_rows,
     setting_sections, spacing, toggle, tr, with_alpha,
 };
-use forge_runtime::ChatHistoryRetentionHandle;
 use forge_storage::SettingDisclosure::Verbatim;
 use forge_storage::SettingPortability::Portable;
 use forge_storage::settings::core_settings;

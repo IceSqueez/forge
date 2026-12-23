@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
 
 use crate::integration_presence::platform_visuals::platform_color;
+use forge_audience_state::LiveViewerCount;
 use forge_components::{ForgePalette, fmt_number, fmt_uptime, tr};
 use forge_events::{Event, EventSource};
-use forge_runtime::{DashboardStats, LiveViewerCount};
+use forge_runtime::DashboardStats;
 use forge_types::{DataOrigin, IntegrationId, PlatformId};
 use gpui::{Rgba, SharedString};
 use time::OffsetDateTime;

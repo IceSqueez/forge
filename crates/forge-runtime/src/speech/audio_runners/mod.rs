@@ -26,8 +26,8 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, SubActionConfig};
 
-use crate::chat::twitch_emote_lexicon::TwitchEmoteLexicon;
 use crate::speech::speak_dispatcher::SpeechPorts;
+use forge_audience_state::TwitchEmoteLexicon;
 
 const ENGINE_ID_KEY: &str = "engine_id";
 pub const ENGINE_OPTIONS_KEY: &str = "tts.engine_ids";

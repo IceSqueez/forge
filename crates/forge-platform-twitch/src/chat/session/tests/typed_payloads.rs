@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use forge_platform_core::RestrictionChange;
 use serde_json::{Value, json};
 
 use super::*;
@@ -1180,6 +1181,7 @@ fn without_chat_envelopes(payload: &Value) -> Value {
             ChatModerationPayload::KEY,
             ChatViewer::KEY,
             ChatReply::KEY,
+            RestrictionChange::KEY,
         ] {
             fields.remove(key);
         }

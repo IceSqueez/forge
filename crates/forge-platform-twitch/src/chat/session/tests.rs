@@ -7,6 +7,7 @@ use crate::test_support::bot_account::RecordingBus;
 use forge_events::EventChannel;
 use forge_events::{EventSource, EventSubscription};
 use forge_events::{PlatformConnectionChanged, TypedEvent};
+use forge_platform_core::{RestrictionChange, RestrictionTerm};
 use forge_types::{ChatEventDetail, ChatPayload, ChatSegment};
 use tokio::sync::mpsc;
 
@@ -620,6 +621,97 @@ async fn ban_event_attaches_a_user_removal_keyed_by_the_banned_user_id() {
                 removal,
             },
             "{event_data}"
+        );
+    }
+}
+
+fn published_restriction(
+    publish: fn(&ChatSession, &serde_json::Value, &str),
+    event_data: serde_json::Value,
+) -> Option<RestrictionChange> {
+    let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+    let session = make_session(&bus);
+    let mut sub = bus.subscribe();
+
+    publish(&session, &event_data, "meta-restriction-1");
+
+    RestrictionChange::read(&next_published(&mut sub).payload)
+}
+
+#[test]
+fn a_ban_attaches_the_restriction_term_its_wire_fields_describe() {
+    let ends_at = time::OffsetDateTime::from_unix_timestamp(1_793_298_600).unwrap();
+    let cases = [
+        (
+            serde_json::json!({ "user_id": "777", "is_permanent": true, "ends_at": null }),
+            RestrictionTerm::Permanent,
+        ),
+        (
+            serde_json::json!({ "user_id": "777", "is_permanent": false, "ends_at": "2026-10-29T18:30:00Z" }),
+            RestrictionTerm::Until { ends_at },
+        ),
+        (
+            serde_json::json!({ "user_id": "777", "is_permanent": false, "ends_at": "half an hour" }),
+            RestrictionTerm::Unknown,
+        ),
+        (
+            serde_json::json!({ "user_id": "777", "is_permanent": false }),
+            RestrictionTerm::Unknown,
+        ),
+    ];
+
+    for (event_data, term) in cases {
+        let restriction = published_restriction(ChatSession::publish_ban_event, event_data.clone());
+
+        assert_eq!(
+            restriction,
+            Some(RestrictionChange {
+                viewer_id: "777".to_owned(),
+                term,
+            }),
+            "{event_data}"
+        );
+    }
+}
+
+#[test]
+fn an_unban_attaches_a_lifted_restriction_for_the_viewer() {
+    let restriction = published_restriction(
+        ChatSession::publish_unban_event,
+        serde_json::json!({ "user_id": "777", "user_name": "ViewerOne" }),
+    );
+
+    assert_eq!(
+        restriction,
+        Some(RestrictionChange {
+            viewer_id: "777".to_owned(),
+            term: RestrictionTerm::Lifted,
+        })
+    );
+}
+
+#[test]
+fn a_restriction_event_without_a_viewer_id_carries_no_restriction_envelope() {
+    let publishers: [fn(&ChatSession, &serde_json::Value, &str); 2] = [
+        ChatSession::publish_ban_event,
+        ChatSession::publish_unban_event,
+    ];
+    for publish in publishers {
+        let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+        let session = make_session(&bus);
+        let mut sub = bus.subscribe();
+
+        publish(
+            &session,
+            &serde_json::json!({ "user_id": "", "user_name": "ViewerOne", "is_permanent": true }),
+            "meta-restriction-2",
+        );
+
+        assert!(
+            next_published(&mut sub)
+                .payload
+                .get(RestrictionChange::KEY)
+                .is_none()
         );
     }
 }

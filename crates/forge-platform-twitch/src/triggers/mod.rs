@@ -651,4 +651,36 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn only_chat_message_and_restriction_triggers_declare_an_event_role() {
+        use crate::vocabulary::trigger_ids;
+        use forge_registry::EventRole;
+
+        let expected = std::collections::HashMap::from([
+            (trigger_ids::CHAT_MESSAGE, EventRole::ChatMessage),
+            (trigger_ids::CHAT_COMMAND, EventRole::ChatMessage),
+            (trigger_ids::CHAT_CHEER_MESSAGE, EventRole::ChatMessage),
+            (
+                trigger_ids::SHARED_CHAT_MESSAGE_RECEIVED,
+                EventRole::ChatMessage,
+            ),
+            (trigger_ids::CHANNEL_BAN, EventRole::RestrictionChange),
+            (trigger_ids::CHANNEL_TIMEOUT, EventRole::RestrictionChange),
+            (trigger_ids::CHANNEL_UNBAN, EventRole::RestrictionChange),
+        ]);
+        let registry = twitch_registry();
+
+        for id in expected.keys() {
+            assert!(registry.get(id).is_some(), "missing kind id: {id}");
+        }
+        for descriptor in registry.all() {
+            assert_eq!(
+                descriptor.event_role(),
+                expected.get(descriptor.id()).copied(),
+                "{}",
+                descriptor.id()
+            );
+        }
+    }
 }

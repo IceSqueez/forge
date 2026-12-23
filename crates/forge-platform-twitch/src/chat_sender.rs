@@ -656,6 +656,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fallback_is_published_at_warning_severity() {
+        let rig = Rig::over(BotHarness::connected().await, vec![Ok(sent_body())]);
+        rig.harness.bot.mark_reauth_required();
+
+        rig.send(REPLY, SenderPreference::Default).await.unwrap();
+
+        let severities: Vec<_> = rig
+            .harness
+            .bus
+            .of_kind(crate::vocabulary::event_kinds::SENDER_FALLBACK)
+            .into_iter()
+            .map(|event| event.severity)
+            .collect();
+        assert_eq!(severities, vec![forge_events::EventSeverity::Warning]);
+    }
+
+    #[tokio::test]
     async fn a_rejected_bot_token_is_not_retried_even_before_the_status_was_synced() {
         let rig = Rig::over(
             BotHarness::with_bot_row().await,

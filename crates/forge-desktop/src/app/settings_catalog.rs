@@ -3,7 +3,7 @@ use forge_storage::{SettingSpec, SettingsCatalog};
 use crate::app::first_run::FIRST_RUN_COMPLETED;
 use crate::app::window_placement::WINDOW_PLACEMENT;
 use crate::automation::midi_screen::MIDI_KNOWN_DEVICES;
-use crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS;
+use crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS;
 use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use crate::data_flows::update_leftover::LEFTOVER_INSTALL_NOTICED;
 use crate::data_flows::update_report::ROLLED_BACK_VERSION;

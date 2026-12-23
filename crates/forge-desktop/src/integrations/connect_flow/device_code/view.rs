@@ -40,8 +40,10 @@ impl ConnectFlow {
         density: Density,
         cx: &App,
     ) -> AnyElement {
-        let accent =
-            crate::integrations::platform_visuals::platform_color(PlatformId::Twitch, palette);
+        let accent = crate::integration_presence::platform_visuals::platform_color(
+            PlatformId::Twitch,
+            palette,
+        );
         let phase = self
             .device()
             .map_or(TwitchDevicePhase::Starting, |d| d.phase);

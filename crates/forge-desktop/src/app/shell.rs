@@ -33,19 +33,19 @@ use crate::data_flows::restore_close::{RestoreClose, RestoreCloseEvent, RestoreR
 use crate::data_flows::schedule_key_renewal::schedule_key_renewal_view;
 use crate::data_flows::transfer_flows::{TransferFlows, TransferRoute};
 use crate::data_flows::update_flow::{CloseDecision, UpdateFlowEvent};
+use crate::integration_presence::integration_disabled::{DisabledLaunch, IntegrationDisabledView};
+use crate::integration_presence::integration_failed::{IntegrationFailedView, LiveDetailRequested};
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_switch::IntegrationSwitch;
+use crate::integration_presence::unavailable_builtin::unavailable_builtin;
 use crate::integrations::detail_route::{DetailRoute, is_detail_of};
 use crate::integrations::discord_screen::DiscordScreenView;
 use crate::integrations::integration_detail::{
     DetailServices, IntegrationDetail, IntegrationSignedOut,
 };
-use crate::integrations::integration_disabled::{DisabledLaunch, IntegrationDisabledView};
-use crate::integrations::integration_failed::{IntegrationFailedView, LiveDetailRequested};
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
-use crate::integrations::integration_switch::IntegrationSwitch;
 use crate::integrations::integrations_hub::HubLaunch;
 use crate::integrations::obs_connect::ObsConnectView;
 use crate::integrations::obs_credentials_form::ObsConnected;
-use crate::integrations::unavailable_builtin::unavailable_builtin;
 use crate::integrations::vtube_connect::VTubeConnectView;
 use crate::integrations::vtube_connect_form::VTubeConnected;
 use crate::shared::unsaved_work::{UnsavedWork, UnsavedWorkHandle};

@@ -1,5 +1,5 @@
 use super::*;
-use crate::integrations::integration_switch::{ClosedGate, IntegrationSwitch};
+use crate::integration_presence::integration_switch::{ClosedGate, IntegrationSwitch};
 use crate::shared::integration_names::integration_name;
 use forge_components::{ActivePresentation, integration_disabled_notice};
 use forge_types::IntegrationId;

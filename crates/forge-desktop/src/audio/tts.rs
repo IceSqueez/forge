@@ -20,7 +20,7 @@ use crate::audio::tts_dashboard::TtsDashboardView;
 use crate::audio::tts_engines::TtsEnginesView;
 use crate::audio::tts_filters::TtsFiltersView;
 use crate::audio::voice_aliases::VoiceAliasesView;
-use crate::integrations::hub_crumb::{core_category, hub_crumb};
+use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
 use crate::ui_base::navigation::{NavRequested, Screen, TtsSection};
 
 const TAB_PAD_V: gpui::Pixels = px(7.0);

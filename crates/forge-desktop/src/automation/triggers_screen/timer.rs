@@ -3,7 +3,7 @@ use forge_registry::{TriggerCategory, TriggerKindDescriptor};
 use forge_types::TriggerConfig;
 use gpui::{AnyElement, App, div, prelude::*};
 
-use crate::shared::config_form::FILL_VAL_FS;
+use crate::form_kit::config_form::FILL_VAL_FS;
 use crate::shared::user_text::resolve_user_text;
 
 fn is_timer(descriptor: &dyn TriggerKindDescriptor) -> bool {

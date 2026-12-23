@@ -6,19 +6,13 @@ use gpui::{
     Subscription, Window, div,
 };
 
-use crate::audience::chat_row::PlatformMark;
+use crate::integration_presence::platform_visuals::SendTarget;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_SM, FONT_XXS, KeyActivated, Radius, Spacing, radius,
     spacing,
 };
 use forge_components::{Icon, icon, tr};
 use forge_components::{InputEvent, TextInput};
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct SendTarget {
-    pub(crate) id: SharedString,
-    pub(crate) mark: PlatformMark,
-}
 
 #[derive(Debug, Clone)]
 struct TargetSlot {

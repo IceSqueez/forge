@@ -5,7 +5,7 @@ use super::viewer_actions::ViewerTarget;
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::chat_gap_row::chat_gap_row;
 use crate::audience::chat_row::{ChatRow, chat_row};
-use crate::integrations::platform_visuals::{platform_mark, role_badge};
+use crate::integration_presence::platform_visuals::{platform_mark, role_badge};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, DateShape, Density, FONT_XS, ForgePalette, Icon,

@@ -1,9 +1,9 @@
 use super::IntegrationsHubView;
-use crate::integrations::hub_card::{
+use crate::integration_presence::hub_card::{
     CompactTone, HubNote, compact_button, hub_note, keeping_card_click,
 };
-use crate::integrations::integration_catalog::activity_key;
-use crate::integrations::integration_lifecycle::CardStatus;
+use crate::integration_presence::integration_catalog::activity_key;
+use crate::integration_presence::integration_lifecycle::CardStatus;
 use crate::shared::user_text::resolve_message;
 use crate::ui_base::navigation::Screen;
 use crate::ui_base::start_failure::{StartRemedy, start_failure_text, start_failure_tooltip};

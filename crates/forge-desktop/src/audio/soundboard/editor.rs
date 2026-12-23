@@ -12,8 +12,8 @@ use super::SoundboardView;
 use super::keys::unregistered_combo;
 use crate::audio::clip_editor::{ClipDraft, ClipEditor, ClipEditorEvent, ClipEditorLaunch};
 use crate::audio::clip_key_state::canonical_combo;
-use crate::audio::clip_messages::failure_message;
-use crate::automation::combo_conflict::release_holder;
+use crate::binding_capture::combo_conflict::release_holder;
+use crate::form_kit::clip_messages::failure_message;
 use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 

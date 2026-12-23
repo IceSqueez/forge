@@ -1,8 +1,8 @@
 use super::step_settings_detail::declared_settings_detail;
 use super::*;
 use crate::automation::globals::variant_kind_color;
-use crate::integrations::integration_catalog::{catalog_text, tint_color};
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::option_choices::ChoiceOption;
+use crate::integration_presence::integration_catalog::{catalog_text, tint_color};
 use crate::shared::user_text::resolve_message;
 use forge_components::{ActivePresentation, FONT_XS, ForgePalette, Icon, tr};
 use forge_host::integration_catalog::declaration_of;

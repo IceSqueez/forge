@@ -1,5 +1,5 @@
 use super::*;
-use crate::integrations::integration_switch::{category_inactive_badge, inactive_badge};
+use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::ui_base::async_bridge;
 use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
@@ -300,7 +300,7 @@ impl TriggerList {
         self.deps
             .registry
             .get(kind_id)
-            .map(crate::shared::kind_copy::trigger_name)
+            .map(crate::form_kit::kind_copy::trigger_name)
             .unwrap_or_else(|| kind_id.to_owned())
     }
 

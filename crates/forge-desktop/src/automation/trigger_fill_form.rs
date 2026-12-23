@@ -17,13 +17,13 @@ use crate::automation::trigger_form_shape::{trigger_form_defaults, trigger_form_
 use crate::automation::triggers_screen::{
     platform_dot_color, platform_kind_line, refuse_invalid_config, timer_field_hints,
 };
-use crate::shared::config_field_label::{config_field_labels, row_label};
-use crate::shared::config_form::{
+use crate::form_kit::config_field_label::{config_field_labels, row_label};
+use crate::form_kit::config_form::{
     ChoiceDropdown, ChoiceSupport, CollectionChoices, ConfigField, ConfigFieldHandlers,
     FILL_VAL_FS, FieldCapabilities, FoldContext, collect_field_values, fold_config_field,
     render_config_row, set_picked_value, set_slide_field, sparse_overrides, toggle_bool_field,
 };
-use crate::shared::option_choices::ChoiceOptions;
+use crate::form_kit::option_choices::ChoiceOptions;
 
 type BackHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 

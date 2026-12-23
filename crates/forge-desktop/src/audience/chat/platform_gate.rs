@@ -1,6 +1,6 @@
 use super::viewer_drawer::ViewerDrawer;
 use super::{ChatView, PlatformFilter};
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use forge_runtime::LifecycleState;
 use forge_types::PlatformId;
 use gpui::{App, Context, Entity};

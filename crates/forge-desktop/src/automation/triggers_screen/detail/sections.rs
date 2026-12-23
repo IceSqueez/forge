@@ -1,7 +1,7 @@
 use super::super::permission_help::{gated_platforms, rung_meanings};
 use super::*;
-use crate::shared::config_field_label::row_label;
-use crate::shared::config_form::{config_label_cell, render_config_control};
+use crate::form_kit::config_field_label::row_label;
+use crate::form_kit::config_form::{config_label_cell, render_config_control};
 use forge_components::FONT_META;
 use forge_components::FONT_XS;
 use forge_components::design_rems;

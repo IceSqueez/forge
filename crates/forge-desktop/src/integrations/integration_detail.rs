@@ -14,17 +14,17 @@ pub(crate) use self::state::DetailServices;
 use self::state::{
     BuiltinPorts, DetailBackground, DetailModals, LiveTallies, ShownState, SignInState,
 };
+use crate::integration_presence::hub_crumb::hub_crumb;
+use crate::integration_presence::integration_catalog::chat_platform_of;
+use crate::integration_presence::limitation_banners::LimitationBanners;
 use crate::integrations::builtin_sections::{
     SectionHooks, SectionRefresh, SectionStepRun, StepClick, content_sections, health_grid,
 };
 use crate::integrations::connect_flow::ConnectFlow;
 use crate::integrations::donation_settings::{DonationSettingsView, remove_confirm};
-use crate::integrations::hub_crumb::hub_crumb;
-use crate::integrations::integration_catalog::chat_platform_of;
 use crate::integrations::integration_quick_actions::{
     QuickActionServices, QuickActionsPanel, QuickActionsPanelEvent,
 };
-use crate::integrations::limitation_banners::LimitationBanners;
 use crate::integrations::obs_credentials_form::ObsConnected;
 use crate::ui_base::navigation::NavRequested;
 use forge_components::OverflowRevealingFocus;

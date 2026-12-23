@@ -3,7 +3,7 @@ use super::{Platform, TriggerInstanceRow, TriggerScreenDeps, on_repo_error, save
 use crate::automation::trigger_fill_form::{
     TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed,
 };
-use crate::shared::picker_favorites::{StoredFavorites, bind_picker, follow_picker_event};
+use crate::form_kit::picker_favorites::{StoredFavorites, bind_picker, follow_picker_event};
 use crate::ui_base::async_bridge;
 use forge_components::focus_inside_modal;
 use forge_components::{
@@ -284,7 +284,7 @@ pub(crate) fn build_kind_groups(
         .map(|descriptor| PickableKind {
             platform: Platform::from_kind_id(descriptor.id(), registry),
             subgroup: subgroup_of(descriptor.category()),
-            name: crate::shared::kind_copy::trigger_name(descriptor),
+            name: crate::form_kit::kind_copy::trigger_name(descriptor),
             descriptor,
         })
         .collect();
@@ -318,7 +318,7 @@ pub(crate) fn build_kind_groups(
                     glyph: GlyphArt::Icon(Icon::from_name(kind.descriptor.icon_name())),
                     tint: section.dot_color,
                     name: kind.name.clone().into(),
-                    desc: crate::shared::kind_copy::trigger_summary(kind.descriptor).into(),
+                    desc: crate::form_kit::kind_copy::trigger_summary(kind.descriptor).into(),
                     state: GridPickerItemState::Normal,
                     keywords: kind.descriptor.search_text().to_owned().into(),
                     matches: None,

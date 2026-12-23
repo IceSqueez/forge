@@ -17,6 +17,8 @@ use forge_components::{ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, scale
 use forge_components::{ForgePalette, tr, with_alpha};
 use forge_components::{Icon, icon};
 
+use crate::integration_presence::platform_visuals::{PlatformMark, RoleBadge};
+
 const ROW_GAP: Pixels = px(8.0);
 
 const ROW_PAD_T: Pixels = px(3.0);
@@ -62,18 +64,6 @@ const LINE_TIME: Rems = design_rems(15.75);
 
 const REPLY_ICON: Rems = design_rems(11.0);
 const REPLY_SNIPPET_MAX: usize = 80;
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PlatformMark {
-    pub(crate) letter: SharedString,
-    pub(crate) color: Rgba,
-}
-
-#[derive(Debug)]
-pub(crate) struct RoleBadge {
-    pub(crate) label: SharedString,
-    pub(crate) color: Rgba,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ChatBody {

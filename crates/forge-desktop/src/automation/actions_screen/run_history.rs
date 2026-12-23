@@ -1,5 +1,5 @@
 use super::*;
-use crate::automation::run_history_modal::{
+use crate::run_kit::run_history_modal::{
     RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
 };
 use crate::shared::repo_failure::RepoFailure;

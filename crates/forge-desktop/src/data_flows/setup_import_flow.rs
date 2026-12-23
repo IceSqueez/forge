@@ -343,7 +343,7 @@ async fn apply_staged(
         provider: Arc::clone(&services.backend),
         settings_catalog: &services.settings_catalog,
         hotkey_settings: &[
-            crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS.spec(),
+            crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS.spec(),
             forge_hotkey::HOLD_CEILING.spec(),
         ],
         registries: services.registries(),

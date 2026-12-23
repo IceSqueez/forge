@@ -6,7 +6,7 @@ use forge_runtime::{ActionDetail, ActionsService, EventBus, QueueSchedulerHandle
 use forge_types::ActionId;
 use gpui::{App, Context, Entity, FocusHandle, Subscription, Window, prelude::*};
 
-use crate::automation::test_run::{
+use crate::run_kit::test_run::{
     TestRunEvent, TestRunLaunch, TestRunModal, TestRunRegistries, default_test_trigger,
 };
 use crate::shared::repo_failure::RepoFailure;

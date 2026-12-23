@@ -23,7 +23,7 @@ use gpui::{
 
 use crate::audio::clip_editor::ClipEditor;
 use crate::audio::clip_key_state::ClipKeyState;
-use crate::integrations::hub_crumb::{core_category, hub_crumb};
+use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
 use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
 use crate::ui_base::navigation::NavRequested;
 use crate::ui_base::navigation::Screen;
@@ -75,7 +75,7 @@ pub(crate) struct SoundboardView {
     footer: Entity<SoundboardFooter>,
     modal: Option<Entity<ClipEditor>>,
     _modal_sub: Option<Subscription>,
-    integrations: Option<crate::integrations::integration_switch::SwitchWatch>,
+    integrations: Option<crate::integration_presence::integration_switch::SwitchWatch>,
     handles: SoundboardHandles,
     _subscriptions: [Subscription; 6],
     _event_bridge: Task<()>,

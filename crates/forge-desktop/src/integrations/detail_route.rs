@@ -1,6 +1,6 @@
 use forge_types::IntegrationId;
 
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::navigation::Screen;
 use forge_runtime::LifecycleState;
 

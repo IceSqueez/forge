@@ -1,6 +1,6 @@
 use super::EditSubActionForm;
 use super::field_grid::{with_field_helper, with_field_warning};
-use crate::shared::config_form::ConfigField;
+use crate::form_kit::config_form::ConfigField;
 use forge_components::{Density, ForgePalette, tr};
 use forge_overlay::OVERLAY_SEND_KIND_ID;
 use gpui::{AnyElement, App, Context, IntoElement, div};

@@ -20,8 +20,8 @@ use super::property_panel::{
     FIELD_GAP, NOTICE_LINE_H, NOTICE_PAD, NOTICE_RADIUS, OverlayPropertyPanel, SECTION_GAP,
 };
 use crate::app::runtime_event::{self, RuntimeEvent};
-use crate::shared::config_form::ConfigField;
-use crate::shared::option_labels::shared_option_label;
+use crate::form_kit::config_form::ConfigField;
+use crate::form_kit::option_labels::shared_option_label;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge::{self, BridgeFlow};

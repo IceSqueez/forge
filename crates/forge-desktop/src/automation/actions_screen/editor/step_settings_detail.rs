@@ -5,12 +5,12 @@ use forge_registry::{FormField, SubActionRunner};
 use forge_types::{SubActionConfig, Variant};
 
 use super::step_presentation::option_label_detail;
-use crate::shared::amount_scale::AmountScale;
-use crate::shared::config_field_label::form_field_label;
-use crate::shared::config_form::{dependent_options_key, read_text};
-use crate::shared::config_text::{editable_line, shown_one_based};
-use crate::shared::option_choices::{ChoiceOption, names_integration_data};
-use crate::shared::option_labels::option_label;
+use crate::form_kit::amount_scale::AmountScale;
+use crate::form_kit::config_field_label::form_field_label;
+use crate::form_kit::config_form::{dependent_options_key, read_text};
+use crate::form_kit::config_text::{editable_line, shown_one_based};
+use crate::form_kit::option_choices::{ChoiceOption, names_integration_data};
+use crate::form_kit::option_labels::option_label;
 
 const SETTING_SEPARATOR: &str = " · ";
 const LABEL_VALUE_SEPARATOR: &str = ": ";

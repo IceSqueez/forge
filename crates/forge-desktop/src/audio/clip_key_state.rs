@@ -5,7 +5,7 @@ use forge_hotkey::HotkeyCombo;
 use forge_storage::{DataProvider, StoredClip};
 use forge_types::ClipId;
 
-use crate::automation::combo_conflict::{Claimant, ComboHolder, ComboHolders, clip_keys};
+use crate::binding_capture::combo_conflict::{Claimant, ComboHolder, ComboHolders, clip_keys};
 use forge_hotkey::HotkeyReconciler;
 use forge_hotkey::{BindingRow, HotkeyError, load_bindings, registered_combos};
 

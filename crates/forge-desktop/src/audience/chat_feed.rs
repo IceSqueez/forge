@@ -1,4 +1,4 @@
-use crate::integrations::platform_visuals::BadgeKind;
+use crate::integration_presence::platform_visuals::BadgeKind;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use forge_components::tr;

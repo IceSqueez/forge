@@ -1,8 +1,8 @@
 use super::*;
 use crate::automation::trigger_form_shape::{trigger_form_defaults, trigger_form_specs};
-use crate::shared::config_field_label::config_field_labels;
-use crate::shared::config_form::INTEGER_PLACEHOLDER;
-use crate::shared::config_form::{
+use crate::form_kit::config_field_label::config_field_labels;
+use crate::form_kit::config_form::INTEGER_PLACEHOLDER;
+use crate::form_kit::config_form::{
     ChoiceDropdown, ChoiceSupport, CollectionChoices, ConfigFieldHandlers, FieldCapabilities,
     FoldContext, collect_field_values, fold_config_field, set_picked_value, set_slide_field,
     sparse_overrides, toggle_bool_field,

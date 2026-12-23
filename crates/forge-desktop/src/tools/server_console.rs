@@ -9,7 +9,7 @@ mod server_control;
 #[cfg(test)]
 mod tests;
 
-use crate::integrations::hub_crumb::{core_category, hub_crumb};
+use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
 use crate::tools::server_bearer;
 use crate::ui_base::navigation::{NavRequested, Screen};
 use forge_components::OverflowRevealingFocus;

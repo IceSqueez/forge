@@ -1,7 +1,7 @@
 use super::step_presentation::StepGroup;
 use super::*;
 use crate::automation::actions_screen::sub_action_modal::{SubFormLaunch, SubFormTarget};
-use crate::shared::picker_favorites::{bind_picker, follow_picker_event};
+use crate::form_kit::picker_favorites::{bind_picker, follow_picker_event};
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GlyphArt, GridPicker, GridPickerArt, GridPickerConfig,
@@ -22,7 +22,7 @@ fn build_step_groups(
             let group = StepGroup::of(registry, runner);
             (
                 group.scope(),
-                crate::shared::kind_copy::step_name(runner),
+                crate::form_kit::kind_copy::step_name(runner),
                 group,
                 runner,
             )
@@ -49,7 +49,7 @@ fn build_step_groups(
             glyph: GlyphArt::Icon(Icon::from_name(runner.icon_name())),
             tint: color,
             name: name.into(),
-            desc: crate::shared::kind_copy::step_summary(runner).into(),
+            desc: crate::form_kit::kind_copy::step_summary(runner).into(),
             state: GridPickerItemState::Normal,
             keywords: runner.search_text().to_owned().into(),
             matches: None,

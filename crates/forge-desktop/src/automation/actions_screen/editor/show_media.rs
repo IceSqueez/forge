@@ -1,10 +1,8 @@
 use super::*;
 use crate::automation::actions_screen::sub_action_modal::{EditSubActionForm, SubFormCommit};
-use crate::shared::picker_favorites::StoredFavorites;
-use crate::tools::overlays_screen::icon_choice::ICON_FAVORITES;
-use crate::tools::overlays_screen::icon_picker_host::{
-    IconHostEvent, IconPickResult, IconPickerHost,
-};
+use crate::form_kit::icon_choice::{ICON_FAVORITES, IconPickResult};
+use crate::form_kit::icon_picker_host::{IconHostEvent, IconPickerHost};
+use crate::form_kit::picker_favorites::StoredFavorites;
 use crate::ui_base::async_bridge;
 use forge_overlay::config::IMAGE;
 use forge_overlay::{MediaValue, SHOW_SOUND, read_media_value};

@@ -28,6 +28,7 @@ use gpui::{
 use time::OffsetDateTime;
 
 use crate::app::runtime_event;
+use crate::integration_presence::hub_crumb::hub_crumb;
 use crate::integrations::discord_failure::discord_failure;
 use crate::integrations::discord_webhook_modal::{
     DiscordWebhookModal, DiscordWebhookModalEvent, WebhookDraft, WebhookModalLaunch,
@@ -35,7 +36,6 @@ use crate::integrations::discord_webhook_modal::{
 use crate::integrations::discord_webhooks::{
     WebhookRow, distinct_linked_actions, load_webhooks, name_is_taken,
 };
-use crate::integrations::hub_crumb::hub_crumb;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, BridgeFlow, Loadable, drain_events};

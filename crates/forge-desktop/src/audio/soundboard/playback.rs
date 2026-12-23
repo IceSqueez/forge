@@ -11,8 +11,8 @@ use forge_types::ClipId;
 use gpui::{AnyElement, ClickEvent, Context, div, prelude::*, px};
 
 use super::pads::{PlaybackProgress, SoundboardPads};
-use crate::audio::clip_messages::failure_message;
 use crate::audio::clip_playback::PadPlayClaims;
+use crate::form_kit::clip_messages::failure_message;
 use crate::ui_base::window_presence::PresenceGate;
 
 const STOP_ALL_ICON_GAP: gpui::Pixels = px(5.0);

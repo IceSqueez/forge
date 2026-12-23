@@ -12,7 +12,7 @@ use forge_types::{ActionId, Queue, QueueId, Variant};
 use gpui::SharedString;
 
 use crate::automation::triggers_screen::{build_kind_groups, platform_kind_line};
-use crate::shared::config_field_label::{field_label, field_placeholder};
+use crate::form_kit::config_field_label::{field_label, field_placeholder};
 
 const SUGGESTED_SCOPE: &str = "suggested";
 
@@ -59,7 +59,7 @@ pub(super) fn feed_rows(feeds: Vec<OverlayFeed>, registry: &TriggerRegistry) -> 
                 .map(|instance| {
                     registry.get(&instance.kind_id).map_or_else(
                         || instance.kind_id.clone(),
-                        crate::shared::kind_copy::trigger_name,
+                        crate::form_kit::kind_copy::trigger_name,
                     )
                 })
                 .collect(),
@@ -184,7 +184,7 @@ pub(super) fn draft_wiring(plan: OverlayWiringPlan, registry: &TriggerRegistry) 
         },
     };
     let trigger_name = |instance: &forge_types::TriggerInstance| {
-        crate::shared::kind_copy::trigger_instance_name(
+        crate::form_kit::kind_copy::trigger_instance_name(
             &instance.name,
             registry.get(&instance.kind_id),
         )

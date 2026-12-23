@@ -1,4 +1,6 @@
-use crate::integrations::platform_visuals::{send_target, send_target_id, send_target_platforms};
+use crate::integration_presence::platform_visuals::{
+    send_target, send_target_id, send_target_platforms,
+};
 use std::sync::Arc;
 
 use forge_components::{ForgePalette, ToastKind, tr};
@@ -14,7 +16,7 @@ use super::send_plan::{
 };
 use crate::audience::chat_input_bar::{InputBar, InputBarEvent, InputBarSwitch};
 use crate::audience::home_stats::HomeStats;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
 use crate::shared::integration_names::platform_display_name;
 use forge_components::PushToast;

@@ -6,10 +6,10 @@ use gpui::{AnyElement, Context};
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
-use crate::automation::combo_conflict::{
+use crate::automation::hotkey_failure::hotkey_failure;
+use crate::binding_capture::combo_conflict::{
     ComboHolder, ConflictChoices, conflict_prompt, release_holder,
 };
-use crate::automation::hotkey_failure::hotkey_failure;
 use crate::ui_base::actions::chord_caps;
 use crate::ui_base::async_bridge;
 

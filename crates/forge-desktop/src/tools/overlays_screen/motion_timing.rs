@@ -19,7 +19,7 @@ use gpui::{AnyElement, ClickEvent, Context, Pixels, div, prelude::*, px};
 
 use super::OverlaysView;
 use super::preview_stage::HINT_GLYPH;
-use crate::shared::option_labels::shared_option_label;
+use crate::form_kit::option_labels::shared_option_label;
 
 const LINE_TOP: Rems = design_rems(8.0);
 const LINE_GAP: Pixels = px(12.0);

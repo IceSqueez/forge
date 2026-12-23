@@ -1,4 +1,4 @@
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::Density;
 use forge_components::Spacing;
 use forge_components::design_rems;
@@ -30,7 +30,7 @@ use super::property_panel::{
     SECTION_TOP_GAP,
 };
 use super::sizing_section::with_source_box;
-use crate::shared::config_form::{
+use crate::form_kit::config_form::{
     ChoiceDropdown, ConfigField, ConfigFieldHandlers, render_config_control,
 };
 use crate::shared::repo_failure::RepoFailure;

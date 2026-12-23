@@ -1,6 +1,6 @@
 use super::cards::{add_row_button, empty_placeholder_card};
 use super::*;
-use crate::integrations::integration_switch::{category_inactive_badge, inactive_badge};
+use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge;
 use forge_components::{
@@ -71,7 +71,7 @@ fn trigger_card_title(
         palette.text_faint
     };
     let kind_label = descriptor
-        .map(crate::shared::kind_copy::trigger_name)
+        .map(crate::form_kit::kind_copy::trigger_name)
         .unwrap_or_else(|| instance.kind_id.clone());
     div()
         .min_w_0()
@@ -85,7 +85,7 @@ fn trigger_card_title(
                 .text_size(FONT_XS)
                 .flex_none()
                 .text_color(name_color)
-                .child(crate::shared::kind_copy::trigger_instance_name(
+                .child(crate::form_kit::kind_copy::trigger_instance_name(
                     &instance.name,
                     descriptor,
                 )),

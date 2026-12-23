@@ -3,7 +3,7 @@ use gpui::{Context, Entity, Subscription, prelude::*};
 use super::HotkeysScreenView;
 use super::capture::Capture;
 use crate::automation::app_shortcut_modal::{AppShortcutModal, AppShortcutModalEvent};
-use crate::automation::shortcut_overrides::ShortcutOverrides;
+use crate::binding_capture::shortcut_overrides::ShortcutOverrides;
 use crate::ui_base::actions::ShortcutEntry;
 
 pub(super) struct OpenAppModal {

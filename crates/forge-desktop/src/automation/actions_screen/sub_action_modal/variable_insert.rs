@@ -1,6 +1,6 @@
 use super::*;
 use crate::automation::globals::variant_kind_color;
-use crate::shared::config_form::{ConfigField, InputFlavor};
+use crate::form_kit::config_form::{ConfigField, InputFlavor};
 use forge_components::{
     CodeEditor, VariableEntry, VariableFormat, VariableGroup, VariablePicker, VariablePickerEvent,
     VariablePickerLabels, dropdown, ghost_button_with_icon,

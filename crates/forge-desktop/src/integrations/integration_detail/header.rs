@@ -1,7 +1,7 @@
 use super::IntegrationDetail;
+use crate::integration_presence::integration_catalog::chat_platform_of;
+use crate::integration_presence::integration_catalog::{identity_of, tint_color};
 use crate::integrations::health_text::connection_label;
-use crate::integrations::integration_catalog::chat_platform_of;
-use crate::integrations::integration_catalog::{identity_of, tint_color};
 use crate::integrations::integration_quick_actions::outline_icon_button;
 use crate::integrations::youtube_consent::{PolicyLink, youtube_consent_line};
 use crate::shared::user_text::user_text_string;

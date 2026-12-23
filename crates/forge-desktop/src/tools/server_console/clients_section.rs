@@ -2,7 +2,7 @@ use super::{
     ClientLiveness, HEADER_GLYPH, OwnedClientRow, OwnedSubscriptionChip, ServerConsoleView,
     SubscriptionChipKind,
 };
-use crate::integrations::platform_visuals::platform_color;
+use crate::integration_presence::platform_visuals::platform_color;
 use crate::ui_base::async_bridge;
 use forge_components::design_rems;
 use forge_components::{

@@ -1,0 +1,628 @@
+use forge_components::Density;
+use forge_components::FONT_MD;
+use forge_components::FONT_META;
+use forge_components::FONT_ROW;
+use forge_components::Spacing;
+use forge_components::design_rems;
+use forge_components::spacing;
+use std::sync::Arc;
+
+use forge_components::OverflowRevealingFocus;
+use forge_components::{
+    ActivePresentation, BORDER_THIN, BreadcrumbCrumb, FONT_XS, FONT_XXS, ForgePalette, Icon,
+    KeyActivated, Radius, ghost_button_with_icon, health_tile, icon, integration_inactive_badge,
+    page_frame, primary_button_with_icon, radius, scaled, tr,
+};
+use forge_platform_core::{ConnectionAffordance, IntegrationDeclaration};
+use forge_registry::ReferencingAction;
+use forge_registry::{IntegrationReferences, SubActionRegistry, TriggerRegistry};
+use forge_storage::{DataProvider, has_credentials_for};
+use forge_types::IntegrationId;
+use gpui::{
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight, Pixels,
+    Rems, SharedString, Subscription, Window, div, prelude::*, px, relative,
+};
+
+use crate::integration_presence::hub_card::card_status_badge;
+use crate::integration_presence::hub_card::hub_tile;
+use crate::integration_presence::integration_catalog::{disclaimer_of, look_of};
+use crate::integration_presence::integration_lifecycle::{CardStatus, IntegrationLifecycle};
+use crate::integration_presence::integration_references::load_references;
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
+use forge_components::grow_cell;
+use forge_host::integration_catalog::declaration_of;
+
+use crate::integration_presence::hub_crumb::hub_crumb;
+use crate::shared::integration_names::integration_name;
+use crate::ui_base::async_bridge;
+use forge_components::{PushToast, ToastKind};
+use forge_host::integrations::BuiltinObject;
+use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
+
+const BODY_PAD_V: Pixels = px(18.0);
+const BODY_PAD_H: Pixels = px(22.0);
+const HERO_PAD_H: Pixels = px(18.0);
+const HERO_MB: Rems = design_rems(14.0);
+const HERO_TILE: Rems = design_rems(48.0);
+const HERO_IDENTITY_MIN_W: Rems = design_rems(240.0);
+const HERO_TITLE: Rems = FONT_MD;
+const HERO_TITLE_MB: Rems = design_rems(2.0);
+const DISCLAIMER_ICON: Rems = design_rems(11.0);
+const DISCLAIMER_ICON_MT: Rems = design_rems(2.0);
+const DISCLAIMER_LINE_HEIGHT: f32 = 1.45;
+const DISCLAIMER_MB: Rems = design_rems(14.0);
+const PANEL_GAP: Pixels = px(12.0);
+const AFFECTED_WEIGHT: f32 = 1.4;
+const KEPT_WEIGHT: f32 = 1.0;
+const PANEL_MIN_W: Rems = design_rems(260.0);
+const PANEL_HEAD_PAD_H: Pixels = px(14.0);
+const PANEL_TITLE: Rems = FONT_ROW;
+const PANEL_TITLE_GAP: Pixels = px(7.0);
+const PANEL_TITLE_ICON: Rems = design_rems(14.0);
+const EMPTY_PAD_V: Pixels = px(18.0);
+const ROW_PAD_V: Pixels = px(7.0);
+const ROW_HINT: Rems = FONT_META;
+const ROW_CHEVRON: Rems = design_rems(13.0);
+const KEPT_PAD_TOP: Pixels = px(8.0);
+const KEPT_PAD_BOTTOM: Pixels = px(12.0);
+const KEPT_ROW_GAP: Pixels = px(8.0);
+const KEPT_ICON: Rems = design_rems(12.0);
+
+pub(crate) struct DisabledLaunch {
+    pub(crate) slot: Option<IntegrationSlot<BuiltinObject>>,
+    pub(crate) backend: Arc<dyn DataProvider>,
+    pub(crate) sub_actions: Arc<SubActionRegistry>,
+    pub(crate) triggers: Arc<TriggerRegistry>,
+    pub(crate) rt_handle: tokio::runtime::Handle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+    Credentials,
+}
+
+pub(crate) struct IntegrationDisabledView {
+    id: IntegrationId,
+    declaration: Option<IntegrationDeclaration>,
+    lifecycle: Entity<IntegrationLifecycle>,
+    launch: DisabledLaunch,
+    references: IntegrationReferences,
+    kept: Vec<Kept>,
+    _lifecycle_observer: Subscription,
+}
+
+impl EventEmitter<NavRequested> for IntegrationDisabledView {}
+
+impl IntegrationDisabledView {
+    pub(crate) fn new(
+        id: IntegrationId,
+        lifecycle: Entity<IntegrationLifecycle>,
+        launch: DisabledLaunch,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let observer = cx.observe(&lifecycle, |_, _, cx| cx.notify());
+        let mut view = Self {
+            declaration: declaration_of(&id),
+            id,
+            lifecycle,
+            launch,
+            references: IntegrationReferences::default(),
+            kept: Vec::new(),
+            _lifecycle_observer: observer,
+        };
+        view.load(cx);
+        view
+    }
+
+    fn load(&mut self, cx: &mut Context<Self>) {
+        let backend = Arc::clone(&self.launch.backend);
+        let sub_actions = Arc::clone(&self.launch.sub_actions);
+        let triggers = Arc::clone(&self.launch.triggers);
+        let id = self.id.clone();
+        let rt_handle = self.launch.rt_handle.clone();
+        let load = async move {
+            let references = match load_references(backend.as_ref(), &sub_actions, &triggers).await
+            {
+                Ok(mut all) => all.remove(&id).unwrap_or_default(),
+                Err(e) => {
+                    tracing::warn!(integration = %id, error = %e, "could not count integration references");
+                    IntegrationReferences::default()
+                }
+            };
+            let credentials = backend.credentials_repo();
+            let has_credentials = match has_credentials_for(credentials.as_ref(), &id).await {
+                Ok(present) => present,
+                Err(e) => {
+                    tracing::warn!(integration = %id, error = %e, "could not check stored credentials");
+                    false
+                }
+            };
+            (references, has_credentials)
+        };
+        crate::ui_base::async_bridge::run_async(
+            &rt_handle,
+            load,
+            |view, (references, has_credentials), cx| {
+                view.apply_loaded(references, has_credentials);
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
+    fn apply_loaded(&mut self, references: IntegrationReferences, has_credentials: bool) {
+        self.references = references;
+        self.kept = if has_credentials {
+            vec![Kept::Credentials]
+        } else {
+            Vec::new()
+        };
+    }
+
+    fn enable(&mut self, cx: &mut Context<Self>) {
+        let Some(slot) = self.launch.slot.clone() else {
+            return;
+        };
+        async_bridge::run_async(
+            &self.launch.rt_handle,
+            async move { slot.set_enabled(true).await },
+            |this, outcome, cx| this.apply_enable_outcome(outcome, cx),
+            cx,
+        );
+    }
+
+    fn apply_enable_outcome(
+        &mut self,
+        outcome: Result<LifecycleState, IntegrationStartError>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(e) = outcome {
+            tracing::warn!(integration = %self.id, error = %e, "could not enable the integration");
+            cx.push_toast(
+                ToastKind::Error,
+                tr!("integration_enable_failed", name = self.name().to_string()),
+            );
+        }
+    }
+
+    fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        cx.emit(NavRequested(screen));
+    }
+
+    fn name(&self) -> SharedString {
+        integration_name(&self.id)
+    }
+
+    fn state(&self, cx: &Context<Self>) -> LifecycleState {
+        self.lifecycle.read(cx).state_of(&self.id)
+    }
+
+    fn crumbs(&self, cx: &mut Context<Self>) -> Vec<BreadcrumbCrumb> {
+        let category = self.declaration.as_ref().map(|d| d.category);
+        vec![hub_crumb(category, cx), BreadcrumbCrumb::leaf(self.name())]
+    }
+
+    fn hero(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let density = cx.density();
+        let name = self.name();
+        let starting = matches!(
+            self.state(cx),
+            LifecycleState::Starting | LifecycleState::Stopping
+        );
+        let all =
+            ghost_button_with_icon(Icon::LayoutGrid, tr!("integration_disabled_all"), palette)
+                .on_click(
+                    "integration-disabled-all",
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.go(Screen::Integrations(None), cx)
+                    }),
+                );
+        let enable = primary_button_with_icon(
+            Icon::Power,
+            tr!("integration_disabled_enable", name = name.to_string()),
+            palette,
+        )
+        .busy(starting)
+        .on_click(
+            "integration-disabled-enable",
+            cx.listener(|this, _: &ClickEvent, _, cx| this.enable(cx)),
+        );
+        hero_card(
+            &self.id,
+            tr!("integration_disabled_title", name = name.to_string()),
+            div()
+                .text_size(FONT_XS)
+                .text_color(palette.text_muted)
+                .child(tr!("integration_disabled_lead"))
+                .into_any_element(),
+            vec![all.into_any_element(), enable.into_any_element()],
+            palette,
+            density,
+            cx,
+        )
+    }
+
+    fn disclaimer(&self, palette: &ForgePalette, density: Density, cx: &App) -> Option<AnyElement> {
+        disclaimer_block(&self.id, palette, density, cx)
+    }
+}
+
+pub(crate) fn hero_card(
+    id: &IntegrationId,
+    title: String,
+    lead: AnyElement,
+    actions: Vec<AnyElement>,
+    palette: &ForgePalette,
+    density: Density,
+    cx: &App,
+) -> AnyElement {
+    let look = look_of(id, palette);
+    let identity = div()
+        .flex_1()
+        .min_w(HERO_IDENTITY_MIN_W)
+        .flex()
+        .items_center()
+        .gap(spacing(Spacing::Md, density))
+        .child(hub_tile(
+            look.tile_glyph(),
+            look.tint,
+            true,
+            HERO_TILE,
+            palette,
+            cx,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family(cx.body_family())
+                .child(
+                    div()
+                        .mb(HERO_TITLE_MB)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(HERO_TITLE)
+                        .text_color(palette.text_primary)
+                        .child(title),
+                )
+                .child(lead),
+        );
+    div()
+        .mb(HERO_MB)
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(spacing(Spacing::Md, density))
+        .py(spacing(Spacing::Md, density))
+        .px(scaled(HERO_PAD_H, density))
+        .bg(palette.shell)
+        .border(BORDER_THIN)
+        .border_color(palette.border_regular)
+        .rounded(radius(Radius::Md))
+        .child(identity)
+        .child(
+            div()
+                .ml_auto()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .items_center()
+                .gap(spacing(Spacing::Md, density))
+                .children(actions),
+        )
+        .into_any_element()
+}
+
+pub(crate) fn disclaimer_block(
+    id: &IntegrationId,
+    palette: &ForgePalette,
+    density: Density,
+    cx: &App,
+) -> Option<AnyElement> {
+    disclaimer_line(id, palette, density, cx)
+        .map(|line| div().mb(DISCLAIMER_MB).child(line).into_any_element())
+}
+
+pub(crate) fn disclaimer_line(
+    id: &IntegrationId,
+    palette: &ForgePalette,
+    density: Density,
+    cx: &App,
+) -> Option<AnyElement> {
+    let disclaimer = disclaimer_of(id)?;
+    Some(
+        div()
+            .flex()
+            .items_start()
+            .gap(spacing(Spacing::Xs, density))
+            .font_family(cx.body_family())
+            .text_size(FONT_XXS)
+            .line_height(relative(DISCLAIMER_LINE_HEIGHT))
+            .text_color(palette.text_muted)
+            .child(div().mt(DISCLAIMER_ICON_MT).child(icon(
+                Icon::AlertTriangle,
+                DISCLAIMER_ICON,
+                palette.warning,
+            )))
+            .child(div().flex_1().min_w_0().child(tr!(disclaimer.full_key)))
+            .into_any_element(),
+    )
+}
+
+impl IntegrationDisabledView {
+    fn affected(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let density = cx.density();
+        let name = self.name();
+        let total = self.references.total();
+        let head = panel_head(palette, density)
+            .justify_between()
+            .child(panel_title(
+                Icon::AlertTriangle,
+                palette.warning,
+                tr!("integration_disabled_affected"),
+                palette,
+                density,
+                cx,
+            ))
+            .child(
+                div()
+                    .font_family(cx.mono_family())
+                    .text_size(FONT_XXS)
+                    .text_color(palette.text_faint)
+                    .child(SharedString::from(total.to_string())),
+            );
+        let body = if total == 0 {
+            empty_line(
+                tr!("integration_disabled_unused", name = name.to_string()),
+                palette,
+                density,
+                cx,
+            )
+            .py(scaled(EMPTY_PAD_V, density))
+            .into_any_element()
+        } else {
+            let mut rows = div().py(spacing(Spacing::Xs, density)).flex().flex_col();
+            for (index, action) in self.references.actions.iter().enumerate() {
+                rows = rows.child(self.affected_action_row(index, action, palette, density, cx));
+            }
+            if self.references.triggers > 0 {
+                rows = rows.child(self.affected_triggers_row(palette, density, cx));
+            }
+            rows.into_any_element()
+        };
+        panel(palette).child(head).child(body).into_any_element()
+    }
+
+    fn affected_action_row(
+        &self,
+        index: usize,
+        action: &ReferencingAction,
+        palette: &ForgePalette,
+        density: Density,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        affected_row(
+            ElementId::NamedInteger("integration-disabled-action".into(), index as u64),
+            palette,
+            density,
+        )
+        .child(health_tile(Icon::PlugOff, palette.warning))
+        .child(
+            div()
+                .flex_none()
+                .font_family(cx.mono_family())
+                .text_size(FONT_XS)
+                .text_color(palette.text_primary)
+                .child(SharedString::from(action.name.clone())),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_family(cx.body_family())
+                .text_size(ROW_HINT)
+                .text_color(palette.text_faint)
+                .child(tr!(
+                    "integration_disabled_steps_fail",
+                    name = self.name().to_string()
+                )),
+        )
+        .child(icon(Icon::ChevronRight, ROW_CHEVRON, palette.text_faint))
+        .key_activated(palette.text_primary)
+        .on_click({
+            let action_id = action.id;
+            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.go(Screen::Actions(Some(action_id)), cx)
+            })
+        })
+    }
+
+    fn affected_triggers_row(
+        &self,
+        palette: &ForgePalette,
+        density: Density,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        affected_row("integration-disabled-triggers".into(), palette, density)
+            .child(integration_inactive_badge(
+                tr!("integration_inactive_short"),
+                palette,
+                density,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(cx.body_family())
+                    .text_size(FONT_XS)
+                    .text_color(palette.text_secondary)
+                    .child(tr!(
+                        "integration_disabled_triggers_idle",
+                        count = i64::try_from(self.references.triggers).unwrap_or(i64::MAX)
+                    )),
+            )
+            .child(icon(Icon::ChevronRight, ROW_CHEVRON, palette.text_faint))
+            .key_activated(palette.text_primary)
+            .on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| this.go(Screen::Triggers(None), cx)),
+            )
+    }
+
+    fn kept_panel(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
+        let head = panel_head(palette, density).child(panel_title(
+            Icon::Lock,
+            palette.success,
+            tr!("integration_disabled_kept"),
+            palette,
+            density,
+            cx,
+        ));
+        let mut body = div()
+            .pt(scaled(KEPT_PAD_TOP, density))
+            .pb(scaled(KEPT_PAD_BOTTOM, density))
+            .px(scaled(PANEL_HEAD_PAD_H, density))
+            .flex()
+            .flex_col()
+            .gap(spacing(Spacing::Xs, density));
+        if self.kept.is_empty() {
+            body = body.child(empty_line(
+                tr!("integration_disabled_nothing_kept"),
+                palette,
+                density,
+                cx,
+            ));
+        }
+        for kept in &self.kept {
+            let label = match kept {
+                Kept::Credentials => match self.declaration.as_ref().map(|d| d.connection) {
+                    Some(ConnectionAffordance::Connectable) => tr!("integration_kept_sign_in"),
+                    _ => tr!("integration_kept_credentials"),
+                },
+            };
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(scaled(KEPT_ROW_GAP, density))
+                    .font_family(cx.body_family())
+                    .text_size(FONT_XS)
+                    .text_color(palette.text_secondary)
+                    .child(icon(Icon::Check, KEPT_ICON, palette.success))
+                    .child(label),
+            );
+        }
+        panel(palette).child(head).child(body).into_any_element()
+    }
+}
+
+fn panel(palette: &ForgePalette) -> gpui::Div {
+    div()
+        .w_full()
+        .flex()
+        .h_full()
+        .flex_col()
+        .bg(palette.elevated)
+        .border(BORDER_THIN)
+        .border_color(palette.border_regular)
+        .rounded(radius(Radius::Md))
+        .overflow_hidden()
+}
+
+fn panel_head(palette: &ForgePalette, density: Density) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .py(spacing(Spacing::Sm, density))
+        .px(scaled(PANEL_HEAD_PAD_H, density))
+        .border_b(BORDER_THIN)
+        .border_color(palette.border_regular)
+}
+
+fn panel_title(
+    glyph: Icon,
+    tint: gpui::Rgba,
+    label: String,
+    palette: &ForgePalette,
+    density: Density,
+    cx: &App,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(scaled(PANEL_TITLE_GAP, density))
+        .font_family(cx.body_family())
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(PANEL_TITLE)
+        .text_color(palette.text_primary)
+        .child(icon(glyph, PANEL_TITLE_ICON, tint))
+        .child(label)
+}
+
+fn empty_line(text: String, palette: &ForgePalette, density: Density, cx: &App) -> gpui::Div {
+    div()
+        .px(scaled(PANEL_HEAD_PAD_H, density))
+        .font_family(cx.body_family())
+        .text_size(FONT_XS)
+        .italic()
+        .text_color(palette.text_faint)
+        .child(text)
+}
+
+fn affected_row(
+    id: ElementId,
+    palette: &ForgePalette,
+    density: Density,
+) -> gpui::Stateful<gpui::Div> {
+    let hover = palette.surface_overlay;
+    div()
+        .debug_selector(|| id.to_string())
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(spacing(Spacing::Sm, density))
+        .py(scaled(ROW_PAD_V, density))
+        .px(scaled(PANEL_HEAD_PAD_H, density))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+}
+
+impl Render for IntegrationDisabledView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let density = cx.density();
+        let palette = cx.palette();
+        let status =
+            CardStatus::resolve(&self.state(cx), ConnectionAffordance::Connectionless, false);
+        let badge = card_status_badge(&status, &palette, density, cx);
+
+        let panels = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .gap(scaled(PANEL_GAP, density))
+            .child(grow_cell(self.affected(&palette, cx), AFFECTED_WEIGHT).min_w(PANEL_MIN_W))
+            .child(
+                grow_cell(self.kept_panel(&palette, density, cx), KEPT_WEIGHT).min_w(PANEL_MIN_W),
+            );
+
+        let body = div()
+            .id("integration-disabled-scroll")
+            .flex_1()
+            .overflow_y_revealing_focus()
+            .bg(palette.base)
+            .child(
+                div()
+                    .w_full()
+                    .py(scaled(BODY_PAD_V, density))
+                    .px(scaled(BODY_PAD_H, density))
+                    .child(self.hero(&palette, cx))
+                    .children(self.disclaimer(&palette, density, cx))
+                    .child(panels),
+            );
+
+        let crumbs = self.crumbs(cx);
+        page_frame(crumbs, &palette).header_right(badge).body(body)
+    }
+}

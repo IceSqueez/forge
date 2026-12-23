@@ -18,11 +18,13 @@ use gpui::{
 use time::OffsetDateTime;
 
 use crate::app::runtime_event::{self, RuntimeEvent};
-use crate::automation::combo_capture::ComboCapture;
-use crate::automation::combo_conflict::{ClipKey, clip_keys, combo_holder};
 use crate::automation::hotkey_failure::hotkey_failure;
-use crate::automation::shortcut_overrides::{ShortcutOverrides, load_overrides, save_overrides};
-use crate::integrations::hub_crumb::hub_crumb;
+use crate::binding_capture::combo_capture::ComboCapture;
+use crate::binding_capture::combo_conflict::{ClipKey, clip_keys, combo_holder};
+use crate::binding_capture::shortcut_overrides::{
+    ShortcutOverrides, load_overrides, save_overrides,
+};
+use crate::integration_presence::hub_crumb::hub_crumb;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::actions::SHORTCUTS;
 use crate::ui_base::async_bridge::{

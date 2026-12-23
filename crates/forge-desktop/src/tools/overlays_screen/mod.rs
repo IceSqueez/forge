@@ -15,8 +15,7 @@ mod event_wiring;
 mod form_link;
 mod form_modal;
 mod hide_timing;
-pub(crate) mod icon_choice;
-pub(crate) mod icon_picker_host;
+mod icon_hosting;
 mod kind_visuals;
 mod latest_section;
 mod look_change;
@@ -63,8 +62,8 @@ use gpui::{
     px,
 };
 
-use crate::integrations::hub_crumb::{core_category, hub_crumb};
-use crate::shared::picker_favorites::StoredFavorites;
+use crate::form_kit::picker_favorites::StoredFavorites;
+use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::navigable_list::ListCursor;
 use crate::ui_base::navigation::NavRequested;
@@ -72,14 +71,14 @@ use crate::ui_base::navigation::Screen;
 use forge_components::PushToast;
 use forge_host::audio_router::AudioRouter;
 
+use crate::form_kit::icon_choice::ICON_FAVORITES;
+use crate::form_kit::icon_picker_host::IconPickerHost;
 use catalog::MediaCatalog;
 use code_pane::{CodeServices, OverlayCodeEditor};
 use delete_prompt::PendingDelete;
 use editor_state::EditorState;
 use event_wiring::{EventWiringView, LinkedRunHost, LinkedRunLaunch, WiringLaunch};
 use form_link::OpenForm;
-use icon_choice::ICON_FAVORITES;
-use icon_picker_host::IconPickerHost;
 use kind_visuals::{KindVisuals, kind_visuals};
 use latest_section::LatestSource;
 use preview_stage::StageState;

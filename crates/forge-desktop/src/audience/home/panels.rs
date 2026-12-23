@@ -1,5 +1,5 @@
 use super::*;
-use crate::integrations::integration_catalog::{connection_strip_mark, tint_color};
+use crate::integration_presence::integration_catalog::{connection_strip_mark, tint_color};
 use forge_components::ActivePresentation;
 use forge_components::design_rems;
 use forge_types::IntegrationId;

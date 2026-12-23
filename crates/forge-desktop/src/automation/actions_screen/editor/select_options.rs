@@ -1,8 +1,8 @@
 use super::*;
-use crate::audio::engine_voice_choices::engine_voice_options;
-use crate::shared::config_form::dependent_options_key;
-use crate::shared::donation_provider_choices::donation_provider_options;
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::config_form::dependent_options_key;
+use crate::form_kit::donation_provider_choices::donation_provider_options;
+use crate::form_kit::engine_voice_choices::engine_voice_options;
+use crate::form_kit::option_choices::ChoiceOption;
 use crate::ui_base::async_bridge;
 use forge_components::tr;
 use forge_host::integration_catalog::declaration_of;

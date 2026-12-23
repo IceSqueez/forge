@@ -1,7 +1,7 @@
 use forge_registry::{ConfigProblem, ConfigReason, FormField};
 use forge_types::{MessageArg, VerbatimText};
 
-use crate::shared::config_field_label::form_field_label;
+use crate::form_kit::config_field_label::form_field_label;
 use crate::shared::user_text::resolve_message;
 
 const FIELD_NAME_JOINER: &str = ", ";

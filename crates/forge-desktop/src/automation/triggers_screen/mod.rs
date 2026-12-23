@@ -1,8 +1,8 @@
 use crate::automation::actions_screen::config_problem_text::config_problem_text;
-use crate::integrations::integration_catalog::{catalog_text, tint_color};
-use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch};
-use crate::shared::config_form::{CollectionChoices, ConfigField};
-use crate::shared::picker_favorites::{StoredFavorites, TRIGGER_FAVORITES};
+use crate::form_kit::config_form::{CollectionChoices, ConfigField};
+use crate::form_kit::picker_favorites::{StoredFavorites, TRIGGER_FAVORITES};
+use crate::integration_presence::integration_catalog::{catalog_text, tint_color};
+use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{KeyedSnapshotWriters, Loadable, WriteOutcome};
 use crate::ui_base::navigation::NavRequested;
@@ -165,7 +165,7 @@ pub(crate) fn platform_dot_color(
 pub(crate) fn platform_kind_line(kind_id: &str, registry: &TriggerRegistry) -> String {
     let kind = registry
         .get(kind_id)
-        .map(crate::shared::kind_copy::trigger_name)
+        .map(crate::form_kit::kind_copy::trigger_name)
         .unwrap_or_else(|| kind_id.to_owned());
     match Platform::from_kind_id(kind_id, registry) {
         Some(platform) => {

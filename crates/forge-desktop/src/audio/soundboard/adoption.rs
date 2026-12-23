@@ -15,7 +15,7 @@ use gpui::{AnyElement, ClickEvent, Context, SharedString, div, prelude::*};
 use super::footer::{FOOTER_FS, FOOTER_PAD_X, FOOTER_PAD_Y, FooterEvent, SoundboardFooter};
 use super::pad::LOOP_ICON;
 use super::pads::{PadsEvent, SoundClip, SoundboardPads};
-use crate::audio::clip_messages::{failure_message, refusal_message};
+use crate::form_kit::clip_messages::{failure_message, refusal_message};
 use crate::ui_base::async_bridge;
 
 const ADOPT_SUMMARY_SEPARATOR: &str = " · ";

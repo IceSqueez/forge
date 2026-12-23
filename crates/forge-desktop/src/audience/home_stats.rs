@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use crate::integrations::platform_visuals::platform_color;
+use crate::integration_presence::platform_visuals::platform_color;
 use forge_components::{ForgePalette, fmt_number, fmt_uptime, tr};
 use forge_events::{Event, EventSource};
 use forge_obs::ObsStreamStats;
@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 
 use crate::app::runtime_event::RuntimeEvent;
 use crate::audience::event_log::EventLog;
-use crate::integrations::integration_catalog::connection_roster;
+use crate::integration_presence::integration_catalog::connection_roster;
 
 const NO_DATA: &str = "-";
 

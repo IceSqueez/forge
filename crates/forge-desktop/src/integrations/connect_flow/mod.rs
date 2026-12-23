@@ -1,4 +1,4 @@
-use crate::integrations::platform_visuals::{platform_color, platform_letter};
+use crate::integration_presence::platform_visuals::{platform_color, platform_letter};
 use forge_components::design_rems;
 use gpui::Rems;
 mod device_code;

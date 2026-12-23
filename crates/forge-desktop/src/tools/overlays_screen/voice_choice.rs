@@ -1,4 +1,4 @@
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::tr;
 
 const DEFAULT_VOICE: &str = "";

@@ -1,8 +1,8 @@
 use super::step_validation::StepRejection;
 use super::*;
 use crate::automation::actions_screen::editor::StepGroup;
-use crate::shared::config_form::{ConfigField, dependent_options, field_entries};
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::config_form::{ConfigField, dependent_options, field_entries};
+use crate::form_kit::option_choices::ChoiceOption;
 use build::{FieldBuildContext, build_step_meta_inputs, push_form_fields};
 use datetime_picker::DateTimePickerForm;
 use field::select_entries;
@@ -217,7 +217,7 @@ impl EditSubActionForm {
             {
                 let sibling = values
                     .get(&dependency.depends_on)
-                    .map(crate::shared::config_text::editable_line)
+                    .map(crate::form_kit::config_text::editable_line)
                     .unwrap_or_default();
                 *opts = dependent_options(options, &dependency.options_prefix, &sibling);
             }

@@ -1,7 +1,7 @@
 use super::PlatformFilter;
 use super::timeline::ChatTimeline;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage};
-use crate::integrations::platform_visuals::platform_color;
+use crate::integration_presence::platform_visuals::platform_color;
 use forge_components::{ForgePalette, InputEvent, TextInput, hash_accent};
 use forge_events::PlatformDataErased;
 use forge_types::is_bot_account;

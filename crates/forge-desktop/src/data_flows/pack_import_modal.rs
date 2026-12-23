@@ -14,8 +14,8 @@ use gpui::{
     Window, div, prelude::*, px, relative,
 };
 
+use crate::form_kit::kind_copy::listed_step_name;
 use crate::shared::integration_names::integration_name;
-use crate::shared::kind_copy::listed_step_name;
 
 const PREVIEW_H: Rems = design_rems(440.0);
 const NOTICE_TINT_ALPHA: f32 = 0.08;

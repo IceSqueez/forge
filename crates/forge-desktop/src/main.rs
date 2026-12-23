@@ -4,9 +4,13 @@ mod app;
 mod audience;
 mod audio;
 mod automation;
+mod binding_capture;
 mod data_flows;
+mod form_kit;
+mod integration_presence;
 mod integrations;
 mod preferences;
+mod run_kit;
 mod shared;
 #[cfg(test)]
 mod test_support;

@@ -6,7 +6,7 @@ use crate::app::shell::AppShell;
 use crate::app::sidebar::SidebarNav;
 use crate::app::titlebar::TitleBar;
 use crate::audience::event_loss::EventLoss;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::ui_base::awake_state::AwakeState;
 use crate::ui_base::navigation::Screen;

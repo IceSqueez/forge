@@ -1,0 +1,150 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use forge_platform_core::{
+    BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, ConnectionState, DetailSection,
+    HeaderAction, HealthMetric, HealthMetricId, HealthStream, HealthText, HealthValue, QuickAction,
+    QuickActions,
+};
+use forge_types::{IntegrationId, MessageCode, UserText, VerbatimText};
+
+use forge_host::integration_catalog::declaration_of;
+use forge_host::integrations::BuiltinObject;
+
+const MISSING_VALUE: &str = "-";
+
+const DESKTOP_NAMESPACE: &str = "desktop";
+const STATUS_METRIC: HealthMetricId =
+    HealthMetricId::new(MessageCode::from_static(DESKTOP_NAMESPACE, "health_status"));
+const UPTIME_METRIC: HealthMetricId =
+    HealthMetricId::new(MessageCode::from_static(DESKTOP_NAMESPACE, "health_uptime"));
+const ENDPOINT_METRIC: HealthMetricId = HealthMetricId::new(MessageCode::from_static(
+    DESKTOP_NAMESPACE,
+    "health_endpoint",
+));
+const VERSION_METRIC: HealthMetricId = HealthMetricId::new(MessageCode::from_static(
+    DESKTOP_NAMESPACE,
+    "health_version",
+));
+
+struct UnavailableStatus {
+    id: IntegrationId,
+    display_name: String,
+}
+
+impl BuiltinStatus for UnavailableStatus {
+    fn id(&self) -> &IntegrationId {
+        &self.id
+    }
+    fn display_name(&self) -> &str {
+        &self.display_name
+    }
+    fn version(&self) -> Option<String> {
+        None
+    }
+    fn connection(&self) -> ConnectionState {
+        ConnectionState::Disconnected
+    }
+    fn uptime(&self) -> Option<Duration> {
+        None
+    }
+    fn endpoint(&self) -> Option<UserText> {
+        None
+    }
+    fn capability_flags(&self) -> CapabilityFlags {
+        CapabilityFlags {
+            limited: false,
+            label: None,
+        }
+    }
+    fn header_actions(&self) -> Vec<HeaderAction> {
+        Vec::new()
+    }
+
+    fn credential_state(&self) -> forge_platform_core::CredentialState {
+        forge_platform_core::CredentialState::Valid
+    }
+
+    fn status_revisions(&self) -> Option<forge_platform_core::CollectionRevisions> {
+        None
+    }
+}
+
+struct UnavailableHealth;
+
+impl BuiltinHealth for UnavailableHealth {
+    fn metrics(&self) -> [HealthMetric; 4] {
+        [
+            HealthMetric {
+                id: STATUS_METRIC,
+                value: HealthValue::Status {
+                    label: HealthText::Connection(ConnectionState::Disconnected),
+                    active: false,
+                    detail: None,
+                },
+            },
+            blank_metric(UPTIME_METRIC),
+            blank_metric(ENDPOINT_METRIC),
+            blank_metric(VERSION_METRIC),
+        ]
+    }
+
+    fn stream(&self) -> HealthStream {
+        Box::pin(futures_util::stream::empty())
+    }
+}
+
+struct UnavailableContent;
+
+impl BuiltinContent for UnavailableContent {
+    fn sections(&self) -> Vec<DetailSection> {
+        Vec::new()
+    }
+
+    fn content_revisions(&self) -> Option<forge_platform_core::CollectionRevisions> {
+        None
+    }
+}
+
+struct UnavailableQuickActions;
+
+impl QuickActions for UnavailableQuickActions {
+    fn actions(&self) -> Vec<QuickAction> {
+        Vec::new()
+    }
+}
+
+fn blank_metric(id: HealthMetricId) -> HealthMetric {
+    HealthMetric {
+        id,
+        value: HealthValue::Text {
+            primary: HealthText::Text(UserText::Verbatim(VerbatimText::new(MISSING_VALUE))),
+            secondary: None,
+        },
+    }
+}
+
+fn display_name_of(id: &IntegrationId) -> String {
+    declaration_of(id).map_or_else(
+        || id.to_string(),
+        |declaration| declaration.brand_name.to_owned(),
+    )
+}
+
+pub(crate) fn unavailable_builtin(id: &IntegrationId) -> BuiltinObject {
+    BuiltinObject {
+        status: Arc::new(UnavailableStatus {
+            id: id.clone(),
+            display_name: display_name_of(id),
+        }),
+        health: Arc::new(UnavailableHealth),
+        content: Arc::new(UnavailableContent),
+        quick: Arc::new(UnavailableQuickActions),
+        control: None,
+        collections: None,
+        option_source: None,
+        current_values: None,
+        follow: None,
+        ban_list: None,
+    }
+}

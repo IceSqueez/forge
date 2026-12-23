@@ -27,7 +27,7 @@ use super::platform_gate::platform_is_running;
 use super::viewer_actions::ViewerTarget;
 use crate::audience::chat_author::{AuthorHandle, AuthorKey};
 use crate::audience::chat_feed::ChatFeed;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::async_bridge::{self, EventBatch};
 
 const STATUS_READ_DEADLINE: Duration = Duration::from_secs(30);

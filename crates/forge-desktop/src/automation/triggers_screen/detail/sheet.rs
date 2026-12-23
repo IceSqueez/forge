@@ -1,5 +1,5 @@
 use super::*;
-use crate::integrations::integration_switch::{category_inactive_badge, inactive_badge};
+use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
 use forge_components::FONT_SM;
 use forge_components::OverflowRevealingFocus;
 use forge_components::ROW_OFF_OPACITY;

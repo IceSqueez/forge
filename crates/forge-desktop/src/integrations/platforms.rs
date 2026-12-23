@@ -5,7 +5,7 @@ use forge_types::IntegrationId;
 use gpui::{App, Entity};
 
 use crate::app::runtime_event::RuntimeEvent;
-use crate::integrations::integration_catalog::connection_roster;
+use crate::integration_presence::integration_catalog::connection_roster;
 use forge_host::integrations::BuiltinRegistry;
 
 pub(crate) struct PlatformConnectivity {

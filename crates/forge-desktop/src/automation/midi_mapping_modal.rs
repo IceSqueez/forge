@@ -21,10 +21,10 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::automation::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
 use crate::automation::midi_signal::{
     MIDI_CHANNELS, MidiSignal, kind_label, selector_key, shown_channel, stored_channel,
 };
+use crate::run_kit::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
 use forge_midi::vocabulary::event_kinds::SIGNAL_KINDS;
 
 const MODAL_W: Rems = design_rems(520.0);

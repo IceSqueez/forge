@@ -12,9 +12,9 @@ use gpui::{AnyElement, ClickEvent, Context, Keystroke, Pixels, Rems, div, prelud
 
 use super::HotkeysScreenView;
 use super::conflict::ConflictPrompt;
-use crate::automation::combo_capture::{CapturedKey, captured_key, warn_if_typing_key};
-use crate::automation::combo_conflict::{Claimant, holder_of_combo};
-use crate::automation::shortcut_overrides::ChordVerdict;
+use crate::binding_capture::combo_capture::{CapturedKey, captured_key, warn_if_typing_key};
+use crate::binding_capture::combo_conflict::{Claimant, holder_of_combo};
+use crate::binding_capture::shortcut_overrides::ChordVerdict;
 use crate::ui_base::actions::shortcut_entry;
 use forge_components::PushToast;
 

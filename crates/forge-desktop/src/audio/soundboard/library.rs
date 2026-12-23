@@ -16,7 +16,7 @@ use super::categories::{category_color, category_glyph};
 use super::labels::section_label;
 use super::pad::{PAD_GLYPH, pad_grid};
 use super::{SMALL_GLYPH, SoundboardHandles};
-use crate::audio::clip_messages::failure_message;
+use crate::form_kit::clip_messages::failure_message;
 use crate::ui_base::async_bridge;
 
 const SUBLABEL_MT: gpui::Pixels = px(3.0);

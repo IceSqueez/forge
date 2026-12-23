@@ -20,14 +20,14 @@ use crate::audio::soundboard::hotkeys_notice::hotkeys_integration;
 use crate::audio::soundboard::{
     audio_dialog_extensions, category_color, category_label, field_lite_label,
 };
-use crate::automation::combo_capture::{
+use crate::binding_capture::combo_capture::{
     CapturedKey, ComboCapture, captured_key, warn_if_typing_key,
 };
-use crate::automation::combo_conflict::{
+use crate::binding_capture::combo_conflict::{
     Claimant, ComboHolder, ComboHolders, ConflictChoices, conflict_prompt,
 };
-use crate::automation::hotkey_action_modal::keycaps;
-use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch};
+use crate::binding_capture::keycaps::keycaps;
+use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
 use crate::shared::integration_names::integration_name;
 use crate::ui_base::async_bridge;
 use forge_soundboard::SoundCategory;

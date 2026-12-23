@@ -14,7 +14,7 @@ use super::row_style::{
     ACCENT_DOT, ARROW_GLYPH, KEYCAPS_MIN_W, ROW_GAP, ROW_PAD_H, ROW_PAD_V, SCOPE_BADGE_FS,
     TARGET_FS,
 };
-use crate::automation::hotkey_action_modal::keycaps;
+use crate::binding_capture::keycaps::keycaps;
 use crate::ui_base::actions::{ShortcutEntry, chord_caps};
 
 const UNBOUND_FS: Rems = FONT_LABEL;

@@ -1,0 +1,278 @@
+use forge_components::OverflowRevealingFocus;
+use forge_components::Spacing;
+use forge_components::design_rems;
+use forge_components::spacing;
+use forge_components::{
+    ActivePresentation, BreadcrumbCrumb, FONT_XS, ForgePalette, Icon, ToastKind,
+    ghost_button_with_icon, icon, page_frame, primary_button_with_icon, scaled, tr,
+};
+use forge_platform_core::{ConnectionAffordance, IntegrationDeclaration};
+use forge_types::IntegrationId;
+use gpui::Rems;
+use gpui::{
+    AnyElement, ClickEvent, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
+    Window, div, prelude::*, px, relative,
+};
+
+use crate::integration_presence::hub_card::card_status_badge;
+use crate::integration_presence::hub_crumb::hub_crumb;
+use crate::integration_presence::integration_disabled::{disclaimer_block, hero_card};
+use crate::integration_presence::integration_lifecycle::{CardStatus, IntegrationLifecycle};
+use crate::shared::integration_names::integration_name;
+use crate::ui_base::async_bridge;
+use crate::ui_base::navigation::NavRequested;
+use crate::ui_base::navigation::Screen;
+use crate::ui_base::start_failure::{StartRemedy, start_failure_text};
+use forge_components::PushToast;
+use forge_host::integration_catalog::declaration_of;
+use forge_host::integrations::BuiltinObject;
+use forge_runtime::{IntegrationSlot, IntegrationStartError, LifecycleState};
+
+const BODY_PAD_V: Pixels = px(18.0);
+const BODY_PAD_H: Pixels = px(22.0);
+const REASON_ICON: Rems = design_rems(12.0);
+const REASON_ICON_MT: Rems = design_rems(2.0);
+const REASON_LINE_HEIGHT: f32 = 1.45;
+
+pub(crate) struct IntegrationFailedView {
+    id: IntegrationId,
+    declaration: Option<IntegrationDeclaration>,
+    lifecycle: Entity<IntegrationLifecycle>,
+    slot: Option<IntegrationSlot<BuiltinObject>>,
+    rt_handle: tokio::runtime::Handle,
+    _lifecycle_observer: Subscription,
+}
+
+pub(crate) struct LiveDetailRequested(pub(crate) IntegrationId);
+
+impl EventEmitter<NavRequested> for IntegrationFailedView {}
+
+impl EventEmitter<LiveDetailRequested> for IntegrationFailedView {}
+
+impl IntegrationFailedView {
+    pub(crate) fn new(
+        id: IntegrationId,
+        lifecycle: Entity<IntegrationLifecycle>,
+        slot: Option<IntegrationSlot<BuiltinObject>>,
+        rt_handle: tokio::runtime::Handle,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let observer = cx.observe(&lifecycle, |_, _, cx| cx.notify());
+        Self {
+            declaration: declaration_of(&id),
+            id,
+            lifecycle,
+            slot,
+            rt_handle,
+            _lifecycle_observer: observer,
+        }
+    }
+
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(slot) = self.slot.clone() else {
+            return;
+        };
+        async_bridge::run_async(
+            &self.rt_handle,
+            async move { slot.set_enabled(true).await },
+            |this, outcome, cx| this.apply_retry_outcome(outcome, cx),
+            cx,
+        );
+    }
+
+    fn apply_retry_outcome(
+        &mut self,
+        outcome: Result<LifecycleState, IntegrationStartError>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(e) = outcome {
+            tracing::warn!(integration = %self.id, error = %e, "could not restart the integration");
+            cx.push_toast(
+                ToastKind::Error,
+                tr!("integration_retry_failed", name = self.name().to_string()),
+            );
+        }
+    }
+
+    fn open_live_detail(&mut self, cx: &mut Context<Self>) {
+        cx.emit(LiveDetailRequested(self.id.clone()));
+    }
+
+    fn offers_sign_in(&self) -> bool {
+        self.declaration
+            .as_ref()
+            .is_some_and(|d| d.connection == ConnectionAffordance::Connectable)
+    }
+
+    fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        cx.emit(NavRequested(screen));
+    }
+
+    fn name(&self) -> SharedString {
+        integration_name(&self.id)
+    }
+
+    fn state(&self, cx: &Context<Self>) -> LifecycleState {
+        self.lifecycle.read(cx).state_of(&self.id)
+    }
+
+    fn failure(&self, cx: &Context<Self>) -> Option<IntegrationStartError> {
+        match self.state(cx) {
+            LifecycleState::Failed(error) => Some(error),
+            _ => None,
+        }
+    }
+
+    fn crumbs(&self, cx: &mut Context<Self>) -> Vec<BreadcrumbCrumb> {
+        let category = self.declaration.as_ref().map(|d| d.category);
+        vec![hub_crumb(category, cx), BreadcrumbCrumb::leaf(self.name())]
+    }
+
+    fn lead(&self, palette: &ForgePalette, cx: &Context<Self>) -> AnyElement {
+        let density = cx.density();
+        let (reason, detail) = match self.failure(cx) {
+            Some(error) => {
+                let text = start_failure_text(&error);
+                (text.primary, text.secondary)
+            }
+            None => (tr!("integration_failed_retrying"), None),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .text_size(FONT_XS)
+                    .text_color(palette.text_muted)
+                    .child(tr!("integration_failed_lead")),
+            )
+            .child(
+                div()
+                    .mt(spacing(Spacing::Xs, density))
+                    .flex()
+                    .items_start()
+                    .gap(spacing(Spacing::Xs, density))
+                    .child(div().mt(REASON_ICON_MT).child(icon(
+                        Icon::AlertCircle,
+                        REASON_ICON,
+                        palette.danger,
+                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(cx.mono_family())
+                            .text_size(FONT_XS)
+                            .line_height(relative(REASON_LINE_HEIGHT))
+                            .text_color(palette.danger)
+                            .child(reason),
+                    ),
+            )
+            .children(detail.map(|detail| {
+                div()
+                    .mt(spacing(Spacing::Xs, density))
+                    .font_family(cx.mono_family())
+                    .text_size(FONT_XS)
+                    .line_height(relative(REASON_LINE_HEIGHT))
+                    .text_color(palette.text_muted)
+                    .child(detail)
+            }))
+            .into_any_element()
+    }
+
+    fn hero(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> AnyElement {
+        let density = cx.density();
+        let busy = matches!(
+            self.state(cx),
+            LifecycleState::Starting | LifecycleState::Stopping
+        );
+        let all =
+            ghost_button_with_icon(Icon::LayoutGrid, tr!("integration_disabled_all"), palette)
+                .on_click(
+                    "integration-failed-all",
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.go(Screen::Integrations(None), cx)
+                    }),
+                );
+        let remedy = self
+            .failure(cx)
+            .map_or(StartRemedy::Retry, |error| StartRemedy::of(&error));
+        let mut actions = vec![all.into_any_element()];
+        if remedy.opens_detail() {
+            actions.push(
+                ghost_button_with_icon(Icon::Refresh, tr!("integration_retry"), palette)
+                    .on_click(
+                        "integration-failed-retry",
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.retry(cx)),
+                    )
+                    .into_any_element(),
+            );
+            actions.push(
+                primary_button_with_icon(remedy.icon(), remedy.label(), palette)
+                    .busy(busy)
+                    .on_click(
+                        "integration-failed-remedy",
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_live_detail(cx)),
+                    )
+                    .into_any_element(),
+            );
+        } else {
+            if self.offers_sign_in() {
+                actions.push(
+                    ghost_button_with_icon(Icon::Plug, tr!("integration_failed_sign_in"), palette)
+                        .on_click(
+                            "integration-failed-sign-in",
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.open_live_detail(cx)),
+                        )
+                        .into_any_element(),
+                );
+            }
+            actions.push(
+                primary_button_with_icon(Icon::Refresh, tr!("integration_retry"), palette)
+                    .busy(busy)
+                    .on_click(
+                        "integration-failed-retry",
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.retry(cx)),
+                    )
+                    .into_any_element(),
+            );
+        }
+        hero_card(
+            &self.id,
+            tr!("integration_failed_title", name = self.name().to_string()),
+            self.lead(palette, cx),
+            actions,
+            palette,
+            density,
+            cx,
+        )
+    }
+}
+
+impl Render for IntegrationFailedView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let density = cx.density();
+        let palette = cx.palette();
+        let status =
+            CardStatus::resolve(&self.state(cx), ConnectionAffordance::Connectionless, false);
+        let badge = card_status_badge(&status, &palette, density, cx);
+
+        let body = div()
+            .id("integration-failed-scroll")
+            .flex_1()
+            .overflow_y_revealing_focus()
+            .bg(palette.base)
+            .child(
+                div()
+                    .w_full()
+                    .py(scaled(BODY_PAD_V, density))
+                    .px(scaled(BODY_PAD_H, density))
+                    .font_family(cx.body_family())
+                    .child(self.hero(&palette, cx))
+                    .children(disclaimer_block(&self.id, &palette, density, cx)),
+            );
+
+        let crumbs = self.crumbs(cx);
+        page_frame(crumbs, &palette).header_right(badge).body(body)
+    }
+}

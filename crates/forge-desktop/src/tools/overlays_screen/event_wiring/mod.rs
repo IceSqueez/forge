@@ -26,7 +26,7 @@ use gpui::{
     App, Context, Entity, EventEmitter, SharedString, Subscription, Window, div, prelude::*,
 };
 
-use crate::shared::picker_favorites::{
+use crate::form_kit::picker_favorites::{
     StoredFavorites, TRIGGER_FAVORITES, bind_picker, follow_picker_event,
 };
 use crate::shared::repo_failure::RepoFailure;
@@ -354,7 +354,8 @@ impl EventWiringView {
             return;
         };
         let trigger = self.handles.triggers.get(&kind_id);
-        let label = trigger.map_or_else(|| kind_id.clone(), crate::shared::kind_copy::trigger_name);
+        let label =
+            trigger.map_or_else(|| kind_id.clone(), crate::form_kit::kind_copy::trigger_name);
         let action_name = trigger
             .map(|trigger| plan::default_action_name(&definition, trigger))
             .unwrap_or_default();

@@ -1,5 +1,5 @@
 use super::IntegrationDetail;
-use crate::integrations::integration_catalog::chat_platform_of;
+use crate::integration_presence::integration_catalog::chat_platform_of;
 use crate::shared::user_text::resolve_message;
 use forge_components::{
     ActivePresentation, BORDER_THIN, CTA_HOVER_ALPHA, ConfirmTone, Density, FONT_SM, FONT_XS,

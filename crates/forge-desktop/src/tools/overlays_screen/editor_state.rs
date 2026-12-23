@@ -1,4 +1,4 @@
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::option_choices::ChoiceOption;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use super::look_change;
 use super::property_panel::{
     AccentListEdit, OverlayPropertyPanel, PanelLaunch, PropertyPanelEvent,
 };
-use crate::audio::engine_voice_choices::engine_voice_options;
+use crate::form_kit::engine_voice_choices::engine_voice_options;
 use crate::ui_base::async_bridge;
 
 #[derive(Clone, Copy, PartialEq)]

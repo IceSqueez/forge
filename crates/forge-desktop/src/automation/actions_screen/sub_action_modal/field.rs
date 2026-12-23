@@ -1,5 +1,5 @@
-use crate::shared::config_form::{ConfigField, choice_entries};
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::config_form::{ConfigField, choice_entries};
+use crate::form_kit::option_choices::ChoiceOption;
 
 pub(super) struct SelectEntries {
     pub(super) options: Vec<ChoiceOption>,

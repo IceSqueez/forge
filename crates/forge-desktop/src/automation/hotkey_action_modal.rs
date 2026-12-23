@@ -1,5 +1,3 @@
-use forge_components::Density;
-use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::Spacing;
 use forge_components::design_rems;
@@ -7,34 +5,27 @@ use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use std::sync::Arc;
 
-use crate::automation::chord_capture::{ChordCapture, chord_capture_field};
+use crate::binding_capture::chord_capture::{ChordCapture, chord_capture_field};
+use crate::binding_capture::keycaps::section_caption;
 
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
-    ActivePresentation, BORDER_THIN, FONT_SECTION_LABEL, ForgePalette, Icon, modal, overlay,
-    primary_button, scaled, secondary_button, segment, segmented, tr,
+    ActivePresentation, ForgePalette, Icon, modal, overlay, primary_button, scaled,
+    secondary_button, segment, segmented, tr,
 };
 use forge_storage::ActionRepo;
 use forge_types::{ActionId, TriggerInstanceId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, Subscription, Window,
+    div, prelude::*, px,
 };
 
-use crate::automation::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
-use forge_hotkey::{HotkeyEdge, combo_keys};
+use crate::run_kit::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
+use forge_hotkey::HotkeyEdge;
 
 const MODAL_W: Rems = design_rems(520.0);
 const BODY_PAD_H: Pixels = px(18.0);
 const BODY_MAX_H: Rems = design_rems(460.0);
-
-const SECTION_LABEL_MB: Rems = design_rems(8.0);
-
-const KEYCAP_FS: Rems = FONT_LABEL;
-const KEYCAP_RADIUS: Rems = design_rems(5.0);
-const KEYCAP_PAD_V: Pixels = px(3.0);
-const KEYCAP_PAD_H: Pixels = px(8.0);
-const KEYCAP_MIN_W: Rems = design_rems(24.0);
 
 const FILTER_HEADER_GAP: Pixels = px(12.0);
 
@@ -323,47 +314,6 @@ impl HotkeyActionModal {
             )
             .into_any_element()
     }
-}
-
-pub(crate) fn keycaps(
-    combo: &str,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> impl IntoElement {
-    let mut row = div()
-        .flex()
-        .items_center()
-        .gap(spacing(Spacing::Xxs, density));
-    for key in combo_keys(combo) {
-        row = row.child(
-            div()
-                .flex_none()
-                .min_w(KEYCAP_MIN_W)
-                .py(scaled(KEYCAP_PAD_V, density))
-                .px(scaled(KEYCAP_PAD_H, density))
-                .rounded(KEYCAP_RADIUS)
-                .border(BORDER_THIN)
-                .border_color(palette.border_regular)
-                .bg(palette.shell)
-                .text_align(gpui::TextAlign::Center)
-                .font_family(cx.mono_family())
-                .text_size(KEYCAP_FS)
-                .text_color(palette.text_primary)
-                .child(key.to_owned()),
-        );
-    }
-    row
-}
-
-pub(crate) fn section_caption(label: &str, palette: &ForgePalette, cx: &App) -> impl IntoElement {
-    div()
-        .w_full()
-        .mb(SECTION_LABEL_MB)
-        .font_family(cx.mono_family())
-        .text_size(FONT_SECTION_LABEL)
-        .text_color(palette.text_muted)
-        .child(SharedString::from(label.to_uppercase()))
 }
 
 impl Render for HotkeyActionModal {

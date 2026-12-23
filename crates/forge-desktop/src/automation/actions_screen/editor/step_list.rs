@@ -2,7 +2,7 @@ use super::cards::{add_row_button, empty_placeholder_card};
 use super::step_presentation::variable_text;
 use super::*;
 use crate::automation::actions_screen::config_problem_text::config_problem_text;
-use crate::integrations::integration_switch::ClosedGate;
+use crate::integration_presence::integration_switch::ClosedGate;
 use crate::shared::integration_names::integration_name;
 use crate::shared::user_text::resolve_user_text;
 use forge_components::ROW_OFF_OPACITY;
@@ -368,7 +368,7 @@ impl ActionEditor {
         let runner = self.deps.sub_action_registry.get(&step.kind_id);
         let detail_opt = step_card_detail(runner, step, &self.choices.select_options);
         let title = runner
-            .map(crate::shared::kind_copy::step_name)
+            .map(crate::form_kit::kind_copy::step_name)
             .unwrap_or_else(|| tr!("action_editor_kind_sub_action"));
         let (glyph, glyph_color) = step_glyph(
             &step.kind_id,
@@ -377,7 +377,7 @@ impl ActionEditor {
             palette,
         );
         let detail_str = detail_opt
-            .or_else(|| runner.map(crate::shared::kind_copy::step_summary))
+            .or_else(|| runner.map(crate::form_kit::kind_copy::step_summary))
             .unwrap_or_else(|| step.kind_id.clone());
 
         let left_col = step_number_column(i, is_last, palette, cx);

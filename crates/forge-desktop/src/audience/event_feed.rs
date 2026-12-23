@@ -1,4 +1,4 @@
-use crate::integrations::platform_visuals::platform_color;
+use crate::integration_presence::platform_visuals::platform_color;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::error::DesktopError;
 use forge_components::FONT_BADGE;

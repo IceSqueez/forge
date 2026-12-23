@@ -7,7 +7,7 @@ use gpui::{AnyElement, Context, Pixels, div, prelude::*, px};
 
 use super::base_sections::{hinted, section_heading};
 use super::property_panel::{FIELD_GAP, OverlayPropertyPanel, SECTION_GAP, SECTION_TOP_GAP};
-use crate::shared::config_form::{ConfigField, InputFlavor, render_config_control};
+use crate::form_kit::config_form::{ConfigField, InputFlavor, render_config_control};
 
 const PAIR_GAP: Pixels = px(8.0);
 

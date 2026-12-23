@@ -1,7 +1,7 @@
 use gpui::{App, Context};
 
 use super::{ActionEditor, AddTriggerStage};
-use crate::shared::option_choices::{
+use crate::form_kit::option_choices::{
     ChoiceOptions, distinct_keys, resolve_options, watch_option_changes,
 };
 use crate::ui_base::async_bridge;

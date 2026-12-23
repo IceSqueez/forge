@@ -6,6 +6,8 @@ use forge_components::{contains_folded, tr, tr_find, ui_names_language};
 use forge_speech_types::{LanguageCode, TtsVoice, VoiceGender};
 use forge_types::NamesLanguage;
 
+use crate::form_kit::alphabet_order::alphabet_key;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum GenderFilter {
     #[default]
@@ -154,20 +156,6 @@ impl VoiceListing {
             .find(|language| language.key == *selected)
             .map(|language| language.name.as_str())
     }
-}
-
-pub(crate) fn alphabet_key(text: &str) -> Vec<(char, u8)> {
-    text.to_lowercase()
-        .chars()
-        .filter(|letter| !matches!(letter, '\'' | '\u{2019}'))
-        .map(|letter| match letter {
-            'ґ' => ('г', 1),
-            'є' => ('е', 1),
-            'і' => ('и', 1),
-            'ї' => ('и', 2),
-            other => (other, 0),
-        })
-        .collect()
 }
 
 fn language_key(locale: &str) -> String {

@@ -1,4 +1,4 @@
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::Density;
 use forge_components::Radius;
 use forge_components::design_rems;
@@ -26,17 +26,17 @@ use gpui::{
 
 use super::base_sections::{BaseEvent, BaseState, FIELD_SECTIONS, base_hint, base_label, hinted};
 use super::color_choice::{ColorChoices, settle_background_choice, stored_color_tint};
-use super::icon_choice::{IconImage, icon_field_row};
 use super::latest_section::LatestState;
 use super::motion_notices::MotionNotices;
 use super::motion_timing::{motion_hint, motion_label};
 use super::sound_choice::{PickOutcome, field_notes, notes_block, picked_clip, sound_choices};
 use super::voice_choice::speech_voice_choices;
-use crate::shared::config_form::{
+use crate::form_kit::config_form::{
     ChoiceDropdown, ChoiceSupport, ConfigField, ConfigFieldHandlers, FieldCapabilities,
     FoldContext, choice_entries, collect_field_values, fold_config_field, render_config_control,
     resolve_dependent_choices, set_picked_value, sparse_overrides, toggle_bool_field,
 };
+use crate::form_kit::icon_choice::{IconImage, IconPickResult, icon_field_row};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
 use crate::ui_base::async_bridge;
@@ -74,12 +74,6 @@ pub(super) enum AccentListEdit {
 
 pub(super) struct IconPickRequested {
     pub(super) key: String,
-}
-
-#[derive(Clone)]
-pub(crate) enum IconPickResult {
-    Chosen(String),
-    Refused(String),
 }
 
 struct PendingPick {

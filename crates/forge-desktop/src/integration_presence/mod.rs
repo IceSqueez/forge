@@ -1,0 +1,11 @@
+pub(crate) mod hub_card;
+pub(crate) mod hub_crumb;
+pub(crate) mod integration_catalog;
+pub(crate) mod integration_disabled;
+pub(crate) mod integration_failed;
+pub(crate) mod integration_lifecycle;
+pub(crate) mod integration_references;
+pub(crate) mod integration_switch;
+pub(crate) mod limitation_banners;
+pub(crate) mod platform_visuals;
+pub(crate) mod unavailable_builtin;

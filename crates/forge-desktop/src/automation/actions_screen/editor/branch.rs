@@ -1,5 +1,5 @@
 use super::*;
-use crate::shared::config_field_label::{field_label, form_field_label};
+use crate::form_kit::config_field_label::{field_label, form_field_label};
 use forge_components::BORDER_THIN;
 use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, InputEvent, KeyActivated, Spacing,
@@ -249,7 +249,7 @@ impl ActionEditor {
                     self.deps
                         .sub_action_registry
                         .get(&s.kind_id)
-                        .map(crate::shared::kind_copy::step_name)
+                        .map(crate::form_kit::kind_copy::step_name)
                 })
                 .unwrap_or_else(|| tr!("action_editor_kind_sub_action"));
             let branch_label = match frame.case_index {

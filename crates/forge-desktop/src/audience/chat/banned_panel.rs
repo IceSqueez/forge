@@ -19,7 +19,7 @@ use super::ban_labels::changed_platforms;
 use super::platform_gate::platform_is_running;
 use super::restrictions::{ListingTicket, ViewerRestrictions};
 use crate::app::runtime_event;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::async_bridge::{self, EventBatch};
 use crate::ui_base::navigable_list::{ListCursor, navigable_list};
 use forge_host::integrations::BuiltinRegistry;

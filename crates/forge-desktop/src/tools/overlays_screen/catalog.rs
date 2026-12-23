@@ -1,4 +1,4 @@
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::option_choices::ChoiceOption;
 use std::sync::Arc;
 
 use forge_soundboard::SoundboardError;

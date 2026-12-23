@@ -1,4 +1,4 @@
-use crate::shared::option_choices::ChoiceOption;
+use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::{ActivePresentation, Density, FONT_XXS, ForgePalette, Spacing, spacing, tr};
 use forge_overlay::{
     MediaIssue, MediaSlot, MediaValue, clip_reference, media_slot, read_media_value,
@@ -8,7 +8,7 @@ use forge_storage::StoredClip;
 use forge_types::ClipId;
 use gpui::{AnyElement, App, div, prelude::*};
 
-use crate::audio::clip_messages::{failure_message, refusal_message};
+use crate::form_kit::clip_messages::{failure_message, refusal_message};
 
 const NO_SOUND: &str = "";
 

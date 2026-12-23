@@ -1,5 +1,5 @@
 use super::*;
-use crate::shared::option_choices::{ChoiceOption, ChoiceOptions};
+use crate::form_kit::option_choices::{ChoiceOption, ChoiceOptions};
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, Icon, Spacing, icon, scaled,
@@ -86,7 +86,7 @@ impl StepChoices {
 
 #[derive(Default)]
 struct EditorModals {
-    test_run: Option<Entity<crate::automation::test_run::TestRunModal>>,
+    test_run: Option<Entity<crate::run_kit::test_run::TestRunModal>>,
     _test_run_sub: Option<Subscription>,
     sub_form: Option<Entity<sub_action_modal::EditSubActionForm>>,
     _sub_form_sub: Option<Subscription>,
@@ -210,7 +210,7 @@ impl ActionEditor {
 
     pub(in crate::automation::actions_screen) fn test_run_modal(
         &self,
-    ) -> Option<Entity<crate::automation::test_run::TestRunModal>> {
+    ) -> Option<Entity<crate::run_kit::test_run::TestRunModal>> {
         self.modals.test_run.clone()
     }
 

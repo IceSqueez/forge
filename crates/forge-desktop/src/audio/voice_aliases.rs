@@ -1,4 +1,4 @@
-use crate::integrations::platform_visuals::platform_color;
+use crate::integration_presence::platform_visuals::platform_color;
 use crate::shared::repo_failure::RepoFailure;
 use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
@@ -29,7 +29,6 @@ use gpui::{
 };
 
 use crate::audio::audio_failure::speak_failure;
-use crate::audio::engine_voice_choices::voice_row_sublabel;
 use crate::audio::tts_engine_roster::load_engine_roster;
 use crate::audio::voice_alias_form::{
     AliasForm, AliasFormEvent, AliasIdentity, AliasScope, AliasValues, alias_key_scope,
@@ -41,6 +40,7 @@ use crate::audio::voice_alias_store::{
 use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
+use crate::form_kit::engine_voice_choices::voice_row_sublabel;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::ui_base::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 use forge_components::PushToast;

@@ -1,7 +1,7 @@
 use super::trigger_fill::{TriggerFillDeps, TriggerFillEvent, TriggerFillModal};
 use super::*;
 use crate::automation::triggers_screen::{platform_dot_color, platform_kind_line};
-use crate::shared::picker_favorites::{bind_picker, follow_picker_event};
+use crate::form_kit::picker_favorites::{bind_picker, follow_picker_event};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge;
 use forge_components::GridScope;
@@ -51,7 +51,7 @@ fn build_recent_group(
             id,
             glyph: GlyphArt::Icon(glyph),
             tint: platform_dot_color(&instance.kind_id, registry, palette),
-            name: crate::shared::kind_copy::trigger_instance_name(&instance.name, descriptor)
+            name: crate::form_kit::kind_copy::trigger_instance_name(&instance.name, descriptor)
                 .into(),
             desc: desc.into(),
             state,

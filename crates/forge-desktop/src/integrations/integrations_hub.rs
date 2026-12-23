@@ -9,10 +9,11 @@ use forge_components::wrap_grid;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::integrations::hub_card::{
-    BadgeMarker, HUB_TILE_SIZE, HubTileGlyph, hub_card, hub_section_header, hub_tile,
-    lifecycle_badge,
+use crate::integration_presence::hub_card::{
+    BadgeMarker, HUB_TILE_SIZE, HubTileGlyph, card_status_badge, hub_card, hub_section_header,
+    hub_tile, lifecycle_badge,
 };
+use crate::integration_presence::integration_references::load_references;
 
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
@@ -23,21 +24,22 @@ use forge_platform_core::{
     ConnectionAffordance, ControlFailure, ControlOutcome, IntegrationCategory,
     IntegrationDeclaration,
 };
-use forge_registry::{IntegrationReferences, SubActionRegistry, TriggerRegistry, tally_references};
-use forge_storage::{DataProvider, StorageError};
-use forge_types::{Action, IntegrationId, MessageRef, TriggerInstance};
+use forge_registry::{IntegrationReferences, SubActionRegistry, TriggerRegistry};
+use forge_storage::DataProvider;
+use forge_types::{IntegrationId, MessageRef};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, EventEmitter, FontWeight, Pixels,
     Rems, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use crate::integrations::integration_catalog::{
+use crate::integration_presence::integration_catalog::{
     CoreFeature, core_features, disclaimer_of, look_of, tint_color,
 };
+use crate::integration_presence::integration_failed::LiveDetailRequested;
+use crate::integration_presence::integration_lifecycle::{
+    CardStatus, IntegrationLifecycle, is_desired_on,
+};
 use crate::integrations::integration_disable_modal::{DisablePrompt, render_disable_modal};
-use crate::integrations::integration_failed::LiveDetailRequested;
-use crate::integrations::integration_lifecycle::{CardStatus, IntegrationLifecycle, is_desired_on};
-use crate::integrations::integration_switch::category_members;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::ui_base::async_bridge::{self, Generation};
 use crate::ui_base::navigation::NavRequested;
@@ -650,82 +652,6 @@ impl IntegrationsHubView {
             references_known: self.references_loaded,
         })
     }
-}
-
-pub(crate) async fn load_references(
-    backend: &dyn DataProvider,
-    sub_actions: &SubActionRegistry,
-    triggers: &TriggerRegistry,
-) -> Result<HashMap<IntegrationId, IntegrationReferences>, StorageError> {
-    let (actions, wired) = wired_triggers(backend).await?;
-    Ok(tally_references(
-        &actions,
-        &wired,
-        sub_actions,
-        triggers,
-        &category_members,
-    ))
-}
-
-pub(crate) fn card_status_badge(
-    status: &CardStatus,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
-    let (marker, label, color) = match status {
-        CardStatus::Disabled => (
-            BadgeMarker::Dot(palette.text_extreme_faint),
-            tr!("integration_status_disabled"),
-            palette.text_faint,
-        ),
-        CardStatus::Starting => (
-            BadgeMarker::Spinner,
-            tr!("integration_status_starting"),
-            palette.brand,
-        ),
-        CardStatus::Stopping => (
-            BadgeMarker::Spinner,
-            tr!("integration_status_stopping"),
-            palette.text_muted,
-        ),
-        CardStatus::Failed(_) => (
-            BadgeMarker::Glyph(Icon::AlertCircle),
-            tr!("integration_status_failed"),
-            palette.danger,
-        ),
-        CardStatus::Active => (
-            BadgeMarker::Dot(palette.success),
-            tr!("integration_status_active"),
-            palette.success,
-        ),
-        CardStatus::Connected => (
-            BadgeMarker::Dot(palette.success),
-            tr!("integration_status_connected"),
-            palette.success,
-        ),
-        CardStatus::NotConnected => (
-            BadgeMarker::Dot(palette.warning),
-            tr!("integration_status_not_connected"),
-            palette.warning,
-        ),
-    };
-    lifecycle_badge(marker, label, color, palette, density, cx).into_any_element()
-}
-
-async fn wired_triggers(
-    backend: &dyn DataProvider,
-) -> Result<(Vec<Action>, Vec<TriggerInstance>), StorageError> {
-    let actions = backend.action_repo().list().await?;
-    let instances = backend.trigger_instance_repo();
-    let links = instances.actions_by_instance().await?;
-    let wired = instances
-        .list_all()
-        .await?
-        .into_iter()
-        .filter(|instance| links.contains_key(&instance.id))
-        .collect();
-    Ok((actions, wired))
 }
 
 fn welcome_footer_note(status: &CardStatus, palette: &ForgePalette, cx: &App) -> AnyElement {

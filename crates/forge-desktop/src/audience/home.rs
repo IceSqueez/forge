@@ -29,7 +29,7 @@ use crate::data_flows::restore_flow::RestoreFlow;
 use crate::data_flows::setup_export::SetupExportFlow;
 use crate::data_flows::setup_import_flow::SetupImportFlow;
 use crate::data_flows::transfer_flows::TransferFlows;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
 use crate::ui_base::navigation::NavRequested;
 use crate::ui_base::navigation::Screen;

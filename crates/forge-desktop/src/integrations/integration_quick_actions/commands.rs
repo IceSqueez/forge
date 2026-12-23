@@ -1,10 +1,10 @@
 use super::{QuickActionSource, QuickActionsPanel, QuickActionsPanelEvent, accent_color};
-use crate::automation::run_history_modal::{
-    RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
-};
 use crate::integrations::collection_manager::{CollectionManager, CollectionManagerEvent};
 use crate::integrations::integration_quick_action_modal::{
     QuickActionModal, QuickActionModalEvent,
+};
+use crate::run_kit::run_history_modal::{
+    RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
 };
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge;
@@ -29,7 +29,7 @@ pub(crate) fn enqueue_builtin_step<V: 'static>(
 ) {
     async_bridge::run_async(
         rt_handle,
-        crate::automation::quick_step::run_quick_step(engine, step, origin),
+        crate::run_kit::quick_step::run_quick_step(engine, step, origin),
         settled,
         cx,
     );

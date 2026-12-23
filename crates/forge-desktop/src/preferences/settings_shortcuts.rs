@@ -15,7 +15,7 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::automation::shortcut_overrides::{
+use crate::binding_capture::shortcut_overrides::{
     ChordVerdict, ShortcutOverrides, load_overrides, save_overrides,
 };
 use crate::preferences::settings_pane_header::SettingsPaneHeader;

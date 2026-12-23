@@ -245,7 +245,7 @@ pub(super) fn apply_persisted_shortcuts(
     cx.spawn(async move |cx| {
         let repo = backend.settings_repo();
         let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
-crate::automation::shortcut_overrides::load_overrides(repo).await
+crate::binding_capture::shortcut_overrides::load_overrides(repo).await
         });
         let overrides = match reply.await {
             Ok(Ok(overrides)) => overrides,

@@ -1,6 +1,6 @@
-use crate::automation::run_history_modal::RunHistoryModal;
-use crate::integrations::integration_switch::SwitchWatch;
-use crate::shared::picker_favorites::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
+use crate::form_kit::picker_favorites::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
+use crate::integration_presence::integration_switch::SwitchWatch;
+use crate::run_kit::run_history_modal::RunHistoryModal;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, Loadable};
 use crate::ui_base::navigation::NavRequested;
@@ -208,7 +208,7 @@ impl ScreenActionsView {
     #[must_use]
     pub(crate) fn with_integration_switch(
         self,
-        switch: crate::integrations::integration_switch::IntegrationSwitch,
+        switch: crate::integration_presence::integration_switch::IntegrationSwitch,
         cx: &mut Context<Self>,
     ) -> Self {
         self.editor.update(cx, |editor, cx| {

@@ -18,7 +18,7 @@ use gpui::{
 use super::custom_accents::normalized_accent;
 use super::kind_visuals::accent_color;
 use super::property_panel::{AccentListEdit, OverlayPropertyPanel};
-use crate::shared::config_form::{
+use crate::form_kit::config_form::{
     ConfigField, ConfigFieldHandlers, SwatchTile, read_text, swatch_row, swatch_tile,
 };
 

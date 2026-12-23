@@ -1,6 +1,6 @@
 use super::*;
 use crate::automation::actions_screen::step_validation::StepRejection;
-use crate::shared::config_form::ConfigField;
+use crate::form_kit::config_form::ConfigField;
 use forge_components::{ActivePresentation, FONT_XXS, Spacing, spacing};
 use gpui::App;
 

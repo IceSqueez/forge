@@ -1,6 +1,6 @@
 use super::variable_insert::InsertTarget;
 use super::*;
-use crate::shared::config_form::{ConfigField, InputFlavor, toggle_bool_field};
+use crate::form_kit::config_form::{ConfigField, InputFlavor, toggle_bool_field};
 use crate::ui_base::async_bridge;
 use forge_components::{
     ActivePresentation, FONT_XS, FONT_XXS, Spacing, field_label, ghost_button_with_icon, spacing,

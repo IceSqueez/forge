@@ -36,8 +36,8 @@ use self::viewer_drawer::{DrawerServices, ViewerDrawer, ViewerDrawerEvent};
 use self::{banned_tab::BannedHost, viewer_actions::ViewerTarget, viewer_count::ChatViewerCount};
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::home_stats::HomeStats;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
-use crate::integrations::limitation_banners::LimitationBanners;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::limitation_banners::LimitationBanners;
 use composer::ChatComposer;
 use forge_components::drive_overlay_focus;
 use forge_components::{

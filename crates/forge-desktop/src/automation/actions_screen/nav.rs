@@ -267,7 +267,7 @@ pub(super) fn case_match_display(
 ) -> Option<String> {
     match case_at(step, cases_key, case_index)?.get(CASE_MATCH_KEY) {
         Some(Variant::Array(_)) => None,
-        Some(other) => Some(crate::shared::config_text::editable_line(other)),
+        Some(other) => Some(crate::form_kit::config_text::editable_line(other)),
         None => Some(String::new()),
     }
 }

@@ -26,7 +26,7 @@ use crate::automation::scheduled_run_labels::{
     Countdown, OutcomeTone, Span, countdown, countdown_label, outcome_badge_key, outcome_tone,
     reason_label,
 };
-use crate::integrations::hub_card::hub_section_header;
+use crate::integration_presence::hub_card::hub_section_header;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, Loadable};

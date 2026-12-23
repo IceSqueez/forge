@@ -1,5 +1,5 @@
 use super::*;
-use crate::shared::config_form::{
+use crate::form_kit::config_form::{
     CollectedValues, ConfigField, GateStates, InputFlavor, flag_integer_input, flag_variable_input,
     gated_field_values,
 };

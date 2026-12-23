@@ -27,4 +27,5 @@ test-support = []
 [dev-dependencies]
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-registry = { path = ".", features = ["test-support"] }
+tempfile = { workspace = true }
 time = { workspace = true }

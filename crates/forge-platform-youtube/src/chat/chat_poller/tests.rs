@@ -901,6 +901,51 @@ async fn a_ban_carries_only_the_remove_user_action_timing_out_temporary_and_bann
     }
 }
 
+fn ban_restriction(item: &serde_json::Value) -> Option<forge_platform_core::RestrictionChange> {
+    let event = events::user_banned_event(&item["snippet"], item.get("authorDetails")).unwrap();
+    forge_platform_core::RestrictionChange::read(&event.payload)
+}
+
+#[test]
+fn a_ban_attaches_a_permanent_term_only_for_a_permanent_ban() {
+    use forge_platform_core::{RestrictionChange, RestrictionTerm};
+
+    for (item, term) in [
+        (
+            banned_item("ban-p", "Troll", "permanent", json!(null)),
+            RestrictionTerm::Permanent,
+        ),
+        (
+            banned_item("ban-t", "Troll", "temporary", json!(600)),
+            RestrictionTerm::Unknown,
+        ),
+    ] {
+        assert_eq!(
+            ban_restriction(&item),
+            Some(RestrictionChange {
+                viewer_id: "UCbanned".to_owned(),
+                term,
+            }),
+            "{term:?}"
+        );
+    }
+}
+
+#[test]
+fn a_ban_without_a_banned_channel_id_carries_no_restriction_envelope() {
+    let mut item = banned_item("ban-x", "Troll", "permanent", json!(null));
+    item["snippet"]["userBannedDetails"]["bannedUserDetails"]["channelId"] = json!("");
+
+    let event = events::user_banned_event(&item["snippet"], item.get("authorDetails")).unwrap();
+
+    assert!(
+        event
+            .payload
+            .get(forge_platform_core::RestrictionChange::KEY)
+            .is_none()
+    );
+}
+
 #[tokio::test]
 async fn legacy_message_deleted_wire_type_produces_no_event() {
     let server = MockServer::start().await;

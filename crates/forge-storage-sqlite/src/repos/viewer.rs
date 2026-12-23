@@ -228,7 +228,6 @@ mod tests {
             .unwrap();
         let v = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
         assert_eq!(v.username, "Alice");
-        assert!(!v.custom_greeting);
     }
 
     #[tokio::test]
@@ -263,33 +262,5 @@ mod tests {
         let listed = repo.list().await.unwrap();
         assert_eq!(listed.len(), 2);
         assert_eq!(listed[0].viewer_id, "u2");
-    }
-
-    #[tokio::test]
-    async fn set_custom_greeting_toggles_flag() {
-        let backend = open().await;
-        let repo = backend.viewer_repo_impl();
-        repo.record_message(PlatformId::Twitch, "u1", "A")
-            .await
-            .unwrap();
-        assert!(
-            repo.set_custom_greeting(PlatformId::Twitch, "u1", true)
-                .await
-                .unwrap()
-        );
-        let v = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
-        assert!(v.custom_greeting);
-    }
-
-    #[tokio::test]
-    async fn set_custom_greeting_returns_false_for_missing_viewer() {
-        let backend = open().await;
-        let repo = backend.viewer_repo_impl();
-        assert!(
-            !repo
-                .set_custom_greeting(PlatformId::Twitch, "ghost", true)
-                .await
-                .unwrap()
-        );
     }
 }

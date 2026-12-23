@@ -119,50 +119,6 @@ async fn delete_missing_key_returns_false() {
 }
 
 #[tokio::test]
-async fn storage_bytes_grows_after_insert() {
-    let repo = setup().await;
-    let before = repo.storage_bytes().await.expect("bytes before");
-    repo.set("big_key", Variant::String("some value".into()), true)
-        .await
-        .expect("set");
-    let after = repo.storage_bytes().await.expect("bytes after");
-    assert!(after > before, "storage_bytes must grow after insert");
-}
-
-#[tokio::test]
-async fn last_save_at_none_when_no_persisted_globals() {
-    let repo = setup().await;
-    repo.set("mem", Variant::Int(0), false).await.expect("set");
-    let ts = repo.last_save_at().await.expect("last_save_at");
-    assert!(
-        ts.is_none(),
-        "no persisted globals means last_save_at is None"
-    );
-}
-
-#[tokio::test]
-async fn last_save_at_reports_the_instant_of_the_persisted_write() {
-    let repo = setup().await;
-    let one_ms = time::Duration::milliseconds(1);
-    let before = time::OffsetDateTime::now_utc() - one_ms;
-    repo.set("persisted_key", Variant::Int(42), true)
-        .await
-        .expect("set");
-    let after = time::OffsetDateTime::now_utc() + one_ms;
-
-    let saved_at = repo
-        .last_save_at()
-        .await
-        .expect("last_save_at")
-        .expect("a persisted global produces a timestamp");
-
-    assert!(
-        (before..=after).contains(&saved_at),
-        "{saved_at} is outside {before}..={after}"
-    );
-}
-
-#[tokio::test]
 async fn list_returns_all_stored_globals() {
     let repo = setup().await;
     repo.set("a", Variant::Int(1), true).await.expect("set a");

@@ -278,7 +278,6 @@ mod tests {
             username: username.into(),
             first_seen_at,
             last_seen_at,
-            custom_greeting: false,
         }
     }
 

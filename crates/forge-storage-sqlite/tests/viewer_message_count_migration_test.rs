@@ -53,14 +53,12 @@ async fn dropping_the_counter_removes_the_column_and_keeps_every_other_field() {
             viewer.username.as_str(),
             viewer.first_seen_at.unix_timestamp(),
             viewer.last_seen_at.unix_timestamp(),
-            viewer.custom_greeting,
         ),
         (
             false,
             "ann",
             FIRST_SEEN_MS / common::MILLIS_PER_SECOND,
             LAST_SEEN_MS / common::MILLIS_PER_SECOND,
-            true
         )
     );
 }

@@ -11,7 +11,6 @@ use forge_storage::{
     UserGlobalsRepo,
 };
 use forge_types::{ArgStack, EventId, PlatformId, SubActionConfig, SubActionOutcome, Variant};
-use time::OffsetDateTime;
 
 struct EmptyGlobals;
 
@@ -33,12 +32,6 @@ impl GlobalsRepo for EmptyGlobals {
     }
     async fn list(&self) -> Result<Vec<GlobalEntry>, StorageError> {
         Ok(vec![])
-    }
-    async fn storage_bytes(&self) -> Result<u64, StorageError> {
-        Ok(0)
-    }
-    async fn last_save_at(&self) -> Result<Option<OffsetDateTime>, StorageError> {
-        Ok(None)
     }
     async fn incr(&self, name: &str, _amount: i64) -> Result<Variant, StorageError> {
         Err(StorageError::NotFound {

@@ -436,7 +436,7 @@ async fn latest_values_are_kept_per_platform_and_reset_as_one_slot() {
 }
 
 #[tokio::test]
-async fn an_unknown_viewer_reads_as_nothing_and_takes_no_greeting() {
+async fn an_unknown_viewer_reads_as_nothing() {
     let store = store().await;
     let repo = viewers(&store);
 
@@ -445,12 +445,6 @@ async fn an_unknown_viewer_reads_as_nothing_and_takes_no_greeting() {
             .await
             .unwrap()
             .is_none()
-    );
-    assert!(
-        !repo
-            .set_custom_greeting(PlatformId::Twitch, VIEWER, true)
-            .await
-            .unwrap()
     );
 }
 

@@ -234,7 +234,6 @@ mod tests {
     use async_trait::async_trait;
     use forge_storage::{GlobalEntry, StorageError};
     use forge_types::Variant;
-    use time::OffsetDateTime;
 
     struct FakeGlobals {
         broadcaster: Option<Variant>,
@@ -258,12 +257,6 @@ mod tests {
         }
         async fn list(&self) -> Result<Vec<GlobalEntry>, StorageError> {
             Ok(vec![])
-        }
-        async fn storage_bytes(&self) -> Result<u64, StorageError> {
-            Ok(0)
-        }
-        async fn last_save_at(&self) -> Result<Option<OffsetDateTime>, StorageError> {
-            Ok(None)
         }
         async fn incr(&self, _name: &str, _amount: i64) -> Result<Variant, StorageError> {
             Ok(Variant::Int(0))
@@ -372,12 +365,6 @@ mod tests {
         }
         async fn list(&self) -> Result<Vec<GlobalEntry>, StorageError> {
             Ok(vec![])
-        }
-        async fn storage_bytes(&self) -> Result<u64, StorageError> {
-            Ok(0)
-        }
-        async fn last_save_at(&self) -> Result<Option<OffsetDateTime>, StorageError> {
-            Ok(None)
         }
         async fn incr(&self, _name: &str, _amount: i64) -> Result<Variant, StorageError> {
             Ok(Variant::Int(0))

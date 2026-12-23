@@ -1,7 +1,7 @@
 use forge_types::EventId;
 use serde::{Deserialize, Serialize};
 
-use crate::TypedEvent;
+use crate::{EventSeverity, TypedEvent};
 
 pub const SENT_AS_FIELD: &str = "sent_as";
 
@@ -102,6 +102,10 @@ pub enum FailedDelivery {
 
 impl TypedEvent for ChatSendFailed {
     const KIND: &'static str = "chat.send.failed";
+
+    fn severity(&self) -> EventSeverity {
+        EventSeverity::Failure
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

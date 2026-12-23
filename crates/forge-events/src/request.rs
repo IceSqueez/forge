@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::TypedEvent;
+use crate::{EventSeverity, TypedEvent};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequestFailed {
@@ -12,4 +12,8 @@ pub struct RequestFailed {
 
 impl TypedEvent for RequestFailed {
     const KIND: &'static str = "request.fail";
+
+    fn severity(&self) -> EventSeverity {
+        EventSeverity::Failure
+    }
 }

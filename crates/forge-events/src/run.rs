@@ -1,7 +1,7 @@
 use forge_types::{ActionId, QueueId, SubActionOutcome, UserText};
 use serde::{Deserialize, Serialize};
 
-use crate::TypedEvent;
+use crate::{EventSeverity, TypedEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -9,6 +9,15 @@ pub enum RunOutcome {
     Success,
     Failed,
     Skipped,
+}
+
+impl RunOutcome {
+    fn severity(self) -> EventSeverity {
+        match self {
+            Self::Failed => EventSeverity::Failure,
+            Self::Success | Self::Skipped => EventSeverity::Neutral,
+        }
+    }
 }
 
 impl From<&SubActionOutcome> for RunOutcome {
@@ -57,6 +66,10 @@ pub struct ActionDone {
 
 impl TypedEvent for ActionDone {
     const KIND: &'static str = "action.done";
+
+    fn severity(&self) -> EventSeverity {
+        self.outcome.severity()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +93,10 @@ pub struct QuickActionDone {
 
 impl TypedEvent for QuickActionDone {
     const KIND: &'static str = "action.quick.done";
+
+    fn severity(&self) -> EventSeverity {
+        self.outcome.severity()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,4 +125,8 @@ pub struct SubActionDone {
 
 impl TypedEvent for SubActionDone {
     const KIND: &'static str = "subaction.done";
+
+    fn severity(&self) -> EventSeverity {
+        self.outcome.severity()
+    }
 }

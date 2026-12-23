@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_events::{Event, EventSource};
+use forge_events::{Event, EventSeverity, EventSource};
 use forge_net::TaskOwner;
 use forge_overlay::{
     DEFAULT_DISPLAY_SECS, DeliveryDisposition, GENERATOR_VERSION, MaterializeReport,
@@ -831,7 +831,7 @@ impl OverlayServiceHandle {
             SPEECH_FAILURE_ERROR_KEY: error.code().to_string(),
             SPEECH_FAILURE_MESSAGE_KEY: error,
         });
-        let event = match caused_by {
+        let mut event = match caused_by {
             Some(parent) => Event::child_of(
                 EventSource::Core,
                 OVERLAY_SPEECH_FAILED_KIND,
@@ -840,6 +840,7 @@ impl OverlayServiceHandle {
             ),
             None => Event::new(EventSource::Core, OVERLAY_SPEECH_FAILED_KIND, payload),
         };
+        event.severity = EventSeverity::Failure;
         self.inner.bus.publish(event);
         None
     }

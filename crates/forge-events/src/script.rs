@@ -1,7 +1,7 @@
 use forge_types::ScriptId;
 use serde::{Deserialize, Serialize};
 
-use crate::TypedEvent;
+use crate::{EventSeverity, TypedEvent};
 
 pub const CUSTOM_EVENT_PREFIX: &str = "custom.";
 
@@ -27,6 +27,10 @@ pub struct ScriptFailed {
 
 impl TypedEvent for ScriptFailed {
     const KIND: &'static str = "script.error";
+
+    fn severity(&self) -> EventSeverity {
+        EventSeverity::Failure
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +50,13 @@ pub struct ScriptLogged {
 
 impl TypedEvent for ScriptLogged {
     const KIND: &'static str = "script.log";
+
+    fn severity(&self) -> EventSeverity {
+        match self.level {
+            ScriptLogLevel::Error => EventSeverity::Failure,
+            ScriptLogLevel::Info | ScriptLogLevel::Warn => EventSeverity::Neutral,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

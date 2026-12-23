@@ -221,8 +221,8 @@ mod tests {
         let (telemetry, out) = runner.execute(&cfg, &ctx).await;
 
         assert_eq!(
-            *crate::test_support::failure::failure_message(&telemetry.outcome).code(),
-            forge_engine::CONDITION_FAILED,
+            crate::test_support::failure::failure_message(&telemetry.outcome).code(),
+            forge_engine::condition_failed("").code(),
         );
         assert!(out.is_none(), "a failed wait produces no arguments");
     }

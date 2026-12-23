@@ -27,3 +27,17 @@ pub(crate) fn voice_not_engine_voice(voice: &str) -> MessageRef {
 pub(crate) fn voice_not_installed(voice: &str) -> MessageRef {
     MessageRef::new(VOICE_NOT_INSTALLED).with_arg(VOICE_ARG, verbatim(voice))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::catalog_parity::assert_localizes_exactly;
+
+    #[test]
+    fn the_speech_catalog_localizes_exactly_its_constructors_with_their_variables() {
+        assert_localizes_exactly(
+            &SPEECH_MESSAGES,
+            &[voice_not_engine_voice("v"), voice_not_installed("v")],
+        );
+    }
+}

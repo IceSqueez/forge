@@ -1,11 +1,11 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProviderEmote {
+pub(crate) struct ProviderEmote {
     pub code: String,
     pub url: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EmoteSource {
+pub(crate) enum EmoteSource {
     SevenTvChannel,
     BetterTtvChannel,
     FrankerFaceZChannel,
@@ -14,7 +14,7 @@ pub enum EmoteSource {
     FrankerFaceZGlobal,
 }
 
-pub const PRECEDENCE: [EmoteSource; 6] = [
+pub(crate) const PRECEDENCE: [EmoteSource; 6] = [
     EmoteSource::SevenTvChannel,
     EmoteSource::BetterTtvChannel,
     EmoteSource::FrankerFaceZChannel,

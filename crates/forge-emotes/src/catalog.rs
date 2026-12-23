@@ -8,7 +8,9 @@ pub struct EmoteCatalog {
 }
 
 impl EmoteCatalog {
-    pub fn from_sources<'a>(layer: impl Fn(EmoteSource) -> Option<&'a [ProviderEmote]>) -> Self {
+    pub(crate) fn from_sources<'a>(
+        layer: impl Fn(EmoteSource) -> Option<&'a [ProviderEmote]>,
+    ) -> Self {
         let mut images = HashMap::new();
         for source in PRECEDENCE {
             for emote in layer(source).unwrap_or_default() {

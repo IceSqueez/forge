@@ -12,4 +12,3 @@ mod seven_tv;
 pub use catalog::EmoteCatalog;
 pub use channel_emotes::{ChannelEmotes, FAILED_SOURCE_RETRY, REFRESH_INTERVAL};
 pub use error::EmotesError;
-pub use provider::{EmoteSource, PRECEDENCE, ProviderEmote};

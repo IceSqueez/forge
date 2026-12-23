@@ -125,7 +125,9 @@ pub use sign_out_intent::{
     PendingSignOut, clear_sign_out_intent, move_sign_out_instant, pending_sign_outs,
     record_sign_out_credentials_forgotten, record_sign_out_intent, sign_out_credentials_forgotten,
 };
-pub use soundboard::{CLIP_SOURCE_SLOT, SoundboardClipsRepo, StoredClip, clip_source_referrer};
+pub use soundboard::{
+    CLIP_SOURCE_SLOT, SoundboardClipsRepo, StoredClip, clip_source_referrer, is_local_clip_path,
+};
 pub use transit::{GlobalTransit, GlobalsExport};
 pub use trigger_instance::{TriggerChanges, TriggerInstanceRepo, TriggerWiring};
 pub use tts_filters::{

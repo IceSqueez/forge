@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use forge_events::{EventPublisher, EventSource, TypedEvent};
 use forge_storage::{
     MediaBlobId, MediaRefusal, MediaRepo, SoundboardClipsRepo, StorageError, StoredClip,
+    is_local_clip_path,
 };
 
 pub(crate) use forge_storage::clip_source_referrer;
@@ -144,7 +145,7 @@ async fn readable_all(paths: Vec<PathBuf>) -> Vec<Option<PathBuf>> {
     tokio::task::spawn_blocking(move || {
         paths
             .into_iter()
-            .map(|path| path.is_file().then_some(path))
+            .map(|path| (is_local_clip_path(&path) && path.is_file()).then_some(path))
             .collect()
     })
     .await
@@ -221,6 +222,9 @@ impl ClipLibrary {
         );
 
         let imported = match plan {
+            SourcePlan::ImportChosen if !is_local_clip_path(&clip.file_path) => {
+                return Err(SoundboardError::SourceNotLocal(clip.name.clone()));
+            }
             SourcePlan::ImportChosen => Some(
                 self.media
                     .import_file(&clip.file_path)
@@ -365,6 +369,11 @@ impl ClipLibrary {
         clip_id: ClipId,
         source: &Path,
     ) -> Result<AdoptionVerdict, SoundboardError> {
+        if !is_local_clip_path(source) {
+            let verdict = AdoptionVerdict::SourceMissing;
+            self.publish_settled(clip_id, &verdict);
+            return Ok(verdict);
+        }
         let verdict = match self.media.import_file(source).await {
             Ok(blob) => {
                 self.retain(clip_id, &blob.id).await?;

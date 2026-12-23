@@ -1,5 +1,6 @@
 msg-soundboard-clip_not_found = The clip { $clip } does not exist.
 msg-soundboard-source_missing = The audio file for the clip { $clip } is missing.
+msg-soundboard-source_not_local = The audio file for the clip { $clip } is not on this computer. Network locations are not supported.
 msg-soundboard-import_refused = The clip could not be imported.
 msg-soundboard-master_volume_not_saved = The master volume changed but could not be saved.
 msg-soundboard-storage_failed = The soundboard could not read or write its data.

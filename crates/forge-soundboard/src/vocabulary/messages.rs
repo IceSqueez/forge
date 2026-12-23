@@ -11,6 +11,7 @@ const DESTINATION_ARG: &str = "destination";
 
 const CLIP_NOT_FOUND: MessageCode = MessageCode::from_static(NAMESPACE, "clip_not_found");
 const SOURCE_MISSING: MessageCode = MessageCode::from_static(NAMESPACE, "source_missing");
+const SOURCE_NOT_LOCAL: MessageCode = MessageCode::from_static(NAMESPACE, "source_not_local");
 const IMPORT_REFUSED: MessageCode = MessageCode::from_static(NAMESPACE, "import_refused");
 const MASTER_VOLUME_NOT_SAVED: MessageCode =
     MessageCode::from_static(NAMESPACE, "master_volume_not_saved");
@@ -36,6 +37,7 @@ pub const SOUNDBOARD_MESSAGES: MessageCatalog = MessageCatalog {
     codes: &[
         CLIP_NOT_FOUND,
         SOURCE_MISSING,
+        SOURCE_NOT_LOCAL,
         IMPORT_REFUSED,
         MASTER_VOLUME_NOT_SAVED,
         STORAGE_FAILED,
@@ -102,6 +104,9 @@ pub(crate) fn failure(error: &SoundboardError) -> MessageRef {
         }
         SoundboardError::SourceMissing(clip) => {
             MessageRef::new(SOURCE_MISSING).with_arg(CLIP_ARG, VerbatimText::new(clip))
+        }
+        SoundboardError::SourceNotLocal(clip) => {
+            MessageRef::new(SOURCE_NOT_LOCAL).with_arg(CLIP_ARG, VerbatimText::new(clip))
         }
         SoundboardError::ImportRefused(source) => {
             with_detail(MessageRef::new(IMPORT_REFUSED), &source.to_string())

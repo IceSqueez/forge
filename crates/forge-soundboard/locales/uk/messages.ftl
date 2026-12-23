@@ -1,5 +1,6 @@
 msg-soundboard-clip_not_found = Кліп { $clip } не існує.
 msg-soundboard-source_missing = Відсутній аудіофайл кліпу { $clip }.
+msg-soundboard-source_not_local = Аудіофайл кліпу { $clip } не на цьому комп'ютері. Мережеві розташування не підтримуються.
 msg-soundboard-import_refused = Не вдалося імпортувати кліп.
 msg-soundboard-master_volume_not_saved = Загальну гучність змінено, але не вдалося зберегти.
 msg-soundboard-storage_failed = Саундборд не зміг прочитати чи записати свої дані.

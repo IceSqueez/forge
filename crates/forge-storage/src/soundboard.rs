@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -16,6 +16,15 @@ pub fn clip_source_referrer(clip_id: ClipId) -> MediaReferrer {
         clip_id.to_string(),
         CLIP_SOURCE_SLOT,
     )
+}
+
+pub fn is_local_clip_path(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        _ => !cfg!(windows),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

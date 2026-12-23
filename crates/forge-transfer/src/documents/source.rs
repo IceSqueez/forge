@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use forge_registry::InternalNamespace;
-use forge_storage::{DataProvider, MediaBlob, MediaBlobId, StorageError};
+use forge_storage::{DataProvider, MediaBlob, MediaBlobId, StorageError, is_local_clip_path};
 
 use crate::bundle::document_layout::{DocumentLayout, safe_segments};
 use crate::bundle::payload::{PayloadFile, digested};
@@ -85,7 +85,7 @@ impl DocumentSource<'_> {
                 Some(blob) => ClipSourceDocument::Media {
                     media_id: blob.as_str().to_owned(),
                 },
-                None if clip.file_path.is_file() => {
+                None if is_local_clip_path(&clip.file_path) && clip.file_path.is_file() => {
                     let file = layout.clip_entry(clips.len());
                     files.push(digested(&clip.file_path, file.clone())?);
                     ClipSourceDocument::File {

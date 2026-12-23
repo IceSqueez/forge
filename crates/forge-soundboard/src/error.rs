@@ -9,6 +9,9 @@ pub enum SoundboardError {
     #[error("source file for `{0}` is missing")]
     SourceMissing(String),
 
+    #[error("source file for `{0}` is not a local path")]
+    SourceNotLocal(String),
+
     #[error("import refused: {0}")]
     ImportRefused(MediaRefusal),
 

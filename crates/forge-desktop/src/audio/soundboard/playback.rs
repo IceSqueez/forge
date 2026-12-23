@@ -193,6 +193,7 @@ fn play_settled_without_outcome(result: &Result<PlayOutcome, SoundboardError>) -
         ) => false,
         Err(
             SoundboardError::ClipNotFound(_)
+            | SoundboardError::SourceNotLocal(_)
             | SoundboardError::ImportRefused(_)
             | SoundboardError::Storage(_)
             | SoundboardError::MasterVolumeNotSaved(_),

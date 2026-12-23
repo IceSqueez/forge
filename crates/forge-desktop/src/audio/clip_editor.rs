@@ -1033,7 +1033,7 @@ mod tests {
     ) {
         use crate::audio::soundboard::hotkeys_notice::hotkeys_integration;
         use crate::test_support::{lifecycle_switch, runtime, switch_lifecycle};
-        use forge_runtime::{LifecycleState, LifecycleStates};
+        use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 
         crate::app::i18n::install_language(Language::En);
         cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));

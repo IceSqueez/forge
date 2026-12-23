@@ -6,9 +6,9 @@ use forge_audience_state::{
     spawn_twitch_emote_learning,
 };
 use forge_bus::{EventBus, NullEventLogRepo, spawn_event_log_bridge};
+use forge_integration_lifecycle::{NotificationPreferences, spawn_notification_policy};
 use forge_net::{TaskOwner, TaskShutdown};
 use forge_platform_core::{LiveViewerSource, StreamOutputSignal, ViewerReportStream};
-use forge_runtime::{NotificationPreferences, spawn_notification_policy};
 use forge_types::PlatformId;
 
 const GRACE: Duration = Duration::from_secs(1);

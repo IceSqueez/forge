@@ -483,8 +483,8 @@ mod tests {
 
     use forge_bus::EventBus;
     use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
+    use forge_integration_lifecycle::LifecycleState;
     use forge_platform_core::{BanListOutcome, BanListSource, BanPageToken, ViewerRestriction};
-    use forge_runtime::LifecycleState;
 
     use super::book::{IssuedRestriction, Restriction};
     use super::signals::RestrictionSignal;

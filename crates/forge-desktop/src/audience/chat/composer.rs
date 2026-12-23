@@ -323,8 +323,8 @@ mod tests {
     use crate::test_support::{install_presentation, pump, runtime};
     use forge_components::Toasts;
     use forge_events::{ChatSendRequest, ChatSent, TypedEvent};
+    use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
     use forge_platform_core::SENDER_FIELD;
-    use forge_runtime::{LifecycleState, LifecycleStates};
 
     fn mount<'a>(
         cx: &'a mut TestAppContext,

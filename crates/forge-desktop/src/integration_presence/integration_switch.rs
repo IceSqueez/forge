@@ -193,7 +193,7 @@ mod tests {
         SettingWrite, idle_supervisor, lifecycle_switch, pump, runtime, switch_lifecycle,
         test_backend,
     };
-    use forge_runtime::{LifecycleState, LifecycleStates};
+    use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 
     fn obs() -> IntegrationId {
         IntegrationId::new("obs")

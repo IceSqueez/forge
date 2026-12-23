@@ -237,9 +237,9 @@ mod tests {
     };
     use forge_bus::EventBus;
     use forge_components::{DateShape, FORGE_DEFAULT, fmt_display, tr};
+    use forge_integration_lifecycle::LifecycleState;
     use forge_platform_core::{FollowLookup, FollowStatus};
     use forge_registry::TriggerRegistry;
-    use forge_runtime::LifecycleState;
     use forge_storage::{
         DataProvider, FollowKnowledgeEntry, FollowKnowledgeKey, FollowKnowledgeRepo, KnownFollow,
         MockChatHistoryRepo, MockVoiceAliasRepo,

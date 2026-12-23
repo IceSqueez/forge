@@ -370,6 +370,7 @@ pub fn register_core_sub_actions(
 
 #[cfg(test)]
 mod tests {
+    use super::egress::{EgressClient, HttpMethod};
     use super::{
         CoreHttpRunner, CoreLogicIfThenElseRunner, CoreLogicLoopRunner, CoreLogicSwitchCaseRunner,
         CoreLogicWaitRunner, CoreLogicWaitUntilRunner, CoreNotifyShowRunner,
@@ -379,7 +380,6 @@ mod tests {
     use crate::engine::condition::ConditionGate;
     use crate::engine::engine_tunables::EngineTunables;
     use crate::engine::triggers::TimerTickDescriptor;
-    use crate::integrations::egress::{EgressClient, HttpMethod};
     use crate::test_support::{frozen_core_runtime, sandboxed_backend};
     use forge_events::test_support::NullPublisher;
 

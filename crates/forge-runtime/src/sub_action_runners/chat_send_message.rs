@@ -176,8 +176,9 @@ mod tests {
 
     use super::*;
 
-    use crate::integrations::integration_gate::{GatedLeafExecutor, IntegrationGate};
+    use crate::engine::quick_action_executor::GatedLeafExecutor;
     use forge_events::test_support::CapturingPublisher;
+    use forge_integration_lifecycle::IntegrationGate;
 
     use forge_registry::FormField;
     use forge_registry::RegistryError;
@@ -375,7 +376,7 @@ mod tests {
         };
         let owner = ChatSendMessageRunner.targeted_integration(&config, &args);
 
-        let (telemetry, _) = crate::integrations::integration_gate::run_gated_step(
+        let (telemetry, _) = forge_integration_lifecycle::run_gated_step(
             &gate,
             owner.as_ref(),
             &ctx,

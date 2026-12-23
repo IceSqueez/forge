@@ -989,7 +989,9 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl forge_runtime::IntegrationFactory<crate::integrations::BuiltinObject> for RetiringIntegration {
+    impl forge_integration_lifecycle::IntegrationFactory<crate::integrations::BuiltinObject>
+        for RetiringIntegration
+    {
         fn id(&self) -> forge_types::IntegrationId {
             self.id.clone()
         }
@@ -1001,18 +1003,20 @@ mod tests {
         async fn start(
             &self,
         ) -> Result<
-            forge_runtime::RunningIntegration<crate::integrations::BuiltinObject>,
-            forge_runtime::IntegrationStartError,
+            forge_integration_lifecycle::RunningIntegration<crate::integrations::BuiltinObject>,
+            forge_integration_lifecycle::IntegrationStartError,
         > {
             let hangs = self.teardown_hangs;
             let on_teardown = Arc::clone(&self.on_teardown);
             Ok(
-                forge_runtime::RunningIntegration::idle().with_teardown(Box::pin(async move {
-                    on_teardown();
-                    if hangs {
-                        std::future::pending::<()>().await;
-                    }
-                })),
+                forge_integration_lifecycle::RunningIntegration::idle().with_teardown(Box::pin(
+                    async move {
+                        on_teardown();
+                        if hangs {
+                            std::future::pending::<()>().await;
+                        }
+                    },
+                )),
             )
         }
     }
@@ -1020,7 +1024,7 @@ mod tests {
     struct StalledRelayIntegration;
 
     #[async_trait::async_trait]
-    impl forge_runtime::IntegrationFactory<crate::integrations::BuiltinObject>
+    impl forge_integration_lifecycle::IntegrationFactory<crate::integrations::BuiltinObject>
         for StalledRelayIntegration
     {
         fn id(&self) -> forge_types::IntegrationId {
@@ -1034,16 +1038,18 @@ mod tests {
         async fn start(
             &self,
         ) -> Result<
-            forge_runtime::RunningIntegration<crate::integrations::BuiltinObject>,
-            forge_runtime::IntegrationStartError,
+            forge_integration_lifecycle::RunningIntegration<crate::integrations::BuiltinObject>,
+            forge_integration_lifecycle::IntegrationStartError,
         > {
-            Ok(forge_runtime::RunningIntegration::idle().with_teardown(
-                crate::integration_factories::platform_teardown(
-                    forge_bus::TaskGroup::default(),
-                    crate::integrations::EventRelay::stalled(Arc::new(())),
-                    std::future::ready(()),
+            Ok(
+                forge_integration_lifecycle::RunningIntegration::idle().with_teardown(
+                    crate::integration_factories::platform_teardown(
+                        forge_bus::TaskGroup::default(),
+                        crate::integrations::EventRelay::stalled(Arc::new(())),
+                        std::future::ready(()),
+                    ),
                 ),
-            ))
+            )
         }
     }
 
@@ -1060,10 +1066,12 @@ mod tests {
                 on_teardown: Arc::new(on_teardown),
             })
                 as Arc<
-                    dyn forge_runtime::IntegrationFactory<crate::integrations::BuiltinObject>,
+                    dyn forge_integration_lifecycle::IntegrationFactory<
+                            crate::integrations::BuiltinObject,
+                        >,
                 >],
             settings,
-            forge_runtime::IntegrationGate::new(),
+            forge_integration_lifecycle::IntegrationGate::new(),
             Arc::new(crate::integrations::BuiltinRegistry::default()),
             spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
         );
@@ -1172,14 +1180,16 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_stalled_event_relay_retires_inside_the_integrations_stop_budget() {
         let factory = StalledRelayIntegration;
-        let id = forge_runtime::IntegrationFactory::id(&factory);
+        let id = forge_integration_lifecycle::IntegrationFactory::id(&factory);
         let supervisor = IntegrationSupervisor::launch(
             vec![Arc::new(factory)
                 as Arc<
-                    dyn forge_runtime::IntegrationFactory<crate::integrations::BuiltinObject>,
+                    dyn forge_integration_lifecycle::IntegrationFactory<
+                            crate::integrations::BuiltinObject,
+                        >,
                 >],
             settings_store(),
-            forge_runtime::IntegrationGate::new(),
+            forge_integration_lifecycle::IntegrationGate::new(),
             Arc::new(crate::integrations::BuiltinRegistry::default()),
             spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
         );
@@ -1194,7 +1204,7 @@ mod tests {
 
         assert_eq!(
             supervisor.state_of(&id),
-            forge_runtime::LifecycleState::Disabled
+            forge_integration_lifecycle::LifecycleState::Disabled
         );
     }
 

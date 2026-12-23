@@ -83,7 +83,7 @@ mod tests {
     use super::*;
     use crate::automation::actions_screen::editor::integration_gating::tests::{Rig, detail, obs};
     use crate::test_support::{nav_log, step};
-    use forge_runtime::LifecycleState;
+    use forge_integration_lifecycle::LifecycleState;
 
     #[gpui::test]
     fn opening_an_integration_from_run_history_closes_the_modal_and_navigates_there(

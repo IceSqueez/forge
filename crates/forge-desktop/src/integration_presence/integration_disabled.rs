@@ -640,8 +640,8 @@ mod tests {
         runtime, sandboxed_provider, seed_action, seed_trigger, settle_until, step, test_backend,
     };
     use forge_components::Presentation;
+    use forge_integration_lifecycle::LifecycleStates;
     use forge_registry::ReferencingAction;
-    use forge_runtime::LifecycleStates;
 
     const OBS_SCENE: &str = "obs.scene.set";
     const TWITCH_CHAT: &str = "twitch.chat";

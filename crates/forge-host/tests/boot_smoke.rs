@@ -14,7 +14,7 @@ use forge_host::test_support::{
     ALL_INTEGRATIONS, RecordingSinkFactory, boot_host, fake_identities, guarded, on_app_runtime,
     open_store, runs_here_in_isolation, seed_integrations_and_server_off, tone,
 };
-use forge_runtime::LifecycleState;
+use forge_integration_lifecycle::LifecycleState;
 use forge_runtime::{GLOBAL_SET_KIND_ID, GLOBAL_VALUE_KEY};
 use forge_storage::{DataProvider, GlobalsRepo, read_setting_or_default};
 use forge_transfer::ScheduleState;

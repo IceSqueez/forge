@@ -8,7 +8,7 @@ use crate::test_support::{
     runtime, switch_lifecycle, test_backend, trigger_of,
 };
 use forge_components::{Density, Presentation, ThemeId};
-use forge_runtime::{LifecycleState, LifecycleStates};
+use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 use forge_storage::MockTriggerInstanceRepo;
 use forge_types::TriggerInstance;
 use std::sync::atomic::{AtomicBool, Ordering};

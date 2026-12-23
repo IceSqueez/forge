@@ -847,7 +847,9 @@ pub(crate) const STORAGE_KEY: [u8; 32] = [0x11; 32];
 pub(crate) struct IdleFactory(pub(crate) forge_types::IntegrationId);
 
 #[async_trait::async_trait]
-impl forge_runtime::IntegrationFactory<forge_host::integrations::BuiltinObject> for IdleFactory {
+impl forge_integration_lifecycle::IntegrationFactory<forge_host::integrations::BuiltinObject>
+    for IdleFactory
+{
     fn id(&self) -> forge_types::IntegrationId {
         self.0.clone()
     }
@@ -859,10 +861,10 @@ impl forge_runtime::IntegrationFactory<forge_host::integrations::BuiltinObject> 
     async fn start(
         &self,
     ) -> Result<
-        forge_runtime::RunningIntegration<forge_host::integrations::BuiltinObject>,
-        forge_runtime::IntegrationStartError,
+        forge_integration_lifecycle::RunningIntegration<forge_host::integrations::BuiltinObject>,
+        forge_integration_lifecycle::IntegrationStartError,
     > {
-        Ok(forge_runtime::RunningIntegration::idle())
+        Ok(forge_integration_lifecycle::RunningIntegration::idle())
     }
 }
 
@@ -870,21 +872,21 @@ pub(crate) fn idle_supervisor(
     rt: &tokio::runtime::Runtime,
     settings: Arc<dyn SettingsRepo>,
     ids: &[forge_types::IntegrationId],
-) -> forge_runtime::IntegrationSupervisor<forge_host::integrations::BuiltinObject> {
+) -> forge_integration_lifecycle::IntegrationSupervisor<forge_host::integrations::BuiltinObject> {
     let _entered = rt.enter();
-    forge_runtime::IntegrationSupervisor::launch(
+    forge_integration_lifecycle::IntegrationSupervisor::launch(
         ids.iter()
             .map(|id| {
                 Arc::new(IdleFactory(id.clone()))
                     as Arc<
-                        dyn forge_runtime::IntegrationFactory<
+                        dyn forge_integration_lifecycle::IntegrationFactory<
                                 forge_host::integrations::BuiltinObject,
                             >,
                     >
             })
             .collect(),
         settings,
-        forge_runtime::IntegrationGate::new(),
+        forge_integration_lifecycle::IntegrationGate::new(),
         Arc::new(forge_host::integrations::BuiltinRegistry::default()),
         forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
     )
@@ -947,7 +949,7 @@ pub(crate) async fn link(
 pub(crate) fn lifecycle_switch(
     cx: &mut gpui::TestAppContext,
     rt: &tokio::runtime::Runtime,
-    initial: forge_runtime::LifecycleStates,
+    initial: forge_integration_lifecycle::LifecycleStates,
 ) -> (
     gpui::Entity<crate::integration_presence::integration_lifecycle::IntegrationLifecycle>,
     crate::integration_presence::integration_switch::IntegrationSwitch,
@@ -971,7 +973,7 @@ pub(crate) fn switch_lifecycle(
     lifecycle: &gpui::Entity<
         crate::integration_presence::integration_lifecycle::IntegrationLifecycle,
     >,
-    states: forge_runtime::LifecycleStates,
+    states: forge_integration_lifecycle::LifecycleStates,
 ) {
     lifecycle.update(cx, |lifecycle, cx| {
         lifecycle.replace(states);
@@ -1437,9 +1439,9 @@ pub(crate) fn staged_restore_in(
     .unwrap()
 }
 
-pub(crate) fn start_failure(detail: &str) -> forge_runtime::IntegrationStartError {
-    forge_runtime::IntegrationStartError::new(
-        forge_runtime::StartFailureCategory::Internal,
+pub(crate) fn start_failure(detail: &str) -> forge_integration_lifecycle::IntegrationStartError {
+    forge_integration_lifecycle::IntegrationStartError::new(
+        forge_integration_lifecycle::StartFailureCategory::Internal,
         forge_types::MessageRef::upstream_failure(forge_types::UpstreamDetail::from_redacted(
             detail,
         )),

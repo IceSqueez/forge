@@ -42,7 +42,7 @@ use crate::test_support::{
     runtime, switch_lifecycle,
 };
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
-use forge_runtime::LifecycleState;
+use forge_integration_lifecycle::LifecycleState;
 
 const UNBAN_KIND: &str = "twitch.moderation.unban_user";
 

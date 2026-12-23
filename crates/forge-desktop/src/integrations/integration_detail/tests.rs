@@ -1829,7 +1829,7 @@ mod sign_out {
     }
 
     #[async_trait]
-    impl forge_runtime::IntegrationFactory<BuiltinObject> for JournalingKick {
+    impl forge_integration_lifecycle::IntegrationFactory<BuiltinObject> for JournalingKick {
         fn id(&self) -> IntegrationId {
             IntegrationId::new("kick")
         }
@@ -1842,15 +1842,17 @@ mod sign_out {
         async fn start(
             &self,
         ) -> Result<
-            forge_runtime::RunningIntegration<BuiltinObject>,
-            forge_runtime::IntegrationStartError,
+            forge_integration_lifecycle::RunningIntegration<BuiltinObject>,
+            forge_integration_lifecycle::IntegrationStartError,
         > {
             self.journal.lock().unwrap().push("start");
             let journal = Arc::clone(&self.journal);
             Ok(
-                forge_runtime::RunningIntegration::idle().with_teardown(Box::pin(async move {
-                    journal.lock().unwrap().push("teardown");
-                })),
+                forge_integration_lifecycle::RunningIntegration::idle().with_teardown(Box::pin(
+                    async move {
+                        journal.lock().unwrap().push("teardown");
+                    },
+                )),
             )
         }
     }
@@ -1895,15 +1897,17 @@ mod sign_out {
     fn running_kick_supervisor(
         rt: &tokio::runtime::Runtime,
         journal: &Journal,
-    ) -> forge_runtime::IntegrationSupervisor<BuiltinObject> {
+    ) -> forge_integration_lifecycle::IntegrationSupervisor<BuiltinObject> {
         let (settings, _writes) = crate::test_support::test_backend();
-        let supervisor = forge_runtime::IntegrationSupervisor::launch(
+        let supervisor = forge_integration_lifecycle::IntegrationSupervisor::launch(
             vec![Arc::new(JournalingKick {
                 journal: Arc::clone(journal),
             })
-                as Arc<dyn forge_runtime::IntegrationFactory<BuiltinObject>>],
+                as Arc<
+                    dyn forge_integration_lifecycle::IntegrationFactory<BuiltinObject>,
+                >],
             settings.settings_repo(),
-            forge_runtime::IntegrationGate::new(),
+            forge_integration_lifecycle::IntegrationGate::new(),
             Arc::new(forge_host::integrations::BuiltinRegistry::default()),
             forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
         );

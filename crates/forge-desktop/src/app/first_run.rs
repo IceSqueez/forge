@@ -84,7 +84,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::{SettingWrite, runtime, test_backend};
-    use forge_runtime::LifecycleState;
+    use forge_integration_lifecycle::LifecycleState;
 
     fn states(state: LifecycleState) -> LifecycleStates {
         LifecycleStates::from([

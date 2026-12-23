@@ -126,7 +126,6 @@ mod tests {
     use super::*;
     use crate::donations::donation_messages::*;
     use crate::engine::engine_messages::*;
-    use crate::integrations::gate_messages::*;
     use crate::overlays::overlay_messages::*;
     use crate::speech::speech_messages::*;
     use crate::sub_action_runners::step_messages::*;

@@ -180,7 +180,7 @@ mod tests {
 
     use forge_components::Toasts;
     use forge_events::{ActionDone, Event, EventSource, RunOutcome, TypedEvent};
-    use forge_runtime::{NotificationPreferences, spawn_notification_policy};
+    use forge_integration_lifecycle::{NotificationPreferences, spawn_notification_policy};
     use forge_storage::Language;
     use forge_types::ActionId;
     use gpui::TestAppContext;

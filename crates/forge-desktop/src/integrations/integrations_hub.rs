@@ -784,7 +784,7 @@ mod tests {
     };
     use forge_components::Toasts;
     use forge_host::integrations::LiveConnection;
-    use forge_runtime::LifecycleStates;
+    use forge_integration_lifecycle::LifecycleStates;
     use forge_types::MessageCode;
 
     const OBS_SCENE: &str = "obs.scene.set";

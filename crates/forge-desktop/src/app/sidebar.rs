@@ -723,7 +723,7 @@ mod tests {
 
     use super::*;
     use forge_host::integration_catalog::declaration_of;
-    use forge_runtime::{LifecycleState, LifecycleStates};
+    use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 
     enum Row {
         Label(&'static str),

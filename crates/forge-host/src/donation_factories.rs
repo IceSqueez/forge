@@ -131,7 +131,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::test_backend;
-    use forge_runtime::{IntegrationSupervisor, LifecycleState};
+    use forge_integration_lifecycle::{IntegrationSupervisor, LifecycleState};
 
     const SETTLE: Duration = Duration::from_secs(30);
 
@@ -276,9 +276,12 @@ mod tests {
             ingest,
         };
         IntegrationSupervisor::launch(
-            vec![Arc::new(factory) as Arc<dyn forge_runtime::IntegrationFactory<BuiltinObject>>],
+            vec![Arc::new(factory)
+                as Arc<
+                    dyn forge_integration_lifecycle::IntegrationFactory<BuiltinObject>,
+                >],
             backend.settings_repo(),
-            forge_runtime::IntegrationGate::new(),
+            forge_integration_lifecycle::IntegrationGate::new(),
             Arc::new(crate::integrations::BuiltinRegistry::default()),
             forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
         )

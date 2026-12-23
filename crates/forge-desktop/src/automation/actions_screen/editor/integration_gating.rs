@@ -134,7 +134,7 @@ pub(in crate::automation::actions_screen) mod tests {
         owned_sub_actions, owned_triggers, runtime, step, switch_lifecycle, test_backend,
     };
     use forge_components::Presentation;
-    use forge_runtime::{LifecycleState, LifecycleStates};
+    use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 
     const OBS_SCENE: &str = "obs.scene.set";
     const OBS_SCENE_CHANGED: &str = "obs.scene.changed";

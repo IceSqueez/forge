@@ -923,7 +923,7 @@ mod tests {
     use forge_types::{PermissionRung, PlatformScope, TriggerInstance, TriggerInstanceId, Variant};
 
     use super::*;
-    use forge_runtime::StartFailureCategory;
+    use forge_integration_lifecycle::StartFailureCategory;
 
     fn hotkey_factory(instances: Vec<TriggerInstance>) -> HotkeyFactory {
         let mut triggers = MockTriggerInstanceRepo::new();

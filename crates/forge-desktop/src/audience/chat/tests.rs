@@ -35,7 +35,7 @@ use crate::test_support::{
     switch_lifecycle,
 };
 use forge_components::{DurationPick, Toasts};
-use forge_runtime::{LifecycleState, LifecycleStates};
+use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 use forge_storage::{ChatAuthorKey, StorageError, Viewer};
 use std::collections::HashMap;
 

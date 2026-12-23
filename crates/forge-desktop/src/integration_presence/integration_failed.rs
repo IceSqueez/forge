@@ -284,7 +284,7 @@ mod tests {
     use super::*;
     use crate::test_support::{error_toasts, hub_crumb_targets, runtime};
     use forge_components::Toasts;
-    use forge_runtime::LifecycleStates;
+    use forge_integration_lifecycle::LifecycleStates;
 
     fn failed(id: &IntegrationId) -> LifecycleStates {
         LifecycleStates::from([(

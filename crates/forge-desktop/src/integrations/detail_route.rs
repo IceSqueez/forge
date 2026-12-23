@@ -30,7 +30,7 @@ pub(crate) fn is_detail_of(current: &Screen, id: &IntegrationId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_runtime::LifecycleStates;
+    use forge_integration_lifecycle::LifecycleStates;
 
     #[test]
     fn the_detail_route_follows_the_integration_lifecycle_state() {

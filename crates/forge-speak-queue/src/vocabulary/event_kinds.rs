@@ -1,16 +1,11 @@
-pub const ENQUEUED: &str = "speak.enqueued";
-pub const STARTED: &str = "speak.started";
-pub const FINISHED: &str = "speak.finished";
-pub const SKIPPED: &str = "speak.skipped";
-pub const FAILED: &str = "speak.failed";
-pub const REJECTED: &str = "speak.rejected";
-pub const REMOVED: &str = "speak.removed";
-pub const REORDERED: &str = "speak.reordered";
-pub const CLEARED: &str = "speak.cleared";
-pub const PAUSED: &str = "speak.paused";
-pub const RESUMED: &str = "speak.resumed";
-
-pub const ALL: [&str; 11] = [
-    ENQUEUED, STARTED, FINISHED, SKIPPED, FAILED, REJECTED, REMOVED, REORDERED, CLEARED, PAUSED,
-    RESUMED,
-];
+pub(crate) const ENQUEUED: &str = "speak.enqueued";
+pub(crate) const STARTED: &str = "speak.started";
+pub(crate) const FINISHED: &str = "speak.finished";
+pub(crate) const SKIPPED: &str = "speak.skipped";
+pub(crate) const FAILED: &str = "speak.failed";
+pub(crate) const REJECTED: &str = "speak.rejected";
+pub(crate) const REMOVED: &str = "speak.removed";
+pub(crate) const REORDERED: &str = "speak.reordered";
+pub(crate) const CLEARED: &str = "speak.cleared";
+pub(crate) const PAUSED: &str = "speak.paused";
+pub(crate) const RESUMED: &str = "speak.resumed";

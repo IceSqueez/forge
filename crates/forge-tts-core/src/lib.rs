@@ -91,9 +91,9 @@ impl std::ops::Deref for SpeechText {
     }
 }
 
-pub const MIN_RATE_MULTIPLIER: f32 = 0.25;
-pub const MAX_RATE_MULTIPLIER: f32 = 4.0;
-pub const MAX_PITCH_SEMITONES: f32 = 12.0;
+const MIN_RATE_MULTIPLIER: f32 = 0.25;
+const MAX_RATE_MULTIPLIER: f32 = 4.0;
+const MAX_PITCH_SEMITONES: f32 = 12.0;
 
 #[derive(Debug, Clone)]
 pub struct SynthesisRequest {

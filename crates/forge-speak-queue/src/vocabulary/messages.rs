@@ -207,7 +207,7 @@ pub fn audio_failure(error: &AudioError) -> MessageRef {
     }
 }
 
-pub fn skip_message(reason: SkipReason, detail: Option<&str>) -> MessageRef {
+pub(crate) fn skip_message(reason: SkipReason, detail: Option<&str>) -> MessageRef {
     let code = match reason {
         SkipReason::SkipRuleMatched => SKIPPED_RULE_MATCHED,
         SkipReason::BlockedByWordFilter => SKIPPED_WORD_FILTER,
@@ -231,7 +231,7 @@ pub fn skip_message(reason: SkipReason, detail: Option<&str>) -> MessageRef {
     }
 }
 
-pub fn reject_message(reason: RejectReason, limit: usize) -> MessageRef {
+pub(crate) fn reject_message(reason: RejectReason, limit: usize) -> MessageRef {
     let code = match reason {
         RejectReason::QueueFull => REJECTED_QUEUE_FULL,
         RejectReason::PerUserLimit => REJECTED_PER_USER_LIMIT,

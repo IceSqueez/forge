@@ -17,10 +17,10 @@ const MAX_RATE_WPM: f32 = 450.0;
 const MAX_PITCH: f32 = 99.0;
 
 pub(crate) struct SynthesisInvocation<'a> {
-    pub voice_id: &'a str,
-    pub text: &'a str,
-    pub rate_wpm: u32,
-    pub pitch_0_99: u32,
+    pub(crate) voice_id: &'a str,
+    pub(crate) text: &'a str,
+    pub(crate) rate_wpm: u32,
+    pub(crate) pitch_0_99: u32,
     pub ssml: bool,
 }
 

@@ -9,10 +9,10 @@ use crate::RequestId;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakEnqueued {
-    pub request_id: RequestId,
-    pub queue_len: usize,
-    pub viewer_name: String,
-    pub text: String,
+    pub(crate) request_id: RequestId,
+    pub(crate) queue_len: usize,
+    pub(crate) viewer_name: String,
+    pub(crate) text: String,
 }
 
 impl TypedEvent for SpeakEnqueued {
@@ -21,14 +21,14 @@ impl TypedEvent for SpeakEnqueued {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakStarted {
-    pub request_id: RequestId,
-    pub voice_id: Option<VoiceId>,
-    pub engine_id: Option<EngineId>,
-    pub queue_len: usize,
-    pub viewer_name: String,
-    pub text: String,
-    pub detected_language: Option<String>,
-    pub language_confidence: Option<f64>,
+    pub(crate) request_id: RequestId,
+    pub(crate) voice_id: Option<VoiceId>,
+    pub(crate) engine_id: Option<EngineId>,
+    pub(crate) queue_len: usize,
+    pub(crate) viewer_name: String,
+    pub(crate) text: String,
+    pub(crate) detected_language: Option<String>,
+    pub(crate) language_confidence: Option<f64>,
 }
 
 impl TypedEvent for SpeakStarted {
@@ -37,9 +37,9 @@ impl TypedEvent for SpeakStarted {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakFinished {
-    pub request_id: RequestId,
-    pub viewer_name: String,
-    pub text: String,
+    pub(crate) request_id: RequestId,
+    pub(crate) viewer_name: String,
+    pub(crate) text: String,
 }
 
 impl TypedEvent for SpeakFinished {
@@ -48,11 +48,11 @@ impl TypedEvent for SpeakFinished {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakSkipped {
-    pub request_id: RequestId,
-    pub reason: SkipReason,
-    pub detail: Option<String>,
-    pub viewer_name: Option<String>,
-    pub text: Option<String>,
+    pub(crate) request_id: RequestId,
+    pub(crate) reason: SkipReason,
+    pub(crate) detail: Option<String>,
+    pub(crate) viewer_name: Option<String>,
+    pub(crate) text: Option<String>,
 }
 
 impl TypedEvent for SpeakSkipped {
@@ -74,12 +74,12 @@ impl TypedEvent for SpeakFailed {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakRejected {
-    pub request_id: RequestId,
-    pub reason: RejectReason,
-    pub limit: usize,
-    pub queue_len: usize,
-    pub viewer_name: String,
-    pub text: String,
+    pub(crate) request_id: RequestId,
+    pub(crate) reason: RejectReason,
+    pub(crate) limit: usize,
+    pub(crate) queue_len: usize,
+    pub(crate) viewer_name: String,
+    pub(crate) text: String,
 }
 
 impl TypedEvent for SpeakRejected {
@@ -88,9 +88,9 @@ impl TypedEvent for SpeakRejected {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakRemoved {
-    pub request_id: RequestId,
-    pub viewer_name: String,
-    pub text: String,
+    pub(crate) request_id: RequestId,
+    pub(crate) viewer_name: String,
+    pub(crate) text: String,
 }
 
 impl TypedEvent for SpeakRemoved {
@@ -99,10 +99,10 @@ impl TypedEvent for SpeakRemoved {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpeakReordered {
-    pub request_id: RequestId,
-    pub before: Option<RequestId>,
-    pub viewer_name: String,
-    pub text: String,
+    pub(crate) request_id: RequestId,
+    pub(crate) before: Option<RequestId>,
+    pub(crate) viewer_name: String,
+    pub(crate) text: String,
 }
 
 impl TypedEvent for SpeakReordered {
@@ -111,7 +111,7 @@ impl TypedEvent for SpeakReordered {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpeakCleared {
-    pub keep_current: bool,
+    pub(crate) keep_current: bool,
 }
 
 impl TypedEvent for SpeakCleared {
@@ -120,7 +120,7 @@ impl TypedEvent for SpeakCleared {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpeakPaused {
-    pub reason: HoldReason,
+    pub(crate) reason: HoldReason,
 }
 
 impl TypedEvent for SpeakPaused {
@@ -129,7 +129,7 @@ impl TypedEvent for SpeakPaused {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpeakResumed {
-    pub reason: HoldReason,
+    pub(crate) reason: HoldReason,
 }
 
 impl TypedEvent for SpeakResumed {

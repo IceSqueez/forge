@@ -19,7 +19,7 @@ impl CompiledPattern {
             .map_err(|error| PatternError(error.to_string()))
     }
 
-    pub fn is_match(&self, text: &str) -> bool {
+    pub(crate) fn is_match(&self, text: &str) -> bool {
         self.0.is_match(text)
     }
 

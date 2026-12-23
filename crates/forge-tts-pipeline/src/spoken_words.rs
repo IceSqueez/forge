@@ -2,8 +2,8 @@ use forge_speech_types::LanguageCode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpokenWords {
-    pub link: &'static str,
-    pub says: &'static str,
+    pub(crate) link: &'static str,
+    pub(crate) says: &'static str,
 }
 
 const ENGLISH: SpokenWords = SpokenWords {

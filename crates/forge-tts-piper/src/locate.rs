@@ -60,7 +60,7 @@ impl PiperEngine {
         .await
     }
 
-    pub async fn locate_in(exe_dir: Option<&Path>, search_path: Option<&OsStr>) -> Option<PathBuf> {
+    async fn locate_in(exe_dir: Option<&Path>, search_path: Option<&OsStr>) -> Option<PathBuf> {
         for candidate in candidates_in(exe_dir, search_path) {
             if !candidate.is_file() {
                 continue;

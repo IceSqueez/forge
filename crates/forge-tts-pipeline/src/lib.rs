@@ -93,7 +93,7 @@ impl EmoteTokenSet {
         self.tokens.is_empty()
     }
 
-    pub fn merged_with(&self, other: &EmoteTokenSet) -> EmoteTokenSet {
+    fn merged_with(&self, other: &EmoteTokenSet) -> EmoteTokenSet {
         EmoteTokenSet {
             tokens: self.tokens.union(&other.tokens).cloned().collect(),
         }

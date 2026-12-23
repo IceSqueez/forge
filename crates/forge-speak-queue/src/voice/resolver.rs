@@ -66,7 +66,7 @@ impl VoiceAliasResolver {
         self.engine_defaults = engine_defaults;
     }
 
-    pub fn set_engine_default(&mut self, engine_id: EngineId, defaults: SynthesisDefaults) {
+    pub(crate) fn set_engine_default(&mut self, engine_id: EngineId, defaults: SynthesisDefaults) {
         self.engine_defaults.insert(engine_id, defaults);
     }
 
@@ -74,11 +74,11 @@ impl VoiceAliasResolver {
         &self.strategy
     }
 
-    pub fn set_strategy(&mut self, strategy: AssignmentStrategy) {
+    pub(crate) fn set_strategy(&mut self, strategy: AssignmentStrategy) {
         self.strategy = strategy;
     }
 
-    pub fn set_alias(&mut self, alias: VoiceAlias) {
+    pub(crate) fn set_alias(&mut self, alias: VoiceAlias) {
         match self
             .aliases
             .iter_mut()
@@ -90,17 +90,17 @@ impl VoiceAliasResolver {
         self.lowered_handles = lowered_handles_of(&self.aliases);
     }
 
-    pub fn replace_aliases(&mut self, aliases: Vec<VoiceAlias>) {
+    pub(crate) fn replace_aliases(&mut self, aliases: Vec<VoiceAlias>) {
         self.lowered_handles = lowered_handles_of(&aliases);
         self.aliases = aliases;
     }
 
-    pub fn remove_alias(&mut self, id: &AliasId) {
+    pub(crate) fn remove_alias(&mut self, id: &AliasId) {
         self.aliases.retain(|alias| &alias.id != id);
         self.lowered_handles = lowered_handles_of(&self.aliases);
     }
 
-    pub fn switch_alias(&mut self, key: &str, engine_id: EngineId, voice_id: VoiceId) {
+    pub(crate) fn switch_alias(&mut self, key: &str, engine_id: EngineId, voice_id: VoiceId) {
         let lowered = key.to_lowercase();
         let (_, lowered_handle) = split_stored(&lowered);
         let target = self
@@ -123,20 +123,24 @@ impl VoiceAliasResolver {
         }
     }
 
-    pub fn defaults_for(&self, engine_id: &EngineId) -> SynthesisDefaults {
+    fn defaults_for(&self, engine_id: &EngineId) -> SynthesisDefaults {
         self.engine_defaults
             .get(engine_id)
             .copied()
             .unwrap_or(self.defaults)
     }
 
-    pub fn active_alias_engine(&self, viewer_id: &str, viewer_name: &str) -> Option<&EngineId> {
+    pub(crate) fn active_alias_engine(
+        &self,
+        viewer_id: &str,
+        viewer_name: &str,
+    ) -> Option<&EngineId> {
         self.alias_for(viewer_id, viewer_name)
             .filter(|alias| alias.state == AliasState::Active)
             .map(|alias| &alias.engine_id)
     }
 
-    pub fn resolve(
+    pub(crate) fn resolve(
         &self,
         request: &SpeakRequest,
         language: Option<LanguageCode>,

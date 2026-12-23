@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use wiremock::MockServer;
 
 pub(crate) const PLATFORM_NO_HINT_WAIT: Duration = Duration::from_secs(5);
+const NEVER_LISTENING_PORT: u16 = 1;
 pub(crate) const HEADER_END: &[u8] = b"\r\n\r\n";
 
 pub(crate) fn platform() -> GatewayProfile {
@@ -139,8 +140,5 @@ pub(crate) fn accept_request_head(listener: &StdTcpListener) -> StdTcpStream {
 }
 
 pub(crate) fn refused_base() -> String {
-    let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
-    format!("http://{address}")
+    format!("http://127.0.0.1:{NEVER_LISTENING_PORT}")
 }

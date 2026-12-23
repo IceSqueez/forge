@@ -10,8 +10,8 @@ use crate::api::data_api::YouTubeDataApi;
 use crate::api::quota_state::{QUOTA_RESET_WAKE_MARGIN, today_pacific, until_next_reset};
 use crate::chat::access_tokens::AccessTokens;
 use crate::chat::chat_poller::{
-    ChatMessagesResponse, ChatSession, FetchFailure, PageEffect, Receive, ReceiveExit,
-    YouTubeChatPoller, fetch_chat_page,
+    ChatMessagesResponse, ChatSession, FetchFailure, PageEffect, ReceiveExit, YouTubeChatPoller,
+    fetch_chat_page,
 };
 use crate::chat::stream_transport::{ChatStream, ChatStreamTransport, StreamEvent, StreamOutcome};
 use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
@@ -203,11 +203,16 @@ pub(crate) struct ReceiveSupervisor<T: ChatTransports> {
     resume_token: Option<String>,
     bound_chat_id: Option<String>,
     last_chat_item_at: Instant,
-    mode_sink: Option<TransportModeSink>,
+    mode_sink: TransportModeSink,
 }
 
 impl<T: ChatTransports> ReceiveSupervisor<T> {
-    pub(crate) fn new(transports: T, timings: ReceiveTimings) -> Self {
+    pub(crate) fn new(
+        transports: T,
+        timings: ReceiveTimings,
+        mode_sink: TransportModeSink,
+    ) -> Self {
+        mode_sink.publish(ChatTransportMode::Streaming);
         Self {
             transports,
             timings,
@@ -219,20 +224,12 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
             resume_token: None,
             bound_chat_id: None,
             last_chat_item_at: Instant::now(),
-            mode_sink: None,
+            mode_sink,
         }
-    }
-
-    pub(crate) fn with_mode_sink(mut self, sink: TransportModeSink) -> Self {
-        sink.publish(ChatTransportMode::Streaming);
-        self.mode_sink = Some(sink);
-        self
     }
 
     fn publish_mode(&self, mode: ChatTransportMode) {
-        if let Some(sink) = &self.mode_sink {
-            sink.publish(mode);
-        }
+        self.mode_sink.publish(mode);
     }
 
     fn bind(&mut self, live_chat_id: &str) {
@@ -473,8 +470,8 @@ async fn pause(duration: Duration, cancel: &CancellationToken) -> Step {
     }
 }
 
-impl<T: ChatTransports> Receive for ReceiveSupervisor<T> {
-    async fn receive(
+impl<T: ChatTransports> ReceiveSupervisor<T> {
+    pub(crate) async fn receive(
         &mut self,
         poller: &YouTubeChatPoller,
         mut session: ChatSession<'_>,

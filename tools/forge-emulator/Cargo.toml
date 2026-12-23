@@ -70,7 +70,6 @@ tokio-tungstenite = { version = "0.30" }
 rustix = { version = "1.1", features = ["process"] }
 
 [dev-dependencies]
-forge-platform-youtube = { path = "../../crates/forge-platform-youtube", features = ["test-support"] }
 forge-events = { path = "../../crates/forge-events", features = ["test-support"] }
 forge-net = { path = "../../crates/forge-net", features = ["test-support"] }
 async-trait = { version = "0.1" }

@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use forge_events::{Event, EventSource};
 use forge_net::{DedupSet, ExpectedRefusal, GatewayRequest};
-use forge_platform_core::TokenSource;
 use forge_platform_core::{PlatformError, ViewerReport};
 use forge_storage::BanLedgerRepo;
 use forge_types::Secret;
@@ -48,9 +47,7 @@ mod wire;
 use self::broadcast_watch::BroadcastWatch;
 pub(crate) use self::fetch::{ChatMessagesResponse, FetchFailure, fetch_chat_page, page_from_body};
 use self::offline_wait::OfflineWait;
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) use self::receive::PollingReceive;
-pub(crate) use self::receive::{ChatSession, PageEffect, Receive, ReceiveExit};
+pub(crate) use self::receive::{ChatSession, PageEffect, ReceiveExit};
 pub(crate) use self::stream_transcode::transcode_response;
 use self::wire::*;
 
@@ -93,37 +90,17 @@ impl Default for ChatPollTimings {
     }
 }
 
-pub struct ChatPollerConfig {
-    pub channel_id: String,
-    pub live_chat_id: LiveChatIdHandle,
-    pub active_broadcast_id: ActiveBroadcastIdHandle,
-    pub timings: ChatPollTimings,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Clone, Default)]
-pub struct ChatPollerStop(CancellationToken);
-
-#[cfg(any(test, feature = "test-support"))]
-impl ChatPollerStop {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn stop(&self) {
-        self.0.cancel();
-    }
-
-    pub fn stop_on_drop(self) -> ChatPollerStopGuard {
-        ChatPollerStopGuard {
-            _cancels_on_drop: self.0.drop_guard(),
-        }
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub struct ChatPollerStopGuard {
-    _cancels_on_drop: tokio_util::sync::DropGuard,
+pub(crate) struct ChatPollerConfig {
+    pub(crate) channel_id: String,
+    pub(crate) live_chat_id: LiveChatIdHandle,
+    pub(crate) active_broadcast_id: ActiveBroadcastIdHandle,
+    pub(crate) access_tokens: AccessTokens,
+    pub(crate) health_reporter: PollHealthReporter,
+    pub(crate) transport_mode: TransportModeSink,
+    pub(crate) viewer_reports: tokio::sync::watch::Sender<ViewerReport>,
+    pub(crate) avatars: AvatarBook,
+    pub(crate) lookup_wake: BroadcastLookupWake,
+    pub(crate) timings: ChatPollTimings,
 }
 
 struct KnownBroadcast {
@@ -131,7 +108,7 @@ struct KnownBroadcast {
     live_chat_id: String,
 }
 
-pub struct YouTubeChatPoller {
+pub(crate) struct YouTubeChatPoller {
     api: YouTubeDataApi,
     access_tokens: AccessTokens,
     bus_sender: UnboundedSender<Event>,
@@ -139,18 +116,17 @@ pub struct YouTubeChatPoller {
     live_chat_id: LiveChatIdHandle,
     active_broadcast_id: ActiveBroadcastIdHandle,
     ban_ledger: Arc<dyn BanLedgerRepo>,
-    health_reporter: Option<PollHealthReporter>,
-    transport_mode: Option<TransportModeSink>,
-    viewer_reports: Option<tokio::sync::watch::Sender<ViewerReport>>,
-    avatars: Option<AvatarBook>,
+    health_reporter: PollHealthReporter,
+    transport_mode: TransportModeSink,
+    viewer_reports: tokio::sync::watch::Sender<ViewerReport>,
+    avatars: AvatarBook,
     lookup_wake: BroadcastLookupWake,
     timings: ChatPollTimings,
 }
 
 impl YouTubeChatPoller {
-    pub fn new(
+    pub(crate) fn new(
         api: YouTubeDataApi,
-        access_token_source: TokenSource,
         bus_sender: UnboundedSender<Event>,
         ban_ledger: Arc<dyn BanLedgerRepo>,
         config: ChatPollerConfig,
@@ -159,66 +135,29 @@ impl YouTubeChatPoller {
             channel_id,
             live_chat_id,
             active_broadcast_id,
+            access_tokens,
+            health_reporter,
+            transport_mode,
+            viewer_reports,
+            avatars,
+            lookup_wake,
             timings,
         } = config;
         Self {
             api,
-            access_tokens: access_token_source.into(),
+            access_tokens,
             bus_sender,
             channel_id,
             live_chat_id,
             active_broadcast_id,
             ban_ledger,
-            health_reporter: None,
-            transport_mode: None,
-            viewer_reports: None,
-            avatars: None,
-            lookup_wake: BroadcastLookupWake::new(),
+            health_reporter,
+            transport_mode,
+            viewer_reports,
+            avatars,
+            lookup_wake,
             timings,
         }
-    }
-
-    pub(crate) fn with_access_tokens(mut self, access_tokens: AccessTokens) -> Self {
-        self.access_tokens = access_tokens;
-        self
-    }
-
-    pub(crate) fn with_health_reporter(mut self, reporter: PollHealthReporter) -> Self {
-        self.health_reporter = Some(reporter);
-        self
-    }
-
-    pub(crate) fn with_transport_mode(mut self, sink: TransportModeSink) -> Self {
-        self.transport_mode = Some(sink);
-        self
-    }
-
-    pub(crate) fn with_viewer_reports(
-        mut self,
-        reports: tokio::sync::watch::Sender<ViewerReport>,
-    ) -> Self {
-        self.viewer_reports = Some(reports);
-        self
-    }
-
-    pub(crate) fn with_avatar_book(mut self, avatars: AvatarBook) -> Self {
-        self.avatars = Some(avatars);
-        self
-    }
-
-    pub fn with_lookup_wake(mut self, wake: BroadcastLookupWake) -> Self {
-        self.lookup_wake = wake;
-        self
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn run_until_stopped(self, stop: ChatPollerStop) -> Result<(), PlatformError> {
-        self.run(stop.0).await
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) async fn run(self, cancel: CancellationToken) -> Result<(), PlatformError> {
-        self.run_with(cancel, PollingReceive).await
     }
 
     pub(crate) async fn run_supervised(
@@ -228,20 +167,10 @@ impl YouTubeChatPoller {
         let mut supervisor = ReceiveSupervisor::new(
             LiveTransports::new(self.api.clone(), self.access_tokens.clone()),
             ReceiveTimings::DEFAULT,
+            self.transport_mode.clone(),
         );
-        if let Some(sink) = self.transport_mode.clone() {
-            supervisor = supervisor.with_mode_sink(sink);
-        }
-        self.run_with(cancel, supervisor).await
-    }
-
-    pub(crate) async fn run_with(
-        self,
-        cancel: CancellationToken,
-        mut receive: impl Receive,
-    ) -> Result<(), PlatformError> {
         let mut wake = self.lookup_wake.listen();
-        let outcome = self.run_sessions(&cancel, &mut receive, &mut wake).await;
+        let outcome = self.run_sessions(&cancel, &mut supervisor, &mut wake).await;
         self.report_viewers(ViewerReport::Absent);
         outcome
     }
@@ -249,7 +178,7 @@ impl YouTubeChatPoller {
     async fn run_sessions(
         &self,
         cancel: &CancellationToken,
-        receive: &mut impl Receive,
+        receive: &mut ReceiveSupervisor<LiveTransports>,
         wake: &mut LookupWakeListener,
     ) -> Result<(), PlatformError> {
         let mut offline = OfflineWait::default();
@@ -258,7 +187,7 @@ impl YouTubeChatPoller {
         let mut last_broadcast_id: Option<String> = None;
         let mut known: Option<KnownBroadcast> = None;
         let mut is_live = false;
-        let mut health = PollHealthTracker::new(self.health_reporter.clone());
+        let mut health = PollHealthTracker::new(Arc::clone(&self.health_reporter));
 
         'outer: loop {
             if cancel.is_cancelled() {
@@ -473,21 +402,6 @@ impl YouTubeChatPoller {
             event_kinds::STREAM_OFFLINE,
             serde_json::json!({ (stream_fields::BROADCAST_ID): broadcast_id }),
         ))
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    async fn poll_floor(&self) -> Duration {
-        if self
-            .api
-            .quota()
-            .lock()
-            .await
-            .long_interval_mode(crate::api::quota_state::today_pacific())
-        {
-            self.timings.long_interval
-        } else {
-            self.timings.poll_floor
-        }
     }
 }
 

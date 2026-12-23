@@ -329,7 +329,6 @@ fn rig() -> Rig {
     let sink = Arc::clone(&reports);
     let poller = YouTubeChatPoller::new(
         unreachable_data_api(),
-        Arc::new(|| Box::pin(async { Ok("unused".to_owned()) })),
         tx,
         MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -337,6 +336,7 @@ fn rig() -> Rig {
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     let (checked, checked_rx) = watch::channel(CheckedChat::Open {
@@ -348,9 +348,9 @@ fn rig() -> Rig {
         checked_rx,
         bus,
         dedup: DedupSet::bounded(500),
-        health: PollHealthTracker::new(Some(Arc::new(move |health| {
+        health: PollHealthTracker::new(Arc::new(move |health| {
             sink.lock().unwrap().push(health);
-        }))),
+        })),
         reports,
         is_live: true,
         cancel: CancellationToken::new(),
@@ -358,13 +358,25 @@ fn rig() -> Rig {
 }
 
 fn supervisor(transports: &Scripted) -> ReceiveSupervisor<Scripted> {
-    ReceiveSupervisor::new(transports.clone(), ReceiveTimings::DEFAULT)
+    let (mode_tx, _) = watch::channel(ChatTransportMode::Streaming);
+    supervisor_reporting(transports, mode_tx)
+}
+
+fn supervisor_reporting(
+    transports: &Scripted,
+    mode_tx: watch::Sender<ChatTransportMode>,
+) -> ReceiveSupervisor<Scripted> {
+    ReceiveSupervisor::new(
+        transports.clone(),
+        ReceiveTimings::DEFAULT,
+        TransportModeSink::new(mode_tx),
+    )
 }
 
 fn mode_reporting(transports: Scripted) -> (Scripted, ReceiveSupervisor<Scripted>) {
     let (mode_tx, mode_rx) = watch::channel(ChatTransportMode::Polling);
     let transports = transports.watching(mode_rx);
-    let supervisor = supervisor(&transports).with_mode_sink(TransportModeSink::new(mode_tx));
+    let supervisor = supervisor_reporting(&transports, mode_tx);
     (transports, supervisor)
 }
 
@@ -1059,7 +1071,7 @@ async fn link_health_follows_success_and_loss_across_stream_and_polling() {
 fn attaching_a_mode_sink_publishes_streaming() {
     let (mode_tx, mode_rx) = watch::channel(ChatTransportMode::Polling);
 
-    let _supervisor = supervisor(&Scripted::new()).with_mode_sink(TransportModeSink::new(mode_tx));
+    let _supervisor = supervisor_reporting(&Scripted::new(), mode_tx);
 
     assert_eq!(*mode_rx.borrow(), ChatTransportMode::Streaming);
 }

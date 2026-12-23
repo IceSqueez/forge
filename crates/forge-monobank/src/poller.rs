@@ -28,7 +28,7 @@ pub(crate) struct PollContext {
     pub(crate) creds: Arc<dyn CredentialsRepo>,
     pub(crate) planner: WindowPlanner,
     pub(crate) status: Arc<StatusBoard>,
-    pub(crate) progress_publisher: Option<Arc<dyn EventPublisher>>,
+    pub(crate) progress_publisher: Arc<dyn EventPublisher>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -173,12 +173,9 @@ fn publish_progress(
     progress: &mut JarProgressTracker,
     current_balance: Option<MoneyAmount>,
 ) {
-    let Some(publisher) = &ctx.progress_publisher else {
-        return;
-    };
     if let Some(changed) = progress.observe(current_balance) {
         debug!(is_synced = changed.is_synced, "monobank jar progress");
-        changed.publish(publisher.as_ref(), EventSource::Donation, None);
+        changed.publish(ctx.progress_publisher.as_ref(), EventSource::Donation, None);
     }
 }
 

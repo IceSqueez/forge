@@ -25,6 +25,8 @@ mod quick_action_builders;
 mod reconnect;
 mod sample_donation;
 mod sender;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod timestamp;
 mod viewer_avatars;
 mod viewer_step;

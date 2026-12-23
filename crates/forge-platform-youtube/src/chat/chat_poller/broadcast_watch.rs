@@ -18,9 +18,7 @@ impl BroadcastWatch {
 
 impl YouTubeChatPoller {
     pub(super) fn report_viewers(&self, report: ViewerReport) {
-        if let Some(reports) = &self.viewer_reports {
-            reports.send_replace(report);
-        }
+        self.viewer_reports.send_replace(report);
     }
 
     pub(super) fn title_changed(&self, watch: &mut BroadcastWatch, current_title: String) -> bool {

@@ -7,6 +7,7 @@ pub enum YouTubeSurface {
     DataApi,
     UploadApi,
     OAuth,
+    ChatStream,
     Unknown,
 }
 

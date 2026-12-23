@@ -20,6 +20,7 @@ pub(crate) const OAUTH_PREFIX: &str = "/oauth2";
 pub const LIVE_CHAT_MESSAGES_PATH: &str = "/youtube/v3/liveChat/messages";
 pub const LIVE_BROADCASTS_PATH: &str = "/youtube/v3/liveBroadcasts";
 pub const TOKEN_PATH: &str = "/oauth2/token";
+const CHAT_STREAM_PATH: &str = "/youtube.api.v3.V3DataLiveChatMessageService/StreamList";
 
 const REFRESH_GRANT: &str = "refresh_token";
 const TOKEN_LIFETIME_SECS: u64 = 3599;
@@ -31,6 +32,7 @@ const SUBSCRIPTION_DOMAIN: &str = "youtube.subscription";
 const INVALID_CREDENTIALS: &str = "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project.";
 const UNMODELED_INSERT: &str = "The fake YouTube models only textMessageEvent inserts.";
 const REVOKED_GRANT: &str = "Token has been expired or revoked.";
+const STREAM_NOT_OFFERED: &str = "The fake YouTube does not offer the chat stream.";
 
 #[derive(Debug, Clone, Copy)]
 enum Route {
@@ -40,10 +42,15 @@ enum Route {
     ListVideos,
     ListChannels,
     ListSubscriptions,
+    ChatStream,
     Token,
 }
 
 fn locate(method: &Method, path: &str) -> (YouTubeSurface, Option<Route>) {
+    if path == CHAT_STREAM_PATH {
+        let route = (*method == Method::POST).then_some(Route::ChatStream);
+        return (YouTubeSurface::ChatStream, route);
+    }
     if path.starts_with(UPLOAD_API_PREFIX) {
         return (YouTubeSurface::UploadApi, None);
     }
@@ -84,7 +91,7 @@ async fn handle(
     let body = decode_body(surface, &body);
     let (status, response) = shared.mutate(|inner| {
         let credentials = match surface {
-            YouTubeSurface::DataApi | YouTubeSurface::UploadApi => {
+            YouTubeSurface::DataApi | YouTubeSurface::UploadApi | YouTubeSurface::ChatStream => {
                 check_bearer(&headers, &inner.tokens.access)
             }
             YouTubeSurface::OAuth | YouTubeSurface::Unknown => YouTubeCredentialCheck::NotRequired,
@@ -143,7 +150,10 @@ fn decode_body(surface: YouTubeSurface, bytes: &Bytes) -> Option<Value> {
             .collect();
         return Some(Value::Object(form));
     }
-    if surface == YouTubeSurface::UploadApi {
+    if matches!(
+        surface,
+        YouTubeSurface::UploadApi | YouTubeSurface::ChatStream
+    ) {
         return Some(json!({ "bytes": bytes.len() }));
     }
     Some(
@@ -257,6 +267,12 @@ fn serve(
             list("youtube#channelListResponse", channels(config, query)),
         ),
         Route::ListSubscriptions => subscriptions(config, query),
+        Route::ChatStream => google_error(
+            StatusCode::NOT_FOUND,
+            GLOBAL_DOMAIN,
+            "notFound",
+            STREAM_NOT_OFFERED,
+        ),
         Route::Token => refresh(inner, config, body),
     }
 }

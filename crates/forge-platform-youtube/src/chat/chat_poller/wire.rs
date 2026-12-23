@@ -7,11 +7,6 @@ pub(super) fn item_type(item: &serde_json::Value) -> &str {
         .unwrap_or("")
 }
 
-#[cfg(any(test, feature = "test-support"))]
-pub(super) fn sleep_duration(polling_interval_millis: u64, floor_ms: u64) -> Duration {
-    Duration::from_millis(polling_interval_millis).max(Duration::from_millis(floor_ms))
-}
-
 pub(super) fn extract_author(author_details: Option<&serde_json::Value>) -> String {
     author_details
         .and_then(|ad| ad.get("displayName"))

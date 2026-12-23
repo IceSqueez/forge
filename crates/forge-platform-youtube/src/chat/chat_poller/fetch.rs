@@ -70,17 +70,6 @@ impl YouTubeChatPoller {
             Err(LookupFailure::Malformed(error)) => Err(FetchFailure::Failed(error)),
         }
     }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub(super) async fn fetch_chat_messages(
-        &self,
-        token: &str,
-        live_chat_id: &str,
-        page_token: Option<&str>,
-        cancel: &CancellationToken,
-    ) -> Result<ChatMessagesResponse, FetchFailure> {
-        fetch_chat_page(&self.api, token, live_chat_id, page_token, cancel).await
-    }
 }
 
 pub(crate) async fn fetch_chat_page(

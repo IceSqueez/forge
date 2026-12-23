@@ -82,9 +82,14 @@ pub(crate) fn wire_donatello(
                 |error| tracing::warn!(error = %error, "donatello integration unavailable"),
             )
             .ok()?;
-    let provider = forge_donatello::DonatelloProvider::new(config, Arc::clone(&creds), gateway);
+    let provider = forge_donatello::DonatelloProvider::new(
+        config,
+        Arc::clone(&creds),
+        gateway,
+        publisher(bus),
+    );
     Some(DonationFactory {
-        provider: Arc::new(provider.with_event_publisher(publisher(bus))),
+        provider: Arc::new(provider),
         creds,
         ingest: Arc::clone(ingest),
     })
@@ -102,9 +107,10 @@ pub(crate) fn wire_monobank(
         forge_monobank::monobank_gateways(&config, forge_monobank::MonobankRateLimits::official())
             .inspect_err(|error| tracing::warn!(error = %error, "monobank integration unavailable"))
             .ok()?;
-    let provider = forge_monobank::MonobankProvider::new(config, Arc::clone(&creds), gateways);
+    let provider =
+        forge_monobank::MonobankProvider::new(config, Arc::clone(&creds), gateways, publisher(bus));
     Some(DonationFactory {
-        provider: Arc::new(provider.with_event_publisher(publisher(bus))),
+        provider: Arc::new(provider),
         creds,
         ingest: Arc::clone(ingest),
     })

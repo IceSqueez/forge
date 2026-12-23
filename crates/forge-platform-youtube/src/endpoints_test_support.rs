@@ -14,6 +14,14 @@ use crate::account::oauth_client::{
 };
 use crate::api::data_api::YouTubeDataApi;
 use crate::api::quota_state::{SharedQuota, today_pacific};
+use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
+use crate::broadcast::live_chat_id::LiveChatIdHandle;
+use crate::broadcast::lookup_wake::BroadcastLookupWake;
+use crate::chat::access_tokens::AccessTokens;
+use crate::chat::avatar_book::AvatarBook;
+use crate::chat::chat_poller::{ChatPollTimings, ChatPollerConfig};
+use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
+use forge_platform_core::ViewerReport;
 
 pub(crate) const UNREACHABLE_HTTP: &str = "http://127.0.0.1:0";
 const UNREACHABLE_WS: &str = "ws://127.0.0.1:0";
@@ -93,6 +101,45 @@ pub(crate) fn data_api_charging(base: &str, quota: SharedQuota) -> YouTubeDataAp
 
 pub(crate) fn data_api_at(base: &str) -> YouTubeDataApi {
     data_api_charging(base, SharedQuota::default())
+}
+
+pub(crate) fn polling_data_api_with(
+    base: &str,
+    quota: SharedQuota,
+    bus: Arc<dyn EventPublisher>,
+) -> YouTubeDataApi {
+    data_api_streaming(base, &stream_not_offered(), quota, bus)
+}
+
+pub(crate) fn polling_data_api_charging(base: &str, quota: SharedQuota) -> YouTubeDataApi {
+    polling_data_api_with(
+        base,
+        quota,
+        Arc::new(forge_events::test_support::NullPublisher),
+    )
+}
+
+pub(crate) fn polling_data_api_at(base: &str) -> YouTubeDataApi {
+    polling_data_api_charging(base, SharedQuota::default())
+}
+
+pub(crate) fn chat_poller_config() -> ChatPollerConfig {
+    let token: forge_platform_core::TokenSource =
+        Arc::new(|| Box::pin(async { Ok("test-token".to_owned()) }));
+    ChatPollerConfig {
+        channel_id: "UCtest".to_owned(),
+        live_chat_id: LiveChatIdHandle::new(),
+        active_broadcast_id: ActiveBroadcastIdHandle::new(),
+        access_tokens: AccessTokens::from(token),
+        health_reporter: Arc::new(|_| {}),
+        transport_mode: TransportModeSink::new(
+            tokio::sync::watch::channel(ChatTransportMode::Streaming).0,
+        ),
+        viewer_reports: tokio::sync::watch::channel(ViewerReport::Absent).0,
+        avatars: AvatarBook::default(),
+        lookup_wake: BroadcastLookupWake::new(),
+        timings: ChatPollTimings::DEFAULT,
+    }
 }
 
 pub(crate) fn unreachable_data_api() -> YouTubeDataApi {
@@ -545,6 +592,30 @@ async fn answer_grpc(
             GrpcStep::Hold => std::future::pending::<()>().await,
         }
     }
+}
+
+fn stream_not_offered() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+    let script: GrpcScript = Arc::new(|_| {
+        vec![GrpcStep::Head {
+            status: reqwest::StatusCode::NOT_FOUND.as_u16(),
+            headers: Vec::new(),
+            end: true,
+        }]
+    });
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            tokio::spawn(serve_grpc(
+                socket,
+                Arc::clone(&script),
+                Arc::new(Mutex::new(Vec::new())),
+            ));
+        }
+    });
+    format!("http://{address}")
 }
 
 pub(crate) fn grpc_frame(message: &[u8]) -> GrpcStep {

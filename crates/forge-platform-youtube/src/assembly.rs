@@ -16,10 +16,11 @@ use crate::broadcast::broadcast_lookup::BroadcastLookup;
 use crate::chat::avatar_book::AvatarBook;
 use crate::chat::chat_platform::token_source;
 use crate::{
-    ActiveBroadcastIdHandle, BroadcastLookupWake, GoogleOAuthClient, LiveChatIdHandle, SharedQuota,
-    YouTubeAdBreak, YouTubeChannelLookup, YouTubeCredentialsManager, YouTubeDataApi,
-    YouTubeIntegrationBundle, YouTubeModeration, YouTubePlatform, YouTubeSendChat,
-    YouTubeStreamMetadata, YouTubeStreamStats, YouTubeThumbnail, register_youtube_sub_actions,
+    ActiveBroadcastIdHandle, BroadcastLookupWake, ChatPollTimings, GoogleOAuthClient,
+    LiveChatIdHandle, SharedQuota, YouTubeAdBreak, YouTubeChannelLookup, YouTubeCredentialsManager,
+    YouTubeDataApi, YouTubeIntegrationBundle, YouTubeModeration, YouTubePlatform,
+    YouTubePlatformConfig, YouTubeSendChat, YouTubeStreamMetadata, YouTubeStreamStats,
+    YouTubeThumbnail, register_youtube_sub_actions,
 };
 
 pub struct YouTubeAssembly {
@@ -154,18 +155,19 @@ impl YouTubeAssembly {
         let Some(stored) = self.manager.load().await? else {
             return Ok(None);
         };
-        let platform = Arc::new(
-            YouTubePlatform::new(
-                self.api.clone(),
-                stored.channel_id.clone(),
-                Arc::clone(&self.manager),
-                self.live_chat_id.clone(),
-                self.active_broadcast.clone(),
-                Arc::clone(&self.ban_ledger),
-            )
-            .with_avatar_book(self.avatars.clone())
-            .with_lookup_wake(self.lookup_wake.clone()),
-        );
+        let platform = Arc::new(YouTubePlatform::new(
+            self.api.clone(),
+            Arc::clone(&self.manager),
+            Arc::clone(&self.ban_ledger),
+            YouTubePlatformConfig {
+                channel_id: stored.channel_id.clone(),
+                live_chat_id: self.live_chat_id.clone(),
+                active_broadcast_id: self.active_broadcast.clone(),
+                avatars: self.avatars.clone(),
+                lookup_wake: self.lookup_wake.clone(),
+                timings: ChatPollTimings::DEFAULT,
+            },
+        ));
         let bundle =
             YouTubeIntegrationBundle::new(Arc::clone(&platform), Arc::clone(&self.manager));
         YouTubeIntegrationBundle::start_background_tasks(&bundle);

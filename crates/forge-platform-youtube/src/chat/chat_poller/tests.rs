@@ -3,7 +3,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::*;
-use crate::api::quota_state::BROADCAST_COST;
+use crate::api::quota_state::{BROADCAST_COST, STREAM_OPEN_COST};
 use crate::endpoints_test_support::ReplyGate;
 use crate::endpoints_test_support::{
     CapturingPublisher, StubReply, StubServer, data_api_with, used_today, wait_until,
@@ -99,8 +99,7 @@ fn make_quota() -> SharedQuota {
 fn make_poller(server: &MockServer) -> (YouTubeChatPoller, UnboundedSender<Event>) {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx.clone(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -108,6 +107,8 @@ fn make_poller(server: &MockServer) -> (YouTubeChatPoller, UnboundedSender<Event
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     (poller, tx)
@@ -134,8 +135,7 @@ fn make_poller_with_ledger(
 ) {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         ban_ledger,
         ChatPollerConfig {
@@ -143,6 +143,8 @@ fn make_poller_with_ledger(
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     (poller, rx)
@@ -189,8 +191,7 @@ fn stub_poller_with_quota(
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let (source, resolved) = resolution_probe(server);
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_charging(&server.uri(), quota),
-        source,
+        crate::endpoints_test_support::polling_data_api_charging(&server.uri(), quota),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -198,6 +199,8 @@ fn stub_poller_with_quota(
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: FAST,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(source),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     (poller, resolved, rx)
@@ -209,7 +212,7 @@ async fn run_through_resolutions(
     resolutions: usize,
 ) {
     let cancel = CancellationToken::new();
-    let join = tokio::spawn(poller.run(cancel.clone()));
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
 
     let reached =
         wait_until(|| resolved.load(std::sync::atomic::Ordering::SeqCst) >= resolutions).await;
@@ -309,7 +312,7 @@ async fn a_bang_text_is_published_once_as_a_plain_chat_message() {
     let (poller, mut rx) = make_poller_with_receiver(&server);
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
-    let handle = tokio::spawn(async move { poller.run(cancel_clone).await });
+    let handle = tokio::spawn(async move { poller.run_supervised(cancel_clone).await });
     assert_leading_online(&mut rx).await;
 
     let mut published = Vec::new();
@@ -503,26 +506,6 @@ async fn user_banned_populates_moderator_from_author_details() {
     );
 }
 
-#[test]
-fn polling_interval_millis_respected() {
-    let s = sleep_duration(5000, POLL_FLOOR_MS);
-    assert_eq!(
-        s,
-        Duration::from_millis(5000),
-        "pollingIntervalMillis > floor must be honored"
-    );
-}
-
-#[test]
-fn polling_interval_floor_3s() {
-    let s = sleep_duration(1000, POLL_FLOOR_MS);
-    assert_eq!(
-        s,
-        Duration::from_millis(POLL_FLOOR_MS),
-        "pollingIntervalMillis below floor must use the 3s floor"
-    );
-}
-
 #[tokio::test]
 async fn dedup_via_next_page_token() {
     let server = MockServer::start().await;
@@ -579,8 +562,7 @@ async fn dedup_via_next_page_token() {
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -588,12 +570,14 @@ async fn dedup_via_next_page_token() {
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
 
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
-    let handle = tokio::spawn(async move { poller.run(cancel_clone).await });
+    let handle = tokio::spawn(async move { poller.run_supervised(cancel_clone).await });
 
     assert_leading_online(&mut rx).await;
 
@@ -647,7 +631,7 @@ async fn cancel_token_breaks_loop() {
     let (poller, _rx) = make_poller(&server);
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
-    let handle = tokio::spawn(async move { poller.run(cancel_clone).await });
+    let handle = tokio::spawn(async move { poller.run_supervised(cancel_clone).await });
 
     tokio::time::timeout(Duration::from_secs(30), async {
         while server.received_requests().await.unwrap().is_empty() {
@@ -678,8 +662,7 @@ fn make_poller_with_both_handles(
     let live = LiveChatIdHandle::new();
     let broadcast = ActiveBroadcastIdHandle::new();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -687,6 +670,8 @@ fn make_poller_with_both_handles(
             live_chat_id: live.clone(),
             active_broadcast_id: broadcast.clone(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     (poller, live, broadcast, rx)
@@ -701,7 +686,7 @@ async fn active_broadcast_sets_broadcast_id_to_items_first_id_alongside_live_cha
     let (poller, live, broadcast, _rx) = make_poller_with_both_handles(&server);
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
-    let join = tokio::spawn(async move { poller.run(cancel_clone).await });
+    let join = tokio::spawn(async move { poller.run_supervised(cancel_clone).await });
 
     forge_test_support::settle_until("both handles were set", || {
         live.get().is_some() && broadcast.get().is_some()
@@ -727,8 +712,7 @@ async fn absent_broadcast_clears_both_handles_and_emits_nothing_when_never_live(
     broadcast.set(Some("stale-bc".to_owned()));
 
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -736,12 +720,14 @@ async fn absent_broadcast_clears_both_handles_and_emits_nothing_when_never_live(
             live_chat_id: live.clone(),
             active_broadcast_id: broadcast.clone(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
 
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
-    let join = tokio::spawn(async move { poller.run(cancel_clone).await });
+    let join = tokio::spawn(async move { poller.run_supervised(cancel_clone).await });
 
     forge_test_support::settle_until("both handles were cleared", || {
         live.get().is_none() && broadcast.get().is_none()
@@ -839,7 +825,7 @@ async fn first_event_from(server: &MockServer) -> Event {
     let (poller, mut rx) = make_poller_with_receiver(server);
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
-    let handle = tokio::spawn(async move { poller.run(cancel_clone).await });
+    let handle = tokio::spawn(async move { poller.run_supervised(cancel_clone).await });
 
     assert_leading_online(&mut rx).await;
     let event = tokio::time::timeout(Duration::from_secs(30), rx.recv())
@@ -1106,7 +1092,8 @@ fn ended_video() -> serde_json::Value {
 }
 
 fn empty_chat_page() -> StubReply {
-    StubReply::ok(&chat_response(json!([]), 0))
+    const ONE_POLL_PER_BROADCAST_CHECK_MS: u64 = 40;
+    StubReply::ok(&chat_response(json!([]), ONE_POLL_PER_BROADCAST_CHECK_MS))
 }
 
 fn one_chat_page_only() -> StubReply {
@@ -1122,7 +1109,7 @@ async fn events_once_requests_reach(
     requests: usize,
 ) -> Vec<Event> {
     let cancel = CancellationToken::new();
-    let join = tokio::spawn(poller.run(cancel.clone()));
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
     let reached = wait_until(|| server.request_count(path) >= requests).await;
     cancel.cancel();
     join.await.unwrap().unwrap();
@@ -1372,8 +1359,7 @@ async fn ended_chat_is_not_repolled_and_next_discovery_waits_for_the_cadence() {
         server.reply_always(CHAT_MESSAGES, response);
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let poller = YouTubeChatPoller::new(
-            crate::endpoints_test_support::data_api_at(&server.uri()),
-            token_source(),
+            crate::endpoints_test_support::polling_data_api_at(&server.uri()),
             tx,
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
             ChatPollerConfig {
@@ -1384,10 +1370,12 @@ async fn ended_chat_is_not_repolled_and_next_discovery_waits_for_the_cadence() {
                     broadcast_cadence: cadence,
                     ..FAST
                 },
+                access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+                ..crate::endpoints_test_support::chat_poller_config()
             },
         );
         let cancel = CancellationToken::new();
-        let join = tokio::spawn(poller.run(cancel.clone()));
+        let join = tokio::spawn(poller.run_supervised(cancel.clone()));
 
         let rediscovered = wait_until(|| server.request_count(BROADCASTS) >= 2).await;
         cancel.cancel();
@@ -1425,8 +1413,7 @@ async fn a_check_naming_a_new_chat_moves_receive_there_without_another_lookup_or
     let live = LiveChatIdHandle::new();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -1434,10 +1421,12 @@ async fn a_check_naming_a_new_chat_moves_receive_there_without_another_lookup_or
             live_chat_id: live.clone(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: FAST,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     let cancel = CancellationToken::new();
-    let join = tokio::spawn(poller.run(cancel.clone()));
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
 
     let moved = wait_until(|| live.get().as_deref() == Some("lc-2")).await;
     let moved_and_checked_again = wait_until(|| server.request_count(VIDEOS) >= 2).await;
@@ -1463,8 +1452,7 @@ const URL_SENTINEL: &str = "yt-url-leak-probe";
 fn poller_at(api_base: String) -> YouTubeChatPoller {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&api_base),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&api_base),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -1472,6 +1460,8 @@ fn poller_at(api_base: String) -> YouTubeChatPoller {
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     )
 }
@@ -1490,11 +1480,7 @@ async fn failures_from_both_fetches(poller: &YouTubeChatPoller) -> [PlatformErro
     let cancel = CancellationToken::new();
     [
         failed_with(poller.fetch_live_chat_id("tok", &cancel).await),
-        failed_with(
-            poller
-                .fetch_chat_messages("tok", "lc-1", None, &cancel)
-                .await,
-        ),
+        failed_with(fetch_chat_page(&poller.api, "tok", "lc-1", None, &cancel).await),
     ]
 }
 
@@ -1549,7 +1535,6 @@ fn fixture_line(edit: impl FnOnce(&mut serde_json::Value)) -> Event {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
         crate::endpoints_test_support::unreachable_data_api(),
-        token_source(),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -1557,6 +1542,8 @@ fn fixture_line(edit: impl FnOnce(&mut serde_json::Value)) -> Event {
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     poller
@@ -1595,7 +1582,6 @@ fn a_text_message_publishes_exactly_the_shared_fixture_payload() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
         crate::endpoints_test_support::unreachable_data_api(),
-        token_source(),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -1603,6 +1589,8 @@ fn a_text_message_publishes_exactly_the_shared_fixture_payload() {
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
 
@@ -1710,7 +1698,7 @@ async fn observed_ban_is_recorded_before_the_event_is_published() {
     let cancel = CancellationToken::new();
     let handle = tokio::spawn({
         let cancel = cancel.clone();
-        async move { poller.run(cancel).await }
+        async move { poller.run_supervised(cancel).await }
     });
     assert_leading_online(&mut rx).await;
 
@@ -1745,7 +1733,7 @@ async fn observed_ban_is_recorded_under_the_poller_channel() {
     let cancel = CancellationToken::new();
     let handle = tokio::spawn({
         let cancel = cancel.clone();
-        async move { poller.run(cancel).await }
+        async move { poller.run_supervised(cancel).await }
     });
     assert_leading_online(&mut rx).await;
     next_event(&mut rx).await;
@@ -1783,7 +1771,7 @@ async fn observed_ban_is_published_when_the_ledger_write_fails() {
     let cancel = CancellationToken::new();
     let handle = tokio::spawn({
         let cancel = cancel.clone();
-        async move { poller.run(cancel).await }
+        async move { poller.run_supervised(cancel).await }
     });
     assert_leading_online(&mut rx).await;
     let event = next_event(&mut rx).await;
@@ -1815,7 +1803,7 @@ async fn duplicate_ban_item_is_published_and_recorded_once() {
     let cancel = CancellationToken::new();
     let handle = tokio::spawn({
         let cancel = cancel.clone();
-        async move { poller.run(cancel).await }
+        async move { poller.run_supervised(cancel).await }
     });
     assert_leading_online(&mut rx).await;
     let mut kinds = Vec::new();
@@ -1880,8 +1868,7 @@ fn probed_poller(server: &StubServer, token: TokenOutcome, quota: SharedQuota) -
     });
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_charging(&server.uri(), quota),
-        source,
+        crate::endpoints_test_support::polling_data_api_charging(&server.uri(), quota),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -1889,9 +1876,11 @@ fn probed_poller(server: &StubServer, token: TokenOutcome, quota: SharedQuota) -
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: FAST,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(source),
+            health_reporter: reporter,
+            ..crate::endpoints_test_support::chat_poller_config()
         },
-    )
-    .with_health_reporter(reporter);
+    );
     ProbedPoller {
         poller,
         reports,
@@ -1908,7 +1897,7 @@ async fn first_reports(probed: ProbedPoller, count: usize) -> Vec<HealthReport> 
         ..
     } = probed;
     let cancel = CancellationToken::new();
-    let join = tokio::spawn(poller.run(cancel.clone()));
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
     let mut seen = Vec::new();
     let reached = wait_until(|| {
         while let Ok(report) = reports.try_recv() {
@@ -1948,6 +1937,7 @@ fn reply_then(server: &StubServer, path: &str, first: StubReply, times: usize, t
 
 const LIVE_LOOKUP_CALLS: usize = 1;
 const NEXT_CALL: usize = 1;
+const STREAM_PROBE_TOKEN_CALLS: usize = 1;
 const LOSS_THRESHOLD: usize = crate::api::poll_health::CONSECUTIVE_POLL_FAILURES_FOR_LOSS as usize;
 
 const ONE_LONG_ROUND: ChatPollTimings = ChatPollTimings {
@@ -1986,7 +1976,10 @@ async fn each_failing_poll_step_reports_loss_on_the_third_consecutive_failure() 
             ONE_LONG_ROUND,
             vec![
                 (PollLinkHealth::Healthy, LIVE_LOOKUP_CALLS),
-                (PollLinkHealth::Lost, LIVE_LOOKUP_CALLS + LOSS_THRESHOLD),
+                (
+                    PollLinkHealth::Lost,
+                    LIVE_LOOKUP_CALLS + STREAM_PROBE_TOKEN_CALLS + LOSS_THRESHOLD,
+                ),
             ],
         ),
     ] {
@@ -2041,7 +2034,7 @@ async fn live_chat_ended_counts_as_a_successful_poll() {
         LOSS_THRESHOLD,
         live_chat_ended(),
     );
-    let lost_at_call = LIVE_LOOKUP_CALLS + LOSS_THRESHOLD;
+    let lost_at_call = LIVE_LOOKUP_CALLS + STREAM_PROBE_TOKEN_CALLS + LOSS_THRESHOLD;
     let mut probed = probed_poller(&server, TokenOutcome::Issued, make_quota());
     probed.poller.timings = ONE_LONG_ROUND;
     let reports = first_reports(probed, 3).await;
@@ -2062,16 +2055,12 @@ async fn ids_once_broadcast_checks_reach(
     let server = StubServer::start().await;
     server.reply_always(BROADCASTS, live_broadcast());
     server.reply_always(VIDEOS, check_reply);
-    server.reply_always(
-        CHAT_MESSAGES,
-        StubReply::ok(&json!({ "pollingIntervalMillis": 0, "items": [] })),
-    );
+    server.reply_always(CHAT_MESSAGES, empty_chat_page());
     let live = LiveChatIdHandle::new();
     let broadcast = ActiveBroadcastIdHandle::new();
     let (tx, _events) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_charging(&server.uri(), make_quota()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_charging(&server.uri(), make_quota()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -2079,10 +2068,12 @@ async fn ids_once_broadcast_checks_reach(
             live_chat_id: live.clone(),
             active_broadcast_id: broadcast.clone(),
             timings: FAST,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     let cancel = CancellationToken::new();
-    let join = tokio::spawn(poller.run(cancel.clone()));
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
 
     let reached = wait_until(|| server.request_count(VIDEOS) >= checks).await;
     let ids = (live.get(), broadcast.get());
@@ -2123,7 +2114,7 @@ async fn a_local_quota_refusal_is_not_counted_as_a_failed_poll() {
         _events,
     } = probed_poller(&server, TokenOutcome::Issued, quota_with_room_for(room));
     let cancel = CancellationToken::new();
-    let join = tokio::spawn(poller.run(cancel.clone()));
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
     let past_two_refusals = failed_lookups + 3;
 
     let reached =
@@ -2161,8 +2152,7 @@ async fn first_chat_poll_after_a_pacific_rollover_waits_only_the_short_floor() {
     let (token_source, token_calls) = counting_token_source();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_charging(&server.uri(), quota),
-        token_source,
+        crate::endpoints_test_support::polling_data_api_charging(&server.uri(), quota),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -2175,10 +2165,12 @@ async fn first_chat_poll_after_a_pacific_rollover_waits_only_the_short_floor() {
                 broadcast_cadence: crate::endpoints_test_support::HANG_GUARD * 2,
                 ..FAST
             },
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     let cancel = CancellationToken::new();
-    let join = tokio::spawn(poller.run(cancel.clone()));
+    let join = tokio::spawn(poller.run_supervised(cancel.clone()));
 
     let second_chat_poll =
         wait_until(|| token_calls.load(std::sync::atomic::Ordering::SeqCst) >= 3).await;
@@ -2198,7 +2190,7 @@ fn cancelling_a_poll_mid_fetch_returns_quietly_without_charging_or_reporting_hea
         (
             "chat poll",
             CHAT_MESSAGES,
-            BROADCAST_COST,
+            BROADCAST_COST + STREAM_OPEN_COST,
             vec![PollLinkHealth::Healthy],
         ),
     ] {
@@ -2217,7 +2209,7 @@ fn cancelling_a_poll_mid_fetch_returns_quietly_without_charging_or_reporting_hea
                 } = probed_poller(&server, TokenOutcome::Issued, quota);
                 poller.timings = ONE_LONG_ROUND;
                 let cancel = CancellationToken::new();
-                let join = tokio::spawn(poller.run(cancel.clone()));
+                let join = tokio::spawn(poller.run_supervised(cancel.clone()));
                 forge_test_support::settle_until("the held request reached the server", || {
                     server.request_count(held_path) == 1
                 })
@@ -2263,7 +2255,6 @@ async fn a_throttle_seen_by_another_client_pauses_the_broadcast_lookup() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
         api,
-        token_source(),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -2271,6 +2262,8 @@ async fn a_throttle_seen_by_another_client_pauses_the_broadcast_lookup() {
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     let throttled = sender
@@ -2335,27 +2328,13 @@ async fn only_a_403_naming_live_chat_ended_is_kept_out_of_request_fail() {
             .mount(&server)
             .await;
         let bus = Arc::new(CapturingPublisher::default());
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let poller = YouTubeChatPoller::new(
-            data_api_with(
-                &server.uri(),
-                SharedQuota::default(),
-                Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>,
-            ),
-            token_source(),
-            tx,
-            crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-            ChatPollerConfig {
-                channel_id: "UCtest".to_owned(),
-                live_chat_id: LiveChatIdHandle::new(),
-                active_broadcast_id: ActiveBroadcastIdHandle::new(),
-                timings: ChatPollTimings::DEFAULT,
-            },
+        let api = data_api_with(
+            &server.uri(),
+            SharedQuota::default(),
+            Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>,
         );
 
-        let outcome = poller
-            .fetch_chat_messages("tok", "lc-1", None, &CancellationToken::new())
-            .await;
+        let outcome = fetch_chat_page(&api, "tok", "lc-1", None, &CancellationToken::new()).await;
 
         assert_eq!(
             (
@@ -2396,8 +2375,7 @@ async fn cancelling_while_the_access_token_is_being_fetched_returns_at_once() {
         let (source, calls) = token_source_hanging_from_call(hang_from);
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let poller = YouTubeChatPoller::new(
-            crate::endpoints_test_support::data_api_at(&server.uri()),
-            source,
+            crate::endpoints_test_support::polling_data_api_at(&server.uri()),
             tx,
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
             ChatPollerConfig {
@@ -2405,10 +2383,12 @@ async fn cancelling_while_the_access_token_is_being_fetched_returns_at_once() {
                 live_chat_id: LiveChatIdHandle::new(),
                 active_broadcast_id: ActiveBroadcastIdHandle::new(),
                 timings: ChatPollTimings::DEFAULT,
+                access_tokens: crate::chat::access_tokens::AccessTokens::from(source),
+                ..crate::endpoints_test_support::chat_poller_config()
             },
         );
         let cancel = CancellationToken::new();
-        let join = tokio::spawn(poller.run(cancel.clone()));
+        let join = tokio::spawn(poller.run_supervised(cancel.clone()));
         forge_test_support::settle_until("the poller asked for the hanging token", || {
             calls.load(std::sync::atomic::Ordering::SeqCst) == hang_from
         })
@@ -2448,13 +2428,12 @@ async fn polled_chat_records_each_authors_profile_image_for_avatar_lookups() {
         ),
     )
     .await;
-    let book = crate::chat::avatar_book::AvatarBook::default();
     let (poller, mut rx) = make_poller_with_receiver(&server);
-    let poller = poller.with_avatar_book(book.clone());
+    let book = poller.avatars.clone();
     let cancel = CancellationToken::new();
     let handle = tokio::spawn({
         let cancel = cancel.clone();
-        async move { poller.run(cancel).await }
+        async move { poller.run_supervised(cancel).await }
     });
 
     assert_leading_online(&mut rx).await;
@@ -2517,8 +2496,7 @@ fn live_poller_reporting_viewers(
     let (reports_tx, reports_rx) = tokio::sync::watch::channel(ViewerReport::Absent);
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -2526,9 +2504,11 @@ fn live_poller_reporting_viewers(
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            viewer_reports: reports_tx,
+            ..crate::endpoints_test_support::chat_poller_config()
         },
-    )
-    .with_viewer_reports(reports_tx);
+    );
     (YouTubePollerRun::start(poller, events), reports_rx)
 }
 
@@ -2544,7 +2524,7 @@ impl YouTubePollerRun {
         events: tokio::sync::mpsc::UnboundedReceiver<Event>,
     ) -> Self {
         let cancel = CancellationToken::new();
-        let join = tokio::spawn(poller.run(cancel.clone()));
+        let join = tokio::spawn(poller.run_supervised(cancel.clone()));
         Self {
             cancel,
             join,
@@ -2648,8 +2628,7 @@ async fn a_check_reporting_the_broadcast_ended_clears_both_ids_before_the_next_l
     let broadcast = ActiveBroadcastIdHandle::new();
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -2657,6 +2636,8 @@ async fn a_check_reporting_the_broadcast_ended_clears_both_ids_before_the_next_l
             live_chat_id: live.clone(),
             active_broadcast_id: broadcast.clone(),
             timings: FAST,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
     );
     let run = YouTubePollerRun::start(poller, events);
@@ -2675,8 +2656,7 @@ fn offline_poller(
 ) -> YouTubePollerRun {
     let (tx, events) = tokio::sync::mpsc::unbounded_channel();
     let poller = YouTubeChatPoller::new(
-        crate::endpoints_test_support::data_api_at(&server.uri()),
-        token_source(),
+        crate::endpoints_test_support::polling_data_api_at(&server.uri()),
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
@@ -2684,9 +2664,11 @@ fn offline_poller(
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings,
+            access_tokens: crate::chat::access_tokens::AccessTokens::from(token_source()),
+            lookup_wake: wake.clone(),
+            ..crate::endpoints_test_support::chat_poller_config()
         },
-    )
-    .with_lookup_wake(wake.clone());
+    );
     YouTubePollerRun::start(poller, events)
 }
 

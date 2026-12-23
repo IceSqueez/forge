@@ -17,7 +17,7 @@ struct Book {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct AvatarBook(Arc<Mutex<Book>>);
+pub struct AvatarBook(Arc<Mutex<Book>>);
 
 impl AvatarBook {
     pub(crate) fn record(&self, item: &serde_json::Value) {

@@ -11,12 +11,13 @@ rust-version.workspace = true
 workspace = true
 
 [features]
-test-support = []
+test-support = ["dep:forge-storage"]
 
 [dependencies]
 forge-types = { path = "../forge-types" }
 forge-events = { path = "../forge-events" }
 forge-net = { path = "../forge-net" }
+forge-storage = { path = "../forge-storage", optional = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }

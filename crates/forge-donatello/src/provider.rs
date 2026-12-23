@@ -26,21 +26,23 @@ pub struct DonatelloProvider {
 }
 
 impl DonatelloProvider {
-    pub fn new(config: DonatelloConfig, creds: Arc<dyn CredentialsRepo>, gateway: Gateway) -> Self {
+    pub fn new(
+        config: DonatelloConfig,
+        creds: Arc<dyn CredentialsRepo>,
+        gateway: Gateway,
+        publisher: Arc<dyn EventPublisher>,
+    ) -> Self {
         let timing = config.timing;
         let interval = timing.bounded_poll_interval(DEFAULT_POLL_INTERVAL);
+        let poll = DonationPoll::new(DONATELLO_INTEGRATION.id, interval, health::metrics);
+        poll.attach_publisher(publisher);
         Self {
-            poll: DonationPoll::new(DONATELLO_INTEGRATION.id, interval, health::metrics),
+            poll,
             config,
             api: Arc::new(DonatelloApi::new(gateway)),
             creds,
             timing,
         }
-    }
-
-    pub fn with_event_publisher(self, publisher: Arc<dyn EventPublisher>) -> Self {
-        self.poll.attach_publisher(publisher);
-        self
     }
 
     pub fn poll_status(&self) -> PollStatus {

@@ -27,6 +27,15 @@ use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
 use crate::vocabulary::INTEGRATION_ID as PLATFORM_ID;
 pub(crate) const EVENT_CHANNEL_CAPACITY: usize = forge_events::PLATFORM_EVENT_CHANNEL_CAPACITY;
 
+pub struct YouTubePlatformConfig {
+    pub channel_id: String,
+    pub live_chat_id: LiveChatIdHandle,
+    pub active_broadcast_id: ActiveBroadcastIdHandle,
+    pub avatars: AvatarBook,
+    pub lookup_wake: BroadcastLookupWake,
+    pub timings: ChatPollTimings,
+}
+
 pub struct YouTubePlatform {
     api: YouTubeDataApi,
     channel: ChannelIdHandle,
@@ -38,6 +47,7 @@ pub struct YouTubePlatform {
     ban_ledger: Arc<dyn BanLedgerRepo>,
     avatars: AvatarBook,
     lookup_wake: BroadcastLookupWake,
+    timings: ChatPollTimings,
     state: Arc<Mutex<ConnectionState>>,
     state_tx: watch::Sender<ConnectionState>,
     transport_mode_tx: watch::Sender<ChatTransportMode>,
@@ -48,12 +58,18 @@ pub struct YouTubePlatform {
 impl YouTubePlatform {
     pub fn new(
         api: YouTubeDataApi,
-        channel_id: String,
         credentials_manager: Arc<YouTubeCredentialsManager>,
-        live_chat_id: LiveChatIdHandle,
-        active_broadcast_id: ActiveBroadcastIdHandle,
         ban_ledger: Arc<dyn BanLedgerRepo>,
+        config: YouTubePlatformConfig,
     ) -> Self {
+        let YouTubePlatformConfig {
+            channel_id,
+            live_chat_id,
+            active_broadcast_id,
+            avatars,
+            lookup_wake,
+            timings,
+        } = config;
         let sender = YouTubeSendChat::new(
             api.clone(),
             token_source(Arc::clone(&credentials_manager)).source(),
@@ -71,8 +87,9 @@ impl YouTubePlatform {
             live_chat_id,
             active_broadcast_id,
             ban_ledger,
-            avatars: AvatarBook::default(),
-            lookup_wake: BroadcastLookupWake::new(),
+            avatars,
+            lookup_wake,
+            timings,
             state: Arc::new(Mutex::new(ConnectionState::Disconnected)),
             state_tx,
             transport_mode_tx,
@@ -95,16 +112,6 @@ impl YouTubePlatform {
 
     pub(crate) fn ban_ledger(&self) -> &Arc<dyn BanLedgerRepo> {
         &self.ban_ledger
-    }
-
-    pub(crate) fn with_avatar_book(mut self, avatars: AvatarBook) -> Self {
-        self.avatars = avatars;
-        self
-    }
-
-    pub(crate) fn with_lookup_wake(mut self, wake: BroadcastLookupWake) -> Self {
-        self.lookup_wake = wake;
-        self
     }
 
     pub(crate) fn api(&self) -> &YouTubeDataApi {
@@ -171,27 +178,26 @@ impl ChatPlatform for YouTubePlatform {
         let cancel = CancellationToken::new();
         let poller = YouTubeChatPoller::new(
             self.api.clone(),
-            token_source(Arc::clone(&self.credentials_manager)).source(),
             tx,
             Arc::clone(&self.ban_ledger),
             ChatPollerConfig {
-                channel_id: channel_id.clone(),
+                channel_id,
                 live_chat_id: self.live_chat_id.clone(),
                 active_broadcast_id: self.active_broadcast_id.clone(),
-                timings: ChatPollTimings::DEFAULT,
+                access_tokens: token_source(Arc::clone(&self.credentials_manager)),
+                health_reporter: health_reporter(
+                    Arc::clone(&self.state),
+                    self.state_tx.clone(),
+                    Arc::clone(&self.events),
+                    cancel.clone(),
+                ),
+                transport_mode: TransportModeSink::new(self.transport_mode_tx.clone()),
+                viewer_reports: self.viewer_report_tx.clone(),
+                avatars: self.avatars.clone(),
+                lookup_wake: self.lookup_wake.clone(),
+                timings: self.timings,
             },
-        )
-        .with_access_tokens(token_source(Arc::clone(&self.credentials_manager)))
-        .with_health_reporter(health_reporter(
-            Arc::clone(&self.state),
-            self.state_tx.clone(),
-            Arc::clone(&self.events),
-            cancel.clone(),
-        ))
-        .with_transport_mode(TransportModeSink::new(self.transport_mode_tx.clone()))
-        .with_viewer_reports(self.viewer_report_tx.clone())
-        .with_avatar_book(self.avatars.clone())
-        .with_lookup_wake(self.lookup_wake.clone());
+        );
 
         let exit_state = Arc::clone(&self.state);
         let exit_state_tx = self.state_tx.clone();

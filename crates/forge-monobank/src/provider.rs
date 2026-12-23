@@ -26,7 +26,7 @@ pub struct MonobankProvider {
     jars: Arc<JarDirectory>,
     creds: Arc<dyn CredentialsRepo>,
     timing: MonobankTiming,
-    progress_publisher: Option<Arc<dyn EventPublisher>>,
+    progress_publisher: Arc<dyn EventPublisher>,
 }
 
 impl MonobankProvider {
@@ -34,27 +34,24 @@ impl MonobankProvider {
         config: MonobankConfig,
         creds: Arc<dyn CredentialsRepo>,
         gateways: MonobankGateways,
+        publisher: Arc<dyn EventPublisher>,
     ) -> Self {
         let timing = config.timing;
+        let poll = DonationPoll::new(
+            MONOBANK_INTEGRATION.id,
+            timing.statement_call_interval,
+            health::metrics,
+        );
+        poll.attach_publisher(Arc::clone(&publisher));
         Self {
-            poll: DonationPoll::new(
-                MONOBANK_INTEGRATION.id,
-                timing.statement_call_interval,
-                health::metrics,
-            ),
+            poll,
             config,
             api: Arc::new(MonobankApi::new(gateways)),
             jars: Arc::new(JarDirectory::default()),
             creds,
             timing,
-            progress_publisher: None,
+            progress_publisher: publisher,
         }
-    }
-
-    pub fn with_event_publisher(mut self, publisher: Arc<dyn EventPublisher>) -> Self {
-        self.poll.attach_publisher(Arc::clone(&publisher));
-        self.progress_publisher = Some(publisher);
-        self
     }
 
     pub fn poll_status(&self) -> PollStatus {
@@ -152,7 +149,7 @@ impl DonationProvider for MonobankProvider {
                 overlap: self.config.window_overlap,
             },
             status: Arc::clone(self.poll.board()),
-            progress_publisher: self.progress_publisher.clone(),
+            progress_publisher: Arc::clone(&self.progress_publisher),
         });
         let backoff = Backoff::new(
             self.timing.error_backoff_base,

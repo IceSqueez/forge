@@ -10,9 +10,6 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-[features]
-test-support = []
-
 [dependencies]
 forge-types = { path = "../forge-types" }
 forge-events = { path = "../forge-events" }
@@ -32,6 +29,7 @@ time = { workspace = true }
 jiff = { workspace = true }
 
 [dev-dependencies]
+forge-platform-core = { path = "../forge-platform-core", features = ["test-support"] }
 prost-types = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }

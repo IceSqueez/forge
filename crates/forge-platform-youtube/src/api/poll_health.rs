@@ -11,14 +11,14 @@ pub(crate) enum PollLinkHealth {
 pub(crate) type PollHealthReporter = Arc<dyn Fn(PollLinkHealth) + Send + Sync>;
 
 pub(crate) struct PollHealthTracker {
-    reporter: Option<PollHealthReporter>,
+    reporter: PollHealthReporter,
     consecutive_failures: u32,
     lost: bool,
     confirmed: bool,
 }
 
 impl PollHealthTracker {
-    pub(crate) fn new(reporter: Option<PollHealthReporter>) -> Self {
+    pub(crate) fn new(reporter: PollHealthReporter) -> Self {
         Self {
             reporter,
             consecutive_failures: 0,
@@ -45,9 +45,7 @@ impl PollHealthTracker {
     }
 
     fn report(&self, health: PollLinkHealth) {
-        if let Some(reporter) = &self.reporter {
-            reporter(health);
-        }
+        (self.reporter)(health);
     }
 }
 

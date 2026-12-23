@@ -26,9 +26,18 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 const SETTLE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 const ADOPTION_EVENT: &str = "soundboard.clip.adopted";
+#[cfg(not(windows))]
 const FANFARE: &str = "/home/streamer/sounds/fanfare.wav";
+#[cfg(not(windows))]
 const AIRHORN: &str = "/home/streamer/sounds/airhorn.wav";
+#[cfg(not(windows))]
 const UNREADABLE: &str = "/home/streamer/sounds/notes.txt";
+#[cfg(windows)]
+const FANFARE: &str = r"C:\Users\streamer\sounds\fanfare.wav";
+#[cfg(windows)]
+const AIRHORN: &str = r"C:\Users\streamer\sounds\airhorn.wav";
+#[cfg(windows)]
+const UNREADABLE: &str = r"C:\Users\streamer\sounds\notes.txt";
 const FANFARE_BLOB: &str =
     "sha256-fafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafa";
 const AIRHORN_BLOB: &str =

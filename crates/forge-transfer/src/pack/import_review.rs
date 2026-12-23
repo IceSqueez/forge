@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use forge_registry::{StepNode, StepReach, SubActionCategory, SubActionRegistry, walk_steps};
+use forge_registry::{
+    StepExposure, StepNode, StepReach, SubActionCategory, SubActionRegistry, walk_steps,
+};
 use forge_types::{IntegrationId, SubActionStep};
 
 use crate::documents::closure::ClosureRegistries;
@@ -126,23 +128,22 @@ fn collect_executable(
         let StepNode::Step(step) = node else {
             return;
         };
-        let category = registry.get(&step.kind_id).map(|runner| runner.category());
+        let Some(runner) = registry.get(&step.kind_id) else {
+            return;
+        };
+        let action = action.to_owned();
         let kind_id = step.kind_id.clone();
-        match category {
-            Some(SubActionCategory::Http) => {
-                out.insert(ExecutableContent::HttpStep {
-                    action: action.to_owned(),
-                    kind_id,
-                });
-            }
-            Some(SubActionCategory::Scripts) => {
-                out.insert(ExecutableContent::ScriptStep {
-                    action: action.to_owned(),
-                    kind_id,
-                });
-            }
-            _ => {}
-        }
+        let content = match runner.category() {
+            SubActionCategory::Http => ExecutableContent::HttpStep { action, kind_id },
+            SubActionCategory::Scripts => ExecutableContent::ScriptStep { action, kind_id },
+            _ if runner.exposure() == StepExposure::Sensitive => ExecutableContent::SensitiveStep {
+                action,
+                kind_id,
+                label: runner.label().to_owned(),
+            },
+            _ => return,
+        };
+        out.insert(content);
     });
 }
 

@@ -8,6 +8,10 @@ pub(crate) fn step_name(runner: &dyn SubActionRunner) -> String {
     kind_copy(NAME_PREFIX, runner.id(), runner.label())
 }
 
+pub(crate) fn listed_step_name(kind_id: &str, english: &str) -> String {
+    kind_copy(NAME_PREFIX, kind_id, english)
+}
+
 pub(crate) fn step_summary(runner: &dyn SubActionRunner) -> String {
     kind_copy(SUMMARY_PREFIX, runner.id(), runner.summary())
 }

@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigSpec, Interpolation, ProducedVariable,
-    RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionIo, SubActionRunner,
-    TemplateField, ToggleField, TypedField, VariableField,
+    RunContext, StepCatalogEntry, StepExposure, StepTimer, SubActionCategory, SubActionIo,
+    SubActionRunner, TemplateField, ToggleField, TypedField, VariableField,
 };
 use forge_types::{
     ArgStack, MessageRef, NamesLanguage, SubActionConfig, SubActionTelemetry, Variant, VariantKind,
@@ -137,6 +137,10 @@ pub struct CoreTimeNowRunner;
 impl StepCatalogEntry for CoreTimeNowRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Time - Get Current Time"

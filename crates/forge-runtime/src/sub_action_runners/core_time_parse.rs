@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, Interpolation, ProducedVariable, RunContext, StepCatalogEntry,
-    StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TemplateField, TextEditor,
-    TextField, ToggleField, TypedField, VariableField,
+    StepExposure, StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TemplateField,
+    TextEditor, TextField, ToggleField, TypedField, VariableField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 
@@ -71,6 +71,10 @@ pub struct CoreTimeParseRunner;
 impl StepCatalogEntry for CoreTimeParseRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Time - Parse Time String"

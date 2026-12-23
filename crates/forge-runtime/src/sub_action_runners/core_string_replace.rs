@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, Interpolation, ProducedVariable, RunContext, StepCatalogEntry,
-    StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TemplateField, TextField,
-    ToggleField, TypedField,
+    StepExposure, StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TemplateField,
+    TextField, ToggleField, TypedField,
 };
 use forge_types::{
     ArgStack, MessageRef, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant,
@@ -88,6 +88,10 @@ pub struct CoreStringReplaceRunner;
 impl StepCatalogEntry for CoreStringReplaceRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "String - Replace"

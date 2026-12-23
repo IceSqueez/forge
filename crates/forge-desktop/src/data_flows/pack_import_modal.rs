@@ -16,6 +16,7 @@ use gpui::{
 };
 
 use crate::integrations::integration_switch::integration_name;
+use crate::shared::kind_copy::listed_step_name;
 
 const PREVIEW_H: Rems = design_rems(440.0);
 const NOTICE_TINT_ALPHA: f32 = 0.08;
@@ -165,6 +166,18 @@ fn executable_lines(contents: &[ExecutableContent]) -> Vec<String> {
             ExecutableContent::ScriptStep { action, .. } => {
                 lines.push(tr!(
                     "pack_import_runs_script_step",
+                    action = action.as_str()
+                ));
+            }
+            ExecutableContent::SensitiveStep {
+                action,
+                kind_id,
+                label,
+            } => {
+                let step = listed_step_name(kind_id, label);
+                lines.push(tr!(
+                    "pack_import_runs_step",
+                    step = step.as_str(),
                     action = action.as_str()
                 ));
             }

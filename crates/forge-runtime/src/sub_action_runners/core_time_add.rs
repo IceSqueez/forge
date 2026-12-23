@@ -2,8 +2,8 @@ use crate::core_messages;
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigSpec, DateTimeField, IntegerEditor,
-    IntegerField, ProducedVariable, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
-    SubActionIo, SubActionRunner, TypedField, ValueBounds, VariableField,
+    IntegerField, ProducedVariable, RunContext, StepCatalogEntry, StepExposure, StepTimer,
+    SubActionCategory, SubActionIo, SubActionRunner, TypedField, ValueBounds, VariableField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 use time::{Date, Duration, Month, OffsetDateTime};
@@ -139,6 +139,10 @@ pub(crate) struct CoreTimeAddRunner;
 impl StepCatalogEntry for CoreTimeAddRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Time - Date/Time Arithmetic"

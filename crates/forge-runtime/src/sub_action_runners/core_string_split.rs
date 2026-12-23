@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, IntegerEditor, IntegerField, ProducedVariable, RunContext,
-    StepCatalogEntry, StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TextEditor,
-    TextField, ToggleField, TypedField, ValueBounds, VariableField,
+    StepCatalogEntry, StepExposure, StepTimer, SubActionCategory, SubActionIo, SubActionRunner,
+    TextEditor, TextField, ToggleField, TypedField, ValueBounds, VariableField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 
@@ -73,6 +73,10 @@ pub struct CoreStringSplitRunner;
 impl StepCatalogEntry for CoreStringSplitRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "String - Split"

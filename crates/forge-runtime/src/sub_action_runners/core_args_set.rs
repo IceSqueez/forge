@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
-    ConfigProblem, ConfigSpec, ProducedVariable, RunContext, StepCatalogEntry, StepTimer,
-    SubActionCategory, SubActionIo, SubActionRunner, TextEditor, TextField, TypedField, ValueField,
+    ConfigProblem, ConfigSpec, ProducedVariable, RunContext, StepCatalogEntry, StepExposure,
+    StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TextEditor, TextField, TypedField,
+    ValueField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, strip_var_decoration};
 
@@ -43,6 +44,10 @@ pub struct CoreArgsSetRunner;
 impl StepCatalogEntry for CoreArgsSetRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Set Local Arg"

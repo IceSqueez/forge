@@ -48,7 +48,7 @@ mod variables;
 mod vocabulary;
 
 pub use analyzer::{Finding, HealthSeverity, StepHealth, analyze, flag_failed, flag_switched_off};
-pub use category::{SubActionCategory, TriggerCategory};
+pub use category::{StepExposure, SubActionCategory, TriggerCategory};
 pub use chain::{
     CancelSignal, ChainExecutor, ChainSignal, ChildChainOutcome, ControlCell, ControlSignal,
     RunningAction, StopMark, TelemetrySink,

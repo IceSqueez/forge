@@ -22,6 +22,35 @@ pub enum TriggerCategory {
     Ungrouped,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepExposure {
+    Contained,
+    Sensitive,
+}
+
+impl StepExposure {
+    pub fn of_category(category: SubActionCategory) -> Self {
+        match category {
+            SubActionCategory::Globals
+            | SubActionCategory::Logic
+            | SubActionCategory::Delay
+            | SubActionCategory::Audio
+            | SubActionCategory::Tts
+            | SubActionCategory::Overlay => Self::Contained,
+            SubActionCategory::Chat
+            | SubActionCategory::Moderation
+            | SubActionCategory::ChannelPoints
+            | SubActionCategory::PollsPredictions
+            | SubActionCategory::Scripts
+            | SubActionCategory::Files
+            | SubActionCategory::Integration
+            | SubActionCategory::Http
+            | SubActionCategory::Server
+            | SubActionCategory::Util => Self::Sensitive,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SubActionCategory {
     Chat,

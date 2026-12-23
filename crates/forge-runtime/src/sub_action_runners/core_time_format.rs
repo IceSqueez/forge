@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, DateTimeField, Interpolation, ProducedVariable, RunContext,
-    StepCatalogEntry, StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TemplateField,
-    ToggleField, TypedField, VariableField,
+    StepCatalogEntry, StepExposure, StepTimer, SubActionCategory, SubActionIo, SubActionRunner,
+    TemplateField, ToggleField, TypedField, VariableField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 use time::OffsetDateTime;
@@ -67,6 +67,10 @@ pub struct CoreTimeFormatRunner;
 impl StepCatalogEntry for CoreTimeFormatRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Time - Format Datetime"

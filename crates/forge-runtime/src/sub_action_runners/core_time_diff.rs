@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigSpec, DateTimeField, ProducedVariable,
-    RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionIo, SubActionRunner,
-    TypedField, VariableField,
+    RunContext, StepCatalogEntry, StepExposure, StepTimer, SubActionCategory, SubActionIo,
+    SubActionRunner, TypedField, VariableField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 use time::{Duration, OffsetDateTime};
@@ -100,6 +100,10 @@ pub(crate) struct CoreTimeDiffRunner;
 impl StepCatalogEntry for CoreTimeDiffRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Time - Time Difference"

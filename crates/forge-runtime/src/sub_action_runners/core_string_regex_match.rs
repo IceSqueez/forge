@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, Interpolation, ProducedVariable, RunContext, StepCatalogEntry,
-    StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TemplateField, TextField,
-    TypedField, VariableField,
+    StepExposure, StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TemplateField,
+    TextField, TypedField, VariableField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 use regex::Regex;
@@ -61,6 +61,10 @@ pub struct CoreStringRegexMatchRunner;
 impl StepCatalogEntry for CoreStringRegexMatchRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "String - Regex Match"

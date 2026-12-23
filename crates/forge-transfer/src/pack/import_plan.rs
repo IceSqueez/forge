@@ -94,10 +94,26 @@ pub enum PackWarning {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ExecutableContent {
-    Script { name: String },
-    HttpStep { action: String, kind_id: String },
-    ScriptStep { action: String, kind_id: String },
-    OverlaySource { overlay: String, file: String },
+    Script {
+        name: String,
+    },
+    HttpStep {
+        action: String,
+        kind_id: String,
+    },
+    ScriptStep {
+        action: String,
+        kind_id: String,
+    },
+    SensitiveStep {
+        action: String,
+        kind_id: String,
+        label: String,
+    },
+    OverlaySource {
+        overlay: String,
+        file: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

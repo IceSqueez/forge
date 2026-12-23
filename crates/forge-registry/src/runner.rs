@@ -4,7 +4,7 @@ use forge_types::{ArgStack, IntegrationId, SubActionTelemetry};
 
 pub use forge_types::SubActionConfig;
 
-use crate::category::SubActionCategory;
+use crate::category::{StepExposure, SubActionCategory};
 use crate::config_problem::ConfigProblem;
 use crate::declared_config::{ConfigSpec, Interpolation};
 use crate::error::RegistryError;
@@ -16,6 +16,9 @@ use crate::scope_io::SubActionIo;
 
 pub trait StepCatalogEntry {
     fn category(&self) -> SubActionCategory;
+    fn exposure(&self) -> StepExposure {
+        StepExposure::of_category(self.category())
+    }
     fn label(&self) -> &str;
     fn summary(&self) -> &str;
     fn search_text(&self) -> &str;

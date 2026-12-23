@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigSpec, ProducedVariable, RunContext,
-    StepCatalogEntry, StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TextEditor,
-    TextField, TypedField, VariableField,
+    StepCatalogEntry, StepExposure, StepTimer, SubActionCategory, SubActionIo, SubActionRunner,
+    TextEditor, TextField, TypedField, VariableField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 
@@ -87,6 +87,10 @@ pub struct CoreStringTrimRunner;
 impl StepCatalogEntry for CoreStringTrimRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "String - Trim Whitespace"

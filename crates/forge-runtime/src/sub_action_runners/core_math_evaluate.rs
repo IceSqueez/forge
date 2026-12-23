@@ -2,8 +2,8 @@ use crate::core_messages;
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, CodeField, CodeKind, CodeLanguage, ConfigChoice, ConfigProblem, ConfigSpec,
-    ProducedVariable, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionIo,
-    SubActionRunner, TypedField, VariableField,
+    ProducedVariable, RunContext, StepCatalogEntry, StepExposure, StepTimer, SubActionCategory,
+    SubActionIo, SubActionRunner, TypedField, VariableField,
 };
 use forge_script::{BoundExpression, EngineConfig, MathEvaluator};
 use forge_types::{
@@ -114,6 +114,10 @@ impl CoreMathEvaluateRunner {
 impl StepCatalogEntry for CoreMathEvaluateRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Math Expression"

@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
     ConfigProblem, ConfigSpec, IntegerEditor, IntegerField, ProducedVariable, RunContext,
-    StepCatalogEntry, StepTimer, SubActionCategory, SubActionIo, SubActionRunner, TextField,
-    TypedField, ValueBounds,
+    StepCatalogEntry, StepExposure, StepTimer, SubActionCategory, SubActionIo, SubActionRunner,
+    TextField, TypedField, ValueBounds,
 };
 use forge_types::{
     ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant, VariantKind,
@@ -63,6 +63,10 @@ pub struct CoreStringSubstringRunner;
 impl StepCatalogEntry for CoreStringSubstringRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "String - Substring"

@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use forge_registry::{
-    ConfigSpec, ProducedVariable, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
-    SubActionIo, SubActionRunner, TextField,
+    ConfigSpec, ProducedVariable, RunContext, StepCatalogEntry, StepExposure, StepTimer,
+    SubActionCategory, SubActionIo, SubActionRunner, TextField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
 
@@ -16,6 +16,10 @@ pub struct CoreStringTitlecaseRunner;
 impl StepCatalogEntry for CoreStringTitlecaseRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "String - Titlecase"

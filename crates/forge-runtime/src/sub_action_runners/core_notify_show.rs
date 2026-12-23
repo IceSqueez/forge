@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigReason, ConfigSpec, DurationBounds,
-    DurationField, Interpolation, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
-    SubActionRunner, TextEditor, TextField, TypedField, ValueBounds,
+    DurationField, Interpolation, RunContext, StepCatalogEntry, StepExposure, StepTimer,
+    SubActionCategory, SubActionRunner, TextEditor, TextField, TypedField, ValueBounds,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 
@@ -119,6 +119,10 @@ impl CoreNotifyShowRunner {
 impl StepCatalogEntry for CoreNotifyShowRunner {
     fn category(&self) -> SubActionCategory {
         SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
     }
     fn label(&self) -> &str {
         "Show Desktop Notification"

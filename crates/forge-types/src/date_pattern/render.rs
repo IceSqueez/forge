@@ -54,7 +54,7 @@ impl CivilFields {
         let Some(timestamp) = timestamp else {
             return Self::utc(value);
         };
-        let zoned = timestamp.to_zoned(TimeZone::system());
+        let zoned = timestamp.to_zoned_datetime(TimeZone::system());
         Self {
             year: i32::from(zoned.year()),
             month: zoned.month().unsigned_abs(),

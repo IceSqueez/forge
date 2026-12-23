@@ -147,7 +147,7 @@ pub(crate) fn until_next_reset(now: OffsetDateTime) -> std::time::Duration {
     let now_seconds = now.unix_timestamp();
     let next_midnight = Timestamp::from_second(now_seconds)
         .ok()
-        .map(|instant| instant.to_zoned(zone))
+        .map(|instant| instant.to_zoned_datetime(zone))
         .and_then(|local| local.tomorrow().ok())
         .and_then(|next_day| next_day.start_of_day().ok())
         .map(|midnight| midnight.timestamp().as_second());

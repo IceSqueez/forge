@@ -334,7 +334,7 @@ fn in_system_zone(civil_time: PrimitiveDateTime) -> Result<OffsetDateTime, Types
         narrow(civil_time.second())?,
         nanosecond,
     )
-    .and_then(|civil| civil.to_zoned(TimeZone::system()))
+    .and_then(|civil| civil.to_zoned_datetime(TimeZone::system()))
     .map_err(|_| TypesError::DateOutOfRange)?;
     let offset = UtcOffset::from_whole_seconds(zoned.offset().seconds())
         .map_err(|_| TypesError::DateOutOfRange)?;

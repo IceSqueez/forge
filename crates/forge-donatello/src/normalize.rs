@@ -69,7 +69,7 @@ pub(crate) fn created_at_instant(text: &str) -> Result<OffsetDateTime, CreatedAt
     let zone =
         TimeZone::get(DONATELLO_ASSUMED_TIME_ZONE).map_err(|_| CreatedAtError::UnknownTimeZone)?;
     let zoned = wall_clock
-        .to_zoned(zone)
+        .to_zoned_datetime(zone)
         .map_err(|_| CreatedAtError::NonexistentLocalTime(text.to_owned()))?;
     let offset = UtcOffset::from_whole_seconds(zoned.offset().seconds())
         .map_err(|_| CreatedAtError::OffsetOutOfRange(text.to_owned()))?;

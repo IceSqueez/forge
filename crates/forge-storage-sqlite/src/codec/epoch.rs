@@ -20,7 +20,7 @@ pub(crate) fn start_of_system_day_secs(now: OffsetDateTime) -> i64 {
 
 fn start_of_day_secs(now: OffsetDateTime, zone: &TimeZone) -> i64 {
     jiff::Timestamp::from_second(now.unix_timestamp())
-        .and_then(|instant| instant.to_zoned(zone.clone()).start_of_day())
+        .and_then(|instant| instant.to_zoned_datetime(zone.clone()).start_of_day())
         .map(|midnight| midnight.timestamp().as_second())
         .unwrap_or_else(|_| now.replace_time(time::Time::MIDNIGHT).unix_timestamp())
 }

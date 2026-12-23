@@ -39,9 +39,12 @@ use crate::data_flows::update_flow::{GithubArtifactDownloader, UpdateFlow};
 use crate::data_flows::window_facts::read_window_facts;
 use crate::diagnostics::log_tail::LogTail;
 use crate::diagnostics::system_info::WindowFacts;
+use crate::integration_presence::bot_presence::BotPresence;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
-use crate::integrations::twitch_bot_presence::{TwitchBotPresence, start_twitch_bot_seed};
+use crate::integrations::twitch_bot_presence::{
+    TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
+};
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
 use crate::ui_base::async_bridge::{BridgeFlow, drain_subscription};
@@ -137,6 +140,7 @@ struct BootEntities {
     event_loss: Entity<EventLoss>,
     awake: Entity<AwakeState>,
     twitch_bot: Entity<TwitchBotPresence>,
+    bot_presence: Entity<BotPresence>,
 }
 
 impl BootEntities {
@@ -153,6 +157,8 @@ impl BootEntities {
         let event_loss = cx.new(|_| EventLoss::new());
         let awake = cx.new(|_| AwakeState::default());
         let twitch_bot = cx.new(|_| TwitchBotPresence::new());
+        let bot_presence = cx.new(|_| BotPresence::default());
+        mirror_into_bot_presence(&twitch_bot, bot_presence.clone(), cx);
         Self {
             status,
             chat_feed,
@@ -165,6 +171,7 @@ impl BootEntities {
             event_loss,
             awake,
             twitch_bot,
+            bot_presence,
         }
     }
 }
@@ -313,6 +320,7 @@ fn install_shell(
         event_loss,
         awake,
         twitch_bot,
+        bot_presence,
     } = entities;
     seed_shell_globals(handles, &platforms, cx);
     let integration_lifecycle =
@@ -349,6 +357,7 @@ fn install_shell(
         update_flow.clone(),
         problem_report.clone(),
         twitch_bot,
+        bot_presence,
     );
     let shell = cx.new(|cx| {
         AppShell::new(
@@ -453,6 +462,7 @@ async fn start_boot_services(
         event_loss,
         awake,
         twitch_bot,
+        bot_presence: _,
     } = entities;
     let BootCaptures {
         speak_events,

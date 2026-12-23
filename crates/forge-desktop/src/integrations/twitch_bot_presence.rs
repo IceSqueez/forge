@@ -2,12 +2,13 @@ use std::sync::Arc;
 
 use forge_platform_twitch::vocabulary::BotStatusChanged;
 use forge_platform_twitch::{BotModerator, BotStatus, TwitchBotAccount};
-use gpui::{AsyncApp, Entity};
+use gpui::{App, AsyncApp, Entity};
+
+use crate::integration_presence::bot_presence::BotPresence;
 
 pub(crate) struct TwitchBotPresence {
     status: BotStatus,
     moderator: BotModerator,
-    composer_sends_as_bot: bool,
     heard_live_status: bool,
 }
 
@@ -16,7 +17,6 @@ impl TwitchBotPresence {
         Self {
             status: BotStatus::NotConnected,
             moderator: BotModerator::Unknown,
-            composer_sends_as_bot: false,
             heard_live_status: false,
         }
     }
@@ -40,26 +40,12 @@ impl TwitchBotPresence {
         self.connected_login().is_some()
     }
 
-    pub(crate) fn composer_sends_as_bot(&self) -> bool {
-        self.composer_sends_as_bot && self.is_connected()
-    }
-
-    pub(crate) fn set_composer_sends_as_bot(&mut self, as_bot: bool) -> bool {
-        let next = as_bot && self.is_connected();
-        let changed = self.composer_sends_as_bot != next;
-        self.composer_sends_as_bot = next;
-        changed
-    }
-
     pub(crate) fn apply(&mut self, status: BotStatus, moderator: BotModerator) -> bool {
         if self.status == status && self.moderator == moderator {
             return false;
         }
         self.status = status;
         self.moderator = moderator;
-        if !self.is_connected() {
-            self.composer_sends_as_bot = false;
-        }
         true
     }
 
@@ -74,6 +60,22 @@ impl TwitchBotPresence {
     fn apply_seed(&mut self, status: BotStatus, moderator: BotModerator) -> bool {
         !self.heard_live_status && self.apply(status, moderator)
     }
+}
+
+pub(crate) fn mirror_into_bot_presence(
+    twitch: &Entity<TwitchBotPresence>,
+    presence: Entity<BotPresence>,
+    cx: &mut App,
+) {
+    cx.observe(twitch, move |twitch, cx| {
+        let connected = twitch.read(cx).is_connected();
+        presence.update(cx, |presence, cx| {
+            if presence.set_connected(connected) {
+                cx.notify();
+            }
+        });
+    })
+    .detach();
 }
 
 pub(crate) fn start_twitch_bot_seed(

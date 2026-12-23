@@ -91,7 +91,7 @@ impl AppShell {
             .with_ban_list(builtins, Arc::clone(&bus), cx)
             .with_lifecycle(topics.integration_lifecycle.clone(), cx)
             .with_chat_bus(bus, cx)
-            .with_twitch_bot(topics.twitch_bot.clone(), cx)
+            .with_bot_presence(topics.bot_presence.clone(), cx)
         })
         .into()
     }

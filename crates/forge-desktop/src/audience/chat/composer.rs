@@ -16,8 +16,8 @@ use super::send_plan::{
 };
 use crate::audience::chat_input_bar::{InputBar, InputBarEvent, InputBarSwitch};
 use crate::audience::home_stats::HomeStats;
+use crate::integration_presence::bot_presence::BotPresence;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::integrations::twitch_bot_presence::TwitchBotPresence;
 use crate::shared::integration_names::platform_display_name;
 use forge_components::PushToast;
 
@@ -29,7 +29,7 @@ pub(crate) struct ChatComposer {
     bus: Option<Arc<EventBus>>,
     home_stats: Entity<HomeStats>,
     lifecycle: Option<Entity<IntegrationLifecycle>>,
-    twitch_bot: Option<Entity<TwitchBotPresence>>,
+    bot_presence: Option<Entity<BotPresence>>,
     reach: PlatformReach,
     in_flight: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -59,7 +59,7 @@ impl ChatComposer {
             bus: None,
             home_stats,
             lifecycle: None,
-            twitch_bot: None,
+            bot_presence: None,
             reach: PlatformReach::default(),
             in_flight: None,
             _subscriptions: subscriptions,
@@ -85,19 +85,19 @@ impl ChatComposer {
         self.refresh_reach(cx);
     }
 
-    pub(crate) fn set_twitch_bot(
+    pub(crate) fn set_bot_presence(
         &mut self,
-        presence: Entity<TwitchBotPresence>,
+        presence: Entity<BotPresence>,
         cx: &mut Context<Self>,
     ) {
         self._subscriptions
             .push(cx.observe(&presence, |this, _, cx| this.refresh_sender_switch(cx)));
-        self.twitch_bot = Some(presence);
+        self.bot_presence = Some(presence);
         self.refresh_sender_switch(cx);
     }
 
     fn twitch_sender(&self, cx: &Context<Self>) -> Option<SenderPreference> {
-        let presence = self.twitch_bot.as_ref()?.read(cx);
+        let presence = self.bot_presence.as_ref()?.read(cx);
         if !presence.is_connected() || !self.reach.selectable().contains(&PlatformId::Twitch) {
             return None;
         }
@@ -121,7 +121,7 @@ impl ChatComposer {
     }
 
     fn pick_sender(&mut self, option: usize, cx: &mut Context<Self>) {
-        let Some(presence) = self.twitch_bot.clone() else {
+        let Some(presence) = self.bot_presence.clone() else {
             return;
         };
         presence.update(cx, |presence, cx| {

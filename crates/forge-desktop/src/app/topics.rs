@@ -9,6 +9,7 @@ use crate::automation::globals::Globals;
 use crate::automation::queue_health::QueueHealth;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::update_flow::UpdateFlow;
+use crate::integration_presence::bot_presence::BotPresence;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
@@ -28,6 +29,7 @@ pub(crate) struct Topics {
     pub(crate) update_flow: Entity<UpdateFlow>,
     pub(crate) problem_report: Entity<ProblemReport>,
     pub(crate) twitch_bot: Entity<TwitchBotPresence>,
+    pub(crate) bot_presence: Entity<BotPresence>,
 }
 
 impl Topics {
@@ -49,6 +51,7 @@ impl Topics {
         update_flow: Entity<UpdateFlow>,
         problem_report: Entity<ProblemReport>,
         twitch_bot: Entity<TwitchBotPresence>,
+        bot_presence: Entity<BotPresence>,
     ) -> Self {
         Self {
             chat_feed,
@@ -64,6 +67,7 @@ impl Topics {
             update_flow,
             problem_report,
             twitch_bot,
+            bot_presence,
         }
     }
 }

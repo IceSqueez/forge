@@ -1,3 +1,4 @@
+pub(crate) mod bot_presence;
 pub(crate) mod hub_card;
 pub(crate) mod hub_crumb;
 pub(crate) mod integration_catalog;

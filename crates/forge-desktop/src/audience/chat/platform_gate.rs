@@ -1,5 +1,6 @@
 use super::viewer_drawer::ViewerDrawer;
 use super::{ChatView, PlatformFilter};
+use crate::integration_presence::bot_presence::BotPresence;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use forge_runtime::LifecycleState;
 use forge_types::PlatformId;
@@ -54,13 +55,13 @@ impl ChatView {
     }
 
     #[must_use]
-    pub(crate) fn with_twitch_bot(
+    pub(crate) fn with_bot_presence(
         self,
-        presence: Entity<crate::integrations::twitch_bot_presence::TwitchBotPresence>,
+        presence: Entity<BotPresence>,
         cx: &mut Context<Self>,
     ) -> Self {
         self.composer
-            .update(cx, |composer, cx| composer.set_twitch_bot(presence, cx));
+            .update(cx, |composer, cx| composer.set_bot_presence(presence, cx));
         self
     }
 

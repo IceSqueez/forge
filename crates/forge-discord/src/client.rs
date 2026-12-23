@@ -709,12 +709,10 @@ pub(crate) mod tests {
     pub(crate) const HOOK_TOKEN: &str = "hook-token-Qx7vT2";
     const MESSAGE_ID: &str = "1400000000000000001";
     const UNROUTABLE_API_BASE: &str = "https://192.0.2.1/api";
+    const NEVER_LISTENING_PORT: u16 = 1;
 
     fn refused_api_base() -> String {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        format!("http://{address}/api")
+        format!("http://127.0.0.1:{NEVER_LISTENING_PORT}/api")
     }
     const OVER_CAP_HINT_SECS: f64 = 30.0;
     const SHORT_HINT_SECS: f64 = 0.05;

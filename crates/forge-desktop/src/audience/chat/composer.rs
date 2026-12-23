@@ -317,14 +317,13 @@ mod tests {
     use crate::audience::chat::send_plan::{DeliveryResult, SendReport};
     use crate::audience::chat_input_bar::InputBarEvent;
     use crate::audience::home_stats::HomeStats;
+    use crate::integration_presence::bot_presence::BotPresence;
     use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-    use crate::integrations::twitch_bot_presence::TwitchBotPresence;
     use crate::shared::integration_names::platform_display_name;
     use crate::test_support::{install_presentation, pump, runtime};
     use forge_components::Toasts;
     use forge_events::{ChatSendRequest, ChatSent, TypedEvent};
     use forge_platform_core::SENDER_FIELD;
-    use forge_platform_twitch::{BotModerator, BotStatus};
     use forge_runtime::{LifecycleState, LifecycleStates};
 
     fn mount<'a>(
@@ -621,43 +620,30 @@ mod tests {
         assert!(reach.connected.is_empty());
     }
 
-    fn bot_status(login: Option<&str>) -> BotStatus {
-        match login {
-            Some(login) => BotStatus::Connected {
-                login: login.to_owned(),
-            },
-            None => BotStatus::NotConnected,
-        }
-    }
-
     fn attach_bot(
         composer: &Entity<ChatComposer>,
         vcx: &mut VisualTestContext,
         login: Option<&str>,
-    ) -> Entity<TwitchBotPresence> {
-        let status = bot_status(login);
+    ) -> Entity<BotPresence> {
+        let connected = login.is_some();
         vcx.update(|_window, cx| {
             let presence = cx.new(|_| {
-                let mut presence = TwitchBotPresence::new();
-                presence.apply(status, BotModerator::Moderator);
+                let mut presence = BotPresence::default();
+                presence.set_connected(connected);
                 presence
             });
             composer.update(cx, |composer, cx| {
-                composer.set_twitch_bot(presence.clone(), cx);
+                composer.set_bot_presence(presence.clone(), cx);
             });
             presence
         })
     }
 
-    fn set_bot(
-        presence: &Entity<TwitchBotPresence>,
-        vcx: &mut VisualTestContext,
-        login: Option<&str>,
-    ) {
-        let status = bot_status(login);
+    fn set_bot(presence: &Entity<BotPresence>, vcx: &mut VisualTestContext, login: Option<&str>) {
+        let connected = login.is_some();
         vcx.update(|_window, cx| {
             presence.update(cx, |presence, cx| {
-                if presence.apply(status, BotModerator::Moderator) {
+                if presence.set_connected(connected) {
                     cx.notify();
                 }
             });

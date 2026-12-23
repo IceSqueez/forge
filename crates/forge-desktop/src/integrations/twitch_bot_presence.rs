@@ -105,6 +105,7 @@ mod tests {
     use forge_platform_twitch::{BotModerator, BotStatus};
 
     use super::TwitchBotPresence;
+    use crate::integration_presence::bot_presence::BotPresence;
 
     fn status_changed(
         status: BotStatusTag,
@@ -227,6 +228,16 @@ mod tests {
         }
     }
 
+    fn translate(twitch: &TwitchBotPresence, presence: &mut BotPresence) {
+        presence.set_connected(twitch.is_connected());
+    }
+
+    fn connected_bot_presence() -> BotPresence {
+        let mut presence = BotPresence::default();
+        translate(&connected_presence(), &mut presence);
+        presence
+    }
+
     #[test]
     fn composer_cannot_pick_the_bot_while_no_bot_is_connected() {
         for status in [
@@ -235,8 +246,10 @@ mod tests {
                 login: "forgebot".to_owned(),
             },
         ] {
-            let mut presence = TwitchBotPresence::new();
-            presence.apply(status.clone(), BotModerator::Unknown);
+            let mut twitch = TwitchBotPresence::new();
+            twitch.apply(status.clone(), BotModerator::Unknown);
+            let mut presence = BotPresence::default();
+            translate(&twitch, &mut presence);
 
             let changed = presence.set_composer_sends_as_bot(true);
 
@@ -246,7 +259,7 @@ mod tests {
 
     #[test]
     fn composer_choice_toggles_between_bot_and_me_while_connected() {
-        let mut presence = connected_presence();
+        let mut presence = connected_bot_presence();
 
         let to_bot = presence.set_composer_sends_as_bot(true);
         let again = presence.set_composer_sends_as_bot(true);
@@ -264,11 +277,15 @@ mod tests {
                 login: "forgebot".to_owned(),
             },
         ] {
-            let mut presence = connected_presence();
+            let mut twitch = connected_presence();
+            let mut presence = BotPresence::default();
+            translate(&twitch, &mut presence);
             presence.set_composer_sends_as_bot(true);
 
-            presence.apply(leave.clone(), BotModerator::Unknown);
-            presence.apply(connected("forgebot"), BotModerator::Moderator);
+            twitch.apply(leave.clone(), BotModerator::Unknown);
+            translate(&twitch, &mut presence);
+            twitch.apply(connected("forgebot"), BotModerator::Moderator);
+            translate(&twitch, &mut presence);
 
             assert!(!presence.composer_sends_as_bot(), "{leave:?}");
         }
@@ -276,10 +293,13 @@ mod tests {
 
     #[test]
     fn a_moderator_only_change_keeps_the_composer_on_the_bot() {
-        let mut presence = connected_presence();
+        let mut twitch = connected_presence();
+        let mut presence = BotPresence::default();
+        translate(&twitch, &mut presence);
         presence.set_composer_sends_as_bot(true);
 
-        presence.apply(connected("forgebot"), BotModerator::NotModerator);
+        twitch.apply(connected("forgebot"), BotModerator::NotModerator);
+        translate(&twitch, &mut presence);
 
         assert!(presence.composer_sends_as_bot());
     }

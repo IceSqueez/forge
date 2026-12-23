@@ -831,13 +831,15 @@ mod tests {
         moderator_failure,
     };
     use crate::app::i18n::install_language;
-    use crate::integrations::twitch_bot_presence::TwitchBotPresence;
+    use crate::integration_presence::bot_presence::BotPresence;
+    use crate::integrations::twitch_bot_presence::{TwitchBotPresence, mirror_into_bot_presence};
     use crate::test_support::{pump, runtime, test_backend};
     use forge_storage::Language;
 
     struct Mounted {
         section: Entity<TwitchBotSection>,
         presence: Entity<TwitchBotPresence>,
+        bot_presence: Entity<BotPresence>,
         rt: tokio::runtime::Runtime,
     }
 
@@ -855,6 +857,8 @@ mod tests {
         );
         let handle = rt.handle().clone();
         let presence = cx.new(|_| TwitchBotPresence::new());
+        let bot_presence = cx.new(|_| BotPresence::default());
+        cx.update(|cx| mirror_into_bot_presence(&presence, bot_presence.clone(), cx));
         let for_section = presence.clone();
         let section = cx.new(|cx| {
             TwitchBotSection::new(bot, for_section, handle, Some("streamer".to_owned()), cx)
@@ -862,6 +866,7 @@ mod tests {
         Mounted {
             section,
             presence,
+            bot_presence,
             rt,
         }
     }
@@ -1256,7 +1261,7 @@ mod tests {
     fn a_successful_disconnect_shows_no_bot_and_resets_the_composer_to_me(cx: &mut TestAppContext) {
         let m = mount(cx);
         set_presence(&m, cx, connected("forgebot"), BotModerator::Moderator);
-        m.presence.update(cx, |presence, _| {
+        m.bot_presence.update(cx, |presence, _| {
             presence.set_composer_sends_as_bot(true);
         });
 
@@ -1265,9 +1270,12 @@ mod tests {
             section.apply_disconnect(Ok(()), cx);
         });
 
-        let (status, as_bot) = m.presence.read_with(cx, |presence, _| {
-            (presence.status().clone(), presence.composer_sends_as_bot())
-        });
+        let status = m
+            .presence
+            .read_with(cx, |presence, _| presence.status().clone());
+        let as_bot = m
+            .bot_presence
+            .read_with(cx, |presence, _| presence.composer_sends_as_bot());
         assert_eq!((status, as_bot), (BotStatus::NotConnected, false));
     }
 

@@ -53,7 +53,6 @@ impl PusherSettingsSource {
         Self { gateway, store }
     }
 
-    /// Falls back to the last stored settings when Kick does not answer with usable ones.
     pub(crate) async fn current(&self, channel_id: u64) -> Result<PusherSettings, KickError> {
         match self.ask(channel_id).await {
             Ok(offered) => {
@@ -69,7 +68,6 @@ impl PusherSettingsSource {
         }
     }
 
-    /// Asks Kick only, never the store: `None` unless Kick offers settings other than `rejected`.
     pub(crate) async fn replacement_for(
         &self,
         channel_id: u64,

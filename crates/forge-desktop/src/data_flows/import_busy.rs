@@ -5,7 +5,6 @@ use forge_components::{
 use gpui::{AnyElement, App, Context, div, prelude::*};
 
 pub(crate) fn busy_overlay(
-    id: &'static str,
     title: String,
     detail: String,
     palette: &ForgePalette,
@@ -18,7 +17,7 @@ pub(crate) fn busy_overlay(
         .left_0()
         .size_full()
         .child(
-            overlay(busy_modal(id, title, detail, palette, density, cx), palette)
+            overlay(busy_modal(title, detail, palette, density, cx), palette)
                 .position(OverlayPosition::Center),
         )
         .into_any_element()

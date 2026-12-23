@@ -374,9 +374,7 @@ impl BannedPanel {
             GroupStatus::Loading => padded(
                 empty_state(tr!("chat_banned_loading"), palette)
                     .density(density)
-                    .loading(SharedString::from(format!(
-                        "chat-banned-loading-{platform:?}"
-                    )))
+                    .loading()
                     .into_any_element(),
             )
             .into_any_element(),

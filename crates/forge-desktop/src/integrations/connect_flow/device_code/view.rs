@@ -47,13 +47,7 @@ impl ConnectFlow {
             .map_or(TwitchDevicePhase::Starting, |d| d.phase);
         let (indicator, label, color): (AnyElement, String, Rgba) = match phase {
             TwitchDevicePhase::Starting | TwitchDevicePhase::Waiting => (
-                spinner(
-                    "twitch-device-status-spin",
-                    Icon::Loader2,
-                    SPINNER_SIZE,
-                    accent,
-                )
-                .into_any_element(),
+                spinner(Icon::Loader2, SPINNER_SIZE, accent).into_any_element(),
                 tr!("oauth_status_authorizing"),
                 accent,
             ),

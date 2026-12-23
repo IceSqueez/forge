@@ -425,15 +425,9 @@ impl TwitchBotSection {
         density: Density,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        progress_row(
-            "twitch-bot-requesting",
-            tr!("twitch_bot_requesting"),
-            palette,
-            density,
-            cx,
-        )
-        .child(self.cancel_button(palette, density, cx))
-        .into_any_element()
+        progress_row(tr!("twitch_bot_requesting"), palette, density, cx)
+            .child(self.cancel_button(palette, density, cx))
+            .into_any_element()
     }
 
     fn waiting_row(
@@ -442,15 +436,9 @@ impl TwitchBotSection {
         density: Density,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        progress_row(
-            "twitch-bot-waiting",
-            tr!("twitch_bot_waiting"),
-            palette,
-            density,
-            cx,
-        )
-        .child(self.cancel_button(palette, density, cx))
-        .into_any_element()
+        progress_row(tr!("twitch_bot_waiting"), palette, density, cx)
+            .child(self.cancel_button(palette, density, cx))
+            .into_any_element()
     }
 
     fn cancel_button(
@@ -730,24 +718,13 @@ fn muted_text(text: String, palette: &ForgePalette, cx: &App) -> Div {
         .child(text)
 }
 
-fn progress_row(
-    id: &'static str,
-    label: String,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> Div {
+fn progress_row(label: String, palette: &ForgePalette, density: Density, cx: &App) -> Div {
     div()
         .w_full()
         .flex()
         .items_center()
         .gap(spacing(Spacing::Xs, density))
-        .child(spinner(
-            id,
-            Icon::Loader2,
-            INLINE_GLYPH,
-            palette.theme_brand,
-        ))
+        .child(spinner(Icon::Loader2, INLINE_GLYPH, palette.theme_brand))
         .child(
             div()
                 .flex_1()

@@ -255,7 +255,7 @@ impl Render for IntegrationFailedView {
         let palette = cx.palette();
         let status =
             CardStatus::resolve(&self.state(cx), ConnectionAffordance::Connectionless, false);
-        let badge = card_status_badge(&self.id, &status, &palette, density, cx);
+        let badge = card_status_badge(&status, &palette, density, cx);
 
         let body = div()
             .id("integration-failed-scroll")

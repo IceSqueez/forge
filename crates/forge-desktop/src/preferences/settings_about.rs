@@ -126,12 +126,7 @@ impl SettingsAboutView {
                 .items_center()
                 .gap(spacing(Spacing::Xs, density))
                 .py(spacing(Spacing::Xs, density))
-                .child(spinner(
-                    "settings-about-collecting",
-                    Icon::Refresh,
-                    FONT_XS,
-                    palette.text_muted,
-                ))
+                .child(spinner(Icon::Refresh, FONT_XS, palette.text_muted))
                 .child(
                     div()
                         .font_family(cx.body_family())

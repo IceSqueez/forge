@@ -117,7 +117,7 @@ pub(crate) enum BadgeMarker {
     None,
     Dot(Rgba),
     Glyph(Icon),
-    Spinner(ElementId),
+    Spinner,
 }
 
 pub(crate) fn lifecycle_badge(
@@ -146,7 +146,7 @@ pub(crate) fn lifecycle_badge(
         BadgeMarker::None => row,
         BadgeMarker::Dot(dot) => row.child(status_dot(dot, BADGE_DOT)),
         BadgeMarker::Glyph(glyph) => row.child(icon(glyph, BADGE_GLYPH, color)),
-        BadgeMarker::Spinner(id) => row.child(spinner(id, Icon::Loader2, BADGE_GLYPH, color)),
+        BadgeMarker::Spinner => row.child(spinner(Icon::Loader2, BADGE_GLYPH, color)),
     };
     row.child(div().min_w_0().truncate().child(label.into()))
 }

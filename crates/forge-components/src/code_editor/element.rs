@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Corners, Element, ElementId, ElementInputHandler, Entity, Font, FontStyle,
-    GlobalElementId, Hsla, IntoElement, LayoutId, Pixels, Point, Rems, ShapedLine, SharedString,
-    Style, TextAlign, TextRun, Window, fill, point, px, relative, size,
+    GlobalElementId, Hsla, LayoutId, Pixels, Point, Rems, ShapedLine, SharedString, Style,
+    TextAlign, TextRun, Window, fill, point, px, relative, size,
 };
 
 use super::CodeEditor;
@@ -469,14 +469,6 @@ pub(super) struct CodeEditorElement {
 impl CodeEditorElement {
     pub(super) fn new(editor: Entity<CodeEditor>) -> Self {
         Self { editor }
-    }
-}
-
-impl IntoElement for CodeEditorElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

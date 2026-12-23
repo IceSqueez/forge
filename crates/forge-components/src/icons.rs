@@ -2,8 +2,8 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use gpui::{
-    AbsoluteLength, Animation, AnimationExt, AssetSource, ElementId, IntoElement, Rgba,
-    SharedString, Styled, Transformation, percentage, svg,
+    AbsoluteLength, AssetSource, IntoElement, Rgba, SharedString, Styled, TimedTransformation,
+    Transformation, svg,
 };
 
 const SPINNER_PERIOD: Duration = Duration::from_millis(1200);
@@ -576,23 +576,15 @@ pub fn icon(icon: Icon, size: impl Into<AbsoluteLength>, color: Rgba) -> impl In
         .text_color(color)
 }
 
-pub fn spinner(
-    id: impl Into<ElementId>,
-    glyph: Icon,
-    size: impl Into<AbsoluteLength>,
-    color: Rgba,
-) -> impl IntoElement {
+pub fn spinner(glyph: Icon, size: impl Into<AbsoluteLength>, color: Rgba) -> impl IntoElement {
     svg()
         .flex_none()
         .size(size.into())
         .path(glyph.path())
         .text_color(color)
-        .with_animation(
-            id.into(),
-            Animation::new(SPINNER_PERIOD)
-                .repeat()
+        .with_timed_transformation(
+            TimedTransformation::rotation(SPINNER_PERIOD, Transformation::default())
                 .with_max_fps(SPINNER_FPS),
-            |el, delta| el.with_transformation(Transformation::rotate(percentage(delta))),
         )
 }
 

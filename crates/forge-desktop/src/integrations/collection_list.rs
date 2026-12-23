@@ -223,13 +223,9 @@ impl CollectionList {
                 .flex_none()
                 .into_any_element()
             }
-            CollectionItemAccess::Manageable if self.busy.contains(&item.id) => spinner(
-                ("collection-row-spin", index),
-                Icon::Refresh,
-                FONT_XS,
-                palette.text_muted,
-            )
-            .into_any_element(),
+            CollectionItemAccess::Manageable if self.busy.contains(&item.id) => {
+                spinner(Icon::Refresh, FONT_XS, palette.text_muted).into_any_element()
+            }
             CollectionItemAccess::Manageable => self.render_controls(index, item, palette, cx),
         };
         field_frame(palette, density)
@@ -327,12 +323,7 @@ impl Render for CollectionList {
                 column = column.child(
                     field_frame(&palette, density)
                         .gap(CONTROL_GAP)
-                        .child(spinner(
-                            "collection-list-spin",
-                            Icon::Refresh,
-                            FONT_XS,
-                            palette.text_muted,
-                        ))
+                        .child(spinner(Icon::Refresh, FONT_XS, palette.text_muted))
                         .child(
                             div()
                                 .font_family(cx.body_family())

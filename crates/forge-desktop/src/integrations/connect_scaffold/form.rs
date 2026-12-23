@@ -411,7 +411,6 @@ pub(crate) struct StripContent {
 impl AttemptStatus {
     pub(crate) fn strip(
         &self,
-        spinner_id: &'static str,
         look: StripLook,
         palette: &ForgePalette,
         density: Density,
@@ -420,13 +419,8 @@ impl AttemptStatus {
         let content = match self {
             AttemptStatus::Busy(label) => StripContent {
                 accent: palette.border_regular,
-                indicator: spinner(
-                    SharedString::from(spinner_id),
-                    Icon::Loader2,
-                    STRIP_GLYPH,
-                    palette.text_muted,
-                )
-                .into_any_element(),
+                indicator: spinner(Icon::Loader2, STRIP_GLYPH, palette.text_muted)
+                    .into_any_element(),
                 title: label.clone(),
                 detail: None,
             },

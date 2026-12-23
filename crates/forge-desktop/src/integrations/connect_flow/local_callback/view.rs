@@ -40,8 +40,7 @@ impl ConnectFlow {
         let accent = crate::integrations::platform_visuals::platform_color(self.platform, palette);
         let (indicator, label, color): (AnyElement, String, Rgba) = match self.phase() {
             LocalCallbackFlowPhase::Starting | LocalCallbackFlowPhase::Waiting => (
-                spinner("oauth-status-spin", Icon::Loader2, SPINNER_SIZE, accent)
-                    .into_any_element(),
+                spinner(Icon::Loader2, SPINNER_SIZE, accent).into_any_element(),
                 tr!("oauth_status_authorizing"),
                 accent,
             ),
@@ -337,13 +336,9 @@ impl ConnectFlow {
         };
         let inner: AnyElement = match state {
             StepState::Done => icon(Icon::Check, ICON_INLINE, palette.success).into_any_element(),
-            StepState::Active => spinner(
-                SharedString::from(format!("oauth-step-spin-{n}")),
-                Icon::Loader2,
-                STEP_SPINNER,
-                palette.shell,
-            )
-            .into_any_element(),
+            StepState::Active => {
+                spinner(Icon::Loader2, STEP_SPINNER, palette.shell).into_any_element()
+            }
             StepState::Pending => div()
                 .font_family(cx.body_family())
                 .font_weight(FontWeight::SEMIBOLD)

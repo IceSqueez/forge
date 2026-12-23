@@ -1,7 +1,8 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use forge_components::{FocusNextField, FocusPreviousField};
-use gpui::{App, KeyBinding, Keystroke, actions};
+use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, Keystroke, actions};
 
 pub(crate) const SHELL_CONTEXT: &str = "ForgeShell";
 pub(crate) const LIST_CONTEXT: &str = "ForgeList";
@@ -295,29 +296,26 @@ pub(crate) fn effective_chord<'a>(
     }
 }
 
-fn make_binding(entry_id: &str, chord: &str) -> Option<KeyBinding> {
-    if Keystroke::parse(chord).is_err() {
-        return None;
-    }
-    let context = Some(SHELL_CONTEXT);
-    let binding = match entry_id {
-        "nav.home" => KeyBinding::new(chord, GoHome, context),
-        "nav.chat" => KeyBinding::new(chord, GoChat, context),
-        "nav.actions" => KeyBinding::new(chord, GoActions, context),
-        "nav.triggers" => KeyBinding::new(chord, GoTriggers, context),
-        "nav.twitch" => KeyBinding::new(chord, GoTwitch, context),
-        "nav.settings" => KeyBinding::new(chord, GoSettings, context),
-        "app.save" => KeyBinding::new(chord, SaveFocused, context),
-        "app.new_action" => KeyBinding::new(chord, NewAction, context),
-        "app.toggle_live_chat" => KeyBinding::new(chord, ToggleLiveChat, context),
-        "app.toggle_event_feed" => KeyBinding::new(chord, ToggleEventFeed, context),
-        "app.run" => KeyBinding::new(chord, RunFocused, context),
-        "app.zoom_in" => KeyBinding::new(chord, ZoomIn, context),
-        "app.zoom_out" => KeyBinding::new(chord, ZoomOut, context),
-        "app.zoom_reset" => KeyBinding::new(chord, ResetZoom, context),
+fn make_binding(entry_id: &str, chord: &str, cx: &App) -> Option<KeyBinding> {
+    let action: Box<dyn Action> = match entry_id {
+        "nav.home" => Box::new(GoHome),
+        "nav.chat" => Box::new(GoChat),
+        "nav.actions" => Box::new(GoActions),
+        "nav.triggers" => Box::new(GoTriggers),
+        "nav.twitch" => Box::new(GoTwitch),
+        "nav.settings" => Box::new(GoSettings),
+        "app.save" => Box::new(SaveFocused),
+        "app.new_action" => Box::new(NewAction),
+        "app.toggle_live_chat" => Box::new(ToggleLiveChat),
+        "app.toggle_event_feed" => Box::new(ToggleEventFeed),
+        "app.run" => Box::new(RunFocused),
+        "app.zoom_in" => Box::new(ZoomIn),
+        "app.zoom_out" => Box::new(ZoomOut),
+        "app.zoom_reset" => Box::new(ResetZoom),
         _ => return None,
     };
-    Some(binding)
+    let context = KeyBindingContextPredicate::parse(SHELL_CONTEXT).ok()?;
+    KeyBinding::load(chord, action, Some(Rc::new(context)), false, None, cx).ok()
 }
 
 fn keymap_chord(overrides: &HashMap<String, String>, entry: &ShortcutEntry) -> Option<String> {
@@ -358,7 +356,7 @@ fn bind_shell(cx: &mut App, overrides: &HashMap<String, String>) {
             .into_iter()
             .chain(keymap_aliases(overrides, entry));
         for chord in chords {
-            bindings.extend(make_binding(entry.id, &chord));
+            bindings.extend(make_binding(entry.id, &chord, cx));
         }
     }
     if cfg!(target_os = "macos") {

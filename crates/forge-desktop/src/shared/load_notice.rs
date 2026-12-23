@@ -3,8 +3,7 @@ use forge_components::{
     tr,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, IntoElement, ParentElement, SharedString, Styled,
-    Window, div,
+    AnyElement, App, ClickEvent, IntoElement, ParentElement, SharedString, Styled, Window, div,
 };
 
 use crate::app::async_bridge::Loadable;
@@ -21,8 +20,6 @@ pub(crate) struct LoadNotice {
     pub(crate) width: NoticeWidth,
 }
 
-const SPINNER_SLOT: usize = 0;
-
 pub(crate) fn load_notice<T>(
     load: &Loadable<T>,
     notice: LoadNotice,
@@ -36,7 +33,7 @@ pub(crate) fn load_notice<T>(
         Loadable::Loaded(_) => None,
         Loadable::Loading => Some(
             empty_state(SharedString::from(loading), palette)
-                .loading(ElementId::from((id, SPINNER_SLOT)))
+                .loading()
                 .density(density)
                 .into_any_element(),
         ),

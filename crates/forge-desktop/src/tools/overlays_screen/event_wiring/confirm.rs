@@ -322,7 +322,7 @@ impl EventWiringView {
         );
         let content = match &stage.preview {
             Preview::Checking => empty_state(tr!("overlays_wire_checking"), palette)
-                .loading("overlays-wire-checking")
+                .loading()
                 .density(density.tighter())
                 .into_any_element(),
             Preview::Prompt(message) => note_row(

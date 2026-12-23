@@ -87,7 +87,6 @@ pub(crate) struct OpenChoice {
 pub(crate) struct QuickFieldIds {
     pub(crate) toggle: &'static str,
     pub(crate) choice: &'static str,
-    pub(crate) spinner: &'static str,
     pub(crate) retry: &'static str,
 }
 
@@ -298,12 +297,7 @@ impl QuickFieldControls {
                 .items_center()
                 .gap(scaled(CHOICE_GAP, density))
                 .child(div().flex_1().min_w_0().child(control))
-                .child(spinner(
-                    (ids.spinner, index),
-                    Icon::Refresh,
-                    FONT_XS,
-                    palette.text_muted,
-                ))
+                .child(spinner(Icon::Refresh, FONT_XS, palette.text_muted))
                 .into_any_element()
         } else {
             control
@@ -339,12 +333,7 @@ impl QuickFieldControls {
         match &choice.state {
             ChoiceState::Loading => field_frame(palette, density)
                 .gap(scaled(CHOICE_GAP, density))
-                .child(spinner(
-                    (ids.spinner, index),
-                    Icon::Refresh,
-                    FONT_XS,
-                    palette.text_muted,
-                ))
+                .child(spinner(Icon::Refresh, FONT_XS, palette.text_muted))
                 .child(muted_note(tr!("integration_qa_field_loading"), cx))
                 .into_any_element(),
             ChoiceState::Failed(reason) => match handlers.retry {

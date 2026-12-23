@@ -16,7 +16,6 @@ const FORM_GAP: Rems = design_rems(12.0);
 const FIELD_IDS: QuickFieldIds = QuickFieldIds {
     toggle: "collection-form-toggle",
     choice: "collection-form-choice",
-    spinner: "collection-form-spinner",
     retry: "collection-form-retry",
 };
 

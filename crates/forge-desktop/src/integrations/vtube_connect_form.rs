@@ -335,13 +335,7 @@ impl VTubeConnectForm {
                 density,
                 cx,
             ),
-            Status::Attempt(attempt) => attempt.strip(
-                "vtube-connect-status-spin",
-                ACTIVE_LOOK,
-                palette,
-                density,
-                cx,
-            ),
+            Status::Attempt(attempt) => attempt.strip(ACTIVE_LOOK, palette, density, cx),
         }
     }
 }

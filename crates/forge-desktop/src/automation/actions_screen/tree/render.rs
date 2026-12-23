@@ -413,7 +413,11 @@ impl ActionTree {
         }
         row.cursor_pointer()
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                this.click_row(id, SelectGesture::from_modifiers(&event.modifiers()), cx)
+                this.click_row(
+                    id,
+                    SelectGesture::from_modifiers(&event.modifiers(), cx),
+                    cx,
+                )
             }))
             .into_any_element()
     }

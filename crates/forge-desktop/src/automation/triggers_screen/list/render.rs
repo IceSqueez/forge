@@ -613,7 +613,11 @@ impl TriggerList {
             select_region = select_region.cursor_pointer().on_click(cx.listener(
                 move |this, event: &ClickEvent, window, cx| {
                     window.focus(&this.list_focus, cx);
-                    this.click_row(id, SelectGesture::from_modifiers(&event.modifiers()), cx);
+                    this.click_row(
+                        id,
+                        SelectGesture::from_modifiers(&event.modifiers(), cx),
+                        cx,
+                    );
                 },
             ));
         }

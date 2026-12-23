@@ -68,7 +68,6 @@ impl QueuesView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let density = cx.density();
-        let spin_id = SharedString::from(format!("q-badge-spin-{}", q.id));
         let name = div()
             .font_family(cx.mono_family())
             .text_size(FONT_SM)
@@ -80,7 +79,7 @@ impl QueuesView {
             .items_center()
             .gap(scaled(BAR_GAP, density))
             .child(name)
-            .child(status_badge(spin_id, q.mode, palette, density, cx));
+            .child(status_badge(q.mode, palette, density, cx));
         if not_live {
             let id = q.id;
             name_row = name_row.child(not_live_badge(
@@ -374,16 +373,10 @@ impl QueuesView {
     }
 }
 
-fn status_badge(
-    spin_id: SharedString,
-    mode: QueueMode,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
+fn status_badge(mode: QueueMode, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
     let ink = mode_ink(mode, palette);
     let mark: AnyElement = if mode == QueueMode::RUNNING {
-        spinner(spin_id, Icon::Loader2, BADGE_GLYPH, ink).into_any_element()
+        spinner(Icon::Loader2, BADGE_GLYPH, ink).into_any_element()
     } else {
         icon(mode_glyph(mode), BADGE_GLYPH, ink).into_any_element()
     };
@@ -481,7 +474,7 @@ fn running_panel(
     if !q.blocking || q.running.len() > 1 {
         return Some(concurrent_panel(q, palette, density, cx));
     }
-    Some(serial_panel(q, first, now, palette, density, cx))
+    Some(serial_panel(first, now, palette, density, cx))
 }
 
 fn mode_panel(q: &QueueRow, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
@@ -509,9 +502,8 @@ fn activity_panel(q: &QueueRow, palette: &ForgePalette, density: Density, cx: &A
             cx,
         );
     }
-    let spin_id = SharedString::from(format!("q-strip-spin-{}", q.id));
     status_strip(
-        spinner(spin_id, Icon::Loader2, PANEL_GLYPH, palette.brand).into_any_element(),
+        spinner(Icon::Loader2, PANEL_GLYPH, palette.brand).into_any_element(),
         SharedString::from(tr!("queues_running_count", count = q.in_flight)),
         palette.text_primary,
         None,
@@ -607,7 +599,6 @@ fn overflow_badge(
 }
 
 fn serial_panel(
-    q: &QueueRow,
     entry: &RunningEntry,
     now: Instant,
     palette: &ForgePalette,
@@ -615,7 +606,6 @@ fn serial_panel(
     cx: &App,
 ) -> AnyElement {
     let elapsed = elapsed_text(now.saturating_duration_since(entry.started_at));
-    let spin_id = SharedString::from(format!("q-serial-spin-{}", q.id));
     div()
         .w_full()
         .flex()
@@ -626,7 +616,7 @@ fn serial_panel(
         .mb(spacing(Spacing::Sm, density))
         .rounded(radius(Radius::Sm))
         .bg(palette.shell)
-        .child(spinner(spin_id, Icon::Loader2, PANEL_GLYPH, palette.brand))
+        .child(spinner(Icon::Loader2, PANEL_GLYPH, palette.brand))
         .child(
             div()
                 .flex_1()

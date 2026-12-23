@@ -383,7 +383,6 @@ impl Render for SetupImportFlow {
             SetupImportStep::Confirming(confirming) => confirming,
             SetupImportStep::Staging => {
                 return busy_overlay(
-                    "setup-import-busy",
                     tr!("import_busy_setup_title"),
                     tr!("import_busy_setup_detail"),
                     &palette,

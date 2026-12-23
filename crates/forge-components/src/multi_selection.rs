@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
-use gpui::Modifiers;
+use gpui::{App, Modifiers};
 
 const BULK_MINIMUM: usize = 2;
 
@@ -13,10 +13,10 @@ pub enum SelectGesture {
 }
 
 impl SelectGesture {
-    pub fn from_modifiers(modifiers: &Modifiers) -> Self {
+    pub fn from_modifiers(modifiers: &Modifiers, cx: &App) -> Self {
         if modifiers.shift {
             SelectGesture::Range
-        } else if modifiers.secondary() {
+        } else if modifiers.secondary(cx) {
             SelectGesture::Toggle
         } else {
             SelectGesture::Single

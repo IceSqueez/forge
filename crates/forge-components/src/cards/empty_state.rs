@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, Rems, RenderOnce, Rgba, SharedString,
-    Styled, Window, div,
+    AnyElement, App, IntoElement, ParentElement, Rems, RenderOnce, Rgba, SharedString, Styled,
+    Window, div,
 };
 
 use crate::icons::{Icon, icon, spinner};
@@ -15,7 +15,7 @@ const EMPTY_STATE_SPINNER: Rems = design_rems(20.0);
 pub struct EmptyState {
     message: SharedString,
     glyph: Option<Icon>,
-    loading: Option<ElementId>,
+    loading: bool,
     cta: Option<AnyElement>,
     density: Option<Density>,
     message_color: Rgba,
@@ -27,7 +27,7 @@ pub fn empty_state(message: impl Into<SharedString>, palette: &ForgePalette) -> 
     EmptyState {
         message: message.into(),
         glyph: None,
-        loading: None,
+        loading: false,
         cta: None,
         density: None,
         message_color: palette.text_muted,
@@ -44,8 +44,8 @@ impl EmptyState {
     }
 
     #[must_use]
-    pub fn loading(mut self, id: impl Into<ElementId>) -> Self {
-        self.loading = Some(id.into());
+    pub fn loading(mut self) -> Self {
+        self.loading = true;
         self
     }
 
@@ -66,14 +66,11 @@ impl RenderOnce for EmptyState {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let d = self.density.unwrap_or_else(|| cx.density());
 
-        let leading: Option<AnyElement> = match self.loading {
-            Some(id) => Some(
-                spinner(id, Icon::Loader2, EMPTY_STATE_SPINNER, self.spinner_color)
-                    .into_any_element(),
-            ),
-            None => self
-                .glyph
-                .map(|g| icon(g, EMPTY_STATE_GLYPH, self.glyph_color).into_any_element()),
+        let leading: Option<AnyElement> = if self.loading {
+            Some(spinner(Icon::Loader2, EMPTY_STATE_SPINNER, self.spinner_color).into_any_element())
+        } else {
+            self.glyph
+                .map(|g| icon(g, EMPTY_STATE_GLYPH, self.glyph_color).into_any_element())
         };
 
         let mut col = div()

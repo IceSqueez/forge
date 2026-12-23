@@ -460,7 +460,7 @@ impl IntegrationsHubView {
             palette,
             cx,
         ))
-        .badge(card_status_badge(&id, &status, palette, density, cx))
+        .badge(card_status_badge(&status, palette, density, cx))
         .trailing(switch)
         .note(note);
         if !self.welcome {
@@ -673,13 +673,11 @@ pub(crate) async fn load_references(
 }
 
 pub(crate) fn card_status_badge(
-    id: &IntegrationId,
     status: &CardStatus,
     palette: &ForgePalette,
     density: Density,
     cx: &App,
 ) -> AnyElement {
-    let spinner_id = ElementId::Name(format!("hub-badge-spin-{id}").into());
     let (marker, label, color) = match status {
         CardStatus::Disabled => (
             BadgeMarker::Dot(palette.text_extreme_faint),
@@ -687,12 +685,12 @@ pub(crate) fn card_status_badge(
             palette.text_faint,
         ),
         CardStatus::Starting => (
-            BadgeMarker::Spinner(spinner_id),
+            BadgeMarker::Spinner,
             tr!("integration_status_starting"),
             palette.brand,
         ),
         CardStatus::Stopping => (
-            BadgeMarker::Spinner(spinner_id),
+            BadgeMarker::Spinner,
             tr!("integration_status_stopping"),
             palette.text_muted,
         ),

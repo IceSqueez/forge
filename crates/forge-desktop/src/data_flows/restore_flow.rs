@@ -327,7 +327,6 @@ impl Render for RestoreFlow {
                 .into_any_element()
             }
             RestoreStep::Reading | RestoreStep::Staging => busy_overlay(
-                "restore-busy",
                 tr!("import_busy_restore_title"),
                 tr!("import_busy_restore_detail"),
                 &cx.palette(),

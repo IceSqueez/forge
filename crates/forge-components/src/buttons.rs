@@ -1,5 +1,4 @@
 use crate::HOVER_FILL_ALPHA;
-use std::sync::Arc;
 
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement,
@@ -377,16 +376,6 @@ impl Button {
         root
     }
 
-    fn busy_clock(&self) -> ElementId {
-        self.id
-            .clone()
-            .map(|id| ElementId::NamedChild(Arc::new(id), SharedString::new_static("busy")))
-            .unwrap_or_else(|| {
-                let label = self.label.as_deref().unwrap_or_default();
-                ElementId::Name(format!("forge-button-busy-{label}").into())
-            })
-    }
-
     fn interactive(self, root: Div, text: Rgba) -> AnyElement {
         let c = self.colors;
         let hover_fill = c.hover_fill;
@@ -468,7 +457,7 @@ impl RenderOnce for Button {
         }
 
         if self.busy {
-            root = root.child(spinner(self.busy_clock(), Icon::Loader2, glyph_size, text));
+            root = root.child(spinner(Icon::Loader2, glyph_size, text));
         } else if let Some(leading) = self.leading {
             root = if icon_only && !disabled {
                 let hover_text = c.hover_text;

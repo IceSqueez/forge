@@ -3,11 +3,12 @@ mod layout;
 pub(crate) mod lines;
 
 use std::ops::{Range, RangeInclusive};
+use std::rc::Rc;
 
 use gpui::{
-    AbsoluteLength, App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle,
-    Focusable, KeyBinding, Pixels, Point, Rems, ScrollEvent, SharedString, Subscription, Window,
-    actions, div, point, prelude::*, px,
+    AbsoluteLength, Action, App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter,
+    FocusHandle, Focusable, KeyBinding, KeyBindingContextPredicate, Pixels, Point, Rems,
+    ScrollEvent, SharedString, Subscription, Window, actions, div, point, prelude::*, px,
 };
 
 use crate::caret_blink::{CaretBlink, CaretHost, watch_focus};
@@ -36,9 +37,14 @@ pub fn bind_code_editor_keys(cx: &mut App) {
     let mut bindings = editing_key_bindings(KEY_CONTEXT);
     bindings.push(KeyBinding::new("tab", Indent, Some(KEY_CONTEXT)));
     bindings.push(KeyBinding::new("shift-tab", Outdent, Some(KEY_CONTEXT)));
-    bindings.push(KeyBinding::new(SAVE_CHORD, SaveCode, Some(KEY_CONTEXT)));
+    bindings.extend(os_resolved_binding(SAVE_CHORD, Box::new(SaveCode), cx));
     bindings.push(KeyBinding::new(LEAVE_CHORD, LeaveEditor, Some(KEY_CONTEXT)));
     cx.bind_keys(bindings);
+}
+
+fn os_resolved_binding(chord: &str, action: Box<dyn Action>, cx: &App) -> Option<KeyBinding> {
+    let context = KeyBindingContextPredicate::parse(KEY_CONTEXT).ok()?;
+    KeyBinding::load(chord, action, Some(Rc::new(context)), false, None, cx).ok()
 }
 
 pub struct CodeEditor {

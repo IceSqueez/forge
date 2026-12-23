@@ -431,7 +431,6 @@ impl Render for PackImportFlow {
                 .child(preview.modal.clone())
                 .into_any_element(),
             PackImportStep::Planning => busy_overlay(
-                "pack-import-busy",
                 tr!("import_busy_pack_title"),
                 tr!("import_busy_pack_detail"),
                 &cx.palette(),

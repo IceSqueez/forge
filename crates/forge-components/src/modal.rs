@@ -343,7 +343,6 @@ impl RenderOnce for Modal {
 const BUSY_GLYPH: Rems = design_rems(16.0);
 
 pub fn busy_modal(
-    id: impl Into<ElementId>,
     title: impl Into<SharedString>,
     detail: impl Into<SharedString>,
     palette: &ForgePalette,
@@ -355,7 +354,7 @@ pub fn busy_modal(
         .flex()
         .items_center()
         .gap(spacing(Spacing::Sm, density))
-        .child(spinner(id, Icon::Loader2, BUSY_GLYPH, palette.brand))
+        .child(spinner(Icon::Loader2, BUSY_GLYPH, palette.brand))
         .child(
             div()
                 .flex_1()

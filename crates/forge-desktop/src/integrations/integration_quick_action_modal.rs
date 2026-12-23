@@ -39,7 +39,6 @@ const BODY_GAP: Pixels = px(12.0);
 const FIELD_IDS: QuickFieldIds = QuickFieldIds {
     toggle: "qa-toggle",
     choice: "qa-choice",
-    spinner: "qa-choice-spin",
     retry: "qa-retry",
 };
 

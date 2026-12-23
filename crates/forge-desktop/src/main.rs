@@ -17,8 +17,8 @@ use std::rc::Rc;
 use forge_components::ActivePresentation;
 use forge_components::{FOOTER_HEIGHT, IconAssets, design_px};
 use gpui::{
-    AnyWindowHandle, App, AppContext, Bounds, Pixels, Point, QuitMode, SharedString, Size,
-    TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext, Bounds, Pixels, Point, QuitMode, SharedString, Size, Task,
+    TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
 
 use crate::app::actions::register_key_bindings;
@@ -286,30 +286,37 @@ fn finish_restore_first(previous: u32, mut launch: MainWindowLaunch, cx: &mut Ap
         AccentColor::default(),
         Density::default(),
     ));
-    launch.splash = open_restore_wait_window(cx);
+    let splash = open_restore_wait_window(cx);
     let claim = launch
         .rt_handle
         .spawn_blocking(move || await_previous_then_claim(previous));
-    cx.spawn(async move |cx| match claim.await {
-        Ok(Ok(claim)) => cx.update(|cx| begin_boot(claim, launch, cx)),
-        Ok(Err(exit_code)) => cx.update(|cx| {
-            launch
-                .window_failure
-                .set(exit_code != EXIT_RAISED_RUNNING_INSTANCE);
-            cx.quit();
-        }),
-        Err(error) => {
-            tracing::error!(error = %error, "the startup wait stopped; exiting");
-            cx.update(|cx| {
-                launch.window_failure.set(true);
+    cx.spawn(async move |cx| {
+        launch.splash = splash
+            .await
+            .inspect_err(|err| tracing::warn!(error = %err, "restore wait window could not open"))
+            .ok()
+            .map(Into::into);
+        match claim.await {
+            Ok(Ok(claim)) => cx.update(|cx| begin_boot(claim, launch, cx)),
+            Ok(Err(exit_code)) => cx.update(|cx| {
+                launch
+                    .window_failure
+                    .set(exit_code != EXIT_RAISED_RUNNING_INSTANCE);
                 cx.quit();
-            });
+            }),
+            Err(error) => {
+                tracing::error!(error = %error, "the startup wait stopped; exiting");
+                cx.update(|cx| {
+                    launch.window_failure.set(true);
+                    cx.quit();
+                });
+            }
         }
     })
     .detach();
 }
 
-fn open_restore_wait_window(cx: &mut App) -> Option<AnyWindowHandle> {
+fn open_restore_wait_window(cx: &mut App) -> Task<gpui::Result<WindowHandle<RestoreWaitView>>> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -324,9 +331,6 @@ fn open_restore_wait_window(cx: &mut App) -> Option<AnyWindowHandle> {
         ..Default::default()
     };
     cx.open_window(options, |_, cx| cx.new(|_| RestoreWaitView))
-        .inspect_err(|err| tracing::warn!(error = %err, "restore wait window could not open"))
-        .ok()
-        .map(Into::into)
 }
 
 fn begin_boot(claim: InstanceClaim, launch: MainWindowLaunch, cx: &mut App) {
@@ -419,7 +423,7 @@ fn open_main_window(
             presentation.window_placement.clone(),
         )
     });
-    let window = match cx.open_window(options, move |window, cx| {
+    let opening_window = cx.open_window(options, move |window, cx| {
         crate::app::interface_zoom::follow_interface_zoom(window, cx);
         repaint_on_decoration_change(window);
         crate::app::window_presence::track_window_presence(window, cx);
@@ -432,16 +436,28 @@ fn open_main_window(
                 cx,
             );
         }
-        cx.new(|cx| RootView::new(boot_inputs_for_root.clone(), cx))
-    }) {
-        Ok(window) => window,
+        cx.new(|cx| RootView::new(boot_inputs_for_root, cx))
+    });
+    cx.spawn(async move |cx| match opening_window.await {
+        Ok(window) => cx.update(|cx| show_main_window(window, splash, boot_inputs, opening, cx)),
         Err(err) => {
             tracing::error!(error = %err, "failed to open window");
-            window_failure.set(true);
-            cx.quit();
-            return;
+            cx.update(|cx| {
+                window_failure.set(true);
+                cx.quit();
+            });
         }
-    };
+    })
+    .detach();
+}
+
+fn show_main_window(
+    window: WindowHandle<RootView>,
+    splash: Option<AnyWindowHandle>,
+    boot_inputs: BootInputs,
+    opening: crate::app::boot::BackendOpening,
+    cx: &mut App,
+) {
     cx.activate(true);
     if let Some(splash) = splash
         && let Err(err) = splash.update(cx, |_, window, _| window.remove_window())

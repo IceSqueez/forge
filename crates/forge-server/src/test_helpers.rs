@@ -35,8 +35,9 @@ use forge_storage::test_support::MemorySettings;
 use forge_storage::{
     ActionRepo, BanLedgerRepo, ChatHistoryRepo, CredentialId, CredentialsRepo, DataProvider,
     DonationRepo, EventLogRepo, FollowKnowledgeRepo, GlobalsRepo, HistoryRepo, LatestValueRepo,
-    MediaRepo, QueueRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo, SoundboardClipsRepo,
-    StorageError, TriggerInstanceRepo, TtsFiltersRepo, UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
+    MediaRepo, QueueRepo, RealtimeConnectionRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo,
+    SoundboardClipsRepo, StorageError, TriggerInstanceRepo, TtsFiltersRepo, UserGlobalsRepo,
+    ViewerRepo, VoiceAliasRepo,
 };
 use forge_storage::{MockOverlayRepo, OverlayRepo};
 pub use forge_test_support::log_capture;
@@ -257,6 +258,10 @@ impl DataProvider for TestDataProvider {
 
     fn ban_ledger_repo(&self) -> Arc<dyn BanLedgerRepo> {
         Arc::clone(&self.ban_ledger_repo) as Arc<dyn BanLedgerRepo>
+    }
+
+    fn realtime_connection_repo(&self) -> Arc<dyn RealtimeConnectionRepo> {
+        unreachable!("this backend was built without a realtime_connection repo")
     }
 
     fn follow_knowledge_repo(&self) -> Arc<dyn FollowKnowledgeRepo> {

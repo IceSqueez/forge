@@ -54,6 +54,8 @@ pub use repos::overlay::SqliteOverlayRepo;
 #[cfg(feature = "test-support")]
 pub use repos::queue::SqliteQueueRepo;
 #[cfg(feature = "test-support")]
+pub use repos::realtime_connection::SqliteRealtimeConnectionRepo;
+#[cfg(feature = "test-support")]
 pub use repos::scheduled_run::SqliteScheduledRunRepo;
 #[cfg(feature = "test-support")]
 pub use repos::script::SqliteScriptRepo;

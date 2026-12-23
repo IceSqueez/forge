@@ -31,10 +31,11 @@ use forge_storage::{
     CredentialId, CredentialsRepo, DataProvider, DonationRepo, EventLogRepo, ExecutionStatus,
     FollowKnowledgeRepo, GlobalEntry, GlobalsRepo, HistoryRepo, LatestValueRepo, MediaBlob,
     MediaBlobId, MediaReferrer, MediaReferrerKind, MediaRepo, OverlayConfig, OverlayDefinition,
-    OverlayId, OverlayRepo, QueueRepo, RowClasses, RowGate, ScheduledRunRepo, ScriptRecord,
-    ScriptReferences, ScriptRepo, ScriptTelemetry, Setting, SettingCodec, SettingFamily,
-    SettingRow, SettingsRepo, SoundboardClipsRepo, StorageError, TriggerInstanceRepo,
-    TtsFiltersRepo, UserGlobalEntry, UserGlobalKey, UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
+    OverlayId, OverlayRepo, QueueRepo, RealtimeConnectionRepo, RowClasses, RowGate,
+    ScheduledRunRepo, ScriptRecord, ScriptReferences, ScriptRepo, ScriptTelemetry, Setting,
+    SettingCodec, SettingFamily, SettingRow, SettingsRepo, SoundboardClipsRepo, StorageError,
+    TriggerInstanceRepo, TtsFiltersRepo, UserGlobalEntry, UserGlobalKey, UserGlobalsRepo,
+    ViewerRepo, VoiceAliasRepo,
 };
 use forge_types::{
     Action, ActionId, EventId, ExecutionContext, OverlayCredential, ScriptId, Variant,
@@ -739,6 +740,10 @@ impl DataProvider for TestBackend {
 
     fn ban_ledger_repo(&self) -> Arc<dyn BanLedgerRepo> {
         unreachable!("this TestBackend was built without a ban_ledger repo")
+    }
+
+    fn realtime_connection_repo(&self) -> Arc<dyn RealtimeConnectionRepo> {
+        unreachable!("this TestBackend was built without a realtime_connection repo")
     }
 
     fn follow_knowledge_repo(&self) -> Arc<dyn FollowKnowledgeRepo> {

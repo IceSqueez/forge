@@ -16,6 +16,7 @@ mod overlay;
 mod platform_data;
 mod provider;
 mod queue;
+mod realtime_connection;
 mod scheduled_run;
 mod schema_file;
 mod script;
@@ -83,6 +84,7 @@ pub use provider::{
     RESTORE_AGE_OUT_MARKER_FILE_NAME, database_unit_file_names,
 };
 pub use queue::QueueRepo;
+pub use realtime_connection::{RealtimeConnection, RealtimeConnectionRepo};
 pub use scheduled_run::{
     MissedRunPolicy, RevisingScheduledRunRepo, RunRefusal, ScheduledRun, ScheduledRunId,
     ScheduledRunOutcome, ScheduledRunPlacement, ScheduledRunRepo, ScheduledRunSpec,
@@ -166,6 +168,8 @@ pub use history::MockHistoryRepo;
 pub use media::AcceptedMedia;
 #[cfg(feature = "test-mocks")]
 pub use queue::MockQueueRepo;
+#[cfg(feature = "test-mocks")]
+pub use realtime_connection::MockRealtimeConnectionRepo;
 #[cfg(feature = "test-mocks")]
 pub use script::MockScriptRepo;
 #[cfg(feature = "test-mocks")]

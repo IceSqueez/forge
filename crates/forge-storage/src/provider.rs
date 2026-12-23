@@ -7,12 +7,12 @@ use time::OffsetDateTime;
 use crate::{
     ActionRepo, BanLedgerRepo, CatalogRevision, ChatHistoryRepo, CredentialsRepo, DonationRepo,
     EventLogRepo, FollowKnowledgeRepo, GlobalsRepo, HistoryRepo, LatestValueRepo, MediaRepo,
-    OverlayRepo, PlatformDataErasure, QueueRepo, ScheduledRunRepo, ScriptRepo, SettingsRepo,
-    SoundboardClipsRepo, StorageError, StoreChange, TriggerInstanceRepo, TtsFiltersRepo,
-    UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
+    OverlayRepo, PlatformDataErasure, QueueRepo, RealtimeConnectionRepo, ScheduledRunRepo,
+    ScriptRepo, SettingsRepo, SoundboardClipsRepo, StorageError, StoreChange, TriggerInstanceRepo,
+    TtsFiltersRepo, UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
 };
 
-pub const EXPECTED_SCHEMA_VERSION: u32 = 87;
+pub const EXPECTED_SCHEMA_VERSION: u32 = 88;
 
 pub const DATABASE_FILE_NAME: &str = "forge.db";
 pub const RESTORE_AGE_OUT_MARKER_FILE_NAME: &str = "restore-age-out-pending";
@@ -52,6 +52,7 @@ pub trait DataProvider: Send + Sync {
     fn latest_value_repo(&self) -> Arc<dyn LatestValueRepo>;
     fn ban_ledger_repo(&self) -> Arc<dyn BanLedgerRepo>;
     fn follow_knowledge_repo(&self) -> Arc<dyn FollowKnowledgeRepo>;
+    fn realtime_connection_repo(&self) -> Arc<dyn RealtimeConnectionRepo>;
 
     fn scheduled_run_repo(&self) -> Arc<dyn ScheduledRunRepo>;
 

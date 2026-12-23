@@ -10,7 +10,7 @@ use forge_storage::{
     ActionRepo, BanLedgerRepo, CatalogRevision, ChatHistoryRepo, CredentialsKeyLoss,
     CredentialsRepo, DataProvider, DonationRepo, EXPECTED_SCHEMA_VERSION, EventLogRepo,
     FollowKnowledgeRepo, GlobalsRepo, HistoryRepo, LatestValueRepo, MediaRepo, OverlayRepo,
-    PlatformDataErasure, QueueRepo, RevisingActionRepo, RevisingQueueRepo,
+    PlatformDataErasure, QueueRepo, RealtimeConnectionRepo, RevisingActionRepo, RevisingQueueRepo,
     RevisingScheduledRunRepo, RevisingScriptRepo, RevisingTriggerInstanceRepo, ScheduledRunRepo,
     ScriptRepo, SettingsRepo, SoundboardClipsRepo, StorageError, StoreChange, TriggerInstanceRepo,
     TtsFiltersRepo, UserGlobalsRepo, ViewerRepo, VoiceAliasRepo,
@@ -31,9 +31,9 @@ use crate::repos::{
     SqliteActionRepo, SqliteBanLedgerRepo, SqliteChatHistoryRepo, SqliteCredentialsRepo,
     SqliteDonationRepo, SqliteEventLogRepo, SqliteFollowKnowledgeRepo, SqliteGlobalsRepo,
     SqliteHistoryRepo, SqliteLatestValueRepo, SqliteMediaRepo, SqliteOverlayRepo, SqliteQueueRepo,
-    SqliteScheduledRunRepo, SqliteScriptRepo, SqliteSettingsRepo, SqliteSoundboardClipsRepo,
-    SqliteTriggerInstanceRepo, SqliteTtsFiltersRepo, SqliteUserGlobalsRepo, SqliteViewerRepo,
-    SqliteVoiceAliasRepo,
+    SqliteRealtimeConnectionRepo, SqliteScheduledRunRepo, SqliteScriptRepo, SqliteSettingsRepo,
+    SqliteSoundboardClipsRepo, SqliteTriggerInstanceRepo, SqliteTtsFiltersRepo,
+    SqliteUserGlobalsRepo, SqliteViewerRepo, SqliteVoiceAliasRepo,
 };
 use crate::schema::migrations::apply as apply_migrations;
 use crate::tasks::checkpoint_task::spawn_checkpoint_task;
@@ -122,6 +122,7 @@ pub struct SqliteBackend {
     latest_value: Arc<SqliteLatestValueRepo>,
     ban_ledger: Arc<SqliteBanLedgerRepo>,
     follow_knowledge: Arc<SqliteFollowKnowledgeRepo>,
+    realtime_connection: Arc<SqliteRealtimeConnectionRepo>,
     shutdown: Arc<Notify>,
     retention_running: watch::Receiver<()>,
     checkpoint: AbortHandle,
@@ -286,6 +287,7 @@ impl SqliteBackend {
             latest_value: Arc::new(SqliteLatestValueRepo::new(pool.clone())),
             ban_ledger: Arc::new(SqliteBanLedgerRepo::new(pool.clone())),
             follow_knowledge: Arc::new(SqliteFollowKnowledgeRepo::new(pool.clone())),
+            realtime_connection: Arc::new(SqliteRealtimeConnectionRepo::new(pool.clone())),
             credentials: Arc::new(credentials),
             shutdown,
             retention_running,
@@ -438,6 +440,10 @@ impl DataProvider for SqliteBackend {
 
     fn ban_ledger_repo(&self) -> Arc<dyn BanLedgerRepo> {
         Arc::clone(&self.ban_ledger) as Arc<dyn BanLedgerRepo>
+    }
+
+    fn realtime_connection_repo(&self) -> Arc<dyn RealtimeConnectionRepo> {
+        Arc::clone(&self.realtime_connection) as Arc<dyn RealtimeConnectionRepo>
     }
 
     fn follow_knowledge_repo(&self) -> Arc<dyn FollowKnowledgeRepo> {

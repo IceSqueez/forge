@@ -330,6 +330,8 @@ impl HomeStats {
 
 #[cfg(test)]
 mod tests {
+    use forge_events::TypedEvent;
+
     use super::*;
 
     fn stats_with(connections: Vec<(IntegrationId, bool)>) -> HomeStats {
@@ -621,19 +623,81 @@ mod tests {
         }
     }
 
+    fn action_done() -> forge_events::ActionDone {
+        forge_events::ActionDone {
+            action_id: forge_types::ActionId::new(),
+            action_name: "Shoutout".to_owned(),
+            outcome: forge_events::RunOutcome::Success,
+            total_ms: 12,
+            manual_test: false,
+            reason: None,
+            reason_text: None,
+        }
+    }
+
     #[test]
-    fn run_bookkeeping_never_reaches_the_feed() {
+    fn run_bookkeeping_never_reaches_the_feed_and_run_results_do() {
+        use forge_events::{ActionStarted, GlobalSet, ScriptStarted, SubActionRun, TimerTick};
+
         let mut stats = HomeStats::new();
+        let bookkeeping = [
+            ActionStarted {
+                action_id: forge_types::ActionId::new(),
+                action_name: "Shoutout".to_owned(),
+                sub_action_count: 1,
+            }
+            .into_event(EventSource::Core, None),
+            SubActionRun {
+                step_index: 0,
+                kind: "chat.send".to_owned(),
+            }
+            .into_event(EventSource::Core, None),
+            ScriptStarted {
+                script_id: None,
+                script_name: Some("greet".to_owned()),
+                is_inline: true,
+            }
+            .into_event(EventSource::Rhai, None),
+            Event::new(EventSource::Core, GlobalSet::KIND, serde_json::json!({})),
+        ];
+        let results = [
+            action_done().into_event(EventSource::Core, None),
+            TimerTick {
+                instance_id: forge_types::TriggerInstanceId::new(),
+                interval_minutes: 5,
+                message_count: 0,
+            }
+            .into_event(EventSource::Timer, None),
+            notable("shown"),
+        ];
 
-        let global_change = Event::new(
-            EventSource::Core,
-            <forge_events::GlobalSet as forge_events::TypedEvent>::KIND,
-            serde_json::json!({}),
+        let recorded: Vec<bool> = bookkeeping
+            .iter()
+            .chain(&results)
+            .map(|event| stats.record_event(event))
+            .collect();
+
+        assert_eq!(
+            recorded,
+            [false, false, false, false, true, true, true],
+            "{:?}",
+            names(&stats, RECENT_CAP)
         );
-        assert!(!stats.record_event(&global_change));
-        assert!(stats.record_event(&notable("shown")));
+    }
 
-        assert_eq!(names(&stats, RECENT_CAP), ["shown"]);
+    #[test]
+    fn only_a_readable_finished_action_counts_a_fired_trigger() {
+        let mut stats = HomeStats::new();
+        stats.set_stats(dashboard(1));
+
+        stats.record_event(&action_done().into_event(EventSource::Core, None));
+        stats.record_event(&Event::new(
+            EventSource::Core,
+            forge_events::ActionDone::KIND,
+            serde_json::json!({}),
+        ));
+
+        assert_eq!(stats.triggers_fired, Some(4));
     }
 
     #[test]

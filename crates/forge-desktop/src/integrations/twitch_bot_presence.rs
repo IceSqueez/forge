@@ -110,6 +110,7 @@ pub(crate) fn start_twitch_bot_seed(
 
 #[cfg(test)]
 mod tests {
+    use forge_events::{Event, EventSource, TypedEvent};
     use forge_platform_twitch::vocabulary::{BotStatusChanged, BotStatusTag};
     use forge_platform_twitch::{BotModerator, BotStatus};
 
@@ -179,6 +180,42 @@ mod tests {
                 (&status, moderator)
             );
         }
+    }
+
+    #[test]
+    fn a_bot_status_event_applies_only_when_twitch_published_it() {
+        let changed = status_changed(
+            BotStatusTag::Connected,
+            Some("forgebot"),
+            BotModerator::Moderator,
+        );
+        let applied = |source| {
+            let mut presence = TwitchBotPresence::new();
+            presence.apply_event(&changed.clone().into_event(source, None));
+            presence.is_connected()
+        };
+
+        assert_eq!(
+            (applied(EventSource::Twitch), applied(EventSource::Kick)),
+            (true, false)
+        );
+    }
+
+    #[test]
+    fn a_bot_status_event_with_an_unknown_status_word_is_ignored() {
+        let mut payload = serde_json::to_value(status_changed(
+            BotStatusTag::Connected,
+            Some("forgebot"),
+            BotModerator::Moderator,
+        ))
+        .unwrap();
+        payload["status"] = serde_json::json!("exploded");
+        let event = Event::new(EventSource::Twitch, BotStatusChanged::KIND, payload);
+        let mut presence = TwitchBotPresence::new();
+
+        presence.apply_event(&event);
+
+        assert!(!presence.is_connected());
     }
 
     #[test]

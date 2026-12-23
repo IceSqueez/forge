@@ -112,7 +112,7 @@ impl EventCategories {
 #[cfg(test)]
 mod tests {
     use forge_events::{Event, EventSource};
-    use forge_registry::{TriggerCategory, TriggerRegistry};
+    use forge_registry::{EventRole, TriggerCategory, TriggerRegistry};
 
     use super::EventCategories;
     use crate::test_support::{Declares, StubTrigger};
@@ -288,5 +288,54 @@ mod tests {
         let categories = EventCategories::from_registry(&registry);
 
         assert!(of(&categories, EventSource::Core, "core.started").is_empty());
+    }
+
+    fn roled(entries: &[(&str, Option<EventSource>, &str, Option<EventRole>)]) -> EventCategories {
+        let mut registry = TriggerRegistry::new();
+        for (id, source, prefix, role) in entries {
+            let stub = StubTrigger::new(id, id, TriggerCategory::Chat, Declares::Nothing)
+                .listening_to(*source, prefix);
+            let stub = match role {
+                Some(role) => stub.with_role(*role),
+                None => stub,
+            };
+            registry.register(Box::new(stub)).unwrap();
+        }
+        EventCategories::from_registry(&registry)
+    }
+
+    fn role_of(categories: &EventCategories, source: EventSource, kind: &str) -> Option<EventRole> {
+        categories.role_of(&Event::new(source, kind, serde_json::Value::Null))
+    }
+
+    #[test]
+    fn a_role_applies_only_to_events_from_its_declared_source() {
+        let categories = roled(&[(
+            "kick-ban",
+            Some(EventSource::Kick),
+            "kick.moderation.banned",
+            Some(EventRole::RestrictionChange),
+        )]);
+
+        assert_eq!(
+            (
+                role_of(&categories, EventSource::Kick, "kick.moderation.banned"),
+                role_of(&categories, EventSource::Twitch, "kick.moderation.banned"),
+            ),
+            (Some(EventRole::RestrictionChange), None)
+        );
+    }
+
+    #[test]
+    fn a_longer_prefix_without_a_role_does_not_hide_the_role_of_a_shorter_one() {
+        let categories = roled(&[
+            ("chat", None, "twitch.chat", Some(EventRole::ChatMessage)),
+            ("chat-extra", None, "twitch.chat.message", None),
+        ]);
+
+        assert_eq!(
+            role_of(&categories, EventSource::Twitch, "twitch.chat.message"),
+            Some(EventRole::ChatMessage)
+        );
     }
 }

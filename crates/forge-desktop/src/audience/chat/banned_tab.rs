@@ -243,6 +243,7 @@ mod tests {
         view.update(cx, |view, _| {
             view.banned.builtins = builtins;
             view.banned.bus = Some(bus);
+            view.banned.catalog = crate::test_support::platform_event_catalog();
         });
         view
     }
@@ -506,7 +507,7 @@ mod tests {
             view.with_ban_list(
                 builtins,
                 bus,
-                crate::audience::event_categories::EventCategories::default(),
+                crate::test_support::platform_event_catalog(),
                 cx,
             )
         });

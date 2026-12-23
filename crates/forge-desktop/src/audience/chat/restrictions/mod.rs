@@ -843,7 +843,7 @@ mod tests {
                 restrictions.connect(
                     builtins,
                     &bus,
-                    crate::audience::event_categories::EventCategories::default(),
+                    crate::test_support::platform_event_catalog(),
                     Some(link),
                     cx,
                 )

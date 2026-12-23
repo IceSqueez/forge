@@ -87,6 +87,7 @@ pub(crate) struct StubTrigger {
     contract: KindPlatformContract,
     filter_source: Option<forge_events::EventSource>,
     filter_prefix: Option<String>,
+    role: Option<forge_registry::EventRole>,
     refused: Option<(&'static str, &'static str)>,
 }
 
@@ -108,6 +109,7 @@ impl StubTrigger {
             contract: KindPlatformContract::PlatformSpecific(PlatformId::Twitch),
             filter_source: None,
             filter_prefix: None,
+            role: None,
             refused: None,
         }
     }
@@ -125,6 +127,12 @@ impl StubTrigger {
     ) -> Self {
         self.filter_source = source;
         self.filter_prefix = Some(prefix.to_owned());
+        self
+    }
+
+    #[must_use]
+    pub(crate) fn with_role(mut self, role: forge_registry::EventRole) -> Self {
+        self.role = Some(role);
         self
     }
 
@@ -210,6 +218,10 @@ impl TriggerKindDescriptor for StubTrigger {
         self.chat_family
     }
 
+    fn event_role(&self) -> Option<forge_registry::EventRole> {
+        self.role
+    }
+
     fn event_filter(&self) -> EventFilter {
         EventFilter {
             source: self.filter_source,
@@ -239,6 +251,14 @@ impl TriggerKindDescriptor for StubTrigger {
             )),
         }
     }
+}
+
+pub(crate) fn platform_event_catalog() -> crate::audience::event_categories::EventCategories {
+    let mut registry = TriggerRegistry::new();
+    forge_platform_twitch::register_twitch_triggers(&mut registry).unwrap();
+    forge_platform_kick::register_kick_triggers(&mut registry).unwrap();
+    forge_platform_youtube::register_youtube_triggers(&mut registry).unwrap();
+    crate::audience::event_categories::EventCategories::from_registry(&registry)
 }
 
 pub(crate) fn trigger_registry(stubs: Vec<StubTrigger>) -> TriggerRegistry {

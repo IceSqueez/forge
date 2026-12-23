@@ -241,7 +241,7 @@ impl Mount {
                 self.builtins,
                 self.lifecycle,
                 self.bus,
-                crate::audience::event_categories::EventCategories::default(),
+                crate::test_support::platform_event_catalog(),
                 rt.handle().clone(),
                 engine,
                 cx,
@@ -268,7 +268,7 @@ impl Mount {
                     builtins,
                     lifecycle,
                     bus,
-                    crate::audience::event_categories::EventCategories::default(),
+                    crate::test_support::platform_event_catalog(),
                     rt.handle().clone(),
                     engine,
                     cx,
@@ -717,7 +717,11 @@ fn events_that_are_not_twitch_ban_changes_never_relist_twitch(cx: &mut TestAppCo
     let _panel = mount.open(cx, &rt);
 
     bus.publish(ban_event("twitch.chat.message"));
-    bus.publish(ban_event("kick.moderation.banned"));
+    bus.publish(Event::new(
+        EventSource::Kick,
+        "kick.moderation.banned",
+        serde_json::Value::Null,
+    ));
     settle(cx, &rt);
     cx.executor().advance_clock(BAN_RELIST_DEBOUNCE * 2);
     settle(cx, &rt);
@@ -1820,7 +1824,7 @@ impl Ticketed {
                 builtins,
                 None,
                 None,
-                crate::audience::event_categories::EventCategories::default(),
+                crate::test_support::platform_event_catalog(),
                 rt.handle().clone(),
                 engine_with(SubActionRegistry::new()),
                 cx,

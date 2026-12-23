@@ -1266,13 +1266,23 @@ mod tests {
     }
 
     #[test]
-    fn obs_scene_changes_color_as_success_only_under_the_namespaced_kind() {
+    fn a_positive_event_colors_as_success_and_the_same_kind_without_it_does_not() {
         let p = forge_components::FORGE_DEFAULT;
-        let namespaced = decoded_item(EventSource::Obs, "obs.scene.changed", serde_json::json!({}));
-        let bare = decoded_item(EventSource::Obs, "scene.changed", serde_json::json!({}));
+        let scene = |severity| {
+            let mut event =
+                Event::new(EventSource::Obs, "obs.scene.changed", serde_json::json!({}));
+            event.severity = severity;
+            EventLog::item_from_event(
+                &event,
+                crate::audience::event_categories::EventClasses::default(),
+            )
+        };
 
         assert_eq!(
-            (type_color(&namespaced, &p), type_color(&bare, &p)),
+            (
+                type_color(&scene(EventSeverity::Positive), &p),
+                type_color(&scene(EventSeverity::Neutral), &p),
+            ),
             (p.success, p.text_secondary)
         );
     }

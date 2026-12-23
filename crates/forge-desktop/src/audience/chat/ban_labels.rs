@@ -94,36 +94,38 @@ mod tests {
     };
     use crate::app::i18n::install_language;
     use crate::audience::chat_drawer::DASH;
-    use crate::audience::event_categories::EventCategories;
+    use crate::test_support::platform_event_catalog;
 
     const MAR_15_2026_2330_UTC: i64 = 1_773_617_400;
 
-    fn event(kind: &str) -> Event {
-        Event::new(EventSource::Twitch, kind, serde_json::Value::Null)
+    fn event(source: EventSource, kind: &str) -> Event {
+        Event::new(source, kind, serde_json::Value::Null)
     }
 
     #[test]
     fn changed_platforms_lists_each_platform_once_in_first_seen_order() {
         let batch = [
-            event("kick.moderation.banned"),
-            event("twitch.chat.message"),
-            event("twitch.channel.ban"),
-            event("kick.moderation.banned"),
-            event("twitch.channel.unban"),
+            event(EventSource::Kick, "kick.moderation.banned"),
+            event(EventSource::Twitch, "twitch.chat.message"),
+            event(EventSource::Twitch, "twitch.channel.ban"),
+            event(EventSource::Kick, "kick.moderation.banned"),
+            event(EventSource::Twitch, "twitch.channel.unban"),
         ];
 
         assert_eq!(
-            changed_platforms(&batch, &EventCategories::default()),
+            changed_platforms(&batch, &platform_event_catalog()),
             [PlatformId::Kick, PlatformId::Twitch]
         );
     }
 
     #[test]
     fn changed_platforms_is_empty_for_a_batch_without_ban_changes() {
-        let batch = [event("twitch.chat.message"), event("obs.scene.changed")];
+        let batch = [
+            event(EventSource::Twitch, "twitch.chat.message"),
+            event(EventSource::Obs, "obs.scene.changed"),
+        ];
 
-        assert!(changed_platforms(&batch, &EventCategories::default()).is_empty());
-        assert!(changed_platforms(&[], &EventCategories::default()).is_empty());
+        assert!(changed_platforms(&batch, &platform_event_catalog()).is_empty());
     }
 
     #[test]

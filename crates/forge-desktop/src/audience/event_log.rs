@@ -344,14 +344,13 @@ mod tests {
         QuickActionDone, RunOutcome, ScriptLogLevel, ScriptLogged, SenderRole, SubActionDone,
         SubActionRun, TimerTick, TypedEvent,
     };
-    use forge_platform_twitch::vocabulary::SenderFallback;
-    use forge_registry::TriggerRegistry;
+    use forge_platform_twitch::vocabulary::{FallbackLevel, SenderFallback};
     use forge_storage::Language;
     use forge_types::{ActionId, EventId, TriggerInstanceId};
 
     use super::*;
     use crate::app::i18n::install_language;
-    use crate::test_support::{Declares, StubTrigger};
+    use crate::test_support::platform_event_catalog;
 
     const TWITCH_CHAT: &str =
         include_str!("../../../forge-platform-twitch/tests/fixtures/published_chat_message.json");
@@ -370,11 +369,12 @@ mod tests {
     }
 
     fn item(event: &Event) -> EventItem {
-        EventLog::item_from_event(event, EventClasses::default())
+        EventLog::item_from_event(event, platform_event_catalog().of(event))
     }
 
     fn summary(event: &Event) -> String {
-        EventLog::summarize(event, FeedKind::of(event, None).as_ref())
+        let role = platform_event_catalog().role_of(event);
+        EventLog::summarize(event, FeedKind::of(event, role).as_ref())
     }
 
     fn action_done(outcome: RunOutcome) -> Event {
@@ -533,6 +533,26 @@ mod tests {
     }
 
     #[test]
+    fn a_row_is_an_error_or_a_warning_exactly_as_its_event_severity_says() {
+        for (severity, error, warning) in [
+            (EventSeverity::Failure, true, false),
+            (EventSeverity::Warning, false, true),
+            (EventSeverity::Positive, false, false),
+            (EventSeverity::Neutral, false, false),
+        ] {
+            let mut event = Event::new(EventSource::Core, "core.anything", serde_json::json!({}));
+            event.severity = severity;
+            let row = item(&event);
+
+            assert_eq!(
+                (row.is_error, row.is_warning()),
+                (error, warning),
+                "{severity:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_kind_naming_a_failure_is_not_an_error_without_a_typed_failure() {
         let event = Event::new(
             EventSource::Kick,
@@ -545,11 +565,12 @@ mod tests {
 
     #[test]
     fn a_sender_fallback_row_is_a_warning_unless_it_is_also_an_error() {
-        let fallback = Event::new(
-            EventSource::Twitch,
-            SenderFallback::KIND,
-            serde_json::json!({ "level": "warning", "operation": "chat.send", "reason": "x" }),
-        );
+        let fallback = SenderFallback {
+            level: FallbackLevel::Warning,
+            operation: "chat.send".to_owned(),
+            reason: "bot is not connected".to_owned(),
+        }
+        .into_event(EventSource::Twitch, None);
         let mut failed = item(&fallback);
         failed.is_error = true;
 
@@ -557,27 +578,6 @@ mod tests {
             (item(&fallback).is_warning(), failed.is_warning()),
             (true, false)
         );
-    }
-
-    fn feed_categories() -> EventCategories {
-        let mut registry = TriggerRegistry::new();
-        for (id, prefix, category) in [
-            (
-                "sub",
-                "twitch.channel.subscribe",
-                TriggerCategory::Subscriptions,
-            ),
-            ("cheer", "twitch.channel.cheer", TriggerCategory::Bits),
-            ("raid", "twitch.channel.raid", TriggerCategory::Raids),
-        ] {
-            registry
-                .register(Box::new(
-                    StubTrigger::new(id, id, category, Declares::Nothing)
-                        .listening_to(Some(EventSource::Twitch), prefix),
-                ))
-                .unwrap();
-        }
-        EventCategories::from_registry(&registry)
     }
 
     fn twitch(kind: &str) -> Event {
@@ -590,7 +590,7 @@ mod tests {
             ("follow", twitch("twitch.channel.follow")),
             ("cheer", twitch("twitch.channel.cheer")),
             ("raid", twitch("twitch.channel.raid")),
-            ("chat", published_event(TWITCH_CHAT)),
+            ("chat", published_event(KICK_CHAT)),
             (
                 "sent",
                 ChatSent {
@@ -631,7 +631,7 @@ mod tests {
     #[test]
     fn each_feed_filter_keeps_only_its_kind_of_items_from_a_mixed_log() {
         let mut log = EventLog::new();
-        log.set_categories(feed_categories());
+        log.set_categories(platform_event_catalog());
         let feed = mixed_feed();
         for (_, event) in &feed {
             log.record(event);
@@ -660,6 +660,15 @@ mod tests {
         ] {
             assert_eq!(names_matching(filter), expected, "{filter:?}");
         }
+    }
+
+    #[test]
+    fn a_twitch_chat_message_without_a_cheer_is_not_listed_under_bits() {
+        let mut log = EventLog::new();
+        log.set_categories(platform_event_catalog());
+        log.record(&published_event(TWITCH_CHAT));
+
+        assert!(!log.items()[0].matches(EventFilter::Bits));
     }
 
     fn chat_message() -> Event {

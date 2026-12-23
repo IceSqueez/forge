@@ -464,6 +464,40 @@ mod tests {
         assert_eq!(voices[0].voice.id.0, "ok");
     }
 
+    fn speakers_sidecar(num_speakers: u64) -> String {
+        format!(
+            r#"{{"language":{{"code":"en_US"}},"audio":{{"sample_rate":22050}},"num_speakers":{num_speakers}}}"#
+        )
+    }
+
+    #[test]
+    fn scan_skips_a_model_declaring_more_speakers_than_the_limit_and_keeps_the_others() {
+        for declared in [u64::from(MAX_SPEAKERS_PER_MODEL) + 1, u64::from(u32::MAX)] {
+            let tmp = tempfile::tempdir().expect("tmpdir");
+            write_voice(tmp.path(), "huge", &speakers_sidecar(declared));
+            write_voice(tmp.path(), "ok", &speakers_sidecar(1));
+
+            let ids: Vec<String> = scan(tmp.path())
+                .into_iter()
+                .map(|entry| entry.voice.id.0)
+                .collect();
+
+            assert_eq!(ids, ["ok"], "{declared}");
+        }
+    }
+
+    #[test]
+    fn scan_keeps_a_model_declaring_exactly_the_speaker_limit() {
+        let tmp = tempfile::tempdir().expect("tmpdir");
+        write_voice(
+            tmp.path(),
+            "large",
+            &speakers_sidecar(u64::from(MAX_SPEAKERS_PER_MODEL)),
+        );
+
+        assert_eq!(scan(tmp.path()).len(), MAX_SPEAKERS_PER_MODEL as usize);
+    }
+
     #[test]
     fn scan_skips_malformed_sidecar() {
         let tmp = tempfile::tempdir().expect("tmpdir");

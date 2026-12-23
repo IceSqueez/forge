@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Json, Response};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::config::{DonatesOrder, FakeDonatelloConfig, FakeDonation};
+use super::config::{FakeDonatelloConfig, FakeDonation};
 use crate::EmulatorError;
 use crate::fakes::support::{Observed, ServerTasks, bind_loopback, local_addr, serve_http};
 
@@ -39,7 +39,6 @@ pub struct RecordedDonatelloRequest {
     pub path: String,
     pub page: Option<u64>,
     pub size: Option<u64>,
-    pub token_accepted: bool,
     pub status: u16,
 }
 
@@ -180,7 +179,6 @@ async fn handle(State(shared): State<Arc<Shared>>, uri: Uri, headers: HeaderMap)
             path: uri.path().to_owned(),
             page: page.clone().and_then(Result::ok),
             size: size.clone().and_then(Result::ok),
-            token_accepted,
             status: answer.status.as_u16(),
         });
         answer
@@ -254,9 +252,7 @@ fn donates_page(inner: &Inner, page: Parsed, size: Parsed) -> Answer {
     };
     let size = size.clamp(1, MAX_PAGE_SIZE);
     let mut listed = inner.donations.clone();
-    if inner.config.order == DonatesOrder::NewestFirst {
-        listed.reverse();
-    }
+    listed.reverse();
     let total = listed.len() as u64;
     let pages = total.div_ceil(size);
     let content: Vec<Value> = listed

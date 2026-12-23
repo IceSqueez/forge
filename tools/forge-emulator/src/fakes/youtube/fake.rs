@@ -1,4 +1,3 @@
-use forge_platform_core::EndpointSurface;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -70,17 +69,6 @@ impl FakeYouTube {
         })
     }
 
-    pub fn http_base(&self) -> &str {
-        &self.http_base
-    }
-
-    pub fn url_for(&self, surface: EndpointSurface) -> Option<String> {
-        self.endpoint_overrides()
-            .into_iter()
-            .find(|(variable, _)| *variable == surface.env_var())
-            .map(|(_, url)| url)
-    }
-
     pub fn endpoint_overrides(&self) -> [(&'static str, String); 4] {
         [
             (
@@ -112,10 +100,6 @@ impl FakeYouTube {
 
     pub fn access_token(&self) -> String {
         self.shared.read(|inner| inner.tokens.access.clone())
-    }
-
-    pub fn is_live(&self) -> bool {
-        self.shared.read(|inner| inner.broadcast.is_live())
     }
 
     pub async fn wait_for<T>(

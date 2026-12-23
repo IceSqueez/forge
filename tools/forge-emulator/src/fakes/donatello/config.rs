@@ -3,12 +3,6 @@ use crate::EmulatorError;
 use crate::vocabulary::FAKE_DONATELLO_TOKEN;
 use serde_json::{Value, json};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DonatesOrder {
-    NewestFirst,
-    OldestFirst,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeDonation {
     pub pub_id: String,
@@ -57,7 +51,6 @@ pub struct FakeDonatelloConfig {
     pub token: String,
     pub nickname: String,
     pub profile_complete: bool,
-    pub order: DonatesOrder,
     pub donations: Vec<FakeDonation>,
 }
 
@@ -67,7 +60,6 @@ impl Default for FakeDonatelloConfig {
             token: FAKE_DONATELLO_TOKEN.to_owned(),
             nickname: "fake-streamer".to_owned(),
             profile_complete: true,
-            order: DonatesOrder::NewestFirst,
             donations: Vec::new(),
         }
     }

@@ -1,9 +1,8 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use forge_platform_twitch::vocabulary::event_kinds as twitch_kinds;
 use forge_platform_youtube::vocabulary::event_kinds as youtube_kinds;
 use std::time::Duration;
 
-mod support;
+use crate::support;
 
 use forge_emulator::EmulatorError;
 use forge_emulator::harness::control::{

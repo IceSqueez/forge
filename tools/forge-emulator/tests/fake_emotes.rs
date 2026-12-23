@@ -1,10 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::time::Duration;
 
 use forge_emotes::ChannelEmotes;
 use forge_emulator::fakes::emotes::FakeEmotes;
 
-mod support;
+use crate::support;
 use support::{endpoints_from, http_status};
 
 const WAIT: Duration = Duration::from_secs(30);

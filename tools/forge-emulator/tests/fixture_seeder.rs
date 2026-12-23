@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use forge_overlay::kinds::alert;
 use forge_platform_twitch::vocabulary::trigger_ids::SUPPORT_SUBSCRIBER;
 use forge_runtime::OVERLAY_SEND_KIND_ID;
@@ -23,7 +22,7 @@ use forge_types::{SubActionStep, Variant};
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 
-mod support;
+use crate::support;
 use support::{EMULATOR, endpoints_from};
 
 async fn seed_fresh(fixture: &Fixture) -> (TempDir, SeedReport) {

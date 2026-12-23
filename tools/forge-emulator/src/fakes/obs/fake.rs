@@ -186,10 +186,6 @@ impl FakeObs {
             .read(|inner| inner.studio.current_scene().map(str::to_owned))
     }
 
-    pub fn streaming(&self) -> bool {
-        self.shared.read(|inner| inner.studio.streaming())
-    }
-
     pub fn input_muted(&self, input: &str) -> Option<bool> {
         self.shared.read(|inner| inner.studio.input_muted(input))
     }

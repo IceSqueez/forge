@@ -34,7 +34,6 @@ pub enum MonobankEndpoint {
 pub struct RecordedMonobankRequest {
     pub path: String,
     pub endpoint: Option<MonobankEndpoint>,
-    pub token_accepted: bool,
     pub status: u16,
 }
 
@@ -167,7 +166,6 @@ async fn handle(State(shared): State<Arc<Shared>>, uri: Uri, headers: HeaderMap)
         inner.requests.push(RecordedMonobankRequest {
             path: path.clone(),
             endpoint,
-            token_accepted,
             status: answer.status().as_u16(),
         });
         answer

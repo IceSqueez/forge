@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use forge_events::test_support::ForwardingPublisher;
 use forge_platform_twitch::vocabulary::event_kinds as twitch_kinds;
 use forge_platform_twitch::vocabulary::topics;
@@ -26,7 +25,7 @@ use forge_types::{ChatPayload, OAuthToken, PermissionRung};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
-mod support;
+use crate::support;
 use support::http_status;
 
 const DEADLINE: Duration = Duration::from_secs(30);

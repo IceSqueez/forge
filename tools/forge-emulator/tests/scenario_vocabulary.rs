@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use std::collections::BTreeSet;
 
 use forge_emulator::fakes::twitch::ViewerBadge;

@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use forge_platform_kick::vocabulary::event_kinds as kick_kinds;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +26,7 @@ use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-mod support;
+use crate::support;
 use support::http_status;
 
 use forge_storage::test_support::MemoryCredentials;

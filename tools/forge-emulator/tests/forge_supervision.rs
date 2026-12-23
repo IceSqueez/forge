@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeSet;
@@ -21,7 +20,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 
-mod support;
+use crate::support;
 use support::{BIND_FAILURE_LINE, clear_desktop, elsewhere, process_is_gone};
 
 const DEADLINE: Duration = Duration::from_secs(30);

@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use std::path::PathBuf;
 
 use forge_emulator::EmulatorError;
@@ -6,7 +5,7 @@ use forge_emulator::harness::scenario::MAX_KEEPALIVE_MS;
 use forge_emulator::harness::stress::{StressProfile, load_profile};
 use serde_json::{Value, json};
 
-mod support;
+use crate::support;
 
 fn base() -> Value {
     json!({

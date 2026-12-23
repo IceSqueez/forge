@@ -208,10 +208,6 @@ impl Studio {
         self.current.map(|index| self.models[index].name.as_str())
     }
 
-    pub(crate) fn face_found(&self) -> bool {
-        self.face_found
-    }
-
     pub(crate) fn expression_active(&self, file: &str) -> Option<bool> {
         let model = &self.models[self.current?];
         model

@@ -11,4 +11,3 @@ pub(crate) use ledger::PusherSession;
 pub use ledger::{KickCredentialCheck, KickLedger, KickRequest, KickSurface};
 pub use pusher::{PUSHER_APP_KEY, PUSHER_CLUSTER};
 pub(crate) use rest::CHANNELS_PATH;
-pub use rest::TOKEN_PATH;

@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use forge_events::{ActionStarted, TypedEvent};
 use forge_platform_twitch::vocabulary::event_kinds as twitch_kinds;
 use forge_platform_twitch::vocabulary::topics;
@@ -40,7 +39,7 @@ use tokio::time::{Instant, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-mod support;
+use crate::support;
 use support::http_status;
 
 use support::LOOPBACK;

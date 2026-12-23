@@ -210,10 +210,6 @@ impl FakeVTube {
             .read(|inner| inner.studio.current_model().map(str::to_owned))
     }
 
-    pub fn face_found(&self) -> bool {
-        self.shared.read(|inner| inner.studio.face_found())
-    }
-
     pub fn expression_active(&self, file: &str) -> Option<bool> {
         self.shared
             .read(|inner| inner.studio.expression_active(file))

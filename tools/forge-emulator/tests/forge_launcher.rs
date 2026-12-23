@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 #![cfg(target_os = "linux")]
 
 use std::path::{Path, PathBuf};
@@ -10,7 +9,7 @@ use forge_emulator::harness::launch::{DEFAULT_LOG_DIRECTIVES, LaunchOptions, lau
 use tempfile::TempDir;
 use tokio::time::timeout;
 
-mod support;
+use crate::support;
 use support::{BIND_FAILURE_LINE, EMULATOR, clear_desktop, elsewhere, process_is_gone, stub_forge};
 
 const DEADLINE: Duration = Duration::from_secs(60);

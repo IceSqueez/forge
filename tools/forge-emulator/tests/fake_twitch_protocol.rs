@@ -1,8 +1,7 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use forge_platform_twitch::vocabulary::topics;
 use std::time::Duration;
 
-mod support;
+use crate::support;
 
 fn owner() -> String {
     forge_emulator::fixture::TwitchAccount::default().user_id

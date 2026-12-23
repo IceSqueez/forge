@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use forge_events::test_support::CapturingPublisher;
 use forge_vtube::vocabulary::event_kinds as vtube_kinds;
 use std::sync::Arc;
@@ -24,7 +23,7 @@ use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-mod support;
+use crate::support;
 
 use forge_storage::test_support::MemoryCredentials;
 

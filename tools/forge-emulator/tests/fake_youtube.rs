@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::panic)]
 use forge_platform_youtube::vocabulary::event_kinds as youtube_kinds;
 use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -17,7 +16,7 @@ use forge_platform_youtube::{ChatPollTimings, LiveChatIdHandle, YouTubePlatform,
 use serde_json::{Map, Value, json};
 use tokio::time::timeout;
 
-mod support;
+use crate::support;
 use support::http_status;
 
 use support::{

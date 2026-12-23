@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +17,7 @@ use futures_util::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
-mod support;
+use crate::support;
 use support::http_status;
 
 use forge_storage::test_support::MemoryCredentials;

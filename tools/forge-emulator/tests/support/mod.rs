@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -161,7 +159,6 @@ pub mod http_status {
     use reqwest::StatusCode;
 
     pub const OK: u16 = StatusCode::OK.as_u16();
-    pub const CREATED: u16 = StatusCode::CREATED.as_u16();
     pub const ACCEPTED: u16 = StatusCode::ACCEPTED.as_u16();
     pub const NO_CONTENT: u16 = StatusCode::NO_CONTENT.as_u16();
     pub const FOUND: u16 = StatusCode::FOUND.as_u16();

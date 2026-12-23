@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use std::sync::Arc;
 
 use forge_discord::{DISCORD_CRED_PREFIX, DiscordClient, MentionPolicy};
@@ -7,7 +6,7 @@ use forge_emulator::fakes::discord::{FakeDiscord, UNKNOWN_WEBHOOK_CODE};
 use forge_emulator::fixture::{DiscordWebhook, Fixture};
 use serde_json::{Value, json};
 
-mod support;
+use crate::support;
 use support::http_status;
 
 use forge_storage::test_support::MemoryCredentials;

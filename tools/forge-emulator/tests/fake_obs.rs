@@ -1,10 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use forge_events::test_support::CapturingPublisher;
 use forge_obs::vocabulary::event_kinds as obs_kinds;
 use std::sync::Arc;
 use std::time::Duration;
 
-mod support;
+use crate::support;
 
 use forge_emulator::EmulatorError;
 use forge_emulator::fakes::obs::{

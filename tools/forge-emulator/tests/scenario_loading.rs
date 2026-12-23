@@ -1,11 +1,10 @@
-#![allow(clippy::unwrap_used)]
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use forge_emulator::harness::scenario::{Scenario, load_scenario, parse_scenario};
 use forge_emulator::{EXIT_INPUT_INVALID, EXIT_INPUT_SYNTAX, EXIT_INPUT_UNREADABLE, EmulatorError};
 
-mod support;
+use crate::support;
 use support::{EMULATOR, shipped_json};
 
 fn scenarios_dir() -> PathBuf {

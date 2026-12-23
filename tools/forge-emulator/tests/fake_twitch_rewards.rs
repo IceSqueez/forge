@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use forge_platform_twitch::vocabulary::topics;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -15,7 +14,7 @@ use forge_platform_twitch::{BroadcasterTier, TwitchIntegrationBundle};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-mod support;
+use crate::support;
 
 const DEADLINE: Duration = Duration::from_secs(30);
 const REWARDS_PATH: &str = "/helix/channel_points/custom_rewards";

@@ -130,10 +130,6 @@ impl Studio {
         self.scenes.get(self.current).map(String::as_str)
     }
 
-    pub(crate) fn streaming(&self) -> bool {
-        self.streaming
-    }
-
     pub(crate) fn input_muted(&self, name: &str) -> Option<bool> {
         self.inputs
             .iter()

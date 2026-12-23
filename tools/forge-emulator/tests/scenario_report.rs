@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use forge_platform_twitch::vocabulary::topics;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,7 +24,7 @@ use forge_types::{DataOrigin, EventId};
 use serde_json::{Value, json};
 use time::macros::datetime;
 
-mod support;
+use crate::support;
 use support::EMULATOR;
 use support::http_status;
 

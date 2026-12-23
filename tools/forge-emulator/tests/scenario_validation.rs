@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used)]
 use forge_emulator::harness::scenario::{
     MAX_CHATTER_PER_VIEWER, MAX_CROWD_MESSAGES, MAX_CROWD_VIEWERS, MAX_KEEPALIVE_MS, MAX_PAUSE_MS,
     MAX_READY_MS, MAX_WAIT_MS, Scenario,

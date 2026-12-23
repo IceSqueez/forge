@@ -19,6 +19,7 @@ panic = "warn"
 name = "forge-emulator"
 version = "0.0.0"
 publish = false
+autotests = false
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -26,6 +27,10 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "emulator"
+path = "tests/main.rs"
 
 [dependencies]
 forge-discord = { path = "../../crates/forge-discord" }

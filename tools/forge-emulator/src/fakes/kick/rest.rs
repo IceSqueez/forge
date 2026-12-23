@@ -18,7 +18,6 @@ pub(crate) const REALTIME_API_PREFIX: &str = "/api/v1";
 pub(crate) const OAUTH_PREFIX: &str = "/oauth";
 
 pub const CHANNELS_PATH: &str = "/public/v1/channels";
-pub const TOKEN_PATH: &str = "/oauth/token";
 
 const REFRESH_GRANT: &str = "refresh_token";
 const TOKEN_LIFETIME_SECS: u64 = 3600;

@@ -1,12 +1,11 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
 
 use forge_donatello::{DONATELLO_CREDENTIAL_ID, DonatelloConfig, DonatelloProvider};
 use forge_emulator::fakes::donatello::{
-    DonatesFault, DonatesOrder, FakeDonatello, FakeDonatelloConfig, FakeDonation,
-    PROFILE_INCOMPLETE_MESSAGE, UNAUTHORIZED_MESSAGE,
+    DonatesFault, FakeDonatello, FakeDonatelloConfig, FakeDonation, PROFILE_INCOMPLETE_MESSAGE,
+    UNAUTHORIZED_MESSAGE,
 };
 use forge_emulator::harness::scenario::DonatelloGift;
 use forge_emulator::vocabulary::FAKE_DONATELLO_TOKEN;
@@ -16,7 +15,7 @@ use forge_types::{Donation, DonationOrigin};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 
-mod support;
+use crate::support;
 use support::http_status;
 
 use forge_storage::test_support::MemoryCredentials;
@@ -150,26 +149,16 @@ async fn donates_pages_carry_the_list_metadata() {
 }
 
 #[tokio::test]
-async fn donates_follow_the_configured_list_order() {
-    for (order, first_id) in [
-        (DonatesOrder::NewestFirst, "DN-044"),
-        (DonatesOrder::OldestFirst, "DN-000"),
-    ] {
-        let fake = fake_with(FakeDonatelloConfig {
-            order,
-            donations: (0..45).map(donation).collect(),
-            ..FakeDonatelloConfig::default()
-        })
-        .await;
+async fn donates_list_the_newest_donation_first() {
+    let fake = fake_with(FakeDonatelloConfig {
+        donations: (0..45).map(donation).collect(),
+        ..FakeDonatelloConfig::default()
+    })
+    .await;
 
-        let listed = ids(&page(&fake, 0, 20).await);
+    let listed = ids(&page(&fake, 0, 20).await);
 
-        assert_eq!(
-            listed.first().map(String::as_str),
-            Some(first_id),
-            "{order:?}"
-        );
-    }
+    assert_eq!(listed.first().map(String::as_str), Some("DN-044"));
 }
 
 #[tokio::test]

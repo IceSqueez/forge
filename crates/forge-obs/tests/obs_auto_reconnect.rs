@@ -119,6 +119,8 @@ fn failure_code(client: &ObsClient) -> Option<String> {
         .map(|failure| failure.code().name().to_owned())
 }
 
+const NEVER_LISTENING_PORT: u16 = 1;
+
 #[tokio::test]
 async fn a_refused_first_connect_with_auto_reconnect_off_is_attempted_exactly_once() {
     let fake = RefusingObs::spawn().await;
@@ -202,11 +204,13 @@ async fn a_dropped_handshake_is_recorded_as_a_failure_that_never_carries_the_pas
 
 #[tokio::test]
 async fn a_connect_to_a_closed_port_records_connect_refused() {
-    let (listener, port) = bind_loopback().await;
-    drop(listener);
     let client = ObsClient::connect(
         forge_obs::ObsConnectConfig {
-            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+            endpoint: forge_obs::ObsEndpoint::parse(
+                &format!("127.0.0.1:{NEVER_LISTENING_PORT}"),
+                "",
+            )
+            .unwrap(),
             timing: fast_retries(),
         },
         Arc::new(Recorder::default()),

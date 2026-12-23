@@ -1,6 +1,6 @@
 use forge_types::{ArgStack, Variant};
 
-use crate::component_template::interpolate_form_values;
+use crate::component_template::{interpolate_form_values, interpolate_url};
 use crate::config_problem::ConfigReason;
 use crate::declared_config::{FieldLiteral, TypedField};
 use crate::declared_fields::{TextEditor, TextField};
@@ -12,6 +12,7 @@ pub enum TemplateEncoding {
     Verbatim,
     Json,
     FormValues,
+    Url,
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +69,7 @@ impl TypedField for EncodedTextField {
             TemplateEncoding::Verbatim => args.interpolate(template),
             TemplateEncoding::Json => interpolate_json(template, args),
             TemplateEncoding::FormValues => interpolate_form_values(template, args),
+            TemplateEncoding::Url => interpolate_url(template, args),
         }
     }
 }

@@ -6,8 +6,8 @@ use async_trait::async_trait;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigReason, ConfigSpec, DurationBounds,
     DurationField, EncodedTextField, JsonObjectField, RunContext, StepCatalogEntry, StepTimer,
-    SubActionCategory, SubActionIo, SubActionRunner, TemplateEncoding, TextEditor, TextField,
-    ToggleField, TypedField,
+    SubActionCategory, SubActionIo, SubActionRunner, TemplateEncoding, TextEditor, ToggleField,
+    TypedField,
 };
 use forge_storage::{SettingsRepo, read_setting_or_default};
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
@@ -81,7 +81,7 @@ impl ConfigChoice for ParseResponseAs {
     }
 }
 
-const URL: TextField = TextField {
+const URL: EncodedTextField = EncodedTextField {
     key: "url",
     label: "URL",
     editor: TextEditor::Line {
@@ -89,6 +89,7 @@ const URL: TextField = TextField {
     },
     default: "",
     required: true,
+    encoding: TemplateEncoding::Url,
 };
 
 const BODY: EncodedTextField = EncodedTextField {

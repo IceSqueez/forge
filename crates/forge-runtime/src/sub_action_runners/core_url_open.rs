@@ -2,15 +2,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_registry::{
-    ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
-    TextEditor, TextField, TypedField,
+    ConfigSpec, EncodedTextField, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
+    SubActionRunner, TemplateEncoding, TextEditor, TypedField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::os_ports::UrlOpenPort;
 use crate::core_messages;
 
-const URL: TextField = TextField {
+const URL: EncodedTextField = EncodedTextField {
     key: "url",
     label: "URL",
     editor: TextEditor::Line {
@@ -18,6 +18,7 @@ const URL: TextField = TextField {
     },
     default: "",
     required: false,
+    encoding: TemplateEncoding::Url,
 };
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&URL]);

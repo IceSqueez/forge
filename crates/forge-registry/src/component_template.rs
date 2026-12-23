@@ -7,7 +7,26 @@ const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'~');
 
+const SCHEME_SEPARATOR: &str = "://";
+const COMPONENT_DELIMITERS: [char; 3] = ['/', '?', '#'];
+
+pub(crate) fn interpolate_url(template: &str, args: &ArgStack) -> String {
+    encode_references(template, args, |rendered_so_far| {
+        !is_in_scheme_or_authority(rendered_so_far)
+    })
+}
+
 pub(crate) fn interpolate_form_values(template: &str, args: &ArgStack) -> String {
+    encode_references(template, args, |_| true)
+}
+
+fn is_in_scheme_or_authority(rendered_so_far: &str) -> bool {
+    rendered_so_far
+        .split_once(SCHEME_SEPARATOR)
+        .is_none_or(|(_, after_scheme)| !after_scheme.contains(COMPONENT_DELIMITERS))
+}
+
+fn encode_references(template: &str, args: &ArgStack, encodes_at: impl Fn(&str) -> bool) -> String {
     let mut result = String::with_capacity(template.len());
     for piece in TemplatePieces::new(template) {
         match piece {
@@ -16,7 +35,12 @@ pub(crate) fn interpolate_form_values(template: &str, args: &ArgStack) -> String
                 result.push_str(raw);
             }
             TemplatePiece::Reference { raw, .. } => {
-                result.extend(utf8_percent_encode(&args.interpolate(raw), UNRESERVED));
+                let value = args.interpolate(raw);
+                if encodes_at(&result) {
+                    result.extend(utf8_percent_encode(&value, UNRESERVED));
+                } else {
+                    result.push_str(&value);
+                }
             }
         }
     }

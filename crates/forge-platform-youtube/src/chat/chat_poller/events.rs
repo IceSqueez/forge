@@ -331,7 +331,6 @@ pub(super) fn user_banned_event(
         .unwrap_or(PERMANENT_BAN_TYPE)
         .to_owned();
     let is_temporary = ban_type.eq_ignore_ascii_case("temporary");
-    let is_permanent = ban_type.eq_ignore_ascii_case(PERMANENT_BAN_TYPE);
     let ban_duration_secs: Option<i64> = if is_temporary {
         banned_details
             .and_then(|d| d.get("banDurationSeconds"))
@@ -363,12 +362,11 @@ pub(super) fn user_banned_event(
     }
     .attach(&mut payload);
     if let Some(viewer_id) = target_channel_id {
-        let term = if is_permanent {
-            RestrictionTerm::Permanent
-        } else {
-            RestrictionTerm::Unknown
-        };
-        RestrictionChange { viewer_id, term }.attach(&mut payload);
+        RestrictionChange {
+            viewer_id,
+            term: RestrictionTerm::Unknown,
+        }
+        .attach(&mut payload);
     }
     Some(Event::new(
         EventSource::YouTube,

@@ -53,8 +53,14 @@ impl ChatAuthorship {
             return;
         };
         if let Some(attempt) = ChatSendAttempt::from_event(event) {
-            self.sends
-                .record(platform, event.id, &attempt.message, attempt.sent_as, now);
+            self.sends.attempted(
+                platform,
+                event.id,
+                event.caused_by,
+                &attempt.message,
+                attempt.sent_as,
+                now,
+            );
             return;
         }
         let Some(origin) = event.caused_by else {

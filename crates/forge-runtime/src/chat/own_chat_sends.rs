@@ -61,10 +61,16 @@ pub(crate) struct ChatLine<'a> {
     pub(crate) speaker: EchoSpeaker,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum SendStage {
+    Queued { since: Instant },
+    InFlight,
+    Settled { at: Instant },
+}
+
 struct PendingSend {
     origin: EventId,
-    recorded_at: Instant,
-    settled_at: Option<Instant>,
+    stage: SendStage,
     echoed: bool,
     fingerprint: String,
     sender: Option<SenderRole>,
@@ -80,17 +86,80 @@ impl PendingSend {
         !(trusts_echo_ids && self.message_id.is_some())
     }
 
+    fn is_settled(&self) -> bool {
+        matches!(self.stage, SendStage::Settled { .. })
+    }
+
+    fn outlived_echo_window(&self, now: Instant) -> bool {
+        let opened = match self.stage {
+            SendStage::Queued { since } => since,
+            SendStage::Settled { at } => at,
+            SendStage::InFlight => return false,
+        };
+        now.saturating_duration_since(opened) > ECHO_WINDOW
+    }
+
     fn echo_still_due(&self, now: Instant, grace: Duration) -> bool {
         !self.echoed
-            && self
-                .settled_at
-                .is_none_or(|settled| now.saturating_duration_since(settled) <= grace)
+            && match self.stage {
+                SendStage::Settled { at } => now.saturating_duration_since(at) <= grace,
+                SendStage::Queued { .. } | SendStage::InFlight => true,
+            }
+    }
+}
+
+#[derive(Default)]
+struct PlatformSends {
+    live: VecDeque<PendingSend>,
+    parked: VecDeque<PendingSend>,
+}
+
+impl PlatformSends {
+    fn prune(&mut self, now: Instant) {
+        let (outlived, live) = std::mem::take(&mut self.live)
+            .into_iter()
+            .partition::<VecDeque<_>, _>(|send| send.outlived_echo_window(now));
+        self.live = live;
+        for send in outlived.into_iter().filter(|send| !send.is_settled()) {
+            self.park(send);
+        }
+    }
+
+    fn admit(&mut self, send: PendingSend) -> &mut PendingSend {
+        if self.live.len() >= PENDING_SENDS_PER_PLATFORM {
+            let evicted = match self.live.iter().position(PendingSend::is_settled) {
+                Some(position) => self.live.remove(position),
+                None => self.live.pop_front(),
+            };
+            if let Some(unsettled) = evicted.filter(|send| !send.is_settled()) {
+                self.park(unsettled);
+            }
+        }
+        self.live.push_back(send);
+        let newest = self.live.len() - 1;
+        &mut self.live[newest]
+    }
+
+    fn park(&mut self, send: PendingSend) {
+        if self.parked.len() >= PENDING_SENDS_PER_PLATFORM {
+            self.parked.pop_front();
+        }
+        self.parked.push_back(send);
+    }
+
+    fn resume(&mut self, origin: EventId) -> Option<&mut PendingSend> {
+        if let Some(position) = self.live.iter().position(|send| send.origin == origin) {
+            return self.live.get_mut(position);
+        }
+        let position = self.parked.iter().position(|send| send.origin == origin)?;
+        let send = self.parked.remove(position)?;
+        Some(self.admit(send))
     }
 }
 
 #[derive(Default)]
 pub(crate) struct OwnChatSends {
-    pending: HashMap<PlatformId, VecDeque<PendingSend>>,
+    platforms: HashMap<PlatformId, PlatformSends>,
 }
 
 impl OwnChatSends {
@@ -106,14 +175,43 @@ impl OwnChatSends {
         if fingerprint.is_empty() {
             return;
         }
-        let pending = self.fresh(platform, now);
-        if pending.len() >= PENDING_SENDS_PER_PLATFORM {
-            pending.pop_front();
-        }
-        pending.push_back(PendingSend {
+        self.fresh(platform, now).admit(PendingSend {
             origin,
-            recorded_at: now,
-            settled_at: None,
+            stage: SendStage::Queued { since: now },
+            echoed: false,
+            fingerprint,
+            sender,
+            message_id: None,
+        });
+    }
+
+    pub(crate) fn attempted(
+        &mut self,
+        platform: PlatformId,
+        origin: EventId,
+        caused_by: Option<EventId>,
+        message: &str,
+        sender: Option<SenderRole>,
+        now: Instant,
+    ) {
+        let fingerprint = text_fingerprint(message);
+        if fingerprint.is_empty() {
+            return;
+        }
+        let sends = self.fresh(platform, now);
+        if let Some(queued) = caused_by
+            .and_then(|request| sends.resume(request))
+            .filter(|send| {
+                matches!(send.stage, SendStage::Queued { .. }) && send.fingerprint == fingerprint
+            })
+        {
+            queued.stage = SendStage::InFlight;
+            queued.sender = sender.or(queued.sender);
+            return;
+        }
+        sends.admit(PendingSend {
+            origin,
+            stage: SendStage::InFlight,
             echoed: false,
             fingerprint,
             sender,
@@ -129,24 +227,25 @@ impl OwnChatSends {
         sender: Option<SenderRole>,
         now: Instant,
     ) {
-        if let Some(send) = self.find(platform, origin) {
+        if let Some(send) = self.fresh(platform, now).resume(origin) {
             send.message_id = message_id.filter(|id| !id.is_empty());
             send.sender = sender.or(send.sender);
-            send.settled_at = Some(now);
+            send.stage = SendStage::Settled { at: now };
         }
     }
 
     pub(crate) fn unconfirmed(&mut self, platform: PlatformId, origin: EventId, now: Instant) {
-        if let Some(send) = self.find(platform, origin) {
-            send.settled_at = Some(now);
+        if let Some(send) = self.fresh(platform, now).resume(origin) {
+            send.stage = SendStage::Settled { at: now };
         }
     }
 
     pub(crate) fn abandon(&mut self, platform: PlatformId, origin: EventId) {
-        let Some(pending) = self.pending.get_mut(&platform) else {
+        let Some(sends) = self.platforms.get_mut(&platform) else {
             return;
         };
-        pending.retain(|send| send.origin != origin);
+        sends.live.retain(|send| send.origin != origin);
+        sends.parked.retain(|send| send.origin != origin);
     }
 
     pub(crate) fn judge(
@@ -158,7 +257,7 @@ impl OwnChatSends {
         let trusts_echo_ids = echo_reuses_sent_message_id(platform);
         let flags_connected_bot = flags_connected_bot(platform);
         let grace = settled_echo_grace(platform);
-        let pending = self.fresh(platform, now);
+        let pending = &mut self.fresh(platform, now).live;
         if let Some(position) = pending
             .iter()
             .position(|send| send.has_message_id(line.message_id))
@@ -204,17 +303,10 @@ impl OwnChatSends {
         }
     }
 
-    fn find(&mut self, platform: PlatformId, origin: EventId) -> Option<&mut PendingSend> {
-        self.pending
-            .get_mut(&platform)?
-            .iter_mut()
-            .find(|send| send.origin == origin)
-    }
-
-    fn fresh(&mut self, platform: PlatformId, now: Instant) -> &mut VecDeque<PendingSend> {
-        let pending = self.pending.entry(platform).or_default();
-        pending.retain(|send| now.saturating_duration_since(send.recorded_at) <= ECHO_WINDOW);
-        pending
+    fn fresh(&mut self, platform: PlatformId, now: Instant) -> &mut PlatformSends {
+        let sends = self.platforms.entry(platform).or_default();
+        sends.prune(now);
+        sends
     }
 }
 

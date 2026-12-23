@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use forge_events::{
-    ActingSender, ChatSendFailed, ChatSendRequest, ChatSent, Event, EventSource, EventsError,
-    FailedDelivery, TypedEvent, WhisperSent,
+    ActingSender, ChatSendAttempt, ChatSendFailed, ChatSendRequest, ChatSent, Event, EventSource,
+    EventsError, FailedDelivery, TypedEvent, WhisperSent,
 };
 use forge_platform_core::{ChatPlatform, PlatformError, SenderPreference, SentChat};
 use forge_types::{EventId, PlatformId, requested_chat_target};
@@ -38,6 +38,10 @@ impl ChatSendIntent {
             None => Self::Plain,
         }
     }
+
+    fn posts_to_chat(&self) -> bool {
+        !matches!(self, Self::Whisper { .. })
+    }
 }
 
 struct QueuedChatSend {
@@ -45,6 +49,7 @@ struct QueuedChatSend {
     intent: ChatSendIntent,
     sender: SenderPreference,
     caused_by: EventId,
+    automated: bool,
 }
 
 struct RouteTarget {
@@ -64,6 +69,15 @@ impl RouteTarget {
             delivery,
         }
         .into_event(self.source, caused_by)
+    }
+
+    fn attempt(&self, message: &str, sender: SenderPreference, caused_by: EventId) -> Event {
+        ChatSendAttempt {
+            channel: self.channel().to_owned(),
+            message: message.to_owned(),
+            sent_as: sender.fixed_role(),
+        }
+        .into_event(self.source, Some(caused_by))
     }
 
     fn sent(
@@ -134,7 +148,11 @@ fn spawn_chat_send_worker(
                 intent,
                 sender,
                 caused_by,
+                automated,
             } = request;
+            if automated && intent.posts_to_chat() {
+                bus.publish(route.attempt(&message, sender, caused_by));
+            }
             let delivered = match intent {
                 ChatSendIntent::Plain => platform
                     .send_message_as(channel, &message, sender)
@@ -253,6 +271,7 @@ pub fn spawn_chat_send_router(
                 intent,
                 sender,
                 caused_by,
+                automated: event.caused_by.is_some(),
             };
             if tx.try_send(queued).is_err() {
                 bus.publish(route.failed(

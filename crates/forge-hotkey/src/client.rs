@@ -22,9 +22,9 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
 pub struct EnableFailure {
-    pub id: HotkeyId,
-    pub combo: HotkeyCombo,
-    pub error: HotkeyError,
+    pub(crate) id: HotkeyId,
+    pub(crate) combo: HotkeyCombo,
+    pub(crate) error: HotkeyError,
 }
 
 pub struct HotkeyClient {
@@ -211,7 +211,7 @@ impl HotkeyClient {
         self.enabled.load(Ordering::Relaxed)
     }
 
-    pub fn hold_ceiling(&self) -> Option<Duration> {
+    pub(crate) fn hold_ceiling(&self) -> Option<Duration> {
         match self.hold.ceiling_secs.load(Ordering::Relaxed) {
             0 => None,
             secs => Some(Duration::from_secs(secs)),
@@ -254,10 +254,6 @@ impl HotkeyClient {
     fn note_conflict(&self) {
         let mut snap = self.health.state.lock_recover();
         snap.conflict_count = snap.conflict_count.saturating_add(1);
-    }
-
-    pub fn backend_tier(&self) -> BackendTier {
-        self.backend_tier
     }
 
     pub fn last_synthesized_release(&self) -> Option<time::OffsetDateTime> {

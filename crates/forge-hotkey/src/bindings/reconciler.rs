@@ -94,7 +94,7 @@ impl HotkeyReconciler {
         apply_wanted(&self.client, &wanted).await;
     }
 
-    pub async fn claim(&self, combo: HotkeyCombo) -> Result<(), HotkeyError> {
+    pub(crate) async fn claim(&self, combo: HotkeyCombo) -> Result<(), HotkeyError> {
         let _serial = self.serial.lock().await;
         if self
             .client

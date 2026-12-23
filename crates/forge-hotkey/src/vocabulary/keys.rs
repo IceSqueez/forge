@@ -1,7 +1,7 @@
-pub const COMBO_SEPARATOR: char = '+';
+pub(crate) const COMBO_SEPARATOR: char = '+';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Modifier {
+pub(crate) enum Modifier {
     Ctrl,
     Shift,
     Alt,
@@ -9,14 +9,14 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    pub const ALL: [Modifier; 4] = [
+    pub(crate) const ALL: [Modifier; 4] = [
         Modifier::Ctrl,
         Modifier::Shift,
         Modifier::Alt,
         Modifier::Meta,
     ];
 
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Modifier::Ctrl => "Ctrl",
             Modifier::Shift => "Shift",
@@ -25,7 +25,7 @@ impl Modifier {
         }
     }
 
-    pub fn from_alias(token: &str) -> Option<Self> {
+    pub(crate) fn from_alias(token: &str) -> Option<Self> {
         match token.to_ascii_lowercase().as_str() {
             "ctrl" | "control" => Some(Modifier::Ctrl),
             "shift" => Some(Modifier::Shift),
@@ -47,24 +47,24 @@ impl Modifier {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct Modifiers(u8);
+pub(crate) struct Modifiers(u8);
 
 impl Modifiers {
-    pub const NONE: Modifiers = Modifiers(0);
+    pub(crate) const NONE: Modifiers = Modifiers(0);
 
-    pub const fn with(self, modifier: Modifier) -> Self {
+    pub(crate) const fn with(self, modifier: Modifier) -> Self {
         Modifiers(self.0 | modifier.bit())
     }
 
-    pub const fn contains(self, modifier: Modifier) -> bool {
+    const fn contains(self, modifier: Modifier) -> bool {
         self.0 & modifier.bit() != 0
     }
 
-    pub const fn is_empty(self) -> bool {
+    pub(crate) const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
-    pub fn iter(self) -> impl Iterator<Item = Modifier> {
+    pub(crate) fn iter(self) -> impl Iterator<Item = Modifier> {
         Modifier::ALL.into_iter().filter(move |m| self.contains(*m))
     }
 }
@@ -76,7 +76,7 @@ impl FromIterator<Modifier> for Modifiers {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Key {
+pub(crate) enum Key {
     A,
     B,
     C,
@@ -153,7 +153,7 @@ pub enum Key {
 }
 
 impl Key {
-    pub const ALL: [Key; 73] = [
+    pub(crate) const ALL: [Key; 73] = [
         Key::A,
         Key::B,
         Key::C,
@@ -229,7 +229,7 @@ impl Key {
         Key::Num9,
     ];
 
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Key::A => "A",
             Key::B => "B",
@@ -307,7 +307,7 @@ impl Key {
         }
     }
 
-    pub fn from_alias(token: &str) -> Option<Self> {
+    pub(crate) fn from_alias(token: &str) -> Option<Self> {
         if let Some(key) = Self::ALL
             .into_iter()
             .find(|key| key.name().eq_ignore_ascii_case(token))
@@ -339,7 +339,7 @@ impl Key {
         }
     }
 
-    pub const fn types_text(self) -> bool {
+    pub(crate) const fn types_text(self) -> bool {
         !matches!(
             self,
             Key::F1

@@ -64,8 +64,7 @@ impl NullBackend {
 
 #[async_trait]
 impl HotkeyBackend for NullBackend {
-    async fn register(&self, _id: HotkeyId, combo: &HotkeyCombo) -> Result<(), HotkeyError> {
-        let _ = combo;
+    async fn register(&self, _id: HotkeyId, _combo: &HotkeyCombo) -> Result<(), HotkeyError> {
         Err(HotkeyError::BackendUnavailable)
     }
 

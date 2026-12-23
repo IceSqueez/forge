@@ -15,7 +15,7 @@ pub struct HotkeyCombo {
 }
 
 impl HotkeyCombo {
-    pub fn new(modifiers: Modifiers, key: Key) -> Self {
+    pub(crate) fn new(modifiers: Modifiers, key: Key) -> Self {
         let mut canonical = String::new();
         for name in modifiers.iter().map(Modifier::name) {
             canonical.push_str(name);
@@ -57,7 +57,7 @@ impl HotkeyCombo {
         key.map(|key| Self::new(modifiers, key)).ok_or_else(invalid)
     }
 
-    pub fn canonical_or_raw(raw: &str) -> Option<String> {
+    pub(crate) fn canonical_or_raw(raw: &str) -> Option<String> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return None;
@@ -73,11 +73,11 @@ impl HotkeyCombo {
         &self.canonical
     }
 
-    pub fn modifiers(&self) -> Modifiers {
+    pub(crate) fn modifiers(&self) -> Modifiers {
         self.modifiers
     }
 
-    pub fn key(&self) -> Key {
+    pub(crate) fn key(&self) -> Key {
         self.key
     }
 

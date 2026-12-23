@@ -11,14 +11,14 @@ pub enum HotkeyEdge {
 }
 
 impl HotkeyEdge {
-    pub fn kind_id(self) -> &'static str {
+    pub(crate) fn kind_id(self) -> &'static str {
         match self {
             HotkeyEdge::Press => event_kinds::GLOBAL_PRESSED,
             HotkeyEdge::Release => event_kinds::GLOBAL_RELEASED,
         }
     }
 
-    pub fn from_kind(kind_id: &str) -> Option<Self> {
+    pub(crate) fn from_kind(kind_id: &str) -> Option<Self> {
         match kind_id {
             event_kinds::GLOBAL_PRESSED => Some(HotkeyEdge::Press),
             event_kinds::GLOBAL_RELEASED => Some(HotkeyEdge::Release),

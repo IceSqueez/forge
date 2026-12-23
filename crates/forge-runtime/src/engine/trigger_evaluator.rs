@@ -255,7 +255,7 @@ impl TriggerEvaluator {
             Some(_) => self.authorship.author_of(event),
             None => ChatAuthor::Audience,
         };
-        if author == ChatAuthor::Forge && ignores_bot_messages(&effective) {
+        if author.may_be_forge() && ignores_bot_messages(&effective) {
             log_rejected(instance, event, is_command, Rejection::BotAuthor);
             return None;
         }
@@ -283,7 +283,9 @@ impl TriggerEvaluator {
 
         if chat_family.is_some() {
             let resolved = match author {
-                ChatAuthor::Forge | ChatAuthor::PossiblyForge => PermissionRung::Everyone,
+                ChatAuthor::Forge | ChatAuthor::PossiblyForge | ChatAuthor::ConcurrentWithForge => {
+                    PermissionRung::Everyone
+                }
                 ChatAuthor::Audience => resolve_rung(event),
             };
             if resolved < instance.permission_rung {

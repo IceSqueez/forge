@@ -8,33 +8,35 @@ use tokio::time::Instant;
 use crate::chat::chat_fingerprint::{segments_fingerprint, text_fingerprint};
 
 const ECHO_WINDOW: Duration = Duration::from_secs(300);
-const UNSETTLED_ECHO_GRACE: Duration = Duration::from_secs(30);
 const PENDING_SENDS_PER_PLATFORM: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EchoVerdict {
     Claimed,
     Possible,
+    Concurrent,
     Unrelated,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct EchoSpeaker {
-    pub(crate) streamer: bool,
-    pub(crate) bot: bool,
+    pub(crate) broadcaster: bool,
+    pub(crate) connected_bot: bool,
+    pub(crate) bot_badge: bool,
 }
 
 impl EchoSpeaker {
-    fn is_sending_identity(self) -> bool {
-        self.streamer || self.bot
+    fn can_claim(self, send: &PendingSend) -> bool {
+        let streamer_claims = self.broadcaster && send.sender != Some(SenderRole::Bot);
+        let bot_claims = self.connected_bot && send.sender != Some(SenderRole::Streamer);
+        streamer_claims || bot_claims
     }
 
-    fn may_have_sent(self, sender: Option<SenderRole>) -> bool {
-        match sender {
-            None => self.is_sending_identity(),
-            Some(SenderRole::Streamer) => self.streamer,
-            Some(SenderRole::Bot) => self.bot,
-        }
+    fn may_have_sent(self, send: &PendingSend) -> bool {
+        let as_streamer = self.broadcaster && send.sender != Some(SenderRole::Bot);
+        let as_bot =
+            (self.connected_bot || self.bot_badge) && send.sender != Some(SenderRole::Streamer);
+        as_streamer || as_bot
     }
 }
 
@@ -44,42 +46,21 @@ pub(crate) struct ChatLine<'a> {
     pub(crate) speaker: EchoSpeaker,
 }
 
-enum SendState {
-    InFlight,
-    Delivered { message_id: Option<String> },
-    Unconfirmed,
-}
-
 struct PendingSend {
     origin: EventId,
     recorded_at: Instant,
-    settled_at: Instant,
     fingerprint: String,
     sender: Option<SenderRole>,
-    state: SendState,
+    message_id: Option<String>,
 }
 
 impl PendingSend {
     fn has_message_id(&self, message_id: &str) -> bool {
-        !message_id.is_empty()
-            && matches!(&self.state, SendState::Delivered { message_id: Some(id) } if id == message_id)
+        !message_id.is_empty() && self.message_id.as_deref() == Some(message_id)
     }
 
-    fn ruled_out_by_message_id(&self, trusts_echo_ids: bool) -> bool {
-        trusts_echo_ids
-            && matches!(
-                self.state,
-                SendState::Delivered {
-                    message_id: Some(_)
-                }
-            )
-    }
-
-    fn unsettled_at(&self, now: Instant, trusts_echo_ids: bool) -> bool {
-        if self.ruled_out_by_message_id(trusts_echo_ids) {
-            return false;
-        }
-        now.saturating_duration_since(self.settled_at) <= UNSETTLED_ECHO_GRACE
+    fn awaits_echo(&self, trusts_echo_ids: bool) -> bool {
+        !(trusts_echo_ids && self.message_id.is_some())
     }
 }
 
@@ -108,10 +89,9 @@ impl OwnChatSends {
         pending.push_back(PendingSend {
             origin,
             recorded_at: now,
-            settled_at: now,
             fingerprint,
             sender,
-            state: SendState::InFlight,
+            message_id: None,
         });
     }
 
@@ -121,19 +101,10 @@ impl OwnChatSends {
         origin: EventId,
         message_id: Option<String>,
         sender: Option<SenderRole>,
-        now: Instant,
     ) {
         if let Some(send) = self.find(platform, origin) {
-            send.state = SendState::Delivered { message_id };
+            send.message_id = message_id.filter(|id| !id.is_empty());
             send.sender = sender.or(send.sender);
-            send.settled_at = now;
-        }
-    }
-
-    pub(crate) fn unconfirmed(&mut self, platform: PlatformId, origin: EventId, now: Instant) {
-        if let Some(send) = self.find(platform, origin) {
-            send.state = SendState::Unconfirmed;
-            send.settled_at = now;
         }
     }
 
@@ -152,9 +123,6 @@ impl OwnChatSends {
     ) -> EchoVerdict {
         let trusts_echo_ids = echo_reuses_sent_message_id(platform);
         let pending = self.fresh(platform, now);
-        if pending.is_empty() {
-            return EchoVerdict::Unrelated;
-        }
         if let Some(position) = pending
             .iter()
             .position(|send| send.has_message_id(line.message_id))
@@ -163,22 +131,27 @@ impl OwnChatSends {
             return EchoVerdict::Claimed;
         }
         let fingerprint = segments_fingerprint(line.segments);
-        let same_text = |send: &PendingSend| {
-            send.fingerprint == fingerprint && !send.ruled_out_by_message_id(trusts_echo_ids)
+        let echo_shaped = |send: &PendingSend| {
+            send.awaits_echo(trusts_echo_ids) && send.fingerprint == fingerprint
         };
         if let Some(position) = pending
             .iter()
-            .position(|send| same_text(send) && line.speaker.may_have_sent(send.sender))
+            .position(|send| echo_shaped(send) && line.speaker.can_claim(send))
         {
             pending.remove(position);
             return EchoVerdict::Claimed;
         }
-        let resembles_a_send = pending.iter().any(same_text);
-        let awaits_an_echo = pending.iter().any(|send| {
-            line.speaker.may_have_sent(send.sender) && send.unsettled_at(now, trusts_echo_ids)
-        });
-        if resembles_a_send || awaits_an_echo {
+        let awaiting = || {
+            pending
+                .iter()
+                .filter(|send| send.awaits_echo(trusts_echo_ids))
+        };
+        if awaiting()
+            .any(|send| send.fingerprint == fingerprint || line.speaker.may_have_sent(send))
+        {
             EchoVerdict::Possible
+        } else if line.speaker.broadcaster && awaiting().next().is_some() {
+            EchoVerdict::Concurrent
         } else {
             EchoVerdict::Unrelated
         }

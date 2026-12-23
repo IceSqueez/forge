@@ -249,6 +249,8 @@ mod tests {
             not_json("c"),
             not_a_json_object(),
             step_rejected(),
+            url_host_unsafe(),
+            url_dot_segment(),
         ];
         let mut messages: Vec<MessageRef> = cases.iter().map(rendered).collect();
         messages.push(ConfigProblem::field("k", ConfigReason::Required).message(verbatim_names));

@@ -206,4 +206,57 @@ mod tests {
             "scheme accepted, so the opener was invoked"
         );
     }
+
+    fn chat_stack() -> ArgStack {
+        [
+            ("msg", "a&admin=1#x"),
+            ("seg", "a/b"),
+            ("url", "https://h.example/a?b=c"),
+            ("base", "https://h.example"),
+            ("host", "h.example"),
+        ]
+        .into_iter()
+        .fold(ArgStack::new(), |stack, (name, value)| {
+            stack.set(name.to_owned(), Variant::String(value.to_owned()))
+        })
+    }
+
+    #[tokio::test]
+    async fn opens_chat_values_encoded_after_the_authority_and_raw_when_leading_or_in_the_host() {
+        for (template, expected) in [
+            (
+                "https://h.example/s?q=%msg%",
+                "https://h.example/s?q=a%26admin%3D1%23x",
+            ),
+            ("https://h.example/p/%seg%", "https://h.example/p/a%2Fb"),
+            ("%url%", "https://h.example/a?b=c"),
+            ("%base%/p/%seg%", "https://h.example/p/a%2Fb"),
+            ("https://%host%/x", "https://h.example/x"),
+        ] {
+            let port = Arc::new(RecordingUrlOpenPort::new());
+
+            run(Arc::clone(&port), chat_stack(), template).await;
+
+            assert_eq!(port.opened(), vec![expected.to_owned()], "{template}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_url_value_refused_by_the_url_rules_is_not_opened_or_echoed() {
+        for (template, value) in [
+            ("https://%v%.x.example/", "evil.example/?"),
+            ("https://h.example/p/%v%/q", ".."),
+        ] {
+            let port = Arc::new(RecordingUrlOpenPort::new());
+            let stack = ArgStack::new().set("v".to_owned(), Variant::String(value.to_owned()));
+
+            let outcome = run(Arc::clone(&port), stack, template).await;
+
+            let SubActionOutcome::Failed(reason) = outcome else {
+                panic!("{template} was not refused: {outcome:?}");
+            };
+            assert!(!format!("{reason:?}").contains(value), "{reason:?}");
+            assert_eq!(port.call_count(), 0, "{template}");
+        }
+    }
 }

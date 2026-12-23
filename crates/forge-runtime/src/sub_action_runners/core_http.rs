@@ -898,4 +898,145 @@ mod tests {
             );
         }
     }
+
+    fn chat_args(value: &str) -> ArgStack {
+        ArgStack::new()
+            .set("msg".to_owned(), Variant::String(value.to_owned()))
+            .set("count".to_owned(), Variant::Int(3))
+    }
+
+    fn body_cfg(content_type: &str, body: &str) -> SubActionConfig {
+        let mut cfg = url_cfg("https://192.0.2.1/".to_owned());
+        cfg.insert(
+            CONTENT_TYPE.key.to_owned(),
+            Variant::String(content_type.to_owned()),
+        );
+        cfg.insert(BODY.key.to_owned(), Variant::String(body.to_owned()));
+        cfg
+    }
+
+    fn sent_body(cfg: &SubActionConfig, args: &ArgStack) -> String {
+        match read_call(cfg, args, true) {
+            Ok(HttpCall {
+                payload: Some((body, _)),
+                ..
+            }) => body,
+            Ok(_) => panic!("no body was read"),
+            Err(problem) => panic!("{problem:?}"),
+        }
+    }
+
+    fn sent_url(url: &str, args: &ArgStack) -> Result<String, ConfigProblem> {
+        read_call(&url_cfg(url.to_owned()), args, false).map(|call| call.url)
+    }
+
+    const AWKWARD_CHAT_TEXT: &str = "say \"hi\" \\ now\nbye";
+
+    #[test]
+    fn a_json_body_keeps_a_chat_value_with_quotes_backslashes_and_newlines_inside_its_string() {
+        let cfg = body_cfg("application/json", r#"{"text": "%msg%"}"#);
+
+        let body: serde_json::Value =
+            serde_json::from_str(&sent_body(&cfg, &chat_args(AWKWARD_CHAT_TEXT))).unwrap();
+
+        assert_eq!(body, serde_json::json!({ "text": AWKWARD_CHAT_TEXT }));
+    }
+
+    #[test]
+    fn a_json_body_places_bare_references_as_typed_json_values() {
+        let cfg = body_cfg("application/json", r#"{"n": %count%, "m": %msg%}"#);
+
+        let body: serde_json::Value =
+            serde_json::from_str(&sent_body(&cfg, &chat_args(AWKWARD_CHAT_TEXT))).unwrap();
+
+        assert_eq!(body, serde_json::json!({ "n": 3, "m": AWKWARD_CHAT_TEXT }));
+    }
+
+    #[test]
+    fn a_form_body_percent_encodes_ampersands_and_equals_from_a_chat_value() {
+        let cfg = body_cfg("application/x-www-form-urlencoded", "text=%msg%&lang=en");
+
+        assert_eq!(
+            sent_body(&cfg, &chat_args("a&admin=1")),
+            "text=a%26admin%3D1&lang=en"
+        );
+    }
+
+    #[test]
+    fn a_plain_text_body_keeps_a_chat_value_verbatim() {
+        let cfg = body_cfg("text/plain", "say %msg%");
+
+        assert_eq!(
+            sent_body(&cfg, &chat_args(r#""a&b=c" \ %20"#)),
+            r#"say "a&b=c" \ %20"#
+        );
+    }
+
+    #[test]
+    fn the_url_encodes_chat_values_after_the_authority_and_keeps_leading_and_host_values_raw() {
+        let args = chat_args("a&admin=1#x")
+            .set("seg".to_owned(), Variant::String("a/b".to_owned()))
+            .set(
+                "url".to_owned(),
+                Variant::String("https://h.example/a?b=c".to_owned()),
+            )
+            .set(
+                "base".to_owned(),
+                Variant::String("https://h.example".to_owned()),
+            )
+            .set("host".to_owned(), Variant::String("h.example".to_owned()));
+        for (template, expected) in [
+            (
+                "https://h.example/s?q=%msg%",
+                "https://h.example/s?q=a%26admin%3D1%23x",
+            ),
+            ("https://h.example/p/%seg%", "https://h.example/p/a%2Fb"),
+            ("%url%", "https://h.example/a?b=c"),
+            ("%base%/p/%seg%", "https://h.example/p/a%2Fb"),
+            ("https://%host%/x", "https://h.example/x"),
+        ] {
+            assert_eq!(
+                sent_url(template, &args),
+                Ok(expected.to_owned()),
+                "{template}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_url_value_refused_by_the_url_rules_sends_nothing_and_is_not_echoed() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .mount(&server)
+            .await;
+        let dp = local_backend().await;
+        let runner = runner(HttpMethod::Get, &dp);
+        for (template, value) in [
+            ("http://%v%.x.example/", "evil.example/?"),
+            ("/p/%v%/q", ".."),
+        ] {
+            let url = if template.starts_with('/') {
+                format!("{}{template}", server.uri())
+            } else {
+                template.to_owned()
+            };
+            let stack = ArgStack::new().set("v".to_owned(), Variant::String(value.to_owned()));
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+
+            let (tel, out) = runner.execute(&url_cfg(url), &ctx).await;
+
+            let SubActionOutcome::Failed(reason) = &tel.outcome else {
+                panic!("{template} was not refused: {:?}", tel.outcome);
+            };
+            assert_eq!(
+                crate::test_support::failure::rejected_field(reason),
+                Some(URL.key),
+                "{template}"
+            );
+            assert!(!format!("{reason:?}").contains(value), "{reason:?}");
+            assert!(out.is_none(), "{template}");
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
 }

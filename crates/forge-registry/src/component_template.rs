@@ -137,3 +137,178 @@ fn is_dot_segment(segment: &str) -> bool {
     }
     (1..=PARENT_SEGMENT_DOTS).contains(&dots)
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_types::{ArgStack, Variant};
+
+    use super::{interpolate_form_values, interpolate_url};
+    use crate::config_messages::{url_dot_segment, url_host_unsafe};
+
+    fn args(pairs: &[(&str, &str)]) -> ArgStack {
+        pairs.iter().fold(ArgStack::new(), |stack, (name, value)| {
+            stack.set((*name).to_owned(), Variant::String((*value).to_owned()))
+        })
+    }
+
+    #[test]
+    fn url_values_after_the_authority_are_percent_encoded_with_the_unreserved_set() {
+        for (template, value, expected) in [
+            (
+                "https://h.example/search?q=%x%",
+                "a&admin=1",
+                "https://h.example/search?q=a%26admin%3D1",
+            ),
+            (
+                "https://h.example?q=%x%",
+                "a b",
+                "https://h.example?q=a%20b",
+            ),
+            (
+                "https://h.example/p/%x%",
+                "a/b",
+                "https://h.example/p/a%2Fb",
+            ),
+            (
+                "https://h.example/p/%x%",
+                "../a",
+                "https://h.example/p/..%2Fa",
+            ),
+            (
+                "https://h.example/p/%x%",
+                "%2E%2e",
+                "https://h.example/p/%252E%252e",
+            ),
+            (
+                "https://h.example/#%x%",
+                "#top",
+                "https://h.example/#%23top",
+            ),
+            (
+                "https://h.example/%x%",
+                "AZaz09-._~",
+                "https://h.example/AZaz09-._~",
+            ),
+            (
+                "https://h.example/%x%",
+                "мир",
+                "https://h.example/%D0%BC%D0%B8%D1%80",
+            ),
+        ] {
+            assert_eq!(
+                interpolate_url(template, &args(&[("x", value)])),
+                Ok(expected.to_owned()),
+                "{template} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_values_opening_the_url_are_kept_verbatim() {
+        for (template, expected) in [
+            ("%base%", "https://h.example/a?b=c"),
+            ("%base%/p", "https://h.example/a?b=c/p"),
+            ("%base%/p/%x%", "https://h.example/a?b=c/p/a%2Fb"),
+        ] {
+            let stack = args(&[("base", "https://h.example/a?b=c"), ("x", "a/b")]);
+
+            assert_eq!(
+                interpolate_url(template, &stack),
+                Ok(expected.to_owned()),
+                "{template}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_host_values_with_host_and_port_characters_only_are_kept_raw() {
+        for value in ["api-1.x", ":8080", "host:443"] {
+            assert_eq!(
+                interpolate_url("https://%s%.x.com/", &args(&[("s", value)])),
+                Ok(format!("https://{value}.x.com/")),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_host_values_with_characters_a_host_cannot_hold_are_refused() {
+        for value in ["evil.com/?", "a@b", "a b", "%41", "ü", "a:", "a:x"] {
+            assert_eq!(
+                interpolate_url("https://%s%.x.com/", &args(&[("s", value)])),
+                Err(url_host_unsafe()),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_value_appended_to_a_leading_base_is_checked_as_a_host() {
+        let stack = args(&[("base", "https://h.example"), ("x", "evil.com/?")]);
+
+        assert_eq!(interpolate_url("%base%%x%", &stack), Err(url_host_unsafe()));
+    }
+
+    #[test]
+    fn url_values_forming_a_dot_segment_in_the_path_are_refused() {
+        for (template, value) in [
+            ("https://h.example/p/%x%/q", ".."),
+            ("https://h.example/p/%x%/q", "."),
+            ("https://h.example/p/%x%", ".."),
+            ("https://h.example/p/.%x%/q", "."),
+            ("https://h.example/p/%x%%2e/q", "."),
+            ("https://h.example/p/%x%%2E/q", "."),
+        ] {
+            assert_eq!(
+                interpolate_url(template, &args(&[("x", value)])),
+                Err(url_dot_segment()),
+                "{template} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_dots_that_do_not_form_a_value_made_dot_segment_are_allowed() {
+        for (template, value) in [
+            ("https://h.example/p/%x%/q", "..."),
+            ("https://h.example/p?q=%x%", ".."),
+            ("https://h.example/p#%x%", ".."),
+            ("https://h.example/a/../%x%", "b"),
+        ] {
+            assert!(
+                interpolate_url(template, &args(&[("x", value)])).is_ok(),
+                "{template} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_reference_to_an_unknown_variable_is_left_as_written() {
+        assert_eq!(
+            interpolate_url("https://h.example/%ghost%", &ArgStack::new()),
+            Ok("https://h.example/%ghost%".to_owned())
+        );
+    }
+
+    #[test]
+    fn form_values_are_percent_encoded_wherever_they_appear() {
+        for (template, value, expected) in [
+            ("text=%x%&lang=en", "a&b=c d", "text=a%26b%3Dc%20d&lang=en"),
+            ("%x%", "https://h.example/", "https%3A%2F%2Fh.example%2F"),
+        ] {
+            assert_eq!(
+                interpolate_form_values(template, &args(&[("x", value)])),
+                expected,
+                "{template}"
+            );
+        }
+    }
+
+    #[test]
+    fn form_reference_to_an_unknown_variable_is_left_as_written() {
+        assert_eq!(
+            interpolate_form_values("a=%ghost%", &ArgStack::new()),
+            "a=%ghost%"
+        );
+    }
+}

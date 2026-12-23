@@ -2,7 +2,7 @@ use crate::bot_account::TwitchBotAccount;
 use crate::chat::badge_catalog::BadgeCatalog;
 use crate::chat::subscriber::{SubscribePass, TopicRetries, TopicRetryRun, subscribe_all};
 use crate::chat::topic_catalog::raid_direction;
-use crate::config::{ChatSessionConfig, ChatTiming};
+use crate::config::ChatSessionConfig;
 use crate::credentials_manager::TwitchCredentialsManager;
 use crate::credentials_manager::warn_token_failure;
 use crate::endpoint_surfaces::TWITCH_EVENTSUB_SOCKET;
@@ -225,6 +225,7 @@ impl ChatSession {
             client_id,
             broadcaster,
             endpoints,
+            timing,
         } = config;
         let broadcaster_id = broadcaster.user_id().to_owned();
         let session = Self {
@@ -244,8 +245,8 @@ impl ChatSession {
             transition: ConnectionTransition::Unexpected,
             seen_messages: MessageIdWindow::default(),
             badge_catalog: BadgeCatalog::default(),
-            backoff: Backoff::default(),
-            keepalive_timeout: crate::config::KEEPALIVE_TIMEOUT,
+            backoff: Backoff::new(timing.reconnect_backoff_base, timing.reconnect_backoff_cap),
+            keepalive_timeout: timing.keepalive_timeout,
             retries_rx: None,
             sub_notices: Mutex::default(),
         };
@@ -254,12 +255,6 @@ impl ChatSession {
 
     pub(crate) fn with_bot(mut self, bot: Option<Arc<TwitchBotAccount>>) -> Self {
         self.config.bot = bot;
-        self
-    }
-
-    pub(crate) fn with_timing(mut self, timing: ChatTiming) -> Self {
-        self.keepalive_timeout = timing.keepalive_timeout;
-        self.backoff = Backoff::new(timing.reconnect_backoff_base, timing.reconnect_backoff_cap);
         self
     }
 

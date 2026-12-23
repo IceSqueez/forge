@@ -71,6 +71,7 @@ impl YouTubeChatPoller {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn fetch_chat_messages(
         &self,
         token: &str,

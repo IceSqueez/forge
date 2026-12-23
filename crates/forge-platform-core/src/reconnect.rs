@@ -43,6 +43,7 @@ impl AutoReconnectSwitch {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn reached_phase(&self, wanted: RedialPhase) {
         if self
             .phase

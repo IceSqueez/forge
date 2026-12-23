@@ -16,7 +16,7 @@ pub use session::ChatSessionState;
 pub(crate) use whisper::{MAX_WHISPER_CHARS, send_whisper, send_whisper_to};
 
 use crate::bot_account::TwitchBotAccount;
-use crate::config::{ChatSessionConfig, ChatTiming};
+use crate::config::ChatSessionConfig;
 use crate::credentials_manager::TwitchCredentialsManager;
 use crate::lifecycle::TwitchLifecycle;
 use crate::subscriptions::SubscriptionTracker;
@@ -38,7 +38,6 @@ pub struct TwitchChat {
     tracker: SubscriptionTracker,
     lifecycle: TwitchLifecycle,
     bot: Option<Arc<TwitchBotAccount>>,
-    timing: ChatTiming,
 }
 
 pub struct TwitchChatHandle {
@@ -65,13 +64,7 @@ impl TwitchChat {
             tracker,
             lifecycle,
             bot: None,
-            timing: ChatTiming::default(),
         }
-    }
-
-    pub fn with_timing(mut self, timing: ChatTiming) -> Self {
-        self.timing = timing;
-        self
     }
 
     pub(crate) fn with_bot(mut self, bot: Option<Arc<TwitchBotAccount>>) -> Self {
@@ -80,6 +73,7 @@ impl TwitchChat {
     }
 
     pub fn start(self) -> TwitchChatHandle {
+        let shutdown_grace = self.config.timing.shutdown_grace;
         let (sess, state_rx, shutdown_tx) = session::ChatSession::new(
             self.manager,
             self.helix,
@@ -89,10 +83,10 @@ impl TwitchChat {
             self.lifecycle,
         );
         TwitchChatHandle::spawn(
-            sess.with_bot(self.bot).with_timing(self.timing),
+            sess.with_bot(self.bot),
             state_rx,
             shutdown_tx,
-            self.timing.shutdown_grace,
+            shutdown_grace,
         )
     }
 
@@ -101,6 +95,7 @@ impl TwitchChat {
         state_tx: watch::Sender<ChatSessionState>,
     ) -> TwitchChatHandle {
         let state_rx = state_tx.subscribe();
+        let shutdown_grace = self.config.timing.shutdown_grace;
         let (sess, shutdown_tx) = session::ChatSession::reporting_to(
             self.manager,
             self.helix,
@@ -111,10 +106,10 @@ impl TwitchChat {
             state_tx,
         );
         TwitchChatHandle::spawn(
-            sess.with_bot(self.bot).with_timing(self.timing),
+            sess.with_bot(self.bot),
             state_rx,
             shutdown_tx,
-            self.timing.shutdown_grace,
+            shutdown_grace,
         )
     }
 }

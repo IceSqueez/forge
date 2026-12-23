@@ -52,6 +52,7 @@ pub(crate) async fn store_at(
     store_credential_at(creds, credential_id, &stored).await
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub async fn store_credential(
     creds: &dyn CredentialsRepo,
     cred: &StoredCredential,

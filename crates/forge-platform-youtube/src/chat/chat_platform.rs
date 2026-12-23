@@ -20,7 +20,7 @@ use crate::broadcast::live_chat_id::LiveChatIdHandle;
 use crate::broadcast::lookup_wake::BroadcastLookupWake;
 use crate::chat::access_tokens::AccessTokens;
 use crate::chat::avatar_book::AvatarBook;
-use crate::chat::chat_poller::YouTubeChatPoller;
+use crate::chat::chat_poller::{ChatPollTimings, ChatPollerConfig, YouTubeChatPoller};
 use crate::chat::send_chat::{ChatSendError, YouTubeSendChat};
 use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
 
@@ -173,10 +173,13 @@ impl ChatPlatform for YouTubePlatform {
             self.api.clone(),
             token_source(Arc::clone(&self.credentials_manager)).source(),
             tx,
-            channel_id.clone(),
-            self.live_chat_id.clone(),
-            self.active_broadcast_id.clone(),
             Arc::clone(&self.ban_ledger),
+            ChatPollerConfig {
+                channel_id: channel_id.clone(),
+                live_chat_id: self.live_chat_id.clone(),
+                active_broadcast_id: self.active_broadcast_id.clone(),
+                timings: ChatPollTimings::DEFAULT,
+            },
         )
         .with_access_tokens(token_source(Arc::clone(&self.credentials_manager)))
         .with_health_reporter(health_reporter(

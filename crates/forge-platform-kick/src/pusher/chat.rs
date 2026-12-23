@@ -168,19 +168,15 @@ impl KickChat {
         slug: String,
         channel_info: Arc<ChannelInfoFetcher>,
         realtime: Arc<PusherSettingsSource>,
+        timing: PusherTiming,
     ) -> Self {
         Self {
             fetcher: channel_info,
             realtime,
             slug,
             ws_base: endpoints.base_url(KICK_CHAT_SOCKET).to_owned(),
-            timing: PusherTiming::default(),
+            timing,
         }
-    }
-
-    pub fn with_timing(mut self, timing: PusherTiming) -> Self {
-        self.timing = timing;
-        self
     }
 
     pub async fn connect(self, event_tx: mpsc::Sender<Event>) -> Result<KickChatHandle, KickError> {

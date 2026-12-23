@@ -16,7 +16,7 @@ pub const DONATELLO_POLL_INTERVAL_SECS: Setting<Tally> = Setting::new(
     Withheld,
 );
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DonatelloTiming {
     pub min_poll_interval: Duration,
     pub error_backoff_base: Duration,
@@ -42,6 +42,7 @@ impl DonatelloTiming {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DonatelloConfig {
     pub base_url: String,
+    pub timing: DonatelloTiming,
 }
 
 impl DonatelloConfig {
@@ -51,6 +52,7 @@ impl DonatelloConfig {
                 .base_url(DONATELLO_API)
                 .trim_end_matches('/')
                 .to_owned(),
+            timing: DonatelloTiming::default(),
         }
     }
 }

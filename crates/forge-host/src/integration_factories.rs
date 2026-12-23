@@ -363,6 +363,7 @@ pub(crate) fn wire_kick(
         channel_info,
         realtime,
         Arc::clone(&ban_ledger),
+        forge_platform_kick::chat::PusherTiming::default(),
     ));
     let moderation = Arc::new(forge_platform_kick::KickModeration::new(
         api.clone(),

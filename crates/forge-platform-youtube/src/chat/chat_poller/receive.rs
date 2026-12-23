@@ -41,8 +41,10 @@ pub(crate) trait Receive: Send {
     ) -> impl Future<Output = ReceiveExit> + Send;
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) struct PollingReceive;
 
+#[cfg(any(test, feature = "test-support"))]
 impl Receive for PollingReceive {
     async fn receive(
         &mut self,
@@ -98,6 +100,7 @@ impl YouTubeChatPoller {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     async fn poll_until_resolve(&self, session: &mut ChatSession<'_>) -> ReceiveExit {
         let cancel = session.cancel;
         let mut next_page_token: Option<String> = None;

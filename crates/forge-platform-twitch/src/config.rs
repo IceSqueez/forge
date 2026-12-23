@@ -19,6 +19,7 @@ impl ClientSettings {
             client_id: self.client_id.clone(),
             broadcaster,
             endpoints: self.endpoints.clone(),
+            timing: ChatTiming::default(),
         }
     }
 }
@@ -28,6 +29,7 @@ pub struct ChatSessionConfig {
     pub client_id: String,
     pub broadcaster: BroadcasterIdentity,
     pub endpoints: PlatformEndpoints,
+    pub timing: ChatTiming,
 }
 
 pub(crate) const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(15);

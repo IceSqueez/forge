@@ -18,7 +18,7 @@ pub const DEFAULT_HISTORY_LOOKBACK: Duration =
 pub const DEFAULT_WINDOW_OVERLAP: Duration =
     Duration::from_secs(WINDOW_OVERLAP_MINUTES * SECONDS_PER_MINUTE);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonobankTiming {
     pub statement_call_interval: Duration,
     pub error_backoff_base: Duration,
@@ -40,6 +40,7 @@ pub struct MonobankConfig {
     pub base_url: String,
     pub history_lookback: Duration,
     pub window_overlap: Duration,
+    pub timing: MonobankTiming,
 }
 
 impl MonobankConfig {
@@ -51,6 +52,7 @@ impl MonobankConfig {
                 .to_owned(),
             history_lookback: DEFAULT_HISTORY_LOOKBACK,
             window_overlap: DEFAULT_WINDOW_OVERLAP,
+            timing: MonobankTiming::default(),
         }
     }
 }

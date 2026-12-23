@@ -143,7 +143,11 @@ impl TwitchSignIn {
     }
 
     pub fn broadcaster_flow(&self) -> TwitchAuthFlow {
-        TwitchAuthFlow::new(self.oauth.clone(), self.helix.clone())
+        TwitchAuthFlow::new(
+            self.oauth.clone(),
+            self.helix.clone(),
+            TwitchAuthFlowConfig::default(),
+        )
     }
 }
 
@@ -164,6 +168,28 @@ impl Default for DeviceTiming {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TwitchAccountRole {
+    #[default]
+    Broadcaster,
+    Bot,
+}
+
+impl TwitchAccountRole {
+    fn scopes(self) -> &'static [&'static str] {
+        match self {
+            Self::Broadcaster => TWITCH_BROADCASTER_SCOPES,
+            Self::Bot => TWITCH_BOT_SCOPES,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TwitchAuthFlowConfig {
+    pub role: TwitchAccountRole,
+    pub timing: DeviceTiming,
+}
+
 pub struct TwitchAuthFlow {
     oauth: TwitchOAuthClient,
     helix: Gateway,
@@ -180,26 +206,15 @@ struct PendingDevice {
 }
 
 impl TwitchAuthFlow {
-    pub fn new(oauth: TwitchOAuthClient, helix: Gateway) -> Self {
+    pub fn new(oauth: TwitchOAuthClient, helix: Gateway, config: TwitchAuthFlowConfig) -> Self {
         Self {
             oauth,
             helix,
-            scopes: TWITCH_BROADCASTER_SCOPES,
+            scopes: config.role.scopes(),
             pending: None,
             poll_interval: watch::Sender::new(DEFAULT_POLL_INTERVAL),
-            timing: DeviceTiming::default(),
+            timing: config.timing,
         }
-    }
-
-    pub fn with_timing(mut self, timing: DeviceTiming) -> Self {
-        self.timing = timing;
-        self
-    }
-
-    pub(crate) fn for_bot(oauth: TwitchOAuthClient, helix: Gateway) -> Self {
-        let mut flow = Self::new(oauth, helix);
-        flow.scopes = TWITCH_BOT_SCOPES;
-        flow
     }
 
     pub async fn start(&mut self) -> Result<DeviceCodeInfo, PlatformError> {

@@ -10,7 +10,11 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+test-support = []
+
 [dev-dependencies]
+forge-platform-twitch = { path = ".", features = ["test-support"] }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 forge-storage = { path = "../forge-storage", features = ["settings-test-support"] }

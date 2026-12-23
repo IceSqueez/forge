@@ -15,7 +15,7 @@ use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
 use crate::broadcast::broadcast_check::CheckedChat;
 use crate::broadcast::live_chat_id::LiveChatIdHandle;
 use crate::chat::ban_ledger_test_support::MemoryBanLedger;
-use crate::chat::chat_poller::ChatPollTimings;
+use crate::chat::chat_poller::{ChatPollTimings, ChatPollerConfig};
 use crate::endpoints_test_support::unreachable_data_api;
 use crate::vocabulary::event_kinds;
 
@@ -331,12 +331,14 @@ fn rig() -> Rig {
         unreachable_data_api(),
         Arc::new(|| Box::pin(async { Ok("unused".to_owned()) })),
         tx,
-        "UCbroadcaster".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         MemoryBanLedger::shared(),
-    )
-    .with_timings(ChatPollTimings::DEFAULT);
+        ChatPollerConfig {
+            channel_id: "UCbroadcaster".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
+    );
     let (checked, checked_rx) = watch::channel(CheckedChat::Open {
         live_chat_id: CHAT.to_owned(),
     });

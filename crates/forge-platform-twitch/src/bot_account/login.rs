@@ -5,7 +5,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
 use super::{BotStatus, TwitchBotAccount};
-use crate::auth::{DeviceCodeInfo, TwitchAuthBundle, TwitchAuthFlow};
+use crate::auth::{
+    DeviceCodeInfo, TwitchAccountRole, TwitchAuthBundle, TwitchAuthFlow, TwitchAuthFlowConfig,
+};
 use crate::credentials::{TWITCH_BOT_CREDENTIAL_ID, load, store_at};
 
 impl From<PlatformError> for TwitchError {
@@ -22,7 +24,14 @@ impl From<PlatformError> for TwitchError {
 impl TwitchBotAccount {
     pub async fn begin_login(&self) -> Result<DeviceCodeInfo, TwitchError> {
         self.cancel_login();
-        let mut flow = TwitchAuthFlow::for_bot(self.oauth.clone(), self.helix.clone());
+        let mut flow = TwitchAuthFlow::new(
+            self.oauth.clone(),
+            self.helix.clone(),
+            TwitchAuthFlowConfig {
+                role: TwitchAccountRole::Bot,
+                ..TwitchAuthFlowConfig::default()
+            },
+        );
         let info = flow.start().await?;
         *self.pending_flow.lock().await = Some(flow);
         Ok(info)

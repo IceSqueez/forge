@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::chat_platform::EVENT_CHANNEL_CAPACITY;
+use crate::config::ChatTiming;
 use crate::test_support::MockCreds;
 use crate::test_support::bot_account::RecordingBus;
 use forge_events::EventChannel;
@@ -24,6 +25,7 @@ fn session_config(endpoints: PlatformEndpoints) -> ChatSessionConfig {
         broadcaster: crate::account::broadcaster::BroadcasterIdentity::new("bcast", "streamer")
             .unwrap(),
         endpoints,
+        timing: ChatTiming::default(),
     }
 }
 
@@ -753,6 +755,18 @@ fn session_with(
     watch::Receiver<ChatSessionState>,
     oneshot::Sender<()>,
 ) {
+    session_with_config(bus, repo, session_config(endpoints))
+}
+
+fn session_with_config(
+    bus: &Arc<EventChannel>,
+    repo: Arc<dyn forge_storage::CredentialsRepo>,
+    config: ChatSessionConfig,
+) -> (
+    ChatSession,
+    watch::Receiver<ChatSessionState>,
+    oneshot::Sender<()>,
+) {
     let manager = Arc::new(TwitchCredentialsManager::new(
         crate::test_support::unreachable_oauth_client("client"),
         repo,
@@ -760,8 +774,8 @@ fn session_with(
     let publisher: Arc<dyn EventPublisher> = bus.clone();
     ChatSession::new(
         manager,
-        helix_over(&endpoints, Arc::clone(&publisher)),
-        session_config(endpoints),
+        helix_over(&config.endpoints, Arc::clone(&publisher)),
+        config,
         publisher,
         crate::subscriptions::SubscriptionTracker::default(),
         TwitchLifecycle::new(),
@@ -1235,12 +1249,18 @@ fn spawn_session_timed(socket_url: &str, api_url: &str, timing: ChatTiming) -> R
         (crate::endpoint_surfaces::TWITCH_API, api_url),
         (crate::endpoint_surfaces::TWITCH_EVENTSUB_SOCKET, socket_url),
     ]);
-    let (session, state, shutdown) =
-        session_with(&bus, Arc::new(MockCreds::with_identity()), endpoints);
+    let (session, state, shutdown) = session_with_config(
+        &bus,
+        Arc::new(MockCreds::with_identity()),
+        ChatSessionConfig {
+            timing,
+            ..session_config(endpoints)
+        },
+    );
     RunningSession {
         bus,
         state,
-        task: tokio::spawn(session.with_timing(timing).run()),
+        task: tokio::spawn(session.run()),
         _shutdown: shutdown,
     }
 }
@@ -2133,6 +2153,14 @@ fn socket_and_api(socket_url: &str, api_url: &str) -> PlatformEndpoints {
 }
 
 fn chat_over(socket_url: &str, api_url: &str) -> (crate::chat::TwitchChat, Arc<EventChannel>) {
+    chat_over_timed(socket_url, api_url, ChatTiming::default())
+}
+
+fn chat_over_timed(
+    socket_url: &str,
+    api_url: &str,
+    timing: ChatTiming,
+) -> (crate::chat::TwitchChat, Arc<EventChannel>) {
     let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
     let manager = Arc::new(TwitchCredentialsManager::new(
         crate::test_support::unreachable_oauth_client("client"),
@@ -2142,7 +2170,10 @@ fn chat_over(socket_url: &str, api_url: &str) -> (crate::chat::TwitchChat, Arc<E
     let chat = crate::chat::TwitchChat::new(
         manager,
         helix_over(&endpoints, bus.clone()),
-        session_config(endpoints),
+        ChatSessionConfig {
+            timing,
+            ..session_config(endpoints)
+        },
         bus.clone(),
         SubscriptionTracker::default(),
         TwitchLifecycle::new(),
@@ -2223,13 +2254,16 @@ async fn shutting_down_during_the_reconnect_backoff_skips_the_rest_of_the_wait()
     const LONG_BACKOFF: Duration = Duration::from_secs(3_600);
     const HANG_GUARD: Duration = Duration::from_secs(20);
     let dead = unreachable_ws_url();
-    let (chat, bus) = chat_over(&dead, &dead.replacen("ws://", "http://", 1));
-    let chat = chat.with_timing(ChatTiming {
-        reconnect_backoff_base: LONG_BACKOFF,
-        reconnect_backoff_cap: LONG_BACKOFF,
-        shutdown_grace: LONG_BACKOFF,
-        ..ChatTiming::default()
-    });
+    let (chat, bus) = chat_over_timed(
+        &dead,
+        &dead.replacen("ws://", "http://", 1),
+        ChatTiming {
+            reconnect_backoff_base: LONG_BACKOFF,
+            reconnect_backoff_cap: LONG_BACKOFF,
+            shutdown_grace: LONG_BACKOFF,
+            ..ChatTiming::default()
+        },
+    );
     let mut events = bus.subscribe();
     let handle = chat.start();
     connection_states_until(&mut events, ConnectionState::Connecting).await;

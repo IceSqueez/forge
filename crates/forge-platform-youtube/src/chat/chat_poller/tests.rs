@@ -11,7 +11,7 @@ use crate::endpoints_test_support::{
 
 const REQUEST_FAIL_KIND: &str = "request.fail";
 use crate::api::quota_state::QuotaState;
-use crate::api::quota_state::SharedQuota;
+use crate::api::quota_state::{SharedQuota, today_pacific};
 use crate::broadcast::live_chat_id::LiveChatIdHandle;
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
@@ -102,10 +102,13 @@ fn make_poller(server: &MockServer) -> (YouTubeChatPoller, UnboundedSender<Event
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx.clone(),
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
     (poller, tx)
 }
@@ -134,10 +137,13 @@ fn make_poller_with_ledger(
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         ban_ledger,
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
     (poller, rx)
 }
@@ -186,12 +192,14 @@ fn stub_poller_with_quota(
         crate::endpoints_test_support::data_api_charging(&server.uri(), quota),
         source,
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-    )
-    .with_timings(FAST);
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: FAST,
+        },
+    );
     (poller, resolved, rx)
 }
 
@@ -574,10 +582,13 @@ async fn dedup_via_next_page_token() {
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
 
     let cancel = CancellationToken::new();
@@ -670,10 +681,13 @@ fn make_poller_with_both_handles(
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        live.clone(),
-        broadcast.clone(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: live.clone(),
+            active_broadcast_id: broadcast.clone(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
     (poller, live, broadcast, rx)
 }
@@ -716,10 +730,13 @@ async fn absent_broadcast_clears_both_handles_and_emits_nothing_when_never_live(
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        live.clone(),
-        broadcast.clone(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: live.clone(),
+            active_broadcast_id: broadcast.clone(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
 
     let cancel = CancellationToken::new();
@@ -1358,15 +1375,17 @@ async fn ended_chat_is_not_repolled_and_next_discovery_waits_for_the_cadence() {
             crate::endpoints_test_support::data_api_at(&server.uri()),
             token_source(),
             tx,
-            "UCtest".to_owned(),
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-        )
-        .with_timings(ChatPollTimings {
-            broadcast_cadence: cadence,
-            ..FAST
-        });
+            ChatPollerConfig {
+                channel_id: "UCtest".to_owned(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                timings: ChatPollTimings {
+                    broadcast_cadence: cadence,
+                    ..FAST
+                },
+            },
+        );
         let cancel = CancellationToken::new();
         let join = tokio::spawn(poller.run(cancel.clone()));
 
@@ -1409,12 +1428,14 @@ async fn a_check_naming_a_new_chat_moves_receive_there_without_another_lookup_or
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        live.clone(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-    )
-    .with_timings(FAST);
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: live.clone(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: FAST,
+        },
+    );
     let cancel = CancellationToken::new();
     let join = tokio::spawn(poller.run(cancel.clone()));
 
@@ -1445,10 +1466,13 @@ fn poller_at(api_base: String) -> YouTubeChatPoller {
         crate::endpoints_test_support::data_api_at(&api_base),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     )
 }
 
@@ -1527,10 +1551,13 @@ fn fixture_line(edit: impl FnOnce(&mut serde_json::Value)) -> Event {
         crate::endpoints_test_support::unreachable_data_api(),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
     poller
         .build_event(&raw, &mut DedupSet::bounded(DEDUP_WINDOW_SIZE))
@@ -1570,10 +1597,13 @@ fn a_text_message_publishes_exactly_the_shared_fixture_payload() {
         crate::endpoints_test_support::unreachable_data_api(),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
 
     let ev = poller
@@ -1853,13 +1883,15 @@ fn probed_poller(server: &StubServer, token: TokenOutcome, quota: SharedQuota) -
         crate::endpoints_test_support::data_api_charging(&server.uri(), quota),
         source,
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: FAST,
+        },
     )
-    .with_health_reporter(reporter)
-    .with_timings(FAST);
+    .with_health_reporter(reporter);
     ProbedPoller {
         poller,
         reports,
@@ -1962,7 +1994,7 @@ async fn each_failing_poll_step_reports_loss_on_the_third_consecutive_failure() 
         server.reply_always(BROADCASTS, broadcasts);
         server.reply_always(CHAT_MESSAGES, chat);
         let mut probed = probed_poller(&server, token, make_quota());
-        probed.poller = probed.poller.with_timings(timings);
+        probed.poller.timings = timings;
         let reports = first_reports(probed, expected.len()).await;
         assert_eq!(reports, expected, "{label}");
     }
@@ -2011,7 +2043,7 @@ async fn live_chat_ended_counts_as_a_successful_poll() {
     );
     let lost_at_call = LIVE_LOOKUP_CALLS + LOSS_THRESHOLD;
     let mut probed = probed_poller(&server, TokenOutcome::Issued, make_quota());
-    probed.poller = probed.poller.with_timings(ONE_LONG_ROUND);
+    probed.poller.timings = ONE_LONG_ROUND;
     let reports = first_reports(probed, 3).await;
     assert_eq!(
         reports,
@@ -2041,12 +2073,14 @@ async fn ids_once_broadcast_checks_reach(
         crate::endpoints_test_support::data_api_charging(&server.uri(), make_quota()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        live.clone(),
-        broadcast.clone(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-    )
-    .with_timings(FAST);
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: live.clone(),
+            active_broadcast_id: broadcast.clone(),
+            timings: FAST,
+        },
+    );
     let cancel = CancellationToken::new();
     let join = tokio::spawn(poller.run(cancel.clone()));
 
@@ -2130,17 +2164,19 @@ async fn first_chat_poll_after_a_pacific_rollover_waits_only_the_short_floor() {
         crate::endpoints_test_support::data_api_charging(&server.uri(), quota),
         token_source,
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-    )
-    .with_timings(ChatPollTimings {
-        poll_floor: Duration::from_millis(1),
-        long_interval: crate::endpoints_test_support::HANG_GUARD * 2,
-        broadcast_cadence: crate::endpoints_test_support::HANG_GUARD * 2,
-        ..FAST
-    });
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings {
+                poll_floor: Duration::from_millis(1),
+                long_interval: crate::endpoints_test_support::HANG_GUARD * 2,
+                broadcast_cadence: crate::endpoints_test_support::HANG_GUARD * 2,
+                ..FAST
+            },
+        },
+    );
     let cancel = CancellationToken::new();
     let join = tokio::spawn(poller.run(cancel.clone()));
 
@@ -2174,12 +2210,12 @@ fn cancelling_a_poll_mid_fetch_returns_quietly_without_charging_or_reporting_hea
                 server.reply_always(BROADCASTS, live_broadcast());
                 server.reply_always(held_path, StubReply::held());
                 let ProbedPoller {
-                    poller,
+                    mut poller,
                     mut reports,
                     _events,
                     ..
                 } = probed_poller(&server, TokenOutcome::Issued, quota);
-                let poller = poller.with_timings(ONE_LONG_ROUND);
+                poller.timings = ONE_LONG_ROUND;
                 let cancel = CancellationToken::new();
                 let join = tokio::spawn(poller.run(cancel.clone()));
                 forge_test_support::settle_until("the held request reached the server", || {
@@ -2229,10 +2265,13 @@ async fn a_throttle_seen_by_another_client_pauses_the_broadcast_lookup() {
         api,
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
     let throttled = sender
         .send("hi")
@@ -2305,10 +2344,13 @@ async fn only_a_403_naming_live_chat_ended_is_kept_out_of_request_fail() {
             ),
             token_source(),
             tx,
-            "UCtest".to_owned(),
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+            ChatPollerConfig {
+                channel_id: "UCtest".to_owned(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                timings: ChatPollTimings::DEFAULT,
+            },
         );
 
         let outcome = poller
@@ -2357,10 +2399,13 @@ async fn cancelling_while_the_access_token_is_being_fetched_returns_at_once() {
             crate::endpoints_test_support::data_api_at(&server.uri()),
             source,
             tx,
-            "UCtest".to_owned(),
-            LiveChatIdHandle::new(),
-            ActiveBroadcastIdHandle::new(),
             crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+            ChatPollerConfig {
+                channel_id: "UCtest".to_owned(),
+                live_chat_id: LiveChatIdHandle::new(),
+                active_broadcast_id: ActiveBroadcastIdHandle::new(),
+                timings: ChatPollTimings::DEFAULT,
+            },
         );
         let cancel = CancellationToken::new();
         let join = tokio::spawn(poller.run(cancel.clone()));
@@ -2475,13 +2520,15 @@ fn live_poller_reporting_viewers(
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings,
+        },
     )
-    .with_viewer_reports(reports_tx)
-    .with_timings(timings);
+    .with_viewer_reports(reports_tx);
     (YouTubePollerRun::start(poller, events), reports_rx)
 }
 
@@ -2604,12 +2651,14 @@ async fn a_check_reporting_the_broadcast_ended_clears_both_ids_before_the_next_l
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        live.clone(),
-        broadcast.clone(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
-    )
-    .with_timings(FAST);
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: live.clone(),
+            active_broadcast_id: broadcast.clone(),
+            timings: FAST,
+        },
+    );
     let run = YouTubePollerRun::start(poller, events);
 
     let looked_up_again = wait_until(|| server.request_count(BROADCASTS) > LIVE_LOOKUP_CALLS).await;
@@ -2629,12 +2678,14 @@ fn offline_poller(
         crate::endpoints_test_support::data_api_at(&server.uri()),
         token_source(),
         tx,
-        "UCtest".to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: "UCtest".to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings,
+        },
     )
-    .with_timings(timings)
     .with_lookup_wake(wake.clone());
     YouTubePollerRun::start(poller, events)
 }

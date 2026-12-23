@@ -2984,6 +2984,7 @@ dependencies = [
  "forge-events",
  "forge-net",
  "forge-platform-core",
+ "forge-platform-twitch",
  "forge-registry",
  "forge-storage",
  "forge-test-support",

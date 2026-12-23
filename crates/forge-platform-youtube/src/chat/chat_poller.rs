@@ -13,13 +13,13 @@ use forge_types::{
 };
 use time::OffsetDateTime;
 use tokio::sync::mpsc::UnboundedSender;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::sync::CancellationToken;
 
 use crate::api::data_api::{DataApiError, YouTubeDataApi, malformed};
 use crate::api::poll_health::{
     CONSECUTIVE_POLL_FAILURES_FOR_LOSS, PollHealthReporter, PollHealthTracker,
 };
-use crate::api::quota_state::{CHAT_POLL_COST, today_pacific};
+use crate::api::quota_state::CHAT_POLL_COST;
 use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
 use crate::broadcast::broadcast_check::{CheckFailure, CheckedChat, check_broadcast};
 use crate::broadcast::broadcast_lookup::{LookupFailure, fetch_active_broadcast};
@@ -48,7 +48,9 @@ mod wire;
 use self::broadcast_watch::BroadcastWatch;
 pub(crate) use self::fetch::{ChatMessagesResponse, FetchFailure, fetch_chat_page, page_from_body};
 use self::offline_wait::OfflineWait;
-pub(crate) use self::receive::{ChatSession, PageEffect, PollingReceive, Receive, ReceiveExit};
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use self::receive::PollingReceive;
+pub(crate) use self::receive::{ChatSession, PageEffect, Receive, ReceiveExit};
 pub(crate) use self::stream_transcode::transcode_response;
 use self::wire::*;
 
@@ -91,9 +93,18 @@ impl Default for ChatPollTimings {
     }
 }
 
+pub struct ChatPollerConfig {
+    pub channel_id: String,
+    pub live_chat_id: LiveChatIdHandle,
+    pub active_broadcast_id: ActiveBroadcastIdHandle,
+    pub timings: ChatPollTimings,
+}
+
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Default)]
 pub struct ChatPollerStop(CancellationToken);
 
+#[cfg(any(test, feature = "test-support"))]
 impl ChatPollerStop {
     pub fn new() -> Self {
         Self::default()
@@ -110,8 +121,9 @@ impl ChatPollerStop {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub struct ChatPollerStopGuard {
-    _cancels_on_drop: DropGuard,
+    _cancels_on_drop: tokio_util::sync::DropGuard,
 }
 
 struct KnownBroadcast {
@@ -140,11 +152,15 @@ impl YouTubeChatPoller {
         api: YouTubeDataApi,
         access_token_source: TokenSource,
         bus_sender: UnboundedSender<Event>,
-        channel_id: String,
-        live_chat_id: LiveChatIdHandle,
-        active_broadcast_id: ActiveBroadcastIdHandle,
         ban_ledger: Arc<dyn BanLedgerRepo>,
+        config: ChatPollerConfig,
     ) -> Self {
+        let ChatPollerConfig {
+            channel_id,
+            live_chat_id,
+            active_broadcast_id,
+            timings,
+        } = config;
         Self {
             api,
             access_tokens: access_token_source.into(),
@@ -158,17 +174,12 @@ impl YouTubeChatPoller {
             viewer_reports: None,
             avatars: None,
             lookup_wake: BroadcastLookupWake::new(),
-            timings: ChatPollTimings::DEFAULT,
+            timings,
         }
     }
 
     pub(crate) fn with_access_tokens(mut self, access_tokens: AccessTokens) -> Self {
         self.access_tokens = access_tokens;
-        self
-    }
-
-    pub fn with_timings(mut self, timings: ChatPollTimings) -> Self {
-        self.timings = timings;
         self
     }
 
@@ -200,10 +211,12 @@ impl YouTubeChatPoller {
         self
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn run_until_stopped(self, stop: ChatPollerStop) -> Result<(), PlatformError> {
         self.run(stop.0).await
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn run(self, cancel: CancellationToken) -> Result<(), PlatformError> {
         self.run_with(cancel, PollingReceive).await
     }
@@ -462,13 +475,14 @@ impl YouTubeChatPoller {
         ))
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     async fn poll_floor(&self) -> Duration {
         if self
             .api
             .quota()
             .lock()
             .await
-            .long_interval_mode(today_pacific())
+            .long_interval_mode(crate::api::quota_state::today_pacific())
         {
             self.timings.long_interval
         } else {

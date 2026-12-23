@@ -38,7 +38,7 @@ forge-obs = { path = "../../crates/forge-obs" }
 forge-overlay = { path = "../../crates/forge-overlay" }
 forge-platform-core = { path = "../../crates/forge-platform-core" }
 forge-platform-kick = { path = "../../crates/forge-platform-kick" }
-forge-platform-twitch = { path = "../../crates/forge-platform-twitch" }
+forge-platform-twitch = { path = "../../crates/forge-platform-twitch", features = ["test-support"] }
 forge-platform-youtube = { path = "../../crates/forge-platform-youtube" }
 forge-registry = { path = "../../crates/forge-registry" }
 forge-runtime = { path = "../../crates/forge-runtime" }
@@ -70,6 +70,7 @@ tokio-tungstenite = { version = "0.30" }
 rustix = { version = "1.1", features = ["process"] }
 
 [dev-dependencies]
+forge-platform-youtube = { path = "../../crates/forge-platform-youtube", features = ["test-support"] }
 forge-events = { path = "../../crates/forge-events", features = ["test-support"] }
 forge-net = { path = "../../crates/forge-net", features = ["test-support"] }
 async-trait = { version = "0.1" }

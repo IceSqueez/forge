@@ -309,3 +309,28 @@ pub(crate) fn unreachable_twitch_endpoints() -> PlatformEndpoints {
         ),
     ])
 }
+
+pub(crate) struct TestBundle {
+    pub(crate) state: crate::chat::ChatSessionState,
+    pub(crate) tracker: crate::subscriptions::SubscriptionTracker,
+    pub(crate) creds: Arc<dyn forge_storage::CredentialsRepo>,
+    pub(crate) tier: crate::account::identity::BroadcasterTier,
+    pub(crate) transport: Arc<dyn HelixTransport>,
+    pub(crate) broadcaster_id: String,
+    pub(crate) credentials_manager:
+        Option<Arc<crate::credentials_manager::TwitchCredentialsManager>>,
+}
+
+impl Default for TestBundle {
+    fn default() -> Self {
+        Self {
+            state: crate::chat::ChatSessionState::Disconnected,
+            tracker: crate::subscriptions::SubscriptionTracker::default(),
+            creds: Arc::new(MemoryCredentials::default()),
+            tier: crate::account::identity::BroadcasterTier::Standard,
+            transport: Arc::new(MockTransport::returning(Ok(serde_json::Value::Null))),
+            broadcaster_id: "1".to_owned(),
+            credentials_manager: None,
+        }
+    }
+}

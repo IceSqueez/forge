@@ -27,7 +27,7 @@ pub struct DonatelloProvider {
 
 impl DonatelloProvider {
     pub fn new(config: DonatelloConfig, creds: Arc<dyn CredentialsRepo>, gateway: Gateway) -> Self {
-        let timing = DonatelloTiming::default();
+        let timing = config.timing;
         let interval = timing.bounded_poll_interval(DEFAULT_POLL_INTERVAL);
         Self {
             poll: DonationPoll::new(DONATELLO_INTEGRATION.id, interval, health::metrics),
@@ -36,14 +36,6 @@ impl DonatelloProvider {
             creds,
             timing,
         }
-    }
-
-    pub fn with_timing(mut self, timing: DonatelloTiming) -> Self {
-        self.timing = timing;
-        let current = self.poll.status().poll_interval;
-        let interval = self.set_poll_interval(current);
-        self.poll.board().set_poll_interval(interval);
-        self
     }
 
     pub fn with_event_publisher(self, publisher: Arc<dyn EventPublisher>) -> Self {

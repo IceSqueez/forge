@@ -35,7 +35,7 @@ impl MonobankProvider {
         creds: Arc<dyn CredentialsRepo>,
         gateways: MonobankGateways,
     ) -> Self {
-        let timing = MonobankTiming::default();
+        let timing = config.timing;
         Self {
             poll: DonationPoll::new(
                 MONOBANK_INTEGRATION.id,
@@ -49,15 +49,6 @@ impl MonobankProvider {
             timing,
             progress_publisher: None,
         }
-    }
-
-    pub fn with_timing(mut self, timing: MonobankTiming) -> Self {
-        self.timing = timing;
-        self.poll.set_interval(timing.statement_call_interval);
-        self.poll
-            .board()
-            .set_poll_interval(timing.statement_call_interval);
-        self
     }
 
     pub fn with_event_publisher(mut self, publisher: Arc<dyn EventPublisher>) -> Self {

@@ -44,6 +44,7 @@ impl KickPlatform {
         channel_info: Arc<ChannelInfoFetcher>,
         realtime: Arc<PusherSettingsSource>,
         ban_ledger: Arc<dyn BanLedgerRepo>,
+        pusher_timing: PusherTiming,
     ) -> Self {
         let events = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
         Self {
@@ -55,13 +56,8 @@ impl KickPlatform {
             realtime,
             sender,
             ban_ledger,
-            pusher_timing: PusherTiming::default(),
+            pusher_timing,
         }
-    }
-
-    pub fn with_pusher_timing(mut self, timing: PusherTiming) -> Self {
-        self.pusher_timing = timing;
-        self
     }
 
     pub(crate) fn state_receiver(&self) -> watch::Receiver<ConnectionState> {
@@ -150,8 +146,8 @@ impl ChatPlatform for KickPlatform {
             creds.username,
             Arc::clone(&self.channel_info),
             Arc::clone(&self.realtime),
+            self.pusher_timing,
         )
-        .with_timing(self.pusher_timing)
         .connect_until(chat_tx, ticket.cancellation())
         .await;
         let mut handle = match connected {

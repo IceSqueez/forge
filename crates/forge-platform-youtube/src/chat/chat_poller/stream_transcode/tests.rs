@@ -11,7 +11,8 @@ use time::{Duration, OffsetDateTime};
 use super::super::fetch::page_from_body;
 use super::super::wire::item_type;
 use super::super::{
-    CHAT_ENDED_EVENT_TYPE, DEDUP_WINDOW_SIZE, DEFAULT_POLLING_INTERVAL_MS, YouTubeChatPoller,
+    CHAT_ENDED_EVENT_TYPE, ChatPollTimings, ChatPollerConfig, DEDUP_WINDOW_SIZE,
+    DEFAULT_POLLING_INTERVAL_MS, YouTubeChatPoller,
 };
 use super::*;
 use crate::broadcast::active_broadcast_id::ActiveBroadcastIdHandle;
@@ -39,10 +40,13 @@ fn mapped(item: &Value) -> Option<(String, Value)> {
         crate::endpoints_test_support::unreachable_data_api(),
         token_source(),
         tx,
-        BROADCASTER.to_owned(),
-        LiveChatIdHandle::new(),
-        ActiveBroadcastIdHandle::new(),
         MemoryBanLedger::shared(),
+        ChatPollerConfig {
+            channel_id: BROADCASTER.to_owned(),
+            live_chat_id: LiveChatIdHandle::new(),
+            active_broadcast_id: ActiveBroadcastIdHandle::new(),
+            timings: ChatPollTimings::DEFAULT,
+        },
     );
     poller
         .build_event(item, &mut DedupSet::bounded(DEDUP_WINDOW_SIZE))

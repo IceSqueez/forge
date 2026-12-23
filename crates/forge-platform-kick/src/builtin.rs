@@ -75,26 +75,6 @@ impl KickIntegrationBundle {
         rate_limiter: Arc<dyn RateLimiter>,
         viewers: &KickViewerSource,
     ) -> Arc<Self> {
-        Self::with_feeds(
-            slug,
-            user_id,
-            platform,
-            credentials_manager,
-            rate_limiter,
-            viewers.subscribe(),
-            viewers.subscribe_auth(),
-        )
-    }
-
-    pub(crate) fn with_feeds(
-        slug: String,
-        user_id: u64,
-        platform: Arc<KickPlatform>,
-        credentials_manager: Arc<KickCredentialsManager>,
-        rate_limiter: Arc<dyn RateLimiter>,
-        viewer_report_rx: watch::Receiver<ViewerReport>,
-        poller_auth_rx: watch::Receiver<PollerAuth>,
-    ) -> Arc<Self> {
         let (health_tx, _) = broadcast::channel(forge_platform_core::HEALTH_CHANNEL_CAPACITY);
         let state_rx = platform.state_receiver();
         let bundle = Arc::new(Self {
@@ -106,8 +86,8 @@ impl KickIntegrationBundle {
             platform,
             credentials_manager,
             rate_limiter,
-            viewer_report_rx,
-            poller_auth_rx,
+            viewer_report_rx: viewers.subscribe(),
+            poller_auth_rx: viewers.subscribe_auth(),
             state_rx,
             tasks: TaskOwner::new(),
         });

@@ -47,18 +47,22 @@ const EVENTSUB_METRIC: HealthMetricId = HealthMetricId::new(messages::HEALTH_EVE
 const API_CALLS_METRIC: HealthMetricId = HealthMetricId::new(messages::HEALTH_API_CALLS);
 const VIEWER_POLL_INTERVAL: Duration = Duration::from_secs(60);
 
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone)]
 pub struct BroadcasterTierWatch(watch::Receiver<BroadcasterTier>);
 
+#[cfg(any(test, feature = "test-support"))]
 impl BroadcasterTierWatch {
     pub async fn wait_for(&mut self, accepted: impl Fn(BroadcasterTier) -> bool) -> bool {
         self.0.wait_for(|tier| accepted(*tier)).await.is_ok()
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone)]
 pub struct ChatSessionWatch(watch::Receiver<ChatSessionState>);
 
+#[cfg(any(test, feature = "test-support"))]
 impl ChatSessionWatch {
     pub async fn wait_for(&mut self, accepted: impl Fn(ChatSessionState) -> bool) -> bool {
         self.0.wait_for(|state| accepted(*state)).await.is_ok()
@@ -378,10 +382,12 @@ impl TwitchIntegrationBundle {
         *self.tier.borrow()
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn tier_changes(&self) -> BroadcasterTierWatch {
         BroadcasterTierWatch(self.tier.subscribe())
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn chat_session_changes(&self) -> ChatSessionWatch {
         ChatSessionWatch(self.state_rx.clone())
     }
@@ -471,90 +477,23 @@ impl TwitchIntegrationBundle {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test(
-        login: Option<String>,
-        state_rx: watch::Receiver<ChatSessionState>,
-        tracker: SubscriptionTracker,
-        creds: Arc<dyn CredentialsRepo>,
-        tier: BroadcasterTier,
-    ) -> Arc<Self> {
-        Self::for_test_with_transport(
-            login,
-            state_rx,
-            tracker,
-            creds,
-            tier,
-            Arc::new(crate::test_support::MockTransport::returning(Ok(
-                serde_json::Value::Null,
-            ))),
-            "1",
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn for_test_with_transport(
-        login: Option<String>,
-        state_rx: watch::Receiver<ChatSessionState>,
-        tracker: SubscriptionTracker,
-        creds: Arc<dyn CredentialsRepo>,
-        tier: BroadcasterTier,
-        transport: Arc<dyn HelixTransport>,
-        broadcaster_id: &str,
-    ) -> Arc<Self> {
-        let credentials_manager = Arc::new(TwitchCredentialsManager::new(
-            crate::test_support::unreachable_oauth_client("test-client"),
-            Arc::clone(&creds),
-        ));
-        Self::for_test_over(
-            login,
-            state_rx,
+    pub(crate) fn for_test(setup: crate::test_support::TestBundle) -> Arc<Self> {
+        let crate::test_support::TestBundle {
+            state,
             tracker,
             creds,
             tier,
             transport,
             broadcaster_id,
             credentials_manager,
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn for_test_with_credentials_manager(
-        login: Option<String>,
-        state_rx: watch::Receiver<ChatSessionState>,
-        tracker: SubscriptionTracker,
-        creds: Arc<dyn CredentialsRepo>,
-        tier: BroadcasterTier,
-        credentials_manager: Arc<TwitchCredentialsManager>,
-    ) -> Arc<Self> {
-        Self::for_test_over(
-            login,
-            state_rx,
-            tracker,
-            creds,
-            tier,
-            Arc::new(crate::test_support::MockTransport::returning(Ok(
-                serde_json::Value::Null,
-            ))),
-            "1",
-            credentials_manager,
-        )
-    }
-
-    #[cfg(test)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "test constructor receives each collaborator it wires"
-    )]
-    fn for_test_over(
-        login: Option<String>,
-        state_rx: watch::Receiver<ChatSessionState>,
-        tracker: SubscriptionTracker,
-        creds: Arc<dyn CredentialsRepo>,
-        tier: BroadcasterTier,
-        transport: Arc<dyn HelixTransport>,
-        broadcaster_id: &str,
-        credentials_manager: Arc<TwitchCredentialsManager>,
-    ) -> Arc<Self> {
+        } = setup;
+        let credentials_manager = credentials_manager.unwrap_or_else(|| {
+            Arc::new(TwitchCredentialsManager::new(
+                crate::test_support::unreachable_oauth_client("test-client"),
+                Arc::clone(&creds),
+            ))
+        });
+        let (_state_tx, state_rx) = watch::channel(state);
         let (health_tx, _) = broadcast::channel(16);
         let (viewer_report_tx, _) = watch::channel(ViewerReport::Absent);
         let client = crate::config::ClientSettings {
@@ -580,7 +519,7 @@ impl TwitchIntegrationBundle {
         let status_changes = credentials_manager.credential_state().status_signal();
         Arc::new(Self {
             id: IntegrationId::new("twitch"),
-            login,
+            login: Some("streamer".to_owned()),
             platform,
             state_rx,
             health_tx,

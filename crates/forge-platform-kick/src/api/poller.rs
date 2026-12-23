@@ -44,6 +44,14 @@ impl KickViewerSource {
     pub(crate) fn subscribe_auth(&self) -> watch::Receiver<PollerAuth> {
         self.auth.clone()
     }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        reports: watch::Receiver<ViewerReport>,
+        auth: watch::Receiver<PollerAuth>,
+    ) -> Self {
+        Self { reports, auth }
+    }
 }
 
 pub struct KickPollerHandle(AbortHandle);

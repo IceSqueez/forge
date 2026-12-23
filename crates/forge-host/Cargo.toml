@@ -73,6 +73,7 @@ tracing-subscriber = { workspace = true, optional = true }
 ulid = { workspace = true }
 
 [dev-dependencies]
+forge-platform-youtube = { path = "../forge-platform-youtube", features = ["test-support"] }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-speak-queue = { path = "../forge-speak-queue", features = ["test-support"] }
 forge-host = { path = ".", features = ["test-support"] }

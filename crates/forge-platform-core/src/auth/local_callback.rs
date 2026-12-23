@@ -671,27 +671,70 @@ mod tests {
         assert_eq!(code.code.expose(), "real");
     }
 
+    fn callback_request(query: &str) -> Vec<u8> {
+        format!("GET /oauth/callback?{query} HTTP/1.1\r\n\r\n").into_bytes()
+    }
+
     #[tokio::test]
-    async fn a_callback_with_the_wrong_state_ends_the_wait_with_an_auth_error() {
-        let driver = LocalCallbackDriver::bind(None).await.unwrap();
-        let port = port_of(&driver);
-        let waiting = tokio::spawn(driver.await_callback(HANG_GUARD));
+    async fn a_callback_without_the_expected_state_gets_400_and_the_real_callback_still_completes()
+    {
+        for forged_query in [
+            "code=forged&state=forged",
+            "code=forged",
+            "error=x",
+            "error=x&state=forged",
+        ] {
+            let driver = LocalCallbackDriver::bind(None).await.unwrap();
+            let port = port_of(&driver);
+            let state = driver.state().to_owned();
+            let waiting = tokio::spawn(driver.await_callback(HANG_GUARD));
 
-        let response = send(
-            port,
-            b"GET /oauth/callback?code=real&state=forged HTTP/1.1\r\n\r\n",
-        )
-        .await;
+            let forged = send(port, &callback_request(forged_query)).await;
+            let real = send(port, &callback_request(&format!("code=real&state={state}"))).await;
 
-        let result = waiting.await.unwrap();
-        assert!(
-            response.starts_with("HTTP/1.1 400 Bad Request"),
-            "{response}"
-        );
-        assert!(
-            matches!(result, Err(PlatformError::Auth { ref reason }) if reason.contains("state mismatch")),
-            "{result:?}"
-        );
+            let result = waiting.await.unwrap();
+            assert!(
+                forged.starts_with("HTTP/1.1 400 Bad Request"),
+                "{forged_query}: {forged}"
+            );
+            assert!(
+                real.starts_with("HTTP/1.1 200 OK"),
+                "{forged_query}: {real}"
+            );
+            assert!(
+                matches!(result, Ok(ref code) if code.code.expose() == "real"),
+                "{forged_query}: {result:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_callback_with_the_expected_state_but_no_code_ends_the_wait_with_its_reason() {
+        for (query_without_state, reason_text) in [
+            ("error=access_denied", "authorization denied: access_denied"),
+            ("", "code parameter missing"),
+        ] {
+            let driver = LocalCallbackDriver::bind(None).await.unwrap();
+            let port = port_of(&driver);
+            let state = driver.state().to_owned();
+            let waiting = tokio::spawn(driver.await_callback(HANG_GUARD));
+
+            let response = send(
+                port,
+                &callback_request(&format!("{query_without_state}&state={state}")),
+            )
+            .await;
+
+            let result = waiting.await.unwrap();
+            assert!(
+                response.starts_with("HTTP/1.1 400 Bad Request"),
+                "{reason_text}: {response}"
+            );
+            assert!(
+                matches!(result, Err(PlatformError::Auth { ref reason }) if reason.contains(reason_text)),
+                "{reason_text}: {result:?}"
+            );
+        }
     }
 
     #[tokio::test]

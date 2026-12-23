@@ -147,6 +147,8 @@ mod tests {
 
     use super::{EXIT_SUPERVISOR_ERROR, StoredSchemaVersion, supervisor_exit_code};
     use crate::EXIT_USAGE_ERROR;
+    use forge_storage_sqlite::SqliteDatabaseFileSchema;
+    use std::sync::Arc;
 
     const TEST_KEY: [u8; 32] = [0x5a; 32];
 
@@ -193,7 +195,8 @@ mod tests {
                 std::fs::write(dir.path().join(DATABASE_FILE_NAME), bytes).unwrap();
             }
             assert_eq!(
-                StoredSchemaVersion.current_schema_version(dir.path()),
+                StoredSchemaVersion(Arc::new(SqliteDatabaseFileSchema))
+                    .current_schema_version(dir.path()),
                 None,
                 "for {contents:?}"
             );
@@ -219,7 +222,8 @@ mod tests {
             });
 
         assert_eq!(
-            StoredSchemaVersion.current_schema_version(dir.path()),
+            StoredSchemaVersion(Arc::new(SqliteDatabaseFileSchema))
+                .current_schema_version(dir.path()),
             Some(EXPECTED_SCHEMA_VERSION)
         );
     }

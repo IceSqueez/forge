@@ -35,7 +35,7 @@ fn serverless_console(
 ) -> Entity<ServerConsoleView> {
     let (backend, _writes) = test_backend();
     cx.update(|cx| {
-        crate::tools::overlay_link_token::publish(forge_types::Secret::new(OVERLAY_TOKEN), cx)
+        crate::tools::server_link_token::publish(forge_types::Secret::new(OVERLAY_TOKEN), cx)
     });
     cx.new(|cx| {
         ServerConsoleView::new(
@@ -298,7 +298,7 @@ fn the_browser_source_url_follows_a_regenerated_overlay_token(cx: &mut TestAppCo
     });
 
     cx.update(|cx| {
-        crate::tools::overlay_link_token::publish(forge_types::Secret::new(ROTATED_TOKEN), cx)
+        crate::tools::server_link_token::publish(forge_types::Secret::new(ROTATED_TOKEN), cx)
     });
     cx.run_until_parked();
 

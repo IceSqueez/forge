@@ -768,7 +768,6 @@ mod tests {
         Limit, PerViewerChoice, SettingsStorageView, parse_history_retention_days, parse_limit,
         parse_per_viewer_limit, parse_retention_days, per_viewer_choice,
     };
-    use crate::audience::home_stats::HomeStats;
     use crate::data_flows::backup_schedule::tests::{
         ScheduleRig, key_for, schedule_rig, unattended_seeds,
     };
@@ -1226,8 +1225,7 @@ mod tests {
         let services = schedule.world.services.clone();
         let data_dir = schedule.world.data_dir();
         let flows = cx.update(|cx| {
-            let stats = cx.new(|_| HomeStats::new());
-            let flows = cx.new(|cx| TransferFlows::new(stats, services, data_dir, cx));
+            let flows = cx.new(|cx| TransferFlows::new(services, data_dir, cx));
             cx.set_global(TransferRoute(flows.clone()));
             flows
         });

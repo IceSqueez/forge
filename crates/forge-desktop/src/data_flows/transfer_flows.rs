@@ -386,10 +386,9 @@ mod tests {
             drop(stopped);
             detached
         };
-        let stats = cx.new(|_| HomeStats::new());
         let data_dir = world.data_dir();
         let pack = services.clone();
-        let flows = cx.new(|cx| TransferFlows::new(stats, pack, data_dir, cx));
+        let flows = cx.new(|cx| TransferFlows::new(pack, data_dir, cx));
         Rig {
             rt,
             world,
@@ -589,8 +588,8 @@ mod tests {
         cx.update(|cx| cx.set_global(TransferRoute(rig.flows.clone())));
         let stats = cx.new(|_| HomeStats::new());
         let event_loss = cx.new(|_| EventLoss::new());
-        let services = rig.services.clone();
-        let home = cx.new(|cx| HomeView::new(stats, event_loss, services, cx));
+        let port = cx.update(|cx| TransferFlows::port(&rig.flows, cx));
+        let home = cx.new(|cx| HomeView::new(stats, event_loss, Some(port), cx));
         let queue = queue_named("Alerts");
         let action = seed_queued_action(&rig.rt, &rig.world, "Greeter", &queue);
         let pack_bundle = export_pack(&rig.rt, &rig.world, &[action]);
@@ -636,12 +635,11 @@ mod tests {
             clock: Arc::new(SystemBackupClock),
         };
         let scheduled = rig.rt.block_on(async { spawn_scheduled_backups(parts) });
-        let stats = cx.new(|_| HomeStats::new());
         let pack = rig.services.clone();
         let data_dir = rig.world.data_dir();
         let (shared, handle) = (exclusivity.clone(), scheduled.clone());
         rig.flows = cx.new(|cx| {
-            TransferFlows::new(stats, pack, data_dir, cx).with_shared_exclusivity(shared, handle)
+            TransferFlows::new(pack, data_dir, cx).with_shared_exclusivity(shared, handle)
         });
         (
             rig,
@@ -856,11 +854,10 @@ mod tests {
         let schedule = rig
             .rt
             .block_on(async { crate::test_support::gated_running_schedule() });
-        let stats = cx.new(|_| HomeStats::new());
         let (pack, data_dir) = (rig.services.clone(), rig.world.data_dir());
         let handle = schedule.handle.clone();
         let flows = cx.new(|cx| {
-            TransferFlows::new(stats, pack, data_dir, cx)
+            TransferFlows::new(pack, data_dir, cx)
                 .with_shared_exclusivity(TransferExclusivity::new(), handle)
                 .watching_scheduled(cx)
         });

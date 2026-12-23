@@ -106,6 +106,7 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
                 overlay_samples: Arc::new(crate::test_support::NeutralOverlaySamples),
                 scheduler,
                 scripts: Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
+                database_schema: Arc::new(forge_storage_sqlite::SqliteDatabaseFileSchema),
                 rt_handle: rt.handle().clone(),
             },
             dir,

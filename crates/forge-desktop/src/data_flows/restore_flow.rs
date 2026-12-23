@@ -381,7 +381,13 @@ mod tests {
         let data = TempDir::new().unwrap();
         let handle = rt.handle().clone();
         let data_dir = data.path().to_path_buf();
-        let flow = cx.new(|_| RestoreFlow::new(handle, data_dir));
+        let flow = cx.new(|_| {
+            RestoreFlow::new(
+                handle,
+                data_dir,
+                Arc::new(forge_storage_sqlite::SqliteDatabaseFileSchema),
+            )
+        });
         Harness { flow, data, rt }
     }
 

@@ -439,22 +439,19 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::test_support::pack_flow::pack_world;
     use crate::test_support::{
         click_outside_the_list, install_presentation, open_under_root, runtime, settle_focus,
     };
 
     fn home<'a>(
         cx: &'a mut TestAppContext,
-        rt: &tokio::runtime::Runtime,
+        _rt: &tokio::runtime::Runtime,
     ) -> (Entity<HomeView>, &'a mut VisualTestContext) {
         install_presentation(cx);
-        let world = pack_world(rt);
-        let pack = world.with_runtime(rt);
         let (view, vcx) = open_under_root(cx, |cx| {
             let stats = cx.new(|_| HomeStats::new());
             let loss = cx.new(|_| EventLoss::new());
-            cx.new(|cx| HomeView::new(stats, loss, pack, cx))
+            cx.new(|cx| HomeView::new(stats, loss, None, cx))
         });
         settle_focus(vcx);
         (view, vcx)

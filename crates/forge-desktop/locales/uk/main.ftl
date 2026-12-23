@@ -1417,6 +1417,8 @@ tts_breadcrumb_tts = Text-to-Speech
 tts_dash_pause_btn = Пауза черги
 tts_dash_resume_btn = Продовжити
 tts_dash_skip_btn = Пропустити
+tts_dash_replay_btn = Повторити останнє
+tts_dash_replay_tooltip = Озвучити останнє завершене повідомлення ще раз
 tts_dash_stop_all_btn = Зупинити все
 tts_dash_voice_gate_held = Утримано голосовим гейтом
 tts_dash_stop_all_confirm_name = Зупинити всю озвучку
@@ -1503,6 +1505,8 @@ tts_engines_param_volume = Гучність
 
 tts_engines_voices_header_prefix = ГОЛОСИ
 tts_engines_voices_available = доступно: { $count }
+tts_engines_voices_refresh = Оновити голоси
+tts_engines_voices_refresh_tooltip = Запитати в кожного рушія його поточний список голосів
 tts_engines_voices_empty = Голосів не знайдено
 tts_engines_voices_search_placeholder = Пошук за назвою
 tts_engines_voices_all_languages = Усі мови

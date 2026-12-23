@@ -17,9 +17,9 @@ use forge_components::FONT_XS;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, ConfirmTone, DRAG_SOURCE_OPACITY, Density, FONT_SM,
     FONT_XXS, ForgePalette, Icon, InputEvent, KeyActivated, Radius, ResizeEdge, ResizeRange,
-    Spacing, TextInput, badge, card, chip, confirm_modal, empty_state, fmt_clock, hash_accent,
-    icon, install_resize, overlay, radius, scaled, section_label, slider, spacing, status_dot,
-    tooltip_builder, tr, with_alpha,
+    Spacing, TextInput, badge, card, chip, confirm_modal, empty_state, fmt_clock,
+    ghost_button_with_icon, hash_accent, icon, install_resize, overlay, radius, scaled,
+    section_label, slider, spacing, status_dot, tooltip_builder, tr, with_alpha,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -287,6 +287,10 @@ impl TtsDashboardView {
         self.dispatch(SpeakCommand::Skip);
     }
 
+    fn replay_last(&mut self, _cx: &mut Context<Self>) {
+        self.dispatch(SpeakCommand::Replay);
+    }
+
     fn play_now(&mut self, request_id: RequestId, _cx: &mut Context<Self>) {
         self.dispatch(SpeakCommand::PlayNow(request_id));
     }
@@ -370,6 +374,7 @@ impl Render for TtsDashboardView {
 
         let manual_paused = self.speak_state.read(cx).manual_paused();
         let gate_held = self.speak_state.read(cx).gate_held();
+        let replay_ready = self.speak_state.read(cx).replay_ready();
         let now = self.speak_state.read(cx).now_speaking_snapshot();
         let queue = self.speak_state.read(cx).queue_snapshot();
         let stats = self.speak_state.read(cx).stats_snapshot();
@@ -388,7 +393,8 @@ impl Render for TtsDashboardView {
             .as_ref()
             .and_then(|ns| resolve_now_voice(&ns.engine_id, &ns.voice_id, &voices));
 
-        let control_strip = self.control_strip(manual_paused, gate_held, &palette, cx);
+        let control_strip =
+            self.control_strip(manual_paused, gate_held, replay_ready, &palette, cx);
         let now_speaking = now_speaking_panel(
             now.as_deref(),
             now_voice,

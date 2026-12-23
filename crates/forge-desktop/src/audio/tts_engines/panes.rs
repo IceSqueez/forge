@@ -466,12 +466,34 @@ impl TtsEnginesView {
             ))
             .child(
                 div()
-                    .text_size(FONT_XXS)
-                    .text_color(palette.text_faint)
-                    .child(tr!(
-                        "tts_engines_voices_available",
-                        count = i64::try_from(voices.engine_total).unwrap_or(i64::MAX)
-                    )),
+                    .flex()
+                    .items_center()
+                    .gap(spacing(Spacing::Sm, density))
+                    .child(
+                        div()
+                            .text_size(FONT_XXS)
+                            .text_color(palette.text_faint)
+                            .child(tr!(
+                                "tts_engines_voices_available",
+                                count = i64::try_from(voices.engine_total).unwrap_or(i64::MAX)
+                            )),
+                    )
+                    .child(
+                        ghost_button_with_icon(
+                            Icon::Refresh,
+                            tr!("tts_engines_voices_refresh"),
+                            palette,
+                        )
+                        .density(density)
+                        .text_size(FONT_XXS)
+                        .glyph_size(FONT_XXS)
+                        .tooltip(tr!("tts_engines_voices_refresh_tooltip"))
+                        .busy(self.refreshing_voices)
+                        .on_click(
+                            "tts-engines-refresh-voices",
+                            cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_voices(cx)),
+                        ),
+                    ),
             );
 
         let filters =

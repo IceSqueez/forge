@@ -98,6 +98,7 @@ pub enum SpeakCommand {
     RemoveAlias(AliasId),
     ReplaceAliases(Vec<VoiceAlias>),
     RefreshVoiceCatalog,
+    AwaitVoiceCatalogSettled(tokio::sync::oneshot::Sender<()>),
     RegisterEngine(EngineRegistration),
     SetEngineEnabled(EngineId, bool),
     VoiceGateActivated,
@@ -172,6 +173,7 @@ pub enum SpeakEvent {
     VoiceGateReleased,
     Cleared,
     VoiceCatalogChanged,
+    ReplayReady,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -263,6 +265,14 @@ impl SpeakQueueHandle {
 
     pub async fn send(&self, cmd: SpeakCommand) -> Result<(), SpeakError> {
         self.tx.send(cmd).await.map_err(|_| SpeakError::ActorGone)
+    }
+
+    pub async fn refresh_voice_catalog(&self) -> Result<(), SpeakError> {
+        let (settled_tx, settled_rx) = tokio::sync::oneshot::channel();
+        self.send(SpeakCommand::RefreshVoiceCatalog).await?;
+        self.send(SpeakCommand::AwaitVoiceCatalogSettled(settled_tx))
+            .await?;
+        settled_rx.await.map_err(|_| SpeakError::ActorGone)
     }
 
     pub fn install_targeted_legs(&self, factory: Arc<dyn TargetedSinkFactory>) {

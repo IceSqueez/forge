@@ -9,6 +9,7 @@ impl TtsDashboardView {
         &self,
         manual_paused: bool,
         gate_held: bool,
+        replay_ready: bool,
         palette: &ForgePalette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -26,6 +27,17 @@ impl TtsDashboardView {
             density,
             cx,
         );
+        let replay_btn = ghost_button_with_icon(Icon::Repeat, tr!("tts_dash_replay_btn"), palette)
+            .padding(scaled(BTN_PAD_V, density), scaled(GHOST_BTN_PAD_H, density))
+            .gap(scaled(BTN_GAP, density))
+            .glyph_size(STRIP_BTN_GLYPH)
+            .text_size(BTN_FONT)
+            .tooltip(tr!("tts_dash_replay_tooltip"))
+            .disabled(!replay_ready)
+            .on_click(
+                "tts-replay",
+                cx.listener(|this, _: &ClickEvent, _, cx| this.replay_last(cx)),
+            );
         let stop_btn = self.ghost_strip_button(
             "tts-stop",
             Icon::PlayerStop,
@@ -62,6 +74,7 @@ impl TtsDashboardView {
             .gap(scaled(STRIP_GAP, density))
             .child(pause_btn)
             .child(skip_btn)
+            .child(replay_btn)
             .child(stop_btn)
             .child(strip_divider(palette, density))
             .child(volume_row)

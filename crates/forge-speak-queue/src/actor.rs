@@ -438,6 +438,7 @@ struct QueueActor {
     synth_tx: tokio::sync::mpsc::Sender<SynthTaskResult>,
     catalog_tx: tokio::sync::mpsc::Sender<CatalogUpdate>,
     catalog: VoiceCatalogState,
+    catalog_waiters: Vec<tokio::sync::oneshot::Sender<()>>,
     task_deps: SynthTaskDeps,
     language_aware: bool,
     detector_builds: DetectorBuilds,
@@ -511,6 +512,7 @@ impl QueueActor {
             synth_tx,
             catalog_tx,
             catalog,
+            catalog_waiters: Vec::new(),
             task_deps,
             language_aware,
             detector_builds,
@@ -754,6 +756,7 @@ impl QueueActor {
                 self.emitter().outcome(&clip.request, Outcome::Finished);
                 if !self.is_voice_preview(&clip.request_id) {
                     self.last_successful = Some(clip.request);
+                    self.emitter().feed(SpeakEvent::ReplayReady);
                 }
             }
             Err(e) => {
@@ -968,6 +971,11 @@ impl QueueActor {
                 let disabled = self.handles.disabled_engines.load();
                 self.rebuild_catalog(&disabled);
             }
+            SpeakCommand::AwaitVoiceCatalogSettled(settled_tx) => {
+                self.catalog_waiters.retain(|waiter| !waiter.is_closed());
+                self.catalog_waiters.push(settled_tx);
+                self.release_catalog_waiters();
+            }
             SpeakCommand::RegisterEngine(registration) => {
                 update_registry(&self.deps.registry, |registry| {
                     registry.register(registration.0);
@@ -1045,6 +1053,19 @@ impl QueueActor {
         }
         self.task_deps.voice_catalog = merged;
         self.emitter().feed(SpeakEvent::VoiceCatalogChanged);
+        self.release_catalog_waiters();
+    }
+
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a caller that stopped waiting needs no answer"
+    )]
+    fn release_catalog_waiters(&mut self) {
+        if self.catalog.listing_done() {
+            for waiter in self.catalog_waiters.drain(..) {
+                let _ = waiter.send(());
+            }
+        }
     }
 
     fn admit_request(&mut self, request: SpeakRequest) {

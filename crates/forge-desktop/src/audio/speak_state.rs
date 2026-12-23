@@ -47,6 +47,7 @@ pub(crate) struct SpeakState {
     stats: SessionStats,
     last_drop: Option<UserText>,
     voice_catalog_revision: u64,
+    replay_ready: bool,
 }
 
 impl SpeakState {
@@ -56,6 +57,10 @@ impl SpeakState {
 
     pub(crate) fn voice_catalog_revision(&self) -> u64 {
         self.voice_catalog_revision
+    }
+
+    pub(crate) fn replay_ready(&self) -> bool {
+        self.replay_ready
     }
 
     pub(crate) fn last_drop(&self) -> Option<&UserText> {
@@ -148,6 +153,7 @@ impl SpeakState {
                 self.voice_catalog_revision = self.voice_catalog_revision.wrapping_add(1);
                 true
             }
+            SpeakEvent::ReplayReady => replace_flag(&mut self.replay_ready, true),
         }
     }
 

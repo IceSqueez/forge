@@ -14,8 +14,8 @@ use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BORDER_THIN, DISABLED_OPACITY, Density, FONT_MD, FONT_XS, FONT_XXS,
     ForgePalette, Icon, InputEvent, KeyActivated, PushToast, Radius, Spacing, TextArea, ToastKind,
-    avatar_tile, card, empty_state, error_row_with_retry, hash_accent, icon, radius, section_label,
-    slider, spacing, status_dot, toggle, tr,
+    avatar_tile, card, empty_state, error_row_with_retry, ghost_button_with_icon, hash_accent,
+    icon, radius, section_label, slider, spacing, status_dot, toggle, tr,
 };
 use forge_speak_queue::{SpeakCommand, SpeakQueueHandle};
 use forge_speech_types::SynthesisDefaults;
@@ -94,6 +94,7 @@ pub(crate) struct TtsEnginesView {
     test_text_load: Loadable<()>,
     test_text_debounce: Debounced,
     voices: VoiceBrowser,
+    refreshing_voices: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -153,6 +154,7 @@ impl TtsEnginesView {
             test_text_load: Loadable::Loading,
             test_text_debounce: Debounced::new(SLIDER_PERSIST_DEBOUNCE),
             voices,
+            refreshing_voices: false,
             _subs: vec![sub, test_text_sub, voice_search_sub],
         };
         view.load_disabled(cx);
@@ -466,6 +468,31 @@ impl TtsEnginesView {
                 .and_then(|id| self.engines.iter().position(|engine| engine.id == id))
                 .map_or(Selection::None, Selection::Engine);
         }
+        cx.notify();
+    }
+
+    fn refresh_voices(&mut self, cx: &mut Context<Self>) {
+        if self.refreshing_voices {
+            return;
+        }
+        let Some(handle) = self.speak.clone() else {
+            cx.push_toast(ToastKind::Error, tr!("tts_dashboard_queue_unavailable"));
+            return;
+        };
+        self.refreshing_voices = true;
+        async_bridge::run_async(
+            &self.rt_handle,
+            async move { handle.refresh_voice_catalog().await },
+            |this, result, cx| {
+                this.refreshing_voices = false;
+                if let Err(error) = result {
+                    tracing::warn!(%error, "voice catalog refresh failed");
+                    cx.push_toast(ToastKind::Error, tr!("tts_dashboard_queue_unavailable"));
+                }
+                cx.notify();
+            },
+            cx,
+        );
         cx.notify();
     }
 

@@ -1381,6 +1381,8 @@ tts_breadcrumb_tts = Text-to-Speech
 tts_dash_pause_btn = Pause queue
 tts_dash_resume_btn = Resume
 tts_dash_skip_btn = Skip
+tts_dash_replay_btn = Replay last
+tts_dash_replay_tooltip = Speak the last finished message again
 tts_dash_stop_all_btn = Stop all
 tts_dash_voice_gate_held = Held by voice gate
 tts_dash_stop_all_confirm_name = Stop all TTS
@@ -1464,6 +1466,8 @@ tts_engines_param_volume = Volume
 
 tts_engines_voices_header_prefix = VOICES
 tts_engines_voices_available = { $count } available
+tts_engines_voices_refresh = Refresh voices
+tts_engines_voices_refresh_tooltip = Ask every engine for its current voice list
 tts_engines_voices_empty = No voices found
 tts_engines_voices_search_placeholder = Search by name
 tts_engines_voices_all_languages = All languages

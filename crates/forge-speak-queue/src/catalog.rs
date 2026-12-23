@@ -23,6 +23,7 @@ pub(crate) struct VoiceCatalogState {
     tasks: TaskOwner,
     generation: u64,
     expected: HashSet<EngineId>,
+    listing: HashSet<EngineId>,
     settled: HashMap<EngineId, Vec<TtsVoice>>,
     startup_complete: bool,
 }
@@ -33,6 +34,7 @@ impl VoiceCatalogState {
             tasks,
             generation: 0,
             expected: HashSet::new(),
+            listing: HashSet::new(),
             settled: HashMap::new(),
             startup_complete: false,
         }
@@ -55,6 +57,7 @@ impl VoiceCatalogState {
             .iter()
             .map(|(engine_id, _)| engine_id.clone())
             .collect();
+        self.listing = self.expected.clone();
         let expected = &self.expected;
         self.settled
             .retain(|engine_id, _| expected.contains(engine_id));
@@ -69,6 +72,7 @@ impl VoiceCatalogState {
         if update.generation != self.generation || !self.expected.contains(&update.engine_id) {
             return None;
         }
+        self.listing.remove(&update.engine_id);
         match update.voices {
             Some(voices) => {
                 self.settled.insert(update.engine_id, voices);
@@ -89,6 +93,10 @@ impl VoiceCatalogState {
         request.engine_override.as_ref().is_some_and(settled)
             || alias_engine.is_some_and(settled)
             || self.all_settled()
+    }
+
+    pub(crate) fn listing_done(&self) -> bool {
+        self.listing.is_empty()
     }
 
     fn all_settled(&self) -> bool {

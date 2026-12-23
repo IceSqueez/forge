@@ -16,7 +16,7 @@ use super::{
     AREA_FIELD_H, CODE_FIELD_ROWS, ChoiceDependency, ChoiceSupport, ConfigField, EntryPolicy,
     FieldCapabilities, FieldConfig, FoldContext, INTEGER_PLACEHOLDER, InputFlavor, VAR_PLACEHOLDER,
 };
-use crate::automation::amount_scale::{AmountScale, AmountSeed};
+use crate::shared::amount_scale::{AmountScale, AmountSeed};
 use crate::shared::config_field_label::field_placeholder;
 use crate::shared::option_choices::ChoiceOption;
 use crate::shared::option_labels::option_label;

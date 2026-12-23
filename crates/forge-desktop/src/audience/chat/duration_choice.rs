@@ -1,6 +1,6 @@
 use super::moderation::ChatModeration;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
-use crate::integrations::integration_catalog::platform_display_name;
+use crate::shared::integration_names::platform_display_name;
 use forge_components::{
     DurationPick, ForgePalette, anchored_popover, duration_picker, fmt_duration, tr,
 };

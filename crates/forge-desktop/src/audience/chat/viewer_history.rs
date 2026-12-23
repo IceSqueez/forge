@@ -19,7 +19,7 @@ use super::log_export::body_export_text;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage};
 use crate::audience::chat_viewer_messages::{ViewerMessages, stored_author};
-use crate::integrations::integration_catalog::platform_display_name;
+use crate::shared::integration_names::platform_display_name;
 
 const HISTORY_PAGE_SIZE: usize = 100;
 const HISTORY_PREFETCH_ROWS: usize = 25;

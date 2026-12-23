@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 
 use crate::app::runtime_event;
 use crate::audience::chat_drawer::DASH;
-use crate::integrations::integration_catalog::platform_display_name;
+use crate::shared::integration_names::platform_display_name;
 
 pub(crate) fn changed_platforms(events: &[Event]) -> Vec<PlatformId> {
     let mut platforms = Vec::new();

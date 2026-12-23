@@ -17,8 +17,8 @@ use gpui::{
 use crate::integrations::hub_crumb::hub_crumb;
 use crate::integrations::integration_disabled::{disclaimer_block, hero_card};
 use crate::integrations::integration_lifecycle::{CardStatus, IntegrationLifecycle};
-use crate::integrations::integration_switch::integration_name;
 use crate::integrations::integrations_hub::card_status_badge;
+use crate::shared::integration_names::integration_name;
 use crate::ui_base::async_bridge;
 use crate::ui_base::navigation::NavRequested;
 use crate::ui_base::navigation::Screen;

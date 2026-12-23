@@ -18,7 +18,7 @@ use gpui::{
 };
 
 use crate::data_flows::pack_services::{PackServices, PackSource};
-use crate::integrations::integration_switch::integration_name;
+use crate::shared::integration_names::integration_name;
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, Generation, Loadable};
 

@@ -27,7 +27,8 @@ use crate::automation::combo_conflict::{
     Claimant, ComboHolder, ComboHolders, ConflictChoices, conflict_prompt,
 };
 use crate::automation::hotkey_action_modal::keycaps;
-use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch, integration_name};
+use crate::integrations::integration_switch::{IntegrationSwitch, SwitchWatch};
+use crate::shared::integration_names::integration_name;
 use crate::ui_base::async_bridge;
 use forge_soundboard::SoundCategory;
 

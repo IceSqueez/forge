@@ -14,9 +14,9 @@ use super::send_plan::{
 };
 use crate::audience::chat_input_bar::{InputBar, InputBarEvent, InputBarSwitch};
 use crate::audience::home_stats::HomeStats;
-use crate::integrations::integration_catalog::platform_display_name;
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
+use crate::shared::integration_names::platform_display_name;
 use forge_components::PushToast;
 
 const BOT_SWITCH_OPTION: usize = 1;

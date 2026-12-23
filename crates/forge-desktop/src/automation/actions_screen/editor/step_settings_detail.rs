@@ -5,7 +5,7 @@ use forge_registry::{FormField, SubActionRunner};
 use forge_types::{SubActionConfig, Variant};
 
 use super::step_presentation::option_label_detail;
-use crate::automation::amount_scale::AmountScale;
+use crate::shared::amount_scale::AmountScale;
 use crate::shared::config_field_label::form_field_label;
 use crate::shared::config_form::{dependent_options_key, read_text};
 use crate::shared::config_text::{editable_line, shown_one_based};

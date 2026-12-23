@@ -1,6 +1,5 @@
 pub(crate) mod action_picker;
 pub(crate) mod actions_screen;
-pub(crate) mod amount_scale;
 mod app_shortcut_modal;
 mod chord_capture;
 pub(crate) mod combo_capture;

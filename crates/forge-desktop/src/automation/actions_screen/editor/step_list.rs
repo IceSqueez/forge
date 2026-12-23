@@ -3,7 +3,7 @@ use super::step_presentation::variable_text;
 use super::*;
 use crate::automation::actions_screen::config_problem_text::config_problem_text;
 use crate::integrations::integration_switch::ClosedGate;
-use crate::integrations::integration_switch::integration_name;
+use crate::shared::integration_names::integration_name;
 use crate::shared::user_text::resolve_user_text;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::{

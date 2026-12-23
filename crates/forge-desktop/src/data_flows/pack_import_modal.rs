@@ -14,7 +14,7 @@ use gpui::{
     Window, div, prelude::*, px, relative,
 };
 
-use crate::integrations::integration_switch::integration_name;
+use crate::shared::integration_names::integration_name;
 use crate::shared::kind_copy::listed_step_name;
 
 const PREVIEW_H: Rems = design_rems(440.0);

@@ -7,7 +7,7 @@ use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*}
 
 use super::fold::read_text;
 use super::{ConfigField, FieldConfig, collect_field_values};
-use crate::integrations::donation_services::donation_provider_options;
+use crate::shared::donation_provider_choices::donation_provider_options;
 use crate::shared::option_choices::{ChoiceOption, ChoiceOptions, names_integration_data};
 
 pub(crate) fn choice_entries<'a>(

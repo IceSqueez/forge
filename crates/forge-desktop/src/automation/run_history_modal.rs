@@ -1,5 +1,5 @@
 use crate::automation::actions_screen::parse_variable_segments;
-use crate::integrations::integration_switch::integration_name;
+use crate::shared::integration_names::integration_name;
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::{ResolvedText, resolve_user_text};
 use crate::ui_base::async_bridge::Loadable;

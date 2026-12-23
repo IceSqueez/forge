@@ -17,9 +17,9 @@ use super::row_keys::BanCursor;
 use crate::audience::chat::ban_labels::{
     banned_at_label, expiry_label, optional_label, refusal_label, unavailable_label,
 };
-use crate::integrations::integration_catalog::platform_display_name;
 use crate::integrations::integration_disabled::disclaimer_line;
 use crate::integrations::platform_visuals::platform_color;
+use crate::shared::integration_names::platform_display_name;
 
 const GROUP_DOT: Rems = design_rems(6.0);
 const ROW_HEIGHT: Pixels = px(38.0);

@@ -11,7 +11,7 @@ use forge_components::{
 };
 use forge_registry::{CodeKind, CodeLanguage};
 
-use crate::automation::amount_scale::AmountScale;
+use crate::shared::amount_scale::AmountScale;
 
 use crate::shared::option_choices::ChoiceOption;
 use forge_types::Variant;

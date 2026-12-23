@@ -5,10 +5,11 @@ use forge_components::{ForgePalette, integration_inactive_badge, tr};
 use forge_events::DONATION_RECEIVED_KIND;
 use forge_platform_core::IntegrationCategory;
 use forge_types::IntegrationId;
-use gpui::{App, Context, Entity, IntoElement, SharedString, Subscription};
+use gpui::{App, Context, Entity, IntoElement, Subscription};
 
 use crate::integrations::integration_lifecycle::IntegrationLifecycle;
-use forge_host::integration_catalog::{declaration_of, declarations};
+use crate::shared::integration_names::integration_name;
+use forge_host::integration_catalog::declarations;
 use forge_host::integrations::BuiltinObject;
 use forge_runtime::IntegrationSupervisor;
 
@@ -129,13 +130,6 @@ impl SwitchWatch {
 
     pub(crate) fn enable(&self, id: &IntegrationId) {
         self.switch.enable(id);
-    }
-}
-
-pub(crate) fn integration_name(id: &IntegrationId) -> SharedString {
-    match declaration_of(id) {
-        Some(declaration) => SharedString::new_static(declaration.brand_name),
-        None => SharedString::from(id.as_str().to_owned()),
     }
 }
 

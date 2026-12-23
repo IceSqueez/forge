@@ -1,6 +1,6 @@
 use crate::integrations::platform_visuals::platform_color;
 use forge_components::{ForgePalette, Icon, tr};
-use forge_host::integration_catalog::{chat_declaration, declaration_of, declarations};
+use forge_host::integration_catalog::{declaration_of, declarations};
 use forge_platform_core::{
     CatalogLabel, ConnectionStripMark, IntegrationCategory, IntegrationDisclaimer,
     IntegrationIdentity, IntegrationTint, TileMark,
@@ -97,10 +97,6 @@ pub(crate) fn catalog_text(label: CatalogLabel) -> String {
         CatalogLabel::Brand(name) => name.to_owned(),
         CatalogLabel::Localized(key) => tr!(key),
     }
-}
-
-pub(crate) fn platform_display_name(platform: PlatformId) -> &'static str {
-    chat_declaration(platform).brand_name
 }
 
 pub(crate) fn connection_roster() -> Vec<IntegrationId> {

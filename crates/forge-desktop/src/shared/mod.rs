@@ -1,6 +1,9 @@
+pub(crate) mod amount_scale;
 pub(crate) mod config_field_label;
 pub(crate) mod config_form;
 pub(crate) mod config_text;
+pub(crate) mod donation_provider_choices;
+pub(crate) mod integration_names;
 pub(crate) mod kind_copy;
 pub(crate) mod load_notice;
 pub(crate) mod option_choices;

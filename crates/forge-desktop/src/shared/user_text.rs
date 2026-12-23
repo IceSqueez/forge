@@ -1,9 +1,9 @@
 use forge_components::{DateShape, TrArgs, fmt_display, fmt_uptime, tr, tr_find_warned};
 use forge_types::{MessageArg, MessageRef, UPSTREAM_FAILURE, UserText, VariantKind};
 
-use crate::integrations::integration_catalog::platform_display_name;
-use crate::integrations::integration_switch::integration_name;
 use crate::shared::config_field_label::step_field_label;
+use crate::shared::integration_names::integration_name;
+use crate::shared::integration_names::platform_display_name;
 
 const LIST_JOINER: &str = ", ";
 

@@ -33,7 +33,7 @@ use forge_components::grow_cell;
 use forge_host::integration_catalog::declaration_of;
 
 use crate::integrations::hub_crumb::hub_crumb;
-use crate::integrations::integration_switch::integration_name;
+use crate::shared::integration_names::integration_name;
 use crate::ui_base::async_bridge;
 use forge_components::{PushToast, ToastKind};
 use forge_host::integrations::BuiltinObject;

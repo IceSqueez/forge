@@ -1,6 +1,4 @@
 msg-core-unknown_action = Дії { $action } не існує
-msg-core-scheduler_not_ready = Планувальник черг ще не запущено
-msg-core-scheduler_stopped = Планувальник відкладених запусків зупинено
 msg-core-storage_failed = Не вдалося прочитати або зберегти дані
 msg-core-condition_failed = Не вдалося обчислити умову
 msg-core-action_disabled = Дію вимкнено

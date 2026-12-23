@@ -13,10 +13,6 @@ const COUNT_CONDITION_ARG: &str = "count";
 
 pub(crate) const UNKNOWN_ACTION: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "unknown_action");
-pub(crate) const SCHEDULER_NOT_READY: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "scheduler_not_ready");
-pub(crate) const SCHEDULER_STOPPED: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "scheduler_stopped");
 pub(crate) const STORAGE_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "storage_failed");
 pub(crate) const CONDITION_FAILED: MessageCode =

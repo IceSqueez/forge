@@ -3,8 +3,6 @@ use std::fmt::Display;
 
 const CORE_NAMESPACE: &str = "core";
 
-pub(crate) const OVERLAY_SERVICE_NOT_RUNNING: MessageCode =
-    MessageCode::from_static(CORE_NAMESPACE, "overlay_service_not_running");
 pub(crate) const OVERLAY_SHOW_CLEARED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "overlay_show_cleared");
 pub(crate) const OVERLAY_SHOW_WITHDRAWN: MessageCode =

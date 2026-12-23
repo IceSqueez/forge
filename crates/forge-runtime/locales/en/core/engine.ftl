@@ -1,6 +1,4 @@
 msg-core-unknown_action = Action { $action } does not exist
-msg-core-scheduler_not_ready = The queue scheduler is not running yet
-msg-core-scheduler_stopped = The scheduler for delayed runs is stopped
 msg-core-storage_failed = Data could not be read or saved
 msg-core-condition_failed = The condition could not be evaluated
 msg-core-action_disabled = The action is disabled

@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
+use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_storage::OverlayId;
 
 use crate::access::overlay_token::OverlayTokenState;

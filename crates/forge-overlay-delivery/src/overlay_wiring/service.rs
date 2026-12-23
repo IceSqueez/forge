@@ -12,7 +12,7 @@ use super::plan::{
     PlannedTrigger, WiringTarget, assemble, chosen_queue_id, ensure_eligible, extended, new_action,
     new_action_name, new_trigger, send_step,
 };
-use crate::overlays::overlay_send::feeds_overlay;
+use crate::overlay_send::feeds_overlay;
 
 #[derive(Debug, Clone)]
 pub struct OverlayFeed {

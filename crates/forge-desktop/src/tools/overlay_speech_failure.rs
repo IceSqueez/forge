@@ -1,6 +1,6 @@
 use forge_components::{ToastKind, tr};
 use forge_events::{Event, EventSource};
-use forge_runtime::{
+use forge_overlay_delivery::{
     OVERLAY_NAME_KEY, OVERLAY_SPEECH_FAILED_KIND, SPEECH_FAILURE_ERROR_KEY,
     SPEECH_FAILURE_MESSAGE_KEY,
 };

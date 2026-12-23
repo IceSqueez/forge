@@ -19,6 +19,7 @@ forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-engine = { path = "../forge-engine" }
 forge-registry = { path = "../forge-registry" }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
+forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-storage = { path = "../forge-storage" }
 forge-paths = { path = "../forge-paths" }
 forge-script = { path = "../forge-script" }
@@ -35,7 +36,6 @@ thiserror = { workspace = true }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
-ulid = { workspace = true }
 
 [features]
 test-support = []
@@ -46,6 +46,7 @@ forge-test-support = { path = "../forge-test-support" }
 reqwest = { workspace = true }
 forge-runtime = { path = ".", features = ["test-support"] }
 forge-engine = { path = "../forge-engine", features = ["test-support"] }
+forge-overlay-delivery = { path = "../forge-overlay-delivery", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-script = { path = "../forge-script", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }

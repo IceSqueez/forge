@@ -9,7 +9,7 @@ use forge_host::integrations::BuiltinRegistry;
 use forge_host::voice_gate::VoiceGateOwner;
 use forge_hotkey::HotkeyClient;
 use forge_integration_lifecycle::NotificationPolicyHandle;
-use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
+use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_server::ServerHandle;
 use forge_storage::{DataProvider, Language};
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use forge_runtime::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 use forge_storage::OverlayConfig;
 use forge_types::{SubActionStep, TriggerConfig};
 use serde::{Deserialize, Serialize};

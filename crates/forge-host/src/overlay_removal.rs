@@ -1,4 +1,4 @@
-use forge_runtime::{OverlayDeliveryError, OverlayServiceHandle};
+use forge_overlay_delivery::{OverlayDeliveryError, OverlayServiceHandle};
 use forge_storage::{OverlayId, SettingsRepo};
 
 use crate::audio_router::AudioRouter;

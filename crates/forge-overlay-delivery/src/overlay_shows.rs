@@ -13,8 +13,8 @@ use tokio::time::Instant;
 
 use forge_types::MessageRef;
 
-use crate::overlays::overlay_service::{OverlayDelivery, OverlayFrameSink, content_json};
-use crate::overlays::show_media_holds::ShowMediaLease;
+use crate::overlay_service::{OverlayDelivery, OverlayFrameSink, content_json};
+use crate::show_media_holds::ShowMediaLease;
 use forge_speech_dispatch::{ShowSpeaker, ShowSpeech, SpeechStartSignal};
 
 pub const SHOW_QUEUE_CAPACITY: usize = 1000;

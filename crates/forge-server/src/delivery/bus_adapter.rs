@@ -6,7 +6,7 @@ use std::sync::{
 };
 
 use forge_events::{Delivery, Event, EventObserver, EventSource};
-use forge_runtime::{OverlayConnectListener, OverlayPage, OverlayReceivers};
+use forge_overlay_delivery::{OverlayConnectListener, OverlayPage, OverlayReceivers};
 use forge_storage::OverlayId;
 use forge_types::EventId;
 use serde::Serialize;

@@ -8,7 +8,7 @@ use forge_components::{
     ghost_button_with_icon, grow_cell, save_indicator, setting_row, setting_rows, setting_sections,
     spacing, toggle, tr,
 };
-use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
+use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_server::{DEFAULT_PORT, ServerHandle, ServerSettings};
 use forge_storage::{DataProvider, SettingsRepo};
 use forge_types::Secret;

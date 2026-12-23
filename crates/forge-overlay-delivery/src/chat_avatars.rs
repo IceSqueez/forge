@@ -11,7 +11,7 @@ use forge_types::{PlatformId, RecoverMutex, RecoverRwLock};
 
 use tokio::time::Instant;
 
-use crate::overlays::overlay_service::OverlayFrameSink;
+use crate::overlay_service::OverlayFrameSink;
 
 pub const KNOWN_AVATARS_CAPACITY: usize = 4096;
 pub const WAITING_AVATARS_CAPACITY: usize = 512;

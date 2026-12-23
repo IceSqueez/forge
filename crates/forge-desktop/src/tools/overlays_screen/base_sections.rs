@@ -18,7 +18,7 @@ use forge_overlay::config::{
     TWITCH_ICON, YOUTUBE_ICON,
 };
 use forge_overlay::{ConfigSection, DeliveryDisposition, OverlayConfig};
-use forge_runtime::{OverlayDelivery, OverlayDispatch, ShowEnd, ShowTicket};
+use forge_overlay_delivery::{OverlayDelivery, OverlayDispatch, ShowEnd, ShowTicket};
 use gpui::Rems;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, Pixels, SharedString, Subscription, Task, Window,
@@ -380,7 +380,7 @@ impl OverlayPropertyPanel {
                         &id,
                         &sample,
                         &args,
-                        forge_runtime::OverlaySendOptions::default(),
+                        forge_overlay_delivery::OverlaySendOptions::default(),
                     )
                     .await
                 {

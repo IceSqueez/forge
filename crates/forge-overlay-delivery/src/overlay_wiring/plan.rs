@@ -9,7 +9,7 @@ use forge_types::{
     TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
 };
 
-use crate::overlays::overlay_send::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WiringTarget {

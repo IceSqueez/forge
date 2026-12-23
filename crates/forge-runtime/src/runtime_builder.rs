@@ -8,12 +8,6 @@ use forge_script::SpeakRequester;
 use forge_storage::{ActionRepo, CatalogRevision, DataProvider};
 use forge_types::{LatestValueReader, Queue, WallClock};
 
-use crate::overlays::latest::LatestValues;
-use crate::overlays::overlay_media::OverlayMediaLibrary;
-use crate::overlays::overlay_send::register_overlay_sub_actions;
-use crate::overlays::overlay_service::{
-    OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts,
-};
 use crate::sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog};
 use crate::sub_action_runners::{
     CoreSubActionDeps, OsPorts, register_core_sub_actions, register_scheduled_run_sub_actions,
@@ -31,6 +25,10 @@ use forge_engine::{
 };
 use forge_engine::{QueueScheduler, QueueSchedulerHandle, QueueSchedulerStart};
 use forge_engine::{TriggerEvaluatorHandle, spawn_trigger_evaluator};
+use forge_overlay_delivery::LatestValues;
+use forge_overlay_delivery::OverlayMediaLibrary;
+use forge_overlay_delivery::register_overlay_sub_actions;
+use forge_overlay_delivery::{OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts};
 use forge_paths::AppPaths;
 use forge_speech_dispatch::ShowSpeaker;
 
@@ -141,11 +139,11 @@ impl RuntimeWiring {
         &self.scripts
     }
 
-    pub fn chat_avatars(&self) -> crate::ChatAvatars {
+    pub fn chat_avatars(&self) -> forge_overlay_delivery::ChatAvatars {
         self.overlays.chat_avatars()
     }
 
-    pub fn chat_emotes(&self) -> crate::ChatEmotes {
+    pub fn chat_emotes(&self) -> forge_overlay_delivery::ChatEmotes {
         self.overlays.chat_emotes()
     }
 

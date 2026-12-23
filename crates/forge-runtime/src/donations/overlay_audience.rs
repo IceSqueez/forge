@@ -1,4 +1,4 @@
-use crate::overlays::error::OverlayDeliveryError;
+use forge_overlay_delivery::OverlayDeliveryError;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -11,9 +11,9 @@ use forge_types::LATEST_DONATION_SLOT;
 use tracing::warn;
 
 use crate::donations::catch_up::{CatchUpWaker, DonationAudience};
-use crate::overlays::overlay_send::{OverlaySendTarget, overlay_send_targets};
-use crate::overlays::overlay_service::OverlayServiceHandle;
 use forge_engine::Catalog;
+use forge_overlay_delivery::OverlayServiceHandle;
+use forge_overlay_delivery::{OverlaySendTarget, overlay_send_targets};
 
 pub struct DonationOverlayAudience {
     catalog: Arc<Catalog>,

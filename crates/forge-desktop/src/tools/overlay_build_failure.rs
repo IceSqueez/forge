@@ -2,7 +2,7 @@ use forge_components::STICKY_TOAST;
 use std::fmt::Display;
 
 use forge_components::{ToastKind, tr};
-use forge_runtime::MaterializePass;
+use forge_overlay_delivery::MaterializePass;
 use gpui::App;
 
 use forge_components::PushToast;

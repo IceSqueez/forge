@@ -6,7 +6,7 @@ use forge_overlay::{
     BEHAVIOR_FILE, MARKUP_FILE, MotionIssue, OverlayKindRegistry, OverriddenSources, STYLE_FILE,
     motion_issues,
 };
-use forge_runtime::OverlayServiceHandle;
+use forge_overlay_delivery::OverlayServiceHandle;
 use forge_storage::{OverlayDefinition, OverlayId};
 use gpui::Context;
 

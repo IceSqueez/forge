@@ -12,7 +12,7 @@ const OVERLAY_ROW_WITHHELD: MessageCode =
 const OVERLAY_SEND_FAILED: MessageCode =
     MessageCode::from_static(CORE_NAMESPACE, "overlay_send_failed");
 
-pub(crate) const OVERLAY_DELIVERY_MESSAGES: MessageCatalog = MessageCatalog {
+pub const OVERLAY_DELIVERY_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: CORE_NAMESPACE,
     codes: &[
         OVERLAY_SHOW_CLEARED,
@@ -20,8 +20,8 @@ pub(crate) const OVERLAY_DELIVERY_MESSAGES: MessageCatalog = MessageCatalog {
         OVERLAY_ROW_WITHHELD,
         OVERLAY_SEND_FAILED,
     ],
-    en_ftl: include_str!("../../locales/en/core/overlays.ftl"),
-    uk_ftl: include_str!("../../locales/uk/core/overlays.ftl"),
+    en_ftl: include_str!("../locales/en/overlay_delivery.ftl"),
+    uk_ftl: include_str!("../locales/uk/overlay_delivery.ftl"),
 };
 
 fn with_cause(code: MessageCode, cause: impl Display) -> MessageRef {
@@ -42,23 +42,4 @@ pub(crate) fn overlay_row_withheld() -> MessageRef {
 
 pub(crate) fn overlay_send_failed(cause: impl Display) -> MessageRef {
     with_cause(OVERLAY_SEND_FAILED, cause)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_test_support::assert_localizes_exactly;
-
-    #[test]
-    fn the_overlay_delivery_catalog_localizes_exactly_its_constructors_with_their_variables() {
-        assert_localizes_exactly(
-            &OVERLAY_DELIVERY_MESSAGES,
-            &[
-                overlay_show_cleared(),
-                overlay_show_withdrawn(),
-                overlay_row_withheld(),
-                overlay_send_failed("c"),
-            ],
-        );
-    }
 }

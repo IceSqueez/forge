@@ -993,7 +993,6 @@ dependencies = [
  "forge-platform-twitch",
  "forge-platform-youtube",
  "forge-registry",
- "forge-runtime",
  "forge-server",
  "forge-storage",
  "forge-storage-sqlite",
@@ -1152,6 +1151,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-overlay-delivery"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-bus",
+ "forge-events",
+ "forge-net",
+ "forge-overlay",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-speech-dispatch",
+ "forge-storage",
+ "forge-types",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "ulid",
+]
+
+[[package]]
 name = "forge-paths"
 version = "0.7.9"
 dependencies = [
@@ -1265,37 +1286,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "forge-runtime"
-version = "0.7.9"
-dependencies = [
- "async-trait",
- "base64 0.23.1",
- "forge-audience-state",
- "forge-bus",
- "forge-engine",
- "forge-events",
- "forge-integration-lifecycle",
- "forge-net",
- "forge-overlay",
- "forge-paths",
- "forge-platform-core",
- "forge-registry",
- "forge-script",
- "forge-speech-dispatch",
- "forge-storage",
- "forge-types",
- "futures-util",
- "rand 0.10.2",
- "regex",
- "serde_json",
- "thiserror",
- "time",
- "tokio",
- "tracing",
- "ulid",
-]
-
-[[package]]
 name = "forge-script"
 version = "0.7.9"
 dependencies = [
@@ -1325,7 +1315,7 @@ dependencies = [
  "forge-engine",
  "forge-events",
  "forge-overlay",
- "forge-runtime",
+ "forge-overlay-delivery",
  "forge-storage",
  "forge-types",
  "rand 0.10.2",

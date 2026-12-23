@@ -1,7 +1,7 @@
 use forge_registry::{StepNode, StepReach, SubActionRegistry, walk_steps};
 use forge_types::{SubActionConfig, SubActionStep, Variant, variable_references};
 
-pub use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
+use forge_overlay::{OVERLAY_SEND_KIND_ID, OVERLAY_TARGET_KEY};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OverlaySendTarget {

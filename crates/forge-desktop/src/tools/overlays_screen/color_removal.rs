@@ -5,7 +5,7 @@ use forge_components::{
 };
 use forge_overlay::OverlayKindRegistry;
 use forge_overlay::config::ACCENT;
-use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
+use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_storage::settings::core_settings::OVERLAY_CUSTOM_ACCENTS;
 use forge_storage::{
     OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo, SettingsRepo, write_setting,

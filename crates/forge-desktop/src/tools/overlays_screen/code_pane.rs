@@ -13,7 +13,7 @@ use forge_components::{
     ghost_button_with_icon, icon, overlay, primary_button_with_icon, scaled, status_dot, tr,
 };
 use forge_overlay::{MaterializeReport, MediaIssue, OVERRIDABLE_FILES};
-use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
+use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_storage::{OverlayDefinition, OverlayId};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, Rgba, SharedString,

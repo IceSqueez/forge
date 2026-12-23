@@ -14,7 +14,6 @@ workspace = true
 test-support = [
   "dep:forge-registry",
   "forge-bus/test-support",
-  "forge-runtime/test-support",
   "forge-storage/test-support",
 ]
 
@@ -24,7 +23,7 @@ forge-registry = { path = "../forge-registry", optional = true }
 forge-events = { path = "../forge-events" }
 forge-bus = { path = "../forge-bus" }
 forge-engine = { path = "../forge-engine" }
-forge-runtime = { path = "../forge-runtime" }
+forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-storage = { path = "../forge-storage" }
 forge-overlay = { path = "../forge-overlay" }
 axum = { workspace = true }
@@ -46,7 +45,6 @@ forge-server = { path = ".", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 forge-net = { path = "../forge-net" }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
-forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
 forge-registry = { path = "../forge-registry" }
 tokio-tungstenite = { workspace = true }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }

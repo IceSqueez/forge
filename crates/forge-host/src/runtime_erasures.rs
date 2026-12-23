@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_bus::EventBus;
 use forge_events::{EventPublisher, EventSource, PlatformDataErased, TypedEvent};
-use forge_runtime::{ChatAvatars, LatestValues, OverlayServiceHandle};
+use forge_overlay_delivery::{ChatAvatars, LatestValues, OverlayServiceHandle};
 use forge_types::PlatformId;
 use time::OffsetDateTime;
 

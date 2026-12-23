@@ -7,7 +7,7 @@ use forge_registry::{
 };
 use forge_storage::OverlayId;
 
-use crate::overlays::overlay_wiring::OverlayWiringService;
+use crate::overlay_wiring::OverlayWiringService;
 use forge_bus::DateNamesHandle;
 
 #[async_trait]

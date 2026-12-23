@@ -2,7 +2,7 @@ use forge_types::RecoverMutex;
 use std::sync::{Arc, Mutex};
 
 use forge_audio::{AudioSink, RemoteAudioDestination, RemoteDestinationId, RemoteSink};
-use forge_runtime::OverlayServiceHandle;
+use forge_overlay_delivery::OverlayServiceHandle;
 use forge_server::ServerHandle;
 use forge_soundboard::SoundboardPlayer;
 use forge_speak_queue::SpeakQueueHandle;

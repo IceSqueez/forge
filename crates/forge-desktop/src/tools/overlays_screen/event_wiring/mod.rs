@@ -15,12 +15,12 @@ use forge_components::{
 };
 use forge_engine::ActionsService;
 use forge_overlay::{OverlayConfig, OverlayKindRegistry, accepts_event_wiring, content_fields};
-use forge_registry::{SubActionRegistry, TriggerRegistry, variables_in_scope};
-use forge_runtime::{
+use forge_overlay_delivery::{
     OverlayFeed, OverlayWiringError, OverlayWiringOutcome, OverlayWiringPlan, OverlayWiringPreview,
     OverlayWiringRecords, OverlayWiringRefusal, OverlayWiringRequest, OverlayWiringService,
     WiringTarget, suggest_overlay_content,
 };
+use forge_registry::{SubActionRegistry, TriggerRegistry, variables_in_scope};
 use forge_storage::{OverlayDefinition, OverlayId, QueueRepo, SettingsRepo};
 use forge_types::ActionId;
 use gpui::{

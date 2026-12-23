@@ -5,7 +5,7 @@ use forge_engine::{RUN_HISTORY, TRIGGER_EVALUATOR};
 use forge_host::integration_factories::{
     KICK_EVENT_RELAY, TWITCH_EVENT_RELAY, YOUTUBE_EVENT_RELAY,
 };
-use forge_runtime::{LATEST_OVERLAYS, LATEST_VALUES};
+use forge_overlay_delivery::{LATEST_OVERLAYS, LATEST_VALUES};
 
 use crate::audience::chat_feed_bridge::UI_CHAT_FEED;
 

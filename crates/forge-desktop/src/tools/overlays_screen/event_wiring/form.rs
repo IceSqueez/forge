@@ -4,8 +4,8 @@ use forge_components::{
 };
 use forge_engine::ActionSummary;
 use forge_overlay::OverlayConfig;
+use forge_overlay_delivery::WiringTarget;
 use forge_registry::ScopedVariable;
-use forge_runtime::WiringTarget;
 use forge_types::{ActionId, QueueId};
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, prelude::*};
 use time::OffsetDateTime;

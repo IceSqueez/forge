@@ -14,8 +14,8 @@ use forge_components::{
 };
 use forge_overlay::config::{BORDER_COLOR, SOUND_OPTIONS_KEY, SPEECH_VOICE, with_split_accent};
 use forge_overlay::{ConfigSection, MediaIssue, MediaSlot, SectionedField, media_slot};
+use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_registry::FormField;
-use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
 use forge_speech_types::ENGINE_VOICE_OPTIONS_KEY;
 use forge_storage::{OverlayConfig, OverlayId};
 use forge_types::ClipId;

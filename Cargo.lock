@@ -2607,7 +2607,6 @@ dependencies = [
  "forge-platform-twitch",
  "forge-platform-youtube",
  "forge-registry",
- "forge-runtime",
  "forge-speech-types",
  "forge-storage",
  "forge-storage-sqlite",
@@ -2647,6 +2646,7 @@ dependencies = [
  "forge-net",
  "forge-obs",
  "forge-overlay",
+ "forge-overlay-delivery",
  "forge-paths",
  "forge-platform-core",
  "forge-platform-kick",
@@ -2832,6 +2832,7 @@ dependencies = [
  "forge-net",
  "forge-obs",
  "forge-overlay",
+ "forge-overlay-delivery",
  "forge-paths",
  "forge-platform-core",
  "forge-platform-kick",
@@ -3031,6 +3032,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-overlay-delivery"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-bus",
+ "forge-events",
+ "forge-net",
+ "forge-overlay",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-speech-dispatch",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+ "ulid",
+]
+
+[[package]]
 name = "forge-paths"
 version = "0.7.9"
 dependencies = [
@@ -3182,6 +3207,7 @@ dependencies = [
  "forge-integration-lifecycle",
  "forge-net",
  "forge-overlay",
+ "forge-overlay-delivery",
  "forge-paths",
  "forge-platform-core",
  "forge-registry",
@@ -3202,7 +3228,6 @@ dependencies = [
  "time",
  "tokio",
  "tracing",
- "ulid",
  "wiremock",
 ]
 
@@ -3242,8 +3267,8 @@ dependencies = [
  "forge-events",
  "forge-net",
  "forge-overlay",
+ "forge-overlay-delivery",
  "forge-registry",
- "forge-runtime",
  "forge-server",
  "forge-storage",
  "forge-test-support",

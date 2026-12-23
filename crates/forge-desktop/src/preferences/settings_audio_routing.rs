@@ -7,7 +7,7 @@ use forge_components::{
     segment, segmented, setting_block, setting_choice_trigger, setting_row, setting_rows, spacing,
     tr,
 };
-use forge_runtime::OverlayServiceHandle;
+use forge_overlay_delivery::OverlayServiceHandle;
 use forge_storage::{OverlayId, OverlayRepo, SettingsRepo};
 use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, SharedString, Window, div, prelude::*, px,

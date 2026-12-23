@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use forge_components::{ConfirmTone, ForgePalette, ToastKind, confirm_modal, overlay, tr};
 use forge_host::overlay_removal::{OverlayRemoval, remove_overlay};
-use forge_runtime::OverlayDeliveryError;
+use forge_overlay_delivery::OverlayDeliveryError;
 use forge_storage::OverlayId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 

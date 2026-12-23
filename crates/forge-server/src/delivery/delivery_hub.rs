@@ -3,7 +3,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_events::EventObserver;
 use forge_overlay::{RowAvatar, RowRemoval};
-use forge_runtime::{OverlayConnectListener, OverlayFrameSink, OverlayPage, OverlayReceivers};
+use forge_overlay_delivery::{
+    OverlayConnectListener, OverlayFrameSink, OverlayPage, OverlayReceivers,
+};
 use forge_storage::OverlayId;
 
 use crate::delivery::bus_adapter::BusAdapter;

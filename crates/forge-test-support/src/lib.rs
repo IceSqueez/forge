@@ -16,4 +16,4 @@ pub use instant::instant;
 pub use local_path::local_path;
 pub use quiescence::{Quiescence, run_with_quiescence};
 pub use settle::{HANG_GUARD, settle_until};
-pub use step_outcome::{failure_message, verbatim_arg};
+pub use step_outcome::{failure_message, rejected_field, verbatim_arg};

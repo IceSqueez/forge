@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use forge_storage::OverlayId;
 use tokio::sync::Notify;
 
-use crate::overlays::overlay_service::{OverlayConnectListener, OverlayPage};
+use forge_overlay_delivery::{OverlayConnectListener, OverlayPage};
 
 #[async_trait]
 pub trait DonationAudience: Send + Sync {

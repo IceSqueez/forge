@@ -16,7 +16,7 @@ use forge_overlay::{
     ContentMargins, OverlayConfig, PreviewCanvas, PreviewComposition, PreviewPosition, ShowTiming,
     effective_overlay_config, preview_page_url, show_timing,
 };
-use forge_runtime::{OverlayDelivery, TestFire};
+use forge_overlay_delivery::{OverlayDelivery, TestFire};
 use forge_storage::{OverlayDefinition, OverlayId};
 use forge_types::NamesLanguage;
 use gpui::{

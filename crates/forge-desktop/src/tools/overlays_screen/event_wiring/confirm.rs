@@ -358,9 +358,9 @@ impl EventWiringView {
         let step = self
             .handles
             .sub_actions
-            .get(forge_runtime::OVERLAY_SEND_KIND_ID)
+            .get(forge_overlay::OVERLAY_SEND_KIND_ID)
             .map_or_else(
-                || forge_runtime::OVERLAY_SEND_KIND_ID.to_owned(),
+                || forge_overlay::OVERLAY_SEND_KIND_ID.to_owned(),
                 crate::form_kit::kind_copy::step_name,
             );
         tr!(

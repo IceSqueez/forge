@@ -12,7 +12,7 @@ use forge_overlay::config::{HEADLINE, PLACEHOLDER, PLATFORM, SLOT, SUBLINE};
 use forge_overlay::{
     LatestBinding, OverlayConfig, OverlayKindRegistry, latest_binding, latest_content,
 };
-use forge_runtime::LatestValues;
+use forge_overlay_delivery::LatestValues;
 use forge_types::Variant;
 use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Task, div, prelude::*, px};
 

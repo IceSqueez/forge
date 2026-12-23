@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use forge_components::{PushToast, ToastKind, tr};
 use forge_overlay::MediaIssue;
-use forge_runtime::{OverlaySampleSource, OverlayServiceHandle};
+use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_storage::{OverlayConfig, OverlayDefinition, OverlayId};
 use gpui::Context;
 

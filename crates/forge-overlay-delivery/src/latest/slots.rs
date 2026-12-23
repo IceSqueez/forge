@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use forge_events::{DONATION_RECEIVED_KIND, Event, NOW_PLAYING_KIND};
 use forge_types::{LATEST_DONATION_SLOT, LatestValue, NOW_PLAYING_SLOT};
 
-use crate::overlays::latest::feeds::{
+use crate::latest::feeds::{
     CHEER_KIND, SUPER_CHAT_KIND, SUPER_STICKER_KIND, read_cheer, read_donation, read_now_playing,
     read_super_chat, read_super_sticker,
 };

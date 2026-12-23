@@ -20,3 +20,13 @@ pub fn verbatim_arg<'a>(message: &'a MessageRef, name: &str) -> Option<&'a str> 
         _ => None,
     }
 }
+
+pub fn rejected_field(text: &UserText) -> Option<&str> {
+    let UserText::Message(message) = text else {
+        return None;
+    };
+    match message.arg("field") {
+        Some(MessageArg::StepFields { keys, .. }) if keys.len() == 1 => Some(keys[0].as_str()),
+        _ => None,
+    }
+}

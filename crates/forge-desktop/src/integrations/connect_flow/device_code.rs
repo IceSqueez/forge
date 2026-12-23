@@ -519,6 +519,25 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn only_an_https_link_with_a_destination_counts_as_a_secure_web_link() {
+        for (uri, secure) in [
+            ("https://www.twitch.tv/activate", true),
+            ("HTTPS://www.twitch.tv/activate", true),
+            ("HtTpS://x", true),
+            ("http://www.twitch.tv/activate", false),
+            ("javascript:alert(1)", false),
+            ("file:///etc/passwd", false),
+            ("", false),
+            ("https://", false),
+            ("https:/", false),
+            (" https://www.twitch.tv/activate", false),
+            ("https:/\u{e9}x", false),
+        ] {
+            assert_eq!(is_secure_web_link(uri), secure, "{uri:?}");
+        }
+    }
+
     use crate::integrations::connect_flow::{ConnectFlowLaunch, ConnectSignIn};
 
     use forge_types::PlatformId;
@@ -790,6 +809,58 @@ mod tests {
                 Some(credentials_missing(PlatformId::Twitch))
             ),
             "a sign-in with no install seed must fail visibly instead of building a bundle"
+        );
+    }
+
+    fn device_code_at(verification_uri: &str) -> DeviceCodeInfo {
+        DeviceCodeInfo {
+            verification_uri: verification_uri.to_owned(),
+            ..device_code()
+        }
+    }
+
+    #[gpui::test]
+    fn a_non_https_verification_link_fails_the_attempt_without_keeping_the_code(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for unsafe_link in [
+            "http://www.twitch.tv/activate",
+            "javascript:alert(1)",
+            "https://",
+        ] {
+            let mounted = mounted_flow(cx);
+            let live = CancellationToken::new();
+
+            mounted.flow.update(cx, |this, cx| {
+                this.set_device(Some(TwitchDeviceState::starting()));
+                this.on_twitch_device_start(no_flow(), live, Ok(device_code_at(unsafe_link)), cx);
+            });
+
+            assert_eq!(
+                device_state(&mounted.flow, cx),
+                (
+                    TwitchDevicePhase::Failed,
+                    Some(tr!("twitch_device_unsafe_link")),
+                    false
+                ),
+                "{unsafe_link:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn an_https_verification_link_starts_waiting_for_the_sign_in(cx: &mut gpui::TestAppContext) {
+        let mounted = mounted_flow(cx);
+        let live = CancellationToken::new();
+
+        mounted.flow.update(cx, |this, cx| {
+            this.set_device(Some(TwitchDeviceState::starting()));
+            this.on_twitch_device_start(no_flow(), live, Ok(device_code()), cx);
+        });
+
+        assert_eq!(
+            device_state(&mounted.flow, cx),
+            (TwitchDevicePhase::Waiting, None, true)
         );
     }
 }

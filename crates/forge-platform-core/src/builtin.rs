@@ -422,7 +422,7 @@ impl QuickActionFieldKind {
         }
     }
 
-    pub fn marshal(&self, value: &QuickActionFieldValue) -> Variant {
+    fn marshal(&self, value: &QuickActionFieldValue) -> Variant {
         match (self, value) {
             (Self::MultilineList, QuickActionFieldValue::Text(text)) => Variant::Array(
                 text.lines()

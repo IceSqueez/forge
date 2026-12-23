@@ -13,7 +13,7 @@ use tokio::time::{timeout, timeout_at};
 
 use crate::error::PlatformError;
 
-pub const CALLBACK_PATH: &str = "/oauth/callback";
+const CALLBACK_PATH: &str = "/oauth/callback";
 
 const VERIFIER_BYTES: usize = 32;
 const STATE_BYTES: usize = 32;

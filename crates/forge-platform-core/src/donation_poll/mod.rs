@@ -11,9 +11,7 @@ use forge_types::Secret;
 
 pub use control::DonationPoll;
 pub use health::{PollVocabulary, poll_metrics};
-pub use status::{
-    PollError, PollMetrics, PollPhaseCodes, PollStatus, PollStatusBoard, PollerPhase, RunningPoller,
-};
+pub use status::{PollError, PollPhaseCodes, PollStatus, PollStatusBoard, PollerPhase};
 pub use surface::PolledDonationProvider;
 pub use worker::{CycleError, PollScope, PollWorker};
 

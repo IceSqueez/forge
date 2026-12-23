@@ -5,14 +5,14 @@ use forge_events::EventPublisher;
 
 use crate::chat::{ConnectionState, ConnectionTransition, connection_state_changed_event};
 
-pub struct ConnectionAnnouncer {
+pub(crate) struct ConnectionAnnouncer {
     platform_id: String,
     publisher: RwLock<Option<Arc<dyn EventPublisher>>>,
     announced: Mutex<ConnectionState>,
 }
 
 impl ConnectionAnnouncer {
-    pub fn new(platform_id: impl Into<String>) -> Self {
+    pub(crate) fn new(platform_id: impl Into<String>) -> Self {
         Self {
             platform_id: platform_id.into(),
             publisher: RwLock::new(None),
@@ -20,11 +20,11 @@ impl ConnectionAnnouncer {
         }
     }
 
-    pub fn attach(&self, publisher: Arc<dyn EventPublisher>) {
+    pub(crate) fn attach(&self, publisher: Arc<dyn EventPublisher>) {
         *self.publisher.write_recover() = Some(publisher);
     }
 
-    pub fn announce(&self, state: ConnectionState, transition: ConnectionTransition) {
+    pub(crate) fn announce(&self, state: ConnectionState, transition: ConnectionTransition) {
         let changed = {
             let mut announced = self.announced.lock_recover();
             if *announced == state {

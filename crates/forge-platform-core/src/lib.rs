@@ -53,7 +53,6 @@ pub use collections::{
     CollectionItemAccess, CollectionItemId, CollectionMetadata, CollectionOutcome,
     CollectionRevisionSignal, CollectionRevisions, CollectionToggle, RevisionWait,
 };
-pub use connection_announcer::ConnectionAnnouncer;
 pub use credential_errors::{credential_storage_error, reauth_required};
 pub use credential_state::{CredentialState, CredentialStateTracker};
 pub use credentialed_control::{
@@ -63,9 +62,8 @@ pub use current_values::BuiltinCurrentValues;
 pub use donation::{DonationProvider, DonationStream};
 pub use donation_poll::{
     CycleError, DonationPoll, POLL_ERROR_BACKOFF_BASE, POLL_ERROR_BACKOFF_CAP, PollError,
-    PollMetrics, PollPhaseCodes, PollScope, PollStatus, PollStatusBoard, PollVocabulary,
-    PollWorker, PolledDonationProvider, PollerPhase, RunningPoller, parse_header_token,
-    poll_metrics,
+    PollPhaseCodes, PollScope, PollStatus, PollStatusBoard, PollVocabulary, PollWorker,
+    PolledDonationProvider, PollerPhase, parse_header_token, poll_metrics,
 };
 pub use donation_setup::{
     AccountTarget, AdjustablePoll, DonationAccountSetup, SavedAccount, TokenCheck, TokenProblem,
@@ -100,7 +98,7 @@ pub use viewer_step::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};
 
 pub use auth::pkce_flow::PkceAuthorizeUrl;
 pub use auth::{
-    CALLBACK_PATH, LoopbackAttempt, LoopbackSignIn, PkceAuthorization, PkceAuthorizeConfig,
-    PkceLoopback, PlatformFuture, REFRESH_BUFFER, SingleFlightRefresh, TokenRotation, TokenSource,
+    LoopbackAttempt, LoopbackSignIn, PkceAuthorization, PkceAuthorizeConfig, PkceLoopback,
+    PlatformFuture, REFRESH_BUFFER, SingleFlightRefresh, TokenRotation, TokenSource,
     expires_within_refresh_buffer,
 };

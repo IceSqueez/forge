@@ -72,9 +72,9 @@ pub struct PollStatus<S, F> {
     pub subject: Option<S>,
     pub poll_interval: Duration,
     pub last_poll_at: Option<OffsetDateTime>,
-    pub last_donation_at: Option<OffsetDateTime>,
+    pub(crate) last_donation_at: Option<OffsetDateTime>,
     pub last_error: Option<F>,
-    pub last_error_at: Option<OffsetDateTime>,
+    pub(crate) last_error_at: Option<OffsetDateTime>,
     polling_since: Option<Instant>,
 }
 
@@ -110,7 +110,7 @@ impl<S, F> PollStatus<S, F> {
     }
 }
 
-pub type PollMetrics<S, F> = fn(&PollStatus<S, F>) -> [HealthMetric; 4];
+pub(crate) type PollMetrics<S, F> = fn(&PollStatus<S, F>) -> [HealthMetric; 4];
 
 pub struct PollStatusBoard<S: Clone + PartialEq, F: Copy + PartialEq> {
     status: Mutex<PollStatus<S, F>>,
@@ -136,7 +136,7 @@ impl<S: Clone + PartialEq, F: Copy + PartialEq> PollStatusBoard<S, F> {
         self.link.attach(publisher);
     }
 
-    pub fn poller_started(self: &Arc<Self>) -> RunningPoller<S, F> {
+    pub(crate) fn poller_started(self: &Arc<Self>) -> RunningPoller<S, F> {
         self.running_pollers.fetch_add(1, Ordering::SeqCst);
         RunningPoller(Arc::clone(self))
     }
@@ -145,7 +145,7 @@ impl<S: Clone + PartialEq, F: Copy + PartialEq> PollStatusBoard<S, F> {
         self.status.lock_recover().clone()
     }
 
-    pub fn current_metrics(&self) -> [HealthMetric; 4] {
+    pub(crate) fn current_metrics(&self) -> [HealthMetric; 4] {
         (self.metrics)(&self.snapshot())
     }
 
@@ -228,7 +228,9 @@ impl<S: Clone + PartialEq, F: Copy + PartialEq> PollStatusBoard<S, F> {
     }
 }
 
-pub struct RunningPoller<S: Clone + PartialEq, F: Copy + PartialEq>(Arc<PollStatusBoard<S, F>>);
+pub(crate) struct RunningPoller<S: Clone + PartialEq, F: Copy + PartialEq>(
+    Arc<PollStatusBoard<S, F>>,
+);
 
 impl<S: Clone + PartialEq, F: Copy + PartialEq> Drop for RunningPoller<S, F> {
     fn drop(&mut self) {

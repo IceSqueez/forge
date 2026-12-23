@@ -125,7 +125,7 @@ impl QuickAction {
         )
     }
 
-    pub fn for_step(
+    pub(crate) fn for_step(
         label: MessageCode,
         icon: &str,
         accent: QuickActionAccent,

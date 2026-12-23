@@ -102,6 +102,7 @@ impl OverlayKindDescriptor for TickerOverlayKind {
         Some(metrics::TICKER_SIZING)
     }
 
+    #[cfg(feature = "test-support")]
     fn style_declarations(&self) -> Vec<String> {
         metrics::TICKER.declarations()
     }

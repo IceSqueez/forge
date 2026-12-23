@@ -2743,7 +2743,6 @@ widget_copied_toast = Copied to clipboard
 ## Widget - picker modal
 
 widget_picker_search_placeholder = Search...
-widget_picker_loading = Loading...
 widget_picker_no_results = No results.
 
 ## Widget - output device picker
@@ -4455,7 +4454,6 @@ integration_failed_title = { $name } could not start
 integration_failed_lead = Retry starts it again. Sign-in and settings are kept.
 integration_failed_retrying = Starting again
 integration_failed_sign_in = Sign in again
-integration_failed_open_settings = Open settings
 integration_connect = Connect
 integration_disconnect = Disconnect
 integration_settings_tooltip = { $name } settings

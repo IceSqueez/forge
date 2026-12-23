@@ -131,6 +131,7 @@ pub trait OverlayKindDescriptor: Send + Sync {
     fn sizing(&self) -> Option<ElementSizing> {
         None
     }
+    #[cfg(feature = "test-support")]
     fn style_declarations(&self) -> Vec<String> {
         Vec::new()
     }

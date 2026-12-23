@@ -228,7 +228,6 @@ impl EventWiringView {
         let labels = PickerLabels {
             placeholder: tr!("overlays_wire_queue_search").into(),
             empty: tr!("widget_picker_no_results").into(),
-            loading: tr!("widget_picker_loading").into(),
         };
         let picker = cx.new(|cx| Picker::new(labels, items, cx).with_current(current));
         let sub = cx.subscribe_in(&picker, window, Self::on_queue_picked);
@@ -293,7 +292,6 @@ impl EventWiringView {
         let labels = PickerLabels {
             placeholder: tr!("overlays_wire_action_search").into(),
             empty: tr!("overlays_wire_action_none").into(),
-            loading: tr!("widget_picker_loading").into(),
         };
         let picker = cx.new(|cx| Picker::new(labels, items, cx).with_current(current));
         let sub = cx.subscribe_in(&picker, window, Self::on_action_picked);

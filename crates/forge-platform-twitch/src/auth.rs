@@ -11,7 +11,6 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, trace};
 
-use crate::account::identity::BroadcasterTier;
 use crate::helix::CLIENT_ID_HEADER;
 use crate::oauth_client::{
     DevicePoll, TokenGrant, TwitchOAuthClient, ValidatedToken, decode, oauth_error,
@@ -78,8 +77,6 @@ const DEVICE_LIFETIME_OUT_OF_RANGE_REASON: &str = "device code lifetime out of r
 pub struct UserInfo {
     pub id: String,
     pub login: String,
-    pub display_name: String,
-    pub broadcaster_type: BroadcasterTier,
 }
 
 #[derive(Debug, Clone)]
@@ -113,7 +110,6 @@ pub struct TwitchAuthBundle {
     pub access_token: OAuthToken,
     pub refresh_token: Option<OAuthToken>,
     pub user_info: UserInfo,
-    pub client_id: String,
     pub expires_at: Option<std::time::SystemTime>,
 }
 
@@ -126,9 +122,6 @@ struct HelixUsers {
 struct HelixUser {
     id: String,
     login: String,
-    display_name: String,
-    #[serde(default)]
-    broadcaster_type: String,
 }
 
 #[derive(Clone)]
@@ -330,7 +323,6 @@ impl TwitchAuthFlow {
             access_token,
             refresh_token: grant.refresh_token,
             user_info,
-            client_id: self.oauth.client_id().to_owned(),
             expires_at,
         })
     }
@@ -363,8 +355,6 @@ impl TwitchAuthFlow {
         Ok(UserInfo {
             id: user.id,
             login: user.login,
-            display_name: user.display_name,
-            broadcaster_type: BroadcasterTier::from_helix_str(&user.broadcaster_type),
         })
     }
 }

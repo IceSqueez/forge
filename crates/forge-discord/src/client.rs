@@ -463,13 +463,7 @@ impl DiscordClient {
             let err = DiscordError::Connect(failure.to_string());
             return self.record_failure(webhook_name, start, err, record);
         };
-        let err = DiscordError::BadResponse {
-            status,
-            body: failure
-                .excerpt()
-                .map(|excerpt| excerpt.as_str().to_owned())
-                .unwrap_or_default(),
-        };
+        let err = DiscordError::BadResponse { status };
         self.record_failure(webhook_name, start, err, record)
     }
 

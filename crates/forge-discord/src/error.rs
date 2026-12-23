@@ -66,7 +66,7 @@ pub enum DiscordError {
     Credential(String),
 
     #[error("HTTP {status} ({})", forge_net::status_class(*status))]
-    BadResponse { status: u16, body: String },
+    BadResponse { status: u16 },
 }
 
 impl DiscordError {

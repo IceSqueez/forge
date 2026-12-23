@@ -123,6 +123,7 @@ impl OverlayKindDescriptor for LatestOverlayKind {
         Some(metrics::LATEST_SIZING)
     }
 
+    #[cfg(feature = "test-support")]
     fn style_declarations(&self) -> Vec<String> {
         metrics::LATEST.declarations()
     }

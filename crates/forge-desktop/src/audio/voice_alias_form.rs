@@ -287,7 +287,6 @@ impl AliasForm {
         let labels = PickerLabels {
             placeholder: tr!("tts_aliases_strategy_voice_search").into(),
             empty: empty.into(),
-            loading: tr!("widget_picker_loading").into(),
         };
         let picker =
             cx.new(|cx| Picker::new(labels, choices.items, cx).with_current(choices.current));

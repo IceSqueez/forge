@@ -3,10 +3,8 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StartFailureCategory {
-    NotConfigured,
     Credentials,
     Unreachable,
-    RateLimited,
     Refused,
     Internal,
 }

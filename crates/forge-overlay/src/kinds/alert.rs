@@ -90,6 +90,7 @@ impl OverlayKindDescriptor for AlertOverlayKind {
         Some(metrics::ALERT_SIZING)
     }
 
+    #[cfg(feature = "test-support")]
     fn style_declarations(&self) -> Vec<String> {
         metrics::ALERT.declarations()
     }

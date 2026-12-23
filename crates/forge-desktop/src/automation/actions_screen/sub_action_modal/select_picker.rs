@@ -40,7 +40,6 @@ impl EditSubActionForm {
         let picker_labels = PickerLabels {
             placeholder: tr!("widget_picker_search_placeholder").into(),
             empty: tr!("actions_sub_select_empty").into(),
-            loading: tr!("widget_picker_loading").into(),
         };
         let items = select_picker_items(&options);
         let current = Some(SharedString::from(selected));

@@ -2906,6 +2906,7 @@ name = "forge-overlay"
 version = "0.7.9"
 dependencies = [
  "forge-durable",
+ "forge-overlay",
  "forge-registry",
  "forge-speech-types",
  "forge-types",

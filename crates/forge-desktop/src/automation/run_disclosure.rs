@@ -161,7 +161,6 @@ impl From<&SubActionOutcome> for DisclosedStepOutcome {
 pub(crate) struct DisclosedStep {
     pub(crate) index: Option<usize>,
     pub(crate) kind: String,
-    started_at: OffsetDateTime,
     pub(crate) duration_ms: u64,
     pub(crate) outcome: DisclosedStepOutcome,
     pub(crate) args_in: BTreeMap<String, DisclosedValue>,
@@ -173,7 +172,6 @@ impl From<&SubActionTelemetry> for DisclosedStep {
         Self {
             index: step.position.top_level(),
             kind: step.kind.clone(),
-            started_at: step.started_at,
             duration_ms: step.duration_ms,
             outcome: DisclosedStepOutcome::from(&step.outcome),
             args_in: disclose_rendered(&step.args_in),

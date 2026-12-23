@@ -477,7 +477,6 @@ impl SettingsView {
         let labels = PickerLabels {
             placeholder: tr!("settings_appearance_font_search").into(),
             empty: tr!("widget_picker_no_results").into(),
-            loading: tr!("widget_picker_loading").into(),
         };
         let current = match target {
             FontTarget::Body => cx.body_family(),

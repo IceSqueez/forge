@@ -10,8 +10,7 @@ use crate::event_flow::persist_batch::{BarrierAck, BatchPolicy, FlushTicket, run
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use forge_events::{
-    DeliveryLane, Event, EventChannel, EventObserver, EventPublisher, EventSubscription,
-    LagRecorder,
+    Event, EventChannel, EventObserver, EventPublisher, EventSubscription, LagRecorder,
 };
 use forge_registry::TriggerRegistry;
 use forge_storage::EventLogRepo;
@@ -200,7 +199,8 @@ impl EventBus {
             .store(Arc::new(LaneTable::from_registry(registry)));
     }
 
-    pub fn lane_of(&self, event: &Event) -> DeliveryLane {
+    #[cfg(test)]
+    pub(crate) fn lane_of(&self, event: &Event) -> forge_events::DeliveryLane {
         self.lanes.load().lane_of(event)
     }
 

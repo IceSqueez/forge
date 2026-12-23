@@ -109,6 +109,7 @@ impl OverlayKindDescriptor for GoalOverlayKind {
         Some(metrics::GOAL_SIZING)
     }
 
+    #[cfg(feature = "test-support")]
     fn style_declarations(&self) -> Vec<String> {
         metrics::GOAL.declarations()
     }

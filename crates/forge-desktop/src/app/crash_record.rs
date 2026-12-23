@@ -120,12 +120,6 @@ fn capped(text: &str, max_chars: usize) -> String {
     cut
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PendingCrash {
-    pub(crate) path: PathBuf,
-    pub(crate) record: CrashRecord,
-}
-
 pub(crate) fn crash_file_name(unix_millis: u128, process_id: u32) -> String {
     format!("{CRASH_FILE_PREFIX}{unix_millis:020}-{process_id}.{CRASH_FILE_EXTENSION}")
 }
@@ -188,11 +182,11 @@ fn earlier_process_files(
         .collect()
 }
 
-pub(crate) fn latest_pending(dir: &Path, current_process_id: u32) -> Option<PendingCrash> {
+pub(crate) fn latest_pending(dir: &Path, current_process_id: u32) -> Option<CrashRecord> {
     earlier_process_files(dir, current_process_id)
         .into_iter()
         .rev()
-        .find_map(|(path, record)| record.map(|record| PendingCrash { path, record }))
+        .find_map(|(_, record)| record)
 }
 
 pub(crate) fn mark_handled(dir: &Path, current_process_id: u32) -> io::Result<()> {

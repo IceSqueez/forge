@@ -4,6 +4,7 @@ use std::fmt;
 use crate::catalog::descriptor::{OverlayConfig, OverlayKindDescriptor};
 use crate::config::{effective_overlay_config, validate_overlay_config};
 use crate::error::OverlayError;
+#[cfg(feature = "test-support")]
 use crate::metrics::StyleGuard;
 
 #[derive(Default)]
@@ -45,6 +46,7 @@ impl OverlayKindRegistry {
         self.descriptors.values().map(|b| b.as_ref())
     }
 
+    #[cfg(feature = "test-support")]
     pub fn style_guards(&self) -> Vec<StyleGuard> {
         self.all()
             .filter_map(|descriptor| {

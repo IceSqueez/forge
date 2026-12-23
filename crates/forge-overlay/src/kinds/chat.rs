@@ -205,6 +205,7 @@ impl OverlayKindDescriptor for ChatOverlayKind {
         Some(metrics::CHAT_SIZING)
     }
 
+    #[cfg(feature = "test-support")]
     fn style_declarations(&self) -> Vec<String> {
         metrics::CHAT.declarations()
     }

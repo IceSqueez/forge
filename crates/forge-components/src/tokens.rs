@@ -44,7 +44,6 @@ impl Density {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spacing {
-    None,
     Xxs,
     Xs,
     Sm,
@@ -55,7 +54,6 @@ pub enum Spacing {
 impl Spacing {
     fn base_px(self) -> f32 {
         match self {
-            Self::None => 0.0,
             Self::Xxs => 4.0,
             Self::Xs => 6.0,
             Self::Sm => 10.0,

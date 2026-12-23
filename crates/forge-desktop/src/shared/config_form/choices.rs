@@ -175,7 +175,6 @@ fn open_choice_popover<V: 'static>(
     let labels = PickerLabels {
         placeholder: tr!("config_form_choice_search").into(),
         empty: tr!("config_form_choice_empty").into(),
-        loading: tr!("widget_picker_loading").into(),
     };
     let current = Some(SharedString::from(selected.to_owned()));
     let picker = cx.new(|cx| {

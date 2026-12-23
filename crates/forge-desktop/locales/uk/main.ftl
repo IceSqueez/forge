@@ -2808,7 +2808,6 @@ widget_copied_toast = Скопійовано в буфер обміну
 ## Widget - picker modal
 
 widget_picker_search_placeholder = Пошук...
-widget_picker_loading = Завантаження...
 widget_picker_no_results = Нічого не знайдено.
 
 ## Widget - output device picker
@@ -4568,7 +4567,6 @@ integration_failed_title = { $name } не вдалося запустити
 integration_failed_lead = Повторна спроба запустить її знову. Вхід і налаштування зберігаються.
 integration_failed_retrying = Запускається знову
 integration_failed_sign_in = Увійти знову
-integration_failed_open_settings = Відкрити налаштування
 integration_connect = Підключити
 integration_disconnect = Відключити
 integration_settings_tooltip = Налаштування { $name }

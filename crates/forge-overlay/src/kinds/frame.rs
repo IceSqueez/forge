@@ -117,6 +117,7 @@ impl OverlayKindDescriptor for FrameOverlayKind {
         Some(metrics::FRAME_SIZING)
     }
 
+    #[cfg(feature = "test-support")]
     fn style_declarations(&self) -> Vec<String> {
         metrics::FRAME.declarations()
     }

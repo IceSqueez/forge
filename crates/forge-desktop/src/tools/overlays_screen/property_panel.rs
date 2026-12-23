@@ -460,7 +460,6 @@ impl OverlayPropertyPanel {
         let labels = PickerLabels {
             placeholder: tr!("widget_picker_search_placeholder").into(),
             empty: tr!("overlays_panel_choice_empty").into(),
-            loading: tr!("widget_picker_loading").into(),
         };
         let current = Some(SharedString::from(selected.to_owned()));
         let picker = cx.new(|cx| Picker::new(labels, items, cx).with_current(current));

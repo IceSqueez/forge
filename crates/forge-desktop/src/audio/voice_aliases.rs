@@ -376,7 +376,6 @@ impl VoiceAliasesView {
         let labels = PickerLabels {
             placeholder: tr!("tts_aliases_strategy_voice_search").into(),
             empty: tr!("widget_picker_no_results").into(),
-            loading: tr!("widget_picker_loading").into(),
         };
         let picker = cx.new(|cx| Picker::new(labels, items, cx));
         let sub = cx.subscribe(&picker, Self::on_voice_picker_event);

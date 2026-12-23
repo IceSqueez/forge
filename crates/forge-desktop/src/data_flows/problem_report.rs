@@ -25,7 +25,7 @@ use time::OffsetDateTime;
 use tokio::runtime::Handle;
 
 use crate::app::async_bridge::{self, detached, open_path};
-use crate::app::crash_record::{self, CrashRecord, PendingCrash};
+use crate::app::crash_record::{self, CrashRecord};
 use crate::app::issue_link::{
     CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES, IssueForm, SYSTEM_INFO_FILE_NAME,
 };
@@ -44,14 +44,14 @@ const ISSUE_TEXT_MAX_HEIGHT: Rems = design_rems(220.0);
 
 #[derive(Debug)]
 pub(crate) enum ReportSubject {
-    Crash(Box<PendingCrash>),
+    Crash(Box<CrashRecord>),
     Problem,
 }
 
 impl ReportSubject {
     fn crash(&self) -> Option<&CrashRecord> {
         match self {
-            ReportSubject::Crash(pending) => Some(&pending.record),
+            ReportSubject::Crash(record) => Some(record),
             ReportSubject::Problem => None,
         }
     }
@@ -69,7 +69,7 @@ impl ReportDraft {
     fn new(subject: ReportSubject, bundle: Bundle, level: LogLevel, info: &SystemInfo) -> Self {
         let system_info = info.to_report_text();
         let form = match &subject {
-            ReportSubject::Crash(pending) => IssueForm::crash(&pending.record, &system_info),
+            ReportSubject::Crash(record) => IssueForm::crash(record, &system_info),
             ReportSubject::Problem => IssueForm::problem(
                 info.value(InfoField::Forge).unwrap_or_default(),
                 &system_info,
@@ -541,14 +541,14 @@ pub(crate) fn start_crash_notice(
                 return;
             }
         };
-        tracing::info!(crashed_at = %pending.record.occurred_at_utc, "unreported crash found");
+        tracing::info!(crashed_at = %pending.occurred_at_utc, "unreported crash found");
         cx.update(|cx| raise_crash_toast(pending, report, rt_handle, cx));
     })
     .detach();
 }
 
 fn raise_crash_toast(
-    pending: PendingCrash,
+    pending: CrashRecord,
     report: Entity<ProblemReport>,
     rt_handle: Handle,
     cx: &mut App,

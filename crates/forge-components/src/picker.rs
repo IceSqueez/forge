@@ -41,7 +41,6 @@ pub struct PickerItem {
 pub struct PickerLabels {
     pub placeholder: SharedString,
     pub empty: SharedString,
-    pub loading: SharedString,
 }
 
 #[derive(Debug, Clone)]

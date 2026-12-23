@@ -14,9 +14,6 @@ pub(crate) enum AvSpeechError {
 
     #[error("voice {0:?} is not installed")]
     InvalidVoice(forge_speech_types::VoiceId),
-
-    #[error("{0}")]
-    Io(#[from] std::io::Error),
 }
 
 impl From<AvSpeechError> for TtsError {
@@ -32,7 +29,6 @@ impl From<AvSpeechError> for TtsError {
                 detail: e.to_string(),
             },
             AvSpeechError::InvalidVoice(id) => TtsError::InvalidVoice { id },
-            AvSpeechError::Io(io_err) => TtsError::Io(io_err),
         }
     }
 }

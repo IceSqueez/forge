@@ -172,7 +172,6 @@ mod tests {
             CloudTtsError::VoiceNotFound(_) => "VoiceNotFound".into(),
             CloudTtsError::Decode(_) => "Decode".into(),
             CloudTtsError::Rejected(_) => "Rejected".into(),
-            CloudTtsError::Io(_) => "Io".into(),
             CloudTtsError::InvalidEndpoint(_) | CloudTtsError::Signing(_) => "Signature".into(),
         }
     }

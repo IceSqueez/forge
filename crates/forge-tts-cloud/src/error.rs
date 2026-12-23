@@ -22,8 +22,6 @@ pub(crate) enum CloudTtsError {
     InvalidEndpoint(String),
     #[error("request could not be signed: {0}")]
     Signing(String),
-    #[error("I/O: {0}")]
-    Io(#[from] std::io::Error),
 }
 
 impl CloudTtsError {
@@ -39,7 +37,6 @@ impl CloudTtsError {
                 TtsError::SynthesisFailed { id, detail }
             }
             Self::InvalidEndpoint(detail) => TtsError::EngineUnavailable { id, detail },
-            Self::Io(source) => TtsError::Io(source),
         }
     }
 }

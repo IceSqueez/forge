@@ -6,7 +6,6 @@ use crate::shared::user_text::{ResolvedText, resolve_message};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StartRemedy {
     SignIn,
-    OpenSettings,
     Retry,
 }
 
@@ -14,9 +13,7 @@ impl StartRemedy {
     pub(crate) fn of(error: &IntegrationStartError) -> Self {
         match error.category() {
             StartFailureCategory::Credentials => Self::SignIn,
-            StartFailureCategory::NotConfigured => Self::OpenSettings,
             StartFailureCategory::Unreachable
-            | StartFailureCategory::RateLimited
             | StartFailureCategory::Refused
             | StartFailureCategory::Internal => Self::Retry,
         }
@@ -29,7 +26,6 @@ impl StartRemedy {
     pub(crate) fn label(self) -> String {
         match self {
             Self::SignIn => tr!("integration_failed_sign_in"),
-            Self::OpenSettings => tr!("integration_failed_open_settings"),
             Self::Retry => tr!("integration_retry"),
         }
     }
@@ -37,7 +33,6 @@ impl StartRemedy {
     pub(crate) fn icon(self) -> Icon {
         match self {
             Self::SignIn => Icon::Plug,
-            Self::OpenSettings => Icon::Settings,
             Self::Retry => Icon::Refresh,
         }
     }

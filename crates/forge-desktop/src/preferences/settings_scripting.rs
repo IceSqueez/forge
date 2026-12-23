@@ -940,14 +940,6 @@ mod tests {
         assert!(snapshot.core_allow_local);
     }
 
-    fn paused_runtime() -> tokio::runtime::Runtime {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .start_paused(true)
-            .build()
-            .expect("paused current-thread runtime")
-    }
-
     fn mounted_view(
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
@@ -991,7 +983,7 @@ mod tests {
 
     #[gpui::test]
     fn out_of_range_entry_flags_the_field_and_persists_nothing(cx: &mut TestAppContext) {
-        let rt = paused_runtime();
+        let rt = crate::test_support::paused_runtime();
         let (backend, mut writes) = test_backend();
         let view = mounted_view(cx, &rt, backend);
 
@@ -1004,7 +996,7 @@ mod tests {
 
     #[gpui::test]
     fn valid_entry_persists_the_stored_value_under_its_key(cx: &mut TestAppContext) {
-        let rt = paused_runtime();
+        let rt = crate::test_support::paused_runtime();
         let (backend, mut writes) = test_backend();
         let view = mounted_view(cx, &rt, backend);
 
@@ -1022,7 +1014,7 @@ mod tests {
 
     #[gpui::test]
     fn valid_entry_after_an_invalid_one_clears_the_flag(cx: &mut TestAppContext) {
-        let rt = paused_runtime();
+        let rt = crate::test_support::paused_runtime();
         let (backend, _writes) = test_backend();
         let view = mounted_view(cx, &rt, backend);
 
@@ -1057,7 +1049,7 @@ mod tests {
         UnboundedReceiver<SettingWrite>,
     ) {
         cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-        let rt = paused_runtime();
+        let rt = crate::test_support::paused_runtime();
         let (backend, writes) = test_backend();
         backend.seed_raw(
             &HTTP_ALLOWED_DOMAINS,

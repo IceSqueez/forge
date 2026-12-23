@@ -831,11 +831,7 @@ mod tests {
             cx.update(|cx| {
                 cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
             });
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .start_paused(true)
-                .build()
-                .unwrap();
+            let rt = crate::test_support::paused_runtime();
             let handle = rt.handle().clone();
             let source = source.map(|fake| fake as Arc<dyn BuiltinOptionSource>);
             let reader = reader.map(|fake| fake as Arc<dyn BuiltinCurrentValues>);
@@ -855,15 +851,11 @@ mod tests {
         }
 
         fn settle(&self, cx: &mut TestAppContext) {
-            if !self.paused_clock {
+            if self.paused_clock {
+                crate::test_support::settle_paused_runtime_work(cx, &self.rt);
+            } else {
                 crate::test_support::settle_runtime_work(cx, &self.rt);
-                return;
             }
-            for _ in 0..PAUSED_SETTLE_ROUNDS {
-                cx.run_until_parked();
-                crate::test_support::pump(&self.rt);
-            }
-            cx.run_until_parked();
         }
 
         fn advance_runtime_clock(&self, cx: &mut TestAppContext, duration: Duration) {
@@ -1674,8 +1666,6 @@ mod tests {
             Some(Variant::String("Gameplay".to_owned()))
         );
     }
-
-    const PAUSED_SETTLE_ROUNDS: usize = 4;
 
     type ReadValues = BTreeMap<String, QuickActionFieldValue>;
 

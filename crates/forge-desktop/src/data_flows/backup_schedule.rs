@@ -1694,11 +1694,7 @@ pub(crate) mod tests {
             install_language(Language::En);
             install_presentation(cx);
             cx.update(|cx| cx.set_global(Toasts::new()));
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .start_paused(true)
-                .build()
-                .unwrap();
+            let rt = crate::test_support::paused_runtime();
             let service_rt = runtime();
             let (backend, writes) = crate::test_support::test_backend();
             backend.seed(&BACKUP_SCHEDULE_ENABLED, &true);

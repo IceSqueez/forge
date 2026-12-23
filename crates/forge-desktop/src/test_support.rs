@@ -273,6 +273,15 @@ pub(crate) fn worker_runtime() -> tokio::runtime::Runtime {
         .expect("multi-thread runtime")
 }
 
+pub(crate) fn paused_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER)
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .expect("paused current-thread runtime")
+}
+
 pub(crate) fn wait_until_worker_drains_to(rt: &tokio::runtime::Runtime, background_tasks: usize) {
     let deadline = std::time::Instant::now() + PUMP_HANG_GUARD;
     while alive_tasks(rt) > background_tasks {
@@ -301,6 +310,8 @@ pub(crate) fn stored_shortcut_overrides(
 }
 
 const QUIET_ROUNDS_TO_SETTLE: usize = 2;
+const UNDRIVEN_FENCE_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
+const ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER: usize = 1;
 
 pub(crate) const FORMAT_ISOLATES: [char; 2] = ['\u{2068}', '\u{2069}'];
 
@@ -343,9 +354,9 @@ fn settle_until_runtime_quiet(
     let mut quiet_rounds = 0;
     let mut last_alive = usize::MAX;
     while quiet_rounds < QUIET_ROUNDS_TO_SETTLE {
-        settle_one_runtime_round(cx, rt, run_tasks);
+        let stayed_idle = settle_one_runtime_round(cx, rt, run_tasks);
         let alive = alive_tasks(rt);
-        quiet_rounds = if alive == last_alive {
+        quiet_rounds = if stayed_idle && alive == last_alive {
             quiet_rounds + 1
         } else {
             0
@@ -362,14 +373,30 @@ fn settle_one_runtime_round(
     cx: &mut gpui::TestAppContext,
     rt: &tokio::runtime::Runtime,
     run_tasks: fn(&tokio::runtime::Runtime),
-) {
-    cx.run_until_parked();
+) -> bool {
+    let gpui_was_idle = gpui_drained_without_work(cx);
     run_tasks(rt);
-    rt.block_on(within_hang_guard(async {
-        tokio::task::spawn_blocking(|| ()).await.expect("fence");
-    }));
+    let blocking_pool_was_idle = blocking_pool_drained_without_wakes(rt);
     run_tasks(rt);
+    let gpui_stayed_idle = gpui_drained_without_work(cx);
+    gpui_was_idle && blocking_pool_was_idle && gpui_stayed_idle
+}
+
+fn gpui_drained_without_work(cx: &mut gpui::TestAppContext) -> bool {
+    let worked = cx.executor().tick();
     cx.run_until_parked();
+    !worked
+}
+
+fn blocking_pool_drained_without_wakes(rt: &tokio::runtime::Runtime) -> bool {
+    let (reached, fenced) = std::sync::mpsc::channel();
+    let fence = rt.spawn_blocking(move || reached.send(()));
+    if fenced.recv_timeout(UNDRIVEN_FENCE_WAIT).is_ok() {
+        return rt.metrics().global_queue_depth() == 0;
+    }
+    let reached_fence = rt.block_on(within_hang_guard(fence)).expect("fence");
+    assert!(reached_fence.is_ok(), "the fence lost its waiter");
+    false
 }
 
 pub(crate) fn settle_until_tasks_drain_to(
@@ -1456,4 +1483,107 @@ fn a_task_parked_on_a_gate_does_not_keep_the_runtime_from_going_quiet(
 
     assert!(!waiting.is_finished());
     drop(gate);
+}
+
+const BLOCKING_HOPS: usize = 5;
+const SLOW_BLOCKING_JOB: std::time::Duration = std::time::Duration::from_millis(20);
+
+#[gpui::test]
+fn a_quiet_paused_runtime_proves_a_detached_slow_blocking_job_finished(
+    cx: &mut gpui::TestAppContext,
+) {
+    let rt = paused_runtime();
+    let finished = Arc::new(AtomicUsize::new(0));
+    let recorded = Arc::clone(&finished);
+    drop(rt.spawn_blocking(move || {
+        std::thread::sleep(SLOW_BLOCKING_JOB);
+        recorded.store(1, Ordering::SeqCst);
+    }));
+
+    settle_paused_runtime_work(cx, &rt);
+
+    assert_eq!(finished.load(Ordering::SeqCst), 1);
+}
+
+#[gpui::test]
+fn a_quiet_runtime_proves_every_blocking_hop_of_a_task_that_stays_alive_finished(
+    cx: &mut gpui::TestAppContext,
+) {
+    let rt = runtime();
+    let hops = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&hops);
+    let (gate, gated) = tokio::sync::oneshot::channel::<()>();
+    rt.spawn(async move {
+        for _ in 0..BLOCKING_HOPS {
+            let hop = Arc::clone(&counted);
+            tokio::task::spawn_blocking(move || {
+                std::thread::sleep(SLOW_BLOCKING_JOB);
+                hop.fetch_add(1, Ordering::SeqCst);
+            })
+            .await
+            .expect("hop");
+        }
+        drop(gated.await);
+    });
+
+    settle_runtime_work(cx, &rt);
+
+    assert_eq!(hops.load(Ordering::SeqCst), BLOCKING_HOPS);
+    drop(gate);
+}
+
+#[gpui::test]
+fn a_quiet_runtime_lets_an_exchange_between_the_ui_and_a_live_task_run_to_its_end(
+    cx: &mut gpui::TestAppContext,
+) {
+    const EXCHANGES: usize = 5;
+
+    let rt = runtime();
+    let (ask, mut asked) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (answer, mut answered) = tokio::sync::mpsc::unbounded_channel::<()>();
+    rt.spawn(async move {
+        while asked.recv().await.is_some() {
+            if answer.send(()).is_err() {
+                break;
+            }
+        }
+    });
+    let exchanged = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&exchanged);
+    cx.update(|cx| {
+        cx.spawn(async move |_| {
+            for _ in 0..EXCHANGES {
+                if ask.send(()).is_err() || answered.recv().await.is_none() {
+                    return;
+                }
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+            std::future::pending::<()>().await;
+        })
+        .detach();
+    });
+
+    settle_runtime_work(cx, &rt);
+
+    assert_eq!(exchanged.load(Ordering::SeqCst), EXCHANGES);
+}
+
+#[gpui::test]
+fn a_blocking_job_waiting_on_a_runtime_task_settles_instead_of_deadlocking(
+    cx: &mut gpui::TestAppContext,
+) {
+    let rt = runtime();
+    let finished = Arc::new(AtomicUsize::new(0));
+    let recorded = Arc::clone(&finished);
+    let (reply, replied) = tokio::sync::oneshot::channel();
+    rt.spawn(async move { reply.send(()) });
+    let handle = rt.handle().clone();
+    drop(rt.spawn_blocking(move || {
+        handle.block_on(replied).expect("reply");
+        recorded.store(1, Ordering::SeqCst);
+    }));
+
+    settle_runtime_work(cx, &rt);
+
+    assert_eq!(finished.load(Ordering::SeqCst), 1);
 }

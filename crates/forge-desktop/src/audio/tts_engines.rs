@@ -751,11 +751,7 @@ mod tests {
             install_language(Language::En);
             install_presentation(cx);
             cx.update(|cx| cx.set_global(Toasts::new()));
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .start_paused(true)
-                .build()
-                .unwrap();
+            let rt = crate::test_support::paused_runtime();
             let (backend, writes) = test_backend();
             backend.seed_raw_family(
                 &TTS_ENGINE_PARAMS,

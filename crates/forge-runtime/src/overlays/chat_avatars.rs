@@ -15,8 +15,8 @@ use crate::overlays::overlay_service::OverlayFrameSink;
 
 pub const KNOWN_AVATARS_CAPACITY: usize = 4096;
 pub const WAITING_AVATARS_CAPACITY: usize = 512;
-pub const AVATAR_BATCH_WINDOW: Duration = Duration::from_millis(150);
-pub const AVATAR_BATCH_SPACING: Duration = Duration::from_secs(2);
+const AVATAR_BATCH_WINDOW: Duration = Duration::from_millis(150);
+const AVATAR_BATCH_SPACING: Duration = Duration::from_secs(2);
 const LOOKUP_BOUND: Duration = Duration::from_secs(10);
 const UNAVAILABLE_PAUSE: Duration = Duration::from_secs(30);
 

@@ -26,7 +26,7 @@ pub(crate) struct EgressRequest {
     pub method: HttpMethod,
     pub url: String,
     pub headers: BTreeMap<String, String>,
-    pub query_params: BTreeMap<String, String>,
+    pub(crate) query_params: BTreeMap<String, String>,
     pub body: Option<String>,
     pub content_type: Option<String>,
     pub timeout: Duration,

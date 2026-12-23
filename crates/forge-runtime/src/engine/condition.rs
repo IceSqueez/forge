@@ -21,7 +21,7 @@ impl ConditionGate {
         }
     }
 
-    pub async fn evaluate_with_args(
+    pub(crate) async fn evaluate_with_args(
         &self,
         condition: &str,
         args: &ArgStack,

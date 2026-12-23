@@ -28,7 +28,7 @@ impl ScriptScheduling {
         }
     }
 
-    pub fn for_context(&self, context: SchedulingContext) -> Arc<dyn ActionScheduler> {
+    pub(crate) fn for_context(&self, context: SchedulingContext) -> Arc<dyn ActionScheduler> {
         Arc::new(ContextScheduler {
             scheduling: self.clone(),
             context,

@@ -33,7 +33,7 @@ impl CatalogSnapshot {
         self.bindings.get(index)
     }
 
-    pub fn binding_indexes_for_kinds<'a>(
+    pub(crate) fn binding_indexes_for_kinds<'a>(
         &self,
         kind_ids: impl IntoIterator<Item = &'a str>,
     ) -> Vec<usize> {

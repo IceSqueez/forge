@@ -54,7 +54,7 @@ impl LearnedCodes {
 pub struct TwitchEmoteLexicon(Arc<Mutex<LearnedCodes>>);
 
 impl TwitchEmoteLexicon {
-    pub fn learn_from(&self, event: &Event) {
+    pub(crate) fn learn_from(&self, event: &Event) {
         if event.source != EventSource::Twitch {
             return;
         }

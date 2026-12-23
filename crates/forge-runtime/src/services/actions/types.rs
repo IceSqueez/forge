@@ -1,5 +1,4 @@
 use forge_types::{Action, ActionId, SubActionOutcome, TriggerInstance};
-use time::OffsetDateTime;
 
 #[derive(Debug, Clone)]
 pub struct ActionSummary {
@@ -8,9 +7,7 @@ pub struct ActionSummary {
     pub enabled: bool,
     pub sub_action_count: u16,
     pub group: Option<String>,
-    pub first_trigger_kind_id: Option<String>,
     pub queue_name: String,
-    pub last_ran: Option<OffsetDateTime>,
     pub runs_24h: u32,
 }
 

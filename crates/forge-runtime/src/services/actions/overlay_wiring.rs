@@ -106,7 +106,7 @@ pub enum OverlayWiringRefusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverlayWiringRecords {
     pub action_id: ActionId,
-    pub action_created: bool,
+    pub(crate) action_created: bool,
     pub trigger_instance_id: TriggerInstanceId,
     pub trigger_created: bool,
 }

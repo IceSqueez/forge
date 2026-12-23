@@ -129,7 +129,7 @@ impl DonationIngest {
         }
     }
 
-    pub fn announce_test(&self, donation: &Donation, caused_by: Option<EventId>) -> bool {
+    pub(crate) fn announce_test(&self, donation: &Donation, caused_by: Option<EventId>) -> bool {
         self.publish(donation, caused_by)
     }
 

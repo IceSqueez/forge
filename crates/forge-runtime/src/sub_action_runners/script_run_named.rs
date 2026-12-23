@@ -23,7 +23,7 @@ use crate::engine::scheduled_runs::SchedulingContext;
 use crate::services::global_mutation::RuntimeScriptGlobals;
 use crate::services::script_catalog::{SCRIPT_PANIC_ERROR_TYPE, ScriptCatalog};
 
-pub const TARGET_VAR_KEY: &str = "target_var";
+const TARGET_VAR_KEY: &str = "target_var";
 
 const SCRIPT: DynamicSelectField<String> =
     DynamicSelectField::new(SCRIPT_NAME_KEY, "Script", SCRIPT_OPTIONS_KEY);

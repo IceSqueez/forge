@@ -20,12 +20,12 @@ pub const CHAT_HISTORY: &str = "chat_history";
 pub const VIEWER_TRACKER: &str = "viewer_tracker";
 pub const LATEST_VALUES: &str = "latest_values";
 pub const LATEST_OVERLAYS: &str = "latest_overlays";
-pub const CHAT_OVERLAYS: &str = "chat_overlays";
+pub(crate) const CHAT_OVERLAYS: &str = "chat_overlays";
 pub const RUN_HISTORY: &str = "run_history";
 pub const EVENT_TRAIL: &str = "event_trail";
-pub const TIMER_SCHEDULER: &str = "timer_scheduler";
-pub const NOTIFICATION_POLICY: &str = "notification_policy";
-pub const TWITCH_EMOTE_LEXICON: &str = "twitch_emote_lexicon";
+pub(crate) const TIMER_SCHEDULER: &str = "timer_scheduler";
+pub(crate) const NOTIFICATION_POLICY: &str = "notification_policy";
+pub(crate) const TWITCH_EMOTE_LEXICON: &str = "twitch_emote_lexicon";
 pub const FOLLOW_KNOWLEDGE: &str = "follow_knowledge";
 pub const UNNAMED_OBSERVER: &str = "observer";
 
@@ -220,13 +220,13 @@ impl CriticalSinks {
     }
 }
 
-pub struct CriticalSubscription {
+pub(crate) struct CriticalSubscription {
     priority: mpsc::Receiver<Arc<Event>>,
     bulk: mpsc::Receiver<Arc<Event>>,
 }
 
 impl CriticalSubscription {
-    pub async fn recv(&mut self) -> Option<Arc<Event>> {
+    pub(crate) async fn recv(&mut self) -> Option<Arc<Event>> {
         tokio::select! {
             biased;
             Some(event) = self.priority.recv() => Some(event),
@@ -235,7 +235,7 @@ impl CriticalSubscription {
         }
     }
 
-    pub fn try_recv(&mut self) -> Option<Arc<Event>> {
+    pub(crate) fn try_recv(&mut self) -> Option<Arc<Event>> {
         self.priority
             .try_recv()
             .ok()

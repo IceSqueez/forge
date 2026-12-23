@@ -13,9 +13,9 @@ use forge_types::{
 };
 
 pub const CHAT_SEND_KIND_ID: &str = "twitch.chat.send_message";
-pub const CHAT_SEND_DEFAULT_TARGET: &str = "twitch";
-pub const CHAT_SEND_MESSAGE_KEY: &str = "message";
-pub const CHAT_SEND_TARGET_KEY: &str = "target";
+const CHAT_SEND_DEFAULT_TARGET: &str = "twitch";
+const CHAT_SEND_MESSAGE_KEY: &str = "message";
+const CHAT_SEND_TARGET_KEY: &str = "target";
 pub const CHAT_TARGET_OPTIONS_KEY: &str = "chat.targets";
 
 #[derive(Clone, Copy)]

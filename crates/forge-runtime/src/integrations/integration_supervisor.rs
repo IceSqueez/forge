@@ -19,7 +19,7 @@ use crate::{
     IntegrationGate, IntegrationStartError, LiveViewerAggregatorHandle, StartFailureCategory,
 };
 
-pub const DEFAULT_TEARDOWN_GRACE: Duration = Duration::from_secs(5);
+const DEFAULT_TEARDOWN_GRACE: Duration = Duration::from_secs(5);
 const TEARDOWN_MARGIN: Duration = Duration::from_secs(5);
 const START_BOUND: Duration = Duration::from_secs(15);
 

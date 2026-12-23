@@ -14,7 +14,7 @@ pub(crate) use queue_clear::QueueClearRunner;
 pub(crate) use queue_pause::QueuePauseRunner;
 pub(crate) use queue_resume::QueueResumeRunner;
 pub(crate) use queue_skip::QueueSkipRunner;
-pub use speak::{SPEAK_KIND_ID, SpeakRunner};
+pub use speak::SpeakRunner;
 pub(crate) use speak_stop::SpeakStopRunner;
 pub(crate) use speak_with_engine::SpeakWithEngineRunner;
 
@@ -33,7 +33,7 @@ const ENGINE_ID_KEY: &str = "engine_id";
 pub const ENGINE_OPTIONS_KEY: &str = "tts.engine_ids";
 pub const VOICE_OPTIONS_PREFIX: &str = "tts.voices";
 pub const ALIAS_OPTIONS_KEY: &str = "tts.alias_keys";
-pub const SPEECH_TEXT_KEY: &str = "text";
+const SPEECH_TEXT_KEY: &str = "text";
 
 const ALIAS_NAME_KEY: &str = "alias_name";
 const ALIAS_NAME_LABEL: &str = "Alias name";

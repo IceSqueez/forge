@@ -231,7 +231,7 @@ impl EventBus {
         self.loss.counters(consumer, DeliveryTier::Observer)
     }
 
-    pub fn subscribe_critical(&self, consumer: &'static str) -> CriticalSubscription {
+    pub(crate) fn subscribe_critical(&self, consumer: &'static str) -> CriticalSubscription {
         let (sink, subscription) = self.open_critical(consumer);
         self.critical.add(sink);
         subscription

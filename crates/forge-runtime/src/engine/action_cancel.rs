@@ -55,7 +55,7 @@ impl ActionCancelRegistry {
         }
     }
 
-    pub fn cancel_all(&self) -> usize {
+    pub(crate) fn cancel_all(&self) -> usize {
         let inner = self.lock();
         let mut count = 0;
         for execs in inner.by_action.values() {

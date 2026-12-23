@@ -16,8 +16,8 @@ use tokio::io::AsyncReadExt;
 
 const MAX_FILE_BYTES: u64 = 1_048_576;
 pub const FILE_READ_KIND_ID: &str = "core.file.read";
-pub const FILE_READ_PATH_KEY: &str = "path";
-pub const FILE_READ_TARGET_VAR_KEY: &str = "target_var";
+const FILE_READ_PATH_KEY: &str = "path";
+const FILE_READ_TARGET_VAR_KEY: &str = "target_var";
 
 #[derive(Clone, Copy)]
 enum ReadAs {

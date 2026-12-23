@@ -169,9 +169,9 @@ impl OverlayConnectListener for OverlayConnectFanout {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnabledOverlay {
+pub(crate) struct EnabledOverlay {
     pub id: OverlayId,
-    pub latest_slot: Option<String>,
+    pub(crate) latest_slot: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -281,7 +281,7 @@ impl OverlayServiceHandle {
         self.inner.definitions.subscribe()
     }
 
-    pub async fn enabled_overlays(&self) -> Result<Vec<EnabledOverlay>, RuntimeError> {
+    pub(crate) async fn enabled_overlays(&self) -> Result<Vec<EnabledOverlay>, RuntimeError> {
         let definitions = self.inner.repo.list().await?;
         Ok(definitions
             .into_iter()
@@ -393,7 +393,7 @@ impl OverlayServiceHandle {
         Ok(blocking(move || read_overlay_source(&root, &identity, &name)).await??)
     }
 
-    pub async fn write_source(
+    async fn write_source(
         &self,
         id: &OverlayId,
         file: &str,

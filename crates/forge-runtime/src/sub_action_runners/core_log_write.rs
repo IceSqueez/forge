@@ -50,10 +50,10 @@ impl ConfigChoice for Level {
     }
 }
 
-pub const LOG_WRITE_KIND_ID: &str = "core.log.write";
-pub const LOG_LEVEL_KEY: &str = "level";
-pub const LOG_MESSAGE_KEY: &str = "message";
-pub const LOG_DEFAULT_LEVEL: &str = "info";
+const LOG_WRITE_KIND_ID: &str = "core.log.write";
+const LOG_LEVEL_KEY: &str = "level";
+const LOG_MESSAGE_KEY: &str = "message";
+const LOG_DEFAULT_LEVEL: &str = "info";
 
 const LEVEL: ChoiceField<Level> = ChoiceField {
     key: LOG_LEVEL_KEY,

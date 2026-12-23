@@ -61,21 +61,19 @@ pub use event_flow::bus::{EventBus, EventHistory, EventStamp};
 pub use event_flow::delivery_loss::{ConsumerLoss, DeliveryTier, LossCount, LossWatch};
 pub use event_flow::event_log_bridge::spawn_event_log_bridge;
 #[cfg(any(test, feature = "test-support"))]
-#[cfg(any(test, feature = "test-support"))]
 pub use event_flow::null_event_log::NullEventLogRepo;
 pub use integrations::integration_gate::IntegrationGate;
 pub use integrations::integration_start_error::{IntegrationStartError, StartFailureCategory};
 pub use integrations::integration_supervisor::{
-    DEFAULT_TEARDOWN_GRACE, IntegrationFactory, IntegrationObjects, IntegrationSlot,
-    IntegrationSupervisor, LifecycleState, LifecycleStates, RunningIntegration, TaskGroup,
+    IntegrationFactory, IntegrationObjects, IntegrationSlot, IntegrationSupervisor, LifecycleState,
+    LifecycleStates, RunningIntegration, TaskGroup,
 };
 pub use integrations::notification_policy::{
     ActionFailureNotice, NotificationIntent, NotificationIntents, NotificationPolicyHandle,
     NotificationPreferences, spawn_notification_policy,
 };
 pub use overlays::chat_avatars::{
-    AVATAR_BATCH_SPACING, AVATAR_BATCH_WINDOW, ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar,
-    WAITING_AVATARS_CAPACITY,
+    ChatAvatars, KNOWN_AVATARS_CAPACITY, KnownAvatar, WAITING_AVATARS_CAPACITY,
 };
 pub use overlays::chat_emotes::ChatEmotes;
 pub use overlays::chat_removal_feed::{removal_of, spawn_chat_removal_feed};
@@ -136,7 +134,6 @@ pub use engine::triggers::{
     TimerTickDescriptor, timer_every_message,
 };
 pub use integrations::integration_supervisor::LifecycleWatch;
-pub use overlays::overlay_service::EnabledOverlay;
 pub use overlays::overlay_service::OVERLAY_TEST_FIRE_KIND;
 pub use overlays::overlay_service::OverlaySendOptions;
 pub use runtime_builder::ScheduledRunsWorker;
@@ -152,30 +149,25 @@ pub use services::dashboard::{DashboardStats, compute_stats};
 pub use services::donations::CatchUpWaker;
 pub use services::script_catalog::LoadedScript;
 pub use speech::audio_runners::{
-    ALIAS_OPTIONS_KEY, ENGINE_OPTIONS_KEY, SPEAK_KIND_ID, SPEECH_TEXT_KEY, SpeakRunner,
-    VOICE_OPTIONS_PREFIX,
+    ALIAS_OPTIONS_KEY, ENGINE_OPTIONS_KEY, SpeakRunner, VOICE_OPTIONS_PREFIX,
 };
 pub use sub_action_runners::CoreSubActionDeps;
 pub use sub_action_runners::{
-    CANCEL_SCHEDULED_KIND_ID, CHAT_SEND_DEFAULT_TARGET, CHAT_SEND_KIND_ID, CHAT_SEND_MESSAGE_KEY,
-    CHAT_SEND_TARGET_KEY, CHAT_TARGET_OPTIONS_KEY, ChatSendMessageRunner, ClipboardPort,
-    CoreActionCancelRunner, CoreActionRunRunner, CoreActionStateRunner, CoreArgsSetRunner,
-    CoreFileDeleteRunner, CoreFileListRunner, CoreFileReadRunner, CoreFileWriteRunner,
-    CoreLogicBreakLoopRunner, CoreLogicContinueLoopRunner, CoreLogicIfThenElseRunner,
-    CoreLogicLoopRunner, CoreLogicStopRunner, CoreLogicSwitchCaseRunner, CoreLogicWaitRunner,
-    CoreLogicWaitUntilRunner, CoreMathEvaluateRunner, CoreStringConcatRunner,
+    CANCEL_SCHEDULED_KIND_ID, CHAT_SEND_KIND_ID, CHAT_TARGET_OPTIONS_KEY, ChatSendMessageRunner,
+    ClipboardPort, CoreActionCancelRunner, CoreActionRunRunner, CoreActionStateRunner,
+    CoreArgsSetRunner, CoreFileDeleteRunner, CoreFileListRunner, CoreFileReadRunner,
+    CoreFileWriteRunner, CoreLogicBreakLoopRunner, CoreLogicContinueLoopRunner,
+    CoreLogicIfThenElseRunner, CoreLogicLoopRunner, CoreLogicStopRunner, CoreLogicSwitchCaseRunner,
+    CoreLogicWaitRunner, CoreLogicWaitUntilRunner, CoreMathEvaluateRunner, CoreStringConcatRunner,
     CoreStringFormatRunner, CoreStringLengthRunner, CoreStringLowercaseRunner,
     CoreStringRegexMatchRunner, CoreStringReplaceRunner, CoreStringSplitRunner,
     CoreStringSubstringRunner, CoreStringTitlecaseRunner, CoreStringTrimRunner,
     CoreStringUppercaseRunner, CoreTimeFormatRunner, CoreTimeNowRunner, CoreTimeParseRunner,
     CoreTriggerStateRunner, CoreUsersGetVarRunner, CoreUsersIncrementVarRunner,
-    CoreUsersSetVarRunner, DesktopNotice, FILE_READ_KIND_ID, FILE_READ_PATH_KEY,
-    FILE_READ_TARGET_VAR_KEY, GLOBAL_AMOUNT_KEY, GLOBAL_DEFAULT_AMOUNT, GLOBAL_INCREMENT_KIND_ID,
-    GLOBAL_NAME_KEY, GLOBAL_SET_KIND_ID, GLOBAL_VALUE_KEY, LOG_DEFAULT_LEVEL, LOG_LEVEL_KEY,
-    LOG_MESSAGE_KEY, LOG_WRITE_KIND_ID, NotifyPort, NotifyUrgency, OsPorts, RANDOM_INT_KIND_ID,
-    RANDOM_INT_MAX_KEY, RANDOM_INT_MIN_KEY, RANDOM_INT_TARGET_VAR_KEY, SCHEDULE_ACTION_KIND_ID,
-    SCRIPT_TARGET_VAR_KEY, ScriptRunInlineRunner, ServerBroadcastRunner, UrlOpenPort, WAIT_KIND_ID,
-    WAIT_MS_KEY,
+    CoreUsersSetVarRunner, DesktopNotice, FILE_READ_KIND_ID, GLOBAL_INCREMENT_KIND_ID,
+    GLOBAL_SET_KIND_ID, GLOBAL_VALUE_KEY, NotifyPort, NotifyUrgency, OsPorts, RANDOM_INT_KIND_ID,
+    SCHEDULE_ACTION_KIND_ID, ScriptRunInlineRunner, ServerBroadcastRunner, UrlOpenPort,
+    WAIT_KIND_ID, WAIT_MS_KEY,
 };
 pub use sub_action_runners::{
     DEFAULT_CHAIN_KEY, ELSE_CHAIN_KEY, LOOP_BODY_KEY, MAX_FOREACH_ITERATIONS,

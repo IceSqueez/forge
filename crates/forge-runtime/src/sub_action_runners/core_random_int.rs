@@ -9,9 +9,9 @@ use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, Varian
 use rand::RngExt;
 
 pub const RANDOM_INT_KIND_ID: &str = "core.random.int";
-pub const RANDOM_INT_MIN_KEY: &str = "min";
-pub const RANDOM_INT_MAX_KEY: &str = "max";
-pub const TARGET_VAR_KEY: &str = "target_var";
+const RANDOM_INT_MIN_KEY: &str = "min";
+const RANDOM_INT_MAX_KEY: &str = "max";
+const TARGET_VAR_KEY: &str = "target_var";
 
 const MIN: IntegerField = IntegerField {
     key: RANDOM_INT_MIN_KEY,

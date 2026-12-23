@@ -52,15 +52,8 @@ impl ActionsService {
         let since = OffsetDateTime::now_utc() - RUN_STATS_WINDOW;
         let stats = self.history.stats_summary(since).await?;
 
-        let links = self.trigger_instances.instances_by_action().await?;
-
         let mut summaries = Vec::with_capacity(actions.len());
         for action in actions {
-            let first_trigger_kind_id = links
-                .get(&action.id)
-                .and_then(|triggers| triggers.first())
-                .map(|t| t.kind_id.clone());
-
             let queue_name = all_queues
                 .iter()
                 .find(|q| q.id == action.queue_id)
@@ -68,10 +61,7 @@ impl ActionsService {
                 .map(|q| q.name.clone())
                 .unwrap_or_default();
 
-            let (last_ran, runs_24h) = stats
-                .get(&action.id)
-                .map(|s| (Some(s.last_ran_at), s.runs_24h))
-                .unwrap_or((None, 0));
+            let runs_24h = stats.get(&action.id).map_or(0, |s| s.runs_24h);
 
             summaries.push(ActionSummary {
                 id: action.id,
@@ -79,9 +69,7 @@ impl ActionsService {
                 name: action.name,
                 enabled: action.enabled,
                 sub_action_count: u16::try_from(action.sub_actions.len()).unwrap_or(u16::MAX),
-                first_trigger_kind_id,
                 queue_name,
-                last_ran,
                 runs_24h,
             });
         }

@@ -848,4 +848,81 @@ mod tests {
             (vec![ToastKind::Error], Some(HOME_DEFAULT.to_owned()))
         );
     }
+
+    fn pressed(source: EventSource) -> Event {
+        HotkeyPressed {
+            combo: "F9".to_owned(),
+            id: 1,
+            timestamp_us: 5,
+        }
+        .into_event(source, None)
+    }
+
+    fn enable_failed(combos: &[&str], source: EventSource) -> Event {
+        HotkeyEnableFailed {
+            combos: combos.iter().map(|combo| (*combo).to_owned()).collect(),
+        }
+        .into_event(source, None)
+    }
+
+    fn shown_hotkey_activity(
+        view: &Entity<HotkeysScreenView>,
+        cx: &mut TestAppContext,
+    ) -> (Option<String>, Vec<ToastKind>) {
+        let fired = view.read_with(cx, |v, _| {
+            v.last_fired.as_ref().map(|fired| fired.combo.clone())
+        });
+        let toasted = cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| toast.kind)
+                .collect::<Vec<_>>()
+        });
+        (fired, toasted)
+    }
+
+    #[gpui::test]
+    fn a_press_and_a_partial_enable_from_the_hotkey_service_show_on_the_screen(
+        cx: &mut TestAppContext,
+    ) {
+        let harness = Harness::new("{}");
+        let view = harness.open(cx);
+
+        view.update(cx, |v, cx| {
+            v.on_hotkey_events(
+                &[
+                    pressed(EventSource::Hotkey),
+                    enable_failed(&["F9"], EventSource::Hotkey),
+                ],
+                cx,
+            )
+        });
+
+        assert_eq!(
+            shown_hotkey_activity(&view, cx),
+            (Some("F9".to_owned()), vec![ToastKind::Warn])
+        );
+    }
+
+    #[gpui::test]
+    fn hotkey_events_from_another_source_or_an_empty_enable_failure_change_nothing(
+        cx: &mut TestAppContext,
+    ) {
+        let harness = Harness::new("{}");
+        let view = harness.open(cx);
+
+        view.update(cx, |v, cx| {
+            v.on_hotkey_events(
+                &[
+                    pressed(EventSource::Midi),
+                    enable_failed(&["F9"], EventSource::Core),
+                    enable_failed(&[], EventSource::Hotkey),
+                ],
+                cx,
+            )
+        });
+
+        assert_eq!(shown_hotkey_activity(&view, cx), (None, Vec::new()));
+    }
 }

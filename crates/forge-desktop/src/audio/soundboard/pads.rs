@@ -228,3 +228,111 @@ fn is_hotkey_registration_change(event: &Event) -> bool {
             hotkey_kinds::REGISTERED | hotkey_kinds::UNREGISTERED
         )
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use forge_events::Event;
+    use forge_soundboard::vocabulary::SettledVerdict;
+    use forge_soundboard::{ClipLibrary, SoundboardPlayer};
+    use gpui::{Entity, TestAppContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::test_support::{Sandboxed, install_presentation, runtime, sandboxed_provider};
+
+    struct Pads {
+        _rt: tokio::runtime::Runtime,
+        _storage: Sandboxed<Arc<dyn forge_storage::DataProvider>>,
+        view: Entity<SoundboardPads>,
+    }
+
+    fn open(cx: &mut TestAppContext) -> Pads {
+        crate::app::i18n::install_language(forge_storage::Language::En);
+        install_presentation(cx);
+        let rt = runtime();
+        let storage = rt.block_on(sandboxed_provider());
+        let library = Arc::new(ClipLibrary::new(
+            Arc::new(forge_storage::MockSoundboardClipsRepo::new()),
+            Arc::new(forge_storage::MockMediaRepo::new()),
+            Arc::new(forge_events::test_support::NullPublisher),
+        ));
+        let player = Arc::new(SoundboardPlayer::with_settings(
+            Arc::new(forge_audio::CpalSinkFactory),
+            Arc::new(forge_soundboard::NullAudioEventSink),
+            Arc::clone(&library),
+            forge_soundboard::SoundboardSettingsHandle::new(Default::default()),
+            Arc::new(forge_storage::test_support::MemorySettings::new()),
+        ));
+        let handles = SoundboardHandles {
+            player,
+            library,
+            rt_handle: rt.handle().clone(),
+        };
+        let keys = ClipKeyState::new(None, Arc::clone(&*storage));
+        let on_edit: EditRequest = Rc::new(|_, _, _| {});
+        let view = cx.update(|cx| cx.new(|cx| SoundboardPads::new(handles, keys, on_edit, cx)));
+        Pads {
+            _rt: rt,
+            _storage: storage,
+            view,
+        }
+    }
+
+    fn settled(clip_id: ClipId, source: EventSource) -> Event {
+        ClipAdoptionSettled {
+            clip_id,
+            verdict: SettledVerdict::AlreadyManaged,
+        }
+        .into_event(source, None)
+    }
+
+    #[gpui::test]
+    fn a_settled_adoption_marks_the_pad_only_when_the_audio_service_announces_it(
+        cx: &mut TestAppContext,
+    ) {
+        let pads = open(cx);
+        let forged = ClipId::new();
+        let announced = ClipId::new();
+
+        pads.view.update(cx, |pads, cx| {
+            pads.on_bus_event(&settled(forged, EventSource::Core), cx);
+            pads.on_bus_event(&settled(announced, EventSource::Audio), cx);
+        });
+
+        let availability = pads.view.read_with(cx, |pads, _| {
+            (
+                pads.availability.get(&forged).cloned(),
+                pads.availability.get(&announced).cloned(),
+            )
+        });
+        assert_eq!(availability, (None, Some(ClipAvailability::Managed)));
+    }
+
+    #[test]
+    fn only_a_registration_change_from_the_hotkey_service_refreshes_the_pad_keys() {
+        let bare = |source, kind: &str| Event::new(source, kind, json!({}));
+        for (event, expected) in [
+            (bare(EventSource::Hotkey, hotkey_kinds::REGISTERED), true),
+            (bare(EventSource::Hotkey, hotkey_kinds::UNREGISTERED), true),
+            (bare(EventSource::Midi, hotkey_kinds::REGISTERED), false),
+            (bare(EventSource::Core, hotkey_kinds::UNREGISTERED), false),
+            (
+                bare(
+                    EventSource::Hotkey,
+                    forge_hotkey::vocabulary::HotkeyPressed::KIND,
+                ),
+                false,
+            ),
+        ] {
+            assert_eq!(
+                is_hotkey_registration_change(&event),
+                expected,
+                "{} from {:?}",
+                event.kind,
+                event.source
+            );
+        }
+    }
+}

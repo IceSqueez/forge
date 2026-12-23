@@ -1714,6 +1714,41 @@ pub(crate) mod tests {
         assert_eq!((asked, prompt), (true, false));
     }
 
+    #[gpui::test]
+    fn a_skip_of_the_dispatched_run_marks_it_not_started_and_a_foreign_skip_does_not(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let mut seen = Vec::new();
+        for (case, foreign) in [("ours", false), ("another action", true)] {
+            let modal = rig.modal(cx);
+            let settled = modal.update(cx, |modal, cx| {
+                modal.phase = TestRunPhase::Awaiting;
+                let skipped = ActionSkipped {
+                    action_id: if foreign {
+                        ActionId::new()
+                    } else {
+                        modal.action_id
+                    },
+                    reason: "queue busy".to_owned(),
+                    queue_id: rig.action.queue_id,
+                }
+                .into_event(forge_events::EventSource::Core, Some(modal.dispatched));
+                modal.on_test_event(&skipped, cx)
+            });
+            let phase = modal.read_with(cx, |modal, _| phase_name(&modal.phase));
+            seen.push((case, settled, phase));
+        }
+
+        assert_eq!(
+            seen,
+            [
+                ("ours", true, "not started"),
+                ("another action", false, "awaiting")
+            ]
+        );
+    }
+
     #[test]
     fn a_background_report_names_the_action_and_matches_its_kind_to_how_the_run_ended() {
         crate::app::i18n::install_language(forge_storage::Language::En);

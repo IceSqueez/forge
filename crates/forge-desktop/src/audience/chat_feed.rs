@@ -556,7 +556,7 @@ fn descriptor(text: String) -> SharedString {
 mod tests {
     use crate::audience::chat_row::ChatBody;
     use crate::integration_presence::platform_visuals::BadgeKind;
-    use forge_events::{Event, EventSource};
+    use forge_events::{ActionStarted, CommandMatched, Event, EventSource, TypedEvent};
     use forge_types::{
         ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply,
         ChatSegment, ChatViewer, CurrencyCode, EventId, ModerationMarks, MoneyAmount, PlatformId,
@@ -1775,6 +1775,39 @@ mod tests {
         ];
         for (label, event, expect_change) in steps {
             assert_eq!(feed.apply_event(&event), expect_change, "{label}");
+        }
+    }
+
+    #[test]
+    fn only_a_caused_command_match_or_action_start_counts_as_a_run_annotation() {
+        let parent = EventId::new();
+        for (label, event, expected) in [
+            (
+                "caused command match",
+                caused(CommandMatched::KIND, serde_json::json!({}), parent),
+                true,
+            ),
+            (
+                "caused action start",
+                caused(ActionStarted::KIND, serde_json::json!({}), parent),
+                true,
+            ),
+            (
+                "uncaused command match",
+                Event::new(
+                    EventSource::Core,
+                    CommandMatched::KIND,
+                    serde_json::json!({}),
+                ),
+                false,
+            ),
+            (
+                "caused action done",
+                caused("action.done", serde_json::json!({}), parent),
+                false,
+            ),
+        ] {
+            assert_eq!(ChatFeed::annotates_rows(&event), expected, "{label}");
         }
     }
 }

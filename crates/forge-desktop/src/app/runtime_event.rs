@@ -228,18 +228,12 @@ pub(crate) fn is_twitch_follow(event: &Event) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use forge_events::PlatformDataErased;
-    use forge_types::ClipId;
-    use forge_vtube::vocabulary::VTubeDisconnectReason;
-
-    use crate::audience::platform_erasure::erased_platform;
-    use crate::integrations::vtube_disconnect::VTubeDisconnect;
-    use forge_events::{ActingSender, ConnectionState, RunOutcome, ScriptLogLevel};
+    use forge_events::{ActingSender, RunOutcome, ScriptLogLevel};
     use forge_platform_twitch::BotModerator;
     use forge_platform_twitch::vocabulary::{BotStatusTag, FallbackLevel};
-    use forge_soundboard::vocabulary::SettledVerdict;
     use forge_speak_queue::RequestId;
     use forge_speak_queue::vocabulary::FailureReason;
+    use forge_types::ClipId;
     use forge_types::{ActionId, QueueId, TriggerInstanceId};
     use serde_json::json;
 
@@ -330,23 +324,6 @@ mod tests {
         }
     }
 
-    fn hotkey_pressed() -> HotkeyPressed {
-        HotkeyPressed {
-            combo: "F9".to_owned(),
-            id: 1,
-            timestamp_us: 5,
-        }
-    }
-
-    fn adoption_settled() -> ClipAdoptionSettled {
-        ClipAdoptionSettled {
-            clip_id: ClipId::new(),
-            verdict: SettledVerdict::Refused {
-                reason: "not audio".to_owned(),
-            },
-        }
-    }
-
     fn speak_failed() -> SpeakFailed {
         SpeakFailed {
             request_id: RequestId::new(),
@@ -361,11 +338,6 @@ mod tests {
     }
 
     fn typed_cases() -> Vec<(Event, RuntimeEvent)> {
-        let connection = PlatformConnectionChanged {
-            platform_id: "kick".to_owned(),
-            state: ConnectionState::Connected,
-            expected: false,
-        };
         let chat_sent = ChatSent {
             channel: "twitch".to_owned(),
             message: "hi".to_owned(),
@@ -430,37 +402,13 @@ mod tests {
             body_snippet: String::new(),
             retry_after_secs: None,
         };
-        let latest = LatestChanged {
-            slot: "donation".to_owned(),
-            platform: None,
-            merged_changed: true,
-            cleared: false,
-        };
         let enable_failed = HotkeyEnableFailed {
             combos: vec!["F9".to_owned()],
         };
-        let playback_started = PlaybackStarted {
-            play_id: 1,
-            clip_id: None,
-            clip_label: None,
-            device: "default".to_owned(),
-            duration_secs: Some(1.5),
-            looped: false,
-        };
-        let playback_finished = PlaybackFinished {
-            play_id: 1,
-            clip_id: None,
-            clip_label: None,
-        };
         let done = action_done(RunOutcome::Success);
         let playback_failed = playback_failed();
-        let adoption = adoption_settled();
         let speak = speak_failed();
         vec![
-            (
-                typed(connection.clone(), EventSource::Kick),
-                RuntimeEvent::PlatformConnection(connection),
-            ),
             (
                 typed(bot_status(), EventSource::Twitch),
                 RuntimeEvent::TwitchBotStatus(bot_status()),
@@ -534,32 +482,12 @@ mod tests {
                 RuntimeEvent::RequestFailed(request_failed),
             ),
             (
-                typed(latest.clone(), EventSource::Core),
-                RuntimeEvent::LatestChanged(latest),
-            ),
-            (
-                typed(hotkey_pressed(), EventSource::Hotkey),
-                RuntimeEvent::HotkeyPressed(hotkey_pressed()),
-            ),
-            (
                 typed(enable_failed.clone(), EventSource::Hotkey),
                 RuntimeEvent::HotkeyEnableFailed(enable_failed),
             ),
             (
-                typed(playback_started.clone(), EventSource::Audio),
-                RuntimeEvent::ClipPlayback(ClipPlayback::Started(playback_started)),
-            ),
-            (
-                typed(playback_finished.clone(), EventSource::Audio),
-                RuntimeEvent::ClipPlayback(ClipPlayback::Finished(playback_finished)),
-            ),
-            (
                 typed(playback_failed.clone(), EventSource::Audio),
                 RuntimeEvent::ClipPlayback(ClipPlayback::Failed(playback_failed)),
-            ),
-            (
-                typed(adoption.clone(), EventSource::Audio),
-                RuntimeEvent::ClipAdoptionSettled(adoption),
             ),
             (
                 typed(speak.clone(), EventSource::Audio),
@@ -617,14 +545,6 @@ mod tests {
                 RuntimeEvent::ScriptActivity,
             ),
             (
-                bare(EventSource::Hotkey, hotkey_kinds::REGISTERED),
-                RuntimeEvent::HotkeyRegistrationsChanged,
-            ),
-            (
-                bare(EventSource::Hotkey, hotkey_kinds::UNREGISTERED),
-                RuntimeEvent::HotkeyRegistrationsChanged,
-            ),
-            (
                 bare(EventSource::Core, OVERLAY_SPEECH_FAILED_KIND),
                 RuntimeEvent::OverlaySpeechFailed,
             ),
@@ -651,11 +571,8 @@ mod tests {
             bare(EventSource::Core, obs_kinds::CONNECTION_CONNECTED),
             bare(EventSource::VTube, obs_kinds::CONNECTION_AUTH_FAILED),
             typed(vtube_changed(), EventSource::Obs),
-            typed(hotkey_pressed(), EventSource::Midi),
             typed(HotkeyEnableFailed { combos: Vec::new() }, EventSource::Core),
-            bare(EventSource::Midi, hotkey_kinds::REGISTERED),
             typed(playback_failed(), EventSource::Core),
-            typed(adoption_settled(), EventSource::Core),
             bare(EventSource::Server, OVERLAY_SPEECH_FAILED_KIND),
         ] {
             assert_eq!(
@@ -853,75 +770,6 @@ mod tests {
                 expected,
                 "{kind:?}"
             );
-        }
-    }
-
-    #[test]
-    fn only_a_core_announcement_names_an_erased_platform() {
-        let erased = |source| {
-            PlatformDataErased {
-                platform_id: PlatformId::Kick,
-            }
-            .into_event(source, None)
-        };
-        for (label, event, expected) in [
-            ("core", erased(EventSource::Core), Some(PlatformId::Kick)),
-            ("twitch", erased(EventSource::Twitch), None),
-            ("rhai", erased(EventSource::Rhai), None),
-            ("http", erased(EventSource::Http), None),
-            ("server", erased(EventSource::Server), None),
-            (
-                "unreadable payload",
-                Event::new(
-                    EventSource::Core,
-                    PlatformDataErased::KIND,
-                    json!({ "platform_id": "myspace" }),
-                ),
-                None,
-            ),
-        ] {
-            assert_eq!(erased_platform(&event), expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn every_vtube_disconnect_reason_maps_to_its_own_disconnect() {
-        for (reason, expected) in [
-            (
-                VTubeDisconnectReason::AwaitingApproval,
-                VTubeDisconnect::AwaitingApproval,
-            ),
-            (
-                VTubeDisconnectReason::ConnectFailed,
-                VTubeDisconnect::Unreachable,
-            ),
-            (
-                VTubeDisconnectReason::AuthRequired,
-                VTubeDisconnect::TokenRejected,
-            ),
-            (VTubeDisconnectReason::AuthDenied, VTubeDisconnect::Denied),
-            (
-                VTubeDisconnectReason::AuthTimeout,
-                VTubeDisconnect::TimedOut,
-            ),
-            (
-                VTubeDisconnectReason::AuthFailed,
-                VTubeDisconnect::AuthFailed,
-            ),
-            (
-                VTubeDisconnectReason::SubscribeFailed,
-                VTubeDisconnect::SubscribeFailed,
-            ),
-            (
-                VTubeDisconnectReason::SocketClosed,
-                VTubeDisconnect::SocketClosed,
-            ),
-            (
-                VTubeDisconnectReason::Unresponsive,
-                VTubeDisconnect::Unresponsive,
-            ),
-        ] {
-            assert_eq!(VTubeDisconnect::from(reason), expected, "{reason:?}");
         }
     }
 

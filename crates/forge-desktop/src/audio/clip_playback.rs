@@ -355,4 +355,47 @@ mod tests {
         });
         assert_eq!(held, [other]);
     }
+
+    fn announced_by(playback: &ClipPlayback, source: EventSource) -> Event {
+        match playback.clone() {
+            ClipPlayback::Started(started) => started.into_event(source, None),
+            ClipPlayback::Finished(finished) => finished.into_event(source, None),
+            ClipPlayback::Failed(failed) => failed.into_event(source, None),
+        }
+    }
+
+    #[test]
+    fn each_playback_kind_from_the_audio_service_reads_as_its_own_outcome() {
+        for playback in [started(), finished(), failed(Some("Air Horn"))] {
+            let event = announced_by(&playback, EventSource::Audio);
+
+            assert_eq!(
+                ClipPlayback::from_event(&event),
+                Some(playback),
+                "{}",
+                event.kind
+            );
+        }
+    }
+
+    #[test]
+    fn playback_kinds_announced_by_any_other_source_are_ignored() {
+        for source in [
+            EventSource::Core,
+            EventSource::Rhai,
+            EventSource::Http,
+            EventSource::Server,
+        ] {
+            for playback in [started(), finished(), failed(Some("Air Horn"))] {
+                let event = announced_by(&playback, source);
+
+                assert_eq!(
+                    ClipPlayback::from_event(&event),
+                    None,
+                    "{} from {source:?}",
+                    event.kind
+                );
+            }
+        }
+    }
 }

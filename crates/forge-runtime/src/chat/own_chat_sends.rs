@@ -8,6 +8,8 @@ use tokio::time::Instant;
 use crate::chat::chat_fingerprint::{segments_fingerprint, text_fingerprint};
 
 const ECHO_WINDOW: Duration = Duration::from_secs(300);
+const PUSHED_ECHO_GRACE: Duration = Duration::from_secs(15);
+const POLLED_ECHO_GRACE: Duration = Duration::from_secs(75);
 const PENDING_SENDS_PER_PLATFORM: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,10 +28,12 @@ pub(crate) struct EchoSpeaker {
 }
 
 impl EchoSpeaker {
-    fn can_claim(self, send: &PendingSend) -> bool {
+    fn can_claim(self, send: &PendingSend, flags_connected_bot: bool) -> bool {
         let streamer_claims = self.broadcaster && send.sender != Some(SenderRole::Bot);
         let bot_claims = self.connected_bot && send.sender != Some(SenderRole::Streamer);
-        streamer_claims || bot_claims
+        let badged_bot_claims =
+            !flags_connected_bot && self.bot_badge && send.sender == Some(SenderRole::Bot);
+        streamer_claims || bot_claims || badged_bot_claims
     }
 
     fn may_have_sent(self, send: &PendingSend) -> bool {
@@ -49,6 +53,7 @@ pub(crate) struct ChatLine<'a> {
 struct PendingSend {
     origin: EventId,
     recorded_at: Instant,
+    settled_at: Option<Instant>,
     fingerprint: String,
     sender: Option<SenderRole>,
     message_id: Option<String>,
@@ -61,6 +66,11 @@ impl PendingSend {
 
     fn awaits_echo(&self, trusts_echo_ids: bool) -> bool {
         !(trusts_echo_ids && self.message_id.is_some())
+    }
+
+    fn echo_still_due(&self, now: Instant, grace: Duration) -> bool {
+        self.settled_at
+            .is_none_or(|settled| now.saturating_duration_since(settled) <= grace)
     }
 }
 
@@ -89,6 +99,7 @@ impl OwnChatSends {
         pending.push_back(PendingSend {
             origin,
             recorded_at: now,
+            settled_at: None,
             fingerprint,
             sender,
             message_id: None,
@@ -101,10 +112,18 @@ impl OwnChatSends {
         origin: EventId,
         message_id: Option<String>,
         sender: Option<SenderRole>,
+        now: Instant,
     ) {
         if let Some(send) = self.find(platform, origin) {
             send.message_id = message_id.filter(|id| !id.is_empty());
             send.sender = sender.or(send.sender);
+            send.settled_at = Some(now);
+        }
+    }
+
+    pub(crate) fn unconfirmed(&mut self, platform: PlatformId, origin: EventId, now: Instant) {
+        if let Some(send) = self.find(platform, origin) {
+            send.settled_at = Some(now);
         }
     }
 
@@ -122,6 +141,8 @@ impl OwnChatSends {
         now: Instant,
     ) -> EchoVerdict {
         let trusts_echo_ids = echo_reuses_sent_message_id(platform);
+        let flags_connected_bot = flags_connected_bot(platform);
+        let grace = settled_echo_grace(platform);
         let pending = self.fresh(platform, now);
         if let Some(position) = pending
             .iter()
@@ -136,7 +157,7 @@ impl OwnChatSends {
         };
         if let Some(position) = pending
             .iter()
-            .position(|send| echo_shaped(send) && line.speaker.can_claim(send))
+            .position(|send| echo_shaped(send) && line.speaker.can_claim(send, flags_connected_bot))
         {
             pending.remove(position);
             return EchoVerdict::Claimed;
@@ -146,11 +167,12 @@ impl OwnChatSends {
                 .iter()
                 .filter(|send| send.awaits_echo(trusts_echo_ids))
         };
-        if awaiting()
-            .any(|send| send.fingerprint == fingerprint || line.speaker.may_have_sent(send))
+        let due = || awaiting().filter(|send| send.echo_still_due(now, grace));
+        if awaiting().any(|send| send.fingerprint == fingerprint)
+            || due().any(|send| line.speaker.may_have_sent(send))
         {
             EchoVerdict::Possible
-        } else if line.speaker.broadcaster && awaiting().next().is_some() {
+        } else if line.speaker.broadcaster && due().next().is_some() {
             EchoVerdict::Concurrent
         } else {
             EchoVerdict::Unrelated
@@ -175,5 +197,19 @@ fn echo_reuses_sent_message_id(platform: PlatformId) -> bool {
     match platform {
         PlatformId::Twitch | PlatformId::YouTube => true,
         PlatformId::Kick => false,
+    }
+}
+
+fn flags_connected_bot(platform: PlatformId) -> bool {
+    match platform {
+        PlatformId::Twitch => true,
+        PlatformId::YouTube | PlatformId::Kick => false,
+    }
+}
+
+fn settled_echo_grace(platform: PlatformId) -> Duration {
+    match platform {
+        PlatformId::Twitch | PlatformId::Kick => PUSHED_ECHO_GRACE,
+        PlatformId::YouTube => POLLED_ECHO_GRACE,
     }
 }

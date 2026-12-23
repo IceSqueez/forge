@@ -63,11 +63,12 @@ impl ChatAuthorship {
         if let Some(sent) = ChatSent::from_event(event) {
             let sender = sent.sent_as.map(|acting| acting.role);
             self.sends
-                .delivered(platform, origin, sent.message_id, sender);
-        } else if let Some(failed) = ChatSendFailed::from_event(event)
-            && failed.delivery == FailedDelivery::NotDelivered
-        {
-            self.sends.abandon(platform, origin);
+                .delivered(platform, origin, sent.message_id, sender, now);
+        } else if let Some(failed) = ChatSendFailed::from_event(event) {
+            match failed.delivery {
+                FailedDelivery::NotDelivered => self.sends.abandon(platform, origin),
+                FailedDelivery::Unconfirmed => self.sends.unconfirmed(platform, origin, now),
+            }
         }
     }
 

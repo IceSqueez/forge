@@ -1,4 +1,4 @@
-use forge_events::TypedEvent;
+use forge_events::{EventSeverity, TypedEvent};
 use serde::{Deserialize, Serialize};
 
 use super::event_kinds;
@@ -21,4 +21,8 @@ pub struct HotkeyEnableFailed {
 
 impl TypedEvent for HotkeyEnableFailed {
     const KIND: &'static str = event_kinds::ENGINE_ENABLE_FAILED;
+
+    fn severity(&self) -> EventSeverity {
+        EventSeverity::Failure
+    }
 }

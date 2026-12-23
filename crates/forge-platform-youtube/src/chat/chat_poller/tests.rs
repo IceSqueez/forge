@@ -907,26 +907,20 @@ fn ban_restriction(item: &serde_json::Value) -> Option<forge_platform_core::Rest
 }
 
 #[test]
-fn a_ban_attaches_a_permanent_term_only_for_a_permanent_ban() {
+fn every_ban_attaches_an_unknown_term_whatever_its_type() {
     use forge_platform_core::{RestrictionChange, RestrictionTerm};
 
-    for (item, term) in [
-        (
-            banned_item("ban-p", "Troll", "permanent", json!(null)),
-            RestrictionTerm::Permanent,
-        ),
-        (
-            banned_item("ban-t", "Troll", "temporary", json!(600)),
-            RestrictionTerm::Unknown,
-        ),
+    for item in [
+        banned_item("ban-p", "Troll", "permanent", json!(null)),
+        banned_item("ban-t", "Troll", "temporary", json!(600)),
     ] {
         assert_eq!(
             ban_restriction(&item),
             Some(RestrictionChange {
                 viewer_id: "UCbanned".to_owned(),
-                term,
+                term: RestrictionTerm::Unknown,
             }),
-            "{term:?}"
+            "{item}"
         );
     }
 }

@@ -294,6 +294,8 @@ mod tests {
             broadcaster_unavailable("c"),
             unresolved_reference("f"),
             nothing_to_update(),
+            chat_settings_unavailable(),
+            chat_settings_rejected(),
         ]
     }
 

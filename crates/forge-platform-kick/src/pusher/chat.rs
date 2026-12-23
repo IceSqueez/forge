@@ -1044,7 +1044,7 @@ pub(crate) mod tests {
     #[test]
     fn channel_info_failure_drops_the_response_body_and_the_slug() {
         const SENTINEL: &str = "somechannel";
-        let cases: [(KickError, Option<&str>); 5] = [
+        let cases: [(KickError, Option<&str>); 6] = [
             (
                 KickError::Http {
                     status: 403,
@@ -1061,6 +1061,12 @@ pub(crate) mod tests {
             ),
             (
                 KickError::ChatroomIdNotFound {
+                    slug: SENTINEL.to_owned(),
+                },
+                None,
+            ),
+            (
+                KickError::ChannelIdNotFound {
                     slug: SENTINEL.to_owned(),
                 },
                 None,

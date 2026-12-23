@@ -13,7 +13,7 @@ use crate::auth::oauth_client::{KickOAuthClient, kick_oauth_gateway};
 use crate::gateway::{KICK_GATEWAY_PROFILE, kick_api_gateway, kick_channel_info_gateway};
 use crate::pusher::chatroom_lookup::ChannelInfoFetcher;
 
-const UNREACHABLE_HTTP: &str = "http://127.0.0.1:0";
+pub(crate) const UNREACHABLE_HTTP: &str = "http://127.0.0.1:0";
 const UNREACHABLE_WS: &str = "ws://127.0.0.1:0";
 const WS_SURFACE_MARKER: &str = "_WS_";
 pub(crate) const OAUTH_CLIENT_ID: &str = "kick-test-client-id";

@@ -13,10 +13,12 @@ use forge_platform_core::{ChatPlatform, EndpointSurface, PlatformEndpoints};
 use forge_platform_kick::{
     BanNote, BanSubject, ChannelInfoFetcher, KickAuthBundle, KickCategories, KickChannel, KickChat,
     KickCredentialsManager, KickModeration, KickOAuthClient, KickPlatform, KickRewards,
-    KickSendChat, kick_api_gateway, kick_channel_info_gateway, kick_oauth_gateway,
+    KickSendChat, PusherSettingsSource, kick_api_gateway, kick_channel_info_gateway,
+    kick_oauth_gateway, kick_realtime_gateway,
 };
 use forge_storage::BanLedgerRepo;
 use forge_storage::MockBanLedgerRepo;
+use forge_storage::MockRealtimeConnectionRepo;
 use forge_storage::test_support::MemoryCredentials;
 use forge_test_support::HANG_GUARD;
 use futures_util::StreamExt;
@@ -34,6 +36,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const FAR_FUTURE_UNIX: i64 = 4_102_444_800;
 const CHATROOM_ID: u64 = 4242;
+const CHANNEL_ID: u64 = 77;
+const OFFERED_APP_KEY: &str = "offeredkey123";
 
 fn endpoints(overrides: &[(EndpointSurface, String)]) -> PlatformEndpoints {
     let table: BTreeMap<&'static str, String> = overrides
@@ -68,6 +72,21 @@ fn channel_info(endpoints: &PlatformEndpoints) -> Arc<ChannelInfoFetcher> {
             Arc::new(forge_events::test_support::NullPublisher),
         )
         .unwrap(),
+    ))
+}
+
+fn realtime(endpoints: &PlatformEndpoints) -> Arc<PusherSettingsSource> {
+    let mut store = MockRealtimeConnectionRepo::new();
+    store.expect_get().returning(|_| Ok(None));
+    store.expect_replace().returning(|_, _| Ok(()));
+    Arc::new(PusherSettingsSource::new(
+        kick_realtime_gateway(
+            endpoints,
+            limiter(),
+            Arc::new(forge_events::test_support::NullPublisher),
+        )
+        .unwrap(),
+        Arc::new(store),
     ))
 }
 
@@ -166,6 +185,7 @@ async fn channel_api_override_carries_the_channel_info_fetch_to_the_override_hos
         .and(path("/api/v2/channels/streamer"))
         .respond_with(
             ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                "id": CHANNEL_ID,
                 "chatroom": { "id": CHATROOM_ID },
                 "livestream": { "viewer_count": 31 }
             })),
@@ -223,8 +243,23 @@ async fn mount_channel(server: &MockServer) {
         .and(path("/api/v2/channels/streamer"))
         .respond_with(
             ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                "id": CHANNEL_ID,
                 "chatroom": { "id": CHATROOM_ID },
                 "livestream": null
+            })),
+        )
+        .mount(server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!(
+            "/api/v1/realtime/channels/{CHANNEL_ID}/chat/connection"
+        )))
+        .respond_with(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                "data": { "connections": [{
+                    "provider": "pusher",
+                    "credentials": { "app_key": OFFERED_APP_KEY, "cluster": "us2" }
+                }] }
             })),
         )
         .mount(server)
@@ -281,13 +316,13 @@ async fn spawn_pusher_peer() -> (String, PusherPeer) {
 
 fn expected_handshake() -> (String, Value) {
     (
-        "/app/32cbd69e4b950bf97679".to_owned(),
+        format!("/app/{OFFERED_APP_KEY}"),
         json!({ "event": "pusher:subscribe", "data": { "channel": "chatrooms.4242.v2" } }),
     )
 }
 
 #[tokio::test]
-async fn chat_socket_override_carries_the_pusher_handshake_and_subscribe_to_the_override_host() {
+async fn realtime_and_chat_socket_overrides_carry_the_offered_key_handshake_to_the_override_host() {
     let channel_api = MockServer::start().await;
     mount_channel(&channel_api).await;
     let (socket_base, peer) = spawn_pusher_peer().await;
@@ -297,16 +332,25 @@ async fn chat_socket_override_carries_the_pusher_handshake_and_subscribe_to_the_
             format!("{}/api/v2", channel_api.uri()),
         ),
         (
+            forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
+            format!("{}/api/v1", channel_api.uri()),
+        ),
+        (
             forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
             socket_base,
         ),
     ]);
     let (event_tx, _event_rx) = mpsc::channel(8);
 
-    let handle = KickChat::new(&endpoints, "streamer".to_owned(), channel_info(&endpoints))
-        .connect(event_tx)
-        .await
-        .unwrap();
+    let handle = KickChat::new(
+        &endpoints,
+        "streamer".to_owned(),
+        channel_info(&endpoints),
+        realtime(&endpoints),
+    )
+    .connect(event_tx)
+    .await
+    .unwrap();
     let handshake = peer.handshake().await;
     handle.shutdown();
 
@@ -334,6 +378,10 @@ async fn platform_carries_its_overrides_into_the_chat_session_and_the_sender() {
             format!("{}/api/v2", server.uri()),
         ),
         (
+            forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
+            format!("{}/api/v1", server.uri()),
+        ),
+        (
             forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
             socket_base,
         ),
@@ -355,6 +403,7 @@ async fn platform_carries_its_overrides_into_the_chat_session_and_the_sender() {
         Arc::new(manager),
         Arc::new(KickSendChat::new(api(&endpoints))),
         channel_info(&endpoints),
+        realtime(&endpoints),
         ban_ledger(),
     );
 

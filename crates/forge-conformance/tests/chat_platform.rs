@@ -12,7 +12,8 @@ use forge_platform_core::{
 };
 use forge_platform_kick::{
     ChannelInfoFetcher, KickCredentialsManager, KickOAuthClient, KickPlatform, KickSendChat,
-    kick_api_gateway, kick_channel_info_gateway, kick_oauth_gateway,
+    PusherSettingsSource, kick_api_gateway, kick_channel_info_gateway, kick_oauth_gateway,
+    kick_realtime_gateway,
 };
 use forge_platform_twitch::TwitchAssembly;
 use forge_platform_youtube::{
@@ -21,7 +22,9 @@ use forge_platform_youtube::{
 };
 use forge_registry::SubActionRegistry;
 use forge_storage::test_support::MemoryCredentials;
-use forge_storage::{BanLedgerRepo, CredentialsRepo, MockBanLedgerRepo};
+use forge_storage::{
+    BanLedgerRepo, CredentialsRepo, MockBanLedgerRepo, MockRealtimeConnectionRepo,
+};
 use forge_types::Secret;
 
 const UNREACHABLE_HTTP: &str = "http://127.0.0.1:0";
@@ -117,6 +120,10 @@ fn signed_out_kick(endpoints: &PlatformEndpoints) -> Arc<dyn ChatPlatform> {
         Arc::new(KickSendChat::new(api)),
         Arc::new(ChannelInfoFetcher::new(
             kick_channel_info_gateway(endpoints, limiter(), publisher()).unwrap(),
+        )),
+        Arc::new(PusherSettingsSource::new(
+            kick_realtime_gateway(endpoints, limiter(), publisher()).unwrap(),
+            Arc::new(MockRealtimeConnectionRepo::new()),
         )),
         ban_ledger(),
     ))

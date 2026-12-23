@@ -266,6 +266,7 @@ pub(crate) mod tests {
             manager,
             Arc::new(KickSendChat::new(api)),
             crate::test_support::unreachable_channel_info(),
+            crate::test_support::offline_realtime(),
             crate::test_support::MemoryBanLedger::shared(),
         )
     }
@@ -456,6 +457,7 @@ pub(crate) mod tests {
             .and(path("/api/v2/channels/streamer"))
             .respond_with(
                 ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
+                    "id": 77,
                     "chatroom": { "id": 4242 },
                     "livestream": null
                 })),
@@ -500,12 +502,18 @@ pub(crate) mod tests {
             )
             .unwrap(),
         );
-        platform_sharing(&endpoints, Arc::new(channel_info), ledger)
+        platform_sharing(
+            &endpoints,
+            Arc::new(channel_info),
+            crate::test_support::offline_realtime_with_stored_settings(),
+            ledger,
+        )
     }
 
     fn platform_sharing(
         endpoints: &PlatformEndpoints,
         channel_info: Arc<ChannelInfoFetcher>,
+        realtime: Arc<PusherSettingsSource>,
         ledger: Arc<dyn BanLedgerRepo>,
     ) -> KickPlatform {
         let manager = Arc::new(KickCredentialsManager::new(
@@ -521,6 +529,7 @@ pub(crate) mod tests {
             manager,
             Arc::new(KickSendChat::new(crate::test_support::unreachable_api())),
             channel_info,
+            realtime,
             ledger,
         )
     }
@@ -724,6 +733,7 @@ pub(crate) mod tests {
 
     fn channel_found() -> wiremock::ResponseTemplate {
         wiremock::ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
+            "id": 77,
             "chatroom": { "id": 4242 },
             "livestream": null
         }))
@@ -996,6 +1006,7 @@ pub(crate) mod tests {
             (PeerEnding::ClosesWith(4299), "reconnecting", true),
             (PeerEnding::ClosesWith(4199), "reconnecting", false),
             (PeerEnding::ClosesWith(4300), "reconnecting", false),
+            (PeerEnding::ClosesWith(4100), "reconnecting", false),
             (PeerEnding::ClosesWith(1000), "reconnecting", false),
             (PeerEnding::DropsTheSocket, "reconnecting", false),
         ] {
@@ -1099,6 +1110,7 @@ pub(crate) mod tests {
         let platform = platform_sharing(
             &endpoints,
             channel_info,
+            crate::test_support::offline_realtime_with_stored_settings(),
             crate::test_support::MemoryBanLedger::shared(),
         )
         .with_pusher_timing(PusherTiming {
@@ -1128,6 +1140,7 @@ pub(crate) mod tests {
             let platform = platform_sharing(
                 &endpoints,
                 channel_info,
+                crate::test_support::offline_realtime_with_stored_settings(),
                 crate::test_support::MemoryBanLedger::shared(),
             )
             .with_pusher_timing(PusherTiming {
@@ -1161,6 +1174,219 @@ pub(crate) mod tests {
         assert_eq!(
             (second_redial, state),
             (Some(3), ConnectionState::Reconnecting)
+        );
+    }
+
+    struct PathTap(tokio::sync::mpsc::UnboundedSender<String>);
+
+    impl tokio_tungstenite::tungstenite::handshake::server::Callback for PathTap {
+        fn on_request(
+            self,
+            request: &tokio_tungstenite::tungstenite::handshake::server::Request,
+            response: tokio_tungstenite::tungstenite::handshake::server::Response,
+        ) -> Result<
+            tokio_tungstenite::tungstenite::handshake::server::Response,
+            tokio_tungstenite::tungstenite::handshake::server::ErrorResponse,
+        > {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the receiver may already be gone"
+            )]
+            let _ = self.0.send(request.uri().path().to_owned());
+            Ok(response)
+        }
+    }
+
+    async fn pusher_peer_rejecting_the_first_link_with(
+        code: u16,
+    ) -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let socket_addr = listener.local_addr().unwrap();
+        let (paths_tx, paths_rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let mut first_link = true;
+            while let Ok((stream, _)) = listener.accept().await {
+                let rejects = std::mem::replace(&mut first_link, false);
+                let tap = PathTap(paths_tx.clone());
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(stream, tap).await else {
+                        return;
+                    };
+                    while let Some(Ok(message)) = ws.next().await {
+                        if matches!(message, Message::Text(_)) {
+                            break;
+                        }
+                    }
+                    if rejects {
+                        let frame = CloseFrame {
+                            code: code.into(),
+                            reason: "Application does not exist".into(),
+                        };
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the receiver may already be gone"
+                        )]
+                        let _ = ws.send(Message::Close(Some(frame))).await;
+                    } else {
+                        ws.send(Message::Text(subscription_ack().into()))
+                            .await
+                            .unwrap();
+                    }
+                    while let Some(Ok(_)) = ws.next().await {}
+                });
+            }
+        });
+        (format!("ws://{socket_addr}/app"), paths_rx)
+    }
+
+    async fn platform_offered(
+        socket_base: String,
+        offers: &[(&str, &str)],
+        store: Arc<crate::test_support::MemoryRealtimeConnections>,
+    ) -> (KickPlatform, wiremock::MockServer) {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/channels/streamer"))
+            .respond_with(channel_found())
+            .mount(&server)
+            .await;
+        for (position, (app_key, cluster)) in offers.iter().enumerate() {
+            let offer = Mock::given(method("POST"))
+                .and(path("/realtime/channels/77/chat/connection"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                        serde_json::json!({ "data": { "connections": [{
+                        "provider": "pusher",
+                        "credentials": { "app_key": app_key, "cluster": cluster }
+                    }] } }),
+                    ),
+                );
+            let offer = if position + 1 < offers.len() {
+                offer.up_to_n_times(1)
+            } else {
+                offer
+            };
+            offer.mount(&server).await;
+        }
+        let endpoints = endpoints_on(socket_base, server.uri());
+        let platform = platform_sharing(
+            &endpoints,
+            Arc::new(crate::test_support::channel_info_at(&server.uri())),
+            crate::test_support::realtime_at(&server.uri(), store),
+            crate::test_support::MemoryBanLedger::shared(),
+        )
+        .with_pusher_timing(PusherTiming {
+            reconnect_backoff_base: REDIAL_BACKOFF,
+            reconnect_backoff_cap: REDIAL_BACKOFF,
+            ..PusherTiming::default()
+        });
+        (platform, server)
+    }
+
+    #[tokio::test]
+    async fn a_connect_with_no_offered_and_no_stored_settings_fails_and_reports_settings_unavailable()
+     {
+        let (channel_info, server) = primed_channel_info().await;
+        let endpoints = endpoints_on("ws://127.0.0.1:0/app".to_owned(), server.uri());
+        let platform = platform_sharing(
+            &endpoints,
+            channel_info,
+            crate::test_support::offline_realtime(),
+            crate::test_support::MemoryBanLedger::shared(),
+        );
+
+        let result = platform.connect().await;
+
+        assert_eq!(
+            (
+                matches!(result, Err(PlatformError::Network { .. })),
+                platform.connection_state(),
+                platform.connect_failure(),
+            ),
+            (
+                true,
+                ConnectionState::Disconnected,
+                Some(messages::chat_settings_unavailable())
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_settings_rejection_with_no_other_settings_offered_stops_disconnected_with_settings_rejected()
+     {
+        for code in [4000, 4001, 4099] {
+            let (socket_base, _paths) = pusher_peer_rejecting_the_first_link_with(code).await;
+            let store = Arc::new(crate::test_support::MemoryRealtimeConnections::holding(
+                crate::test_support::STORED_APP_KEY,
+                crate::test_support::STORED_CLUSTER,
+            ));
+            let (platform, _server) = platform_offered(
+                socket_base,
+                &[(
+                    crate::test_support::STORED_APP_KEY,
+                    crate::test_support::STORED_CLUSTER,
+                )],
+                store,
+            )
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+
+            let mut announced = Vec::new();
+            let last = loop {
+                let announcement = next_link_announcement(&mut stream).await;
+                if announcement.0 == "disconnected" {
+                    break announcement;
+                }
+                announced.push(announcement.0);
+            };
+
+            assert_eq!(
+                (
+                    announced.contains(&"reconnecting".to_owned()),
+                    last.1,
+                    platform.connect_failure(),
+                ),
+                (false, Some(false), Some(messages::chat_settings_rejected())),
+                "close code {code}"
+            );
+            platform.disconnect().await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_settings_rejection_with_other_settings_offered_redials_with_them_and_stores_them() {
+        let (socket_base, mut paths) = pusher_peer_rejecting_the_first_link_with(4001).await;
+        let store = Arc::new(crate::test_support::MemoryRealtimeConnections::default());
+        let (platform, _server) = platform_offered(
+            socket_base,
+            &[("firstkey", "us2"), ("secondkey", "us2")],
+            Arc::clone(&store),
+        )
+        .await;
+        let mut stream = platform.events();
+        platform.connect().await.unwrap();
+
+        await_link_state(&mut stream, "connected").await;
+        let mut dialled = Vec::new();
+        while let Ok(dialled_path) = paths.try_recv() {
+            dialled.push(dialled_path);
+        }
+        platform.disconnect().await.unwrap();
+
+        assert_eq!(
+            (dialled, store.stored()),
+            (
+                vec!["/app/firstkey".to_owned(), "/app/secondkey".to_owned()],
+                Some(crate::test_support::pusher("secondkey", "us2"))
+            )
         );
     }
 }

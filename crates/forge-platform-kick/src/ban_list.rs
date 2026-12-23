@@ -186,6 +186,7 @@ mod tests {
                 crate::test_support::unreachable_api(),
             )),
             crate::test_support::unreachable_channel_info(),
+            crate::test_support::offline_realtime(),
             ledger,
         ));
         let (_viewer_tx, viewer_rx) = watch::channel(ViewerReport::Absent);

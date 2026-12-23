@@ -154,6 +154,7 @@ mod tests {
 
     fn live_channel() -> ResponseTemplate {
         ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
+            "id": 678,
             "chatroom": { "id": 12345 },
             "livestream": { "viewer_count": 500, "session_title": "Playing games" }
         }))
@@ -174,12 +175,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_maps_chatroom_id_from_the_channel_body() {
+    async fn fetch_maps_the_channel_id_and_the_chatroom_id_from_the_channel_body() {
         let server = server_replying(live_channel()).await;
 
         let info = channel_info_at(&server.uri()).fetch(SLUG).await.unwrap();
 
-        assert_eq!(info.chatroom_id, 12345);
+        assert_eq!((info.channel_id, info.chatroom_id), (678, 12345));
+    }
+
+    #[tokio::test]
+    async fn fetch_reports_a_missing_channel_id_as_channel_id_not_found() {
+        let server = server_replying(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
+                "chatroom": { "id": 12345 },
+                "livestream": null
+            })),
+        )
+        .await;
+
+        let err = channel_info_at(&server.uri())
+            .fetch(SLUG)
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(&err, KickError::ChannelIdNotFound { slug } if slug == SLUG),
+            "{err:?}"
+        );
     }
 
     #[tokio::test]

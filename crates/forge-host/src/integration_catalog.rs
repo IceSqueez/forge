@@ -104,7 +104,7 @@ mod endpoint_tests {
 
     use super::endpoint_surfaces;
 
-    const PRODUCTION: [(&str, &str); 17] = [
+    const PRODUCTION: [(&str, &str); 18] = [
         ("FORGE_TWITCH_API_BASE_URL", "https://api.twitch.tv"),
         (
             "FORGE_TWITCH_EVENTSUB_WS_URL",
@@ -113,7 +113,14 @@ mod endpoint_tests {
         ("FORGE_TWITCH_OAUTH_BASE_URL", "https://id.twitch.tv/oauth2"),
         ("FORGE_KICK_API_BASE_URL", "https://api.kick.com/public/v1"),
         ("FORGE_KICK_CHANNEL_API_BASE_URL", "https://kick.com/api/v2"),
-        ("FORGE_KICK_CHAT_WS_BASE_URL", "wss://ws-us2.pusher.com/app"),
+        (
+            "FORGE_KICK_REALTIME_API_BASE_URL",
+            "https://web.kick.com/api/v1",
+        ),
+        (
+            "FORGE_KICK_CHAT_WS_BASE_URL",
+            "wss://ws-{cluster}.pusher.com/app",
+        ),
         ("FORGE_KICK_OAUTH_BASE_URL", "https://id.kick.com/oauth"),
         (
             "FORGE_YOUTUBE_API_BASE_URL",

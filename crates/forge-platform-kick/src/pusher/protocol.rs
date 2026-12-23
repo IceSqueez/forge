@@ -83,10 +83,18 @@ mod tests {
     }
 
     #[test]
-    fn socket_url_appends_app_key_and_protocol_query_to_the_base() {
+    fn socket_url_puts_the_cluster_into_the_host_and_appends_the_app_key_and_protocol_query() {
         assert_eq!(
-            socket_url("wss://ws-us2.pusher.com/app"),
-            "wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=7.6.0&flash=false"
+            socket_url("wss://ws-{cluster}.pusher.com/app", "a1b2c3", "eu-west"),
+            "wss://ws-eu-west.pusher.com/app/a1b2c3?protocol=7&client=js&version=7.6.0&flash=false"
+        );
+    }
+
+    #[test]
+    fn socket_url_keeps_an_override_base_without_a_cluster_placeholder_as_is() {
+        assert_eq!(
+            socket_url("ws://127.0.0.1:9/app", "a1b2c3", "us2"),
+            "ws://127.0.0.1:9/app/a1b2c3?protocol=7&client=js&version=7.6.0&flash=false"
         );
     }
 

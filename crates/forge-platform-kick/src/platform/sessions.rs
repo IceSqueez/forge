@@ -254,6 +254,7 @@ mod tests {
         ChatLinkStatus {
             state,
             transition: ConnectionTransition::Unexpected,
+            failure: None,
         }
     }
 
@@ -411,6 +412,36 @@ mod tests {
         assert_eq!(
             link_announcements(&mut stream),
             vec![("disconnected".to_owned(), Some(true))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_superseded_connect_failing_on_settings_records_no_failure_and_keeps_the_newer_session()
+     {
+        let (sessions, _stream) = sessions();
+        let superseded = sessions.begin().await;
+        drop(sessions.begin().await);
+
+        sessions.abandon_failed(&superseded, ChatLinkFailure::SettingsUnavailable);
+
+        assert_eq!(
+            (sessions.failure(), sessions.connection_state()),
+            (None, ConnectionState::Connecting)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_settings_failure_lasts_until_the_next_connect_begins() {
+        let (sessions, _stream) = sessions();
+        let failing = sessions.begin().await;
+        sessions.abandon_failed(&failing, ChatLinkFailure::SettingsRejected);
+        let recorded = sessions.failure();
+
+        drop(sessions.begin().await);
+
+        assert_eq!(
+            (recorded, sessions.failure()),
+            (Some(ChatLinkFailure::SettingsRejected), None)
         );
     }
 }

@@ -873,6 +873,7 @@ mod tests {
                 unreachable_api(),
             )),
             crate::test_support::unreachable_channel_info(),
+            crate::test_support::offline_realtime(),
             crate::test_support::MemoryBanLedger::shared(),
         ));
         let (_viewers, viewer_rx) = tokio::sync::watch::channel(ViewerReport::Absent);

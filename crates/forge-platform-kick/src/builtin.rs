@@ -540,6 +540,7 @@ mod tests {
                     crate::test_support::unreachable_api(),
                 )),
                 crate::test_support::unreachable_channel_info(),
+                crate::test_support::offline_realtime(),
                 crate::test_support::MemoryBanLedger::shared(),
             ));
             bundle_on(platform, manager)

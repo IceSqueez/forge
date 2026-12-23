@@ -88,8 +88,8 @@ pub(crate) fn expression_entries(snapshot: &ContentSnapshot) -> Vec<OptionEntry>
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ItemLists {
-    pub files: Vec<OptionEntry>,
-    pub instances: Vec<OptionEntry>,
+    files: Vec<OptionEntry>,
+    instances: Vec<OptionEntry>,
 }
 
 fn rows<'a>(data: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {

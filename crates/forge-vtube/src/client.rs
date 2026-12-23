@@ -314,7 +314,7 @@ impl VTubeClient {
             .install(tokio::spawn(crate::supervisor::run_supervisor(ctx)));
     }
 
-    pub fn connection_state(&self) -> ConnectionState {
+    pub(crate) fn connection_state(&self) -> ConnectionState {
         self.state.load()
     }
 

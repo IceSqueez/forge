@@ -15,9 +15,9 @@ use crate::vts::event::VtsEvent;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HealthSnapshot {
-    pub model_name: String,
-    pub model_loaded: bool,
-    pub tracking_active: bool,
+    pub(crate) model_name: String,
+    pub(crate) model_loaded: bool,
+    tracking_active: bool,
 }
 
 pub(crate) fn make_health_channel() -> (broadcast::Sender<HealthDelta>, Arc<RwLock<HealthSnapshot>>)

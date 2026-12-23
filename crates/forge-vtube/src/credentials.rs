@@ -28,7 +28,7 @@ pub struct VTubeCredentials {
     #[serde(default = "default_port")]
     pub port: u16,
     #[serde(default)]
-    pub secure: bool,
+    secure: bool,
 }
 
 pub async fn store(

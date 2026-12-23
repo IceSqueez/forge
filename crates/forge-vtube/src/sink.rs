@@ -62,37 +62,37 @@ pub struct ModelTint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentModel {
     pub name: String,
-    pub id: String,
-    pub loaded: bool,
+    pub(crate) id: String,
+    pub(crate) loaded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HotkeyList {
-    pub names: Vec<String>,
+    pub(crate) names: Vec<String>,
     pub ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpressionList {
-    pub names: Vec<String>,
-    pub active: Vec<bool>,
+    pub(crate) names: Vec<String>,
+    pub(crate) active: Vec<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParameterList {
-    pub names: Vec<String>,
+    pub(crate) names: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemList {
-    pub instance_ids: Vec<String>,
+    pub(crate) instance_ids: Vec<String>,
     pub file_names: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadedItem {
     pub instance_id: String,
-    pub file_name: String,
+    pub(crate) file_name: String,
 }
 
 #[async_trait]

@@ -28,32 +28,32 @@ const CATALOG_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ContentSnapshot {
-    pub models: Vec<ModelItem>,
-    pub current_model_id: Option<String>,
-    pub current_model_param_count: Option<u32>,
-    pub hotkeys: Vec<HotkeyItem>,
-    pub expressions: Vec<ExpressionItem>,
-    pub item_count: Option<u32>,
-    pub signal: crate::catalog::CatalogSignal,
+    pub(crate) models: Vec<ModelItem>,
+    pub(crate) current_model_id: Option<String>,
+    pub(crate) current_model_param_count: Option<u32>,
+    pub(crate) hotkeys: Vec<HotkeyItem>,
+    pub(crate) expressions: Vec<ExpressionItem>,
+    pub(crate) item_count: Option<u32>,
+    pub(crate) signal: crate::catalog::CatalogSignal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ModelItem {
-    pub id: String,
-    pub name: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HotkeyItem {
-    pub id: String,
-    pub name: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExpressionItem {
-    pub name: String,
-    pub file: String,
-    pub active: bool,
+    pub(crate) name: String,
+    pub(crate) file: String,
+    pub(crate) active: bool,
 }
 
 #[derive(Clone)]

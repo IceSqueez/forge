@@ -515,6 +515,7 @@ mod tests {
     use forge_storage::test_support::MemorySettings;
 
     use super::*;
+    use crate::event_flow::task_group::TaskGroup;
     use crate::spawn_live_viewer_aggregator;
 
     const FAKE_GRACE: Duration = Duration::from_secs(3);

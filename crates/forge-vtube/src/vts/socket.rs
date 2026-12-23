@@ -333,11 +333,10 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn dialing_a_closed_port_fails_as_connect_refused_with_the_transport_detail() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
+        const NEVER_LISTENING_PORT: u16 = 1;
+        let endpoint = format!("ws://127.0.0.1:{NEVER_LISTENING_PORT}");
 
-        let Err(failure) = dial_within(&format!("ws://{addr}"), HANG_GUARD).await else {
+        let Err(failure) = dial_within(&endpoint, HANG_GUARD).await else {
             panic!("dialing a closed port succeeded");
         };
 

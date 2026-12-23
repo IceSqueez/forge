@@ -1109,9 +1109,9 @@ pub(crate) mod tests {
         client
     }
 
-    async fn closed_port() -> std::net::SocketAddr {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap()
+    fn closed_port() -> std::net::SocketAddr {
+        const NEVER_LISTENING_PORT: u16 = 1;
+        (std::net::Ipv4Addr::LOCALHOST, NEVER_LISTENING_PORT).into()
     }
 
     async fn refusing_vts() -> (std::net::SocketAddr, mpsc::UnboundedReceiver<()>) {
@@ -1190,7 +1190,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_connect_to_a_closed_port_records_connect_refused() {
-        let client = parked_after_a_refused_connect(closed_port().await).await;
+        let client = parked_after_a_refused_connect(closed_port()).await;
 
         assert_eq!(failure_code(&client).as_deref(), Some("connect_refused"));
     }
@@ -1206,7 +1206,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn disconnecting_clears_the_recorded_connect_failure() {
-        let client = parked_after_a_refused_connect(closed_port().await).await;
+        let client = parked_after_a_refused_connect(closed_port()).await;
         assert!(
             failure_code(&client).is_some(),
             "precondition: a failure is recorded"

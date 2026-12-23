@@ -89,7 +89,7 @@ impl YouTubeIntegrationBundle {
         })
     }
 
-    pub fn start_background_tasks(bundle: &Arc<Self>) {
+    pub(crate) fn start_background_tasks(bundle: &Arc<Self>) {
         Self::spawn_health_bridge(bundle);
         Self::spawn_viewer_health_bridge(bundle);
         Self::spawn_transport_health_bridge(bundle);

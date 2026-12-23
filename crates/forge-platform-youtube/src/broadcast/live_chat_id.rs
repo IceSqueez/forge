@@ -21,7 +21,7 @@ impl LiveChatIdHandle {
         *self.inner.lock_recover() = id;
     }
 
-    pub fn set_while_active(&self, id: Option<String>, cancel: &CancellationToken) {
+    pub(crate) fn set_while_active(&self, id: Option<String>, cancel: &CancellationToken) {
         let mut guard = self.inner.lock_recover();
         if !cancel.is_cancelled() {
             *guard = id;

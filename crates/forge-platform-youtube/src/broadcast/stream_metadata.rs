@@ -42,7 +42,7 @@ impl YouTubeStreamMetadata {
         self.update(Field::Title, value).await
     }
 
-    pub async fn set_description(&self, value: &str) -> Result<(), PlatformError> {
+    pub(crate) async fn set_description(&self, value: &str) -> Result<(), PlatformError> {
         self.update(Field::Description, value).await
     }
 
@@ -50,7 +50,7 @@ impl YouTubeStreamMetadata {
         self.update(Field::Category, value).await
     }
 
-    pub async fn set_privacy(&self, value: &str) -> Result<(), PlatformError> {
+    pub(crate) async fn set_privacy(&self, value: &str) -> Result<(), PlatformError> {
         self.update(Field::Privacy, value).await
     }
 

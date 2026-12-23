@@ -20,7 +20,7 @@ pub struct YouTubeCredentials {
 }
 
 impl YouTubeCredentials {
-    pub fn identity_pending(&self) -> bool {
+    pub(crate) fn identity_pending(&self) -> bool {
         self.channel_id.is_empty()
     }
 }

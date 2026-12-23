@@ -17,11 +17,11 @@ pub const HEALTH_EVENTS: MessageCode = MessageCode::from_static(INTEGRATION_ID, 
 pub const HEALTH_API_CALLS: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_api_calls");
 
-pub const HEALTH_SHARED_CHAT_FEED: MessageCode =
+const HEALTH_SHARED_CHAT_FEED: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_shared_chat_feed");
-pub const HEALTH_CHAT_TRANSPORT_STREAMING: MessageCode =
+const HEALTH_CHAT_TRANSPORT_STREAMING: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_chat_transport_streaming");
-pub const HEALTH_CHAT_TRANSPORT_POLLING: MessageCode =
+const HEALTH_CHAT_TRANSPORT_POLLING: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_chat_transport_polling");
 pub const HEALTH_VIEWERS_LIVE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_viewers_live");

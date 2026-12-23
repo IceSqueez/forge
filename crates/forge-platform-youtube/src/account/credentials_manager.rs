@@ -127,7 +127,7 @@ impl YouTubeCredentialsManager {
         self.refresh.replace_rejected(failed_access_token).await
     }
 
-    pub async fn resolve_identity(&self) -> Result<YouTubeCredentials, PlatformError> {
+    pub(crate) async fn resolve_identity(&self) -> Result<YouTubeCredentials, PlatformError> {
         let creds = self.store().require().await?;
         if !creds.identity_pending() {
             return Ok(creds);

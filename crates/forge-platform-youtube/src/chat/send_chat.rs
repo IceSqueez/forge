@@ -125,7 +125,7 @@ impl YouTubeSendChat {
         self.insert_request(&payload).await
     }
 
-    pub async fn create_poll(
+    pub(crate) async fn create_poll(
         &self,
         question: &str,
         options: &[String],

@@ -20,8 +20,8 @@ pub(crate) const CHAT_POLL_COST: u32 = 5;
 pub(crate) const STREAM_OPEN_COST: u32 = 5;
 
 pub(crate) struct QuotaState {
-    pub used_today: u32,
-    pub last_reset_date: time::Date,
+    pub(crate) used_today: u32,
+    pub(crate) last_reset_date: time::Date,
 }
 
 impl Default for QuotaState {

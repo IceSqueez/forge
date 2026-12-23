@@ -15,7 +15,7 @@ use forge_platform_core::TokenSource;
 pub struct YouTubeChannelProfile {
     pub channel_id: String,
     pub title: String,
-    pub subscriber_count: Option<i64>,
+    pub(crate) subscriber_count: Option<i64>,
     pub view_count: i64,
 }
 

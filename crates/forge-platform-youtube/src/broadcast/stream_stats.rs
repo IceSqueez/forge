@@ -17,8 +17,8 @@ use forge_platform_core::TokenSource;
 pub struct YouTubeStreamDetails {
     pub concurrent_viewers: i64,
     pub live_chat_id: String,
-    pub actual_start: Option<OffsetDateTime>,
-    pub scheduled_start: Option<OffsetDateTime>,
+    pub(crate) actual_start: Option<OffsetDateTime>,
+    pub(crate) scheduled_start: Option<OffsetDateTime>,
 }
 
 pub struct YouTubeStreamStats {

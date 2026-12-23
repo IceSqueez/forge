@@ -153,7 +153,6 @@ fn encode_request(live_chat_id: &str, page_token: Option<&str>) -> Vec<u8> {
         live_chat_id: Some(live_chat_id.to_owned()),
         part: REQUESTED_PARTS.map(str::to_owned).to_vec(),
         page_token: page_token.map(ToOwned::to_owned),
-        ..Default::default()
     }
     .encode_to_vec()
 }

@@ -1,13 +1,13 @@
 pub const MESSAGE: &str = "message";
 pub const MESSAGE_ID: &str = "message_id";
 pub const QUESTION: &str = "question";
-pub const OPTIONS: &str = "options";
+pub(crate) const OPTIONS: &str = "options";
 pub const CHANNEL_ID: &str = "channel_id";
 pub const DISPLAY_NAME: &str = "display_name";
 pub const DURATION_SECONDS: &str = "duration_seconds";
 pub const TITLE: &str = "title";
 pub const DESCRIPTION: &str = "description";
 pub const CATEGORY_ID: &str = "category_id";
-pub const PRIVACY_STATUS: &str = "privacy_status";
-pub const IMAGE_PATH: &str = "image_path";
-pub const IDENTIFIER: &str = "identifier";
+pub(crate) const PRIVACY_STATUS: &str = "privacy_status";
+pub(crate) const IMAGE_PATH: &str = "image_path";
+pub(crate) const IDENTIFIER: &str = "identifier";

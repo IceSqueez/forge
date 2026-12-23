@@ -283,11 +283,11 @@ mod tests {
     use crate::audio::audio_failure::{
         audio_failure, filter_mapping_failure, speak_failure, tts_failure,
     };
-    use crate::automation::engine_failure::engine_failure;
     use crate::automation::hotkey_failure::hotkey_failure;
     use crate::automation::script_failure::{script_catalog_failure, script_failure};
     use crate::data_flows::maintenance_failure::{transfer_failure, update_failure};
     use crate::integrations::discord_failure::discord_failure;
+    use crate::run_kit::engine_failure::engine_failure;
     use crate::tools::overlays_screen::delivery_failure::{delivery_failure, overlay_failure};
     use crate::tools::server_failure::server_failure;
 

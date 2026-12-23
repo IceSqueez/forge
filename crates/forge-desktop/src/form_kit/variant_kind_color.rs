@@ -13,3 +13,27 @@ pub(crate) fn variant_kind_color(kind: VariantKind, palette: &ForgePalette) -> R
         VariantKind::Object => palette.accent_pink_light,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_components::{AccentColor, ThemeId};
+
+    use super::*;
+
+    #[test]
+    fn variant_type_colors_do_not_follow_the_accent() {
+        for theme in ThemeId::ALL {
+            let base = theme.palette();
+            for accent in AccentColor::ALL {
+                let accented = theme.accented_palette(accent);
+                for kind in VariantKind::ALL {
+                    assert_eq!(
+                        variant_kind_color(kind, &accented),
+                        variant_kind_color(kind, &base),
+                        "{theme:?} {accent:?} {kind:?}"
+                    );
+                }
+            }
+        }
+    }
+}

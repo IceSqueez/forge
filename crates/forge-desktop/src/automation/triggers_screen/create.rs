@@ -463,47 +463,4 @@ mod tests {
             app_wide
         );
     }
-
-    fn successor(category: TriggerCategory) -> Option<TriggerCategory> {
-        use TriggerCategory as C;
-        match category {
-            C::Chat => Some(C::Subscriptions),
-            C::Subscriptions => Some(C::Bits),
-            C::Bits => Some(C::Raids),
-            C::Raids => Some(C::Moderation),
-            C::Moderation => Some(C::ChannelPoints),
-            C::ChannelPoints => Some(C::Polls),
-            C::Polls => Some(C::Predictions),
-            C::Predictions => Some(C::Hype),
-            C::Hype => Some(C::Charity),
-            C::Charity => Some(C::Donations),
-            C::Donations => Some(C::Goals),
-            C::Goals => Some(C::Clips),
-            C::Clips => Some(C::Streams),
-            C::Streams => Some(C::Users),
-            C::Users => Some(C::Integration),
-            C::Integration => Some(C::Core),
-            C::Core => Some(C::Server),
-            C::Server => Some(C::Timer),
-            C::Timer => Some(C::Ungrouped),
-            C::Ungrouped => None,
-        }
-    }
-
-    #[test]
-    fn every_trigger_category_has_a_place_in_the_kind_picker() {
-        let every_category: Vec<TriggerCategory> =
-            std::iter::successors(Some(TriggerCategory::Chat), |c| successor(*c)).collect();
-
-        let missing: Vec<TriggerCategory> = every_category
-            .iter()
-            .copied()
-            .filter(|category| !CATEGORY_ORDER.contains(category))
-            .collect();
-
-        assert_eq!(
-            (missing, CATEGORY_ORDER.len()),
-            (Vec::new(), every_category.len())
-        );
-    }
 }

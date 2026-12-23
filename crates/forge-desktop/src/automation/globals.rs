@@ -81,30 +81,12 @@ impl Globals {
 #[cfg(test)]
 mod tests {
     use forge_components::{
-        AccentColor, ClockStyle, DateFormatChoice, DisplayFormats, FirstWeekday, ThemeId,
-        install_display_formats,
+        ClockStyle, DateFormatChoice, DisplayFormats, FirstWeekday, install_display_formats,
     };
-    use forge_types::{Variant, VariantKind};
+    use forge_types::Variant;
     use time::{Duration, OffsetDateTime};
 
-    use super::{Global, variant_kind_color};
-
-    #[test]
-    fn variant_type_colors_do_not_follow_the_accent() {
-        for theme in ThemeId::ALL {
-            let base = theme.palette();
-            for accent in AccentColor::ALL {
-                let accented = theme.accented_palette(accent);
-                for kind in VariantKind::ALL {
-                    assert_eq!(
-                        variant_kind_color(kind, &accented),
-                        variant_kind_color(kind, &base),
-                        "{theme:?} {accent:?} {kind:?}"
-                    );
-                }
-            }
-        }
-    }
+    use super::Global;
 
     fn install_date_format(date_format: DateFormatChoice) {
         install_display_formats(DisplayFormats {

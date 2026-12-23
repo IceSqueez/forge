@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use forge_events::Event;
 use forge_types::{ArgStack, IntegrationId, PlatformId, TriggerConfig};
@@ -9,7 +10,7 @@ use crate::runner::SubActionRunner;
 use crate::variables::{DescriptorDeclaration, TriggerVariable};
 
 struct RegisteredTrigger {
-    descriptor: Box<dyn TriggerKindDescriptor>,
+    descriptor: Arc<dyn TriggerKindDescriptor>,
     declaration: DescriptorDeclaration,
 }
 
@@ -42,7 +43,7 @@ impl TriggerRegistry {
         self.descriptors.insert(
             id,
             RegisteredTrigger {
-                descriptor,
+                descriptor: Arc::from(descriptor),
                 declaration,
             },
         );
@@ -79,6 +80,12 @@ impl TriggerRegistry {
         self.descriptors
             .values()
             .map(|registered| registered.descriptor.as_ref())
+    }
+
+    pub fn shared_all(&self) -> impl Iterator<Item = Arc<dyn TriggerKindDescriptor>> + '_ {
+        self.descriptors
+            .values()
+            .map(|registered| Arc::clone(&registered.descriptor))
     }
 
     pub fn declared_variables(&self, kind_id: &str) -> Option<&[TriggerVariable]> {

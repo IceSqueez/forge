@@ -2,17 +2,31 @@ use std::sync::Arc;
 
 use forge_events::{Event, EventSource};
 use forge_registry::{
-    ChatEventKind, EventRole, TriggerCategory, TriggerRegistry, kind_matches_prefix,
+    ChatEventKind, EventRole, TriggerCategory, TriggerKindDescriptor, TriggerRegistry,
+    kind_matches_prefix,
 };
-use forge_types::IntegrationId;
+use forge_types::{IntegrationId, TriggerConfig};
 
 struct CategorizedPrefix {
+    descriptor: Arc<dyn TriggerKindDescriptor>,
+    default_config: TriggerConfig,
     source: Option<EventSource>,
     prefix: String,
     category: TriggerCategory,
     owner: Option<IntegrationId>,
     role: Option<EventRole>,
     follow: bool,
+}
+
+impl CategorizedPrefix {
+    fn listens_to(&self, event: &Event) -> bool {
+        self.source.is_none_or(|source| source == event.source)
+            && kind_matches_prefix(&event.kind, &self.prefix)
+    }
+
+    fn admits_by_default(&self, event: &Event) -> bool {
+        self.descriptor.matches_trigger(&self.default_config, event)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -32,16 +46,18 @@ pub(crate) struct EventCategories {
 impl EventCategories {
     pub(crate) fn from_registry(registry: &TriggerRegistry) -> Self {
         let prefixes: Arc<[CategorizedPrefix]> = registry
-            .all()
+            .shared_all()
             .filter_map(|descriptor| {
                 let filter = descriptor.event_filter();
                 Some(CategorizedPrefix {
+                    default_config: descriptor.default_config(),
                     source: filter.source,
                     prefix: filter.kind_prefix?,
                     category: descriptor.category(),
                     owner: registry.owning_integration(descriptor.id()).cloned(),
                     role: descriptor.event_role(),
                     follow: descriptor.chat_event() == Some(ChatEventKind::Follow),
+                    descriptor,
                 })
             })
             .collect();
@@ -60,31 +76,38 @@ impl EventCategories {
         }
     }
 
-    fn candidates<'a>(&'a self, event: &'a Event) -> impl Iterator<Item = &'a CategorizedPrefix> {
-        self.prefixes.iter().filter(|entry| {
-            entry.source.is_none_or(|source| source == event.source)
-                && kind_matches_prefix(&event.kind, &entry.prefix)
-        })
+    fn candidates(&self, event: &Event) -> Vec<&CategorizedPrefix> {
+        let listening: Vec<&CategorizedPrefix> = self
+            .prefixes
+            .iter()
+            .filter(|entry| entry.listens_to(event))
+            .collect();
+        if listening.iter().any(|entry| entry.admits_by_default(event)) {
+            listening
+                .into_iter()
+                .filter(|entry| entry.admits_by_default(event))
+                .collect()
+        } else {
+            listening
+        }
     }
 
     pub(crate) fn role_of(&self, event: &Event) -> Option<EventRole> {
-        self.candidates(event)
-            .filter(|entry| entry.role.is_some())
-            .max_by_key(|entry| entry.prefix.len())
-            .and_then(|entry| entry.role)
+        role_among(&self.candidates(event))
     }
 
     pub(crate) fn of(&self, event: &Event) -> EventClasses {
+        let candidates = self.candidates(event);
         let mut classes = EventClasses {
-            role: self.role_of(event),
+            role: role_among(&candidates),
             ..EventClasses::default()
         };
-        let Some(longest) = self.candidates(event).map(|entry| entry.prefix.len()).max() else {
+        let Some(longest) = candidates.iter().map(|entry| entry.prefix.len()).max() else {
             return classes;
         };
         let mut follow = false;
-        for entry in self
-            .candidates(event)
+        for entry in candidates
+            .into_iter()
             .filter(|entry| entry.prefix.len() == longest)
         {
             follow |= entry.follow;
@@ -107,6 +130,14 @@ impl EventCategories {
             .any(|owner| self.obs_owners.contains(owner));
         classes
     }
+}
+
+fn role_among(candidates: &[&CategorizedPrefix]) -> Option<EventRole> {
+    candidates
+        .iter()
+        .filter(|entry| entry.role.is_some())
+        .max_by_key(|entry| entry.prefix.len())
+        .and_then(|entry| entry.role)
 }
 
 #[cfg(test)]

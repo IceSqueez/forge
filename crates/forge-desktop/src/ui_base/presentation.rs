@@ -1,7 +1,7 @@
+use forge_bus::DateNamesHandle;
 use forge_components::{
     CatalogLanguage, DisplayFormatChoices, Region, install_process_display_formats,
 };
-use forge_runtime::DateNamesHandle;
 use forge_storage::Language;
 use forge_types::{NamesLanguage, Shared};
 use gpui::{App, Global};

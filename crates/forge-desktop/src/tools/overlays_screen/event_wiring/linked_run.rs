@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
+use forge_bus::EventBus;
 use forge_components::{ActivePresentation, PushToast, ToastKind, tr};
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_runtime::{ActionDetail, ActionsService, EventBus, QueueSchedulerHandle};
+use forge_runtime::{ActionDetail, ActionsService, QueueSchedulerHandle};
 use forge_types::ActionId;
 use gpui::{App, Context, Entity, FocusHandle, Subscription, Window, prelude::*};
 

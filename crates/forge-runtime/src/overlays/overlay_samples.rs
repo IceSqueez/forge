@@ -7,8 +7,8 @@ use forge_registry::{
 };
 use forge_storage::OverlayId;
 
-use crate::event_flow::date_names::DateNamesHandle;
 use crate::overlays::overlay_wiring::OverlayWiringService;
+use forge_bus::DateNamesHandle;
 
 #[async_trait]
 pub trait OverlaySampleSource: Send + Sync {

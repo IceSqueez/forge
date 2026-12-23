@@ -1,0 +1,36 @@
+[package]
+name = "forge-bus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge-types = { path = "../forge-types" }
+forge-events = { path = "../forge-events" }
+forge-registry = { path = "../forge-registry" }
+forge-storage = { path = "../forge-storage" }
+forge-net = { path = "../forge-net" }
+arc-swap = { workspace = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+rand = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[features]
+test-support = []
+
+[dev-dependencies]
+forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
+forge-test-support = { path = "../forge-test-support" }
+tokio = { workspace = true, features = ["test-util"] }

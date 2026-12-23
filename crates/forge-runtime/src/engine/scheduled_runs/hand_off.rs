@@ -15,7 +15,8 @@ use tracing::{info, warn};
 use super::origin::ScheduledOrigin;
 use super::provenance::{initial_args, lateness};
 use crate::engine::catalog::Catalog;
-use crate::{EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
+use crate::{QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
+use forge_bus::EventBus;
 use forge_types::WallClock;
 
 pub const SCHEDULED_RUN_DUE_KIND: &str = "scheduled_run.due";

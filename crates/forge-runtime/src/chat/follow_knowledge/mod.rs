@@ -14,8 +14,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use self::policy::{FollowTranslation, is_fresh, known, observed, status};
 use self::writer::{FollowWriter, STORE_OP_TIMEOUT, WriteCommand};
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::FOLLOW_KNOWLEDGE;
+use forge_bus::EventBus;
+
+pub const FOLLOW_KNOWLEDGE: &str = "follow_knowledge";
 
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(30);
 const WRITE_QUEUE_CAPACITY: usize = 64;

@@ -1,7 +1,6 @@
 mod chat;
 mod donations;
 mod engine;
-mod event_flow;
 mod integrations;
 mod message_catalog;
 mod overlays;
@@ -12,11 +11,13 @@ mod sub_action_runners;
 #[cfg(test)]
 mod test_support;
 
+pub use chat::chat_history_persistence::CHAT_HISTORY;
 pub use chat::chat_history_persistence::{
     ChatHistoryRetentionHandle, spawn_chat_history_persistence,
 };
 pub use chat::chat_send_router::spawn_chat_send_router;
 pub use chat::first_chat_ledger::FirstChatLedger;
+pub use chat::follow_knowledge::FOLLOW_KNOWLEDGE;
 pub use chat::follow_knowledge::{
     FollowKnowledgeChanges, FollowKnowledgeHandle, FollowKnowledgeParts, spawn_follow_knowledge,
 };
@@ -25,6 +26,7 @@ pub use chat::live_viewers::{
 };
 pub use chat::stream_live::spawn_stream_live_signal;
 pub use chat::twitch_emote_lexicon::{TwitchEmoteLexicon, spawn_twitch_emote_learning};
+pub use chat::viewer_tracker::VIEWER_TRACKER;
 pub use chat::viewer_tracker::spawn_viewer_tracker;
 pub use donations::{
     DonationAudience, DonationIngest, DonationOverlayAudience, register_donation_sub_actions,
@@ -47,29 +49,18 @@ pub use engine::queue_scheduler::{
     QueueModeChanged, QueueProcessing, QueueRuntimeState, QueueScheduler, QueueSchedulerHandle,
     SchedulerRequest,
 };
+pub use engine::run_history::RUN_HISTORY;
 pub use engine::run_watch::{RunCanceller, RunCompletion, RunEnd, WatchedRun};
 pub use engine::scheduled_runs::{
     CatchUpSettle, HandOff, ScheduleDue, ScheduleRequest, ScheduledRunsHandle, ScheduledRunsParts,
     SchedulingContext, WaitingForQueueWatch, WaitingRuns, spawn_scheduled_runs,
 };
 pub use engine::timer_scheduler::{TimerSchedulerHandle, spawn_timer_scheduler};
+pub use engine::trigger_evaluator::TRIGGER_EVALUATOR;
 pub use engine::trigger_evaluator::{
     COMMAND_LINE_TARGET, TriggerEvaluatorHandle, spawn_trigger_evaluator,
 };
 pub use engine::triggers::register_core_triggers;
-pub use event_flow::bus::{EventBus, EventBusConfig, EventHistory, EventStamp};
-pub use event_flow::bus_tunables::BusTunables;
-pub use event_flow::date_names::DateNamesHandle;
-pub use event_flow::delivery::{
-    CHAT_HISTORY, EVENT_LOG, EVENT_TRAIL, FOLLOW_KNOWLEDGE, LATEST_OVERLAYS, LATEST_VALUES,
-    RUN_HISTORY, TRIGGER_EVALUATOR, UNNAMED_OBSERVER, VIEWER_TRACKER,
-};
-pub use event_flow::delivery_loss::{ConsumerLoss, DeliveryTier, LossCount, LossWatch};
-pub use event_flow::error::BusError;
-pub use event_flow::event_log_bridge::spawn_event_log_bridge;
-#[cfg(any(test, feature = "test-support"))]
-pub use event_flow::null_event_log::NullEventLogRepo;
-pub use event_flow::task_group::TaskGroup;
 pub use integrations::integration_gate::IntegrationGate;
 pub use integrations::integration_start_error::{IntegrationStartError, StartFailureCategory};
 pub use integrations::integration_supervisor::{
@@ -91,7 +82,9 @@ pub use overlays::chat_avatars::{
 pub use overlays::chat_emotes::ChatEmotes;
 pub use overlays::chat_removal_feed::{removal_of, spawn_chat_removal_feed};
 pub use overlays::error::OverlayDeliveryError;
+pub use overlays::latest::LATEST_VALUES;
 pub use overlays::latest::{LatestValues, register_latest_sub_actions, spawn_latest_projector};
+pub use overlays::latest_overlay_feed::LATEST_OVERLAYS;
 pub use overlays::latest_overlay_feed::spawn_latest_overlay_feed;
 pub use overlays::overlay_definition_revision::OverlayDefinitionChanges;
 pub use overlays::overlay_media::OverlayMediaLibrary;

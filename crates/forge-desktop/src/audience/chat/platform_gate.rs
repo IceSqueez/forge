@@ -46,7 +46,7 @@ impl ChatView {
     #[must_use]
     pub(crate) fn with_chat_bus(
         self,
-        bus: Arc<forge_runtime::EventBus>,
+        bus: Arc<forge_bus::EventBus>,
         cx: &mut Context<Self>,
     ) -> Self {
         self.composer

@@ -19,8 +19,9 @@ use super::limits::{
 };
 use super::request::{ScheduleRequest, ScheduledPlacement};
 use super::waiting::WaitingRuns;
+use crate::QueueSchedulerHandle;
 use crate::engine::catalog::Catalog;
-use crate::{EventBus, QueueSchedulerHandle};
+use forge_bus::EventBus;
 use forge_types::{DataOrigin, EventId, WallClock};
 
 const COMMAND_CAPACITY: usize = 64;

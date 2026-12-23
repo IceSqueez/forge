@@ -5,10 +5,11 @@ use forge_storage::{ActionExecution, ActionRepo, HistoryRepo};
 use forge_types::ExecutionContext;
 use tokio::sync::mpsc::{self, error::TrySendError};
 
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::RUN_HISTORY;
-use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier};
-use crate::event_flow::persist_batch::{BATCH_WRITE_TIMEOUT, BatchSink, run_batched};
+use forge_bus::EventBus;
+use forge_bus::{BATCH_WRITE_TIMEOUT, BatchSink, run_batched};
+use forge_bus::{ConsumerLossCounters, DeliveryTier};
+
+pub const RUN_HISTORY: &str = "run_history";
 
 pub(crate) struct RunRecord {
     pub(crate) context: ExecutionContext,

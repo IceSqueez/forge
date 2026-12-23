@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use forge_bus::EventBus;
 use forge_components::{ForgePalette, Icon, segment, segmented, tr};
-use forge_runtime::EventBus;
 use gpui::{AnyElement, App, AppContext, ClickEvent, Context, Entity, IntoElement, Subscription};
 
 use super::ChatView;

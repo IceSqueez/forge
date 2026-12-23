@@ -12,6 +12,7 @@ use forge_components::spacing;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use forge_bus::EventBus;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, ConfirmTone, FONT_XS, ForgePalette, Icon,
@@ -20,7 +21,6 @@ use forge_components::{
 };
 use forge_discord::vocabulary::event_kinds as discord_kinds;
 use forge_discord::{DiscordClient, DiscordSendHealth, WebhookPost};
-use forge_runtime::EventBus;
 use forge_storage::ActionRepo;
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, EventEmitter, Pixels, Point, Rems, Rgba, Subscription,

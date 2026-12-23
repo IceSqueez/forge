@@ -1,9 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::EventBus;
 use forge_net::{TaskOwner, TaskShutdown};
 use forge_runtime::{
-    ActionEngineHandle, EventBus, IntegrationSupervisor, QueueSchedulerHandle, ScheduledRunsHandle,
+    ActionEngineHandle, IntegrationSupervisor, QueueSchedulerHandle, ScheduledRunsHandle,
     TimerSchedulerHandle, TriggerEvaluatorHandle,
 };
 use forge_server::ServerHandle;

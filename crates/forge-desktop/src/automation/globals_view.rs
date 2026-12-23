@@ -9,13 +9,13 @@ use crate::ui_base::async_bridge::{self, KeyedSnapshotWriters, Loadable, WriteOu
 use crate::ui_base::error::DesktopError;
 use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList};
 use editor::{EditorMode, GlobalDraft, GlobalEditor, GlobalEditorEvent};
+use forge_bus::EventBus;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Confirm, FONT_XS, InlineEdit, InlineEditEvent, InputEvent,
     PushToast, SearchState, TextInput, ToastKind, drive_overlay_focus, focus_inside_modal,
     inline_edit, page_frame, tr,
 };
-use forge_runtime::EventBus;
 use forge_storage::{GlobalEntry, GlobalTransit, GlobalsExport, GlobalsRepo};
 use forge_types::VariantKind;
 use gpui::prelude::*;

@@ -39,7 +39,7 @@ struct LaneLoss {
     overflowing: AtomicBool,
 }
 
-pub(crate) struct ConsumerLossCounters {
+pub struct ConsumerLossCounters {
     consumer: &'static str,
     tier: DeliveryTier,
     priority: LaneLoss,
@@ -50,7 +50,7 @@ pub(crate) struct ConsumerLossCounters {
 }
 
 impl ConsumerLossCounters {
-    pub(crate) fn lane_dropped(&self, lane: DeliveryLane) {
+    pub fn lane_dropped(&self, lane: DeliveryLane) {
         let counter = self.lane(lane);
         let dropped = counter.dropped.fetch_add(1, Ordering::Relaxed) + 1;
         if !counter.overflowing.swap(true, Ordering::Relaxed) {
@@ -86,7 +86,7 @@ impl ConsumerLossCounters {
         }
     }
 
-    pub(crate) fn unwritten(&self, lost: u64) {
+    pub fn unwritten(&self, lost: u64) {
         if lost == 0 {
             return;
         }

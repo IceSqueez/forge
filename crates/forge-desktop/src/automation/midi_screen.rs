@@ -14,13 +14,14 @@ use crate::integration_presence::hub_crumb::hub_crumb;
 use crate::ui_base::async_bridge::{Loadable, SnapshotWriter};
 use crate::ui_base::navigable_list::ListCursor;
 use crate::ui_base::navigation::NavRequested;
+use forge_bus::EventBus;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, grow_cell, header_status, page_frame, scaled, tr,
 };
 use forge_host::integrations::BuiltinObject;
 use forge_midi::{MidiClient, MidiMonitorEvent, SwitchableMidiSink};
-use forge_runtime::{EventBus, IntegrationSlot};
+use forge_runtime::IntegrationSlot;
 use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};
 use forge_types::{ActionId, TriggerInstanceId};
 use gpui::{

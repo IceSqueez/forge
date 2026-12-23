@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use forge_runtime::{ActionEngineHandle, EventBus, EventHistory};
+use forge_bus::{EventBus, EventHistory};
+use forge_runtime::ActionEngineHandle;
 use forge_server::{
     DeliveryHub, ServerConfig, ServerError, ServerHandle, ServerSettings, start_server,
     stopped_server,

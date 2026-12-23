@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use forge_audio::AudioSinkFactory;
+use forge_bus::EventBus;
 use forge_events::EventPublisher;
 use forge_hotkey::{HotkeyReconciler, HotkeySyncedClipsRepo};
 use forge_registry::SubActionRegistry;
-use forge_runtime::EventBus;
 use forge_soundboard::{
     BusAudioEventSink, ClipLibrary, SoundboardControl, SoundboardPlayer, SoundboardSettingsHandle,
     load_soundboard_settings, register_soundboard_sub_actions,

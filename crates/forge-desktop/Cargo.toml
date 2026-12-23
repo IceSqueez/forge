@@ -34,6 +34,7 @@ forge-platform-kick = { path = "../forge-platform-kick" }
 forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-platform-youtube = { path = "../forge-platform-youtube" }
 forge-registry = { path = "../forge-registry" }
+forge-bus = { path = "../forge-bus" }
 forge-runtime = { path = "../forge-runtime" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }
@@ -80,6 +81,7 @@ unic-langid = { workspace = true }
 forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-awake = { path = "../forge-awake", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
+forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
 flate2 = { workspace = true }
 fluent = { workspace = true }

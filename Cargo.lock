@@ -2526,6 +2526,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-bus"
+version = "0.7.9"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "forge-events",
+ "forge-net",
+ "forge-registry",
+ "forge-storage",
+ "forge-storage-sqlite",
+ "forge-test-support",
+ "forge-types",
+ "futures-util",
+ "rand 0.10.5",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-components"
 version = "0.7.9"
 dependencies = [
@@ -2582,6 +2605,7 @@ dependencies = [
  "fluent-langneg",
  "forge-audio",
  "forge-awake",
+ "forge-bus",
  "forge-components",
  "forge-discord",
  "forge-donatello",
@@ -2733,6 +2757,7 @@ dependencies = [
  "arboard",
  "async-trait",
  "forge-audio",
+ "forge-bus",
  "forge-discord",
  "forge-donatello",
  "forge-emotes",
@@ -3064,6 +3089,7 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "base64 0.23.1",
+ "forge-bus",
  "forge-events",
  "forge-net",
  "forge-overlay",
@@ -3084,7 +3110,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "time",
@@ -3126,6 +3151,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
+ "forge-bus",
  "forge-events",
  "forge-net",
  "forge-overlay",

@@ -3,8 +3,9 @@ use std::sync::Arc;
 use forge_audio::{
     AudioSink, AudioSinkFactory, DeviceSink, OutputDeviceHandle, stored_output_device,
 };
+use forge_bus::EventBus;
 use forge_events::EventPublisher;
-use forge_runtime::{EventBus, ShowSpeaker, SpeechPorts};
+use forge_runtime::{ShowSpeaker, SpeechPorts};
 use forge_script::SpeakRequester;
 use forge_speak_queue::{
     PipelineConfigHandle, QueueConfig, QueueDeps, SpeakEventStream, VoiceAliasResolver,

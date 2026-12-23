@@ -7,13 +7,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::EventBus;
 use forge_components::{PushToast, STICKY_TOAST, ToastKind};
 use forge_events::PlatformDataErased;
 use forge_host::integrations::BuiltinRegistry;
 use forge_platform_core::{
     BanListSource, BanListUnavailable, RestrictionStatusOutcome, ViewerRestriction,
 };
-use forge_runtime::EventBus;
 use forge_types::{PlatformId, WallClock};
 use gpui::{App, Context, Entity, Subscription, Task};
 

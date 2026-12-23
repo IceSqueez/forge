@@ -3,6 +3,7 @@ use forge_components::design_rems;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::EventBus;
 use forge_components::RevealsFocusIn;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Icon, ToastKind, icon, page_frame, scaled, tr,
@@ -10,7 +11,6 @@ use forge_components::{
 use forge_events::{Event, EventSource, TypedEvent};
 use forge_hotkey::HotkeyClient;
 use forge_hotkey::vocabulary::{HotkeyEnableFailed, HotkeyPressed, event_kinds as hotkey_kinds};
-use forge_runtime::EventBus;
 use forge_storage::{DataProvider, SettingsRepo, StorageError};
 use forge_types::TriggerInstanceId;
 use gpui::{

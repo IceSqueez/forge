@@ -4,10 +4,11 @@ use forge_events::Event;
 use forge_storage::{ViewerMessage, ViewerRepo};
 use forge_types::ChatViewer;
 
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::VIEWER_TRACKER;
-use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier};
-use crate::event_flow::persist_batch::{BATCH_WRITE_TIMEOUT, BatchSink, MappedEvents, run_batched};
+use forge_bus::EventBus;
+use forge_bus::{BATCH_WRITE_TIMEOUT, BatchSink, MappedEvents, run_batched};
+use forge_bus::{ConsumerLossCounters, DeliveryTier};
+
+pub const VIEWER_TRACKER: &str = "viewer_tracker";
 
 pub fn spawn_viewer_tracker(bus: Arc<EventBus>, repo: Arc<dyn ViewerRepo>) {
     let intake = MappedEvents::new(bus.subscribe_critical(VIEWER_TRACKER), viewer_message);

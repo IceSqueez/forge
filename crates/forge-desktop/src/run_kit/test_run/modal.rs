@@ -1,6 +1,7 @@
 use crate::shared::repo_failure::RepoFailure;
 use crate::shared::user_text::resolve_user_text;
 use crate::ui_base::async_bridge::{BridgeFlow, drain_subscription};
+use forge_bus::EventBus;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::design_rems;
 use forge_components::{
@@ -13,7 +14,7 @@ use forge_events::{
     ActionDone, ActionSkipped, ActionStarted, Event, RunOutcome, SubActionDone, SubActionRun,
     TypedEvent,
 };
-use forge_runtime::{EventBus, QueueSchedulerHandle};
+use forge_runtime::QueueSchedulerHandle;
 use forge_runtime::{QueueAdmission, RunCanceller, RunCompletion, RunEnd, WatchedRun};
 use forge_types::{ActionId, QueueId};
 use forge_types::{ArgStack, EventId, ExecutionOutcome};

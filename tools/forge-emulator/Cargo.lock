@@ -875,6 +875,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "forge-bus"
+version = "0.7.9"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "forge-events",
+ "forge-net",
+ "forge-registry",
+ "forge-storage",
+ "forge-types",
+ "futures-util",
+ "rand 0.10.2",
+ "serde_json",
+ "sha2 0.11.0",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-discord"
 version = "0.7.9"
 dependencies = [
@@ -1185,6 +1206,7 @@ dependencies = [
  "arc-swap",
  "async-trait",
  "base64 0.23.1",
+ "forge-bus",
  "forge-events",
  "forge-net",
  "forge-overlay",
@@ -1201,7 +1223,6 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "sha2 0.11.0",
  "thiserror",
  "time",
  "tokio",
@@ -1236,6 +1257,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
+ "forge-bus",
  "forge-events",
  "forge-overlay",
  "forge-runtime",

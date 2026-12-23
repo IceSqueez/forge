@@ -14,9 +14,10 @@ use crate::chat::own_chat_echoes::OwnChatEchoes;
 use crate::chat::stream_live::StreamLiveHandle;
 use crate::engine::catalog::{Catalog, CatalogSnapshot};
 use crate::engine::triggers::{TIMER_TICK_KIND, TimerSchedule, TimerTickDescriptor};
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::TIMER_SCHEDULER;
+use forge_bus::EventBus;
 use forge_events::{Delivery, EventSubscription};
+
+const TIMER_SCHEDULER: &str = "timer_scheduler";
 
 struct ArmedTimer {
     schedule: TimerSchedule,

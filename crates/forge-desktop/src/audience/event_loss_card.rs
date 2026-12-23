@@ -1,9 +1,9 @@
+use forge_bus::ConsumerLoss;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
     Spacing, card, icon, scaled, spacing, status_dot, tr,
 };
-use forge_runtime::ConsumerLoss;
 use gpui::{AnyElement, App, IntoElement, Pixels, Rems, Rgba, div, prelude::*, px};
 
 use crate::audience::event_loss::{EventLoss, breakdown, consumer_label, tier_label};

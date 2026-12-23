@@ -2,6 +2,7 @@ use forge_components::Spacing;
 use forge_components::spacing;
 use std::sync::Arc;
 
+use forge_bus::EventBus;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_XS, FONT_XXS, ForgePalette, Icon,
     confirm_modal, field_label, ghost_button_with_icon, overlay, scaled, tr,
@@ -11,7 +12,7 @@ use forge_overlay::config::{HEADLINE, PLACEHOLDER, PLATFORM, SLOT, SUBLINE};
 use forge_overlay::{
     LatestBinding, OverlayConfig, OverlayKindRegistry, latest_binding, latest_content,
 };
-use forge_runtime::{EventBus, LatestValues};
+use forge_runtime::LatestValues;
 use forge_types::Variant;
 use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Task, div, prelude::*, px};
 

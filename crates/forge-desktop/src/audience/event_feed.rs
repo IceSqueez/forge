@@ -18,9 +18,9 @@ use forge_components::{
 };
 use std::sync::Arc;
 
+use forge_bus::{BusError, EventBus};
 use forge_events::{ActingSender, EventSeverity, EventSource};
 use forge_registry::TriggerCategory;
-use forge_runtime::{BusError, EventBus};
 use forge_types::{EventId, PlatformId};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Pixels, Rems, Rgba,

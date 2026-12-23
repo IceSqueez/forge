@@ -2,6 +2,7 @@ use forge_types::PlatformId;
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_bus::EventBus;
 use forge_components::RevealsFocusIn;
 use forge_components::design_rems;
 use forge_components::{
@@ -9,7 +10,7 @@ use forge_components::{
     radius, spacing, tr,
 };
 use forge_platform_core::{BanListSource, BanPageToken, ViewerRestriction};
-use forge_runtime::{ActionEngineHandle, EventBus};
+use forge_runtime::ActionEngineHandle;
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Rems, ScrollHandle, Subscription,
     Task, Window, div, prelude::*, px,

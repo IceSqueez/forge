@@ -3,8 +3,8 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use forge_bus::EventBus;
 use forge_events::{Delivery, Event, EventSubscription, PlatformDataErased};
-use forge_runtime::EventBus;
 use gpui::{AsyncApp, Entity};
 use tokio::sync::Notify;
 

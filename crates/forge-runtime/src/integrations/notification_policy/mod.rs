@@ -15,8 +15,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tracing::warn;
 
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::NOTIFICATION_POLICY;
+use forge_bus::EventBus;
 use forge_events::{Delivery, EventSubscription};
 
 pub use intent::{ActionFailureNotice, NotificationIntent, NotificationIntents};
@@ -24,6 +23,8 @@ pub use preferences::NotificationPreferences;
 
 use action_failures::ActionFailureGate;
 use connection_loss::ConnectionLossGate;
+
+const NOTIFICATION_POLICY: &str = "notification_policy";
 
 const NOTIFICATION_INTENT_CAPACITY: usize = 32;
 

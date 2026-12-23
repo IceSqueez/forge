@@ -6,9 +6,10 @@ use forge_events::{Event, EventSource};
 use forge_net::TaskOwner;
 use forge_registry::chat_emote_codes;
 
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::TWITCH_EMOTE_LEXICON;
+use forge_bus::EventBus;
 use forge_events::Delivery;
+
+const TWITCH_EMOTE_LEXICON: &str = "twitch_emote_lexicon";
 
 pub(crate) const LEARNED_TWITCH_EMOTE_CAPACITY: usize = 4096;
 const MAX_SIGHTINGS: usize = 2 * LEARNED_TWITCH_EMOTE_CAPACITY;

@@ -12,7 +12,7 @@ use forge_components::{
     page_frame, radius, scaled, spacing, tr, with_alpha,
 };
 
-use forge_runtime::EventBus;
+use forge_bus::EventBus;
 use forge_soundboard::{ClipLibrary, SoundboardPlayer};
 use forge_storage::SettingsRepo;
 use forge_types::ClipId;

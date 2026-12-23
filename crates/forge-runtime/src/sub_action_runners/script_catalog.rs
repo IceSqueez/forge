@@ -8,8 +8,8 @@ use forge_types::{LatestValueReader, ScriptId};
 use tokio::sync::RwLock;
 use tracing::warn;
 
-use crate::EventBus;
 use crate::engine::scheduled_runs::{SchedulingContext, ScriptScheduling};
+use forge_bus::EventBus;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScriptCatalogError {

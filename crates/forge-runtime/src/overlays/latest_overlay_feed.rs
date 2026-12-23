@@ -3,10 +3,11 @@ use std::sync::Arc;
 use forge_events::{LatestChanged, TypedEvent};
 use forge_net::TaskOwner;
 
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::LATEST_OVERLAYS;
 use crate::overlays::overlay_service::OverlayServiceHandle;
+use forge_bus::EventBus;
 use forge_events::Delivery;
+
+pub const LATEST_OVERLAYS: &str = "latest_overlays";
 
 pub fn spawn_latest_overlay_feed(
     bus: &Arc<EventBus>,

@@ -10,12 +10,13 @@ use crate::automation::script_lifecycle::ScriptLifecycle;
 use crate::shared::unsaved_work::UnsavedWork;
 use crate::ui_base::navigation::{NavRequested, Screen};
 use crate::ui_base::screen_shortcuts::ScreenShortcuts;
+use forge_bus::EventBus;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ConfirmTone, Density, FONT_XXS, ForgePalette, Icon,
     Spacing, confirm_modal, drive_overlay_focus, icon, overlay, page_frame, spacing, tr,
 };
-use forge_runtime::{EventBus, ScriptCatalog};
+use forge_runtime::ScriptCatalog;
 use forge_storage::DataProvider;
 use forge_types::{IntegrationAvailability, ScriptId};
 use gpui::Rems;

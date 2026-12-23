@@ -13,10 +13,11 @@ use time::OffsetDateTime;
 use tokio::sync::watch;
 
 use crate::chat::chat_stream::{ChatRecord, ChatRecordMapper};
-use crate::event_flow::bus::EventBus;
-use crate::event_flow::delivery::CHAT_HISTORY;
-use crate::event_flow::delivery_loss::{ConsumerLossCounters, DeliveryTier};
-use crate::event_flow::persist_batch::{BATCH_WRITE_TIMEOUT, BatchSink, MappedEvents, run_batched};
+use forge_bus::EventBus;
+use forge_bus::{BATCH_WRITE_TIMEOUT, BatchSink, MappedEvents, run_batched};
+use forge_bus::{ConsumerLossCounters, DeliveryTier};
+
+pub const CHAT_HISTORY: &str = "chat_history";
 
 const PERSIST_OP_TIMEOUT: Duration = Duration::from_secs(5);
 const MODERATION_MEMORY: usize = 256;

@@ -3,8 +3,8 @@ use std::sync::Arc;
 use forge_events::Event;
 use forge_storage::EventLogRepo;
 
-use crate::event_flow::delivery_loss::ConsumerLossCounters;
-use crate::event_flow::persist_batch::{BATCH_WRITE_TIMEOUT, BatchSink};
+use crate::delivery_loss::ConsumerLossCounters;
+use crate::persist_batch::{BATCH_WRITE_TIMEOUT, BatchSink};
 
 pub(crate) struct EventLogSink {
     repo: Arc<dyn EventLogRepo>,

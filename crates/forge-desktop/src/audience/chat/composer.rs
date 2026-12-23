@@ -3,9 +3,9 @@ use crate::integration_presence::platform_visuals::{
 };
 use std::sync::Arc;
 
+use forge_bus::EventBus;
 use forge_components::{ForgePalette, ToastKind, tr};
 use forge_platform_core::SenderPreference;
-use forge_runtime::EventBus;
 use forge_types::{EventId, PlatformId};
 use gpui::{AppContext, Context, Entity, IntoElement, Render, SharedString, Subscription, Window};
 

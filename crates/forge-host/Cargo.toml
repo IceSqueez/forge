@@ -18,6 +18,7 @@ test-support = [
   "forge-hotkey/test-support",
   "forge-storage-sqlite/test-support",
   "forge-net/test-support",
+  "forge-bus/test-support",
   "forge-runtime/test-support",
   "forge-server/test-support",
   "forge-storage/test-support",
@@ -45,6 +46,7 @@ forge-platform-kick = { path = "../forge-platform-kick" }
 forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-platform-youtube = { path = "../forge-platform-youtube" }
 forge-registry = { path = "../forge-registry" }
+forge-bus = { path = "../forge-bus" }
 forge-runtime = { path = "../forge-runtime" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }
@@ -77,6 +79,7 @@ forge-host = { path = ".", features = ["test-support"] }
 forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
 forge-net = { path = "../forge-net", features = ["test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
+forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-tts-pipeline = { path = "../forge-tts-pipeline" }

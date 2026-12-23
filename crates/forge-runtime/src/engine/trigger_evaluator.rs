@@ -20,13 +20,16 @@ use tracing::{Level, debug, enabled, trace, warn};
 use crate::engine::catalog::{Catalog, CatalogSnapshot};
 use crate::engine::chat_authorship::{ChatAuthor, ChatAuthorship};
 use crate::engine::cooldown::{CooldownKey, CooldownMap};
-use crate::event_flow::delivery::{CriticalSubscription, TRIGGER_EVALUATOR};
-use crate::event_flow::event_log_bridge::identity_digest;
-use crate::{EngineTunables, EventBus, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
+use crate::{EngineTunables, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
+use forge_bus::CriticalSubscription;
+use forge_bus::EventBus;
+use forge_bus::identity_digest;
 
 const DECISION_TARGET: &str = "forge::trigger";
 
 pub const COMMAND_LINE_TARGET: &str = "forge::command";
+
+pub const TRIGGER_EVALUATOR: &str = "trigger_evaluator";
 
 const MAX_RESOLVED_EVENT_SHAPES: usize = 4096;
 

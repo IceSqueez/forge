@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use forge_events::Event;
 use forge_storage::{StorageError, ViewerRepo};
 
-use crate::event_flow::bus::EventStamp;
+use forge_bus::EventStamp;
 
 pub struct FirstChatLedger {
     seen: Mutex<HashSet<(PlatformId, String)>>,

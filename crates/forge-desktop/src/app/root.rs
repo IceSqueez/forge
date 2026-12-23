@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use forge_awake::StatusWatch;
+use forge_bus::LossWatch;
 use forge_components::{
     Density, FONT_LG, FONT_SM, FONT_XXS, ForgePalette, Icon, Radius, Spacing, ToastKind, Toasts,
     apply_interface_zoom, card, client_corners, icon, primary_button, radius, secondary_button,
@@ -9,7 +10,7 @@ use forge_components::{
 };
 use forge_events::EventSubscription;
 use forge_platform_core::PlatformEndpoints;
-use forge_runtime::{LiveViewerAggregatorHandle, LossWatch, QueueDepthWatch};
+use forge_runtime::{LiveViewerAggregatorHandle, QueueDepthWatch};
 use forge_storage::CredentialsKeyLoss;
 use futures_util::StreamExt as _;
 use gpui::{

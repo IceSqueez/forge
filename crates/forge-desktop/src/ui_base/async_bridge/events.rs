@@ -1,5 +1,5 @@
+use forge_bus::EventBus;
 use forge_events::{Event, EventSubscription, EventsError};
-use forge_runtime::EventBus;
 use gpui::AsyncApp;
 
 const BRIDGE_DRAIN_CAP: usize = 128;

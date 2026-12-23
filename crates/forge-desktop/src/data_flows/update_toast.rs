@@ -269,7 +269,11 @@ mod tests {
         install_language(Language::En);
         for stage in [
             UpdateStage::Idle,
-            UpdateStage::Downloading(candidate(true)),
+            UpdateStage::Downloading {
+                candidate: candidate(true),
+                progress: DownloadProgress::default(),
+                origin: DownloadOrigin::Automatic,
+            },
             UpdateStage::HandedOff {
                 candidate: candidate(true),
                 mode: ApplyMode::OnQuit,

@@ -787,9 +787,9 @@ mod tests {
     use super::*;
     use crate::app::i18n::install_language;
     use crate::test_support::{
-        GatedSchedule, StalledDownloader, TestBackend, gated_running_schedule_sharing,
-        keyless_enabled_schedule, pump, runtime, settle_until, test_backend,
-        test_backend_with_gated_export, within_hang_guard,
+        FORMAT_ISOLATES, GatedSchedule, StalledDownloader, TestBackend,
+        gated_running_schedule_sharing, keyless_enabled_schedule, pump, runtime, settle_until,
+        test_backend, test_backend_with_gated_export, within_hang_guard,
     };
 
     const VERSION: &str = "0.9.0";
@@ -907,6 +907,7 @@ mod tests {
             &self,
             _artifact: &Artifact,
             _staging_dir: &Path,
+            _progress: &ProgressSender,
             _cancel: &CancelSignal,
         ) -> Result<StagedArtifact, UpdateError> {
             self.requests.fetch_add(1, Ordering::SeqCst);
@@ -931,6 +932,7 @@ mod tests {
             &self,
             _artifact: &Artifact,
             _staging_dir: &Path,
+            _progress: &ProgressSender,
             cancel: &CancelSignal,
         ) -> Result<StagedArtifact, UpdateError> {
             self.signals.lock().unwrap().push(cancel.clone());
@@ -1125,6 +1127,38 @@ mod tests {
         })
     }
 
+    fn toast_messages(cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| toast.message.replace(FORMAT_ISOLATES, ""))
+                .collect()
+        })
+    }
+
+    fn downloading_message(amount: &str) -> String {
+        format!("Downloading forge {VERSION} - {amount}")
+    }
+
+    fn requested(cx: &mut TestAppContext, h: &Harness) -> u64 {
+        h.flow
+            .update(cx, |flow, cx| flow.download_on_request(installable(), cx));
+        ticket(cx, h)
+    }
+
+    fn progressed(cx: &mut TestAppContext, h: &Harness, ticket: u64, received: u64, total: u64) {
+        let progress = DownloadProgress { received, total };
+        h.flow.update(cx, |flow, cx| {
+            flow.download_progressed(ticket, progress, cx)
+        });
+    }
+
+    fn running_progress(cx: &mut TestAppContext, h: &Harness) -> Option<DownloadProgress> {
+        h.flow
+            .read_with(cx, |flow, _| flow.running_download().map(|(_, p)| p))
+    }
+
     fn offer(cx: &mut TestAppContext, h: &Harness, candidate: UpdateCandidate) {
         h.flow.update(cx, |flow, cx| flow.offer(candidate, cx));
     }
@@ -1235,7 +1269,7 @@ mod tests {
         let h = harness(cx);
         downloading(cx, &h);
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
         assert!(toast_ids(cx).is_empty());
     }
 
@@ -1245,7 +1279,7 @@ mod tests {
         offer(cx, &h, download_only());
         downloading(cx, &h);
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
         assert!(toast_ids(cx).is_empty());
     }
 
@@ -1277,7 +1311,7 @@ mod tests {
         downloading(cx, &h);
         offer(cx, &h, download_only());
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
     }
 
     #[gpui::test]
@@ -1341,7 +1375,7 @@ mod tests {
         let first = downloading(cx, &h);
         finish(cx, &h, first, network_error());
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
         assert_ne!(ticket(cx, &h), first);
         assert!(toast_ids(cx).is_empty());
     }
@@ -1372,9 +1406,100 @@ mod tests {
         let failed_at = ticket(cx, &h);
         run(cx, &h, UpdateCommand::Retry);
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
         assert_ne!(ticket(cx, &h), failed_at);
+        assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
+    }
+
+    #[gpui::test]
+    fn an_automatic_download_records_progress_without_raising_a_toast(cx: &mut TestAppContext) {
+        let h = harness(cx);
+        let running = downloading(cx, &h);
+        progressed(cx, &h, running, 40, ARTIFACT_SIZE);
+
+        assert_eq!(
+            running_progress(cx, &h),
+            Some(DownloadProgress {
+                received: 40,
+                total: ARTIFACT_SIZE,
+            })
+        );
         assert!(toast_ids(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn a_requested_download_toast_follows_the_whole_percent(cx: &mut TestAppContext) {
+        let h = harness(cx);
+        let running = requested(cx, &h);
+        progressed(cx, &h, running, 50, ARTIFACT_SIZE);
+
+        assert_eq!(toast_messages(cx), vec![downloading_message("50%")]);
+        let bar = cx.update(|cx| cx.global::<Toasts>().items()[0].progress);
+        assert_eq!(bar, Some(0.5));
+    }
+
+    #[gpui::test]
+    fn a_requested_download_toast_is_not_rebuilt_while_the_whole_percent_holds(
+        cx: &mut TestAppContext,
+    ) {
+        const MARKER: &str = "untouched";
+        let h = harness(cx);
+        let running = requested(cx, &h);
+        progressed(cx, &h, running, 500, 1000);
+        cx.update(|cx| {
+            let toasts = cx.global_mut::<Toasts>();
+            let id = toasts.items()[0].id;
+            toasts.replace(
+                id,
+                forge_components::ToastData::new(id, forge_components::ToastKind::Info, MARKER),
+            );
+        });
+        progressed(cx, &h, running, 509, 1000);
+
+        assert_eq!(toast_messages(cx), vec![MARKER.to_owned()]);
+        assert_eq!(
+            running_progress(cx, &h),
+            Some(DownloadProgress {
+                received: 509,
+                total: 1000,
+            })
+        );
+    }
+
+    #[gpui::test]
+    fn progress_from_a_superseded_download_is_ignored(cx: &mut TestAppContext) {
+        let h = harness(cx);
+        let stale = requested(cx, &h);
+        finish(cx, &h, stale, network_error());
+        progressed(cx, &h, stale, 50, ARTIFACT_SIZE);
+
+        assert_eq!(running_progress(cx, &h), Some(DownloadProgress::default()));
+        assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
+    }
+
+    #[gpui::test]
+    fn a_dismissed_download_toast_stays_dismissed_as_progress_arrives(cx: &mut TestAppContext) {
+        let h = harness(cx);
+        let running = requested(cx, &h);
+        let shown = toast_ids(cx);
+        cx.update(|cx| {
+            for id in shown {
+                cx.global_mut::<Toasts>().dismiss(id);
+            }
+        });
+        progressed(cx, &h, running, 50, ARTIFACT_SIZE);
+
+        assert!(toast_ids(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn a_silent_retry_of_a_requested_download_keeps_showing_its_progress(cx: &mut TestAppContext) {
+        let h = harness(cx);
+        let first = requested(cx, &h);
+        finish(cx, &h, first, network_error());
+
+        assert_ne!(ticket(cx, &h), first);
+        assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
     }
 
     #[gpui::test]
@@ -1398,7 +1523,7 @@ mod tests {
         finish(cx, &h, stale, network_error());
         finish(cx, &h, stale, Ok(staged()));
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
     }
 
     #[gpui::test]
@@ -1411,7 +1536,7 @@ mod tests {
         let retry = ticket(cx, &h);
         finish(cx, &h, stale, network_error());
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
         assert_eq!(ticket(cx, &h), retry);
         assert!(toast_ids(cx).is_empty());
     }
@@ -1458,7 +1583,7 @@ mod tests {
             downloader.signals().len() == 2
         });
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
         assert!(!downloader.signals()[1].is_cancelled());
     }
 
@@ -1835,7 +1960,7 @@ mod tests {
         let h = harness(cx);
         let first = downloading(cx, &h);
         lose(cx, &h, first);
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
 
         let second = ticket(cx, &h);
         lose(cx, &h, second);
@@ -1849,7 +1974,7 @@ mod tests {
         finish(cx, &h, stale, network_error());
         lose(cx, &h, stale);
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading(_)));
+        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
     }
 
     #[gpui::test]

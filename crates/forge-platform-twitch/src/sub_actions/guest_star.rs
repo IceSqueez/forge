@@ -36,8 +36,8 @@ pub(crate) const SLOT_ID: TextField = TextField {
 };
 
 pub(crate) struct GuestStarContext {
-    pub self_id: String,
-    pub guest_id: String,
+    pub(crate) self_id: String,
+    pub(crate) guest_id: String,
 }
 
 impl GuestStarContext {

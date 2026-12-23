@@ -5,7 +5,7 @@ use super::parties::{TwitchBroadcaster, TwitchUser};
 use crate::vocabulary::event_kinds;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StreamWentOnline {
+pub(crate) struct StreamWentOnline {
     pub stream: LiveStream,
     pub broadcaster: TwitchBroadcaster,
 }
@@ -15,15 +15,15 @@ impl TypedEvent for StreamWentOnline {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LiveStream {
+pub(crate) struct LiveStream {
     pub id: String,
     #[serde(rename = "type")]
-    pub stream_type: String,
+    pub(crate) stream_type: String,
     pub started_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StreamWentOffline {
+pub(crate) struct StreamWentOffline {
     pub broadcaster: TwitchBroadcaster,
 }
 
@@ -32,7 +32,7 @@ impl TypedEvent for StreamWentOffline {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChannelUpdated {
+pub(crate) struct ChannelUpdated {
     pub channel: ChannelInfo,
 }
 
@@ -49,7 +49,7 @@ pub struct ChannelInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AdBreakBegan {
+pub(crate) struct AdBreakBegan {
     pub ad_break: AdBreak,
     pub requester: TwitchUser,
 }
@@ -59,15 +59,15 @@ impl TypedEvent for AdBreakBegan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AdBreak {
+pub(crate) struct AdBreak {
     pub duration_seconds: i64,
-    pub is_automatic: bool,
+    pub(crate) is_automatic: bool,
     pub started_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShoutoutSent {
-    pub to_broadcaster: TwitchUser,
+pub(crate) struct ShoutoutSent {
+    pub(crate) to_broadcaster: TwitchUser,
     pub viewer_count: i64,
     pub started_at: String,
 }
@@ -77,8 +77,8 @@ impl TypedEvent for ShoutoutSent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShoutoutReceived {
-    pub from_broadcaster: TwitchUser,
+pub(crate) struct ShoutoutReceived {
+    pub(crate) from_broadcaster: TwitchUser,
     pub viewer_count: i64,
     pub started_at: String,
 }
@@ -88,7 +88,7 @@ impl TypedEvent for ShoutoutReceived {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarSessionBegan {
+pub(crate) struct GuestStarSessionBegan {
     pub session: GuestStarSessionOpening,
 }
 
@@ -97,13 +97,13 @@ impl TypedEvent for GuestStarSessionBegan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarSessionOpening {
+pub(crate) struct GuestStarSessionOpening {
     pub id: String,
     pub started_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarSessionEnded {
+pub(crate) struct GuestStarSessionEnded {
     pub session: GuestStarSessionSpan,
 }
 
@@ -112,14 +112,14 @@ impl TypedEvent for GuestStarSessionEnded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarSessionSpan {
+pub(crate) struct GuestStarSessionSpan {
     pub id: String,
     pub started_at: String,
     pub ended_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarSettingsUpdated {
+pub(crate) struct GuestStarSettingsUpdated {
     pub settings: GuestStarSettings,
 }
 
@@ -128,19 +128,19 @@ impl TypedEvent for GuestStarSettingsUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarSettings {
-    pub slot_count: i64,
-    pub group_layout: String,
-    pub is_moderator_send_live_enabled: bool,
-    pub is_browser_source_audio_enabled: bool,
+pub(crate) struct GuestStarSettings {
+    pub(crate) slot_count: i64,
+    pub(crate) group_layout: String,
+    pub(crate) is_moderator_send_live_enabled: bool,
+    pub(crate) is_browser_source_audio_enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarGuestUpdated {
+pub(crate) struct GuestStarGuestUpdated {
     pub session_id: String,
-    pub slot_id: String,
+    pub(crate) slot_id: String,
     pub state: String,
-    pub guest: GuestStarGuest,
+    pub(crate) guest: GuestStarGuest,
     pub host: GuestStarHost,
 }
 
@@ -149,21 +149,21 @@ impl TypedEvent for GuestStarGuestUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarGuest {
+pub(crate) struct GuestStarGuest {
     pub id: Option<String>,
     pub login: Option<String>,
     pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GuestStarHost {
-    pub video_enabled: bool,
-    pub audio_enabled: bool,
+pub(crate) struct GuestStarHost {
+    pub(crate) video_enabled: bool,
+    pub(crate) audio_enabled: bool,
     pub volume: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UserUpdated {
+pub(crate) struct UserUpdated {
     pub user: UpdatedUser,
 }
 
@@ -172,7 +172,7 @@ impl TypedEvent for UserUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UpdatedUser {
+pub(crate) struct UpdatedUser {
     pub id: String,
     pub login: String,
     pub display_name: String,

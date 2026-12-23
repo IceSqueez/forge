@@ -21,7 +21,7 @@ pub enum BotModerator {
 }
 
 impl TwitchBotAccount {
-    pub async fn refresh_moderator_status(&self) {
+    pub(crate) async fn refresh_moderator_status(&self) {
         let transport = &self.broadcaster_transport;
         let Some(bot_id) = self.connected_user_id() else {
             return;

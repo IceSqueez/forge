@@ -76,6 +76,5 @@ pub use chat::{ChatSessionState, SentMessageId};
 pub use chat_platform::TwitchPlatform;
 pub use config::ChatTiming;
 pub use helix::HelixMethod;
-pub use helix::HelixTokenRefresher;
 pub use subscriptions::SubscriptionFailure;
 pub use subscriptions::SubscriptionRecord;

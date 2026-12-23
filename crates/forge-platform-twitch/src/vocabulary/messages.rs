@@ -76,13 +76,12 @@ pub const HEALTH_CHAT: MessageCode = MessageCode::from_static(PLATFORM_ID, "heal
 pub const HEALTH_EVENTSUB: MessageCode = MessageCode::from_static(PLATFORM_ID, "health_eventsub");
 pub const HEALTH_API_CALLS: MessageCode = MessageCode::from_static(PLATFORM_ID, "health_api_calls");
 
-pub const HEALTH_CHAT_JOINED: MessageCode =
-    MessageCode::from_static(PLATFORM_ID, "health_chat_joined");
-pub const HEALTH_EVENTSUB_SUBS: MessageCode =
+const HEALTH_CHAT_JOINED: MessageCode = MessageCode::from_static(PLATFORM_ID, "health_chat_joined");
+const HEALTH_EVENTSUB_SUBS: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "health_eventsub_subs");
 pub const HEALTH_VIEWERS_LIVE: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "health_viewers_live");
-pub const HEALTH_VIEWERS_OFFLINE: MessageCode =
+const HEALTH_VIEWERS_OFFLINE: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "health_viewers_offline");
 
 const RATE_LIMITED: MessageCode = MessageCode::from_static(PLATFORM_ID, "rate_limited");

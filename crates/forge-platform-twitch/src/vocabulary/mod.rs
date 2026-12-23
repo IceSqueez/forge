@@ -13,10 +13,8 @@ mod values;
 
 use forge_types::PlatformId;
 
-pub use events::{
-    BotStatusChanged, BotStatusTag, EventSubSubscriptionCreated, FallbackLevel,
-    PlatformReauthRequired, SenderFallback,
-};
+pub use events::{BotStatusChanged, BotStatusTag, FallbackLevel, SenderFallback};
+pub(crate) use events::{EventSubSubscriptionCreated, PlatformReauthRequired};
 pub use values::RaidDirection;
 
 pub const PLATFORM: PlatformId = PlatformId::Twitch;

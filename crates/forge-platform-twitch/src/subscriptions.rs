@@ -31,7 +31,7 @@ pub struct SubscriptionRecord {
     pub direction: Option<RaidDirection>,
     pub version: String,
     pub status: SubStatus,
-    pub subscription_id: Option<String>,
+    pub(crate) subscription_id: Option<String>,
 }
 
 impl SubscriptionRecord {

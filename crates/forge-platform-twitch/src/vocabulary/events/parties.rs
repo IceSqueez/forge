@@ -8,12 +8,12 @@ pub struct TwitchUser {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TwitchBroadcaster {
+pub(crate) struct TwitchBroadcaster {
     pub id: String,
     pub login: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UserRef {
+pub(crate) struct UserRef {
     pub user: TwitchUser,
 }

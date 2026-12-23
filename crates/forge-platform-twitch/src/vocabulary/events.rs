@@ -1,7 +1,7 @@
 pub mod automod;
 pub mod channel;
 pub mod chat;
-pub mod engagement;
+pub(crate) mod engagement;
 pub mod moderation;
 pub mod parties;
 pub mod rewards;
@@ -15,7 +15,7 @@ use super::event_kinds;
 use crate::bot_account::{BotModerator, BotStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlatformReauthRequired {
+pub(crate) struct PlatformReauthRequired {
     pub platform_id: PlatformId,
 }
 
@@ -88,10 +88,10 @@ impl TypedEvent for SenderFallback {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EventSubSubscriptionCreated {
+pub(crate) struct EventSubSubscriptionCreated {
     #[serde(rename = "type")]
     pub subscription_type: String,
-    pub subscription_id: Option<String>,
+    pub(crate) subscription_id: Option<String>,
     pub condition: serde_json::Value,
 }
 

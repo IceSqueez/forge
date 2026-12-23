@@ -30,7 +30,7 @@ impl TypedEvent for UserUnbanned {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct ModeratorAdded(pub UserRef);
+pub(crate) struct ModeratorAdded(pub UserRef);
 
 impl TypedEvent for ModeratorAdded {
     const KIND: &'static str = event_kinds::CHANNEL_MODERATOR_ADD;
@@ -38,7 +38,7 @@ impl TypedEvent for ModeratorAdded {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct ModeratorRemoved(pub UserRef);
+pub(crate) struct ModeratorRemoved(pub UserRef);
 
 impl TypedEvent for ModeratorRemoved {
     const KIND: &'static str = event_kinds::CHANNEL_MODERATOR_REMOVE;
@@ -46,7 +46,7 @@ impl TypedEvent for ModeratorRemoved {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct VipAdded(pub UserRef);
+pub(crate) struct VipAdded(pub UserRef);
 
 impl TypedEvent for VipAdded {
     const KIND: &'static str = event_kinds::CHANNEL_VIP_ADD;
@@ -54,14 +54,14 @@ impl TypedEvent for VipAdded {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct VipRemoved(pub UserRef);
+pub(crate) struct VipRemoved(pub UserRef);
 
 impl TypedEvent for VipRemoved {
     const KIND: &'static str = event_kinds::CHANNEL_VIP_REMOVE;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnbanRequestCreated {
+pub(crate) struct UnbanRequestCreated {
     pub id: String,
     pub user: TwitchUser,
     pub reason_text: String,
@@ -72,12 +72,12 @@ impl TypedEvent for UnbanRequestCreated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnbanRequestResolved {
+pub(crate) struct UnbanRequestResolved {
     pub id: String,
     pub user: TwitchUser,
     pub status: String,
     pub moderator: TwitchUser,
-    pub resolution_text: String,
+    pub(crate) resolution_text: String,
 }
 
 impl TypedEvent for UnbanRequestResolved {
@@ -85,7 +85,7 @@ impl TypedEvent for UnbanRequestResolved {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShieldModeBegan {
+pub(crate) struct ShieldModeBegan {
     pub moderator: TwitchUser,
     pub started_at: String,
 }
@@ -95,7 +95,7 @@ impl TypedEvent for ShieldModeBegan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ShieldModeEnded {
+pub(crate) struct ShieldModeEnded {
     pub moderator: TwitchUser,
     pub ended_at: String,
 }
@@ -105,9 +105,9 @@ impl TypedEvent for ShieldModeEnded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SuspiciousUserMessaged {
+pub(crate) struct SuspiciousUserMessaged {
     pub user: TwitchUser,
-    pub low_trust_status: String,
+    pub(crate) low_trust_status: String,
     pub message_text: String,
 }
 
@@ -117,18 +117,18 @@ impl TypedEvent for SuspiciousUserMessaged {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct WarningAcknowledged(pub UserRef);
+pub(crate) struct WarningAcknowledged(pub UserRef);
 
 impl TypedEvent for WarningAcknowledged {
     const KIND: &'static str = event_kinds::CHANNEL_WARNING_ACKNOWLEDGE;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WarningSent {
+pub(crate) struct WarningSent {
     pub user: TwitchUser,
     pub moderator: TwitchUser,
     pub reason: String,
-    pub chat_rules_cited: Vec<serde_json::Value>,
+    pub(crate) chat_rules_cited: Vec<serde_json::Value>,
 }
 
 impl TypedEvent for WarningSent {

@@ -36,7 +36,7 @@ pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChatTiming {
-    pub keepalive_timeout: Duration,
+    pub(crate) keepalive_timeout: Duration,
     pub shutdown_grace: Duration,
     pub reconnect_backoff_base: Duration,
     pub reconnect_backoff_cap: Duration,

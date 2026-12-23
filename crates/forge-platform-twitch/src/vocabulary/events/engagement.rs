@@ -4,14 +4,14 @@ use serde::{Deserialize, Serialize};
 use crate::vocabulary::event_kinds;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PollChoice {
+pub(crate) struct PollChoice {
     pub id: String,
     pub title: String,
-    pub votes: Option<i64>,
+    pub(crate) votes: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PollBegan {
+pub(crate) struct PollBegan {
     pub poll: PollOpening,
     pub choices: Vec<PollChoice>,
 }
@@ -21,7 +21,7 @@ impl TypedEvent for PollBegan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PollOpening {
+pub(crate) struct PollOpening {
     pub id: String,
     pub title: String,
     pub started_at: String,
@@ -29,7 +29,7 @@ pub struct PollOpening {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PollProgressed {
+pub(crate) struct PollProgressed {
     pub poll: PollHeading,
     pub choices: Vec<PollChoice>,
 }
@@ -39,13 +39,13 @@ impl TypedEvent for PollProgressed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PollHeading {
+pub(crate) struct PollHeading {
     pub id: String,
     pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PollEnded {
+pub(crate) struct PollEnded {
     pub poll: PollClosing,
     pub choices: Vec<PollChoice>,
 }
@@ -55,7 +55,7 @@ impl TypedEvent for PollEnded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PollClosing {
+pub(crate) struct PollClosing {
     pub id: String,
     pub title: String,
     pub status: String,
@@ -63,7 +63,7 @@ pub struct PollClosing {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionOutcome {
+pub(crate) struct PredictionOutcome {
     pub id: String,
     pub title: String,
     pub color: String,
@@ -72,7 +72,7 @@ pub struct PredictionOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionBegan {
+pub(crate) struct PredictionBegan {
     pub prediction: PredictionOpening,
     pub outcomes: Vec<PredictionOutcome>,
 }
@@ -82,7 +82,7 @@ impl TypedEvent for PredictionBegan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionOpening {
+pub(crate) struct PredictionOpening {
     pub id: String,
     pub title: String,
     pub started_at: String,
@@ -90,7 +90,7 @@ pub struct PredictionOpening {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionProgressed {
+pub(crate) struct PredictionProgressed {
     pub prediction: PredictionHeading,
     pub outcomes: Vec<PredictionOutcome>,
 }
@@ -100,13 +100,13 @@ impl TypedEvent for PredictionProgressed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionHeading {
+pub(crate) struct PredictionHeading {
     pub id: String,
     pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionLocked {
+pub(crate) struct PredictionLocked {
     pub prediction: PredictionLock,
 }
 
@@ -115,14 +115,14 @@ impl TypedEvent for PredictionLocked {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionLock {
+pub(crate) struct PredictionLock {
     pub id: String,
     pub title: String,
     pub locked_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionEnded {
+pub(crate) struct PredictionEnded {
     pub prediction: PredictionResolution,
 }
 
@@ -131,16 +131,16 @@ impl TypedEvent for PredictionEnded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PredictionResolution {
+pub(crate) struct PredictionResolution {
     pub id: String,
     pub title: String,
-    pub winning_outcome_id: String,
+    pub(crate) winning_outcome_id: String,
     pub status: String,
     pub ended_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GoalBegan {
+pub(crate) struct GoalBegan {
     pub goal: GoalOpening,
 }
 
@@ -149,7 +149,7 @@ impl TypedEvent for GoalBegan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GoalOpening {
+pub(crate) struct GoalOpening {
     pub id: String,
     #[serde(rename = "type")]
     pub goal_type: String,
@@ -160,7 +160,7 @@ pub struct GoalOpening {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GoalProgressed {
+pub(crate) struct GoalProgressed {
     pub goal: GoalProgress,
 }
 
@@ -169,7 +169,7 @@ impl TypedEvent for GoalProgressed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GoalProgress {
+pub(crate) struct GoalProgress {
     pub id: String,
     #[serde(rename = "type")]
     pub goal_type: String,
@@ -179,7 +179,7 @@ pub struct GoalProgress {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GoalEnded {
+pub(crate) struct GoalEnded {
     pub goal: GoalClosing,
 }
 
@@ -188,12 +188,12 @@ impl TypedEvent for GoalEnded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GoalClosing {
+pub(crate) struct GoalClosing {
     pub id: String,
     #[serde(rename = "type")]
     pub goal_type: String,
     pub current_amount: i64,
     pub target_amount: i64,
-    pub is_achieved: bool,
+    pub(crate) is_achieved: bool,
     pub ended_at: String,
 }

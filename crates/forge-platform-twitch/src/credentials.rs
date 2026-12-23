@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::auth::TwitchAuthBundle;
 
 pub const TWITCH_CREDENTIAL_ID: &str = "twitch:broadcaster";
-pub const TWITCH_BOT_CREDENTIAL_ID: &str = "twitch:bot";
+pub(crate) const TWITCH_BOT_CREDENTIAL_ID: &str = "twitch:bot";
 
 #[derive(Debug, Clone)]
 pub struct StoredCredential {

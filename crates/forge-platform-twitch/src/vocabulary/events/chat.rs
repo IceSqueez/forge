@@ -5,7 +5,7 @@ use super::parties::{TwitchBroadcaster, TwitchUser};
 use crate::vocabulary::event_kinds;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatMessageReceived {
+pub(crate) struct ChatMessageReceived {
     pub channel: String,
     pub user: ChatAuthor,
     pub message: String,
@@ -14,7 +14,7 @@ pub struct ChatMessageReceived {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cheer: Option<ChatCheer>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_channel: Option<ChatOrigin>,
+    pub(crate) from_channel: Option<ChatOrigin>,
 }
 
 impl TypedEvent for ChatMessageReceived {
@@ -30,18 +30,18 @@ pub struct ChatAuthor {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatCheer {
+pub(crate) struct ChatCheer {
     pub bits: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatOrigin {
+pub(crate) struct ChatOrigin {
     pub login: String,
     pub display_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatMessageDeleted {
+pub(crate) struct ChatMessageDeleted {
     pub message_id: String,
     pub target_user: TwitchUser,
 }
@@ -51,7 +51,7 @@ impl TypedEvent for ChatMessageDeleted {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatCleared {
+pub(crate) struct ChatCleared {
     pub broadcaster: TwitchBroadcaster,
 }
 
@@ -60,7 +60,7 @@ impl TypedEvent for ChatCleared {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatSettingsUpdated {
+pub(crate) struct ChatSettingsUpdated {
     pub settings: ChatSettings,
 }
 
@@ -69,30 +69,30 @@ impl TypedEvent for ChatSettingsUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatSettings {
-    pub emote_mode: bool,
-    pub follower_mode: bool,
-    pub follower_mode_duration_minutes: Option<i64>,
-    pub slow_mode: bool,
-    pub slow_mode_wait_time_seconds: Option<i64>,
-    pub subscriber_mode: bool,
-    pub unique_chat_mode: bool,
+pub(crate) struct ChatSettings {
+    pub(crate) emote_mode: bool,
+    pub(crate) follower_mode: bool,
+    pub(crate) follower_mode_duration_minutes: Option<i64>,
+    pub(crate) slow_mode: bool,
+    pub(crate) slow_mode_wait_time_seconds: Option<i64>,
+    pub(crate) subscriber_mode: bool,
+    pub(crate) unique_chat_mode: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SharedChatState {
-    pub shared_chat: SharedChatSession,
+pub(crate) struct SharedChatState {
+    pub(crate) shared_chat: SharedChatSession,
     pub host: TwitchUser,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SharedChatSession {
+pub(crate) struct SharedChatSession {
     pub session_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct SharedChatBegan(pub SharedChatState);
+pub(crate) struct SharedChatBegan(pub SharedChatState);
 
 impl TypedEvent for SharedChatBegan {
     const KIND: &'static str = event_kinds::CHANNEL_SHARED_CHAT_BEGIN;
@@ -100,7 +100,7 @@ impl TypedEvent for SharedChatBegan {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct SharedChatUpdated(pub SharedChatState);
+pub(crate) struct SharedChatUpdated(pub SharedChatState);
 
 impl TypedEvent for SharedChatUpdated {
     const KIND: &'static str = event_kinds::CHANNEL_SHARED_CHAT_UPDATE;
@@ -108,17 +108,17 @@ impl TypedEvent for SharedChatUpdated {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct SharedChatEnded(pub SharedChatState);
+pub(crate) struct SharedChatEnded(pub SharedChatState);
 
 impl TypedEvent for SharedChatEnded {
     const KIND: &'static str = event_kinds::CHANNEL_SHARED_CHAT_END;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WhisperReceived {
+pub(crate) struct WhisperReceived {
     pub user: WhisperSender,
     pub whisper: WhisperBody,
-    pub whisper_thread_id: String,
+    pub(crate) whisper_thread_id: String,
 }
 
 impl TypedEvent for WhisperReceived {
@@ -126,7 +126,7 @@ impl TypedEvent for WhisperReceived {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WhisperSender {
+pub(crate) struct WhisperSender {
     pub id: String,
     pub login: String,
     pub display_name: String,
@@ -134,6 +134,6 @@ pub struct WhisperSender {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WhisperBody {
+pub(crate) struct WhisperBody {
     pub text: String,
 }

@@ -5,10 +5,10 @@ use super::parties::TwitchUser;
 use crate::vocabulary::event_kinds;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AutomodMessageHeld {
+pub(crate) struct AutomodMessageHeld {
     pub automod: HeldMessage,
     pub reason: String,
-    pub blocked_term: Option<BlockedTermMatch>,
+    pub(crate) blocked_term: Option<BlockedTermMatch>,
     pub user: TwitchUser,
     pub message_text: String,
 }
@@ -18,7 +18,7 @@ impl TypedEvent for AutomodMessageHeld {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeldMessage {
+pub(crate) struct HeldMessage {
     pub message_id: String,
     pub category: Option<String>,
     pub level: Option<i64>,
@@ -26,15 +26,15 @@ pub struct HeldMessage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BlockedTermMatch {
-    pub terms_found: Vec<String>,
+pub(crate) struct BlockedTermMatch {
+    pub(crate) terms_found: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AutomodMessageUpdated {
+pub(crate) struct AutomodMessageUpdated {
     pub automod: ReviewedMessage,
     pub reason: String,
-    pub blocked_term: Option<BlockedTermMatch>,
+    pub(crate) blocked_term: Option<BlockedTermMatch>,
     pub user: TwitchUser,
     pub moderator: TwitchUser,
     pub message_text: String,
@@ -45,7 +45,7 @@ impl TypedEvent for AutomodMessageUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReviewedMessage {
+pub(crate) struct ReviewedMessage {
     pub message_id: String,
     pub status: String,
     pub category: Option<String>,
@@ -53,9 +53,9 @@ pub struct ReviewedMessage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AutomodSettingsUpdated {
+pub(crate) struct AutomodSettingsUpdated {
     pub moderator: TwitchUser,
-    pub overall_level: Option<i64>,
+    pub(crate) overall_level: Option<i64>,
 }
 
 impl TypedEvent for AutomodSettingsUpdated {
@@ -63,7 +63,7 @@ impl TypedEvent for AutomodSettingsUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AutomodTermsUpdated {
+pub(crate) struct AutomodTermsUpdated {
     pub moderator: TwitchUser,
     pub action: String,
     pub terms: Vec<serde_json::Value>,

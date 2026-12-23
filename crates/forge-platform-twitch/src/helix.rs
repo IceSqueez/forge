@@ -63,12 +63,12 @@ impl HelixRequest {
         self
     }
 
-    pub fn expect_status(mut self, status: u16) -> Self {
+    pub(crate) fn expect_status(mut self, status: u16) -> Self {
         self.expected_refusals.push(ExpectedRefusal::status(status));
         self
     }
 
-    pub fn expect_status_with_excerpt(mut self, status: u16, marker: &'static str) -> Self {
+    pub(crate) fn expect_status_with_excerpt(mut self, status: u16, marker: &'static str) -> Self {
         self.expected_refusals
             .push(ExpectedRefusal::status_with_excerpt(status, marker));
         self
@@ -117,7 +117,7 @@ pub trait HelixTokenSource: Send + Sync {
 }
 
 #[async_trait]
-pub trait HelixTokenRefresher: Send + Sync {
+pub(crate) trait HelixTokenRefresher: Send + Sync {
     async fn refresh(&self, failed_token: &OAuthToken) -> Result<OAuthToken, TwitchError>;
 }
 
@@ -158,7 +158,7 @@ impl HelixHttpTransport {
         }
     }
 
-    pub fn with_refresher(mut self, refresher: Arc<dyn HelixTokenRefresher>) -> Self {
+    pub(crate) fn with_refresher(mut self, refresher: Arc<dyn HelixTokenRefresher>) -> Self {
         self.refresher = Some(refresher);
         self
     }

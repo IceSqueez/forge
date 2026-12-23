@@ -5,7 +5,7 @@ use super::parties::TwitchUser;
 use crate::vocabulary::event_kinds;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RewardRedeemed {
+pub(crate) struct RewardRedeemed {
     pub redemption: Redemption,
     pub user: TwitchUser,
     pub reward: RedeemedReward,
@@ -24,7 +24,7 @@ pub struct Redemption {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RedeemedReward {
+pub(crate) struct RedeemedReward {
     pub id: String,
     pub title: String,
     pub cost: i64,
@@ -32,7 +32,7 @@ pub struct RedeemedReward {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RedemptionUpdated {
+pub(crate) struct RedemptionUpdated {
     pub redemption: Redemption,
     pub user: TwitchUser,
     pub reward: UpdatedRedemptionReward,
@@ -43,19 +43,19 @@ impl TypedEvent for RedemptionUpdated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UpdatedRedemptionReward {
+pub(crate) struct UpdatedRedemptionReward {
     pub id: String,
     pub title: String,
     pub cost: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CustomRewardState {
+pub(crate) struct CustomRewardState {
     pub reward: CustomReward,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CustomReward {
+pub(crate) struct CustomReward {
     pub id: String,
     pub title: String,
     pub cost: i64,
@@ -65,7 +65,7 @@ pub struct CustomReward {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct CustomRewardAdded(pub CustomRewardState);
+pub(crate) struct CustomRewardAdded(pub CustomRewardState);
 
 impl TypedEvent for CustomRewardAdded {
     const KIND: &'static str = event_kinds::CHANNEL_CHANNEL_POINTS_CUSTOM_REWARD_ADD;
@@ -73,7 +73,7 @@ impl TypedEvent for CustomRewardAdded {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct CustomRewardUpdated(pub CustomRewardState);
+pub(crate) struct CustomRewardUpdated(pub CustomRewardState);
 
 impl TypedEvent for CustomRewardUpdated {
     const KIND: &'static str = event_kinds::CHANNEL_CHANNEL_POINTS_CUSTOM_REWARD_UPDATE;
@@ -81,14 +81,14 @@ impl TypedEvent for CustomRewardUpdated {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct CustomRewardRemoved(pub CustomRewardState);
+pub(crate) struct CustomRewardRemoved(pub CustomRewardState);
 
 impl TypedEvent for CustomRewardRemoved {
     const KIND: &'static str = event_kinds::CHANNEL_CHANNEL_POINTS_CUSTOM_REWARD_REMOVE;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AutomaticRewardRedeemed {
+pub(crate) struct AutomaticRewardRedeemed {
     pub redemption: AutomaticRedemption,
     pub user: TwitchUser,
     pub reward: AutomaticReward,
@@ -99,14 +99,14 @@ impl TypedEvent for AutomaticRewardRedeemed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AutomaticRedemption {
+pub(crate) struct AutomaticRedemption {
     pub id: String,
     pub redeemed_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AutomaticReward {
+pub(crate) struct AutomaticReward {
     #[serde(rename = "type")]
-    pub reward_type: String,
+    pub(crate) reward_type: String,
     pub cost: i64,
 }

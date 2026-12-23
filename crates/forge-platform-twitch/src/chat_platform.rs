@@ -67,13 +67,9 @@ impl TwitchPlatform {
         }
     }
 
-    pub fn with_bot(mut self, bot: Arc<TwitchBotAccount>) -> Self {
+    pub(crate) fn with_bot(mut self, bot: Arc<TwitchBotAccount>) -> Self {
         self.bot = Some(bot);
         self
-    }
-
-    pub fn bot_account(&self) -> Option<&Arc<TwitchBotAccount>> {
-        self.bot.as_ref()
     }
 
     pub(crate) fn publisher(&self) -> Arc<dyn EventPublisher> {

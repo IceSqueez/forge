@@ -6,12 +6,12 @@ use crate::vocabulary::RaidDirection;
 use crate::vocabulary::event_kinds;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChannelSubscribed {
+pub(crate) struct ChannelSubscribed {
     pub user: TwitchUser,
     pub tier: String,
     pub is_gift: bool,
     #[serde(default)]
-    pub is_prime: bool,
+    pub(crate) is_prime: bool,
 }
 
 impl TypedEvent for ChannelSubscribed {
@@ -19,15 +19,15 @@ impl TypedEvent for ChannelSubscribed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChannelResubscribed {
+pub(crate) struct ChannelResubscribed {
     pub user: TwitchUser,
     pub tier: String,
-    pub cumulative_months: i64,
-    pub streak_months: i64,
+    pub(crate) cumulative_months: i64,
+    pub(crate) streak_months: i64,
     pub message: String,
     pub share_streak: bool,
     #[serde(default)]
-    pub is_prime: bool,
+    pub(crate) is_prime: bool,
 }
 
 impl TypedEvent for ChannelResubscribed {
@@ -35,10 +35,10 @@ impl TypedEvent for ChannelResubscribed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SubscriptionsGifted {
+pub(crate) struct SubscriptionsGifted {
     pub tier: String,
     pub is_anonymous: bool,
-    pub gift_total: i64,
+    pub(crate) gift_total: i64,
     pub gifter: TwitchUser,
 }
 
@@ -47,7 +47,7 @@ impl TypedEvent for SubscriptionsGifted {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BitsCheered {
+pub(crate) struct BitsCheered {
     pub bits: i64,
     pub message: String,
     pub is_anonymous: bool,
@@ -59,11 +59,11 @@ impl TypedEvent for BitsCheered {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChannelRaided {
+pub(crate) struct ChannelRaided {
     pub direction: RaidDirection,
     pub viewer_count: i64,
-    pub from_broadcaster: TwitchUser,
-    pub to_broadcaster: TwitchUser,
+    pub(crate) from_broadcaster: TwitchUser,
+    pub(crate) to_broadcaster: TwitchUser,
 }
 
 impl TypedEvent for ChannelRaided {
@@ -71,7 +71,7 @@ impl TypedEvent for ChannelRaided {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChannelFollowed {
+pub(crate) struct ChannelFollowed {
     pub followed_at: String,
     pub user: TwitchUser,
 }
@@ -81,7 +81,7 @@ impl TypedEvent for ChannelFollowed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CharityDonated {
+pub(crate) struct CharityDonated {
     pub charity: CharityDonation,
     pub user: TwitchUser,
 }
@@ -91,28 +91,28 @@ impl TypedEvent for CharityDonated {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CharityDonation {
+pub(crate) struct CharityDonation {
     pub id: String,
     pub name: String,
     pub description: String,
-    pub website: String,
-    pub amount_cents: i64,
+    pub(crate) website: String,
+    pub(crate) amount_cents: i64,
     pub currency_code: String,
     #[serde(default)]
     pub decimal_places: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CharityCampaignState {
+pub(crate) struct CharityCampaignState {
     pub charity: CharityCampaignTotals,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CharityCampaignTotals {
+pub(crate) struct CharityCampaignTotals {
     pub id: String,
     pub name: String,
-    pub current_amount_cents: i64,
-    pub target_amount_cents: i64,
+    pub(crate) current_amount_cents: i64,
+    pub(crate) target_amount_cents: i64,
     pub currency_code: String,
     #[serde(default)]
     pub decimal_places: i64,
@@ -120,7 +120,7 @@ pub struct CharityCampaignTotals {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct CharityCampaignStarted(pub CharityCampaignState);
+pub(crate) struct CharityCampaignStarted(pub CharityCampaignState);
 
 impl TypedEvent for CharityCampaignStarted {
     const KIND: &'static str = event_kinds::CHANNEL_CHARITY_CAMPAIGN_START;
@@ -128,7 +128,7 @@ impl TypedEvent for CharityCampaignStarted {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct CharityCampaignProgressed(pub CharityCampaignState);
+pub(crate) struct CharityCampaignProgressed(pub CharityCampaignState);
 
 impl TypedEvent for CharityCampaignProgressed {
     const KIND: &'static str = event_kinds::CHANNEL_CHARITY_CAMPAIGN_PROGRESS;
@@ -136,14 +136,14 @@ impl TypedEvent for CharityCampaignProgressed {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct CharityCampaignStopped(pub CharityCampaignState);
+pub(crate) struct CharityCampaignStopped(pub CharityCampaignState);
 
 impl TypedEvent for CharityCampaignStopped {
     const KIND: &'static str = event_kinds::CHANNEL_CHARITY_CAMPAIGN_STOP;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HypeTrainBegan {
+pub(crate) struct HypeTrainBegan {
     pub hype: HypeTrainOpening,
 }
 
@@ -152,7 +152,7 @@ impl TypedEvent for HypeTrainBegan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HypeTrainOpening {
+pub(crate) struct HypeTrainOpening {
     pub id: String,
     pub level: i64,
     pub total: i64,
@@ -163,7 +163,7 @@ pub struct HypeTrainOpening {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HypeTrainProgressed {
+pub(crate) struct HypeTrainProgressed {
     pub hype: HypeTrainProgress,
 }
 
@@ -172,7 +172,7 @@ impl TypedEvent for HypeTrainProgressed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HypeTrainProgress {
+pub(crate) struct HypeTrainProgress {
     pub id: String,
     pub level: i64,
     pub total: i64,
@@ -181,7 +181,7 @@ pub struct HypeTrainProgress {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HypeTrainEnded {
+pub(crate) struct HypeTrainEnded {
     pub hype: HypeTrainClosing,
 }
 
@@ -190,7 +190,7 @@ impl TypedEvent for HypeTrainEnded {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HypeTrainClosing {
+pub(crate) struct HypeTrainClosing {
     pub id: String,
     pub level: i64,
     pub total: i64,

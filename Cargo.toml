@@ -100,7 +100,9 @@ sqlx = { version = "0.9", features = [
 
 aes-gcm = { version = "0.11" }
 zeroize = { version = "1" }
-age = { version = "=0.13.0", default-features = false, features = ["legacy-decrypt"] }
+age = { version = "=0.13.0", default-features = false, features = [
+  "legacy-decrypt",
+] }
 directories = { version = "6.0" }
 rand = { version = "0.10" }
 tempfile = { version = "3.27" }
@@ -120,7 +122,10 @@ rhai = { version = "1.26", features = ["sync", "debugging", "no_closure"] }
 midir = { version = "0.11" }
 
 global-hotkey = { version = "0.10" }
-zbus = { version = "6.0", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "6.0", default-features = false, features = [
+  "tokio",
+  "proxy",
+] }
 libc = { version = "0.2" }
 rustix = { version = "1.1", features = ["fs"] }
 
@@ -219,8 +224,8 @@ let_underscore_must_use = "warn"
 
 [profile.dev]
 opt-level = 0
-debug = true
-incremental = true
+debug = false
+incremental = false
 
 [profile.dev.package.scrypt]
 opt-level = 3

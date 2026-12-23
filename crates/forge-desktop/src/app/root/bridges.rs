@@ -285,3 +285,44 @@ pub(super) fn start_speak_bridge(
     })
     .detach();
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::stream_health;
+
+    #[test]
+    fn every_obs_reading_reaches_the_matching_stream_health_field() {
+        let reading = stream_health(forge_obs::ObsStreamStats {
+            stream_active: true,
+            stream_duration: Some(Duration::from_secs(90)),
+            bitrate_kbps: Some(6_000),
+            dropped_frames: 7,
+            total_frames: 5_400,
+            fps: 59.5,
+            cpu_percent: 12.5,
+        });
+
+        assert_eq!(
+            (
+                reading.stream_active,
+                reading.stream_duration,
+                reading.bitrate_kbps,
+                reading.dropped_frames,
+                reading.total_frames,
+                reading.fps,
+                reading.cpu_percent,
+            ),
+            (
+                true,
+                Some(Duration::from_secs(90)),
+                Some(6_000),
+                7,
+                5_400,
+                59.5,
+                12.5,
+            )
+        );
+    }
+}

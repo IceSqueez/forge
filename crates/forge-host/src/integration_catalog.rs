@@ -275,3 +275,90 @@ mod timeout_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod reply_tests {
+    use forge_platform_core::ViewerStep;
+    use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
+    use forge_types::{PlatformId, Variant};
+
+    use super::{chat_limits, reply_step};
+
+    #[test]
+    fn a_twitch_reply_step_sends_the_message_to_its_parent() {
+        assert_eq!(
+            reply_step(PlatformId::Twitch, "parent-7", "hello there"),
+            Some(ViewerStep::new(
+                sub_action_ids::CHAT_REPLY,
+                [
+                    (
+                        config_keys::MESSAGE.to_owned(),
+                        Variant::String("hello there".to_owned()),
+                    ),
+                    (
+                        config_keys::PARENT_MESSAGE_ID.to_owned(),
+                        Variant::String("parent-7".to_owned()),
+                    ),
+                ],
+            ))
+        );
+    }
+
+    #[test]
+    fn a_reply_step_exists_exactly_where_the_chat_offers_replies() {
+        for platform in [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick] {
+            assert_eq!(
+                reply_step(platform, "parent", "hi").is_some(),
+                chat_limits(platform).replies_to_messages,
+                "{platform:?}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod sender_fallback_tests {
+    use forge_events::{Event, EventSource, TypedEvent};
+    use forge_platform_twitch::vocabulary::{FallbackLevel, SenderFallback};
+    use serde_json::json;
+
+    use super::is_sender_fallback;
+
+    fn fallback() -> Event {
+        SenderFallback {
+            level: FallbackLevel::Warning,
+            operation: "chat.send".to_owned(),
+            reason: "bot is not connected".to_owned(),
+        }
+        .into_event(EventSource::Twitch, None)
+    }
+
+    #[test]
+    fn only_a_decodable_payload_under_the_fallback_kind_is_a_sender_fallback() {
+        let emitted = fallback();
+        let under = |kind: &str, payload| Event::new(EventSource::Twitch, kind, payload);
+        let kind = SenderFallback::KIND;
+        let cases = [
+            ("emitted", emitted.clone(), true),
+            ("other kind", under("chat.send", emitted.payload), false),
+            ("empty payload", under(kind, json!({})), false),
+            (
+                "missing reason",
+                under(kind, json!({"level": "warning", "operation": "chat.send"})),
+                false,
+            ),
+            (
+                "unknown level",
+                under(
+                    kind,
+                    json!({"level": "fatal", "operation": "chat.send", "reason": "x"}),
+                ),
+                false,
+            ),
+        ];
+
+        for (case, event, expected) in cases {
+            assert_eq!(is_sender_fallback(&event), expected, "{case}");
+        }
+    }
+}

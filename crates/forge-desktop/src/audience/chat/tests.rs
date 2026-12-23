@@ -1,15 +1,22 @@
 use forge_types::IntegrationId;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::audience::chat_row::ChatBody;
-use forge_components::FORGE_DEFAULT;
-use forge_runtime::EventBus;
+use forge_components::{FORGE_DEFAULT, InputEvent};
+use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
+use forge_registry::{
+    FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
+    SubActionRegistry, SubActionRunner,
+};
+use forge_runtime::{ActionCancelRegistry, ActionEngineHandle, EventBus, spawn_action_engine};
 use forge_storage::Language;
 use forge_storage::MockChatHistoryRepo;
+use forge_storage::MockHistoryRepo;
 use forge_storage::MockViewerRepo;
 use forge_storage::MockVoiceAliasRepo;
 use forge_types::EventId;
 use forge_types::PlatformId;
+use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 use gpui::{App, AppContext as _, Context, Entity, TestAppContext, VisualTestContext};
 use time::OffsetDateTime;
 
@@ -23,7 +30,8 @@ use crate::audience::chat_feed::{ChatFeed, ChatMessage};
 use crate::audience::home_stats::HomeStats;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::test_support::{
-    NullEventLogRepo, install_presentation, pump, pump_until, runtime, switch_lifecycle,
+    NullEventLogRepo, StubActions, install_presentation, pump, pump_until, runtime,
+    switch_lifecycle,
 };
 use forge_components::{DurationPick, Toasts};
 use forge_runtime::{LifecycleState, LifecycleStates};
@@ -863,6 +871,132 @@ fn the_keyboard_opens_the_user_menu_on_the_drawer_cursor_and_replies_from_it(
             .map(|target| target.message_id.clone())
     });
     assert_eq!(reply, Some("m1".to_owned()));
+}
+
+type SentConfigs = Arc<Mutex<Vec<SubActionConfig>>>;
+
+struct RecordingReply {
+    sent: SentConfigs,
+}
+
+impl StepCatalogEntry for RecordingReply {
+    fn category(&self) -> SubActionCategory {
+        SubActionCategory::Util
+    }
+    fn label(&self) -> &str {
+        sub_action_ids::CHAT_REPLY
+    }
+    fn summary(&self) -> &str {
+        ""
+    }
+    fn search_text(&self) -> &str {
+        ""
+    }
+    fn icon_name(&self) -> &str {
+        ""
+    }
+}
+
+#[async_trait::async_trait]
+impl SubActionRunner for RecordingReply {
+    fn id(&self) -> &str {
+        sub_action_ids::CHAT_REPLY
+    }
+    fn default_config(&self) -> SubActionConfig {
+        SubActionConfig::new()
+    }
+    fn config_fields(&self) -> Vec<FormField> {
+        Vec::new()
+    }
+    fn validate_config(&self, _: &SubActionConfig) -> Result<(), RegistryError> {
+        Ok(())
+    }
+    async fn execute(
+        &self,
+        config: &SubActionConfig,
+        ctx: &RunContext<'_>,
+    ) -> (SubActionTelemetry, Option<ArgStack>) {
+        self.sent
+            .lock()
+            .expect("the sent list is not poisoned")
+            .push(config.clone());
+        (
+            StepTimer::start(ctx, sub_action_ids::CHAT_REPLY).finish(SubActionOutcome::Success),
+            None,
+        )
+    }
+}
+
+fn reply_recording_engine(sent: SentConfigs) -> ActionEngineHandle {
+    let mut registry = SubActionRegistry::new();
+    registry
+        .register(Box::new(RecordingReply { sent }))
+        .expect("one runner in a fresh registry");
+    let mut history = MockHistoryRepo::new();
+    history.expect_save_batch().returning(|_| Ok(()));
+    spawn_action_engine(forge_runtime::ActionEngineParts {
+        bus: EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_runtime::EventBusConfig::default(),
+        ),
+        catalog: crate::test_support::stub_catalog(),
+        actions: Arc::new(StubActions),
+        history: Arc::new(history),
+        sub_action_registry: Arc::new(registry),
+        cancel_registry: Arc::new(ActionCancelRegistry::new()),
+        date_names: forge_runtime::DateNamesHandle::default(),
+        config: forge_runtime::EngineTunables::default(),
+    })
+}
+
+#[gpui::test]
+fn a_submitted_reply_runs_the_reply_step_with_the_typed_text_and_its_parent(
+    cx: &mut TestAppContext,
+) {
+    let rt = runtime();
+    let (view, vcx) = mount_in_window(cx, &rt, MockVoiceAliasRepo::new());
+    let sent = SentConfigs::default();
+    let engine = {
+        let _enter = rt.enter();
+        reply_recording_engine(Arc::clone(&sent))
+    };
+    view.update(vcx, |view, cx| {
+        view.moderation
+            .update(cx, |moderation, _| moderation.action_engine = engine);
+        view.open_user_menu(
+            gpui::point(gpui::px(0.0), gpui::px(0.0)),
+            ViewerTarget {
+                platform: PlatformId::Twitch,
+                name: "chatter".to_owned(),
+                viewer_id: Some("42".to_owned()),
+            },
+            Some("parent-7".to_owned()),
+            cx,
+        );
+    });
+    vcx.update(|window, cx| view.update(cx, |view, cx| view.open_reply(window, cx)));
+
+    view.update(vcx, |view, cx| {
+        let input = view.reply_menu.reply_input.clone();
+        input.update(cx, |input, cx| input.set_content("  hello there ", cx));
+        view.on_reply_event(input, &InputEvent::Submitted("".into()), cx);
+    });
+    pump_until(&rt, || {
+        vcx.run_until_parked();
+        vcx.update(|_, cx| !cx.global::<Toasts>().items().is_empty())
+    });
+
+    let expected: SubActionConfig = [
+        (config_keys::MESSAGE, "hello there"),
+        (config_keys::PARENT_MESSAGE_ID, "parent-7"),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_owned(), Variant::String(value.to_owned())))
+    .collect();
+    assert_eq!(
+        *sent.lock().expect("the sent list is not poisoned"),
+        vec![expected]
+    );
 }
 
 #[gpui::test]

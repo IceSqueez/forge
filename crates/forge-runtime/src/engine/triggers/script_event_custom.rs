@@ -6,7 +6,8 @@ use forge_registry::{
 use forge_types::{ArgStack, TriggerConfig, UserText, Variant};
 
 use crate::core_messages;
-use crate::sub_action_runners::EVENT_NAME_KEY;
+
+pub(crate) const EVENT_NAME_KEY: &str = "event_name";
 
 pub(crate) struct ScriptEventCustomDescriptor;
 

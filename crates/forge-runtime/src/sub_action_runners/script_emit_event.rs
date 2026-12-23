@@ -8,8 +8,9 @@ use forge_registry::{
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
-use super::event_payload::{EVENT_NAME_KEY, PAYLOAD};
+use super::event_payload::PAYLOAD;
 use crate::core_messages;
+use crate::engine::triggers::EVENT_NAME_KEY;
 
 const EMIT_EVENT_KIND_ID: &str = "script.emit_event";
 

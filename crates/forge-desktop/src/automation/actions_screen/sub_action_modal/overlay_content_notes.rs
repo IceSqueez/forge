@@ -84,7 +84,7 @@ mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext};
 
     use super::super::{EditSubActionForm, SubFormLaunch, SubFormTarget};
-    use crate::shared::config_form::ConfigField;
+    use crate::form_kit::config_form::ConfigField;
     use crate::test_support::runtime;
     use forge_overlay::OVERLAY_SEND_KIND_ID;
 

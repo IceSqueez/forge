@@ -426,8 +426,8 @@ mod tests {
     };
     use super::*;
     use crate::automation::triggers_screen::TriggersRegistryView;
-    use crate::shared::config_form::ConfigField;
-    use crate::shared::picker_favorites::TRIGGER_FAVORITES;
+    use crate::form_kit::config_form::ConfigField;
+    use crate::form_kit::picker_favorites::TRIGGER_FAVORITES;
     use crate::test_support::{
         StubActions, error_toasts, owned_triggers, pump_until, runtime, test_backend,
     };

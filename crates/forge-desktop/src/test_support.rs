@@ -296,15 +296,15 @@ pub(crate) fn wait_until_worker_drains_to(rt: &tokio::runtime::Runtime, backgrou
 
 pub(crate) fn stored_shortcut_overrides(
     raw: Option<&str>,
-) -> Result<crate::automation::shortcut_overrides::ShortcutOverrides, StorageError> {
+) -> Result<crate::binding_capture::shortcut_overrides::ShortcutOverrides, StorageError> {
     let (backend, _writes) = test_backend();
     if let Some(raw) = raw {
         backend.seed_raw(
-            &crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS,
+            &crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS,
             raw,
         );
     }
-    runtime().block_on(crate::automation::shortcut_overrides::load_overrides(
+    runtime().block_on(crate::binding_capture::shortcut_overrides::load_overrides(
         backend.settings_repo(),
     ))
 }
@@ -589,7 +589,7 @@ impl FakeCollections {
         let registry = forge_host::integrations::BuiltinRegistry::default();
         registry.install(forge_host::integrations::BuiltinObject {
             collections: Some(Arc::clone(self) as Arc<dyn forge_platform_core::BuiltinCollections>),
-            ..crate::integrations::unavailable_builtin::unavailable_builtin(
+            ..crate::integration_presence::unavailable_builtin::unavailable_builtin(
                 &forge_types::IntegrationId::new(builtin),
             )
         });
@@ -928,16 +928,16 @@ pub(crate) fn lifecycle_switch(
     rt: &tokio::runtime::Runtime,
     initial: forge_runtime::LifecycleStates,
 ) -> (
-    gpui::Entity<crate::integrations::integration_lifecycle::IntegrationLifecycle>,
-    crate::integrations::integration_switch::IntegrationSwitch,
+    gpui::Entity<crate::integration_presence::integration_lifecycle::IntegrationLifecycle>,
+    crate::integration_presence::integration_switch::IntegrationSwitch,
 ) {
     let (settings, _writes) = test_backend();
     let supervisor = idle_supervisor(rt, settings.settings_repo(), &[]);
     cx.update(|cx| {
         let lifecycle = gpui::AppContext::new(cx, |_| {
-            crate::integrations::integration_lifecycle::IntegrationLifecycle::new(initial)
+            crate::integration_presence::integration_lifecycle::IntegrationLifecycle::new(initial)
         });
-        let switch = crate::integrations::integration_switch::IntegrationSwitch::new(
+        let switch = crate::integration_presence::integration_switch::IntegrationSwitch::new(
             lifecycle.clone(),
             supervisor,
         );
@@ -947,7 +947,9 @@ pub(crate) fn lifecycle_switch(
 
 pub(crate) fn switch_lifecycle(
     cx: &mut gpui::TestAppContext,
-    lifecycle: &gpui::Entity<crate::integrations::integration_lifecycle::IntegrationLifecycle>,
+    lifecycle: &gpui::Entity<
+        crate::integration_presence::integration_lifecycle::IntegrationLifecycle,
+    >,
     states: forge_runtime::LifecycleStates,
 ) {
     lifecycle.update(cx, |lifecycle, cx| {
@@ -1182,7 +1184,7 @@ where
     vcx.run_until_parked();
     click_selector(
         vcx,
-        crate::integrations::hub_crumb::hub_crumb_id(category).leak(),
+        crate::integration_presence::hub_crumb::hub_crumb_id(category).leak(),
     );
     log.read_with(vcx, |log, _| log.screens())
 }

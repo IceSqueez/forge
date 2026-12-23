@@ -550,7 +550,7 @@ fn descriptor(text: String) -> SharedString {
 #[cfg(test)]
 mod tests {
     use crate::audience::chat_row::ChatBody;
-    use crate::integrations::platform_visuals::BadgeKind;
+    use crate::integration_presence::platform_visuals::BadgeKind;
     use forge_events::{Event, EventSource};
     use forge_types::{
         ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply,

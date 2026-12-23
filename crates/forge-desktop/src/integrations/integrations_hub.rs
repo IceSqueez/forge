@@ -802,29 +802,6 @@ mod tests {
         IntegrationId::new("kick")
     }
 
-    #[tokio::test]
-    async fn only_triggers_wired_to_an_action_are_counted_each_once() {
-        let storage = sandboxed_provider().await;
-        let first = seed_action(&storage, "Scene", Vec::new()).await;
-        let second = seed_action(&storage, "Alert", Vec::new()).await;
-        let shared = seed_trigger(&storage, TWITCH_CHAT).await;
-        let single = seed_trigger(&storage, TWITCH_CHAT).await;
-        seed_trigger(&storage, TWITCH_CHAT).await;
-        link(&storage, first, shared).await;
-        link(&storage, second, shared).await;
-        link(&storage, second, single).await;
-
-        let (_, wired) = wired_triggers(storage.as_ref()).await.unwrap();
-
-        let ids: Vec<forge_types::TriggerInstanceId> =
-            wired.iter().map(|instance| instance.id).collect();
-        assert_eq!(ids.len(), 2);
-        assert_eq!(
-            ids.into_iter().collect::<HashSet<_>>(),
-            HashSet::from([shared, single])
-        );
-    }
-
     struct Hub {
         view: Entity<IntegrationsHubView>,
         writes: UnboundedReceiver<SettingWrite>,

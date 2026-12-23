@@ -45,3 +45,81 @@ pub(super) async fn dispatch_test_run(
         })
         .map_err(engine_failure)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use forge_registry::SubActionRegistry;
+    use forge_runtime::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_engine};
+
+    use super::*;
+    use crate::test_support::{NullEventLogRepo, runtime, sandboxed_provider, seed_action};
+
+    const RUN_SETTLE: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn test_run_dispatch_marks_the_finished_run_as_a_manual_test() {
+        let rt = runtime();
+        let manual_test = rt.block_on(async {
+            let provider = sandboxed_provider().await;
+            let action_id = seed_action(&provider, "Scene", Vec::new()).await;
+            let queue = provider
+                .queue_repo()
+                .get(forge_types::DEFAULT_QUEUE_ID)
+                .await
+                .unwrap()
+                .expect("migrations seed the default queue");
+            let queue_id = queue.id;
+            let bus = EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_runtime::EventBusConfig::default(),
+            );
+            let engine = spawn_action_engine(forge_runtime::ActionEngineParts {
+                bus: Arc::clone(&bus),
+                catalog: Catalog::new(
+                    provider.action_repo(),
+                    provider.trigger_instance_repo(),
+                    provider.catalog_revision(),
+                ),
+                actions: provider.action_repo(),
+                history: provider.history_repo(),
+                sub_action_registry: Arc::new(SubActionRegistry::new()),
+                cancel_registry: Arc::new(ActionCancelRegistry::new()),
+                date_names: forge_runtime::DateNamesHandle::default(),
+                config: forge_runtime::Config::default(),
+            });
+            let scheduler = QueueScheduler::spawn(engine, Arc::clone(&bus), vec![queue]);
+            let mut sub = bus.subscribe();
+
+            dispatch_test_run(
+                &scheduler,
+                &bus,
+                TestRunRequest {
+                    root: manual_test_root(action_id),
+                    action_id,
+                    queue_id,
+                    admission: QueueAdmission::default(),
+                    trigger_kind: None,
+                    initial_args: ArgStack::new(),
+                },
+            )
+            .await
+            .unwrap();
+
+            tokio::time::timeout(RUN_SETTLE, async {
+                loop {
+                    let event = sub.recv().await.expect("the bus stays open");
+                    if event.kind == "action.done" {
+                        return event.payload["manual_test"].clone();
+                    }
+                }
+            })
+            .await
+            .expect("the engine finishes the test run")
+        });
+
+        assert_eq!(manual_test, serde_json::Value::Bool(true));
+    }
+}

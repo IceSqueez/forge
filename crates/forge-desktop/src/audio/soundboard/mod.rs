@@ -345,7 +345,7 @@ mod tests {
     use forge_soundboard::SoundboardError;
     use forge_storage::{MediaFormat, MediaKind, MediaRefusal};
 
-    use crate::audio::clip_messages::failure_message;
+    use crate::form_kit::clip_messages::failure_message;
 
     fn catalog_entry(locale: &str, key: &str) -> String {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

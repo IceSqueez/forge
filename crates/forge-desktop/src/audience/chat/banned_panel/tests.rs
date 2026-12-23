@@ -32,9 +32,9 @@ use crate::audience::chat::restrictions::{ListingTicket, ViewerRestrictions};
 use crate::audience::chat::tests::chat_states;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_feed::ChatFeed;
-use crate::integrations::integration_disabled::disclaimer_line;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
-use crate::integrations::unavailable_builtin::unavailable_builtin;
+use crate::integration_presence::integration_disabled::disclaimer_line;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::unavailable_builtin::unavailable_builtin;
 use crate::shared::repo_failure::RepoFailure;
 use crate::test_support::{
     ClickArea, NullEventLogRepo, StubActions, click_outside_the_list, click_until, open_under_root,

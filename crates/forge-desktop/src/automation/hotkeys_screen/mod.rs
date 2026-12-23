@@ -439,7 +439,7 @@ mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext};
 
     use super::*;
-    use crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
+    use crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
     use crate::test_support::{
         ReadFault, SETTINGS_READ_FAILED, Sandboxed, SettingWrite, TestBackend,
         click_outside_the_list, hub_crumb_targets, install_presentation, open_under_root,

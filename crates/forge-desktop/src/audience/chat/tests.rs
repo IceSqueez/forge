@@ -21,7 +21,7 @@ use crate::app::i18n::install_language;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage};
 use crate::audience::home_stats::HomeStats;
-use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::test_support::{
     NullEventLogRepo, install_presentation, pump, pump_until, runtime, switch_lifecycle,
 };

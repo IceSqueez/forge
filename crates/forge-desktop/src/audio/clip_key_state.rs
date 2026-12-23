@@ -129,7 +129,7 @@ mod tests {
     use forge_types::{ActionId, TriggerInstanceId};
 
     use super::*;
-    use crate::automation::combo_conflict::ClipKey;
+    use crate::binding_capture::combo_conflict::ClipKey;
     use crate::test_support::sandboxed_backend_at;
     use forge_hotkey::BindingHalf;
 

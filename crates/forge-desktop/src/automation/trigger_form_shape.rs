@@ -56,7 +56,7 @@ mod tests {
     use forge_types::{PlatformId, TriggerConfig, Variant};
 
     use super::{trigger_form_defaults, trigger_form_specs};
-    use crate::shared::config_form::sparse_overrides;
+    use crate::form_kit::config_form::sparse_overrides;
     use crate::test_support::{Declares, StubTrigger};
 
     const KEYWORD: FormField = FormField::Text {

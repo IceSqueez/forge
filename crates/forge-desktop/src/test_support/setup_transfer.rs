@@ -1110,12 +1110,12 @@ async fn only_a_changed_setting_the_hotkey_layer_declares_refreshes_the_hotkeys(
     const SHORTCUT_OVERRIDE: &str = r#"{"palette.open":{"chord":"Ctrl+K","enabled":true}}"#;
     let ceiling = [(forge_hotkey::HOLD_CEILING.name(), "9")];
     let shortcuts = [(
-        crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS.name(),
+        crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS.name(),
         SHORTCUT_OVERRIDE,
     )];
     let density = [(crate::preferences::settings::DENSITY.name(), "compact")];
     let both_specs = [
-        crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS.spec(),
+        crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS.spec(),
         forge_hotkey::HOLD_CEILING.spec(),
     ];
     for (carried, declared, refreshes, case) in [

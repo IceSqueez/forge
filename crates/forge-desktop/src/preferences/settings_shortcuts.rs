@@ -672,7 +672,7 @@ mod tests {
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::*;
-    use crate::automation::shortcut_overrides::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
+    use crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
     use crate::test_support::{
         ReadFault, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED, SettingWrite, TestBackend,
         install_presentation, runtime, test_backend, writes_to,

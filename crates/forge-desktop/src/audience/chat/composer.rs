@@ -317,7 +317,7 @@ mod tests {
     use crate::audience::chat::send_plan::{DeliveryResult, SendReport};
     use crate::audience::chat_input_bar::InputBarEvent;
     use crate::audience::home_stats::HomeStats;
-    use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+    use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
     use crate::integrations::twitch_bot_presence::TwitchBotPresence;
     use crate::shared::integration_names::platform_display_name;
     use crate::test_support::{install_presentation, pump, runtime};

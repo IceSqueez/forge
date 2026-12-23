@@ -536,7 +536,7 @@ mod tests {
         value: String,
         options: &std::collections::HashMap<
             String,
-            Vec<crate::shared::option_choices::ChoiceOption>,
+            Vec<crate::form_kit::option_choices::ChoiceOption>,
         >,
     ) -> String {
         super::super::step_presentation::shown_card_detail(

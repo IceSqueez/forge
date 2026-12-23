@@ -202,7 +202,7 @@ pub(crate) fn current_name(
 #[cfg(test)]
 mod tests {
     use crate::audience::chat_row::ChatBody;
-    use crate::integrations::platform_visuals::BadgeKind;
+    use crate::integration_presence::platform_visuals::BadgeKind;
     use forge_components::{
         ClockStyle, DateFormatChoice, DisplayFormats, FORGE_DEFAULT, FirstWeekday,
         install_display_formats,

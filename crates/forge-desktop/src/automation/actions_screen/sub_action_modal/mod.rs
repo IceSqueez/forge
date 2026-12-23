@@ -314,7 +314,7 @@ mod tests {
 
     use super::*;
     use crate::automation::actions_screen::overlay_schema::OverlayContentSchema;
-    use crate::shared::amount_scale::AmountScale;
+    use crate::form_kit::amount_scale::AmountScale;
     use crate::test_support::runtime;
     use forge_components::Presentation;
     use forge_registry::{CodeKind, CodeLanguage, UnitAmountBounds};

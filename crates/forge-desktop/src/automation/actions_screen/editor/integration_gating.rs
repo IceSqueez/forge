@@ -160,7 +160,7 @@ pub(in crate::automation::actions_screen) mod tests {
     pub(in crate::automation::actions_screen) struct Rig {
         pub(in crate::automation::actions_screen) view: Entity<ActionEditor>,
         pub(in crate::automation::actions_screen) host: Entity<ScreenActionsView>,
-        lifecycle: Entity<crate::integrations::integration_lifecycle::IntegrationLifecycle>,
+        lifecycle: Entity<crate::integration_presence::integration_lifecycle::IntegrationLifecycle>,
         _rt: tokio::runtime::Runtime,
     }
 

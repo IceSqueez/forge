@@ -231,7 +231,7 @@ mod tests {
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
-    use crate::integrations::platform_visuals::BadgeKind;
+    use crate::integration_presence::platform_visuals::BadgeKind;
     use forge_components::{DateShape, FORGE_DEFAULT, fmt_display, tr};
     use forge_platform_core::{FollowLookup, FollowStatus};
     use forge_registry::TriggerRegistry;
@@ -257,7 +257,7 @@ mod tests {
     use crate::audience::chat_author::AuthorKey;
     use crate::audience::chat_drawer::DASH;
     use crate::audience::chat_feed::{ChatFeed, ChatMessage};
-    use crate::integrations::integration_lifecycle::IntegrationLifecycle;
+    use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
     use crate::test_support::{
         NullEventLogRepo, pump_until, runtime, settle_runtime_work, settle_until, switch_lifecycle,
     };
@@ -477,7 +477,9 @@ mod tests {
         ] {
             registry.install(BuiltinObject {
                 follow: Some(Arc::clone(lookup) as Arc<dyn FollowLookup>),
-                ..crate::integrations::unavailable_builtin::unavailable_builtin(&integration)
+                ..crate::integration_presence::unavailable_builtin::unavailable_builtin(
+                    &integration,
+                )
             });
         }
         registry

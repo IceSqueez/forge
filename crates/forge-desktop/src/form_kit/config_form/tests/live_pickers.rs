@@ -13,8 +13,8 @@ use tokio::runtime::Runtime;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{build, collected, config, dynamic_select};
-use crate::shared::config_form::{CollectionChoices, ConfigField, FieldConfig};
-use crate::shared::option_choices::{ChoiceOption, resolve_options};
+use crate::form_kit::config_form::{CollectionChoices, ConfigField, FieldConfig};
+use crate::form_kit::option_choices::{ChoiceOption, resolve_options};
 
 #[path = "../../../../../forge-obs/tests/common/mod.rs"]
 mod fake_obs;

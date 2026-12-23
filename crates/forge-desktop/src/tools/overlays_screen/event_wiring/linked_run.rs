@@ -219,7 +219,7 @@ mod tests {
     use forge_types::TriggerInstance;
 
     use super::*;
-    use crate::automation::test_run::{WatchedRig, toasts};
+    use crate::run_kit::test_run::{WatchedRig, toasts};
     use crate::test_support::{StubActions, StubHistory, action_running, trigger_of};
 
     fn ids(count: usize) -> Vec<ActionId> {

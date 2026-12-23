@@ -37,7 +37,7 @@ mod tests {
 
     #[test]
     fn parse_rejects_text_that_cannot_travel_in_a_header() {
-        for raw in ["tok\nen", "tok\u{7f}en", "tok\0en"] {
+        for raw in ["tok\nen", "tok\u{7f}en", "tok\0en", "токен-é"] {
             assert!(
                 matches!(parse_token(raw), Err(DonatelloError::MalformedToken)),
                 "raw {raw:?}"
@@ -52,10 +52,8 @@ mod tests {
     }
 
     #[test]
-    fn parse_keeps_inner_tabs_and_non_ascii_text_that_a_header_can_carry() {
-        for raw in ["tok\ten", "токен-é"] {
-            let token = parse_token(raw).ok();
-            assert_eq!(token.as_ref().map(Secret::expose), Some(raw), "raw {raw:?}");
-        }
+    fn parse_keeps_an_inner_tab_that_a_header_can_carry() {
+        let token = parse_token("tok\ten").ok();
+        assert_eq!(token.as_ref().map(Secret::expose), Some("tok\ten"));
     }
 }

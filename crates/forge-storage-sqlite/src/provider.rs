@@ -1,4 +1,3 @@
-use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -154,6 +153,7 @@ pub struct SqliteBackend {
     follow_knowledge: Arc<SqliteFollowKnowledgeRepo>,
     realtime_connection: Arc<SqliteRealtimeConnectionRepo>,
     shutdown: Arc<Notify>,
+    #[cfg(any(test, feature = "test-support"))]
     retention_running: watch::Receiver<()>,
     checkpoint: AbortHandle,
 }
@@ -265,7 +265,9 @@ impl SqliteBackend {
         ));
         let history = Arc::new(SqliteHistoryRepo::new(pool.clone()));
         let event_log = Arc::new(SqliteEventLogRepo::new(pool.clone()));
-        let (retention_alive, retention_running) = watch::channel(());
+        let retention_alive = watch::Sender::new(());
+        #[cfg(any(test, feature = "test-support"))]
+        let retention_running = retention_alive.subscribe();
         spawn_retention_task(
             RetentionTargets {
                 event_log: Arc::clone(&event_log),
@@ -331,11 +333,13 @@ impl SqliteBackend {
             realtime_connection: Arc::new(SqliteRealtimeConnectionRepo::new(pool.clone())),
             credentials: Arc::new(credentials),
             shutdown,
+            #[cfg(any(test, feature = "test-support"))]
             retention_running,
             pool,
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn retention_pruner_stopped(&self) -> impl Future<Output = ()> + Send + 'static {
         let mut running = self.retention_running.clone();
         async move { while running.changed().await.is_ok() {} }

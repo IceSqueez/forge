@@ -35,15 +35,7 @@ pub trait ActionRepo: Send + Sync {
     async fn get(&self, id: ActionId) -> Result<Option<Action>, StorageError>;
     async fn ids_named(&self, name: &str) -> Result<Vec<ActionId>, StorageError>;
     async fn save(&self, action: &Action) -> Result<(), StorageError>;
-    async fn delete(&self, id: ActionId) -> Result<bool, StorageError>;
     async fn telemetry(&self, id: ActionId) -> Result<ActionTelemetry, StorageError>;
-    async fn record_execution(
-        &self,
-        action_id: ActionId,
-        started_at: OffsetDateTime,
-        duration_ms: u64,
-        status: ExecutionStatus,
-    ) -> Result<(), StorageError>;
     async fn record_executions(&self, executions: &[ActionExecution]) -> Result<(), StorageError>;
     async fn prune_executions_before(
         &self,

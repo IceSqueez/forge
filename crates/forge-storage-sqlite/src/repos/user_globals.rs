@@ -118,23 +118,6 @@ impl UserGlobalsRepo for SqliteUserGlobalsRepo {
         upsert(self.db.writer(), key, &value).await
     }
 
-    async fn delete(&self, key: &UserGlobalKey) -> Result<bool, StorageError> {
-        let (platform, user_id) = stored_viewer(&key.viewer);
-        let result = sqlx::query(
-            "DELETE FROM user_globals \
-             WHERE broadcaster_id = ? AND platform = ? AND user_id = ? AND name = ?",
-        )
-        .bind(&key.broadcaster_id)
-        .bind(platform)
-        .bind(user_id)
-        .bind(&key.name)
-        .execute(self.db.writer())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        Ok(result.rows_affected() > 0)
-    }
-
     async fn list_for_user(
         &self,
         broadcaster_id: &str,

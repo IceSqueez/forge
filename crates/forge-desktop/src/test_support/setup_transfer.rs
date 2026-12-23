@@ -9,7 +9,7 @@ use forge_speech_types::{AliasState, EngineId, VoiceId};
 use forge_storage::settings::core_settings;
 use forge_storage::{
     BanLedgerEntry, BanLedgerKey, BanOrigin, CredentialId, FilterRule, FilterRuleKind,
-    LatestRecord, MediaBlobId, OverlayId, ScriptRepo, StoredClip, StoredDonation,
+    LatestRecord, MediaBlobId, OverlayId, ScriptRepo, StoreChange, StoredClip, StoredDonation,
     TtsPipelineSettings, Viewer, clip_source_referrer, load_setting_rows,
 };
 use forge_storage::{RowClasses, SettingDisclosure, SettingPortability, SettingSkip, SettingSpec};
@@ -132,7 +132,11 @@ async fn sight_aliased_viewer(store: &Store) {
     store
         .provider
         .viewer_repo()
-        .record_message(PlatformId::Twitch, ALIASED_VIEWER, ALIASED_VIEWER)
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: ALIASED_VIEWER.to_owned(),
+            username: ALIASED_VIEWER.to_owned(),
+        }])
         .await
         .unwrap();
 }
@@ -181,13 +185,12 @@ async fn seed_source_extras(store: &Store, f: &Fixture) {
         .set_strategy(&AssignmentStrategy::Random)
         .await
         .unwrap();
-    voices
-        .set_ignore_profile(&IgnoreProfile {
-            excluded_voice_ids: Vec::new(),
-            excluded_locales: vec!["de-DE".to_owned()],
-        })
-        .await
-        .unwrap();
+    p.commit_changes(&[StoreChange::SetIgnoreProfile(Box::new(IgnoreProfile {
+        excluded_voice_ids: Vec::new(),
+        excluded_locales: vec!["de-DE".to_owned()],
+    }))])
+    .await
+    .unwrap();
     set_settings(
         store,
         &[
@@ -328,29 +331,32 @@ async fn seed_history(store: &Store, marker: &str) {
         .await
         .unwrap();
     p.event_log_repo()
-        .insert(&Event {
-            id: EventId::new(),
-            source: EventSource::Twitch,
-            kind: "twitch.chat.message".to_owned(),
-            timestamp: at(0),
-            payload: serde_json::json!({ "marker": format!("{marker}-event") }),
-            caused_by: None,
-            replay: false,
-            causation_depth: 0,
-            data_origin: Default::default(),
-        })
+        .insert_batch(&[std::sync::Arc::new(
+            (Event {
+                id: EventId::new(),
+                source: EventSource::Twitch,
+                kind: "twitch.chat.message".to_owned(),
+                timestamp: at(0),
+                payload: serde_json::json!({ "marker": format!("{marker}-event") }),
+                caused_by: None,
+                replay: false,
+                causation_depth: 0,
+                data_origin: Default::default(),
+            })
+            .clone(),
+        )])
         .await
         .unwrap();
     p.chat_history_repo()
-        .append(&chat_row(marker))
+        .append_batch(std::slice::from_ref(&chat_row(marker)))
         .await
         .unwrap();
     p.viewer_repo()
-        .record_message(
-            PlatformId::Twitch,
-            &format!("{marker}-viewer"),
-            &format!("{marker}-viewer-name"),
-        )
+        .record_messages(&[forge_storage::ViewerMessage {
+            platform: PlatformId::Twitch,
+            viewer_id: format!("{marker}-viewer"),
+            username: format!("{marker}-viewer-name"),
+        }])
         .await
         .unwrap();
     p.donation_repo()
@@ -397,8 +403,13 @@ async fn history_of(store: &Store) -> History {
     }
     History {
         credentials,
-        events: serde_json::to_value(p.event_log_repo().recent(HISTORY_LIMIT).await.unwrap())
-            .unwrap(),
+        events: serde_json::to_value(
+            p.event_log_repo()
+                .recent_since(HISTORY_LIMIT, None)
+                .await
+                .unwrap(),
+        )
+        .unwrap(),
         chat: serde_json::to_value(
             p.chat_history_repo()
                 .list_recent(HISTORY_LIMIT)

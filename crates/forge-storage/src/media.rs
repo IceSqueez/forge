@@ -433,15 +433,6 @@ impl MediaReferrerKind {
             Self::Library => REFERRER_TOKEN_LIBRARY,
         }
     }
-
-    pub fn parse(token: &str) -> Option<Self> {
-        match token {
-            REFERRER_TOKEN_SOUNDBOARD_CLIP => Some(Self::SoundboardClip),
-            REFERRER_TOKEN_OVERLAY => Some(Self::Overlay),
-            REFERRER_TOKEN_LIBRARY => Some(Self::Library),
-            _ => None,
-        }
-    }
 }
 
 impl std::fmt::Display for MediaReferrerKind {
@@ -503,8 +494,6 @@ pub trait MediaRepo: Send + Sync {
         kind: MediaReferrerKind,
         referrer_id: &str,
     ) -> Result<u64, StorageError>;
-
-    async fn referrers(&self, id: &MediaBlobId) -> Result<Vec<MediaReferrer>, StorageError>;
 
     async fn blob_of(&self, referrer: &MediaReferrer) -> Result<Option<MediaBlobId>, StorageError>;
 

@@ -61,8 +61,6 @@ pub struct ChatAuthorPage {
 #[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait ChatHistoryRepo: Send + Sync {
-    async fn append(&self, row: &UnifiedChatRow) -> Result<(), StorageError>;
-
     async fn append_batch(&self, rows: &[UnifiedChatRow]) -> Result<(), StorageError>;
 
     async fn list_recent(&self, limit: usize) -> Result<Vec<UnifiedChatRow>, StorageError>;

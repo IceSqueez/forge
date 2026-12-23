@@ -261,6 +261,7 @@ impl<C: SeededClient> InstallSeed<C> {
         }));
     }
 
+    #[cfg(feature = "test-support")]
     pub fn install_connection(&self, connection: Arc<dyn LiveConnection>) {
         self.live.install(Arc::new(LiveClient {
             client: None,

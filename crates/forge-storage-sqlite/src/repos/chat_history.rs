@@ -181,34 +181,6 @@ impl SqliteChatHistoryRepo {
 
 #[async_trait]
 impl ChatHistoryRepo for SqliteChatHistoryRepo {
-    async fn append(&self, row: &UnifiedChatRow) -> Result<(), StorageError> {
-        let row = EncodedChatRow::encode(row)?;
-        sqlx::query(
-            "INSERT INTO chat_history
-                (id, event_id, source, received_at, author, author_id, author_color,
-                 body_segments, badges, is_event, event_detail, moderation)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO NOTHING",
-        )
-        .bind(row.id)
-        .bind(&row.event_id)
-        .bind(&row.source)
-        .bind(row.received_at)
-        .bind(row.author)
-        .bind(row.author_id)
-        .bind(row.author_color.as_deref())
-        .bind(&row.body_segments)
-        .bind(&row.badges)
-        .bind(row.is_event)
-        .bind(row.event_detail.as_deref())
-        .bind(&row.moderation)
-        .execute(self.db.writer())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        Ok(())
-    }
-
     async fn append_batch(&self, rows: &[UnifiedChatRow]) -> Result<(), StorageError> {
         if rows.is_empty() {
             return Ok(());

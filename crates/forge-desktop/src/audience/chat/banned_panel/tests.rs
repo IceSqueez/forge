@@ -170,7 +170,7 @@ fn loaded(ids: &[&str], next: Option<&str>) -> BanGroup {
 
 pub(crate) fn engine_with(registry: SubActionRegistry) -> ActionEngineHandle {
     let mut history = MockHistoryRepo::new();
-    history.expect_save().returning(|_| Ok(()));
+    history.expect_save_batch().returning(|_| Ok(()));
     spawn_action_engine(forge_runtime::ActionEngineParts {
         bus: EventBus::new(
             Arc::new(NullEventLogRepo),

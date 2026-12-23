@@ -21,10 +21,6 @@ pub struct ScriptedChatHistoryRepo<S>(pub Arc<S>);
 
 #[async_trait]
 impl<S: ChatHistoryScript> ChatHistoryRepo for ScriptedChatHistoryRepo<S> {
-    async fn append(&self, row: &UnifiedChatRow) -> Result<(), StorageError> {
-        self.0.append_rows(std::slice::from_ref(row)).await
-    }
-
     async fn append_batch(&self, rows: &[UnifiedChatRow]) -> Result<(), StorageError> {
         self.0.append_rows(rows).await
     }

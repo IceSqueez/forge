@@ -493,6 +493,7 @@ impl<C: SettingCodec> SettingFamily<C> {
         self.spec
     }
 
+    #[cfg(feature = "test-support")]
     pub const fn codec(&self) -> &C {
         &self.codec
     }

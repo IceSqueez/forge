@@ -118,30 +118,6 @@ impl SqliteEventLogRepo {
 
 #[async_trait]
 impl EventLogRepo for SqliteEventLogRepo {
-    async fn insert(&self, event: &Event) -> Result<(), StorageError> {
-        let row = EncodedEvent::encode(event)?;
-        sqlx::query(concat!(
-            "INSERT INTO event_log (",
-            event_log_columns!(),
-            ")
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO NOTHING"
-        ))
-        .bind(&row.id)
-        .bind(&row.source)
-        .bind(&row.kind)
-        .bind(row.timestamp)
-        .bind(&row.payload)
-        .bind(row.caused_by.as_deref())
-        .bind(row.replay)
-        .bind(row.data_origin)
-        .execute(self.db.writer())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        Ok(())
-    }
-
     async fn insert_batch(&self, events: &[Arc<Event>]) -> Result<(), StorageError> {
         if events.is_empty() {
             return Ok(());
@@ -195,25 +171,6 @@ impl EventLogRepo for SqliteEventLogRepo {
 
         row.map(|r| decode_row(r).map_err(StorageError::from))
             .transpose()
-    }
-
-    async fn recent(&self, limit: usize) -> Result<Vec<Event>, StorageError> {
-        let rows: Vec<EventLogRow> = sqlx::query_as(concat!(
-            "SELECT ",
-            event_log_columns!(),
-            "
-             FROM event_log
-             ORDER BY rowid DESC
-             LIMIT ?"
-        ))
-        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
-        .fetch_all(self.db.reader())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        rows.into_iter()
-            .map(|r| decode_row(r).map_err(StorageError::from))
-            .collect()
     }
 
     async fn recent_since(

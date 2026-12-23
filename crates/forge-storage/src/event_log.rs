@@ -11,17 +11,9 @@ use crate::{PLATFORM_DATA_RETENTION_DAYS, SettingsRepo, StorageError};
 #[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait EventLogRepo: Send + Sync {
-    async fn insert(&self, event: &Event) -> Result<(), StorageError>;
+    async fn insert_batch(&self, events: &[Arc<Event>]) -> Result<(), StorageError>;
 
-    async fn insert_batch(&self, events: &[Arc<Event>]) -> Result<(), StorageError> {
-        for event in events {
-            self.insert(event).await?;
-        }
-        Ok(())
-    }
     async fn get(&self, id: EventId) -> Result<Option<Event>, StorageError>;
-
-    async fn recent(&self, limit: usize) -> Result<Vec<Event>, StorageError>;
 
     async fn recent_since(
         &self,

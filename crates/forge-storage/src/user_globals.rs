@@ -81,8 +81,6 @@ pub trait UserGlobalsRepo: Send + Sync {
 
     async fn set(&self, key: &UserGlobalKey, value: Variant) -> Result<(), StorageError>;
 
-    async fn delete(&self, key: &UserGlobalKey) -> Result<bool, StorageError>;
-
     async fn list_for_user(
         &self,
         broadcaster_id: &str,

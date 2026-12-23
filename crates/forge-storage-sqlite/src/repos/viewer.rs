@@ -117,40 +117,6 @@ impl ViewerRepo for SqliteViewerRepo {
         row.map(row_to_viewer).transpose()
     }
 
-    async fn record_message(
-        &self,
-        platform: PlatformId,
-        viewer_id: &str,
-        username: &str,
-    ) -> Result<(), StorageError> {
-        let now_ms = to_epoch_ms(OffsetDateTime::now_utc());
-        let mut tx = self
-            .db
-            .writer()
-            .begin()
-            .await
-            .map_err(SqliteStorageError::Sqlx)?;
-        sqlx::query(concat!(
-            "INSERT INTO viewers (",
-            viewer_columns!(),
-            ") VALUES (?, ?, ?, ?, ?)",
-            viewer_upsert_on_conflict!()
-        ))
-        .bind(platform.as_str())
-        .bind(viewer_id)
-        .bind(username)
-        .bind(now_ms)
-        .bind(now_ms)
-        .execute(&mut *tx)
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-        if any_provisional(&mut tx).await? {
-            adopt_sighting(&mut tx, platform, viewer_id, username).await?;
-        }
-        tx.commit().await.map_err(SqliteStorageError::Sqlx)?;
-        Ok(())
-    }
-
     async fn record_messages(&self, messages: &[ViewerMessage]) -> Result<(), StorageError> {
         if messages.is_empty() {
             return Ok(());

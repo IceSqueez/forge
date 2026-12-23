@@ -155,34 +155,8 @@ impl ActionRepo for RevisingActionRepo {
             .await
     }
 
-    async fn delete(&self, id: ActionId) -> Result<bool, StorageError> {
-        let inner = Arc::clone(&self.inner);
-        let scheduled_run_revision = self.scheduled_run_revision.clone();
-        self.revision
-            .after(async move {
-                let deleted = inner.delete(id).await?;
-                if deleted {
-                    scheduled_run_revision.advance();
-                }
-                Ok(deleted)
-            })
-            .await
-    }
-
     async fn telemetry(&self, id: ActionId) -> Result<ActionTelemetry, StorageError> {
         self.inner.telemetry(id).await
-    }
-
-    async fn record_execution(
-        &self,
-        action_id: ActionId,
-        started_at: OffsetDateTime,
-        duration_ms: u64,
-        status: ExecutionStatus,
-    ) -> Result<(), StorageError> {
-        self.inner
-            .record_execution(action_id, started_at, duration_ms, status)
-            .await
     }
 
     async fn record_executions(&self, executions: &[ActionExecution]) -> Result<(), StorageError> {
@@ -468,13 +442,6 @@ impl QueueRepo for RevisingQueueRepo {
             .await
     }
 
-    async fn delete(&self, id: QueueId) -> Result<bool, StorageError> {
-        let inner = Arc::clone(&self.inner);
-        self.revision
-            .after(async move { inner.delete(id).await })
-            .await
-    }
-
     async fn delete_reassigning_actions(&self, id: QueueId) -> Result<Option<u64>, StorageError> {
         let inner = Arc::clone(&self.inner);
         self.revision
@@ -506,10 +473,6 @@ impl ScriptRepo for RevisingScriptRepo {
 
     async fn save(&self, record: ScriptRecord) -> Result<(), StorageError> {
         self.inner.save(record).await
-    }
-
-    async fn delete(&self, id: ScriptId) -> Result<bool, StorageError> {
-        self.inner.delete(id).await
     }
 
     async fn list(&self) -> Result<Vec<ScriptRecord>, StorageError> {

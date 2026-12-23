@@ -181,11 +181,15 @@ impl GlobalsRepo for MemoryGlobals {
     }
 
     async fn archive(&self, _name: &str) -> Result<bool, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(&self, _name: &str) -> Result<bool, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(&self) -> Result<Vec<GlobalEntry>, StorageError> {

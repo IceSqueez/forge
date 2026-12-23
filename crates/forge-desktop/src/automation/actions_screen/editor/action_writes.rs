@@ -453,9 +453,7 @@ pub(in crate::automation::actions_screen) mod tests {
     use std::collections::HashSet;
     use std::sync::Mutex;
 
-    use forge_storage::{
-        ActionRepo, ActionTelemetry, ExecutionStatus, MockMediaRepo, StorageError,
-    };
+    use forge_storage::{ActionRepo, ActionTelemetry, MockMediaRepo, StorageError};
     use gpui::TestAppContext;
     use time::OffsetDateTime;
 
@@ -675,25 +673,9 @@ pub(in crate::automation::actions_screen) mod tests {
                 .insert(action.id, action.clone());
             Ok(())
         }
-
-        async fn delete(&self, id: ActionId) -> Result<bool, StorageError> {
-            Ok(self.actions.lock().unwrap().remove(&id).is_some())
-        }
-
         async fn telemetry(&self, _: ActionId) -> Result<ActionTelemetry, StorageError> {
             Ok(ActionTelemetry::default())
         }
-
-        async fn record_execution(
-            &self,
-            _: ActionId,
-            _: OffsetDateTime,
-            _: u64,
-            _: ExecutionStatus,
-        ) -> Result<(), StorageError> {
-            Ok(())
-        }
-
         async fn prune_executions_before(
             &self,
             _: OffsetDateTime,
@@ -729,17 +711,8 @@ pub(in crate::automation::actions_screen) mod tests {
 
         async fn record_executions(
             &self,
-            executions: &[forge_storage::ActionExecution],
+            _executions: &[forge_storage::ActionExecution],
         ) -> Result<(), forge_storage::StorageError> {
-            for execution in executions {
-                self.record_execution(
-                    execution.action_id,
-                    execution.started_at,
-                    execution.duration_ms,
-                    execution.status,
-                )
-                .await?;
-            }
             Ok(())
         }
 
@@ -748,14 +721,18 @@ pub(in crate::automation::actions_screen) mod tests {
             _id: forge_types::ActionId,
             _enabled: bool,
         ) -> Result<bool, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn toggle_enabled(
             &self,
             _id: forge_types::ActionId,
         ) -> Result<Option<bool>, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn duplicate(
@@ -778,7 +755,9 @@ pub(in crate::automation::actions_screen) mod tests {
             &self,
             _id: forge_types::ActionId,
         ) -> Result<Option<u64>, forge_storage::StorageError> {
-            Err(forge_storage::StorageError::NotReady)
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
         }
 
         async fn list_archived(

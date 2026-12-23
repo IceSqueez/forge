@@ -186,17 +186,6 @@ impl ScriptRepo for SqliteScriptRepo {
         upsert_script(self.db.writer(), &record).await
     }
 
-    async fn delete(&self, id: ScriptId) -> Result<bool, StorageError> {
-        let id_str = id.to_string();
-        let result = sqlx::query("DELETE FROM scripts WHERE id = ?")
-            .bind(&id_str)
-            .execute(self.db.writer())
-            .await
-            .map_err(SqliteStorageError::Sqlx)?;
-
-        Ok(result.rows_affected() > 0)
-    }
-
     async fn list(&self) -> Result<Vec<ScriptRecord>, StorageError> {
         let rows: Vec<ScriptRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{SELECT_COLS} WHERE archived_at IS NULL ORDER BY name"

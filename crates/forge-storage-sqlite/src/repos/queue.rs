@@ -140,10 +140,6 @@ impl QueueRepo for SqliteQueueRepo {
         upsert_queue(self.db.writer(), queue).await
     }
 
-    async fn delete(&self, id: QueueId) -> Result<bool, StorageError> {
-        delete_queue(self.db.writer(), id).await
-    }
-
     async fn delete_reassigning_actions(&self, id: QueueId) -> Result<Option<u64>, StorageError> {
         if id == DEFAULT_QUEUE_ID {
             return Err(StorageError::DefaultQueueUndeletable);

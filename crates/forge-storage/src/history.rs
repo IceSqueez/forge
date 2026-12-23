@@ -41,14 +41,12 @@ pub fn clamp_action_history_retention_days(days: u32) -> u32 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActionStats {
-    pub last_ran_at: OffsetDateTime,
     pub runs_24h: u32,
 }
 
 #[cfg_attr(feature = "test-support", mockall::automock)]
 #[async_trait]
 pub trait HistoryRepo: Send + Sync {
-    async fn save(&self, ctx: &ExecutionContext) -> Result<(), StorageError>;
     async fn save_batch(&self, contexts: &[ExecutionContext]) -> Result<(), StorageError>;
     async fn recent_for_action(
         &self,

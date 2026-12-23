@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use forge_events::Event;
 use forge_storage::{EventLogRepo, StorageError};
@@ -7,16 +9,12 @@ pub struct NullEventLogRepo;
 
 #[async_trait]
 impl EventLogRepo for NullEventLogRepo {
-    async fn insert(&self, _event: &Event) -> Result<(), StorageError> {
+    async fn insert_batch(&self, _events: &[Arc<Event>]) -> Result<(), StorageError> {
         Ok(())
     }
 
     async fn get(&self, _id: EventId) -> Result<Option<Event>, StorageError> {
         Ok(None)
-    }
-
-    async fn recent(&self, _limit: usize) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
     }
 
     async fn recent_since(

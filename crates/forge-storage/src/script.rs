@@ -46,7 +46,6 @@ pub trait ScriptRepo: Send + Sync {
     async fn get(&self, id: ScriptId) -> Result<Option<ScriptRecord>, StorageError>;
     async fn get_by_name(&self, name: &str) -> Result<Option<ScriptRecord>, StorageError>;
     async fn save(&self, record: ScriptRecord) -> Result<(), StorageError>;
-    async fn delete(&self, id: ScriptId) -> Result<bool, StorageError>;
     async fn list(&self) -> Result<Vec<ScriptRecord>, StorageError>;
     async fn list_enabled(&self) -> Result<Vec<ScriptRecord>, StorageError>;
     async fn record_execution(

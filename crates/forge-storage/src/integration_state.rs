@@ -6,6 +6,7 @@ use crate::settings::core_settings;
 use crate::settings::typed::{read_stored_family_setting, write_family_setting};
 use crate::{CredentialsRepo, SettingsRepo, StorageError};
 
+#[cfg(feature = "test-support")]
 pub fn integration_enabled_key(id: &IntegrationId) -> String {
     format!(
         "{}{}",

@@ -64,13 +64,9 @@ pub trait DataProvider: Send + Sync {
 
     async fn erase_platform_data(
         &self,
-        _platform: PlatformId,
-        _recorded_before: OffsetDateTime,
-    ) -> Result<PlatformDataErasure, StorageError> {
-        Err(StorageError::Connection {
-            reason: "this backend cannot erase platform data".to_owned(),
-        })
-    }
+        platform: PlatformId,
+        recorded_before: OffsetDateTime,
+    ) -> Result<PlatformDataErasure, StorageError>;
 
     async fn export(&self, path: &std::path::Path) -> Result<(), StorageError>;
 

@@ -6,7 +6,7 @@ use forge_types::{ActionId, ExecutionContext, ExecutionMetadata};
 use time::OffsetDateTime;
 
 use crate::batch::insert_rows;
-use crate::codec::epoch::{from_epoch_ms, to_epoch_ms};
+use crate::codec::epoch::to_epoch_ms;
 use crate::codec::wire_label::{parse_label, wire_label};
 use crate::error::SqliteStorageError;
 use crate::pool::SqlitePools;
@@ -100,29 +100,6 @@ impl SqliteHistoryRepo {
 
 #[async_trait]
 impl HistoryRepo for SqliteHistoryRepo {
-    async fn save(&self, ctx: &ExecutionContext) -> Result<(), StorageError> {
-        let row = EncodedRun::encode(ctx)?;
-        sqlx::query(
-            "INSERT INTO action_history
-                (action_id, triggering_event_id, started_at, duration_ms, outcome, rehearsal, context,
-                 data_origin)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&row.action_id)
-        .bind(row.event_id.as_deref())
-        .bind(row.started_at_ms)
-        .bind(row.duration_ms)
-        .bind(&row.outcome)
-        .bind(row.rehearsal)
-        .bind(&row.context)
-        .bind(row.data_origin)
-        .execute(self.db.writer())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        Ok(())
-    }
-
     async fn save_batch(&self, contexts: &[ExecutionContext]) -> Result<(), StorageError> {
         if contexts.is_empty() {
             return Ok(());
@@ -228,13 +205,11 @@ impl HistoryRepo for SqliteHistoryRepo {
         #[derive(sqlx::FromRow)]
         struct StatsSummaryRow {
             action_id: String,
-            last_started: i64,
             runs_24h: i64,
         }
 
         let rows: Vec<StatsSummaryRow> = sqlx::query_as(
             "SELECT action_id,
-                    MAX(started_at) AS last_started,
                     SUM(CASE WHEN started_at >= ? THEN 1 ELSE 0 END) AS runs_24h
              FROM action_history
              WHERE triggering_event_id IS NOT NULL AND rehearsal = 0
@@ -248,11 +223,9 @@ impl HistoryRepo for SqliteHistoryRepo {
         let mut out = HashMap::with_capacity(rows.len());
         for row in rows {
             let id = parse_action_id(&row.action_id)?;
-            let last_ran_at = from_epoch_ms(row.last_started)?;
             out.insert(
                 id,
                 ActionStats {
-                    last_ran_at,
                     runs_24h: u32::try_from(row.runs_24h).unwrap_or(u32::MAX),
                 },
             );

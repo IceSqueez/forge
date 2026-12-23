@@ -64,9 +64,10 @@ pub use history::{
     action_history_retention_days, clamp_action_history_retention_days,
     set_action_history_retention_days,
 };
+#[cfg(feature = "test-support")]
+pub use integration_state::integration_enabled_key;
 pub use integration_state::{
-    has_credentials_for, integration_enabled_key, resolve_integration_enabled,
-    set_integration_enabled,
+    has_credentials_for, resolve_integration_enabled, set_integration_enabled,
 };
 pub use latest_value::{LatestRecord, LatestValueRepo};
 pub use media::{

@@ -347,7 +347,7 @@ fn snapshot_client(
     uptime_seconds: i64,
 ) -> ConnectedClientSnapshot {
     ConnectedClientSnapshot {
-        id: ClientId::new(NEXT_CLIENT.fetch_add(1, Ordering::Relaxed)),
+        id: ClientId(NEXT_CLIENT.fetch_add(1, Ordering::Relaxed)),
         identification: identification.to_owned(),
         remote_addr: "203.0.113.10".to_owned(),
         client_type: "obs_browser".to_owned(),

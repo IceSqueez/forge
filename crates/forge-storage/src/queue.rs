@@ -10,6 +10,5 @@ pub trait QueueRepo: Send + Sync {
     async fn get(&self, id: QueueId) -> Result<Option<Queue>, StorageError>;
     async fn get_by_name(&self, name: &str) -> Result<Option<Queue>, StorageError>;
     async fn save(&self, queue: &Queue) -> Result<(), StorageError>;
-    async fn delete(&self, id: QueueId) -> Result<bool, StorageError>;
     async fn delete_reassigning_actions(&self, id: QueueId) -> Result<Option<u64>, StorageError>;
 }

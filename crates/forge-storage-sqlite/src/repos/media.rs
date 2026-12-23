@@ -221,21 +221,6 @@ fn decode_row(row: MediaBlobRow) -> Result<MediaBlob, SqliteStorageError> {
     })
 }
 
-#[derive(sqlx::FromRow)]
-struct MediaReferenceRow {
-    referrer_kind: String,
-    referrer_id: String,
-    slot: String,
-}
-
-fn decode_referrer(row: MediaReferenceRow) -> Result<MediaReferrer, SqliteStorageError> {
-    let kind = MediaReferrerKind::parse(&row.referrer_kind).ok_or_else(|| {
-        SqliteStorageError::Decode(format!("unknown media referrer '{}'", row.referrer_kind))
-    })?;
-
-    Ok(MediaReferrer::new(kind, row.referrer_id, row.slot))
-}
-
 pub(crate) async fn retain_reference(
     conn: &mut sqlx::SqliteConnection,
     referrer: &MediaReferrer,
@@ -600,24 +585,6 @@ impl MediaRepo for SqliteMediaRepo {
         let dropped = release_all_references(&mut tx, kind, referrer_id, &mut released).await?;
         self.files.commit(tx, released).await?;
         Ok(dropped)
-    }
-
-    async fn referrers(&self, id: &MediaBlobId) -> Result<Vec<MediaReferrer>, StorageError> {
-        let rows: Vec<MediaReferenceRow> = sqlx::query_as(
-            "SELECT referrer_kind, referrer_id, slot
-             FROM media_references
-             WHERE blob_id = ? AND referrer_kind <> ?
-             ORDER BY referrer_kind ASC, referrer_id ASC, slot ASC",
-        )
-        .bind(id.as_str())
-        .bind(MediaReferrerKind::Library.as_str())
-        .fetch_all(self.db.reader())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-
-        rows.into_iter()
-            .map(|row| decode_referrer(row).map_err(StorageError::from))
-            .collect()
     }
 
     async fn blob_of(&self, referrer: &MediaReferrer) -> Result<Option<MediaBlobId>, StorageError> {

@@ -165,14 +165,18 @@ impl TriggerInstanceRepo for RecordingTriggers {
         &self,
         _changes: &forge_storage::TriggerChanges,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn commit_overlay_wiring(
         &self,
         _wiring: &forge_storage::TriggerWiring,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn set_all_enabled(
@@ -180,28 +184,36 @@ impl TriggerInstanceRepo for RecordingTriggers {
         _ids: &[forge_types::TriggerInstanceId],
         _enabled: bool,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn toggle_enabled(
         &self,
         _id: forge_types::TriggerInstanceId,
     ) -> Result<Option<bool>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn archive(
         &self,
         _id: forge_types::TriggerInstanceId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(
         &self,
         _id: forge_types::TriggerInstanceId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(

@@ -267,38 +267,6 @@ impl ActionRepo for SqliteActionRepo {
         upsert_action(self.db.writer(), action).await
     }
 
-    async fn delete(&self, id: ActionId) -> Result<bool, StorageError> {
-        let id_str = id.to_string();
-        let result = sqlx::query("DELETE FROM actions WHERE id = ?")
-            .bind(&id_str)
-            .execute(self.db.writer())
-            .await
-            .map_err(SqliteStorageError::Sqlx)?;
-
-        Ok(result.rows_affected() > 0)
-    }
-
-    async fn record_execution(
-        &self,
-        action_id: ActionId,
-        started_at: OffsetDateTime,
-        duration_ms: u64,
-        status: ExecutionStatus,
-    ) -> Result<(), StorageError> {
-        sqlx::query(
-            "INSERT INTO action_executions (action_id, started_at, duration_ms, status)
-             VALUES (?, ?, ?, ?)",
-        )
-        .bind(action_id.to_string())
-        .bind(started_at.unix_timestamp())
-        .bind(i64::try_from(duration_ms).unwrap_or(i64::MAX))
-        .bind(status_label(status))
-        .execute(self.db.writer())
-        .await
-        .map_err(SqliteStorageError::Sqlx)?;
-        Ok(())
-    }
-
     async fn record_executions(&self, executions: &[ActionExecution]) -> Result<(), StorageError> {
         if executions.is_empty() {
             return Ok(());

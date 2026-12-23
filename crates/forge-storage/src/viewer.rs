@@ -32,17 +32,5 @@ pub trait ViewerRepo: Send + Sync {
         platform: PlatformId,
         viewer_id: &str,
     ) -> Result<Option<Viewer>, StorageError>;
-    async fn record_message(
-        &self,
-        platform: PlatformId,
-        viewer_id: &str,
-        username: &str,
-    ) -> Result<(), StorageError>;
-    async fn record_messages(&self, messages: &[ViewerMessage]) -> Result<(), StorageError> {
-        for message in messages {
-            self.record_message(message.platform, &message.viewer_id, &message.username)
-                .await?;
-        }
-        Ok(())
-    }
+    async fn record_messages(&self, messages: &[ViewerMessage]) -> Result<(), StorageError>;
 }

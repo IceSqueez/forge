@@ -443,7 +443,9 @@ impl GlobalsRepo for TestRepos {
         _name: &str,
         _persisted: bool,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn rename(
@@ -451,7 +453,9 @@ impl GlobalsRepo for TestRepos {
         _old_name: &str,
         _new_name: &str,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn rename_and_set(
@@ -461,7 +465,9 @@ impl GlobalsRepo for TestRepos {
         _value: Variant,
         _persisted: bool,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn count(&self) -> Result<usize, forge_storage::StorageError> {
@@ -469,11 +475,15 @@ impl GlobalsRepo for TestRepos {
     }
 
     async fn archive(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(
@@ -488,7 +498,9 @@ impl GlobalsRepo for TestRepos {
         _item: forge_types::Variant,
         _max_len: Option<usize>,
     ) -> Result<usize, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn array_remove(
@@ -497,11 +509,15 @@ impl GlobalsRepo for TestRepos {
         _item: &forge_types::Variant,
         _remove_all: bool,
     ) -> Result<usize, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn toggle(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 }
 
@@ -514,11 +530,6 @@ impl UserGlobalsRepo for TestRepos {
     async fn set(&self, _: &UserGlobalKey, _: Variant) -> Result<(), StorageError> {
         unreachable!("this TestBackend was built without user globals")
     }
-
-    async fn delete(&self, _: &UserGlobalKey) -> Result<bool, StorageError> {
-        unreachable!("this TestBackend was built without user globals")
-    }
-
     async fn list_for_user(&self, _: &str, _: &str) -> Result<Vec<UserGlobalEntry>, StorageError> {
         unreachable!("this TestBackend was built without user globals")
     }
@@ -577,11 +588,6 @@ impl ScriptRepo for TestRepos {
     async fn save(&self, record: ScriptRecord) -> Result<(), StorageError> {
         self.scripts().save(record).await
     }
-
-    async fn delete(&self, id: ScriptId) -> Result<bool, StorageError> {
-        self.scripts().delete(id).await
-    }
-
     async fn list(&self) -> Result<Vec<ScriptRecord>, StorageError> {
         self.scripts().list().await
     }
@@ -643,6 +649,16 @@ impl ScriptRepo for TestRepos {
 
 #[async_trait::async_trait]
 impl DataProvider for TestBackend {
+    async fn erase_platform_data(
+        &self,
+        _: forge_types::PlatformId,
+        _: time::OffsetDateTime,
+    ) -> Result<forge_storage::PlatformDataErasure, forge_storage::StorageError> {
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
+    }
+
     fn globals_repo(&self) -> Arc<dyn GlobalsRepo> {
         Arc::clone(&self.repos) as Arc<dyn GlobalsRepo>
     }
@@ -786,7 +802,9 @@ impl DataProvider for TestBackend {
         &self,
         _changes: &[forge_storage::StoreChange],
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 }
 
@@ -841,11 +859,6 @@ impl MediaRepo for EmptyMediaLibrary {
     async fn release_all(&self, _: MediaReferrerKind, _: &str) -> Result<u64, StorageError> {
         Ok(0)
     }
-
-    async fn referrers(&self, _: &MediaBlobId) -> Result<Vec<MediaReferrer>, StorageError> {
-        Ok(Vec::new())
-    }
-
     async fn blob_of(&self, _: &MediaReferrer) -> Result<Option<MediaBlobId>, StorageError> {
         Ok(None)
     }
@@ -889,11 +902,6 @@ impl OverlayRepo for StubOverlays {
     async fn save(&self, _: &OverlayDefinition) -> Result<(), StorageError> {
         unreachable!("this TestBackend was not built to saves an overlay")
     }
-
-    async fn restore(&self, _: &OverlayDefinition) -> Result<(), StorageError> {
-        unreachable!("this TestBackend was not built to restores an overlay")
-    }
-
     async fn set_enabled(&self, _: &OverlayId, _: bool) -> Result<bool, StorageError> {
         unreachable!("this TestBackend was not built to toggles an overlay")
     }
@@ -933,25 +941,9 @@ impl ActionRepo for StubActions {
     async fn save(&self, _: &Action) -> Result<(), StorageError> {
         unreachable!("this TestBackend was not built to writes an action")
     }
-
-    async fn delete(&self, _: ActionId) -> Result<bool, StorageError> {
-        unreachable!("this TestBackend was not built to deletes an action")
-    }
-
     async fn telemetry(&self, _: ActionId) -> Result<ActionTelemetry, StorageError> {
         unreachable!("this TestBackend was not built to reads action telemetry")
     }
-
-    async fn record_execution(
-        &self,
-        _: ActionId,
-        _: OffsetDateTime,
-        _: u64,
-        _: ExecutionStatus,
-    ) -> Result<(), StorageError> {
-        unreachable!("this TestBackend was not built to runs an action")
-    }
-
     async fn prune_executions_before(
         &self,
         _: OffsetDateTime,
@@ -980,15 +972,10 @@ impl ActionRepo for StubActions {
         &self,
         executions: &[forge_storage::ActionExecution],
     ) -> Result<(), forge_storage::StorageError> {
-        for execution in executions {
-            self.record_execution(
-                execution.action_id,
-                execution.started_at,
-                execution.duration_ms,
-                execution.status,
-            )
-            .await?;
-        }
+        assert!(
+            executions.is_empty(),
+            "this TestBackend was not built to runs an action"
+        );
         Ok(())
     }
 
@@ -997,14 +984,18 @@ impl ActionRepo for StubActions {
         _id: forge_types::ActionId,
         _enabled: bool,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn toggle_enabled(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<Option<bool>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn duplicate(
@@ -1013,21 +1004,27 @@ impl ActionRepo for StubActions {
         _new_id: forge_types::ActionId,
         _new_name: &str,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn archive_reporting_cancelled_runs(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<Option<u64>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(&self) -> Result<Vec<forge_types::Action>, forge_storage::StorageError> {
@@ -1047,10 +1044,6 @@ pub struct StubHistory;
 
 #[async_trait::async_trait]
 impl HistoryRepo for StubHistory {
-    async fn save(&self, _: &ExecutionContext) -> Result<(), StorageError> {
-        unreachable!("this TestBackend was not built to records a run")
-    }
-
     async fn recent_for_action(
         &self,
         _: ActionId,
@@ -1078,9 +1071,10 @@ impl HistoryRepo for StubHistory {
         &self,
         contexts: &[forge_types::ExecutionContext],
     ) -> Result<(), forge_storage::StorageError> {
-        for ctx in contexts {
-            forge_storage::HistoryRepo::save(self, ctx).await?;
-        }
+        assert!(
+            contexts.is_empty(),
+            "this TestBackend was not built to records a run"
+        );
         Ok(())
     }
 

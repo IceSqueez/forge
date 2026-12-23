@@ -91,14 +91,6 @@ impl ScriptRepo for MemoryScripts {
         }
         Ok(())
     }
-
-    async fn delete(&self, id: ScriptId) -> Result<bool, StorageError> {
-        let mut shelves = self.shelves.lock().unwrap();
-        let live = shelves.live.remove(&id).is_some();
-        let archived = shelves.archived.remove(&id).is_some();
-        Ok(live || archived)
-    }
-
     async fn list(&self) -> Result<Vec<ScriptRecord>, StorageError> {
         let shelves = self.shelves.lock().unwrap();
         Ok(Self::sorted(shelves.live.values().cloned()))

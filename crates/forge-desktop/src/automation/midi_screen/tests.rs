@@ -10,7 +10,7 @@ use forge_types::{
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use forge_storage::{ActionTelemetry, ExecutionStatus, StorageError};
+use forge_storage::{ActionTelemetry, StorageError};
 use time::OffsetDateTime;
 
 use super::*;
@@ -68,7 +68,9 @@ impl TriggerInstanceRepo for FakeTriggerRepo {
     }
 
     async fn list_user_defined(&self) -> Result<Vec<TriggerInstance>, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_for_action(
@@ -161,7 +163,9 @@ impl TriggerInstanceRepo for FakeTriggerRepo {
     }
 
     async fn delete(&self, _id: TriggerInstanceId) -> Result<bool, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn upsert_default(
@@ -169,7 +173,9 @@ impl TriggerInstanceRepo for FakeTriggerRepo {
         _kind_id: &str,
         _name: &str,
     ) -> Result<TriggerInstanceId, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn set_enabled(
@@ -177,7 +183,9 @@ impl TriggerInstanceRepo for FakeTriggerRepo {
         _id: TriggerInstanceId,
         _enabled: bool,
     ) -> Result<bool, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn count_of_kinds(
@@ -237,7 +245,9 @@ impl TriggerInstanceRepo for FakeTriggerRepo {
         &self,
         _wiring: &forge_storage::TriggerWiring,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn set_all_enabled(
@@ -245,28 +255,36 @@ impl TriggerInstanceRepo for FakeTriggerRepo {
         _ids: &[forge_types::TriggerInstanceId],
         _enabled: bool,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn toggle_enabled(
         &self,
         _id: forge_types::TriggerInstanceId,
     ) -> Result<Option<bool>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn archive(
         &self,
         _id: forge_types::TriggerInstanceId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(
         &self,
         _id: forge_types::TriggerInstanceId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(
@@ -305,33 +323,23 @@ impl ActionRepo for FakeActionRepo {
     }
 
     async fn save(&self, _action: &Action) -> Result<(), StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
-
-    async fn delete(&self, _id: ActionId) -> Result<bool, StorageError> {
-        Err(StorageError::NotReady)
-    }
-
     async fn telemetry(&self, _id: ActionId) -> Result<ActionTelemetry, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
-
-    async fn record_execution(
-        &self,
-        _action_id: ActionId,
-        _started_at: OffsetDateTime,
-        _duration_ms: u64,
-        _status: ExecutionStatus,
-    ) -> Result<(), StorageError> {
-        Err(StorageError::NotReady)
-    }
-
     async fn prune_executions_before(
         &self,
         _cutoff: OffsetDateTime,
         _chunk_rows: u32,
     ) -> Result<u64, StorageError> {
-        Err(StorageError::NotReady)
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn count(&self) -> Result<usize, forge_storage::StorageError> {
@@ -354,16 +362,12 @@ impl ActionRepo for FakeActionRepo {
         &self,
         executions: &[forge_storage::ActionExecution],
     ) -> Result<(), forge_storage::StorageError> {
-        for execution in executions {
-            self.record_execution(
-                execution.action_id,
-                execution.started_at,
-                execution.duration_ms,
-                execution.status,
-            )
-            .await?;
+        if executions.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        Err(StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn set_enabled(
@@ -371,14 +375,18 @@ impl ActionRepo for FakeActionRepo {
         _id: forge_types::ActionId,
         _enabled: bool,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn toggle_enabled(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<Option<bool>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn duplicate(
@@ -387,21 +395,27 @@ impl ActionRepo for FakeActionRepo {
         _new_id: forge_types::ActionId,
         _new_name: &str,
     ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn archive_reporting_cancelled_runs(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<Option<u64>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn restore(
         &self,
         _id: forge_types::ActionId,
     ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::NotReady)
+        Err(forge_storage::StorageError::Connection {
+            reason: "unavailable".to_owned(),
+        })
     }
 
     async fn list_archived(&self) -> Result<Vec<forge_types::Action>, forge_storage::StorageError> {

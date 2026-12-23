@@ -108,8 +108,6 @@ pub enum ScheduledRunState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScheduledRunOutcome {
-    Dispatched,
-    Cancelled,
     Skipped,
     Failed,
 }
@@ -117,8 +115,6 @@ pub enum ScheduledRunOutcome {
 impl From<ScheduledRunOutcome> for ScheduledRunState {
     fn from(outcome: ScheduledRunOutcome) -> Self {
         match outcome {
-            ScheduledRunOutcome::Dispatched => Self::Dispatched,
-            ScheduledRunOutcome::Cancelled => Self::Cancelled,
             ScheduledRunOutcome::Skipped => Self::Skipped,
             ScheduledRunOutcome::Failed => Self::Failed,
         }

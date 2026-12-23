@@ -307,10 +307,6 @@ impl VoiceAliasRepo for SqliteVoiceAliasRepo {
             }
         }
     }
-
-    async fn set_ignore_profile(&self, profile: &IgnoreProfile) -> Result<(), StorageError> {
-        store_ignore_profile(self.db.writer(), profile).await
-    }
 }
 
 #[cfg(test)]

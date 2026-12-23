@@ -24,12 +24,6 @@ const BUS_CONSUMER: &str = "ws_server";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClientId(pub u64);
 
-impl ClientId {
-    pub fn new(raw: u64) -> Self {
-        Self(raw)
-    }
-}
-
 impl From<ClientId> for OverlayPage {
     fn from(id: ClientId) -> Self {
         OverlayPage::new(id.0)

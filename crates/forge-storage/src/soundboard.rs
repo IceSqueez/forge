@@ -55,21 +55,13 @@ pub trait SoundboardClipsRepo: Send + Sync {
         clip: &StoredClip,
         source: &MediaBlobId,
         media: Arc<dyn MediaRepo>,
-    ) -> Result<(), StorageError> {
-        self.save(clip).await?;
-        media.retain(&clip_source_referrer(clip.id), source).await
-    }
+    ) -> Result<(), StorageError>;
 
     async fn delete_with_sources(
         &self,
         id: ClipId,
         media: Arc<dyn MediaRepo>,
-    ) -> Result<bool, StorageError> {
-        media
-            .release_all(MediaReferrerKind::SoundboardClip, &id.to_string())
-            .await?;
-        self.delete(id).await
-    }
+    ) -> Result<bool, StorageError>;
 }
 
 #[cfg(test)]

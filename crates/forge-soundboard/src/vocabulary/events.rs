@@ -1,4 +1,4 @@
-use forge_events::TypedEvent;
+use forge_events::{EventSeverity, TypedEvent};
 use forge_types::ClipId;
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +39,10 @@ pub struct PlaybackFailed {
 
 impl TypedEvent for PlaybackFailed {
     const KIND: &'static str = event_kinds::PLAYBACK_FAILED;
+
+    fn severity(&self) -> EventSeverity {
+        EventSeverity::Failure
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

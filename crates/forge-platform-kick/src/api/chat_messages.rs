@@ -1,5 +1,6 @@
 use forge_net::{Gateway, GatewayRequest};
 use forge_platform_core::PlatformError;
+use serde::Deserialize;
 
 use crate::gateway::{RefusalReasons, authorized, json_body, platform_error};
 
@@ -19,6 +20,16 @@ const DELETE_REFUSALS: RefusalReasons = RefusalReasons {
     ),
 };
 
+#[derive(Deserialize)]
+struct SendEnvelope {
+    data: SentChatData,
+}
+
+#[derive(Deserialize)]
+struct SentChatData {
+    message_id: Option<String>,
+}
+
 pub struct KickSendChat {
     api: Gateway,
 }
@@ -34,7 +45,7 @@ impl KickSendChat {
         token: &str,
         broadcaster_user_id: u64,
         as_bot: bool,
-    ) -> Result<(), PlatformError> {
+    ) -> Result<Option<String>, PlatformError> {
         self.post(content, token, broadcaster_user_id, as_bot, None)
             .await
     }
@@ -45,7 +56,7 @@ impl KickSendChat {
         token: &str,
         broadcaster_user_id: u64,
         reply_to_message_id: &str,
-    ) -> Result<(), PlatformError> {
+    ) -> Result<Option<String>, PlatformError> {
         self.post(
             content,
             token,
@@ -63,7 +74,7 @@ impl KickSendChat {
         broadcaster_user_id: u64,
         as_bot: bool,
         reply_to_message_id: Option<&str>,
-    ) -> Result<(), PlatformError> {
+    ) -> Result<Option<String>, PlatformError> {
         let mut body = serde_json::json!({
             "content": content,
             "type": if as_bot { "bot" } else { "user" },
@@ -77,11 +88,15 @@ impl KickSendChat {
 
         let request =
             authorized(GatewayRequest::post(CHAT_PATH), token, SEND_LABEL).body(json_body(&body)?);
-        self.api
+        let response = self
+            .api
             .send(request)
             .await
-            .map(drop)
-            .map_err(|failure| platform_error(failure, SEND_REFUSALS))
+            .map_err(|failure| platform_error(failure, SEND_REFUSALS))?;
+        Ok(response
+            .json::<SendEnvelope>()
+            .ok()
+            .and_then(|envelope| envelope.data.message_id))
     }
 
     pub async fn delete(&self, message_id: &str, token: &str) -> Result<(), PlatformError> {

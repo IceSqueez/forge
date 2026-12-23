@@ -101,6 +101,11 @@ impl Actor {
     }
 }
 
+pub(crate) struct DeliveredChat {
+    pub(crate) sender: ActingSender,
+    pub(crate) message_id: Option<String>,
+}
+
 pub(crate) struct ChatSenders {
     transport: Arc<dyn HelixTransport>,
     identity: Arc<SelfIdentity>,
@@ -134,6 +139,17 @@ impl ChatSenders {
         preference: SenderPreference,
         events: &dyn EventPublisher,
     ) -> Result<ActingSender, TwitchError> {
+        self.deliver_tracked(delivery, preference, events)
+            .await
+            .map(|delivered| delivered.sender)
+    }
+
+    pub(crate) async fn deliver_tracked(
+        &self,
+        delivery: ChatDelivery<'_>,
+        preference: SenderPreference,
+        events: &dyn EventPublisher,
+    ) -> Result<DeliveredChat, TwitchError> {
         let broadcaster = self.identity.broadcaster()?;
         let broadcaster_id = broadcaster.user_id().to_owned();
         let streamer = Actor {
@@ -161,7 +177,7 @@ impl ChatSenders {
         &self,
         broadcaster_id: &str,
         delivery: ChatDelivery<'_>,
-    ) -> Result<ActingSender, TwitchError> {
+    ) -> Result<DeliveredChat, TwitchError> {
         let Some(bot_account) = &self.bot else {
             return Err(TwitchError::BotNotConnected(BotUnavailable::NotConnected));
         };
@@ -199,18 +215,18 @@ impl ChatSenders {
         actor: &Actor,
         broadcaster_id: &str,
         delivery: ChatDelivery<'_>,
-    ) -> Result<ActingSender, TwitchError> {
+    ) -> Result<DeliveredChat, TwitchError> {
         let transport = actor.transport.as_ref();
-        match delivery {
-            ChatDelivery::Message { text } => {
+        let message_id = match delivery {
+            ChatDelivery::Message { text } => Some(
                 send_chat(transport, broadcaster_id, &actor.user_id, text)
-                    .await
-                    .map(drop)?;
-            }
+                    .await?
+                    .0,
+            ),
             ChatDelivery::Reply {
                 text,
                 parent_message_id,
-            } => {
+            } => Some(
                 send_chat_reply(
                     transport,
                     broadcaster_id,
@@ -218,9 +234,9 @@ impl ChatSenders {
                     text,
                     parent_message_id,
                 )
-                .await
-                .map(drop)?;
-            }
+                .await?
+                .0,
+            ),
             ChatDelivery::Announcement { text, color } => {
                 let reservation = self.cadence.reserve_announcement();
                 if !reservation.wait().is_zero() {
@@ -235,6 +251,7 @@ impl ChatSenders {
                     .await
                     .map_err(moderation_failure)?;
                 reservation.commit();
+                None
             }
             ChatDelivery::Shoutout { target } => {
                 let requested_key = target_key(target);
@@ -257,15 +274,21 @@ impl ChatSenders {
                     .await
                     .map_err(moderation_failure)?;
                 reservation.commit();
+                None
             }
             ChatDelivery::WhisperToLogin { login, text } => {
                 send_whisper(transport, &actor.user_id, login, text).await?;
+                None
             }
             ChatDelivery::WhisperToTarget { recipient, text } => {
                 send_whisper_to(transport, &actor.user_id, recipient, text).await?;
+                None
             }
-        }
-        Ok(actor.acting_sender())
+        };
+        Ok(DeliveredChat {
+            sender: actor.acting_sender(),
+            message_id,
+        })
     }
 }
 

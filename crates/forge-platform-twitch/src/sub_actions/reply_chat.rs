@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{ChatSendAttempt, ChatSendFailed, EventPublisher, EventSource, TypedEvent};
+use forge_events::{
+    ChatSendAttempt, ChatSendFailed, ChatSent, EventPublisher, EventSource, TypedEvent,
+};
 use forge_platform_core::SenderPreference;
 use forge_registry::SubActionConfig;
 use forge_registry::{
@@ -79,6 +81,7 @@ impl ReplyChatRunner {
         let attempt = ChatSendAttempt {
             channel: channel.to_owned(),
             message: message.to_owned(),
+            sent_as: sender.fixed_role(),
         }
         .into_event(EventSource::Twitch, Some(caused_by));
         let attempt_id = attempt.id;
@@ -88,14 +91,28 @@ impl ReplyChatRunner {
             text: message,
             parent_message_id,
         };
-        let delivered = self.senders.deliver(delivery, sender, events).await;
-        if let Err(failure) = &delivered {
-            ChatSendFailed {
-                channel: channel.to_owned(),
-                error: failure.to_string(),
+        let delivered = match self.senders.deliver_tracked(delivery, sender, events).await {
+            Ok(delivered) => {
+                ChatSent {
+                    channel: channel.to_owned(),
+                    message: message.to_owned(),
+                    reply_to_message_id: Some(parent_message_id.to_owned()),
+                    sent_as: Some(delivered.sender.clone()),
+                    message_id: delivered.message_id,
+                }
+                .publish(events, EventSource::Twitch, Some(attempt_id));
+                Ok(delivered.sender)
             }
-            .publish(events, EventSource::Twitch, Some(attempt_id));
-        }
+            Err(failure) => {
+                ChatSendFailed {
+                    channel: channel.to_owned(),
+                    error: failure.to_string(),
+                    delivery: failure.failed_delivery(),
+                }
+                .publish(events, EventSource::Twitch, Some(attempt_id));
+                Err(failure)
+            }
+        };
         step_result(delivered)
     }
 }

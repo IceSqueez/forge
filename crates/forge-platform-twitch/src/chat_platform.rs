@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use forge_events::{EventChannel, EventPublisher, EventSubscription};
 use forge_net::Gateway;
 use forge_platform_core::{
-    ActingSender, ChatPlatform, ConnectionState, PlatformError, SenderPreference,
+    ActingSender, ChatPlatform, ConnectionState, PlatformError, SenderPreference, SentChat,
     credential_storage_error,
 };
 use forge_storage::CredentialsRepo;
@@ -15,7 +15,7 @@ use tokio::sync::{Mutex, OnceCell, watch};
 use crate::account::identity::SelfIdentity;
 use crate::bot_account::TwitchBotAccount;
 use crate::chat::{ChatSessionState, TwitchChat, TwitchChatHandle};
-use crate::chat_sender::{ChatDelivery, ChatSenders};
+use crate::chat_sender::{ChatDelivery, ChatSenders, DeliveredChat};
 use crate::config::{ChatSessionConfig, ClientSettings};
 use crate::credentials::load;
 use crate::credentials_manager::TwitchCredentialsManager;
@@ -138,10 +138,10 @@ impl TwitchPlatform {
         &self,
         delivery: ChatDelivery<'_>,
         preference: SenderPreference,
-    ) -> Result<ActingSender, PlatformError> {
+    ) -> Result<DeliveredChat, PlatformError> {
         self.senders()
             .await?
-            .deliver(delivery, preference, self.events.as_ref())
+            .deliver_tracked(delivery, preference, self.events.as_ref())
             .await
             .map_err(map_send_failure)
     }
@@ -189,10 +189,9 @@ impl ChatPlatform for TwitchPlatform {
         Ok(())
     }
 
-    async fn send_message(&self, channel: &str, text: &str) -> Result<(), PlatformError> {
+    async fn send_message(&self, channel: &str, text: &str) -> Result<SentChat, PlatformError> {
         self.send_message_as(channel, text, SenderPreference::Default)
             .await
-            .map(|_| ())
     }
 
     async fn send_reply(
@@ -200,7 +199,7 @@ impl ChatPlatform for TwitchPlatform {
         channel: &str,
         reply_parent_message_id: &str,
         text: &str,
-    ) -> Result<(), PlatformError> {
+    ) -> Result<SentChat, PlatformError> {
         self.send_reply_as(
             channel,
             reply_parent_message_id,
@@ -208,7 +207,6 @@ impl ChatPlatform for TwitchPlatform {
             SenderPreference::Default,
         )
         .await
-        .map(|_| ())
     }
 
     async fn send_whisper(&self, recipient_login: &str, text: &str) -> Result<(), PlatformError> {
@@ -222,10 +220,10 @@ impl ChatPlatform for TwitchPlatform {
         _channel: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<Option<ActingSender>, PlatformError> {
+    ) -> Result<SentChat, PlatformError> {
         self.deliver(ChatDelivery::Message { text }, sender)
             .await
-            .map(Some)
+            .map(sent_chat)
     }
 
     async fn send_reply_as(
@@ -234,7 +232,7 @@ impl ChatPlatform for TwitchPlatform {
         reply_parent_message_id: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<Option<ActingSender>, PlatformError> {
+    ) -> Result<SentChat, PlatformError> {
         self.deliver(
             ChatDelivery::Reply {
                 text,
@@ -243,7 +241,7 @@ impl ChatPlatform for TwitchPlatform {
             sender,
         )
         .await
-        .map(Some)
+        .map(sent_chat)
     }
 
     async fn send_whisper_as(
@@ -260,11 +258,18 @@ impl ChatPlatform for TwitchPlatform {
             sender,
         )
         .await
-        .map(Some)
+        .map(|delivered| Some(delivered.sender))
     }
 
     fn events(&self) -> EventSubscription {
         self.events.subscribe()
+    }
+}
+
+fn sent_chat(delivered: DeliveredChat) -> SentChat {
+    SentChat {
+        sent_as: Some(delivered.sender),
+        message_id: delivered.message_id,
     }
 }
 
@@ -302,7 +307,9 @@ fn map_send_failure(failure: TwitchError) -> PlatformError {
             status: forge_net::status::FORBIDDEN,
             body: reason,
         },
-        TwitchError::SendCredentials(reason) => PlatformError::Network { reason },
+        TwitchError::SendCredentials(reason) | TwitchError::SendUnconfirmed(reason) => {
+            PlatformError::Network { reason }
+        }
         other => PlatformError::Network {
             reason: other.to_string(),
         },

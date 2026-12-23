@@ -33,6 +33,14 @@ impl SenderPreference {
             Self::BotOnly => "bot",
         }
     }
+
+    pub const fn fixed_role(self) -> Option<SenderRole> {
+        match self {
+            Self::Default => None,
+            Self::Streamer => Some(SenderRole::Streamer),
+            Self::BotOnly => Some(SenderRole::Bot),
+        }
+    }
 }
 
 impl FromStr for SenderPreference {

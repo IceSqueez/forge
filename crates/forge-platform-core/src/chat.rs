@@ -70,19 +70,25 @@ impl AtomicConnectionState {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SentChat {
+    pub sent_as: Option<ActingSender>,
+    pub message_id: Option<String>,
+}
+
 #[async_trait]
 pub trait ChatPlatform: Send + Sync {
     fn connection_state(&self) -> ConnectionState;
     async fn connect(&self) -> Result<(), PlatformError>;
     async fn disconnect(&self) -> Result<(), PlatformError>;
-    async fn send_message(&self, channel: &str, text: &str) -> Result<(), PlatformError>;
+    async fn send_message(&self, channel: &str, text: &str) -> Result<SentChat, PlatformError>;
 
     async fn send_reply(
         &self,
         channel: &str,
         _reply_parent_message_id: &str,
         text: &str,
-    ) -> Result<(), PlatformError> {
+    ) -> Result<SentChat, PlatformError> {
         self.send_message(channel, text).await
     }
 
@@ -97,9 +103,9 @@ pub trait ChatPlatform: Send + Sync {
         channel: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<Option<ActingSender>, PlatformError> {
+    ) -> Result<SentChat, PlatformError> {
         warn_if_bot_sender_ignored(sender, channel);
-        self.send_message(channel, text).await.map(|()| None)
+        self.send_message(channel, text).await
     }
 
     async fn send_reply_as(
@@ -108,11 +114,10 @@ pub trait ChatPlatform: Send + Sync {
         reply_parent_message_id: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<Option<ActingSender>, PlatformError> {
+    ) -> Result<SentChat, PlatformError> {
         warn_if_bot_sender_ignored(sender, channel);
         self.send_reply(channel, reply_parent_message_id, text)
             .await
-            .map(|()| None)
     }
 
     async fn send_whisper_as(

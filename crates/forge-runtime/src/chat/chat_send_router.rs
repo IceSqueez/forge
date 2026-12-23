@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use forge_events::{
     ActingSender, ChatSendFailed, ChatSendRequest, ChatSent, Event, EventSource, EventsError,
-    TypedEvent, WhisperSent,
+    FailedDelivery, TypedEvent, WhisperSent,
 };
-use forge_platform_core::{ChatPlatform, PlatformError, SenderPreference};
+use forge_platform_core::{ChatPlatform, PlatformError, SenderPreference, SentChat};
 use forge_types::{EventId, PlatformId, requested_chat_target};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -57,10 +57,11 @@ impl RouteTarget {
         self.platform.as_str()
     }
 
-    fn failed(&self, error: String, caused_by: Option<EventId>) -> Event {
+    fn failed(&self, error: String, delivery: FailedDelivery, caused_by: Option<EventId>) -> Event {
         ChatSendFailed {
             channel: self.channel().to_owned(),
             error,
+            delivery,
         }
         .into_event(self.source, caused_by)
     }
@@ -69,14 +70,15 @@ impl RouteTarget {
         &self,
         message: String,
         reply_to_message_id: Option<String>,
-        sent_as: Option<ActingSender>,
+        sent: SentChat,
         caused_by: EventId,
     ) -> Event {
         ChatSent {
             channel: self.channel().to_owned(),
             message,
             reply_to_message_id,
-            sent_as,
+            sent_as: sent.sent_as,
+            message_id: sent.message_id,
         }
         .into_event(self.source, Some(caused_by))
     }
@@ -137,13 +139,11 @@ fn spawn_chat_send_worker(
                 ChatSendIntent::Plain => platform
                     .send_message_as(channel, &message, sender)
                     .await
-                    .map(|sent_as| route.sent(message, None, sent_as, caused_by)),
+                    .map(|sent| route.sent(message, None, sent, caused_by)),
                 ChatSendIntent::Reply { parent_message_id } => platform
                     .send_reply_as(channel, &parent_message_id, &message, sender)
                     .await
-                    .map(|sent_as| {
-                        route.sent(message, Some(parent_message_id), sent_as, caused_by)
-                    }),
+                    .map(|sent| route.sent(message, Some(parent_message_id), sent, caused_by)),
                 ChatSendIntent::Whisper { recipient_login } => platform
                     .send_whisper_as(&recipient_login, &message, sender)
                     .await
@@ -151,7 +151,9 @@ fn spawn_chat_send_worker(
             };
             match delivered {
                 Ok(event) => bus.publish(event),
-                Err(e) => bus.publish(route.failed(e.to_string(), Some(caused_by))),
+                Err(e) => {
+                    bus.publish(route.failed(e.to_string(), e.failed_delivery(), Some(caused_by)))
+                }
             }
         }
     })
@@ -198,6 +200,7 @@ pub fn spawn_chat_send_router(
                             "event bus receiver lagging ({lag_count} lag event(s) observed); {} events may have been dropped",
                             ChatSendRequest::KIND
                         ),
+                        FailedDelivery::NotDelivered,
                         None,
                     ));
                     continue;
@@ -217,20 +220,32 @@ pub fn spawn_chat_send_router(
             let sender = match sender_of(&request) {
                 Ok(sender) => sender,
                 Err(unknown) => {
-                    bus.publish(route.failed(unknown.to_string(), Some(caused_by)));
+                    bus.publish(route.failed(
+                        unknown.to_string(),
+                        FailedDelivery::NotDelivered,
+                        Some(caused_by),
+                    ));
                     continue;
                 }
             };
             let intent = ChatSendIntent::of(&request);
             if matches!(intent, ChatSendIntent::Whisper { .. }) && !whispers_supported {
                 if requested.is_some() {
-                    bus.publish(route.failed(whispers_unsupported_reason(channel), Some(caused_by)));
+                    bus.publish(route.failed(
+                        whispers_unsupported_reason(channel),
+                        FailedDelivery::NotDelivered,
+                        Some(caused_by),
+                    ));
                 }
                 continue;
             }
             if matches!(&intent, ChatSendIntent::Whisper { recipient_login } if recipient_login.is_empty())
             {
-                bus.publish(route.failed(BLANK_WHISPER_RECIPIENT.to_owned(), Some(caused_by)));
+                bus.publish(route.failed(
+                    BLANK_WHISPER_RECIPIENT.to_owned(),
+                    FailedDelivery::NotDelivered,
+                    Some(caused_by),
+                ));
                 continue;
             }
             let queued = QueuedChatSend {
@@ -242,6 +257,7 @@ pub fn spawn_chat_send_router(
             if tx.try_send(queued).is_err() {
                 bus.publish(route.failed(
                     "chat send queue full or worker unavailable; request dropped".to_owned(),
+                    FailedDelivery::NotDelivered,
                     Some(caused_by),
                 ));
             }

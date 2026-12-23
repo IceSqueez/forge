@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_events::{Event, EventChannel, EventSubscription};
-use forge_platform_core::{ChatPlatform, ConnectionState, PlatformEndpoints, PlatformError};
+use forge_platform_core::{
+    ChatPlatform, ConnectionState, PlatformEndpoints, PlatformError, SentChat,
+};
 use forge_storage::BanLedgerRepo;
 use tokio::sync::{mpsc, watch};
 
@@ -186,11 +188,12 @@ impl ChatPlatform for KickPlatform {
         Ok(())
     }
 
-    async fn send_message(&self, _channel: &str, text: &str) -> Result<(), PlatformError> {
+    async fn send_message(&self, _channel: &str, text: &str) -> Result<SentChat, PlatformError> {
         let (token, broadcaster_user_id) = self.send_credentials().await?;
         self.sender
             .send(text, &token, broadcaster_user_id, false)
             .await
+            .map(sent_chat)
     }
 
     async fn send_reply(
@@ -198,15 +201,23 @@ impl ChatPlatform for KickPlatform {
         _channel: &str,
         reply_parent_message_id: &str,
         text: &str,
-    ) -> Result<(), PlatformError> {
+    ) -> Result<SentChat, PlatformError> {
         let (token, broadcaster_user_id) = self.send_credentials().await?;
         self.sender
             .send_reply(text, &token, broadcaster_user_id, reply_parent_message_id)
             .await
+            .map(sent_chat)
     }
 
     fn events(&self) -> EventSubscription {
         self.events.subscribe()
+    }
+}
+
+fn sent_chat(message_id: Option<String>) -> SentChat {
+    SentChat {
+        sent_as: None,
+        message_id,
     }
 }
 

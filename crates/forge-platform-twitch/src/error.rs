@@ -1,3 +1,4 @@
+use forge_events::FailedDelivery;
 use forge_platform_core::PlatformError;
 use forge_storage::StorageError;
 use thiserror::Error;
@@ -28,6 +29,8 @@ pub enum TwitchError {
     NotConnected,
     #[error("send failed: {0}")]
     SendFailed(String),
+    #[error("send not confirmed: {0}")]
+    SendUnconfirmed(String),
     #[error("message dropped by twitch ({code}): {message}")]
     MessageDropped { code: String, message: String },
     #[error("twitch refused the message: {0}")]
@@ -106,4 +109,16 @@ pub enum TwitchError {
     WelcomeWithoutSession,
     #[error("closed before session_welcome")]
     ClosedBeforeWelcome,
+}
+
+impl TwitchError {
+    pub(crate) fn failed_delivery(&self) -> FailedDelivery {
+        match self {
+            Self::SendUnconfirmed(_) | Self::Transport(_) | Self::UndecodableResponse(_) => {
+                FailedDelivery::Unconfirmed
+            }
+            Self::Platform(platform) => platform.failed_delivery(),
+            _ => FailedDelivery::NotDelivered,
+        }
+    }
 }

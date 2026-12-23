@@ -283,7 +283,7 @@ impl TriggerEvaluator {
 
         if chat_family.is_some() {
             let resolved = match author {
-                ChatAuthor::Forge => PermissionRung::Everyone,
+                ChatAuthor::Forge | ChatAuthor::PossiblyForge => PermissionRung::Everyone,
                 ChatAuthor::Audience => resolve_rung(event),
             };
             if resolved < instance.permission_rung {

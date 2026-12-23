@@ -16,12 +16,15 @@ pub(crate) fn chat_failure(error: TwitchError) -> TwitchError {
         TwitchError::Http { status, body } if status == forge_net::status::FORBIDDEN => {
             TwitchError::MessageForbidden(refusal_text(&body))
         }
+        TwitchError::Http { status, body } if !forge_net::status::is_client_error(status) => {
+            TwitchError::SendUnconfirmed(format!("HTTP {status}: {}", refusal_text(&body)))
+        }
         TwitchError::Http { status, body } => {
             TwitchError::SendFailed(format!("HTTP {status}: {}", refusal_text(&body)))
         }
         TwitchError::Credentials(_) => TwitchError::NotConnected,
         TwitchError::Transport(msg) | TwitchError::UndecodableResponse(msg) => {
-            TwitchError::SendFailed(msg)
+            TwitchError::SendUnconfirmed(msg)
         }
         other => other,
     }
@@ -123,14 +126,14 @@ async fn post_chat_message(
         .await
         .map_err(chat_failure)?;
 
-    let parsed: SendChatResponse =
-        serde_json::from_value(response).map_err(|e| TwitchError::SendFailed(e.to_string()))?;
+    let parsed: SendChatResponse = serde_json::from_value(response)
+        .map_err(|e| TwitchError::SendUnconfirmed(e.to_string()))?;
 
     let sent = parsed
         .data
         .into_iter()
         .next()
-        .ok_or_else(|| TwitchError::SendFailed(EMPTY_SEND_RESPONSE.to_owned()))?;
+        .ok_or_else(|| TwitchError::SendUnconfirmed(EMPTY_SEND_RESPONSE.to_owned()))?;
 
     if !sent.is_sent {
         let drop_reason = sent.drop_reason.unwrap_or(DropReason {

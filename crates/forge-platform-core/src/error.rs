@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use forge_events::FailedDelivery;
 use forge_net::RateLimitError;
 use thiserror::Error;
 
@@ -71,6 +72,34 @@ pub enum PlatformError {
         variable: &'static str,
         reason: EndpointRefusal,
     },
+}
+
+impl PlatformError {
+    pub fn failed_delivery(&self) -> FailedDelivery {
+        match self {
+            Self::Network { .. }
+            | Self::MalformedResponse { .. }
+            | Self::Serialization(_)
+            | Self::Internal { .. } => FailedDelivery::Unconfirmed,
+            Self::Http { status, .. } if !forge_net::status::is_client_error(*status) => {
+                FailedDelivery::Unconfirmed
+            }
+            Self::Http { .. }
+            | Self::Refused { .. }
+            | Self::UnknownSender { .. }
+            | Self::Auth { .. }
+            | Self::DeviceAuthEnded(_)
+            | Self::LoopbackPortInUse { .. }
+            | Self::ReauthRequired { .. }
+            | Self::RateLimited { .. }
+            | Self::RateLimitExhausted
+            | Self::QuotaExhausted
+            | Self::Unsupported { .. }
+            | Self::Io(_)
+            | Self::Storage { .. }
+            | Self::EndpointOverrideRefused { .. } => FailedDelivery::NotDelivered,
+        }
+    }
 }
 
 impl From<RateLimitError> for PlatformError {

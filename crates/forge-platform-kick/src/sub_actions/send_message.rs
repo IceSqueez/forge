@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, TypedEvent};
+use forge_events::{
+    ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, SenderRole, TypedEvent,
+};
 use forge_platform_core::PlatformError;
 use forge_registry::SubActionConfig;
 use forge_registry::{
@@ -61,7 +63,7 @@ impl SendMessageRunner {
         }
     }
 
-    async fn send(&self, message: &str, as_bot: bool) -> Result<(), Box<SendFailure>> {
+    async fn send(&self, message: &str, as_bot: bool) -> Result<Option<String>, Box<SendFailure>> {
         let token = (self.token_source)()
             .await
             .map_err(|cause| SendFailure::new(step_failure::token_failed(&cause), cause))?;
@@ -133,30 +135,33 @@ impl SubActionRunner for SendMessageRunner {
         let attempt = ChatSendAttempt {
             channel: channel.clone(),
             message: message.clone(),
+            sent_as: Some(if as_bot {
+                SenderRole::Bot
+            } else {
+                SenderRole::Streamer
+            }),
         }
         .into_event(EventSource::Kick, Some(ctx.parent_event_id));
         let attempt_id = attempt.id;
         ctx.publisher.publish(attempt);
 
         let outcome = match self.send(&message, as_bot).await {
-            Ok(()) => {
+            Ok(message_id) => {
                 ChatSent {
                     channel,
                     message,
                     reply_to_message_id: None,
                     sent_as: None,
+                    message_id,
                 }
-                .publish(
-                    ctx.publisher,
-                    EventSource::Kick,
-                    Some(ctx.parent_event_id),
-                );
+                .publish(ctx.publisher, EventSource::Kick, Some(attempt_id));
                 SubActionOutcome::Success
             }
             Err(failure) => {
                 ChatSendFailed {
                     channel,
                     error: failure.cause.to_string(),
+                    delivery: failure.cause.failed_delivery(),
                 }
                 .publish(ctx.publisher, EventSource::Kick, Some(attempt_id));
                 SubActionOutcome::Failed(failure.step)

@@ -1,18 +1,21 @@
 use forge_events::{
-    ChatSendAttempt, ChatSendFailed, ChatSendRequest, Event, EventSource, TypedEvent,
+    ChatSendAttempt, ChatSendFailed, ChatSendRequest, ChatSent, Event, EventSource, FailedDelivery,
+    TypedEvent,
 };
+use forge_platform_core::SenderPreference;
 use forge_types::{
-    ChatPayload, EventId, PermissionRung, PlatformId, authored_by_connected_bot,
+    ChatPayload, EventId, PermissionRung, PlatformId, UserBadge, authored_by_connected_bot,
     requested_chat_target,
 };
 use serde::Deserialize;
 use tokio::time::Instant;
 
-use crate::chat::own_chat_sends::OwnChatSends;
+use crate::chat::own_chat_sends::{ChatLine, EchoSpeaker, EchoVerdict, OwnChatSends};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChatAuthor {
     Audience,
+    PossiblyForge,
     Forge,
 }
 
@@ -32,9 +35,16 @@ impl ChatAuthorship {
         let now = Instant::now();
         if let Some(request) = automation_request(event) {
             let requested = request.target.as_deref().and_then(requested_chat_target);
+            let sender = request
+                .sender
+                .as_deref()
+                .and_then(|raw| raw.parse::<SenderPreference>().ok())
+                .unwrap_or_default()
+                .fixed_role();
             for platform in PlatformId::ALL {
                 if requested.is_none_or(|wire| PlatformId::from_wire(wire) == Some(platform)) {
-                    self.sends.record(platform, event.id, &request.message, now);
+                    self.sends
+                        .record(platform, event.id, &request.message, sender, now);
                 }
             }
             return;
@@ -43,11 +53,22 @@ impl ChatAuthorship {
             return;
         };
         if let Some(attempt) = ChatSendAttempt::from_event(event) {
-            self.sends.record(platform, event.id, &attempt.message, now);
-        } else if event.kind == ChatSendFailed::KIND
-            && let Some(origin) = event.caused_by
-        {
-            self.sends.abandon(platform, origin);
+            self.sends
+                .record(platform, event.id, &attempt.message, attempt.sent_as, now);
+            return;
+        }
+        let Some(origin) = event.caused_by else {
+            return;
+        };
+        if let Some(sent) = ChatSent::from_event(event) {
+            let sender = sent.sent_as.map(|acting| acting.role);
+            self.sends
+                .delivered(platform, origin, sent.message_id, sender, now);
+        } else if let Some(failed) = ChatSendFailed::from_event(event) {
+            match failed.delivery {
+                FailedDelivery::NotDelivered => self.sends.abandon(platform, origin),
+                FailedDelivery::Unconfirmed => self.sends.unconfirmed(platform, origin, now),
+            }
         }
     }
 
@@ -58,9 +79,15 @@ impl ChatAuthorship {
             return author;
         }
         let connected_bot = authored_by_connected_bot(&event.payload);
-        let claimed = !event.is_rehearsal() && self.claims_own_echo(event, connected_bot);
-        let author = if connected_bot || claimed {
+        let verdict = if event.is_rehearsal() {
+            EchoVerdict::Unrelated
+        } else {
+            self.judge_echo(event, connected_bot)
+        };
+        let author = if connected_bot || verdict == EchoVerdict::Claimed {
             ChatAuthor::Forge
+        } else if verdict == EchoVerdict::Possible {
+            ChatAuthor::PossiblyForge
         } else {
             ChatAuthor::Audience
         };
@@ -68,20 +95,23 @@ impl ChatAuthorship {
         author
     }
 
-    fn claims_own_echo(&mut self, event: &Event, connected_bot: bool) -> bool {
+    fn judge_echo(&mut self, event: &Event, connected_bot: bool) -> EchoVerdict {
         let Some(platform) = event.source.to_platform_id() else {
-            return false;
+            return EchoVerdict::Unrelated;
         };
-        let Some(line) = chat_line(event) else {
-            return false;
+        let Some(chat) = chat_line(event) else {
+            return EchoVerdict::Unrelated;
         };
-        let speaks_as_streamer =
-            PermissionRung::from_badges(&line.badges) == PermissionRung::Broadcaster;
-        if !connected_bot && !speaks_as_streamer {
-            return false;
-        }
-        self.sends
-            .claim_matching_or_oldest(platform, &line.segments, Instant::now())
+        let speaker = EchoSpeaker {
+            streamer: PermissionRung::from_badges(&chat.badges) == PermissionRung::Broadcaster,
+            bot: connected_bot || chat.badges.contains(&UserBadge::Bot),
+        };
+        let line = ChatLine {
+            message_id: &chat.platform_msg_id,
+            segments: &chat.segments,
+            speaker,
+        };
+        self.sends.judge(platform, &line, Instant::now())
     }
 }
 

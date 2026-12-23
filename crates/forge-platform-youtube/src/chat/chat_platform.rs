@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use forge_events::{Event, EventChannel, EventPublisher, EventSubscription};
 use forge_platform_core::{
-    ChatPlatform, ConnectionState, ConnectionTransition, PlatformError, ViewerReport,
+    ChatPlatform, ConnectionState, ConnectionTransition, PlatformError, SentChat, ViewerReport,
     connection_state_changed_event, reauth_required,
 };
 use forge_storage::BanLedgerRepo;
@@ -234,14 +234,17 @@ impl ChatPlatform for YouTubePlatform {
         Ok(())
     }
 
-    async fn send_message(&self, _channel: &str, text: &str) -> Result<(), PlatformError> {
+    async fn send_message(&self, _channel: &str, text: &str) -> Result<SentChat, PlatformError> {
         self.credentials_manager
             .load()
             .await?
             .ok_or_else(|| PlatformError::ReauthRequired {
                 platform: PLATFORM_ID.to_owned(),
             })?;
-        self.sender.send(text).await
+        self.sender.send(text).await.map(|message_id| SentChat {
+            sent_as: None,
+            message_id,
+        })
     }
 
     fn events(&self) -> EventSubscription {

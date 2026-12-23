@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, TypedEvent};
+use forge_events::{
+    ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, SenderRole, TypedEvent,
+};
 use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
@@ -76,30 +78,29 @@ impl SubActionRunner for SendMessageRunner {
         let attempt = ChatSendAttempt {
             channel: channel.clone(),
             message: message.clone(),
+            sent_as: Some(SenderRole::Streamer),
         }
         .into_event(EventSource::YouTube, Some(ctx.parent_event_id));
         let attempt_id = attempt.id;
         ctx.publisher.publish(attempt);
 
         let outcome = match self.sender.send(&message).await {
-            Ok(()) => {
+            Ok(message_id) => {
                 ChatSent {
                     channel,
                     message,
                     reply_to_message_id: None,
                     sent_as: None,
+                    message_id,
                 }
-                .publish(
-                    ctx.publisher,
-                    EventSource::YouTube,
-                    Some(ctx.parent_event_id),
-                );
+                .publish(ctx.publisher, EventSource::YouTube, Some(attempt_id));
                 SubActionOutcome::Success
             }
             Err(cause) => {
                 ChatSendFailed {
                     channel,
                     error: cause.to_string(),
+                    delivery: cause.failed_delivery(),
                 }
                 .publish(ctx.publisher, EventSource::YouTube, Some(attempt_id));
                 SubActionOutcome::Failed(step_failure::failed(&cause))

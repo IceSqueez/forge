@@ -44,7 +44,7 @@ pub use builtin::{
     StatColumn, SubscriptionRow, SubscriptionStatus, Tone, TrailingToken,
 };
 pub use chat::{
-    AtomicConnectionState, ChatPlatform, ConnectionState, ConnectionTransition,
+    AtomicConnectionState, ChatPlatform, ConnectionState, ConnectionTransition, SentChat,
     connection_state_changed_event,
 };
 pub use chat_emote_book::ChatEmoteBook;

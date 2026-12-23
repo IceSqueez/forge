@@ -46,6 +46,8 @@ impl TypedEvent for ChatSendRequest {
 pub struct ChatSendAttempt {
     pub channel: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_as: Option<SenderRole>,
 }
 
 impl TypedEvent for ChatSendAttempt {
@@ -60,6 +62,8 @@ pub struct ChatSent {
     pub reply_to_message_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_as: Option<ActingSender>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
 }
 
 impl TypedEvent for ChatSent {
@@ -70,6 +74,16 @@ impl TypedEvent for ChatSent {
 pub struct ChatSendFailed {
     pub channel: String,
     pub error: String,
+    #[serde(default)]
+    pub delivery: FailedDelivery,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailedDelivery {
+    NotDelivered,
+    #[default]
+    Unconfirmed,
 }
 
 impl TypedEvent for ChatSendFailed {

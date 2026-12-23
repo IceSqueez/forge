@@ -15,6 +15,7 @@ pub(crate) fn helix_message(error: &TwitchError) -> MessageRef {
         TwitchError::Http { status, .. } => messages::request_refused(*status),
         TwitchError::Transport(detail)
         | TwitchError::SendFailed(detail)
+        | TwitchError::SendUnconfirmed(detail)
         | TwitchError::SendRefused(detail) => messages::request_failed(detail),
         TwitchError::UndecodableResponse(detail) => messages::response_unreadable(detail),
         TwitchError::UserNotFound { login } => messages::user_not_found(login),

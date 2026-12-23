@@ -1,7 +1,8 @@
-use forge_net::GatewayRequest;
+use forge_net::{GatewayRequest, GatewayResponse};
 use forge_platform_core::PlatformError;
 use forge_platform_core::TokenSource;
 use forge_types::Secret;
+use serde::Deserialize;
 
 use crate::api::data_api::{YouTubeDataApi, json_body};
 use crate::broadcast::live_chat_id::LiveChatIdHandle;
@@ -11,6 +12,11 @@ const DELETE_COST: u32 = 20;
 const POLL_COST: u32 = 20;
 const MESSAGES_PATH: &str = "/liveChat/messages";
 const MISSING_SCOPE: &str = "chat write scope missing";
+
+#[derive(Deserialize)]
+struct InsertedMessage {
+    id: Option<String>,
+}
 
 pub struct YouTubeSendChat {
     api: YouTubeDataApi,
@@ -37,10 +43,10 @@ impl YouTubeSendChat {
             .label(MESSAGES_PATH)
             .bearer(Secret::new(token))
             .query("id", message_id);
-        self.dispatch(DELETE_COST, request).await
+        self.dispatch(DELETE_COST, request).await.map(drop)
     }
 
-    pub async fn send(&self, body: &str) -> Result<(), PlatformError> {
+    pub async fn send(&self, body: &str) -> Result<Option<String>, PlatformError> {
         let live_chat_id =
             self.live_chat_id
                 .resolve()
@@ -56,7 +62,11 @@ impl YouTubeSendChat {
                 "textMessageDetails": { "messageText": body }
             }
         });
-        self.insert(SEND_COST, &payload).await
+        let inserted = self.insert(SEND_COST, &payload).await?;
+        Ok(inserted
+            .json::<InsertedMessage>()
+            .ok()
+            .and_then(|message| message.id))
     }
 
     pub async fn create_poll(
@@ -88,10 +98,14 @@ impl YouTubeSendChat {
                 }
             }
         });
-        self.insert(POLL_COST, &payload).await
+        self.insert(POLL_COST, &payload).await.map(drop)
     }
 
-    async fn insert(&self, cost: u32, payload: &serde_json::Value) -> Result<(), PlatformError> {
+    async fn insert(
+        &self,
+        cost: u32,
+        payload: &serde_json::Value,
+    ) -> Result<GatewayResponse, PlatformError> {
         let body = json_body(payload)?;
         let token = (self.access_token_source)().await?;
         let request = GatewayRequest::post(MESSAGES_PATH)
@@ -102,11 +116,14 @@ impl YouTubeSendChat {
         self.dispatch(cost, request).await
     }
 
-    async fn dispatch(&self, cost: u32, request: GatewayRequest) -> Result<(), PlatformError> {
+    async fn dispatch(
+        &self,
+        cost: u32,
+        request: GatewayRequest,
+    ) -> Result<GatewayResponse, PlatformError> {
         self.api
             .send(cost, request)
             .await
-            .map(drop)
             .map_err(|e| e.into_platform_error(MISSING_SCOPE))
     }
 }

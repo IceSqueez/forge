@@ -22,7 +22,7 @@ pub struct ElevenLabsEngine {
 }
 
 impl ElevenLabsEngine {
-    pub fn new(
+    fn new(
         credentials: ElevenLabsCredentials,
         provider: &ProviderGateway,
     ) -> Result<Self, TtsError> {

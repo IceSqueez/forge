@@ -21,10 +21,7 @@ pub struct OpenAiEngine {
 }
 
 impl OpenAiEngine {
-    pub fn new(
-        credentials: OpenAiCredentials,
-        provider: &ProviderGateway,
-    ) -> Result<Self, TtsError> {
+    fn new(credentials: OpenAiCredentials, provider: &ProviderGateway) -> Result<Self, TtsError> {
         let id = EngineId(ENGINE_ID_OPENAI.into());
         let base_url = credentials.base_url.as_deref().unwrap_or(DEFAULT_BASE_URL);
         let link = provider

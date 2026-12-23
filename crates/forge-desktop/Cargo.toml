@@ -45,12 +45,7 @@ forge-paths = { path = "../forge-paths" }
 forge-storage-sqlite = { path = "../forge-storage-sqlite" }
 forge-tts-core = { path = "../forge-tts-core" }
 forge-transfer = { path = "../forge-transfer" }
-forge-tts-cloud = { path = "../forge-tts-cloud", features = [
-  "azure",
-  "elevenlabs",
-  "openai",
-  "polly",
-] }
+forge-tts-cloud = { path = "../forge-tts-cloud" }
 forge-tts-espeak = { path = "../forge-tts-espeak" }
 forge-tts-avspeech = { path = "../forge-tts-avspeech" }
 forge-tts-piper = { path = "../forge-tts-piper" }

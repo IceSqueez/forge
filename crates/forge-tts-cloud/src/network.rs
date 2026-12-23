@@ -6,17 +6,14 @@ use std::time::Duration;
 
 use forge_net::{
     CallClass, Gateway, GatewayBuildError, GatewayFailure, GatewayProfile, GatewayRequest,
-    GatewayResponse, GatewayTimings, RateLimiter, ResolvedTarget, ThrottleHintFamily,
+    GatewayResponse, RateLimiter, ResolvedTarget, ThrottleHintFamily,
 };
 
 use crate::policy::{RetryConfig, SynthesisRateLimiter};
 
 const NO_HINT_THROTTLE_WAIT: Duration = Duration::from_secs(1);
-#[cfg(any(test, feature = "azure", feature = "polly"))]
 const MAX_DNS_LABEL_LEN: usize = 63;
-#[cfg(any(test, feature = "providers"))]
 const LABEL_HYPHEN: char = '-';
-#[cfg(any(test, feature = "elevenlabs"))]
 const SEGMENT_UNDERSCORE: char = '_';
 
 pub(crate) const CLOUD_TTS_PROFILE: GatewayProfile = GatewayProfile::platform_api(
@@ -28,7 +25,6 @@ pub(crate) const CLOUD_TTS_PROFILE: GatewayProfile = GatewayProfile::platform_ap
 #[derive(Clone, Default)]
 pub struct CloudGateways {
     providers: Arc<Mutex<HashMap<&'static str, ProviderGateway>>>,
-    timings: GatewayTimings,
 }
 
 impl CloudGateways {
@@ -36,17 +32,10 @@ impl CloudGateways {
         Self::default()
     }
 
-    pub fn with_timings(timings: GatewayTimings) -> Self {
-        Self {
-            timings,
-            ..Self::default()
-        }
-    }
-
-    pub fn provider(&self, provider: &'static str) -> ProviderGateway {
+    pub(crate) fn provider(&self, provider: &'static str) -> ProviderGateway {
         lock(&self.providers)
             .entry(provider)
-            .or_insert_with(|| ProviderGateway::new(self.timings))
+            .or_insert_with(ProviderGateway::new)
             .clone()
     }
 }
@@ -65,7 +54,6 @@ impl fmt::Debug for CloudGateways {
 pub struct ProviderGateway {
     limiter: Arc<SynthesisRateLimiter>,
     bound: Arc<Mutex<Option<BoundGateway>>>,
-    timings: GatewayTimings,
 }
 
 struct BoundGateway {
@@ -74,15 +62,14 @@ struct BoundGateway {
 }
 
 impl ProviderGateway {
-    fn new(timings: GatewayTimings) -> Self {
+    fn new() -> Self {
         Self {
             limiter: Arc::new(SynthesisRateLimiter::new()),
             bound: Arc::new(Mutex::new(None)),
-            timings,
         }
     }
 
-    pub fn link(&self, base_url: &str) -> Result<ProviderLink, GatewayBuildError> {
+    pub(crate) fn link(&self, base_url: &str) -> Result<ProviderLink, GatewayBuildError> {
         let mut bound = lock(&self.bound);
         if let Some(current) = bound.as_ref().filter(|b| b.base_url == base_url) {
             return Ok(self.link_over(current.gateway.clone()));
@@ -90,7 +77,7 @@ impl ProviderGateway {
         let gateway = Gateway::new(
             base_url,
             Arc::clone(&self.limiter) as Arc<dyn RateLimiter>,
-            CLOUD_TTS_PROFILE.with_timings(self.timings),
+            CLOUD_TTS_PROFILE,
             None,
         )?;
         *bound = Some(BoundGateway {
@@ -109,28 +96,31 @@ impl ProviderGateway {
 }
 
 #[derive(Clone)]
-pub struct ProviderLink {
+pub(crate) struct ProviderLink {
     gateway: Gateway,
     limiter: Arc<SynthesisRateLimiter>,
 }
 
 impl ProviderLink {
-    pub async fn send(&self, request: GatewayRequest) -> Result<GatewayResponse, GatewayFailure> {
+    pub(crate) async fn send(
+        &self,
+        request: GatewayRequest,
+    ) -> Result<GatewayResponse, GatewayFailure> {
         self.gateway.send(request).await
     }
 
-    pub fn resolve_path(&self, path: &str) -> Result<ResolvedTarget, GatewayFailure> {
+    pub(crate) fn resolve_path(&self, path: &str) -> Result<ResolvedTarget, GatewayFailure> {
         self.gateway.resolve_path(path)
     }
 
-    pub fn catalog_budget(&self) -> Duration {
+    pub(crate) fn catalog_budget(&self) -> Duration {
         self.gateway
             .profile()
             .timings
             .total_budget(CallClass::Catalog)
     }
 
-    pub fn throttle_secs(&self, failure: &GatewayFailure) -> Option<u64> {
+    pub(crate) fn throttle_secs(&self, failure: &GatewayFailure) -> Option<u64> {
         match failure {
             GatewayFailure::RateLimited { retry_after, .. } => Some(ceil_secs(*retry_after)),
             GatewayFailure::BudgetExhausted { .. } => {
@@ -140,12 +130,11 @@ impl ProviderLink {
         }
     }
 
-    pub fn retry_config(&self) -> RetryConfig {
+    pub(crate) fn retry_config(&self) -> RetryConfig {
         RetryConfig::paced_by(Arc::clone(&self.limiter))
     }
 }
 
-#[cfg(any(test, feature = "elevenlabs"))]
 pub(crate) fn is_plain_path_segment(value: &str) -> bool {
     !value.is_empty()
         && value
@@ -153,7 +142,6 @@ pub(crate) fn is_plain_path_segment(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == LABEL_HYPHEN || c == SEGMENT_UNDERSCORE)
 }
 
-#[cfg(any(test, feature = "azure", feature = "polly"))]
 pub(crate) fn is_dns_label(value: &str) -> bool {
     value.len() <= MAX_DNS_LABEL_LEN
         && !value.starts_with(LABEL_HYPHEN)

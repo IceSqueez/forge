@@ -32,10 +32,7 @@ fn resolved_base_url(creds: &PollyCredentials) -> String {
 }
 
 impl PollyEngine {
-    pub fn new(
-        credentials: PollyCredentials,
-        provider: &ProviderGateway,
-    ) -> Result<Self, TtsError> {
+    fn new(credentials: PollyCredentials, provider: &ProviderGateway) -> Result<Self, TtsError> {
         let id = EngineId(ENGINE_ID_POLLY.into());
         if credentials.base_url.is_none() && !is_dns_label(&credentials.region) {
             return Err(TtsError::EngineUnavailable {

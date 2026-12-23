@@ -30,10 +30,7 @@ fn resolved_base_url(creds: &AzureCredentials) -> String {
 }
 
 impl AzureEngine {
-    pub fn new(
-        credentials: AzureCredentials,
-        provider: &ProviderGateway,
-    ) -> Result<Self, TtsError> {
+    fn new(credentials: AzureCredentials, provider: &ProviderGateway) -> Result<Self, TtsError> {
         let id = EngineId(ENGINE_ID_AZURE.into());
         if credentials.base_url.is_none() && !is_dns_label(&credentials.region) {
             return Err(TtsError::EngineUnavailable {

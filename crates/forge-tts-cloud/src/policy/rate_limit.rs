@@ -8,22 +8,22 @@ const SYNTHESIS_BURST: u32 = 10;
 const SYNTHESIS_REFILL_WINDOW: Duration = Duration::from_secs(1);
 const NON_DEBITING_WEIGHT: u32 = 0;
 
-pub struct SynthesisRateLimiter {
+pub(crate) struct SynthesisRateLimiter {
     bucket: TokenBucketRateLimiter,
 }
 
 impl SynthesisRateLimiter {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::new_at(runtime_now())
     }
 
-    pub fn new_at(now: Instant) -> Self {
+    fn new_at(now: Instant) -> Self {
         Self {
             bucket: TokenBucketRateLimiter::new_at(SYNTHESIS_BURST, SYNTHESIS_REFILL_WINDOW, now),
         }
     }
 
-    pub fn acquire_at(&self, now: Instant, weight: u32) -> RateLimitOutcome {
+    fn acquire_at(&self, now: Instant, weight: u32) -> RateLimitOutcome {
         match self.bucket.acquire_at(now, weight) {
             RateLimitOutcome::Throttled { wait_for } if wait_for > EXHAUSTED_THRESHOLD => {
                 RateLimitOutcome::Exhausted
@@ -32,15 +32,15 @@ impl SynthesisRateLimiter {
         }
     }
 
-    pub fn observe_remote_throttle_at(&self, now: Instant, retry_after: Duration) {
+    pub(crate) fn observe_remote_throttle_at(&self, now: Instant, retry_after: Duration) {
         self.bucket.observe_remote_throttle_at(now, retry_after);
     }
 
-    pub fn cooldown_remaining(&self) -> Duration {
+    pub(crate) fn cooldown_remaining(&self) -> Duration {
         self.cooldown_remaining_at(runtime_now())
     }
 
-    pub fn cooldown_remaining_at(&self, now: Instant) -> Duration {
+    fn cooldown_remaining_at(&self, now: Instant) -> Duration {
         match self.bucket.acquire_at(now, NON_DEBITING_WEIGHT) {
             RateLimitOutcome::Throttled { wait_for } => wait_for,
             RateLimitOutcome::Granted | RateLimitOutcome::Exhausted => Duration::ZERO,

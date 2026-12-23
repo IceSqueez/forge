@@ -10,14 +10,6 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-[features]
-default = []
-providers = []
-azure = ["providers", "dep:serde_json"]
-elevenlabs = ["providers", "dep:serde_json"]
-openai = ["providers", "dep:serde_json"]
-polly = ["providers", "dep:serde_json", "dep:hmac", "dep:sha2", "dep:time"]
-
 [dependencies]
 forge-speech-types = { path = "../forge-speech-types" }
 forge-tts-core = { path = "../forge-tts-core" }
@@ -29,13 +21,12 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true, features = ["time", "sync"] }
-serde_json = { workspace = true, optional = true }
-hmac = { workspace = true, optional = true }
-sha2 = { workspace = true, optional = true }
-time = { workspace = true, optional = true }
+serde_json = { workspace = true }
+hmac = { workspace = true }
+sha2 = { workspace = true }
+time = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
 reqwest = { workspace = true }
 wiremock = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

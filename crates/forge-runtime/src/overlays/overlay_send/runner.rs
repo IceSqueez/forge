@@ -193,3 +193,174 @@ fn supplied_content(config: &SubActionConfig) -> OverlayConfig {
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_events::test_support::NullPublisher;
+    use std::collections::BTreeSet;
+
+    use forge_types::{EventId, SubActionOutcome};
+
+    use super::*;
+    use crate::test_support::frozen_core_runtime;
+    use forge_types::Variant;
+
+    fn config(pairs: &[(&str, Variant)]) -> SubActionConfig {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect()
+    }
+
+    fn override_ms(cfg: &SubActionConfig) -> Result<Option<u64>, ConfigProblem> {
+        let mut targeted = cfg.clone();
+        targeted.insert(
+            OVERLAY_TARGET_KEY.to_owned(),
+            Variant::String("goal-box".to_owned()),
+        );
+        read_config(&targeted, &ArgStack::new()).map(|read| read.duration_ms)
+    }
+
+    #[test]
+    fn an_override_duration_inside_the_slider_range_becomes_milliseconds() {
+        for (held, expected) in [
+            (
+                Variant::Int(DURATION_MIN_SECS),
+                DURATION_MIN_SECS as u64 * 1_000,
+            ),
+            (Variant::Int(5), 5_000),
+            (
+                Variant::Int(DURATION_MAX_SECS),
+                DURATION_MAX_SECS as u64 * 1_000,
+            ),
+            (Variant::String("5".to_owned()), 5_000),
+        ] {
+            let cfg = config(&[(DURATION_KEY, held.clone())]);
+            assert_eq!(override_ms(&cfg), Ok(Some(expected)), "{held:?}");
+        }
+    }
+
+    #[test]
+    fn an_unset_override_leaves_the_overlay_its_own_duration() {
+        for cfg in [
+            SubActionConfig::new(),
+            config(&[(DURATION_KEY, Variant::String(String::new()))]),
+        ] {
+            assert_eq!(override_ms(&cfg), Ok(None), "{cfg:?}");
+        }
+    }
+
+    #[test]
+    fn an_override_switched_off_by_an_older_editor_leaves_the_overlay_its_own_duration() {
+        let cfg = config(&[(DURATION_KEY, Variant::Bool(false))]);
+
+        assert_eq!(override_ms(&cfg), Ok(None));
+    }
+
+    #[test]
+    fn an_override_duration_outside_the_slider_range_is_a_config_problem() {
+        for held in [DURATION_MIN_SECS - 1, DURATION_MAX_SECS + 1, i64::MAX] {
+            let cfg = config(&[(DURATION_KEY, Variant::Int(held))]);
+            assert_eq!(
+                override_ms(&cfg).unwrap_err(),
+                ConfigProblem::field(
+                    DURATION_KEY,
+                    forge_registry::ConfigReason::OutOfRange(ValueBounds::between(
+                        DURATION_MIN_SECS,
+                        DURATION_MAX_SECS
+                    ))
+                ),
+                "{held}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_runners_own_fields_are_never_offered_to_the_overlay_as_content() {
+        let cfg = config(&[
+            (OVERLAY_TARGET_KEY, Variant::String("goal-box".to_owned())),
+            (DURATION_KEY, Variant::Int(5)),
+            (WAIT_KEY, Variant::Bool(true)),
+            ("value", Variant::String("42".to_owned())),
+            ("target", Variant::Int(100)),
+        ]);
+
+        let supplied = supplied_content(&cfg);
+
+        assert_eq!(
+            supplied.keys().cloned().collect::<BTreeSet<String>>(),
+            BTreeSet::from(["value".to_owned(), "target".to_owned()]),
+            "the step's own selector or timer reached the overlay as a content field"
+        );
+        assert_eq!(
+            supplied.get("target"),
+            Some(&Variant::Int(100)),
+            "a content candidate must reach the funnel with the value the step holds"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_step_that_cannot_reach_an_overlay_fails_rather_than_reporting_success() {
+        let (runtime, _backend) = frozen_core_runtime().await;
+        let runner = runtime
+            .sub_action_registry
+            .get(OVERLAY_SEND_KIND_ID)
+            .unwrap();
+        let stack = ArgStack::new();
+
+        for (cfg, label) in [
+            (
+                SubActionConfig::new(),
+                "a step saved before an overlay was picked",
+            ),
+            (
+                config(&[(OVERLAY_TARGET_KEY, Variant::String(String::new()))]),
+                "an overlay selection cleared back to nothing",
+            ),
+            (
+                config(&[(OVERLAY_TARGET_KEY, Variant::String("   ".to_owned()))]),
+                "an overlay selection holding only blank space",
+            ),
+            (
+                config(&[(OVERLAY_TARGET_KEY, Variant::String("goal-box".to_owned()))]),
+                "an overlay that is not stored",
+            ),
+        ] {
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+
+            let (telemetry, _) = runner.execute(&cfg, &ctx).await;
+
+            assert!(
+                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
+                "{label} produced {:?}, so the run history shows a delivery that never happened",
+                telemetry.outcome
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_step_card_names_the_overlay_the_step_sends_to() {
+        let (runtime, _backend) = frozen_core_runtime().await;
+        let runner = runtime
+            .sub_action_registry
+            .get(OVERLAY_SEND_KIND_ID)
+            .unwrap();
+
+        for (cfg, expected) in [
+            (
+                config(&[(OVERLAY_TARGET_KEY, Variant::String("chat-b".to_owned()))]),
+                "chat-b",
+            ),
+            (SubActionConfig::new(), ""),
+        ] {
+            assert_eq!(
+                runner.card_detail(&cfg),
+                Some(StepCardDetail::OptionLabel {
+                    options_key: OVERLAY_OPTIONS_KEY,
+                    value: expected.to_owned(),
+                }),
+                "{cfg:?}"
+            );
+        }
+    }
+}

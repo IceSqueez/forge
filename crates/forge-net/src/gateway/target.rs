@@ -3,7 +3,9 @@ use thiserror::Error;
 
 use super::failure::{GatewayFailure, InvalidRequest};
 use super::profile::GatewayProfile;
-use crate::address_guard::{HostRejection, ensure_public_ip_literal, is_loopback_host};
+use crate::address_guard::{
+    HostRejection, ensure_public_ip_literal, is_local_host_literal, is_loopback_host,
+};
 
 const HTTPS: &str = "https";
 const HTTP: &str = "http";
@@ -108,4 +110,13 @@ pub(crate) fn check_hop(url: &Url, profile: &GatewayProfile) -> Result<(), Gatew
         ensure_public_ip_literal(host).map_err(GatewayFailure::AddressRefused)?;
     }
     Ok(())
+}
+
+pub(crate) fn downgrades_to_plain_http(from: &Url, to: &Url) -> bool {
+    from.scheme() == HTTPS && to.scheme() == HTTP
+}
+
+pub(crate) fn enters_local_network(from: &Url, to: &Url) -> bool {
+    let is_local = |url: &Url| url.host_str().is_some_and(is_local_host_literal);
+    is_local(to) && !is_local(from)
 }

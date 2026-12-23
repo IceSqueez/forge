@@ -44,7 +44,7 @@ pub use streaming::{StreamFailure, StreamedResponse};
 pub use target::GatewayBuildError;
 pub use timings::GatewayTimings;
 
-use crate::address_guard::{PublicAddressResolver, host_rejection_cause};
+use crate::address_guard::{HostRejection, PublicAddressResolver, host_rejection_cause};
 use crate::body_read::{BodySource, CappedReadError, TruncatedBody, read_capped, read_truncated};
 use crate::rate_limit::{
     RateLimitUsage, RateLimiter, acquire_or_wait_within, acquire_without_wait,
@@ -435,6 +435,14 @@ impl Gateway {
             }
             _ => redirect_refused(RedirectRefusal::UnsupportedScheme),
         })?;
+        if target::enters_local_network(&hop.url, &url) {
+            return Err(GatewayFailure::AddressRefused(
+                HostRejection::PrivateOrSpecial,
+            ));
+        }
+        if target::downgrades_to_plain_http(&hop.url, &url) {
+            return Err(redirect_refused(RedirectRefusal::UnsupportedScheme));
+        }
         let same_origin = url.origin() == hop.url.origin();
         Ok(Some(Hop {
             url,

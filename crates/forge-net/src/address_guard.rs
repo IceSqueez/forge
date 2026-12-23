@@ -111,6 +111,13 @@ pub fn is_loopback_host(host: &str) -> bool {
         .is_ok_and(|ip| ip.is_loopback())
 }
 
+pub(crate) fn is_local_host_literal(host: &str) -> bool {
+    is_loopback_host(host)
+        || unbracket(host)
+            .parse::<IpAddr>()
+            .is_ok_and(is_private_or_special)
+}
+
 pub fn ensure_public_ip_literal(host: &str) -> Result<(), HostRejection> {
     if host.is_empty() {
         return Err(HostRejection::Unresolvable);

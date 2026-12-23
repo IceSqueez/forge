@@ -13,7 +13,6 @@ msg-speak-engine_rate_limited = Рушій озвучення переванта
 }.
 msg-speak-voice_not_recognized = Рушій озвучення не знає голосу { $voice }.
 msg-speak-network_failed = Не вдалося зв'язатися з рушієм озвучення через мережу.
-msg-speak-ssml_unsupported = Рушій озвучення { $engine } не підтримує SSML.
 msg-speak-engine_io_failed = Рушій озвучення не зміг прочитати чи записати свої дані.
 msg-speak-quota_exhausted = Рушій озвучення { $engine } вичерпав ліміт.
 msg-speak-synthesis_failed = Рушій озвучення { $engine } не зміг озвучити це повідомлення.

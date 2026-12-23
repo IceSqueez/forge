@@ -35,17 +35,6 @@ fn speech_body(text: &str, text_type: &str, voice_id: &str) -> String {
 }
 
 pub(super) fn build_polly_body(req: &SynthesisRequest) -> String {
-    if req.text.is_ssml() {
-        if req.rate_multiplier != 1.0 || req.pitch_semitones.abs() > f32::EPSILON {
-            tracing::debug!(
-                rate_multiplier = req.rate_multiplier,
-                pitch_semitones = req.pitch_semitones,
-                "Polly SSML is sent as written; rate and pitch are ignored"
-            );
-        }
-        return speech_body(&req.text, "ssml", &req.voice_id.0);
-    }
-
     if req.pitch_semitones.abs() > f32::EPSILON {
         tracing::debug!(
             pitch_semitones = req.pitch_semitones,

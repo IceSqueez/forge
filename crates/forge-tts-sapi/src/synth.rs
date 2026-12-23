@@ -54,12 +54,8 @@ pub(crate) fn wrap_with_pitch_prosody(text: &str, pitch_pct: i32, language: &str
 pub(crate) fn prepare_speak_text(
     text: &str,
     pitch_semitones: f32,
-    is_ssml: bool,
     ssml_language: Option<&str>,
 ) -> SpeakText {
-    if is_ssml {
-        return SpeakText::Ssml(text.to_owned());
-    }
     let pitch_pct = pitch_pct_from_semitones(pitch_semitones);
     if pitch_pct == 0 {
         return SpeakText::Plain(text.to_owned());

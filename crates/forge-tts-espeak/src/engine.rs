@@ -77,7 +77,6 @@ impl TtsEngine for EspeakEngine {
                 text: &request.text,
                 rate_wpm,
                 pitch_0_99,
-                ssml: request.text.is_ssml(),
             },
         )
         .await

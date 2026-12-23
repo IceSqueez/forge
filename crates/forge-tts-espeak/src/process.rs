@@ -21,7 +21,6 @@ pub(crate) struct SynthesisInvocation<'a> {
     pub(crate) text: &'a str,
     pub(crate) rate_wpm: u32,
     pub(crate) pitch_0_99: u32,
-    pub ssml: bool,
 }
 
 fn timeout_error(timeout: Duration) -> EspeakError {
@@ -116,9 +115,6 @@ pub(crate) async fn run_synthesis_via(
     if invocation.pitch_0_99 != DEFAULT_PITCH {
         args.push("-p".into());
         args.push(invocation.pitch_0_99.to_string().into());
-    }
-    if invocation.ssml {
-        args.push("-m".into());
     }
 
     let mut child = tokio::process::Command::new(binary)

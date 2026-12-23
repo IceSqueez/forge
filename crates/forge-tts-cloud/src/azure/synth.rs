@@ -15,7 +15,6 @@ pub(crate) const SUBSCRIPTION_KEY_HEADER: &str = "Ocp-Apim-Subscription-Key";
 pub(crate) const VOICES_LIST_PATH: &str = "/cognitiveservices/voices/list";
 pub(crate) const INVALID_API_KEY: &str = "invalid API key";
 const QUOTA_MARKERS: &[&str] = &["quota", "characters"];
-const SPEAK_ELEMENT_OPEN: &str = "<speak";
 const FALLBACK_LOCALE: &str = "en-US";
 const LOCALE_PARTS: usize = 2;
 const SYNTHESIS_PATH: &str = "/cognitiveservices/v1";
@@ -32,20 +31,6 @@ fn format_signed_percent(val: i32) -> String {
 }
 
 fn build_ssml(req: &SynthesisRequest) -> String {
-    if req.text.is_ssml() {
-        if req.rate_multiplier != 1.0 || req.pitch_semitones.abs() > f32::EPSILON {
-            tracing::debug!(
-                rate_multiplier = req.rate_multiplier,
-                pitch_semitones = req.pitch_semitones,
-                "Azure SSML is sent as written; rate and pitch are ignored"
-            );
-        }
-        if req.text.contains(SPEAK_ELEMENT_OPEN) {
-            return req.text.to_string();
-        }
-        return speak_document(&req.voice_id.0, &req.text);
-    }
-
     let escaped = xml_escape(&req.text);
 
     let rate_pct = ((req.rate_multiplier - 1.0) * 100.0).clamp(-50.0, 200.0);

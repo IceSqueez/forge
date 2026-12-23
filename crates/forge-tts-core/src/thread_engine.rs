@@ -14,17 +14,10 @@ const THREAD_STOPPED_DETAIL: &str = "engine worker thread stopped";
 
 type SynthesisOutcome = Result<PcmBuffer, TtsError>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SsmlInput {
-    Accepted,
-    Refused,
-}
-
 #[derive(Debug, Clone)]
 pub struct ThreadEngineSpec {
     pub engine_id: EngineId,
     pub thread_name: &'static str,
-    pub ssml_input: SsmlInput,
     pub synthesis_budget: Duration,
 }
 
@@ -49,7 +42,6 @@ struct QueuedSynthesis {
 
 pub struct ThreadEngine {
     id: EngineId,
-    ssml_input: SsmlInput,
     synthesis_budget: Duration,
     voice_catalog: Vec<TtsVoice>,
     queued: mpsc::Sender<QueuedSynthesis>,
@@ -71,7 +63,6 @@ impl ThreadEngine {
         let ThreadEngineSpec {
             engine_id,
             thread_name,
-            ssml_input,
             synthesis_budget,
         } = spec;
         let (queued, received) = mpsc::channel(QUEUED_REQUEST_LIMIT);
@@ -94,7 +85,6 @@ impl ThreadEngine {
         let voice_catalog = opened_rx.recv().map_err(|_| thread_stopped(&engine_id))??;
         Ok(Self {
             id: engine_id,
-            ssml_input,
             synthesis_budget,
             voice_catalog,
             queued,
@@ -167,11 +157,6 @@ impl TtsEngine for ThreadEngine {
     }
 
     async fn synthesize(&self, request: SynthesisRequest) -> Result<PcmBuffer, TtsError> {
-        if self.ssml_input == SsmlInput::Refused && request.text.is_ssml() {
-            return Err(TtsError::SsmlUnsupported {
-                id: self.id.clone(),
-            });
-        }
         if !self
             .voice_catalog
             .iter()

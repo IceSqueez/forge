@@ -65,12 +65,6 @@ impl TtsEngine for OpenAiEngine {
     }
 
     async fn synthesize(&self, request: SynthesisRequest) -> Result<PcmBuffer, TtsError> {
-        if request.text.is_ssml() {
-            return Err(TtsError::SsmlUnsupported {
-                id: self.id.clone(),
-            });
-        }
-
         let link = self.link.clone();
         let api_key = self.credentials.api_key.clone();
         let cfg = self.retry_cfg.clone();

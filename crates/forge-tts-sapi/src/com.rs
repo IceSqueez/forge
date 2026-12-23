@@ -211,12 +211,7 @@ pub(crate) fn synthesize_on_sta(
     unsafe { voice.SetVolume(FULL_VOLUME) }
         .map_err(SapiError::synthesis_call("ISpVoice::SetVolume"))?;
 
-    let speak_text = synth::prepare_speak_text(
-        &req.text,
-        req.pitch_semitones,
-        req.text.is_ssml(),
-        entry.ssml_language,
-    );
+    let speak_text = synth::prepare_speak_text(&req.text, req.pitch_semitones, entry.ssml_language);
 
     synth::capture_pcm(voice, &speak_text, watch)
 }

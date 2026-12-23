@@ -1,7 +1,7 @@
 use forge_speech_types::EngineId;
 use forge_tts_core::{
-    ENGINE_ID_SAPI, ENGINE_SYNTHESIS_BUDGET, EngineClass, SsmlInput, ThreadEngine,
-    ThreadEngineSpec, TtsEngine, TtsEngineFactory, TtsError,
+    ENGINE_ID_SAPI, ENGINE_SYNTHESIS_BUDGET, EngineClass, ThreadEngine, ThreadEngineSpec,
+    TtsEngine, TtsEngineFactory, TtsError,
 };
 
 use crate::com::{open_sta_worker, synthesize_on_sta};
@@ -24,7 +24,6 @@ impl TtsEngineFactory for SapiEngineFactory {
         let spec = ThreadEngineSpec {
             engine_id: engine_id.clone(),
             thread_name: STA_THREAD_NAME,
-            ssml_input: SsmlInput::Accepted,
             synthesis_budget: ENGINE_SYNTHESIS_BUDGET,
         };
         let engine = ThreadEngine::spawn(

@@ -28,7 +28,6 @@ const ENGINE_RATE_LIMITED: MessageCode = MessageCode::from_static(NAMESPACE, "en
 const VOICE_NOT_RECOGNIZED: MessageCode =
     MessageCode::from_static(NAMESPACE, "voice_not_recognized");
 const NETWORK_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "network_failed");
-const SSML_UNSUPPORTED: MessageCode = MessageCode::from_static(NAMESPACE, "ssml_unsupported");
 const ENGINE_IO_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "engine_io_failed");
 const QUOTA_EXHAUSTED: MessageCode = MessageCode::from_static(NAMESPACE, "quota_exhausted");
 const SYNTHESIS_FAILED: MessageCode = MessageCode::from_static(NAMESPACE, "synthesis_failed");
@@ -84,7 +83,6 @@ pub const SPEAK_MESSAGES: MessageCatalog = MessageCatalog {
         ENGINE_RATE_LIMITED,
         VOICE_NOT_RECOGNIZED,
         NETWORK_FAILED,
-        SSML_UNSUPPORTED,
         ENGINE_IO_FAILED,
         QUOTA_EXHAUSTED,
         SYNTHESIS_FAILED,
@@ -158,7 +156,6 @@ pub fn tts_failure(error: &TtsError) -> MessageRef {
         }
         TtsError::InvalidVoice { id } => voice_not_recognized(id),
         TtsError::NetworkFailed(detail) => with_detail(MessageRef::new(NETWORK_FAILED), detail),
-        TtsError::SsmlUnsupported { id } => engine_arg(MessageRef::new(SSML_UNSUPPORTED), id),
         TtsError::Io(source) => with_detail(MessageRef::new(ENGINE_IO_FAILED), &source.to_string()),
         TtsError::QuotaExceeded { id, detail } => {
             with_detail(engine_arg(MessageRef::new(QUOTA_EXHAUSTED), id), detail)

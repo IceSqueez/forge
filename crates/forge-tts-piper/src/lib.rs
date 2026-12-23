@@ -234,11 +234,6 @@ impl TtsEngine for PiperEngine {
     }
 
     async fn synthesize(&self, request: SynthesisRequest) -> Result<PcmBuffer, TtsError> {
-        if request.text.is_ssml() {
-            return Err(TtsError::SsmlUnsupported {
-                id: piper_engine_id(),
-            });
-        }
         let entry = self
             .catalog()
             .await?

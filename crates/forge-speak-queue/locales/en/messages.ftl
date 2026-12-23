@@ -11,7 +11,6 @@ msg-speak-engine_rate_limited = The speech engine is busy. Try again in { $secon
 }.
 msg-speak-voice_not_recognized = The speech engine does not know the voice { $voice }.
 msg-speak-network_failed = The speech engine could not be reached over the network.
-msg-speak-ssml_unsupported = The speech engine { $engine } does not support SSML.
 msg-speak-engine_io_failed = The speech engine failed to read or write its data.
 msg-speak-quota_exhausted = The speech engine { $engine } has run out of quota.
 msg-speak-synthesis_failed = The speech engine { $engine } could not speak this message.

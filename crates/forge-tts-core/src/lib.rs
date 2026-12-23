@@ -8,9 +8,7 @@ mod ssml;
 mod thread_engine;
 
 pub use ssml::xml_escape;
-pub use thread_engine::{
-    ABANDON_POLL_INTERVAL, AbandonWatch, SsmlInput, ThreadEngine, ThreadEngineSpec,
-};
+pub use thread_engine::{ABANDON_POLL_INTERVAL, AbandonWatch, ThreadEngine, ThreadEngineSpec};
 
 pub const SEMITONES_PER_OCTAVE: f32 = 12.0;
 
@@ -44,42 +42,19 @@ pub fn engine_display_name(id: &str) -> &str {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpeechText {
-    Plain(String),
-    Ssml(String),
-}
+pub struct SpeechText(String);
 
 impl SpeechText {
     pub fn plain(text: String) -> Self {
-        Self::Plain(text)
-    }
-
-    pub fn ssml(markup: String) -> Self {
-        Self::Ssml(markup)
-    }
-
-    pub fn new(text: String, is_ssml: bool) -> Self {
-        if is_ssml {
-            Self::ssml(text)
-        } else {
-            Self::plain(text)
-        }
-    }
-
-    pub fn is_ssml(&self) -> bool {
-        matches!(self, Self::Ssml(_))
+        Self(text)
     }
 
     pub fn as_str(&self) -> &str {
-        match self {
-            Self::Plain(text) | Self::Ssml(text) => text,
-        }
+        &self.0
     }
 
     pub fn into_string(self) -> String {
-        match self {
-            Self::Plain(text) | Self::Ssml(text) => text,
-        }
+        self.0
     }
 }
 
@@ -169,9 +144,6 @@ pub enum TtsError {
 
     #[error("network failure: {0}")]
     NetworkFailed(String),
-
-    #[error("SSML is not supported by engine {id:?}")]
-    SsmlUnsupported { id: EngineId },
 
     #[error("engine I/O: {0}")]
     Io(#[from] std::io::Error),

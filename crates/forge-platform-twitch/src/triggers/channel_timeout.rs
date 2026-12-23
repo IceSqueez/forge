@@ -2,7 +2,7 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
-use forge_registry::{ActorRole, TriggerCategory, TriggerVariables};
+use forge_registry::{ActorRole, EventRole, TriggerCategory, TriggerVariables};
 use forge_types::{DeclaredVariable, TriggerConfig, Variant, VariantKind};
 
 use super::payload_read::{self, twitch_actor};
@@ -64,6 +64,7 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     kind: event_kinds::CHANNEL_BAN,
     variables,
     matches,
+    event_role: Some(EventRole::RestrictionChange),
     ..TwitchTriggerSpec::BASE
 };
 

@@ -3,8 +3,8 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::{DeliveryLane, Event};
 use forge_registry::{
-    ChatTriggerFamily, FIRST_CHATTERS_ONLY, FormField, TriggerCategory, TriggerVariables,
-    admits_chatter, chat_message_condition, first_chatters_only_field,
+    ChatTriggerFamily, EventRole, FIRST_CHATTERS_ONLY, FormField, TriggerCategory,
+    TriggerVariables, admits_chatter, chat_message_condition, first_chatters_only_field,
 };
 use forge_types::{TriggerConfig, UserText, Variant};
 
@@ -45,6 +45,7 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     condition_display,
     chat_family: Some(ChatTriggerFamily::Message),
     lane: DeliveryLane::Bulk,
+    event_role: Some(EventRole::ChatMessage),
     ..TwitchTriggerSpec::BASE
 };
 

@@ -3,7 +3,7 @@ use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
 use forge_events::Event;
 use forge_registry::{
-    COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily, FormField,
+    COMMAND_CASE_SENSITIVE_KEY, COMMAND_PHRASE_KEY, ChatTriggerFamily, EventRole, FormField,
     SubActionConfigExt, TriggerCategory, TriggerVariables, command_phrase_matches,
 };
 use forge_types::{TriggerConfig, UserText, Variant};
@@ -75,6 +75,7 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     config_fields,
     condition_display,
     chat_family: Some(ChatTriggerFamily::Command),
+    event_role: Some(EventRole::ChatMessage),
     ..TwitchTriggerSpec::BASE
 };
 

@@ -1,5 +1,5 @@
 use forge_events::{DeliveryLane, Event, EventSource};
-use forge_registry::ChatEventKind;
+use forge_registry::{ChatEventKind, EventRole};
 use forge_registry::{
     ChatTriggerFamily, ConfigProblem, EventFilter, FormField, KindPlatformContract,
     TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerVariables, any_condition,
@@ -28,6 +28,7 @@ pub(super) struct TwitchTriggerSpec {
     pub check_config: fn(&TriggerConfig) -> Result<(), ConfigProblem>,
     pub chat_family: Option<ChatTriggerFamily>,
     pub chat_event: Option<ChatEventKind>,
+    pub event_role: Option<EventRole>,
     pub lane: DeliveryLane,
     pub follow_moment: fn(&Event) -> Option<OffsetDateTime>,
 }
@@ -77,6 +78,7 @@ impl TwitchTriggerSpec {
         check_config: valid_config,
         chat_family: None,
         chat_event: None,
+        event_role: None,
         lane: DeliveryLane::Priority,
         follow_moment: no_follow_moment,
     };
@@ -146,6 +148,10 @@ impl TriggerKindDescriptor for TwitchTriggerSpec {
 
     fn chat_event(&self) -> Option<ChatEventKind> {
         self.chat_event
+    }
+
+    fn event_role(&self) -> Option<EventRole> {
+        self.event_role
     }
 
     fn chat_trigger_family(&self) -> Option<ChatTriggerFamily> {

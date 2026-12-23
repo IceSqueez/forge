@@ -1,7 +1,7 @@
 use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::event_kinds;
 use crate::vocabulary::trigger_ids;
-use forge_registry::{ActorRole, TriggerCategory, TriggerVariables};
+use forge_registry::{ActorRole, EventRole, TriggerCategory, TriggerVariables};
 
 use super::payload_read::{self, twitch_actor};
 
@@ -28,6 +28,7 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     icon: "check",
     kind: event_kinds::CHANNEL_UNBAN,
     variables,
+    event_role: Some(EventRole::RestrictionChange),
     ..TwitchTriggerSpec::BASE
 };
 

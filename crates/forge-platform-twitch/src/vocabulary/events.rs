@@ -7,7 +7,7 @@ pub mod parties;
 pub mod rewards;
 pub mod support;
 
-use forge_events::TypedEvent;
+use forge_events::{EventSeverity, TypedEvent};
 use forge_types::PlatformId;
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +85,12 @@ pub struct SenderFallback {
 
 impl TypedEvent for SenderFallback {
     const KIND: &'static str = event_kinds::SENDER_FALLBACK;
+
+    fn severity(&self) -> EventSeverity {
+        match self.level {
+            FallbackLevel::Warning => EventSeverity::Warning,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

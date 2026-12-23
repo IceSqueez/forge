@@ -1,3 +1,5 @@
+use forge_platform_core::{RestrictionChange, RestrictionTerm, parse_timestamp};
+
 use super::*;
 
 impl ChatSession {
@@ -11,6 +13,14 @@ impl ChatSession {
 
         debug!(is_permanent, "ban event received");
 
+        let ends_at = event_data
+            .get("ends_at")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let restriction = RestrictionChange {
+            viewer_id: user.id.clone(),
+            term: ban_term(is_permanent, ends_at.as_deref()),
+        };
         let removal = ChatModerationAction::RemoveUser {
             user_id: (!user.id.is_empty()).then(|| user.id.clone()),
             user_name: user.display_name.clone(),
@@ -20,20 +30,16 @@ impl ChatSession {
                 UserRemoval::Timeout
             },
         };
-        self.publish_with_moderation(
-            UserBanned {
-                user,
-                moderator: wire_user(event_data, &MODERATOR_KEYS),
-                reason: wire_text(event_data, "reason"),
-                banned_at: wire_text(event_data, "banned_at"),
-                ends_at: event_data
-                    .get("ends_at")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned),
-                is_permanent,
-            },
-            removal,
-        );
+        let mut event = twitch_event(UserBanned {
+            user,
+            moderator: wire_user(event_data, &MODERATOR_KEYS),
+            reason: wire_text(event_data, "reason"),
+            banned_at: wire_text(event_data, "banned_at"),
+            ends_at,
+            is_permanent,
+        });
+        attach_moderation_payload(&mut event.payload, removal);
+        self.publish_restriction_change(event, &restriction);
     }
 
     pub(in crate::chat) fn publish_unban_event(
@@ -45,10 +51,22 @@ impl ChatSession {
 
         debug!("unban event received");
 
-        self.publish_typed(UserUnbanned {
+        let restriction = RestrictionChange {
+            viewer_id: user.id.clone(),
+            term: RestrictionTerm::Lifted,
+        };
+        let event = twitch_event(UserUnbanned {
             user,
             moderator: wire_user(event_data, &MODERATOR_KEYS),
         });
+        self.publish_restriction_change(event, &restriction);
+    }
+
+    fn publish_restriction_change(&self, mut event: Event, restriction: &RestrictionChange) {
+        if !restriction.viewer_id.is_empty() {
+            restriction.attach(&mut event.payload);
+        }
+        self.config.bus.publish(event);
     }
 
     pub(in crate::chat) fn publish_moderator_add_event(
@@ -246,4 +264,15 @@ impl ChatSession {
             chat_rules_cited: wire_list(event_data, "chat_rules_cited"),
         });
     }
+}
+
+fn ban_term(is_permanent: bool, ends_at: Option<&str>) -> RestrictionTerm {
+    if is_permanent {
+        return RestrictionTerm::Permanent;
+    }
+    ends_at
+        .and_then(parse_timestamp)
+        .map_or(RestrictionTerm::Unknown, |ends_at| RestrictionTerm::Until {
+            ends_at,
+        })
 }

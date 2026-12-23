@@ -2,11 +2,11 @@ use super::spec::TwitchTriggerSpec;
 use crate::vocabulary::trigger_ids;
 use crate::vocabulary::{event_kinds, messages};
 use forge_events::Event;
-use forge_registry::ChatEventKind;
 use forge_registry::{
     CanonicalCount, CanonicalVariable, FormField, SubActionConfigExt, TriggerCategory,
     TriggerVariables,
 };
+use forge_registry::{ChatEventKind, EventRole};
 use forge_types::{TriggerConfig, UserText, Variant};
 
 use super::chat_arg_stack::base_chat_variables;
@@ -103,6 +103,7 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     config_fields,
     condition_display,
     chat_event: Some(ChatEventKind::Cheer),
+    event_role: Some(EventRole::ChatMessage),
     ..TwitchTriggerSpec::BASE
 };
 

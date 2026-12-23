@@ -132,6 +132,7 @@ impl LocalCallbackDriver {
                 continue;
             }
             let result = process_request(&request, &self.state);
+            let ends_wait = result.is_ok() || carries_state(&request, &self.state);
             let text = page_text(&request);
             let (status, body) = match &result {
                 Ok(_) => (OK, callback_page(text.success_heading, text.success_detail)),
@@ -142,6 +143,10 @@ impl LocalCallbackDriver {
             };
             if let Err(error) = write_response(&mut socket, status, &body).await {
                 tracing::debug!(%error, "callback response could not be written to the browser");
+            }
+            if !ends_wait {
+                tracing::debug!("callback request without the expected state ignored");
+                continue;
             }
             return result.map(|code| CallbackCode {
                 code: Secret::new(code),
@@ -197,7 +202,13 @@ async fn read_request(socket: &mut TcpStream) -> Result<String, PlatformError> {
         })
 }
 
-fn process_request(request: &str, expected_state: &str) -> Result<String, PlatformError> {
+struct CallbackParams {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+fn parse_callback(request: &str) -> Result<CallbackParams, PlatformError> {
     let request_line = request.lines().next().ok_or_else(|| PlatformError::Auth {
         reason: "empty callback request".into(),
     })?;
@@ -219,29 +230,34 @@ fn process_request(request: &str, expected_state: &str) -> Result<String, Platfo
         });
     }
 
-    let mut code = None;
-    let mut returned_state = None;
-    let mut error = None;
+    let mut params = CallbackParams {
+        code: None,
+        state: None,
+        error: None,
+    };
     for pair in query.split('&') {
         let Some((key, raw_value)) = pair.split_once('=') else {
             continue;
         };
         let value = percent_decode(raw_value);
         match key {
-            "code" => code = Some(value),
-            "state" => returned_state = Some(value),
-            "error" => error = Some(value),
+            "code" => params.code = Some(value),
+            "state" => params.state = Some(value),
+            "error" => params.error = Some(value),
             _ => {}
         }
     }
+    Ok(params)
+}
 
-    if let Some(err) = error {
-        return Err(PlatformError::Auth {
-            reason: format!("authorization denied: {err}"),
-        });
-    }
+fn carries_state(request: &str, expected_state: &str) -> bool {
+    parse_callback(request).is_ok_and(|params| params.state.as_deref() == Some(expected_state))
+}
 
-    let returned_state = returned_state.ok_or_else(|| PlatformError::Auth {
+fn process_request(request: &str, expected_state: &str) -> Result<String, PlatformError> {
+    let params = parse_callback(request)?;
+
+    let returned_state = params.state.ok_or_else(|| PlatformError::Auth {
         reason: "state parameter missing from callback".into(),
     })?;
     if returned_state != expected_state {
@@ -250,7 +266,13 @@ fn process_request(request: &str, expected_state: &str) -> Result<String, Platfo
         });
     }
 
-    code.ok_or_else(|| PlatformError::Auth {
+    if let Some(err) = params.error {
+        return Err(PlatformError::Auth {
+            reason: format!("authorization denied: {err}"),
+        });
+    }
+
+    params.code.ok_or_else(|| PlatformError::Auth {
         reason: "code parameter missing from callback".into(),
     })
 }

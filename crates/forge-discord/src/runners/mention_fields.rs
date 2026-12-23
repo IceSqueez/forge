@@ -5,6 +5,12 @@ use forge_types::ArgStack;
 use crate::mention::MentionPolicy;
 use crate::vocabulary::config_keys;
 
+pub(super) const ALLOW_USER_PINGS: ToggleField = ToggleField {
+    key: config_keys::ALLOW_USER_PINGS,
+    label: "Allow user pings",
+    default: MentionPolicy::DEFAULT.allow_users,
+};
+
 pub(super) const ALLOW_ROLE_PINGS: ToggleField = ToggleField {
     key: config_keys::ALLOW_ROLE_PINGS,
     label: "Allow role pings",
@@ -22,6 +28,7 @@ pub(super) fn read_mention_policy(
     args: &ArgStack,
 ) -> Result<MentionPolicy, ConfigProblem> {
     Ok(MentionPolicy {
+        allow_users: ALLOW_USER_PINGS.read(config, args)?,
         allow_roles: ALLOW_ROLE_PINGS.read(config, args)?,
         allow_everyone: ALLOW_EVERYONE_PINGS.read(config, args)?,
     })

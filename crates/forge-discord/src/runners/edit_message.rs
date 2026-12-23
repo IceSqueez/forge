@@ -9,7 +9,9 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionTelemetry};
 
 use super::fields::{MESSAGE_ID, WEBHOOK, optional_text, present};
-use super::mention_fields::{ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, read_mention_policy};
+use super::mention_fields::{
+    ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, ALLOW_USER_PINGS, read_mention_policy,
+};
 use super::step_failure;
 use crate::mention::MentionPolicy;
 use crate::sink::DiscordSink;
@@ -21,6 +23,7 @@ const CONFIG: ConfigSpec = ConfigSpec::new(&[
     &WEBHOOK,
     &MESSAGE_ID,
     &CONTENT,
+    &ALLOW_USER_PINGS,
     &ALLOW_ROLE_PINGS,
     &ALLOW_EVERYONE_PINGS,
 ]);

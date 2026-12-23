@@ -6,6 +6,7 @@ const PARSE_EVERYONE: &str = "everyone";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MentionPolicy {
+    pub allow_users: bool,
     pub allow_roles: bool,
     pub allow_everyone: bool,
 }
@@ -18,12 +19,16 @@ impl Default for MentionPolicy {
 
 impl MentionPolicy {
     pub const DEFAULT: Self = Self {
-        allow_roles: true,
+        allow_users: false,
+        allow_roles: false,
         allow_everyone: false,
     };
 
     pub(crate) fn to_wire(self) -> Value {
-        let mut parse = vec![PARSE_USERS];
+        let mut parse = Vec::new();
+        if self.allow_users {
+            parse.push(PARSE_USERS);
+        }
         if self.allow_roles {
             parse.push(PARSE_ROLES);
         }

@@ -3859,6 +3859,7 @@ config_form_duration_unit_hours = hours
 config_form_duration_unit_days = days
 field_label_allow_everyone_pings = Allow @everyone / @here
 field_label_allow_role_pings = Allow role pings
+field_label_allow_user_pings = Allow user pings
 field_label_ban_type_filter = Ban type
 field_label_case_sensitive = Case sensitive
 field_label_core__action_id = Action

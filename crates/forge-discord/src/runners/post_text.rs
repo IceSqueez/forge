@@ -9,7 +9,9 @@ use forge_registry::{
 use forge_types::{ArgStack, SubActionTelemetry};
 
 use super::fields::{WEBHOOK, filled_text};
-use super::mention_fields::{ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, read_mention_policy};
+use super::mention_fields::{
+    ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, ALLOW_USER_PINGS, read_mention_policy,
+};
 use super::step_failure;
 use super::{message_id_scope_io, message_id_stack};
 use crate::mention::MentionPolicy;
@@ -18,8 +20,13 @@ use crate::vocabulary::{config_keys, sub_action_ids};
 
 const CONTENT: TextField = filled_text(config_keys::CONTENT, "Message", TextEditor::Area);
 
-const CONFIG: ConfigSpec =
-    ConfigSpec::new(&[&WEBHOOK, &CONTENT, &ALLOW_ROLE_PINGS, &ALLOW_EVERYONE_PINGS]);
+const CONFIG: ConfigSpec = ConfigSpec::new(&[
+    &WEBHOOK,
+    &CONTENT,
+    &ALLOW_USER_PINGS,
+    &ALLOW_ROLE_PINGS,
+    &ALLOW_EVERYONE_PINGS,
+]);
 
 struct TextPost {
     webhook: String,

@@ -12,7 +12,7 @@ use forge_types::{ArgStack, MessageRef, SubActionTelemetry};
 
 use super::fields::{WEBHOOK, filled_text, optional_text};
 use super::mention_fields::{
-    ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, read_mention_policy,
+    ALLOW_EVERYONE_PINGS, ALLOW_ROLE_PINGS, ALLOW_USER_PINGS, read_mention_policy,
 };
 use super::step_failure;
 use super::{message_id_scope_io, message_id_stack};
@@ -38,6 +38,7 @@ const CONFIG: ConfigSpec = ConfigSpec::new(&[
     &WEBHOOK,
     &CAPTION,
     &FILE_PATH,
+    &ALLOW_USER_PINGS,
     &ALLOW_ROLE_PINGS,
     &ALLOW_EVERYONE_PINGS,
 ]);

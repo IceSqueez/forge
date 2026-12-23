@@ -861,13 +861,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_ban_attaches_a_permanent_term_only_when_it_has_no_duration() {
+    fn every_ban_attaches_an_unknown_term_whatever_its_duration() {
         use forge_platform_core::{RestrictionChange, RestrictionTerm};
 
-        for (duration, term) in [
-            (serde_json::Value::Null, RestrictionTerm::Permanent),
-            (serde_json::json!(600), RestrictionTerm::Unknown),
-        ] {
+        for duration in [serde_json::Value::Null, serde_json::json!(600)] {
             let event = build_event(
                 "App\\Events\\UserBannedEvent",
                 serde_json::json!({
@@ -882,9 +879,9 @@ pub(crate) mod tests {
                 RestrictionChange::read(&event.payload),
                 Some(RestrictionChange {
                     viewer_id: "42".to_owned(),
-                    term,
+                    term: RestrictionTerm::Unknown,
                 }),
-                "{term:?}"
+                "{duration}"
             );
         }
     }

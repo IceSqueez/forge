@@ -40,6 +40,7 @@ jobs:
       - name: Setup Rust with cache
         uses: ./.github/actions/setup-rust-cached
         with:
+          shared-key: lint-${{ runner.os }}
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Install dependency linters

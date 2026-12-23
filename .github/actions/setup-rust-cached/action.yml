@@ -1,9 +1,9 @@
 name: Setup Rust with cache
-description: Install toolchain from rust-toolchain.toml. Cache is shared across dev workflows via shared-key=dev-<os> so ci/manual reuse each other's target/debug/ rather than rebuilding cold. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
+description: Install toolchain from rust-toolchain.toml. Cache keys are split by build shape; the default dev-<os> holds test-build dependencies (CI test jobs and manual runs), lint and emulator jobs pass their own shared-key. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
 
 inputs:
   shared-key:
-    description: "Cache key shared across workflows. Default `dev-<os>` lets ci/manual reuse target/debug/ across workflow boundaries."
+    description: "Cache key shared across workflows. Default `dev-<os>` is the test-build cache; any workflow that writes or reads it must run a test build. Jobs with another build shape pass their own key."
     required: false
     default: dev-${{ runner.os }}
   save-if:

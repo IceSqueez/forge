@@ -3,12 +3,14 @@ mod chat_history;
 mod credentials;
 mod globals;
 mod memory;
+mod seeds;
 
 pub use actions::MemoryActions;
 pub use chat_history::{ChatHistoryScript, ScriptedChatHistoryRepo};
 pub use credentials::{MemoryCredentials, REFUSED_WRITE_REASON};
 pub use globals::MemoryGlobals;
 pub use memory::MemorySettings;
+pub use seeds::{link, seed_action, seed_trigger, stored_clip};
 
 use crate::{RowClasses, RowGate, SettingDisclosure, SettingPortability};
 

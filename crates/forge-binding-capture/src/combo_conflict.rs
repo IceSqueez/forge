@@ -175,8 +175,8 @@ pub fn conflict_prompt<V: 'static>(
 #[cfg(test)]
 mod tests {
     use forge_storage::Language;
-    use forge_types::{ActionId, OutputDevice};
-    use time::OffsetDateTime;
+    use forge_storage::test_support::stored_clip;
+    use forge_types::ActionId;
 
     use super::*;
     use forge_hotkey::BindingHalf;
@@ -218,22 +218,6 @@ mod tests {
             id: ClipId::new(),
             name: name.to_owned(),
             combo: combo.to_owned(),
-        }
-    }
-
-    fn stored_clip(name: &str, hotkey: Option<&str>) -> StoredClip {
-        StoredClip {
-            id: ClipId::new(),
-            name: name.to_owned(),
-            file_path: format!("/clips/{name}.wav").into(),
-            volume: 1.0,
-            output_device: OutputDevice::Default,
-            hotkey: hotkey.map(str::to_owned),
-            created_at: OffsetDateTime::now_utc(),
-            category: String::new(),
-            loop_playback: false,
-            duration_secs: None,
-            builtin_id: None,
         }
     }
 

@@ -6,30 +6,10 @@ use forge_hotkey::vocabulary::event_kinds;
 use forge_hotkey::{COMBO_FIELD, HotkeyReconciler};
 use forge_storage::{DataProvider, StoredClip};
 use forge_types::{
-    ClipId, OutputDevice, PermissionRung, PlatformScope, TriggerInstance, TriggerInstanceId,
-    Variant,
+    ClipId, PermissionRung, PlatformScope, TriggerInstance, TriggerInstanceId, Variant,
 };
-use time::OffsetDateTime;
 
-use crate::test_support::{Sandboxed, sandboxed_backend_at};
-
-const TEST_KEY: [u8; 32] = [0x11; 32];
-
-fn stored_clip(name: &str, hotkey: Option<&str>) -> StoredClip {
-    StoredClip {
-        id: ClipId::new(),
-        name: name.to_owned(),
-        file_path: format!("/clips/{name}.wav").into(),
-        volume: 1.0,
-        output_device: OutputDevice::Default,
-        hotkey: hotkey.map(str::to_owned),
-        created_at: OffsetDateTime::now_utc(),
-        category: String::new(),
-        loop_playback: false,
-        duration_secs: None,
-        builtin_id: None,
-    }
-}
+use crate::test_support::{STORAGE_KEY, Sandboxed, sandboxed_backend_at, stored_clip};
 
 struct Rig {
     backend: Sandboxed<Arc<dyn DataProvider>>,
@@ -38,7 +18,7 @@ struct Rig {
 
 impl Rig {
     async fn start() -> Self {
-        let backend = sandboxed_backend_at("sqlite::memory:", TEST_KEY)
+        let backend = sandboxed_backend_at("sqlite::memory:", STORAGE_KEY)
             .await
             .map(|backend| Arc::new(backend) as Arc<dyn DataProvider>);
         let (client, _recorder) = forge_hotkey::testing::test_client(

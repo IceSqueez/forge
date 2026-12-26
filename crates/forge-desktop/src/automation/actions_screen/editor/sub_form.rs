@@ -387,7 +387,7 @@ mod tests {
             );
             let view = screen_parts(cx, &host).0;
             view.update(cx, |view, cx| {
-                let mut step = crate::test_support::step(PLAY_SOUND, true);
+                let mut step = crate::test_support::toggled_step(PLAY_SOUND, true);
                 step.config = stored;
                 view.detail = Some(
                     crate::automation::actions_screen::editor::integration_gating::tests::detail(

@@ -638,7 +638,7 @@ mod tests {
     use super::*;
     use crate::test_support::{
         click_selector, idle_supervisor, link, owned_sub_actions, owned_triggers, pump, runtime,
-        sandboxed_provider, seed_action, seed_trigger, settle_until, step, test_backend,
+        sandboxed_provider, seed_action, seed_trigger, settle_until, test_backend, toggled_step,
     };
     use forge_components::Presentation;
     use forge_integration_lifecycle::LifecycleStates;
@@ -663,7 +663,7 @@ mod tests {
     ) -> (impl Deref<Target = Arc<dyn DataProvider>>, ActionId) {
         rt.block_on(async {
             let storage = sandboxed_provider().await;
-            let scene = seed_action(&storage, "Scene", vec![step(OBS_SCENE, true)]).await;
+            let scene = seed_action(&storage, "Scene", vec![toggled_step(OBS_SCENE, true)]).await;
             let chat = seed_trigger(&storage, TWITCH_CHAT).await;
             link(&storage, scene, chat).await;
             (storage.credentials_repo())

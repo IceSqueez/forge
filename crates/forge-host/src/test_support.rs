@@ -5,6 +5,7 @@
 )]
 
 mod booted;
+mod idle_supervisor;
 mod logs;
 pub mod pack_fixture;
 mod pumps;
@@ -48,6 +49,7 @@ pub use booted::{
     ALL_INTEGRATIONS, BootedHost, RecordingSinkFactory, boot_host, fake_identities, guarded,
     on_app_runtime, open_store, runs_here_in_isolation, seed_integrations_and_server_off,
 };
+pub use idle_supervisor::idle_supervisor;
 pub use logs::{console_line, signal_fields};
 pub use pumps::{alive_tasks, pump, pump_until, run_until_tasks_park, runtime};
 pub use schedules::{

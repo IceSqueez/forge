@@ -5,8 +5,8 @@ mod hotkey_bindings;
 mod keycaps;
 mod locale_fragment;
 mod shortcut_overrides;
-#[cfg(test)]
-mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 pub use chord_capture::{ChordCapture, chord_capture_field};
 pub use combo_capture::{CapturedKey, ComboCapture, captured_key, warn_if_typing_key};

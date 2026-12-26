@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use forge_bus::{EventBus, EventBusConfig, NullEventLogRepo};
-use forge_components::{Density, Presentation, ThemeId};
+use forge_components::{Density, Presentation, ThemeId, ToastKind, Toasts};
 use forge_storage::Language;
 use forge_types::COMMON_MESSAGES;
-use gpui::{AnyWindowHandle, TestAppContext};
+use gpui::{
+    AnyWindowHandle, AppContext as _, Entity, EventEmitter, TestAppContext, VisualTestContext,
+};
 
-use crate::{REPO_MESSAGES, catalog_language, locale_fragment};
+use crate::{NavRequested, REPO_MESSAGES, Screen, catalog_language, locale_fragment};
 
 pub const FORMAT_ISOLATES: [char; 2] = ['\u{2068}', '\u{2069}'];
 
@@ -50,8 +52,7 @@ pub fn message_in(lang: Language, key: &str) -> String {
     forge_components::resolve_in_language(catalog_language(lang), &own_catalogs(lang), key)
 }
 
-#[cfg(test)]
-pub(crate) fn settle_until(
+pub fn settle_until(
     cx: &mut TestAppContext,
     rt: &tokio::runtime::Runtime,
     mut reached: impl FnMut(&mut TestAppContext) -> bool,
@@ -68,4 +69,43 @@ pub(crate) fn settle_until(
         );
         forge_host::test_support::pump(rt);
     }
+}
+
+pub fn error_toasts(cx: &gpui::App) -> usize {
+    cx.global::<Toasts>()
+        .items()
+        .iter()
+        .filter(|toast| toast.kind == ToastKind::Error)
+        .count()
+}
+
+#[expect(clippy::panic, reason = "a missing selector fails the test loudly")]
+pub fn click_selector(vcx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("nothing painted the selector {selector}"));
+    vcx.simulate_click(bounds.center(), gpui::Modifiers::none());
+}
+
+pub struct NavLog {
+    screens: Vec<Screen>,
+    _sub: gpui::Subscription,
+}
+
+impl NavLog {
+    pub fn screens(&self) -> Vec<Screen> {
+        self.screens.clone()
+    }
+}
+
+pub fn nav_log<V: EventEmitter<NavRequested>>(
+    view: &Entity<V>,
+    cx: &mut gpui::App,
+) -> Entity<NavLog> {
+    cx.new(|cx| NavLog {
+        screens: Vec::new(),
+        _sub: cx.subscribe(view, |log: &mut NavLog, _, event: &NavRequested, _| {
+            log.screens.push(event.0.clone());
+        }),
+    })
 }

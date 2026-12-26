@@ -27,13 +27,16 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [features]
-test-support = ["gpui/test-support", "forge-ui-base/test-support"]
+test-support = [
+  "gpui/test-support",
+  "forge-host/test-support",
+  "forge-ui-base/test-support",
+]
 
 [dev-dependencies]
-async-trait = { workspace = true }
-forge-audience-state = { path = "../forge-audience-state" }
-forge-net = { path = "../forge-net" }
 forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle", features = ["test-support"] }
+forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }

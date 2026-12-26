@@ -2563,7 +2563,6 @@ dependencies = [
  "gpui",
  "serde",
  "serde_json",
- "time",
 ]
 
 [[package]]
@@ -2964,13 +2963,10 @@ dependencies = [
 name = "forge-integration-presence"
 version = "0.7.9"
 dependencies = [
- "async-trait",
- "forge-audience-state",
  "forge-components",
  "forge-events",
  "forge-host",
  "forge-integration-lifecycle",
- "forge-net",
  "forge-platform-core",
  "forge-registry",
  "forge-storage",

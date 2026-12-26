@@ -35,6 +35,8 @@ mod merge;
 mod message_emotes;
 mod option_sources;
 mod os_ports;
+#[cfg(any(test, feature = "test-support"))]
+mod owned_stubs;
 mod references;
 mod refinement;
 mod registry;
@@ -143,6 +145,8 @@ pub use vocabulary::{
 };
 
 pub use duration_bounds::DurationBase;
+#[cfg(any(test, feature = "test-support"))]
+pub use owned_stubs::{owned_sub_actions, owned_triggers};
 pub use references::ExternalNamespace;
 pub use references::LocationSegment;
 pub use references::ReferenceLocation;

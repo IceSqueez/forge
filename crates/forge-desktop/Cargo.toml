@@ -90,6 +90,9 @@ forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-diagnostics = { path = "../forge-diagnostics", features = ["test-support"] }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
 forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle", features = ["test-support"] }
+forge-binding-capture = { path = "../forge-binding-capture", features = ["test-support"] }
+forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

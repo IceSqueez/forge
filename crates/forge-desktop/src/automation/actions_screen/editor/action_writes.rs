@@ -459,7 +459,7 @@ pub(in crate::automation::actions_screen) mod tests {
 
     use super::super::tests::{screen_parts, view_with};
     use super::*;
-    use crate::test_support::{action_running, error_toasts, pump_until, runtime, step};
+    use crate::test_support::{action_running, error_toasts, pump_until, runtime, toggled_step};
 
     pub(in crate::automation::actions_screen) const FIRST: &str = "test.first";
     pub(in crate::automation::actions_screen) const SECOND: &str = "test.second";
@@ -471,7 +471,11 @@ pub(in crate::automation::actions_screen) mod tests {
     const ARCHIVE_OP: &str = "archive";
 
     fn chain() -> Vec<SubActionStep> {
-        vec![step(FIRST, true), step(SECOND, true), step(THIRD, true)]
+        vec![
+            toggled_step(FIRST, true),
+            toggled_step(SECOND, true),
+            toggled_step(THIRD, true),
+        ]
     }
 
     pub(in crate::automation::actions_screen) fn kinds(steps: &[SubActionStep]) -> Vec<String> {
@@ -1068,7 +1072,7 @@ pub(in crate::automation::actions_screen) mod tests {
 
         screen.view.update(cx, |view, cx| {
             view.persist_chain_mutation(
-                |chain| chain.push(nav::ChainItem::fresh(step(FIRST, true))),
+                |chain| chain.push(nav::ChainItem::fresh(toggled_step(FIRST, true))),
                 cx,
             )
         });

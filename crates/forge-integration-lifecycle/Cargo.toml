@@ -25,6 +25,9 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
+[features]
+test-support = []
+
 [dev-dependencies]
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }

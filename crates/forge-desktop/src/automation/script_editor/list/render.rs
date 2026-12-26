@@ -566,7 +566,8 @@ mod tests {
     use super::*;
     use crate::app::i18n::install_language;
     use crate::test_support::{
-        NullEventLogRepo, action_running, runtime, step, test_backend_with_scripts_and_actions,
+        NullEventLogRepo, action_running, runtime, test_backend_with_scripts_and_actions,
+        toggled_step,
     };
     use forge_steps::ScriptCatalog;
     use forge_types::IntegrationAvailability;
@@ -604,7 +605,7 @@ mod tests {
     }
 
     fn linking_action(script: &str) -> Action {
-        let mut running = step(SCRIPT_RUN_NAMED_KIND, true);
+        let mut running = toggled_step(SCRIPT_RUN_NAMED_KIND, true);
         running.config.insert(
             SCRIPT_NAME_KEY.to_owned(),
             Variant::String(script.to_owned()),

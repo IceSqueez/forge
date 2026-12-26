@@ -775,8 +775,8 @@ mod tests {
         ClickArea, Sandboxed, SettingWrite, action_running, alive_tasks, click_grid, error_toasts,
         idle_supervisor, install_presentation, link, nav_log, owned_sub_actions, owned_triggers,
         pump, pump_until, runtime, sandboxed_over, sandboxed_provider, seed_action, seed_trigger,
-        settle_until, settle_until_tasks_drain_to, step, test_backend,
-        test_backend_with_actions_and_triggers, trigger_of,
+        settle_until, settle_until_tasks_drain_to, test_backend,
+        test_backend_with_actions_and_triggers, toggled_step, trigger_of,
     };
     use forge_components::Toasts;
     use forge_host::integrations::LiveConnection;
@@ -837,7 +837,7 @@ mod tests {
     fn open_uncounted(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime, welcome: bool) -> Hub {
         let storage = rt.block_on(async {
             let storage = sandboxed_provider().await;
-            let scene = seed_action(&storage, "Scene", vec![step(OBS_SCENE, true)]).await;
+            let scene = seed_action(&storage, "Scene", vec![toggled_step(OBS_SCENE, true)]).await;
             let chat = seed_trigger(&storage, TWITCH_CHAT).await;
             link(&storage, scene, chat).await;
             storage
@@ -948,7 +948,7 @@ mod tests {
         let rt = runtime();
         let actions = Arc::new(Mutex::new(vec![action_running(
             "Scene",
-            vec![step(OBS_SCENE, true)],
+            vec![toggled_step(OBS_SCENE, true)],
         )]));
         let chat = trigger_of(TWITCH_CHAT);
         let mut action_repo = MockActionRepo::new();
@@ -977,10 +977,10 @@ mod tests {
         let counted = hub
             .view
             .read_with(cx, |view, _| view.references_of(&obs()).total());
-        actions
-            .lock()
-            .unwrap()
-            .push(action_running("Second scene", vec![step(OBS_SCENE, true)]));
+        actions.lock().unwrap().push(action_running(
+            "Second scene",
+            vec![toggled_step(OBS_SCENE, true)],
+        ));
         let background_tasks = alive_tasks(&rt);
 
         hub.view.update(cx, |view, cx| {

@@ -3,6 +3,8 @@ mod integration_start_error;
 mod integration_supervisor;
 mod lifecycle_messages;
 mod notification_policy;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 
 pub use integration_gate::{IntegrationGate, run_gated_step, step_owner};
 pub use integration_start_error::{IntegrationStartError, StartFailureCategory};

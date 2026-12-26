@@ -171,14 +171,14 @@ mod tests {
                 INTO_KEY.to_owned(),
                 Variant::String(into.to_owned()),
             )]),
-            ..crate::test_support::step(TEXT, true)
+            ..crate::test_support::toggled_step(TEXT, true)
         }
     }
 
     fn holding(kind_id: &str, key: &str, value: Variant) -> SubActionStep {
         SubActionStep {
             config: SubActionConfig::from([(key.to_owned(), value)]),
-            ..crate::test_support::step(kind_id, true)
+            ..crate::test_support::toggled_step(kind_id, true)
         }
     }
 

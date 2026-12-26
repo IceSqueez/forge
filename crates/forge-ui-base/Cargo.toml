@@ -16,11 +16,13 @@ forge-awake = { path = "../forge-awake" }
 forge-bus = { path = "../forge-bus" }
 forge-components = { path = "../forge-components" }
 forge-events = { path = "../forge-events" }
+forge-host = { path = "../forge-host", optional = true }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-paths = { path = "../forge-paths" }
 forge-platform-core = { path = "../forge-platform-core" }
 forge-registry = { path = "../forge-registry" }
 forge-storage = { path = "../forge-storage" }
+forge-test-support = { path = "../forge-test-support", optional = true }
 forge-types = { path = "../forge-types" }
 gpui = { workspace = true }
 open = { workspace = true }
@@ -32,7 +34,12 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [features]
-test-support = ["gpui/test-support"]
+test-support = [
+  "gpui/test-support",
+  "dep:forge-host",
+  "forge-host/test-support",
+  "dep:forge-test-support",
+]
 
 [dev-dependencies]
 forge-awake = { path = "../forge-awake", features = ["test-support"] }

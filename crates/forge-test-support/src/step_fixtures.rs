@@ -33,6 +33,13 @@ pub fn step(kind: &str, config: SubActionConfig) -> SubActionStep {
     }
 }
 
+pub fn toggled_step(kind: &str, enabled: bool) -> SubActionStep {
+    SubActionStep {
+        enabled,
+        ..step(kind, SubActionConfig::new())
+    }
+}
+
 pub fn chain_step(kind: &str, config: SubActionConfig) -> Variant {
     let mut m = SubActionConfig::new();
     m.insert("kind_id".to_owned(), Variant::String(kind.to_owned()));

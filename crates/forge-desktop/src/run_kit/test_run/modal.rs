@@ -1166,7 +1166,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::test_support::{
         NullEventLogRepo, Sandboxed, owned_sub_actions, runtime, sandboxed_provider, seed_action,
-        settle_until, step,
+        settle_until, toggled_step,
     };
 
     const OBS_SCENE: &str = "obs.scene.set";
@@ -1284,7 +1284,8 @@ pub(crate) mod tests {
             let (gate, opened) = watch::channel(false);
             let (provider, engine, action) = rt.block_on(async {
                 let provider = sandboxed_provider().await;
-                let action_id = seed_action(&provider, "Scene", vec![step(GATED, true)]).await;
+                let action_id =
+                    seed_action(&provider, "Scene", vec![toggled_step(GATED, true)]).await;
                 let action = provider
                     .action_repo()
                     .get(action_id)
@@ -1454,7 +1455,8 @@ pub(crate) mod tests {
         let obs = IntegrationId::new("obs");
         let (_provider, engine, action_id) = rt.block_on(async {
             let provider = sandboxed_provider().await;
-            let action_id = seed_action(&provider, "Scene", vec![step(OBS_SCENE, true)]).await;
+            let action_id =
+                seed_action(&provider, "Scene", vec![toggled_step(OBS_SCENE, true)]).await;
             let (engine, handle) =
                 engine_over(&provider, owned_sub_actions(&[(OBS_SCENE, "obs")])).await;
             handle.integration_gate().disable(obs.clone());

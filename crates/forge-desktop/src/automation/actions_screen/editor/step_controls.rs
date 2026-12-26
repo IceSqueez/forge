@@ -285,7 +285,7 @@ mod tests {
     use crate::automation::actions_screen::editor::action_writes::tests::{
         FIRST, SECOND, Screen, THIRD, kinds,
     };
-    use crate::test_support::{blank_window, press_undo, step};
+    use crate::test_support::{blank_window, press_undo, toggled_step};
     use forge_registry::{UndecodableReason, UndecodableStep};
     use forge_types::Variant;
     use forge_ui_base::RepoFailure;
@@ -341,7 +341,7 @@ mod tests {
     fn fresh_steps(kinds: &[&str]) -> Vec<nav::ChainItem> {
         kinds
             .iter()
-            .map(|kind| nav::ChainItem::fresh(step(kind, true)))
+            .map(|kind| nav::ChainItem::fresh(toggled_step(kind, true)))
             .collect()
     }
 

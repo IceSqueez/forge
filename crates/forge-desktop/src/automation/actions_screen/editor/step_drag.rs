@@ -325,7 +325,7 @@ mod tests {
     use super::super::tests::{screen_parts, view_with};
     use super::*;
     use crate::automation::actions_screen::editor::integration_gating::tests::detail;
-    use crate::test_support::{error_toasts, runtime, step};
+    use crate::test_support::{error_toasts, runtime, toggled_step};
 
     const FIRST: &str = "test.first";
     const SECOND: &str = "test.second";
@@ -487,7 +487,11 @@ mod tests {
     }
 
     fn chain() -> Vec<SubActionStep> {
-        vec![step(FIRST, true), step(SECOND, false), step(THIRD, true)]
+        vec![
+            toggled_step(FIRST, true),
+            toggled_step(SECOND, false),
+            toggled_step(THIRD, true),
+        ]
     }
 
     fn order(kinds: [&str; 3]) -> Vec<String> {

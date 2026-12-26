@@ -131,7 +131,7 @@ pub(in crate::automation::actions_screen) mod tests {
     use super::*;
     use crate::test_support::{
         ActionsRepos, StubActions, action_running, actions_deps, actions_screen, lifecycle_switch,
-        owned_sub_actions, owned_triggers, runtime, step, switch_lifecycle, test_backend,
+        owned_sub_actions, owned_triggers, runtime, switch_lifecycle, test_backend, toggled_step,
     };
     use forge_components::Presentation;
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
@@ -235,7 +235,10 @@ pub(in crate::automation::actions_screen) mod tests {
         let rig = Rig::open(
             cx,
             LifecycleState::Disabled,
-            Some(detail(vec![step(CORE_LOG, true), step(OBS_SCENE, true)])),
+            Some(detail(vec![
+                toggled_step(CORE_LOG, true),
+                toggled_step(OBS_SCENE, true),
+            ])),
         );
 
         assert_eq!(rig.flagged(cx), vec![None, Some(obs())]);
@@ -248,7 +251,7 @@ pub(in crate::automation::actions_screen) mod tests {
         let rig = Rig::open(
             cx,
             LifecycleState::Running,
-            Some(detail(vec![step(OBS_SCENE, true)])),
+            Some(detail(vec![toggled_step(OBS_SCENE, true)])),
         );
 
         let before = rig.flagged(cx);
@@ -271,9 +274,9 @@ pub(in crate::automation::actions_screen) mod tests {
 
         let owners = rig.view.read_with(cx, |view, _| {
             [
-                step(OBS_SCENE, true),
-                step(OBS_SCENE, false),
-                step(CORE_LOG, true),
+                toggled_step(OBS_SCENE, true),
+                toggled_step(OBS_SCENE, false),
+                toggled_step(CORE_LOG, true),
             ]
             .iter()
             .map(|step| view.switched_off_step_owner(step))
@@ -305,26 +308,31 @@ pub(in crate::automation::actions_screen) mod tests {
         for (state, probe, expected, case) in [
             (
                 LifecycleState::Disabled,
-                step(OBS_SCENE, true),
+                toggled_step(OBS_SCENE, true),
                 Some(ClosedGate::SwitchedOff(obs())),
                 "a switched-off owner",
             ),
             (
                 failed(),
-                step(OBS_SCENE, true),
+                toggled_step(OBS_SCENE, true),
                 Some(ClosedGate::Failed(obs())),
                 "a failed owner",
             ),
             (
                 failed(),
-                step(OBS_SCENE, false),
+                toggled_step(OBS_SCENE, false),
                 None,
                 "a disabled step of a failed owner",
             ),
-            (failed(), step(CORE_LOG, true), None, "an ownerless step"),
+            (
+                failed(),
+                toggled_step(CORE_LOG, true),
+                None,
+                "an ownerless step",
+            ),
             (
                 LifecycleState::Running,
-                step(OBS_SCENE, true),
+                toggled_step(OBS_SCENE, true),
                 None,
                 "a running owner",
             ),
@@ -344,7 +352,10 @@ pub(in crate::automation::actions_screen) mod tests {
         let rig = Rig::open(
             cx,
             LifecycleState::Running,
-            Some(detail(vec![step(CORE_LOG, true), step(OBS_SCENE, true)])),
+            Some(detail(vec![
+                toggled_step(CORE_LOG, true),
+                toggled_step(OBS_SCENE, true),
+            ])),
         );
 
         let before = rig.flagged_failed(cx);
@@ -366,9 +377,9 @@ pub(in crate::automation::actions_screen) mod tests {
         let rig = Rig::open(cx, LifecycleState::Running, None);
 
         switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
-        let gate = rig
-            .view
-            .read_with(cx, |view, _| view.closed_step_gate(&step(OBS_SCENE, true)));
+        let gate = rig.view.read_with(cx, |view, _| {
+            view.closed_step_gate(&toggled_step(OBS_SCENE, true))
+        });
 
         assert_eq!(gate, Some(ClosedGate::Failed(obs())));
     }

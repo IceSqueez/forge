@@ -19,26 +19,34 @@ use forge_registry::{
     TriggerRegistry, TriggerVariables,
 };
 use forge_speech_types::PcmBuffer;
-use forge_storage::{DataProvider, OverlayId, SettingsRepo, StorageError};
+use forge_storage::{DataProvider, OverlayId, StorageError};
 use forge_types::{Action, ActionId, EventId, PlatformId, TriggerConfig};
 
 pub(crate) use actions_screen::{ActionsRepos, actions_deps, actions_screen};
+pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
 pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
     GatedSchedule, ReadFault, RecordingSink, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED,
     SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend, alive_tasks,
     default_twitch_bot, every_registry_entry, gated_running_schedule,
-    gated_running_schedule_sharing, keyless_enabled_schedule, neutral_pipeline_config,
-    overlay_definition, overlay_named, pump, pump_until, runtime, sandboxed_provider,
-    stopped_handle, stopped_server_handle, stopped_server_hosting, stub_catalog, test_backend,
-    test_backend_with_actions_and_triggers, test_backend_with_gated_export,
-    test_backend_with_late_export, test_backend_with_media, test_backend_with_scripts,
-    test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
-    writes_to, yield_until,
+    gated_running_schedule_sharing, idle_supervisor, keyless_enabled_schedule,
+    neutral_pipeline_config, overlay_definition, overlay_named, pump, pump_until, runtime,
+    sandboxed_provider, stopped_handle, stopped_server_handle, stopped_server_hosting,
+    stub_catalog, test_backend, test_backend_with_actions_and_triggers,
+    test_backend_with_gated_export, test_backend_with_late_export, test_backend_with_media,
+    test_backend_with_scripts, test_backend_with_scripts_and_actions,
+    test_backend_with_stalling_export, within_hang_guard, writes_to, yield_until,
 };
-pub(crate) use forge_integration_presence::test_support::hub_crumb_targets;
+pub(crate) use forge_integration_lifecycle::test_support::start_failure;
+pub(crate) use forge_integration_presence::test_support::{
+    hub_crumb_targets, lifecycle_switch, switch_lifecycle,
+};
+pub(crate) use forge_registry::{owned_sub_actions, owned_triggers};
+pub(crate) use forge_storage::test_support::{link, seed_action, seed_trigger, stored_clip};
+pub(crate) use forge_test_support::toggled_step;
 pub(crate) use forge_ui_base::test_support::{
-    FORMAT_ISOLATES, blank_window, install_presentation, quiet_bus,
+    FORMAT_ISOLATES, blank_window, click_selector, error_toasts, install_presentation, nav_log,
+    quiet_bus, settle_until,
 };
 pub(crate) use memory_scripts::MemoryScripts;
 
@@ -319,40 +327,9 @@ pub(crate) fn wait_until_worker_drains_to(rt: &tokio::runtime::Runtime, backgrou
     }
 }
 
-pub(crate) fn stored_shortcut_overrides(
-    raw: Option<&str>,
-) -> Result<forge_binding_capture::ShortcutOverrides, StorageError> {
-    let (backend, _writes) = test_backend();
-    if let Some(raw) = raw {
-        backend.seed_raw(&forge_binding_capture::KEYBOARD_SHORTCUTS, raw);
-    }
-    runtime().block_on(forge_binding_capture::load_overrides(
-        backend.settings_repo(),
-    ))
-}
-
 const QUIET_ROUNDS_TO_SETTLE: usize = 2;
 const UNDRIVEN_FENCE_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 const ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER: usize = 1;
-
-pub(crate) fn settle_until(
-    cx: &mut gpui::TestAppContext,
-    rt: &tokio::runtime::Runtime,
-    mut reached: impl FnMut(&mut gpui::TestAppContext) -> bool,
-) {
-    let deadline = std::time::Instant::now() + PUMP_HANG_GUARD;
-    loop {
-        cx.run_until_parked();
-        if reached(cx) {
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the awaited state never arrived"
-        );
-        pump(rt);
-    }
-}
 
 pub(crate) fn settle_runtime_work(cx: &mut gpui::TestAppContext, rt: &tokio::runtime::Runtime) {
     settle_until_runtime_quiet(cx, rt, forge_host::test_support::run_until_tasks_park);
@@ -709,119 +686,6 @@ impl forge_platform_core::BuiltinCollections for FakeCollections {
     }
 }
 
-pub(crate) const NESTING_KIND: &str = "stub.container";
-pub(crate) const NESTED_CHAIN_KEY: &str = "body";
-
-struct StubRunner {
-    id: &'static str,
-    nests: bool,
-}
-
-impl forge_registry::StepCatalogEntry for StubRunner {
-    fn category(&self) -> forge_registry::SubActionCategory {
-        forge_registry::SubActionCategory::Chat
-    }
-    fn label(&self) -> &str {
-        self.id
-    }
-    fn summary(&self) -> &str {
-        self.id
-    }
-    fn search_text(&self) -> &str {
-        self.id
-    }
-    fn icon_name(&self) -> &str {
-        "bolt"
-    }
-}
-
-#[async_trait::async_trait]
-impl forge_registry::SubActionRunner for StubRunner {
-    fn id(&self) -> &str {
-        self.id
-    }
-
-    fn default_config(&self) -> forge_types::SubActionConfig {
-        forge_types::SubActionConfig::new()
-    }
-
-    fn config_fields(&self) -> Vec<FormField> {
-        if self.nests {
-            vec![FormField::SubChain {
-                key: NESTED_CHAIN_KEY,
-                label: "Body",
-            }]
-        } else {
-            Vec::new()
-        }
-    }
-
-    fn validate_config(
-        &self,
-        _: &forge_types::SubActionConfig,
-    ) -> Result<(), forge_registry::RegistryError> {
-        Ok(())
-    }
-
-    async fn execute(
-        &self,
-        _: &forge_types::SubActionConfig,
-        _: &forge_registry::RunContext<'_>,
-    ) -> (
-        forge_types::SubActionTelemetry,
-        Option<forge_types::ArgStack>,
-    ) {
-        unreachable!("stub steps are inspected, never run")
-    }
-}
-
-pub(crate) fn owned_sub_actions(owned: &[(&'static str, &'static str)]) -> SubActionRegistry {
-    let mut registry = SubActionRegistry::new();
-    registry
-        .register(Box::new(StubRunner {
-            id: NESTING_KIND,
-            nests: true,
-        }))
-        .expect("the container stub registers");
-    for (kind, owner) in owned {
-        registry
-            .owned_by(forge_types::IntegrationId::from_static(owner))
-            .register(Box::new(StubRunner {
-                id: kind,
-                nests: false,
-            }))
-            .expect("every owned stub carries its own id");
-    }
-    registry
-}
-
-pub(crate) fn owned_triggers(owned: &[(&'static str, &'static str)]) -> TriggerRegistry {
-    let mut registry = TriggerRegistry::new();
-    for (kind, owner) in owned {
-        registry
-            .owned_by(forge_types::IntegrationId::from_static(owner))
-            .register(Box::new(StubTrigger::new(
-                kind,
-                kind,
-                TriggerCategory::Chat,
-                Declares::Nothing,
-            )))
-            .expect("every owned stub carries its own id");
-    }
-    registry
-}
-
-pub(crate) fn step(kind_id: &str, enabled: bool) -> forge_types::SubActionStep {
-    forge_types::SubActionStep {
-        kind_id: kind_id.to_owned(),
-        config: forge_types::SubActionConfig::new(),
-        enabled,
-        continue_on_error: false,
-        condition: None,
-        label: None,
-    }
-}
-
 pub(crate) fn action_running(name: &str, steps: Vec<forge_types::SubActionStep>) -> Action {
     Action {
         id: ActionId::new(),
@@ -839,168 +703,6 @@ pub(crate) fn action_running(name: &str, steps: Vec<forge_types::SubActionStep>)
 
 pub(crate) fn trigger_of(kind_id: &str) -> forge_types::TriggerInstance {
     forge_types::TriggerInstance::new_user_defined(kind_id, kind_id, TriggerConfig::new())
-}
-
-pub(crate) struct IdleFactory(pub(crate) forge_types::IntegrationId);
-
-#[async_trait::async_trait]
-impl forge_integration_lifecycle::IntegrationFactory<forge_host::integrations::BuiltinObject>
-    for IdleFactory
-{
-    fn id(&self) -> forge_types::IntegrationId {
-        self.0.clone()
-    }
-
-    async fn is_configured(&self) -> Result<bool, StorageError> {
-        Ok(true)
-    }
-
-    async fn start(
-        &self,
-    ) -> Result<
-        forge_integration_lifecycle::RunningIntegration<forge_host::integrations::BuiltinObject>,
-        forge_integration_lifecycle::IntegrationStartError,
-    > {
-        Ok(forge_integration_lifecycle::RunningIntegration::idle())
-    }
-}
-
-pub(crate) fn idle_supervisor(
-    rt: &tokio::runtime::Runtime,
-    settings: Arc<dyn SettingsRepo>,
-    ids: &[forge_types::IntegrationId],
-) -> forge_integration_lifecycle::IntegrationSupervisor<forge_host::integrations::BuiltinObject> {
-    let _entered = rt.enter();
-    forge_integration_lifecycle::IntegrationSupervisor::launch(
-        ids.iter()
-            .map(|id| {
-                Arc::new(IdleFactory(id.clone()))
-                    as Arc<
-                        dyn forge_integration_lifecycle::IntegrationFactory<
-                                forge_host::integrations::BuiltinObject,
-                            >,
-                    >
-            })
-            .collect(),
-        settings,
-        forge_integration_lifecycle::IntegrationGate::new(),
-        Arc::new(forge_host::integrations::BuiltinRegistry::default()),
-        forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
-    )
-}
-
-async fn default_queue(backend: &Arc<dyn DataProvider>) -> forge_types::QueueId {
-    backend
-        .queue_repo()
-        .get(forge_types::DEFAULT_QUEUE_ID)
-        .await
-        .unwrap()
-        .expect("migrations seed the default queue")
-        .id
-}
-
-pub(crate) async fn seed_action(
-    backend: &Arc<dyn DataProvider>,
-    name: &str,
-    steps: Vec<forge_types::SubActionStep>,
-) -> ActionId {
-    let action = Action {
-        queue_id: default_queue(backend).await,
-        ..action_running(name, steps)
-    };
-    backend.action_repo().save(&action).await.unwrap();
-    action.id
-}
-
-pub(crate) async fn seed_trigger(
-    backend: &Arc<dyn DataProvider>,
-    kind_id: &str,
-) -> forge_types::TriggerInstanceId {
-    let instance = trigger_of(kind_id);
-    backend
-        .trigger_instance_repo()
-        .save(&instance)
-        .await
-        .unwrap();
-    instance.id
-}
-
-pub(crate) async fn link(
-    backend: &Arc<dyn DataProvider>,
-    action: ActionId,
-    trigger: forge_types::TriggerInstanceId,
-) {
-    backend
-        .trigger_instance_repo()
-        .link_action(action, trigger)
-        .await
-        .unwrap();
-}
-
-pub(crate) fn lifecycle_switch(
-    cx: &mut gpui::TestAppContext,
-    rt: &tokio::runtime::Runtime,
-    initial: forge_integration_lifecycle::LifecycleStates,
-) -> (
-    gpui::Entity<forge_integration_presence::IntegrationLifecycle>,
-    forge_integration_presence::IntegrationSwitch,
-) {
-    let (settings, _writes) = test_backend();
-    let supervisor = idle_supervisor(rt, settings.settings_repo(), &[]);
-    cx.update(|cx| {
-        let lifecycle = gpui::AppContext::new(cx, |_| {
-            forge_integration_presence::IntegrationLifecycle::new(initial)
-        });
-        let switch =
-            forge_integration_presence::IntegrationSwitch::new(lifecycle.clone(), supervisor);
-        (lifecycle, switch)
-    })
-}
-
-pub(crate) fn switch_lifecycle(
-    cx: &mut gpui::TestAppContext,
-    lifecycle: &gpui::Entity<forge_integration_presence::IntegrationLifecycle>,
-    states: forge_integration_lifecycle::LifecycleStates,
-) {
-    lifecycle.update(cx, |lifecycle, cx| {
-        lifecycle.replace(states);
-        cx.notify();
-    });
-    cx.run_until_parked();
-}
-
-pub(crate) struct NavLog {
-    screens: Vec<forge_ui_base::Screen>,
-    _sub: gpui::Subscription,
-}
-
-impl NavLog {
-    pub(crate) fn screens(&self) -> Vec<forge_ui_base::Screen> {
-        self.screens.clone()
-    }
-}
-
-pub(crate) fn nav_log<V: gpui::EventEmitter<forge_ui_base::NavRequested>>(
-    view: &gpui::Entity<V>,
-    cx: &mut gpui::App,
-) -> gpui::Entity<NavLog> {
-    gpui::AppContext::new(cx, |cx| NavLog {
-        screens: Vec::new(),
-        _sub: cx.subscribe(
-            view,
-            |log: &mut NavLog, _, event: &forge_ui_base::NavRequested, _| {
-                log.screens.push(event.0.clone());
-            },
-        ),
-    })
-}
-
-pub(crate) fn error_toasts(cx: &gpui::App) -> usize {
-    cx.global::<forge_components::Toasts>()
-        .items()
-        .iter()
-        .filter(|toast| toast.kind == forge_components::ToastKind::Error)
-        .count()
 }
 
 pub(crate) fn press_undo(cx: &mut gpui::TestAppContext) {
@@ -1139,13 +841,6 @@ pub(crate) fn click_grid(vcx: &mut gpui::VisualTestContext, area: ClickArea) {
         }
         y += area.step_y;
     }
-}
-
-pub(crate) fn click_selector(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
-    let bounds = vcx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("nothing painted the selector {selector}"));
-    vcx.simulate_click(bounds.center(), gpui::Modifiers::none());
 }
 
 pub(crate) type LiveAliases = forge_speak_queue::SpeakQueueHandle;
@@ -1364,15 +1059,6 @@ pub(crate) fn staged_restore_in(
         },
     ))
     .unwrap()
-}
-
-pub(crate) fn start_failure(detail: &str) -> forge_integration_lifecycle::IntegrationStartError {
-    forge_integration_lifecycle::IntegrationStartError::new(
-        forge_integration_lifecycle::StartFailureCategory::Internal,
-        forge_types::MessageRef::upstream_failure(forge_types::UpstreamDetail::from_redacted(
-            detail,
-        )),
-    )
 }
 
 #[gpui::test]

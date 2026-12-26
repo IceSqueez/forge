@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_registry::{
-    ChainLayout, CodeField, CodeKind, CodeLanguage, ConfigProblem, ConfigSpec, RunContext,
-    StepCatalogEntry, StepChainField, StepTimer, SubActionCategory, SubActionRunner, ToggleField,
-    TypedField,
+    ChainLayout, CodeField, CodeKind, CodeLanguage, ConfigProblem, ConfigSpec, ELSE_CHAIN_KEY,
+    RunContext, StepCatalogEntry, StepChainField, StepTimer, SubActionCategory, SubActionRunner,
+    THEN_CHAIN_KEY, ToggleField, TypedField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant};
 
@@ -28,9 +28,6 @@ const UNDEFINED_IS_FALSE: ToggleField = ToggleField {
     label: "Treat undefined as false",
     default: true,
 };
-
-pub const THEN_CHAIN_KEY: &str = "then_chain";
-pub const ELSE_CHAIN_KEY: &str = "else_chain";
 
 const THEN_CHAIN: StepChainField = StepChainField {
     key: THEN_CHAIN_KEY,

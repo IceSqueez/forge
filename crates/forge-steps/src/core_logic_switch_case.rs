@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use forge_registry::{
-    CASE_CHAIN_KEY, CASE_MATCH_KEY, ChainLayout, ConfigSpec, RunContext, StepCatalogEntry,
-    StepChainField, StepTimer, SubActionCategory, SubActionRunner, TextEditor, TextField,
-    TypedField,
+    CASE_CHAIN_KEY, CASE_MATCH_KEY, ChainLayout, ConfigSpec, DEFAULT_CHAIN_KEY, RunContext,
+    StepCatalogEntry, StepChainField, StepTimer, SubActionCategory, SubActionRunner, TextEditor,
+    TextField, TypedField,
 };
 use forge_types::{ArgStack, SubActionConfig, SubActionStep, SubActionTelemetry, Variant};
 
@@ -27,8 +27,6 @@ const CASES: StepChainField = StepChainField {
     layout: ChainLayout::Cases,
     seeds_empty_list: true,
 };
-
-pub const DEFAULT_CHAIN_KEY: &str = "default_chain";
 
 const DEFAULT_CHAIN: StepChainField = StepChainField {
     key: DEFAULT_CHAIN_KEY,

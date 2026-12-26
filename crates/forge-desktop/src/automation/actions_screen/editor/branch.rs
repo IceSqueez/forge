@@ -5,8 +5,7 @@ use forge_components::{
     TextInput, icon, spacing, tr,
 };
 use forge_form_kit::{field_label, form_field_label};
-use forge_registry::FormField;
-use forge_steps::{DEFAULT_CHAIN_KEY, ELSE_CHAIN_KEY, LOOP_BODY_KEY, THEN_CHAIN_KEY};
+use forge_registry::{DEFAULT_CHAIN_KEY, ELSE_CHAIN_KEY, FormField, LOOP_BODY_KEY, THEN_CHAIN_KEY};
 use forge_types::SubActionStep;
 use gpui::{AnyElement, App, ClickEvent, Context, ElementId, SharedString, Window, div};
 use std::collections::BTreeMap;

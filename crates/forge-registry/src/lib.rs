@@ -104,7 +104,10 @@ pub use file_sandbox::{SandboxRefusal, resolve_sandboxed};
 pub use first_chatter::{
     FIRST_CHATTERS_ONLY, admits_chatter, chat_message_condition, first_chatters_only_field,
 };
-pub use flow_kinds::{BREAK_LOOP_KIND_ID, CONTINUE_LOOP_KIND_ID, LOOP_KIND_ID, STOP_KIND_ID};
+pub use flow_kinds::{
+    BREAK_LOOP_KIND_ID, CONTINUE_LOOP_KIND_ID, DEFAULT_CHAIN_KEY, ELSE_CHAIN_KEY, LOOP_BODY_KEY,
+    LOOP_KIND_ID, STOP_KIND_ID, THEN_CHAIN_KEY,
+};
 pub use form::{AmountUnit, CodeKind, CodeLanguage, FormField, UnitAmountBounds};
 pub use integration_references::{IntegrationReferences, ReferencingAction, tally_references};
 pub use kind_platform_contract::KindPlatformContract;

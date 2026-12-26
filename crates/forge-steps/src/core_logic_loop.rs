@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use forge_registry::{
     ChainExecutor, ChainLayout, ChainSignal, ChoiceField, CodeField, CodeKind, CodeLanguage,
     ConfigChoice, ConfigProblem, ConfigSpec, ControlSignal, IntegerEditor, IntegerField,
-    LOOP_KIND_ID, RunContext, StepCatalogEntry, StepChainField, StepTimer, StopMark,
+    LOOP_BODY_KEY, LOOP_KIND_ID, RunContext, StepCatalogEntry, StepChainField, StepTimer, StopMark,
     SubActionCategory, SubActionIo, SubActionRunner, TextEditor, TextField, TypedField,
     ValueBounds,
 };
@@ -95,8 +95,6 @@ const MAX_ITERATIONS: IntegerField = IntegerField {
         max: Some(MAX_WHILE_ITERATIONS),
     },
 };
-
-pub const LOOP_BODY_KEY: &str = "body";
 
 const BODY: StepChainField = StepChainField {
     key: LOOP_BODY_KEY,

@@ -30,11 +30,6 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::data_flows::backup_schedule::BackupScheduleView;
-use crate::data_flows::problem_report::ProblemReport;
-use crate::data_flows::safety_copies::SafetyCopiesView;
-use crate::data_flows::update_check::{CheckResult, run_update_check};
-use crate::data_flows::update_flow::{DownloadOrigin, UpdateFlow};
 use crate::preferences::settings_about::SettingsAboutView;
 use crate::preferences::settings_audio::SettingsAudioView;
 use crate::preferences::settings_diagnostics::SettingsDiagnosticsView;
@@ -47,6 +42,11 @@ use crate::preferences::settings_storage::SettingsStorageView;
 use crate::preferences::settings_update_status::{UpdateCheckStatus, update_status};
 use crate::preferences::settings_websocket::SettingsWebSocketView;
 use forge_components::{ActivePresentation, Presentation};
+use forge_maintenance::BackupScheduleView;
+use forge_maintenance::ProblemReport;
+use forge_maintenance::SafetyCopiesView;
+use forge_maintenance::{CheckResult, run_update_check};
+use forge_maintenance::{DownloadOrigin, UpdateFlow};
 use forge_ui_base::AwakeState;
 use forge_ui_base::SettingsSection;
 use forge_ui_base::choose_interface_zoom;

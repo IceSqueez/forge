@@ -11,10 +11,10 @@ use forge_types::OutputDevice;
 use gpui::{ClickEvent, Context, Entity, Window, div, prelude::*};
 use tokio::runtime::Handle;
 
-use crate::data_flows::problem_report::{ProblemReport, ReportSubject};
-use crate::data_flows::window_facts::read_window_facts;
 use crate::preferences::about_system_text::shown_value;
 use forge_diagnostics::{HostFacts, InfoField, SystemInfo, WindowFacts};
+use forge_maintenance::read_window_facts;
+use forge_maintenance::{ProblemReport, ReportSubject};
 use forge_ui_base::copy_to_clipboard;
 
 enum AboutState {

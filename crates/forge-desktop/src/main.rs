@@ -4,7 +4,6 @@ mod app;
 mod audience;
 mod audio;
 mod automation;
-mod data_flows;
 mod integrations;
 mod preferences;
 #[cfg(test)]
@@ -85,9 +84,9 @@ fn parse_startup_request(
                 );
             }
             forge_update::CANDIDATE_FLAG => {}
-            data_flows::restore_relaunch::PREVIOUS_INSTANCE_FLAG => {
+            forge_maintenance::PREVIOUS_INSTANCE_FLAG => {
                 args.next().ok_or(StartupArgsError::MissingValue(
-                    data_flows::restore_relaunch::PREVIOUS_INSTANCE_FLAG,
+                    forge_maintenance::PREVIOUS_INSTANCE_FLAG,
                 ))?;
             }
             other => return Err(StartupArgsError::Unrecognized(other.to_owned())),
@@ -275,7 +274,7 @@ fn claim_instance() -> Result<InstanceClaim, i32> {
 }
 
 fn await_previous_then_claim(previous: u32) -> Result<InstanceClaim, i32> {
-    if data_flows::restore_relaunch::await_previous_exit(previous) {
+    if forge_maintenance::await_previous_exit(previous) {
         tracing::info!(previous, "previous forge instance exited");
     } else {
         tracing::warn!(
@@ -345,7 +344,7 @@ fn begin_boot(claim: InstanceClaim, launch: MainWindowLaunch, cx: &mut App) {
         restore_outcome,
     } = claim;
     let holds_lock = instance_lock.is_some();
-    cx.global::<data_flows::update_exit::ExitHandoff>()
+    cx.global::<forge_maintenance::ExitHandoff>()
         .adopt_lock(instance_lock);
     cx.set_global(app::boot_restore::BootRestore(restore_outcome));
     if holds_lock {
@@ -521,12 +520,12 @@ fn prepare_application(cx: &mut App) {
 
 fn main() {
     forge_ui_base::install_integration_declarations(forge_host::integration_catalog::declarations());
-    let deferred_update_error = match data_flows::update_launch::decide_start(
+    let deferred_update_error = match forge_maintenance::decide_start(
         std::env::args_os().skip(1),
         app::boot::database_file_schema(),
     ) {
-        data_flows::update_launch::StartDecision::Boot { deferred_error } => deferred_error,
-        data_flows::update_launch::StartDecision::Exit(code) => std::process::exit(code),
+        forge_maintenance::StartDecision::Boot { deferred_error } => deferred_error,
+        forge_maintenance::StartDecision::Exit(code) => std::process::exit(code),
     };
     forge_diagnostics::install_crash_hook(forge_ui_base::app_paths().crashes_dir());
 
@@ -567,7 +566,7 @@ fn main() {
 
     let guard_handle = rt_handle.clone();
     let rt_guard = guard_handle.enter();
-    let startup_gate = match data_flows::restore_relaunch::previous_instance(lossy_cli_args()) {
+    let startup_gate = match forge_maintenance::previous_instance(lossy_cli_args()) {
         Some(previous) => StartupGate::AwaitingPrevious(previous),
         None => match claim_instance() {
             Ok(claim) => StartupGate::Claimed(claim),
@@ -579,7 +578,7 @@ fn main() {
     };
     let runtime_slot = RuntimeSlot::new(rt);
     let slot_for_app = runtime_slot.clone();
-    let exit_handoff = data_flows::update_exit::ExitHandoff::new(None);
+    let exit_handoff = forge_maintenance::ExitHandoff::new(None);
     let exit_for_app = exit_handoff.clone();
     let window_failed = Rc::new(Cell::new(false));
     let window_failure = Rc::clone(&window_failed);

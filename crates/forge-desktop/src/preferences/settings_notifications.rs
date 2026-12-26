@@ -8,9 +8,9 @@ use forge_storage::{Flag, Setting, SettingsRepo, StorageError, write_setting};
 use gpui::{App, ClickEvent, Context, IntoElement, ParentElement, Render, Styled, Window, div};
 use tokio::runtime::Handle;
 
-use crate::data_flows::scheduled_backup_notices::BackupFailureNoticePreference;
-use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
+use forge_maintenance::BackupFailureNoticePreference;
+use forge_maintenance::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use forge_ui_base::SettingsSection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

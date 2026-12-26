@@ -4,8 +4,8 @@ use forge_update::DownloadProgress;
 use gpui::{AnyElement, App, IntoElement, Rgba, div, prelude::*};
 use time::OffsetDateTime;
 
-use crate::data_flows::update_check::{CheckResult, UpdatePlan};
-use crate::data_flows::update_progress::download_readout;
+use forge_maintenance::download_readout;
+use forge_maintenance::{CheckResult, UpdatePlan};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UpdateCheckStatus {

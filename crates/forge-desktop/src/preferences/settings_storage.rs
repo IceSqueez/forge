@@ -24,10 +24,10 @@ use gpui::{
     div, prelude::*,
 };
 
-use crate::data_flows::backup_schedule::BackupScheduleView;
-use crate::data_flows::safety_copies::SafetyCopiesView;
-use crate::data_flows::transfer_flows::TransferFlows;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
+use forge_maintenance::BackupScheduleView;
+use forge_maintenance::SafetyCopiesView;
+use forge_maintenance::TransferFlows;
 use forge_ui_base::Loadable;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::SettingsSection;

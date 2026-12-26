@@ -1,0 +1,76 @@
+[package]
+name = "forge-maintenance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+forge-audio = { path = "../forge-audio" }
+forge-binding-capture = { path = "../forge-binding-capture" }
+forge-bus = { path = "../forge-bus", optional = true }
+forge-components = { path = "../forge-components" }
+forge-diagnostics = { path = "../forge-diagnostics" }
+forge-durable = { path = "../forge-durable" }
+forge-engine = { path = "../forge-engine" }
+forge-form-kit = { path = "../forge-form-kit" }
+forge-host = { path = "../forge-host" }
+forge-hotkey = { path = "../forge-hotkey" }
+forge-overlay = { path = "../forge-overlay" }
+forge-overlay-delivery = { path = "../forge-overlay-delivery" }
+forge-net = { path = "../forge-net", optional = true }
+forge-paths = { path = "../forge-paths" }
+forge-platform-core = { path = "../forge-platform-core" }
+forge-registry = { path = "../forge-registry" }
+forge-run-kit = { path = "../forge-run-kit" }
+forge-speak-queue = { path = "../forge-speak-queue" }
+forge-speech-types = { path = "../forge-speech-types" }
+forge-test-support = { path = "../forge-test-support", optional = true }
+forge-storage = { path = "../forge-storage" }
+forge-transfer = { path = "../forge-transfer" }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+forge-update = { path = "../forge-update" }
+gpui = { workspace = true }
+sysinfo = { workspace = true }
+tempfile = { workspace = true, optional = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+ulid = { workspace = true, optional = true }
+
+[features]
+test-support = [
+  "gpui/test-support",
+  "dep:forge-bus",
+  "forge-host/test-support",
+  "dep:forge-net",
+  "dep:tempfile",
+  "dep:forge-test-support",
+  "forge-ui-base/test-support",
+  "dep:ulid",
+]
+
+[dev-dependencies]
+flate2 = { workspace = true }
+forge-bus = { path = "../forge-bus" }
+forge-events = { path = "../forge-events", features = ["test-support"] }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-net = { path = "../forge-net" }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-test-support = { path = "../forge-test-support" }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+futures-util = { workspace = true }
+gpui = { workspace = true, features = ["test-support"] }
+tar = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+ulid = { workspace = true }

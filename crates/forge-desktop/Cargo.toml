@@ -49,7 +49,6 @@ forge-soundboard = { path = "../forge-soundboard" }
 forge-speak-queue = { path = "../forge-speak-queue" }
 forge-storage = { path = "../forge-storage" }
 forge-durable = { path = "../forge-durable" }
-forge-paths = { path = "../forge-paths" }
 forge-storage-sqlite = { path = "../forge-storage-sqlite" }
 forge-tts-core = { path = "../forge-tts-core" }
 forge-transfer = { path = "../forge-transfer" }
@@ -66,6 +65,7 @@ forge-form-kit = { path = "../forge-form-kit" }
 forge-integration-presence = { path = "../forge-integration-presence" }
 forge-run-kit = { path = "../forge-run-kit" }
 forge-automation-data = { path = "../forge-automation-data" }
+forge-maintenance = { path = "../forge-maintenance" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }
@@ -75,7 +75,6 @@ gpui_platform = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sys-locale = { workspace = true }
-sysinfo = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
@@ -100,6 +99,7 @@ forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-form-kit = { path = "../forge-form-kit", features = ["test-support"] }
 forge-run-kit = { path = "../forge-run-kit", features = ["test-support"] }
 forge-automation-data = { path = "../forge-automation-data", features = ["test-support"] }
+forge-maintenance = { path = "../forge-maintenance", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

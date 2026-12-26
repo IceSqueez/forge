@@ -33,9 +33,6 @@ use crate::audience::event_loss::{EventLoss, UI_EVENTS};
 use crate::audience::home_stats::HomeStats;
 use crate::audio::local_tts_engines::discover_local_tts_engines;
 use crate::audio::speak_state::SpeakState;
-use crate::data_flows::problem_report::ProblemReport;
-use crate::data_flows::update_flow::{GithubArtifactDownloader, UpdateFlow};
-use crate::data_flows::window_facts::read_window_facts;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{
     TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
@@ -51,6 +48,9 @@ use forge_host::boot_warnings::BootWarnings;
 use forge_host::platform_identities::PlatformIdentities;
 use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
+use forge_maintenance::ProblemReport;
+use forge_maintenance::read_window_facts;
+use forge_maintenance::{GithubArtifactDownloader, UpdateFlow};
 use forge_speak_queue::{SpeakError, SpeakEventStream};
 use forge_ui_base::AwakeState;
 use forge_ui_base::PresenceGate;
@@ -400,7 +400,7 @@ fn seed_shell_globals(
         handles.rt_handle.clone(),
         cx,
     );
-    crate::data_flows::schedule_key_renewal::install_schedule_key_renewal(
+    forge_maintenance::install_schedule_key_renewal(
         handles.backend.settings_repo(),
         handles.rt_handle.clone(),
         handles.core.scheduled_backups.clone(),
@@ -430,7 +430,7 @@ fn register_quit_teardown(handles: &Arc<RuntimeHandles>, cx: &mut App) {
         stay_awake.release();
         let taken = ordered_stop.take();
         let teardown = crate::app::shutdown::QuitTeardown::claim(cx);
-        let exit = crate::data_flows::update_exit::ExitHandoff::claim_at_quit(cx);
+        let exit = forge_maintenance::ExitHandoff::claim_at_quit(cx);
         async move {
             if let Some(stop) = taken {
                 stop.run().await;
@@ -545,7 +545,7 @@ fn start_boot_notices(handles: &Arc<RuntimeHandles>, navigator: Navigator, cx: &
         Arc::new(forge_host::os_adapters::SystemNotifyPort),
         handles.rt_handle.clone(),
     );
-    crate::data_flows::scheduled_backup_notices::start_scheduled_backup_notices(
+    forge_maintenance::start_scheduled_backup_notices(
         cx,
         &handles.core.scheduled_backups,
         handles.backend.settings_repo(),
@@ -553,7 +553,7 @@ fn start_boot_notices(handles: &Arc<RuntimeHandles>, navigator: Navigator, cx: &
         handles.rt_handle.clone(),
         navigator,
     );
-    cx.update(crate::data_flows::schedule_key_renewal::look_for_outdated_schedule_key);
+    cx.update(forge_maintenance::look_for_outdated_schedule_key);
 }
 
 fn start_update_services(
@@ -563,22 +563,18 @@ fn start_update_services(
     window_facts: WindowFacts,
     cx: &mut AsyncApp,
 ) {
-    let boot_report = crate::data_flows::update_report::start_update_report(
+    let boot_report = forge_maintenance::start_update_report(
         cx,
         Arc::clone(&handles.backend),
         handles.rt_handle.clone(),
     );
-    crate::data_flows::update_leftover::start_leftover_install_notice(
+    forge_maintenance::start_leftover_install_notice(
         cx,
         Arc::clone(&handles.backend),
         handles.rt_handle.clone(),
     );
-    crate::data_flows::problem_report::start_crash_notice(
-        cx,
-        problem_report,
-        handles.rt_handle.clone(),
-    );
-    crate::data_flows::update_check::start_update_check(
+    forge_maintenance::start_crash_notice(cx, problem_report, handles.rt_handle.clone());
+    forge_maintenance::start_update_check(
         cx,
         Arc::clone(&handles.backend),
         handles.rt_handle.clone(),

@@ -22,6 +22,7 @@ test-support = [
   "forge-registry/test-support",
   "forge-server/test-support",
   "forge-storage/test-support",
+  "tokio/test-util",
 ]
 
 [dependencies]

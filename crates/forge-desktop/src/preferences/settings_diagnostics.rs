@@ -18,9 +18,6 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::data_flows::bundle_preview::{export_statement, statement_row};
-use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
-use crate::data_flows::maintenance_failure::log_archive_failure;
 use crate::preferences::boot_warnings::boot_warning_message;
 use crate::preferences::log_tail_text::log_tail_text;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
@@ -28,6 +25,8 @@ use forge_components::PushToast;
 use forge_diagnostics::{LogLine, LogTail};
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::integrations::BuiltinRegistry;
+use forge_maintenance::log_archive_failure;
+use forge_maintenance::{BUNDLE_FILE_NAME, Bundle, export_statement, statement_row};
 use forge_transfer::ScheduledBackupHandle;
 use forge_ui_base::DesktopError;
 use forge_ui_base::Loadable;
@@ -260,7 +259,7 @@ impl SettingsDiagnosticsView {
     }
 
     fn log_dir() -> std::path::PathBuf {
-        diagnostic_bundle::log_dir()
+        forge_maintenance::bundle_log_dir()
     }
 
     fn open_log_dir(&mut self, cx: &mut Context<Self>) {
@@ -274,17 +273,21 @@ impl SettingsDiagnosticsView {
         self.preparing_export = true;
 
         let backend = Arc::clone(&self.backend);
-        let integrations = diagnostic_bundle::integration_facts(&self.builtins);
+        let integrations = forge_maintenance::integration_facts(&self.builtins);
         let level = self.level.clone();
         let env_overridden = self.env_overridden;
 
         forge_ui_base::run_async(
             &self.rt_handle,
             async move {
-                let input =
-                    diagnostic_bundle::gather_input(backend, integrations, level, env_overridden)
-                        .await?;
-                tokio::task::spawn_blocking(move || diagnostic_bundle::assemble(&input))
+                let input = forge_maintenance::gather_bundle_input(
+                    backend,
+                    integrations,
+                    level,
+                    env_overridden,
+                )
+                .await?;
+                tokio::task::spawn_blocking(move || forge_maintenance::assemble_bundle(&input))
                     .await
                     .map_err(RepoFailure::from)?
             },

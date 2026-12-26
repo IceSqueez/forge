@@ -5,14 +5,14 @@ use crate::audience::event_log::EventLog;
 use crate::audience::event_loss::EventLoss;
 use crate::audience::home_stats::HomeStats;
 use crate::audio::speak_state::SpeakState;
-use crate::data_flows::problem_report::ProblemReport;
-use crate::data_flows::update_flow::UpdateFlow;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
 use forge_automation_data::Globals;
 use forge_automation_data::QueueHealth;
 use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
+use forge_maintenance::ProblemReport;
+use forge_maintenance::UpdateFlow;
 use forge_ui_base::AwakeState;
 
 pub(crate) struct Topics {

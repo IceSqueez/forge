@@ -89,6 +89,15 @@ fn audio_screens_locale_path(locale: &str) -> PathBuf {
         .join("audio_screens.ftl")
 }
 
+fn triggers_locale_path(locale: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("forge-triggers")
+        .join("locales")
+        .join(locale)
+        .join("triggers.ftl")
+}
+
 fn kit_locale_path(locale: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -104,7 +113,7 @@ fn load(locale: &str) -> String {
 
 fn load_app(locale: &str) -> String {
     format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         read_catalog(&app_locale_path(locale)),
         read_catalog(&ui_base_locale_path(locale)),
         read_catalog(&binding_capture_locale_path(locale)),
@@ -114,7 +123,8 @@ fn load_app(locale: &str) -> String {
         read_catalog(&run_kit_locale_path(locale)),
         read_catalog(&automation_data_locale_path(locale)),
         read_catalog(&maintenance_locale_path(locale)),
-        read_catalog(&audio_screens_locale_path(locale))
+        read_catalog(&audio_screens_locale_path(locale)),
+        read_catalog(&triggers_locale_path(locale))
     )
 }
 
@@ -515,6 +525,7 @@ fn source_tr_calls() -> BTreeMap<String, BTreeSet<String>> {
         "forge-automation-data",
         "forge-maintenance",
         "forge-audio-screens",
+        "forge-triggers",
         "forge-components",
     ] {
         for (key, args) in tr_calls(&crates.join(other).join("src")) {

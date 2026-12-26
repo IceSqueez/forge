@@ -12,7 +12,7 @@ pub use credentials::{MemoryCredentials, REFUSED_WRITE_REASON};
 pub use globals::MemoryGlobals;
 pub use memory::MemorySettings;
 pub use memory_scripts::MemoryScripts;
-pub use seeds::{link, seed_action, seed_trigger, stored_clip};
+pub use seeds::{link, seed_action, seed_trigger, stored_clip, trigger_of};
 
 use crate::{RowClasses, RowGate, SettingDisclosure, SettingPortability};
 

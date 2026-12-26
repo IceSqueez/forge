@@ -227,7 +227,7 @@ mod tests {
             core_settings::PICKER_FAVORITES_TRIGGERS.name(),
             core_settings::PICKER_FAVORITES_ICONS.name(),
             core_settings::OVERLAY_CUSTOM_ACCENTS.name(),
-            crate::automation::midi_screen::MIDI_KNOWN_DEVICES.name(),
+            forge_triggers::MIDI_KNOWN_DEVICES.name(),
             crate::app::window_placement::WINDOW_PLACEMENT.name(),
         ] {
             let shown = catalog
@@ -260,7 +260,7 @@ mod tests {
             core_settings::AUDIO_OUTPUT_DEVICE_ID.name(),
             core_settings::AUDIO_VOICE_GATE_INPUT_DEVICE_ID.name(),
             forge_soundboard::settings::OUTPUT_DEVICE.name(),
-            crate::automation::midi_screen::MIDI_KNOWN_DEVICES.name(),
+            forge_triggers::MIDI_KNOWN_DEVICES.name(),
             forge_maintenance::ROLLED_BACK_VERSION.name(),
             forge_maintenance::LEFTOVER_INSTALL_NOTICED.name(),
             core_settings::CREDENTIALS_KEY_LOSS.name(),

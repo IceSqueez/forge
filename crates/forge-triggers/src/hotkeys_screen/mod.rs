@@ -432,3 +432,494 @@ impl Render for HotkeysScreenView {
             .children(prompt)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_hotkey::HotkeyConfig;
+    use gpui::{Entity, TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::test_support::{
+        ReadFault, SETTINGS_READ_FAILED, SettingWrite, TestBackend, click_outside_the_list,
+        hub_crumb_targets, install_presentation, open_under_root, quiet_bus, runtime,
+        sandboxed_provider, settle_focus, test_backend, writes_to,
+    };
+    use capture::Capture;
+    use forge_binding_capture::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
+    use forge_components::Toasts;
+    use forge_ui_base::Screen;
+
+    const KEYBOARD_SHORTCUTS: &str = SHORTCUTS_SETTING.name();
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    #[gpui::test]
+    fn the_crumb_leads_back_to_the_hotkeys_category_on_the_hub(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let bus = quiet_bus(&rt);
+        let storage = rt.block_on(sandboxed_provider());
+        let (settings, _writes) = test_backend();
+        let reconciler = {
+            let _entered = rt.enter();
+            let (client, _backend) = forge_hotkey::testing::test_client(
+                HotkeyConfig::default(),
+                Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>,
+            );
+            HotkeyReconciler::new(
+                client,
+                storage.trigger_instance_repo(),
+                storage.soundboard_clips_repo(),
+            )
+        };
+        let backend = Arc::clone(&storage);
+        let handle = rt.handle().clone();
+
+        let category = forge_hotkey::HOTKEY_INTEGRATION.category;
+        let targets = hub_crumb_targets(cx, Some(category), |_, cx| {
+            HotkeysScreenView::new(
+                reconciler,
+                None,
+                backend,
+                settings.settings_repo(),
+                bus,
+                handle,
+                cx,
+            )
+        });
+
+        assert_eq!(targets, vec![Screen::Integrations(Some(category))]);
+    }
+
+    const HOME: &str = "nav.home";
+    const HOME_DEFAULT: &str = if cfg!(target_os = "macos") {
+        "cmd-1"
+    } else {
+        "ctrl-1"
+    };
+    const CHAT: &str = "nav.chat";
+    const STORED: &str = r#"{"nav.chat":{"chord":"ctrl-8","enabled":true}}"#;
+
+    struct Harness {
+        rt: tokio::runtime::Runtime,
+        settings: Arc<TestBackend>,
+        writes: UnboundedReceiver<SettingWrite>,
+        storage: Arc<dyn DataProvider>,
+        _media_root: tempfile::TempDir,
+    }
+
+    impl Harness {
+        fn new(stored: &str) -> Self {
+            let rt = runtime();
+            let (storage, media_root) = rt.block_on(sandboxed_provider()).into_parts();
+            let (settings, writes) = test_backend();
+            settings.seed_raw(&SHORTCUTS_SETTING, stored);
+            Self {
+                rt,
+                settings,
+                writes,
+                storage,
+                _media_root: media_root,
+            }
+        }
+
+        fn open(&self, cx: &mut TestAppContext) -> Entity<HotkeysScreenView> {
+            install_presentation(cx);
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let parts = self.view_parts();
+            let view = cx.update(|cx| cx.new(parts));
+            self.settle(cx);
+            view
+        }
+
+        fn open_under_root<'a>(
+            &self,
+            cx: &'a mut TestAppContext,
+        ) -> (Entity<HotkeysScreenView>, &'a mut VisualTestContext) {
+            install_presentation(cx);
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let parts = self.view_parts();
+            let (view, vcx) = open_under_root(cx, |cx| cx.new(parts));
+            self.settle(vcx);
+            (view, vcx)
+        }
+
+        fn view_parts(
+            &self,
+        ) -> impl FnOnce(&mut Context<HotkeysScreenView>) -> HotkeysScreenView + use<> {
+            let bus = quiet_bus(&self.rt);
+            let reconciler = {
+                let _entered = self.rt.enter();
+                let (client, _backend) = forge_hotkey::testing::test_client(
+                    HotkeyConfig::default(),
+                    Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>,
+                );
+                HotkeyReconciler::new(
+                    client,
+                    self.storage.trigger_instance_repo(),
+                    self.storage.soundboard_clips_repo(),
+                )
+            };
+            let backend = Arc::clone(&self.storage);
+            let settings = self.settings.settings_repo();
+            let handle = self.rt.handle().clone();
+            move |cx| HotkeysScreenView::new(reconciler, None, backend, settings, bus, handle, cx)
+        }
+
+        fn settle(&self, cx: &mut TestAppContext) {
+            crate::test_support::settle_runtime_work(cx, &self.rt);
+        }
+
+        fn shortcut_writes(&mut self) -> Vec<String> {
+            writes_to(&mut self.writes, KEYBOARD_SHORTCUTS)
+        }
+    }
+
+    #[gpui::test]
+    fn after_a_click_outside_enter_rebinds_the_row_at_the_cursor(cx: &mut TestAppContext) {
+        let harness = Harness::new("{}");
+        let (view, vcx) = harness.open_under_root(cx);
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down down enter");
+
+        let second = SHORTCUTS[1].id;
+        view.read_with(vcx, |view, _| {
+            assert!(view.capture == Capture::App(second));
+        });
+
+        vcx.simulate_keystrokes("escape");
+        view.read_with(vcx, |view, _| assert!(view.capture == Capture::Off));
+    }
+
+    #[gpui::test]
+    fn the_arrows_stop_moving_the_cursor_while_a_row_captures(cx: &mut TestAppContext) {
+        let harness = Harness::new("{}");
+        let (view, vcx) = harness.open_under_root(cx);
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down enter down");
+
+        let first = RowKey::App(SHORTCUTS[0].id);
+        view.read_with(vcx, |view, _| assert!(view.row_keys.is_at(&first)));
+    }
+
+    #[gpui::test]
+    fn space_toggles_the_row_at_the_cursor(cx: &mut TestAppContext) {
+        let mut harness = Harness::new("{}");
+        let (view, vcx) = harness.open_under_root(cx);
+        let id = SHORTCUTS[0].id;
+        click_outside_the_list(vcx);
+
+        vcx.simulate_keystrokes("down space");
+        harness.settle(vcx);
+
+        let enabled = view.read_with(vcx, |view, _| {
+            view.shortcuts
+                .loaded()
+                .map(|shortcuts| shortcuts.is_enabled(id))
+        });
+        assert_eq!(enabled, Some(false));
+        assert_eq!(harness.shortcut_writes().len(), 1);
+    }
+
+    #[gpui::test]
+    fn the_menu_key_opens_the_row_menu_and_its_arrows_stay_inside_it(cx: &mut TestAppContext) {
+        let harness = Harness::new("{}");
+        let (view, vcx) = harness.open_under_root(cx);
+        let first = RowKey::App(SHORTCUTS[0].id);
+        click_outside_the_list(vcx);
+
+        vcx.simulate_keystrokes("down shift-f10");
+        settle_focus(vcx);
+        view.read_with(vcx, |view, _| assert!(view.menu_open == Some(first)));
+
+        vcx.simulate_keystrokes("down down");
+        view.read_with(vcx, |view, _| assert!(view.row_keys.is_at(&first)));
+
+        vcx.simulate_keystrokes("escape");
+        settle_focus(vcx);
+        view.read_with(vcx, |view, _| assert!(view.menu_open.is_none()));
+
+        vcx.simulate_keystrokes("down");
+        let second = RowKey::App(SHORTCUTS[1].id);
+        view.read_with(vcx, |view, _| assert!(view.row_keys.is_at(&second)));
+    }
+
+    #[gpui::test]
+    fn stepping_past_the_fold_scrolls_the_row_into_view_and_back(cx: &mut TestAppContext) {
+        let harness = Harness::new("{}");
+        let (view, vcx) = harness.open_under_root(cx);
+        vcx.simulate_resize(gpui::size(px(900.0), px(300.0)));
+        settle_focus(vcx);
+        click_outside_the_list(vcx);
+        let offset =
+            |vcx: &mut VisualTestContext| view.read_with(vcx, |view, _| view.scroll.offset().y);
+
+        vcx.simulate_keystrokes("up");
+        settle_focus(vcx);
+        let at_the_last_row = offset(vcx);
+        assert!(at_the_last_row < px(0.0));
+
+        for _ in SHORTCUTS {
+            vcx.simulate_keystrokes("up");
+            settle_focus(vcx);
+        }
+        assert!(offset(vcx) > at_the_last_row);
+    }
+
+    #[gpui::test]
+    fn enter_on_the_last_row_starts_adding_a_binding(cx: &mut TestAppContext) {
+        let harness = Harness::new("{}");
+        let (view, vcx) = harness.open_under_root(cx);
+        click_outside_the_list(vcx);
+
+        vcx.simulate_keystrokes("up enter");
+
+        view.read_with(vcx, |view, _| assert!(view.capture == Capture::Add));
+    }
+
+    fn shown_chord(
+        view: &Entity<HotkeysScreenView>,
+        id: &str,
+        cx: &mut TestAppContext,
+    ) -> Option<String> {
+        let entry = forge_ui_base::shortcut_entry(id).unwrap();
+        view.read_with(cx, |v, _| {
+            v.shortcuts
+                .loaded()
+                .and_then(|shortcuts| shortcuts.resolved_chord_of(entry))
+        })
+    }
+
+    type Edit = fn(&mut HotkeysScreenView, &mut Context<HotkeysScreenView>);
+
+    fn edit_paths() -> [(&'static str, Edit); 4] {
+        [
+            ("reset", |v, cx| v.reset_app_binding(CHAT, cx)),
+            ("unbind", |v, cx| v.unbind_app_binding(HOME, cx)),
+            ("toggle", |v, cx| v.toggle_app_binding(HOME, cx)),
+            ("captured chord", |v, cx| {
+                v.apply_capture(Capture::App(HOME), "ctrl-9".to_owned(), cx)
+            }),
+        ]
+    }
+
+    #[gpui::test]
+    fn no_app_shortcut_edit_after_a_failed_load_writes_over_the_stored_shortcuts(
+        cx: &mut TestAppContext,
+    ) {
+        let unreachable = crate::test_support::shown_in_english(StorageError::Connection {
+            reason: SETTINGS_READ_FAILED.to_owned(),
+        });
+        let undecodable = crate::test_support::shown_in_english(StorageError::UndecodableSetting {
+            key: KEYBOARD_SHORTCUTS.to_owned(),
+        });
+        for (fault, stored, failing_read, reason) in [
+            ("unreachable store", STORED, true, unreachable),
+            ("undecodable value", "not json", false, undecodable),
+        ] {
+            for (case, edit) in edit_paths() {
+                let mut harness = Harness::new(stored);
+                if failing_read {
+                    harness
+                        .settings
+                        .fault_reads(KEYBOARD_SHORTCUTS, ReadFault::Fails);
+                }
+                let view = harness.open(cx);
+
+                view.update(cx, edit);
+                harness.settle(cx);
+
+                let failure = view.read_with(cx, |v, _| v.shortcuts.failure());
+                assert_eq!(
+                    (harness.shortcut_writes(), failure),
+                    (Vec::<String>::new(), Some(reason.clone())),
+                    "{fault}: {case}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn no_app_shortcut_edit_while_the_load_is_pending_writes_and_the_load_lands_intact(
+        cx: &mut TestAppContext,
+    ) {
+        for (case, edit) in edit_paths() {
+            let mut harness = Harness::new(STORED);
+            let gate = Arc::new(tokio::sync::Notify::new());
+            harness
+                .settings
+                .fault_reads(KEYBOARD_SHORTCUTS, ReadFault::Held(Arc::clone(&gate)));
+            let view = harness.open(cx);
+
+            view.update(cx, edit);
+            harness.settle(cx);
+            let writes_while_pending = harness.shortcut_writes();
+            harness.settings.heal_reads(KEYBOARD_SHORTCUTS);
+            gate.notify_one();
+            harness.settle(cx);
+
+            assert_eq!(
+                (writes_while_pending, shown_chord(&view, CHAT, cx)),
+                (Vec::<String>::new(), Some("ctrl-8".to_owned())),
+                "{case}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn an_app_shortcut_cannot_be_opened_or_captured_until_the_shortcuts_load(
+        cx: &mut TestAppContext,
+    ) {
+        let entry = forge_ui_base::shortcut_entry(HOME).unwrap();
+        for (state, fault) in [
+            ("failed", ReadFault::Fails),
+            (
+                "pending",
+                ReadFault::Held(Arc::new(tokio::sync::Notify::new())),
+            ),
+        ] {
+            let harness = Harness::new(STORED);
+            harness.settings.fault_reads(KEYBOARD_SHORTCUTS, fault);
+            let view = harness.open(cx);
+
+            view.update(cx, |v, cx| {
+                v.edit_app_binding(entry, cx);
+                v.start_capture(Capture::App(HOME), cx);
+            });
+
+            let refused = view.read_with(cx, |v, _| {
+                (v.app_modal.is_none(), matches!(v.capture, Capture::Off))
+            });
+            assert_eq!(refused, (true, true), "{state}");
+        }
+    }
+
+    #[gpui::test]
+    fn retrying_a_failed_app_shortcut_load_restores_them_and_edits_persist_again(
+        cx: &mut TestAppContext,
+    ) {
+        let mut harness = Harness::new(STORED);
+        harness
+            .settings
+            .fault_reads(KEYBOARD_SHORTCUTS, ReadFault::Fails);
+        let view = harness.open(cx);
+        harness.settings.heal_reads(KEYBOARD_SHORTCUTS);
+
+        view.update(cx, |v, cx| v.load_shortcuts(cx));
+        harness.settle(cx);
+        view.update(cx, |v, cx| v.unbind_app_binding(HOME, cx));
+        harness.settle(cx);
+
+        let written: Vec<(Option<String>, Option<String>)> = harness
+            .shortcut_writes()
+            .iter()
+            .map(|raw| {
+                let restored = crate::test_support::stored_shortcut_overrides(Some(raw)).unwrap();
+                let chord_of =
+                    |id| restored.resolved_chord_of(forge_ui_base::shortcut_entry(id).unwrap());
+                (chord_of(HOME), chord_of(CHAT))
+            })
+            .collect();
+        assert_eq!(written, vec![(None, Some("ctrl-8".to_owned()))]);
+    }
+
+    #[gpui::test]
+    fn a_failed_app_shortcut_write_toasts_and_rolls_back_to_the_stored_shortcuts(
+        cx: &mut TestAppContext,
+    ) {
+        let harness = Harness::new(STORED);
+        harness.settings.fail_writes(KEYBOARD_SHORTCUTS);
+        let view = harness.open(cx);
+
+        view.update(cx, |v, cx| v.unbind_app_binding(HOME, cx));
+        harness.settle(cx);
+
+        let toasted = cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| toast.kind)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            (toasted, shown_chord(&view, HOME, cx)),
+            (vec![ToastKind::Error], Some(HOME_DEFAULT.to_owned()))
+        );
+    }
+
+    fn pressed(source: EventSource) -> Event {
+        HotkeyPressed {
+            combo: "F9".to_owned(),
+            id: 1,
+            timestamp_us: 5,
+        }
+        .into_event(source, None)
+    }
+
+    fn enable_failed(combos: &[&str], source: EventSource) -> Event {
+        HotkeyEnableFailed {
+            combos: combos.iter().map(|combo| (*combo).to_owned()).collect(),
+        }
+        .into_event(source, None)
+    }
+
+    fn shown_hotkey_activity(
+        view: &Entity<HotkeysScreenView>,
+        cx: &mut TestAppContext,
+    ) -> (Option<String>, Vec<ToastKind>) {
+        let fired = view.read_with(cx, |v, _| {
+            v.last_fired.as_ref().map(|fired| fired.combo.clone())
+        });
+        let toasted = cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| toast.kind)
+                .collect::<Vec<_>>()
+        });
+        (fired, toasted)
+    }
+
+    #[gpui::test]
+    fn a_press_and_a_partial_enable_from_the_hotkey_service_show_on_the_screen(
+        cx: &mut TestAppContext,
+    ) {
+        let harness = Harness::new("{}");
+        let view = harness.open(cx);
+
+        view.update(cx, |v, cx| {
+            v.on_hotkey_events(
+                &[
+                    pressed(EventSource::Hotkey),
+                    enable_failed(&["F9"], EventSource::Hotkey),
+                ],
+                cx,
+            )
+        });
+
+        assert_eq!(
+            shown_hotkey_activity(&view, cx),
+            (Some("F9".to_owned()), vec![ToastKind::Warn])
+        );
+    }
+
+    #[gpui::test]
+    fn hotkey_events_from_another_source_or_an_empty_enable_failure_change_nothing(
+        cx: &mut TestAppContext,
+    ) {
+        let harness = Harness::new("{}");
+        let view = harness.open(cx);
+
+        view.update(cx, |v, cx| {
+            v.on_hotkey_events(
+                &[
+                    pressed(EventSource::Midi),
+                    enable_failed(&["F9"], EventSource::Core),
+                    enable_failed(&[], EventSource::Hotkey),
+                ],
+                cx,
+            )
+        });
+
+        assert_eq!(shown_hotkey_activity(&view, cx), (None, Vec::new()));
+    }
+}

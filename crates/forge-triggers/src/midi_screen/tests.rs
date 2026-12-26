@@ -1,7 +1,7 @@
 use super::Capture;
 use super::mapping_store::{MIDI_KNOWN_DEVICES, load_mappings, save_mapping};
 use super::selection::{follow_device, resolve_selection, visible_mappings};
-use crate::automation::midi_mapping_modal::MappingDraft;
+use crate::midi_mapping_modal::MappingDraft;
 use forge_types::{
     Action, ExecutionMode, PermissionRung, PlatformScope, QueueId, RecoverMutex, TriggerConfig,
     TriggerInstance, Variant,

@@ -10,23 +10,23 @@ use forge_storage::StorageError;
 use forge_types::{PlatformScope, TriggerConfig, TriggerInstance, TriggerInstanceId, Variant};
 
 use super::*;
-use crate::automation::triggers_screen::TriggersRegistryView;
 use crate::test_support::{
     Declares, FakeCollections, StubActions, StubTrigger, error_toasts, owned_reward, pump,
     pump_until, runtime, test_backend, trigger_registry,
 };
+use crate::triggers_screen::TriggersRegistryView;
 use forge_components::Presentation;
 use forge_host::integrations::BuiltinRegistry;
 use forge_ui_base::ScreenShortcuts;
 
-pub(in crate::automation::triggers_screen) const KIND: &str = "midi.input.note_on";
+pub(in crate::triggers_screen) const KIND: &str = "midi.input.note_on";
 const NAME: &str = "Note on";
 const SEEDED_COOLDOWN: u32 = 30;
 const SAVE_REFUSED: &str = "database is locked";
-pub(in crate::automation::triggers_screen) const GREETING_FIELD: &str = "greeting";
-pub(in crate::automation::triggers_screen) const REFUSED_GREETING: &str = "refused";
+pub(in crate::triggers_screen) const GREETING_FIELD: &str = "greeting";
+pub(in crate::triggers_screen) const REFUSED_GREETING: &str = "refused";
 
-pub(in crate::automation::triggers_screen) struct RecordingTriggers {
+pub(in crate::triggers_screen) struct RecordingTriggers {
     instance: Mutex<TriggerInstance>,
     saved: Mutex<Vec<u32>>,
     saved_overrides: Mutex<Vec<TriggerConfig>>,
@@ -53,13 +53,11 @@ impl RecordingTriggers {
         self.saves_fail.store(true, Ordering::SeqCst);
     }
 
-    pub(in crate::automation::triggers_screen) fn saved_cooldowns(&self) -> Vec<u32> {
+    pub(in crate::triggers_screen) fn saved_cooldowns(&self) -> Vec<u32> {
         self.saved.lock().unwrap().clone()
     }
 
-    pub(in crate::automation::triggers_screen) fn last_saved_overrides(
-        &self,
-    ) -> Option<TriggerConfig> {
+    pub(in crate::triggers_screen) fn last_saved_overrides(&self) -> Option<TriggerConfig> {
         self.saved_overrides.lock().unwrap().last().cloned()
     }
 }
@@ -223,13 +221,13 @@ impl TriggerInstanceRepo for RecordingTriggers {
     }
 }
 
-pub(in crate::automation::triggers_screen) struct Fixture {
+pub(in crate::triggers_screen) struct Fixture {
     host: Option<Entity<TriggersRegistryView>>,
     pane: WeakEntity<TriggerDetailPane>,
     list: WeakEntity<TriggerList>,
     flow: WeakEntity<TriggerCreateFlow>,
-    pub(in crate::automation::triggers_screen) repo: Arc<RecordingTriggers>,
-    pub(in crate::automation::triggers_screen) rt: tokio::runtime::Runtime,
+    pub(in crate::triggers_screen) repo: Arc<RecordingTriggers>,
+    pub(in crate::triggers_screen) rt: tokio::runtime::Runtime,
 }
 
 impl Fixture {
@@ -243,7 +241,7 @@ impl Fixture {
         )
     }
 
-    pub(in crate::automation::triggers_screen) fn build(
+    pub(in crate::triggers_screen) fn build(
         cx: &mut gpui::TestAppContext,
         registry: TriggerRegistry,
         kind: &str,
@@ -311,23 +309,23 @@ impl Fixture {
         fixture
     }
 
-    pub(in crate::automation::triggers_screen) fn host(&self) -> &Entity<TriggersRegistryView> {
+    pub(in crate::triggers_screen) fn host(&self) -> &Entity<TriggersRegistryView> {
         self.host.as_ref().unwrap()
     }
 
-    pub(in crate::automation::triggers_screen) fn view(&self) -> Entity<TriggerDetailPane> {
+    pub(in crate::triggers_screen) fn view(&self) -> Entity<TriggerDetailPane> {
         self.pane.upgrade().unwrap()
     }
 
-    pub(in crate::automation::triggers_screen) fn list(&self) -> Entity<TriggerList> {
+    pub(in crate::triggers_screen) fn list(&self) -> Entity<TriggerList> {
         self.list.upgrade().unwrap()
     }
 
-    pub(in crate::automation::triggers_screen) fn flow(&self) -> Entity<TriggerCreateFlow> {
+    pub(in crate::triggers_screen) fn flow(&self) -> Entity<TriggerCreateFlow> {
         self.flow.upgrade().unwrap()
     }
 
-    pub(in crate::automation::triggers_screen) fn settle(&mut self, cx: &mut gpui::TestAppContext) {
+    pub(in crate::triggers_screen) fn settle(&mut self, cx: &mut gpui::TestAppContext) {
         pump(&self.rt);
         cx.update(|_cx| {});
         cx.run_until_parked();
@@ -711,7 +709,7 @@ fn a_failed_save_rolls_the_sheet_back_to_the_stored_trigger_with_one_toast(
 fn a_failed_write_at_teardown_tells_the_user_which_trigger_lost_its_edit(
     cx: &mut gpui::TestAppContext,
 ) {
-    crate::app::i18n::install_language(forge_storage::Language::En);
+    crate::test_support::install_language(forge_storage::Language::En);
     cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
     let mut fixture = Fixture::new(cx);
     fixture.repo.fail_saves();
@@ -735,9 +733,7 @@ fn greeting(text: &str) -> Variant {
     Variant::String(text.to_owned())
 }
 
-pub(in crate::automation::triggers_screen) fn refusing_registry(
-    defaults: TriggerConfig,
-) -> TriggerRegistry {
+pub(in crate::triggers_screen) fn refusing_registry(defaults: TriggerConfig) -> TriggerRegistry {
     trigger_registry(vec![
         StubTrigger::new(KIND, NAME, TriggerCategory::Integration, Declares::Nothing)
             .with_fields(vec![FormField::Text {
@@ -751,7 +747,7 @@ pub(in crate::automation::triggers_screen) fn refusing_registry(
 }
 
 fn refusing_sheet(cx: &mut gpui::TestAppContext, defaults: TriggerConfig) -> Fixture {
-    crate::app::i18n::install_language(forge_storage::Language::En);
+    crate::test_support::install_language(forge_storage::Language::En);
     cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
     let overrides: TriggerConfig = [(GREETING_FIELD.to_owned(), greeting("hello"))]
         .into_iter()

@@ -17,7 +17,6 @@ use forge_ui_base::{DesktopError, OPERATION_FAILED, RepoFailure};
 use forge_update::UpdateError;
 
 use crate::app::i18n::install_language;
-use crate::automation::hotkey_failure::hotkey_failure;
 use crate::integrations::discord_failure::discord_failure;
 use crate::tools::overlays_screen::delivery_failure::{delivery_failure, overlay_failure};
 use forge_audio_screens::audio_failure;
@@ -26,6 +25,7 @@ use forge_automation_data::test_support::{script_catalog_failure, script_failure
 use forge_maintenance::{transfer_failure, update_failure};
 use forge_run_kit::engine_failure;
 use forge_server_console::server_failure;
+use forge_triggers::test_support::hotkey_failure;
 
 const STORAGE_FAILED_EN: &str = "forge could not read or write its data. Details are in the log.";
 

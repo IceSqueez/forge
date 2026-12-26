@@ -74,3 +74,7 @@ pub fn stored_clip(name: &str, hotkey: Option<&str>) -> StoredClip {
         builtin_id: None,
     }
 }
+
+pub fn trigger_of(kind_id: &str) -> TriggerInstance {
+    TriggerInstance::new_user_defined(kind_id, kind_id, TriggerConfig::new())
+}

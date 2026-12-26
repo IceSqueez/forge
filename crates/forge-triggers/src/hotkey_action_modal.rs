@@ -376,3 +376,215 @@ impl Render for HotkeyActionModal {
             )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::MockActionRepo;
+    use forge_storage::{Language, StorageError};
+    use gpui::{Entity, TestAppContext, VisualTestContext};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{
+        action_running, install_presentation, open_under_root, pump, runtime, settle_focus,
+        shown_in_english,
+    };
+    use forge_run_kit::test_support::{
+        matched_action_ids, picker_actions, picker_filter, select_action,
+    };
+    use forge_ui_base::Loadable;
+
+    fn outage() -> StorageError {
+        StorageError::Connection {
+            reason: "disk gone".to_owned(),
+        }
+    }
+
+    fn opened(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        listed: fn() -> Result<Vec<forge_types::Action>, StorageError>,
+    ) -> Entity<HotkeyActionModal> {
+        install_language(Language::En);
+        install_presentation(cx);
+        let mut repo = MockActionRepo::new();
+        repo.expect_list().returning(listed);
+        cx.update(|cx| {
+            cx.new(|cx| {
+                HotkeyActionModal::new(
+                    ActionModalLaunch {
+                        instance_id: None,
+                        combo: String::new(),
+                        edge: HotkeyEdge::Press,
+                        locked_edge: None,
+                        linked_action: None,
+                    },
+                    Arc::new(repo),
+                    rt.handle().clone(),
+                    cx,
+                )
+            })
+        })
+    }
+
+    fn settled(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime) {
+        pump(rt);
+        cx.run_until_parked();
+    }
+
+    fn keyed<'a>(
+        cx: &'a mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        combo: &str,
+    ) -> (Entity<HotkeyActionModal>, &'a mut VisualTestContext) {
+        install_language(Language::En);
+        install_presentation(cx);
+        let mut repo = MockActionRepo::new();
+        repo.expect_list().returning(|| {
+            Ok(["first", "second"]
+                .map(|name| action_running(name, Vec::new()))
+                .to_vec())
+        });
+        let launch = ActionModalLaunch {
+            instance_id: None,
+            combo: combo.to_owned(),
+            edge: HotkeyEdge::Press,
+            locked_edge: None,
+            linked_action: None,
+        };
+        let handle = rt.handle().clone();
+        let (modal, vcx) = open_under_root(cx, |cx| {
+            cx.new(|cx| HotkeyActionModal::new(launch, Arc::new(repo), handle, cx))
+        });
+        pump(rt);
+        settle_focus(vcx);
+        (modal, vcx)
+    }
+
+    fn selected_name(vcx: &mut VisualTestContext, modal: &Entity<HotkeyActionModal>) -> String {
+        modal.read_with(vcx, |modal, cx| {
+            let picker = modal.picker.read(cx);
+            picker_actions(picker)
+                .loaded()
+                .and_then(|actions| {
+                    actions
+                        .iter()
+                        .find(|choice| Some(choice.id) == picker.selected())
+                })
+                .map(|choice| choice.name.clone())
+                .unwrap_or_default()
+        })
+    }
+
+    #[gpui::test]
+    fn arrows_in_the_filter_pick_the_action_and_a_second_enter_saves(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+        let saved = Rc::new(Cell::new(0));
+        let heard = Rc::clone(&saved);
+        vcx.update(|_, cx| {
+            cx.subscribe(&modal, move |_, event: &HotkeyActionModalEvent, _| {
+                if matches!(event, HotkeyActionModalEvent::Save(_)) {
+                    heard.set(heard.get() + 1);
+                }
+            })
+            .detach();
+        });
+
+        vcx.simulate_keystrokes("down down enter");
+        assert_eq!(selected_name(vcx, &modal), "second");
+        assert_eq!(saved.get(), 0);
+
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(saved.get(), 1);
+    }
+
+    #[gpui::test]
+    fn typing_a_space_in_the_filter_still_types_it(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+
+        vcx.simulate_input("a b");
+
+        let typed = modal.read_with(vcx, |modal, cx| {
+            picker_filter(modal.picker.read(cx))
+                .field()
+                .read(cx)
+                .content()
+                .to_owned()
+        });
+        assert_eq!(typed, "a b");
+    }
+
+    #[gpui::test]
+    fn a_click_on_an_action_moves_the_cursor_to_it(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+        let first = modal.read_with(vcx, |modal, cx| {
+            matched_action_ids(modal.picker.read(cx))[0]
+        });
+
+        modal.update(vcx, |modal, cx| {
+            modal
+                .picker
+                .update(cx, |picker, cx| select_action(picker, first, cx))
+        });
+        vcx.simulate_keystrokes("down enter");
+
+        assert_eq!(selected_name(vcx, &modal), "second");
+    }
+
+    #[gpui::test]
+    fn the_list_is_loading_until_the_repository_answers(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let modal = opened(cx, &rt, || Ok(Vec::new()));
+
+        let before = modal.read_with(cx, |modal, cx| {
+            matches!(picker_actions(modal.picker.read(cx)), Loadable::Loading)
+        });
+        settled(cx, &rt);
+        let after = modal.read_with(
+            cx,
+            |modal, cx| matches!(&picker_actions(modal.picker.read(cx)), Loadable::Loaded(listed) if listed.is_empty()),
+        );
+
+        assert_eq!((before, after), (true, true));
+    }
+
+    #[gpui::test]
+    fn loaded_actions_are_listed_ignoring_case(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let modal = opened(cx, &rt, || {
+            Ok(["beta", "Alpha", "Gamma"]
+                .map(|name| action_running(name, Vec::new()))
+                .to_vec())
+        });
+        settled(cx, &rt);
+
+        let names: Vec<String> = modal.read_with(cx, |modal, cx| {
+            picker_actions(modal.picker.read(cx))
+                .loaded()
+                .expect("the list loaded")
+                .iter()
+                .map(|choice| choice.name.clone())
+                .collect()
+        });
+
+        assert_eq!(names, ["Alpha", "beta", "Gamma"]);
+    }
+
+    #[gpui::test]
+    fn a_repository_failure_keeps_the_text_shown_to_the_user(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let modal = opened(cx, &rt, || Err(outage()));
+        settled(cx, &rt);
+
+        let failure = modal.read_with(cx, |modal, cx| {
+            picker_actions(modal.picker.read(cx)).failure()
+        });
+
+        assert_eq!(failure, Some(shown_in_english(outage())));
+    }
+}

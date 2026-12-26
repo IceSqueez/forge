@@ -252,3 +252,36 @@ impl HotkeysScreenView {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_claims_as_the_binding_a_capture_must_not_conflict_with() {
+        let id = TriggerInstanceId::new();
+        let cases = [
+            ("idle", Capture::Off, Claimant::NewTrigger),
+            ("adding a new binding", Capture::Add, Claimant::NewTrigger),
+            (
+                "rebinding from the row menu",
+                Capture::Rebind(id),
+                Claimant::Trigger(id),
+            ),
+            (
+                "recapturing inside an edit modal",
+                Capture::Modal(Some(id)),
+                Claimant::Trigger(id),
+            ),
+            (
+                "recapturing inside an add modal",
+                Capture::Modal(None),
+                Claimant::NewTrigger,
+            ),
+        ];
+
+        for (case, capture, expected) in cases {
+            assert_eq!(capture.claimant(), expected, "wrong claimant while {case}");
+        }
+    }
+}

@@ -317,7 +317,7 @@ fn open_list_over(
     seeded: Vec<TriggerInstance>,
     writes: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
 ) -> ListRig {
-    crate::app::i18n::install_language(forge_storage::Language::En);
+    crate::test_support::install_language(forge_storage::Language::En);
     cx.update(|cx| {
         cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         cx.set_global(forge_components::Toasts::new());
@@ -589,7 +589,7 @@ struct BulkList {
 }
 
 fn open_bulk_list(cx: &mut gpui::TestAppContext, seeds: &[BulkSeed]) -> BulkList {
-    crate::app::i18n::install_language(forge_storage::Language::En);
+    crate::test_support::install_language(forge_storage::Language::En);
     cx.update(|cx| {
         cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         cx.set_global(forge_components::Toasts::new());

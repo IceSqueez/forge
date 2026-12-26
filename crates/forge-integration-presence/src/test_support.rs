@@ -4,6 +4,10 @@ use forge_ui_base::test_support::{install_presentation, nav_log};
 use forge_ui_base::{NavRequested, Screen};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Render, TestAppContext, Window};
 
+mod fake_collections;
+
+pub use fake_collections::{FakeCollections, REWARDS, foreign_reward, owned_reward, reward};
+
 use crate::hub_crumb::hub_crumb_id;
 use crate::integration_lifecycle::IntegrationLifecycle;
 use crate::integration_switch::IntegrationSwitch;

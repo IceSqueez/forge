@@ -12,6 +12,7 @@ use reqwest::StatusCode;
 
 const LOOPBACK: &str = "127.0.0.1";
 const OVERLAY_ROOT_NAME: &str = "overlays";
+const EPHEMERAL_PORT: u16 = 0;
 
 static ONE_SERVER_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -146,16 +147,18 @@ async fn a_restart_applies_the_saved_settings_and_serves_again() {
     ))
     .await
     .unwrap();
-    let addr = handle.bind_addr().await;
+    let saved_port = port_no_ephemeral_bind_can_take();
     ServerSettings::save_bind_address(settings.as_ref(), LOOPBACK)
         .await
         .unwrap();
-    ServerSettings::save_port(settings.as_ref(), addr.port())
+    ServerSettings::save_port(settings.as_ref(), saved_port)
         .await
         .unwrap();
 
     handle.restart().await.unwrap();
 
+    let addr = handle.bind_addr().await;
+    assert_eq!(addr.port(), saved_port);
     assert_eq!(authorized_info_status(&handle, addr).await, StatusCode::OK);
     assert!(handle.run_state().is_running());
     handle.stop().await.unwrap();
@@ -173,11 +176,10 @@ async fn a_restart_keeps_reads_open_when_the_user_stored_that_choice() {
     ))
     .await
     .unwrap();
-    let addr = handle.bind_addr().await;
     ServerSettings::save_bind_address(settings.as_ref(), LOOPBACK)
         .await
         .unwrap();
-    ServerSettings::save_port(settings.as_ref(), addr.port())
+    ServerSettings::save_port(settings.as_ref(), EPHEMERAL_PORT)
         .await
         .unwrap();
     ServerSettings::save_auth_required_for_reads(settings.as_ref(), false)
@@ -186,6 +188,7 @@ async fn a_restart_keeps_reads_open_when_the_user_stored_that_choice() {
 
     handle.restart().await.unwrap();
 
+    let addr = handle.bind_addr().await;
     let status = reqwest::get(format!("http://{addr}/api/v1/info"))
         .await
         .unwrap()

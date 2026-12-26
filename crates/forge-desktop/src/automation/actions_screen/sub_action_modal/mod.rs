@@ -313,9 +313,9 @@ mod tests {
 
     use super::*;
     use crate::automation::actions_screen::overlay_schema::OverlayContentSchema;
-    use crate::form_kit::amount_scale::AmountScale;
     use crate::test_support::runtime;
     use forge_components::Presentation;
+    use forge_form_kit::AmountScale;
     use forge_registry::{CodeKind, CodeLanguage, UnitAmountBounds};
 
     const REWARD_FIELD: &str = "reward_id";
@@ -841,7 +841,7 @@ mod tests {
 
     fn duration_unit_picker() -> String {
         AmountScale::of(&duration_spec())
-            .map(|scale| scale.unit_picker_key(DURATION_FIELD))
+            .map(|scale| forge_form_kit::test_support::unit_picker_key(&scale, DURATION_FIELD))
             .unwrap_or_else(|| panic!("a duration spec has an amount scale"))
     }
 

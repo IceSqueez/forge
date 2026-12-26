@@ -282,12 +282,12 @@ mod tests {
     };
     use super::*;
     use crate::automation::triggers_screen::TriggersRegistryView;
-    use crate::form_kit::config_form::ConfigField;
-    use crate::form_kit::picker_favorites::TRIGGER_FAVORITES;
     use crate::test_support::{
         StubActions, error_toasts, owned_triggers, pump_until, runtime, test_backend,
     };
     use forge_components::{Density, Presentation, ThemeId};
+    use forge_form_kit::ConfigField;
+    use forge_form_kit::TRIGGER_FAVORITES;
     use forge_storage::MockTriggerInstanceRepo;
 
     const TWITCH_CHAT: &str = "twitch.chat";
@@ -350,9 +350,8 @@ mod tests {
                 panic!("the fill stage must be open");
             };
             let form = form.read(cx);
-            let name = form.name_field.clone();
-            let field = form
-                .fields
+            let name = forge_form_kit::test_support::fill_name_field(form);
+            let field = forge_form_kit::test_support::fill_fields(form)
                 .iter()
                 .find_map(|field| match field {
                     ConfigField::Input { key, input, .. } if key == GREETING_FIELD => {
@@ -378,7 +377,7 @@ mod tests {
 
         let still_filling = fixture.flow().read_with(
             cx,
-            |view, cx| matches!(&view.stage, Some(CreateStage::Fill(fill)) if !fill.form.read(cx).saving),
+            |view, cx| matches!(&view.stage, Some(CreateStage::Fill(fill)) if !forge_form_kit::test_support::fill_saving(fill.form.read(cx))),
         );
         assert_eq!(
             (

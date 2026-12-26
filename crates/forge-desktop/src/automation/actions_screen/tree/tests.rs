@@ -578,9 +578,7 @@ fn the_delete_note_reflects_whether_pending_scheduled_runs_are_known(
 
 #[gpui::test]
 fn the_editor_pickers_star_into_the_app_wide_favorites_copies(cx: &mut gpui::TestAppContext) {
-    use crate::form_kit::picker_favorites::{
-        SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES,
-    };
+    use forge_form_kit::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
     let fixture = Fixture::new(cx, &[]);
     let (elsewhere, _writes) = test_backend();
     let handle = fixture.rt.handle().clone();

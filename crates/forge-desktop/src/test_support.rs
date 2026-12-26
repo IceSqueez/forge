@@ -150,12 +150,6 @@ impl StubTrigger {
     }
 
     #[must_use]
-    pub(crate) fn with_contract(mut self, contract: KindPlatformContract) -> Self {
-        self.contract = contract;
-        self
-    }
-
-    #[must_use]
     pub(crate) fn with_fields(mut self, fields: Vec<FormField>) -> Self {
         self.fields = fields;
         self
@@ -164,12 +158,6 @@ impl StubTrigger {
     #[must_use]
     pub(crate) fn with_defaults(mut self, defaults: TriggerConfig) -> Self {
         self.defaults = defaults;
-        self
-    }
-
-    #[must_use]
-    pub(crate) fn in_chat_family(mut self, family: ChatTriggerFamily) -> Self {
-        self.chat_family = Some(family);
         self
     }
 }
@@ -613,16 +601,6 @@ pub(crate) fn owned_reward(id: &str, title: &str) -> forge_platform_core::Collec
         id,
         title,
         forge_platform_core::CollectionItemAccess::Manageable,
-    )
-}
-
-pub(crate) fn foreign_reward(id: &str, title: &str) -> forge_platform_core::CollectionItem {
-    reward(
-        id,
-        title,
-        forge_platform_core::CollectionItemAccess::ReadOnly {
-            reason: forge_types::VerbatimText::new("created elsewhere").into(),
-        },
     )
 }
 

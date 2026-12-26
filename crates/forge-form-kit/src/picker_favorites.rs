@@ -184,3 +184,283 @@ fn push_to_picker(store: &Entity<StoredFavorites>, picker: &Entity<GridPicker>, 
         picker.set_favorites_status(status, cx);
     });
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use forge_components::Toasts;
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    use super::*;
+    use crate::test_support::{
+        ReadFault, SettingWrite, TestBackend, error_toasts, install_presentation, runtime,
+        test_backend, writes_to,
+    };
+
+    const KEPT: &str = "sub.enable";
+    const ADDED: &str = "sub.raw";
+    const STORED: &str = r#"["sub.enable"]"#;
+    const UNDECODABLE: &str = "not json";
+
+    pub(crate) struct Harness {
+        pub(crate) rt: tokio::runtime::Runtime,
+        pub(crate) backend: Arc<TestBackend>,
+        writes: UnboundedReceiver<SettingWrite>,
+    }
+
+    impl Harness {
+        pub(crate) fn new(cx: &mut gpui::TestAppContext) -> Self {
+            install_presentation(cx);
+            cx.update(|cx| {
+                cx.set_global(Toasts::new());
+                cx.set_global(SharedFavorites::default());
+            });
+            let (backend, writes) = test_backend();
+            Self {
+                rt: runtime(),
+                backend,
+                writes,
+            }
+        }
+
+        pub(crate) fn shared(
+            &self,
+            list: FavoritesList,
+            cx: &mut gpui::TestAppContext,
+        ) -> Entity<StoredFavorites> {
+            let repo = self.backend.settings_repo();
+            let handle = self.rt.handle().clone();
+            let store = cx.update(|cx| StoredFavorites::shared(list, repo, &handle, cx));
+            self.settle(cx);
+            store
+        }
+
+        pub(crate) fn settle(&self, cx: &mut gpui::TestAppContext) {
+            crate::test_support::settle_runtime_work(cx, &self.rt);
+        }
+
+        pub(crate) fn written(&mut self, list: FavoritesList) -> Vec<Vec<String>> {
+            writes_to(&mut self.writes, list.setting.name())
+                .iter()
+                .map(|raw| {
+                    let mut ids: Vec<String> = serde_json::from_str(raw).unwrap();
+                    ids.sort();
+                    ids
+                })
+                .collect()
+        }
+    }
+
+    pub(crate) fn shown(
+        store: &Entity<StoredFavorites>,
+        cx: &mut gpui::TestAppContext,
+    ) -> Option<Vec<String>> {
+        store.read_with(cx, |store, _| {
+            store.ids().map(|ids| {
+                let mut ids = to_ids(ids);
+                ids.sort();
+                ids
+            })
+        })
+    }
+
+    pub(crate) fn star(store: &Entity<StoredFavorites>, id: &str, cx: &mut gpui::TestAppContext) {
+        let event = GridPickerEvent::FavoriteToggled(SharedString::from(id.to_owned()));
+        cx.update(|cx| follow_picker_event(store, &event, cx));
+    }
+
+    type Edit = fn(&Entity<StoredFavorites>, &mut gpui::TestAppContext);
+
+    fn edit_paths() -> [(&'static str, Edit); 2] {
+        [
+            ("a star click relayed from a picker", |store, cx| {
+                star(store, ADDED, cx)
+            }),
+            ("a direct toggle on the store", |store, cx| {
+                store.update(cx, |store, cx| store.toggle(&SharedString::from(ADDED), cx))
+            }),
+        ]
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[gpui::test]
+    fn no_star_toggle_after_a_failed_load_writes_over_the_stored_favorites(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for (fault, stored, failing_read) in [
+            ("unreachable store", STORED, true),
+            ("undecodable value", UNDECODABLE, false),
+        ] {
+            for (case, edit) in edit_paths() {
+                let mut harness = Harness::new(cx);
+                harness
+                    .backend
+                    .seed_raw(SUB_ACTION_FAVORITES.setting, stored);
+                if failing_read {
+                    harness
+                        .backend
+                        .fault_reads(SUB_ACTION_FAVORITES.setting.name(), ReadFault::Fails);
+                }
+                let store = harness.shared(SUB_ACTION_FAVORITES, cx);
+
+                edit(&store, cx);
+                harness.settle(cx);
+
+                let status = store.read_with(cx, |store, _| store.status());
+                assert_eq!(
+                    (
+                        harness.written(SUB_ACTION_FAVORITES),
+                        matches!(status, FavoritesStatus::Failed(_)),
+                        shown(&store, cx)
+                    ),
+                    (Vec::<Vec<String>>::new(), true, None),
+                    "{fault}: {case}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn no_star_toggle_while_the_load_is_pending_writes_and_the_load_still_lands_intact(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for (case, edit) in edit_paths() {
+            let mut harness = Harness::new(cx);
+            harness
+                .backend
+                .seed_raw(SUB_ACTION_FAVORITES.setting, STORED);
+            let gate = Arc::new(tokio::sync::Notify::new());
+            harness.backend.fault_reads(
+                SUB_ACTION_FAVORITES.setting.name(),
+                ReadFault::Held(Arc::clone(&gate)),
+            );
+            let store = harness.shared(SUB_ACTION_FAVORITES, cx);
+
+            edit(&store, cx);
+            harness.settle(cx);
+            let while_pending = (
+                harness.written(SUB_ACTION_FAVORITES),
+                store.read_with(cx, |store, _| store.status()),
+            );
+            harness
+                .backend
+                .heal_reads(SUB_ACTION_FAVORITES.setting.name());
+            gate.notify_one();
+            harness.settle(cx);
+
+            assert_eq!(
+                (while_pending, shown(&store, cx)),
+                (
+                    (Vec::<Vec<String>>::new(), FavoritesStatus::Pending),
+                    Some(ids(&[KEPT]))
+                ),
+                "{case}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn retry_from_the_picker_after_a_failed_load_restores_the_stored_favorites_and_a_star_keeps_them(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mut harness = Harness::new(cx);
+        harness
+            .backend
+            .seed_raw(SUB_ACTION_FAVORITES.setting, STORED);
+        harness
+            .backend
+            .fault_reads(SUB_ACTION_FAVORITES.setting.name(), ReadFault::Fails);
+        let store = harness.shared(SUB_ACTION_FAVORITES, cx);
+        harness
+            .backend
+            .heal_reads(SUB_ACTION_FAVORITES.setting.name());
+
+        cx.update(|cx| follow_picker_event(&store, &GridPickerEvent::FavoritesRetry, cx));
+        harness.settle(cx);
+        star(&store, ADDED, cx);
+        harness.settle(cx);
+
+        assert_eq!(
+            harness.written(SUB_ACTION_FAVORITES),
+            vec![ids(&[KEPT, ADDED])]
+        );
+    }
+
+    #[gpui::test]
+    fn opening_another_picker_after_a_failed_load_reloads_the_shared_favorites(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let harness = Harness::new(cx);
+        harness.backend.seed_raw(TRIGGER_FAVORITES.setting, STORED);
+        harness
+            .backend
+            .fault_reads(TRIGGER_FAVORITES.setting.name(), ReadFault::Fails);
+        let first = harness.shared(TRIGGER_FAVORITES, cx);
+        harness.backend.heal_reads(TRIGGER_FAVORITES.setting.name());
+
+        harness.shared(TRIGGER_FAVORITES, cx);
+
+        assert_eq!(shown(&first, cx), Some(ids(&[KEPT])));
+    }
+
+    #[gpui::test]
+    fn a_failed_write_reports_the_error_and_rolls_back_to_the_stored_favorites(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let harness = Harness::new(cx);
+        harness
+            .backend
+            .seed_raw(SUB_ACTION_FAVORITES.setting, STORED);
+        harness
+            .backend
+            .fail_writes(SUB_ACTION_FAVORITES.setting.name());
+        let store = harness.shared(SUB_ACTION_FAVORITES, cx);
+
+        star(&store, ADDED, cx);
+        harness.settle(cx);
+
+        assert_eq!(
+            (cx.update(|cx| error_toasts(cx)), shown(&store, cx)),
+            (1, Some(ids(&[KEPT])))
+        );
+    }
+
+    #[gpui::test]
+    fn both_trigger_pickers_share_one_copy_so_a_star_toggled_in_one_shows_in_the_other(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mut harness = Harness::new(cx);
+        harness.backend.seed_raw(TRIGGER_FAVORITES.setting, STORED);
+        let actions_copy = harness.shared(TRIGGER_FAVORITES, cx);
+        let triggers_copy = harness.shared(TRIGGER_FAVORITES, cx);
+
+        star(&actions_copy, ADDED, cx);
+        harness.settle(cx);
+
+        assert_eq!(
+            (
+                shown(&triggers_copy, cx),
+                harness.written(TRIGGER_FAVORITES)
+            ),
+            (Some(ids(&[KEPT, ADDED])), vec![ids(&[KEPT, ADDED])])
+        );
+    }
+
+    #[gpui::test]
+    fn each_favorites_list_keeps_its_own_copy(cx: &mut gpui::TestAppContext) {
+        let harness = Harness::new(cx);
+        harness.backend.seed_raw(TRIGGER_FAVORITES.setting, STORED);
+        harness
+            .backend
+            .seed_raw(SUB_ACTION_FAVORITES.setting, STORED);
+        let triggers = harness.shared(TRIGGER_FAVORITES, cx);
+        let sub_actions = harness.shared(SUB_ACTION_FAVORITES, cx);
+
+        star(&triggers, ADDED, cx);
+        harness.settle(cx);
+
+        assert_eq!(shown(&sub_actions, cx), Some(ids(&[KEPT])));
+    }
+}

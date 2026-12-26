@@ -534,10 +534,7 @@ mod tests {
 
     fn clip_detail(
         value: String,
-        options: &std::collections::HashMap<
-            String,
-            Vec<crate::form_kit::option_choices::ChoiceOption>,
-        >,
+        options: &std::collections::HashMap<String, Vec<forge_form_kit::ChoiceOption>>,
     ) -> String {
         super::super::step_presentation::shown_card_detail(
             forge_registry::StepCardDetail::OptionLabel {

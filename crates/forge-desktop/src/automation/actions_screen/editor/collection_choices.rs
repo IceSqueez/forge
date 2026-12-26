@@ -78,7 +78,7 @@ mod tests {
 
     use forge_registry::{FormField, SubActionRegistry};
 
-    use crate::form_kit::option_choices::names_integration_data;
+    use forge_form_kit::names_integration_data;
 
     fn integration_sub_actions() -> SubActionRegistry {
         let mut reg = SubActionRegistry::new();

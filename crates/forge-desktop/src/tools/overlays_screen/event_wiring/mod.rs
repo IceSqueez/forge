@@ -766,7 +766,7 @@ mod tests {
     ) -> Option<Vec<String>> {
         rt.block_on(forge_storage::read_stored_setting(
             settings.as_ref(),
-            TRIGGER_FAVORITES.setting,
+            &forge_storage::settings::core_settings::PICKER_FAVORITES_TRIGGERS,
         ))
         .expect("the memory store reads")
     }
@@ -830,7 +830,7 @@ mod tests {
         let settings = Arc::new(MemorySettings::new());
         rt.block_on(forge_storage::write_setting(
             settings.as_ref(),
-            TRIGGER_FAVORITES.setting,
+            &forge_storage::settings::core_settings::PICKER_FAVORITES_TRIGGERS,
             &vec![FOLLOW.to_owned()],
         ))
         .expect("the memory store writes");

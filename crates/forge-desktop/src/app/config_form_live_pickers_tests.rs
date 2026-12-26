@@ -12,17 +12,81 @@ use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::{build, collected, config, dynamic_select};
-use crate::form_kit::config_form::{CollectionChoices, ConfigField, FieldConfig};
-use crate::form_kit::option_choices::{ChoiceOption, resolve_options};
+use forge_components::InputEvent;
+use forge_form_kit::{
+    ChoiceOption, ChoiceSupport, CollectionChoices, ConfigField, FieldCapabilities, FoldContext,
+    collect_field_values, fold_config_field, resolve_options,
+};
+use forge_registry::FormField;
+use forge_types::Variant;
+use gpui::{AppContext as _, Context};
 
-#[path = "../../../../../forge-obs/tests/common/mod.rs"]
+#[path = "../../../forge-obs/tests/common/mod.rs"]
 mod fake_obs;
 
 use fake_obs::{
     Recorder, Reply, SCENE_UUID, Seen, completes_every_handshake, connect_to, settle_until_async,
     spawn_fake_obs, standard_reply,
 };
+
+type FieldConfig = std::collections::BTreeMap<String, Variant>;
+
+struct Host;
+
+fn ignore_commit(_: &mut Host, _: &InputEvent, _: &mut Context<Host>) {}
+
+fn config(entries: &[(&str, Variant)]) -> FieldConfig {
+    entries
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), value.clone()))
+        .collect()
+}
+
+fn dynamic_select(options_key: &'static str) -> FormField {
+    FormField::DynamicSelect {
+        key: "target",
+        label: "Target",
+        options_key,
+    }
+}
+
+fn build(
+    cx: &mut TestAppContext,
+    spec: &FormField,
+    defaults: &FieldConfig,
+    config: &FieldConfig,
+    typed: &str,
+) -> (gpui::Entity<Host>, Vec<ConfigField>) {
+    let host = cx.update(|cx| cx.new(|_| Host));
+    let fields = host.update(cx, |_, cx| {
+        let palette = forge_components::ThemeId::ForgeDefault.palette();
+        let ctx = FoldContext {
+            kind_id: "",
+            config,
+            defaults,
+            palette: &palette,
+            capabilities: FieldCapabilities::inline(ChoiceSupport::Text),
+            on_committed: ignore_commit as fn(&mut Host, &InputEvent, &mut Context<Host>),
+        };
+        let mut fields = Vec::new();
+        fold_config_field(spec, None, &ctx, &mut fields, cx);
+        fields
+    });
+    host.update(cx, |_, cx| {
+        for field in &fields {
+            if let ConfigField::Input { input, .. } = field {
+                input.update(cx, |field, cx| field.set_content(typed.to_owned(), cx));
+            }
+        }
+    });
+    (host, fields)
+}
+
+fn collected(cx: &mut TestAppContext, fields: &[ConfigField], seed: &FieldConfig) -> FieldConfig {
+    let mut buffer = seed.clone();
+    cx.update(|cx| collect_field_values(fields, &mut buffer, cx));
+    buffer
+}
 
 const SAVED_KEY: &str = "target";
 const OBS_SCENES_KEY: &str = "obs.scene_names";
@@ -42,7 +106,7 @@ fn current_thread_runtime() -> Runtime {
 }
 
 struct Picker {
-    _host: gpui::Entity<super::Host>,
+    _host: gpui::Entity<Host>,
     fields: Vec<ConfigField>,
     choices: CollectionChoices,
     builtins: BuiltinRegistry,

@@ -112,3 +112,98 @@ pub fn platform_kind_line(kind_id: &str, registry: &TriggerRegistry) -> String {
         None => kind,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_registry::TriggerCategory;
+
+    use super::*;
+
+    fn owned(id: &str) -> Option<TriggerPlatform> {
+        declaration_of(&IntegrationId::new(id)).map(TriggerPlatform::owned)
+    }
+
+    #[test]
+    fn a_kind_id_outside_the_registry_maps_to_its_source_chip_by_prefix() {
+        let registry = TriggerRegistry::new();
+        for (kind_id, expected) in [
+            ("twitch.chat", owned("twitch")),
+            ("youtube.super_chat", owned("youtube")),
+            ("kick.chat", owned("kick")),
+            ("obs.scene_changed", owned("obs")),
+            ("vtube.model_loaded", owned("vtube")),
+            ("midi.note_on", owned("midi")),
+            ("hotkey.pressed", owned("hotkey")),
+            ("donation.received", Some(TriggerPlatform::Donation)),
+            ("timer.tick", Some(TriggerPlatform::Timer)),
+            ("script.exec", Some(TriggerPlatform::Script)),
+            ("rhai.exec", Some(TriggerPlatform::Script)),
+            ("core.startup", Some(TriggerPlatform::Core)),
+            ("twitch", owned("twitch")),
+            ("Twitch.chat", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                TriggerPlatform::from_kind_id(kind_id, &registry),
+                expected,
+                "{kind_id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_registered_kind_follows_its_owner_not_its_prefix() {
+        const ELSEWHERE: &str = "elsewhere.changed";
+        let mut registry = TriggerRegistry::new();
+        registry
+            .owned_by(forge_types::IntegrationId::from_static("obs"))
+            .register(Box::new(crate::test_support::StubTrigger::new(
+                ELSEWHERE,
+                ELSEWHERE,
+                forge_registry::TriggerCategory::Integration,
+                crate::test_support::Declares::Nothing,
+            )))
+            .unwrap();
+
+        assert_eq!(
+            TriggerPlatform::from_kind_id(ELSEWHERE, &registry),
+            owned("obs")
+        );
+    }
+
+    #[test]
+    fn a_kind_line_names_the_platform_before_the_trigger_name() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let registry = stub_registry(&[("twitch.stub_kind", TriggerCategory::Chat)]);
+
+        assert_eq!(
+            platform_kind_line("twitch.stub_kind", &registry)
+                .replace(crate::test_support::FORMAT_ISOLATES, ""),
+            "Twitch \u{b7} twitch.stub_kind"
+        );
+    }
+
+    #[test]
+    fn a_kind_line_without_a_platform_is_the_bare_trigger_name() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let registry = stub_registry(&[("stub.loose", TriggerCategory::Chat)]);
+
+        assert_eq!(platform_kind_line("stub.loose", &registry), "stub.loose");
+    }
+
+    fn stub_registry(kinds: &[(&str, TriggerCategory)]) -> TriggerRegistry {
+        crate::test_support::trigger_registry(
+            kinds
+                .iter()
+                .map(|(id, category)| {
+                    crate::test_support::StubTrigger::new(
+                        id,
+                        id,
+                        *category,
+                        crate::test_support::Declares::Nothing,
+                    )
+                })
+                .collect(),
+        )
+    }
+}

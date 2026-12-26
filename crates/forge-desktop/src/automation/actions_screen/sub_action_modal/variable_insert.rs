@@ -254,7 +254,6 @@ pub(super) mod tests {
 
     use super::super::tests::launch_with;
     use super::*;
-    use crate::form_kit::variable_groups::tests::{groups, scoped};
     use crate::test_support::runtime;
 
     const MESSAGE: &str = "message";
@@ -263,6 +262,31 @@ pub(super) mod tests {
     const MODE: &str = "mode";
     const CONDITION: &str = "condition";
     const SCRIPT: &str = "script";
+    const FIXED_INSTANT_UNIX: i64 = 1_773_568_800;
+
+    fn scoped(
+        name: &str,
+        kind: Option<VariantKind>,
+        origin: ScopeOrigin,
+        some_triggers_only: bool,
+    ) -> forge_registry::ScopedVariable {
+        forge_registry::ScopedVariable {
+            name: name.to_owned(),
+            kind,
+            origin,
+            some_triggers_only,
+        }
+    }
+
+    fn groups(scope: &[forge_registry::ScopedVariable]) -> Vec<forge_components::VariableGroup> {
+        crate::app::i18n::install_language(Language::En);
+        forge_form_kit::variable_groups(
+            scope,
+            forge_types::NamesLanguage::En,
+            time::OffsetDateTime::from_unix_timestamp(FIXED_INSTANT_UNIX).unwrap(),
+            &forge_components::FORGE_DEFAULT,
+        )
+    }
 
     fn text(key: &'static str) -> FormField {
         FormField::Text {

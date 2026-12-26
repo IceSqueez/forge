@@ -761,6 +761,8 @@ pub(crate) mod tests {
     use forge_events::EventSource;
     use tokio::sync::mpsc;
 
+    const STREAMER_USER_ID: u64 = 7;
+
     pub(crate) fn handle_reporting(
         state: ConnectionState,
         cancel: CancellationToken,
@@ -878,7 +880,11 @@ pub(crate) mod tests {
             ("pusher:pong", serde_json::Value::Null, None),
         ];
         for (event_type, payload, expected_kind) in cases {
-            let result = build_event(event_type, payload);
+            let result = build_event(
+                event_type,
+                payload,
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
+            );
             match expected_kind {
                 Some(kind) => {
                     let ev = result.expect("must build event");
@@ -906,6 +912,7 @@ pub(crate) mod tests {
         let event = build_event(
             "App\\Events\\MessageDeletedEvent",
             serde_json::json!({"message": {"id": "msg-7"}, "deleted_by": {"id": 5}}),
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
         )
         .expect("must build event");
 
@@ -930,6 +937,7 @@ pub(crate) mod tests {
                     "banned_by": {"id": 2},
                     "duration": duration,
                 }),
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
             )
             .expect("must build event");
 
@@ -956,6 +964,7 @@ pub(crate) mod tests {
                     "banned_by": {"id": 2},
                     "duration": duration,
                 }),
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
             )
             .expect("must build event");
 
@@ -975,6 +984,7 @@ pub(crate) mod tests {
         let event = build_event(
             "App\\Events\\UserBannedEvent",
             serde_json::json!({"user": {"username": "bad_user"}, "banned_by": {"id": 2}}),
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
         )
         .expect("must build event");
 
@@ -991,6 +1001,7 @@ pub(crate) mod tests {
         let event = build_event(
             "App\\Events\\MessageDeletedEvent",
             serde_json::json!({"deleted_by": {"id": 5}}),
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
         )
         .expect("must build event");
 
@@ -1006,7 +1017,12 @@ pub(crate) mod tests {
             "channel": "chatrooms.12345.v2",
             "data": inner
         });
-        let health = handle_ws_text(&frame.to_string(), &tx).await;
+        let health = handle_ws_text(
+            &frame.to_string(),
+            &tx,
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        )
+        .await;
 
         assert!(health == WsFrameHealth::Healthy);
         let event = rx.recv().await.unwrap();
@@ -1042,7 +1058,7 @@ pub(crate) mod tests {
 
         for (raw, expected_health) in cases {
             let (tx, mut rx) = mpsc::channel(8);
-            let health = handle_ws_text(raw, &tx).await;
+            let health = handle_ws_text(raw, &tx, ChatAuthors::of_streamer(STREAMER_USER_ID)).await;
             assert!(health == expected_health, "wrong health for frame: {raw}");
             assert!(
                 rx.try_recv().is_err(),
@@ -1053,8 +1069,12 @@ pub(crate) mod tests {
 
     #[test]
     fn build_event_publishes_normalized_payload_not_raw_wire_shape() {
-        let event =
-            build_event("App\\Events\\ChatMessageEvent", chat_payload()).expect("must build event");
+        let event = build_event(
+            "App\\Events\\ChatMessageEvent",
+            chat_payload(),
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        )
+        .expect("must build event");
         assert_eq!(
             event.payload["sender"]["display_name"],
             serde_json::json!("viewer_slug")
@@ -1070,7 +1090,12 @@ pub(crate) mod tests {
             { "type": "moderator", "text": "Moderator" },
             { "type": "subscriber", "text": "Subscriber", "count": 4 },
         ]);
-        let event = build_event("App\\Events\\ChatMessageEvent", raw).expect("must build event");
+        let event = build_event(
+            "App\\Events\\ChatMessageEvent",
+            raw,
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        )
+        .expect("must build event");
 
         let chat: ChatPayload = serde_json::from_value(event.payload[ChatPayload::KEY].clone())
             .expect("typed envelope");
@@ -1088,7 +1113,12 @@ pub(crate) mod tests {
         let mut raw = chat_payload();
         raw["sender"]["identity"]["badges"] =
             serde_json::json!([{ "type": "moderator", "text": "Moderator" }]);
-        let event = build_event("App\\Events\\ChatMessageEvent", raw).expect("must build event");
+        let event = build_event(
+            "App\\Events\\ChatMessageEvent",
+            raw,
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        )
+        .expect("must build event");
 
         assert!(event.payload.get("badges").is_none());
         assert!(event.payload["sender"].get("badges").is_none());
@@ -1116,7 +1146,7 @@ pub(crate) mod tests {
     fn pusher_error_warnings(raw: &str) -> Vec<crate::test_support::CapturedLine> {
         let (health, lines) = crate::test_support::capture_blocking(tracing::Level::TRACE, async {
             let (tx, _rx) = mpsc::channel(8);
-            handle_ws_text(raw, &tx).await
+            handle_ws_text(raw, &tx, ChatAuthors::of_streamer(STREAMER_USER_ID)).await
         });
         assert!(
             health == WsFrameHealth::Error,
@@ -1232,7 +1262,12 @@ pub(crate) mod tests {
         ))
         .unwrap();
 
-        let ev = build_event("App\\Events\\ChatMessageEvent", fixture["raw"].clone()).unwrap();
+        let ev = build_event(
+            "App\\Events\\ChatMessageEvent",
+            fixture["raw"].clone(),
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        )
+        .unwrap();
 
         let actual =
             serde_json::json!({ "source": ev.source, "kind": ev.kind, "payload": ev.payload });
@@ -1261,7 +1296,12 @@ pub(crate) mod tests {
             { "type": "subscriber", "text": "Subscriber", "count": 3 }
         ]);
 
-        let ev = build_event("App\\Events\\ChatMessageEvent", raw).unwrap();
+        let ev = build_event(
+            "App\\Events\\ChatMessageEvent",
+            raw,
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        )
+        .unwrap();
         let chat: forge_types::ChatPayload =
             serde_json::from_value(ev.payload[forge_types::ChatPayload::KEY].clone()).unwrap();
 
@@ -1280,7 +1320,12 @@ pub(crate) mod tests {
         for id in [serde_json::Value::Null, serde_json::json!("99")] {
             let mut raw = fixture["raw"].clone();
             raw["sender"]["id"] = id.clone();
-            let ev = build_event("App\\Events\\ChatMessageEvent", raw).unwrap();
+            let ev = build_event(
+                "App\\Events\\ChatMessageEvent",
+                raw,
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
+            )
+            .unwrap();
             assert!(
                 forge_types::ChatViewer::read(&ev.payload).is_none(),
                 "sender id {id}"

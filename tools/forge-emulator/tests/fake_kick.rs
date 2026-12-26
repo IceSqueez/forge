@@ -8,7 +8,7 @@ use forge_emulator::fakes::kick::{
     KickSurface, PUSHER_APP_KEY, RefreshAnswer,
 };
 use forge_emulator::fixture::KickAccount;
-use forge_events::Event;
+use forge_events::{ChatReceiveHealthChanged, Event, TypedEvent};
 use forge_net::{Gateway, RateLimiter};
 use forge_platform_core::{ChatSendFailure, EndpointSurface, PlatformEndpoints, PlatformError};
 use forge_platform_kick::error::KickError;
@@ -76,6 +76,7 @@ async fn join_chat(fake: &FakeKick) -> (KickChatHandle, mpsc::Receiver<Event>) {
     let handle = KickChat::new(
         &endpoints(fake),
         fake.config().username.clone(),
+        fake.config().user_id,
         channel_info(fake),
         support::kick_realtime(&endpoints(fake)),
         forge_platform_kick::chat::PusherTiming::default(),
@@ -238,7 +239,16 @@ async fn injected_chat_message_reaches_forge_as_a_kick_chat_message() {
         .inject_chat_message(&chatter, "!hello there")
         .await
         .unwrap();
-    let event = timeout(WAIT, events.recv()).await.unwrap().unwrap();
+    let event = timeout(WAIT, async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.kind != ChatReceiveHealthChanged::KIND {
+                break event;
+            }
+        }
+    })
+    .await
+    .unwrap();
     handle.shutdown();
     assert_eq!(
         (

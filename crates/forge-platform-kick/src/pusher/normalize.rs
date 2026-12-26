@@ -261,6 +261,8 @@ mod tests {
 
     use super::*;
 
+    const STREAMER_USER_ID: u64 = 7;
+
     #[test]
     fn chat_message_sent_flattens_sender_identity_into_canonical_shape() {
         let out = chat_message_sent(&json!({
@@ -364,15 +366,20 @@ mod tests {
                 vec![UserBadge::Broadcaster, UserBadge::Subscriber { months: 3 }],
             ),
         ] {
-            let payload =
-                chat_message_chat_payload(&fixture_message_with_badges(raw_badges.clone()));
+            let payload = chat_message_chat_payload(
+                &fixture_message_with_badges(raw_badges.clone()),
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
+            );
             assert_eq!(payload.badges, expected, "badges: {raw_badges}");
         }
     }
 
     #[test]
     fn chat_payload_carries_no_badges_when_the_sender_identity_is_absent() {
-        let payload = chat_message_chat_payload(&json!({ "id": "m", "content": "hi" }));
+        let payload = chat_message_chat_payload(
+            &json!({ "id": "m", "content": "hi" }),
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        );
         assert!(
             payload.badges.is_empty(),
             "a sender with no identity resolves to the floor rung, never above it"

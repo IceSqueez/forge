@@ -82,13 +82,19 @@ mod tests {
 
     use super::*;
     use crate::pusher::chat::build_event;
+    use crate::pusher::normalize::ChatAuthors;
 
     fn banned_at() -> OffsetDateTime {
         OffsetDateTime::from_unix_timestamp(1_791_316_800).unwrap()
     }
 
     fn observed_from_wire(raw: Value) -> Option<BanLedgerEntry> {
-        let event = build_event("App\\Events\\UserBannedEvent", raw).unwrap();
+        let event = build_event(
+            "App\\Events\\UserBannedEvent",
+            raw,
+            ChatAuthors::of_streamer(42),
+        )
+        .unwrap();
         observed_ban(&event.payload, 42, banned_at())
     }
 

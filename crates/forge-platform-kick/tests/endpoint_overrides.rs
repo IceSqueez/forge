@@ -35,6 +35,8 @@ use tokio_tungstenite::tungstenite::handshake::server::{
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+const STREAMER_USER_ID: u64 = 7;
+
 const FAR_FUTURE_UNIX: i64 = 4_102_444_800;
 const CHATROOM_ID: u64 = 4242;
 const CHANNEL_ID: u64 = 77;
@@ -349,6 +351,7 @@ async fn realtime_and_chat_socket_overrides_carry_the_offered_key_handshake_to_t
     let handle = KickChat::new(
         &endpoints,
         "streamer".to_owned(),
+        STREAMER_USER_ID,
         channel_info(&endpoints),
         realtime(&endpoints),
         PusherTiming::default(),

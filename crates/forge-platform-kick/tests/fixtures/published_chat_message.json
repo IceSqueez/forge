@@ -29,6 +29,7 @@
   "payload": {
     "_chat": {
       "author": "kick-viewer",
+      "author_account": "other",
       "author_color": "#E9113C",
       "badge_images": [],
       "badges": [

@@ -137,6 +137,7 @@ pub(super) fn sender_color(event: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pusher::normalize::ChatAuthors;
     use forge_types::ChatViewer;
 
     use serde_json::json;
@@ -271,6 +272,8 @@ mod tests {
         }
     }
 
+    const STREAMER_USER_ID: u64 = 7;
+
     fn a_received_pusher_line(identity: serde_json::Value) -> Event {
         crate::pusher::chat::build_event(
             "App\\Events\\ChatMessageEvent",
@@ -286,6 +289,7 @@ mod tests {
                     "identity": identity
                 }
             }),
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
         )
         .expect("a chat frame builds an event")
     }

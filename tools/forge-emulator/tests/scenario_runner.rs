@@ -1619,6 +1619,7 @@ async fn forge_kick_echo(fake: &FakeKick) -> forge_platform_kick::KickChatHandle
     let handle = forge_platform_kick::KickChat::new(
         &endpoints,
         fake.config().username.clone(),
+        fake.config().user_id,
         kick_channel_info(&endpoints),
         support::kick_realtime(&endpoints),
         forge_platform_kick::chat::PusherTiming::default(),
@@ -1631,6 +1632,9 @@ async fn forge_kick_echo(fake: &FakeKick) -> forge_platform_kick::KickChatHandle
     let broadcaster = fake.config().user_id;
     tokio::spawn(async move {
         while let Some(event) = event_rx.recv().await {
+            if event.kind == forge_events::ChatReceiveHealthChanged::KIND {
+                continue;
+            }
             let text = event.payload["content"].as_str().unwrap_or_default();
             let _ = sender
                 .send(

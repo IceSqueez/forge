@@ -20,9 +20,9 @@ use forge_storage::{
 use forge_tts_cloud::CloudGateways;
 use forge_tts_core::{TtsEngineFactory, TtsRegistry, build_engine};
 
+use crate::audio_routing::RoutedSink;
 use crate::boot_warnings::{BootWarning, BootWarnings};
 use crate::cloud_tts_boot::register_cloud_engines;
-use crate::routed_sink::RoutedSink;
 use crate::speak_bridge::SpeakBridge;
 use forge_speak_queue::{VoiceGateOwner, config_from_settings};
 

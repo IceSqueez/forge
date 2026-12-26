@@ -64,7 +64,7 @@ use gpui::{
 
 use forge_components::PushToast;
 use forge_form_kit::StoredFavorites;
-use forge_host::audio_router::AudioRouter;
+use forge_host::audio_routing::AudioRouter;
 use forge_integration_presence::{core_category, hub_crumb};
 use forge_ui_base::ListCursor;
 use forge_ui_base::NavRequested;

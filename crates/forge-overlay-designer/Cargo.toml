@@ -11,7 +11,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-forge-audio = { path = "../forge-audio" }
 forge-bus = { path = "../forge-bus" }
 forge-components = { path = "../forge-components" }
 forge-engine = { path = "../forge-engine" }

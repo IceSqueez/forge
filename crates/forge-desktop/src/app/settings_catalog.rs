@@ -4,7 +4,7 @@ use crate::app::first_run::FIRST_RUN_COMPLETED;
 use crate::app::window_placement::WINDOW_PLACEMENT;
 use forge_binding_capture::KEYBOARD_SHORTCUTS;
 use forge_donatello::DONATELLO_POLL_INTERVAL_SECS;
-use forge_host::audio_routes::{CLIPS_ROUTE, SPEECH_ROUTE};
+use forge_host::audio_routing::{CLIPS_ROUTE, SPEECH_ROUTE};
 use forge_maintenance::LEFTOVER_INSTALL_NOTICED;
 use forge_maintenance::ROLLED_BACK_VERSION;
 use forge_maintenance::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;

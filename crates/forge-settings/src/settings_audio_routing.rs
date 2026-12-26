@@ -15,10 +15,9 @@ use gpui::{
 
 use crate::settings_audio::test_tone;
 use forge_audio_screens::audio_failure;
-use forge_host::audio_router::{AppliedRoutes, AudioRouter};
-use forge_host::audio_routes::{
-    AudioDomain, RouteFallback, RoutePlan, load_audio_routes, plan_route, resolve_destination,
-    set_destination, set_route,
+use forge_host::audio_routing::{
+    AppliedRoutes, AudioDomain, AudioRouter, RouteFallback, RoutePlan, load_audio_routes,
+    plan_route, resolve_destination, set_destination, set_route,
 };
 use forge_ui_base::Loadable;
 use forge_ui_base::RepoFailure;

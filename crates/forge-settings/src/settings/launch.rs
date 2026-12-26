@@ -3,7 +3,7 @@ use std::sync::Arc;
 use forge_audience_state::ChatHistoryRetentionHandle;
 use forge_audio::DeviceSink;
 use forge_bus::DateNamesHandle;
-use forge_host::audio_router::AudioRouter;
+use forge_host::audio_routing::AudioRouter;
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::integrations::BuiltinRegistry;
 use forge_hotkey::HotkeyClient;

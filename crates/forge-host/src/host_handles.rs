@@ -21,7 +21,7 @@ use forge_speak_queue::VoiceGateOwner;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use forge_types::Shared;
 
-use crate::audio_router::AudioRouter;
+use crate::audio_routing::AudioRouter;
 use crate::boot_warnings::BootWarnings;
 use crate::donation_services::DonationServices;
 use crate::integration_sign_out::IntegrationSignOut;

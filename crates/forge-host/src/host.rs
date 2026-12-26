@@ -22,7 +22,7 @@ use forge_speech_dispatch::register_speech_sub_actions;
 use forge_storage::DataProvider;
 use forge_types::{LatestValueReader, Shared, SystemWallClock};
 
-use crate::audio_router::{AudioRouter, AudioRouterParts};
+use crate::audio_routing::{AudioRouter, AudioRouterParts};
 use crate::boot_warnings::{BootWarning, BootWarnings};
 use crate::core_boot::build_core;
 use crate::host_handles::{

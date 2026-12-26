@@ -3369,7 +3369,6 @@ name = "forge-overlay-designer"
 version = "0.7.9"
 dependencies = [
  "async-trait",
- "forge-audio",
  "forge-bus",
  "forge-components",
  "forge-engine",

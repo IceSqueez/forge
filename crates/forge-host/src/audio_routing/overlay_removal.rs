@@ -1,8 +1,8 @@
 use forge_overlay_delivery::{OverlayDeliveryError, OverlayServiceHandle};
 use forge_storage::{OverlayId, SettingsRepo};
 
-use crate::audio_router::AudioRouter;
-use crate::audio_routes::{release_receiver, restore_receiver};
+use super::receiver::{release_receiver, restore_receiver};
+use super::router::AudioRouter;
 
 #[derive(Debug)]
 pub enum OverlayRemoval {

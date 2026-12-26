@@ -14,24 +14,72 @@ pub(super) fn sends_order_sensitive_overlay(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use forge_engine::{ConditionGate, EngineTunables};
-    use forge_steps::CoreLogicIfThenElseRunner;
-    use forge_types::{SubActionConfig, Variant};
+    use forge_registry::{
+        FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRunner,
+    };
+    use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant};
 
     use super::*;
 
-    const BRANCH_KIND: &str = "core.logic.if_then_else";
-    const THEN_CHAIN_KEY: &str = "then_chain";
+    const BRANCH_KIND: &str = "test.branch";
+    const THEN_CHAIN_KEY: &str = "then";
     const ORDERED: &str = "chat-wall";
     const UNORDERED: &str = "alert-box";
 
+    struct Branch;
+
+    impl StepCatalogEntry for Branch {
+        fn category(&self) -> SubActionCategory {
+            SubActionCategory::Logic
+        }
+        fn label(&self) -> &str {
+            BRANCH_KIND
+        }
+        fn summary(&self) -> &str {
+            BRANCH_KIND
+        }
+        fn search_text(&self) -> &str {
+            BRANCH_KIND
+        }
+        fn icon_name(&self) -> &str {
+            "bolt"
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl SubActionRunner for Branch {
+        fn id(&self) -> &str {
+            BRANCH_KIND
+        }
+
+        fn default_config(&self) -> SubActionConfig {
+            SubActionConfig::new()
+        }
+
+        fn config_fields(&self) -> Vec<FormField> {
+            vec![FormField::SubChain {
+                key: THEN_CHAIN_KEY,
+                label: THEN_CHAIN_KEY,
+            }]
+        }
+
+        fn validate_config(&self, _: &SubActionConfig) -> Result<(), RegistryError> {
+            Ok(())
+        }
+
+        async fn execute(
+            &self,
+            _: &SubActionConfig,
+            _: &RunContext<'_>,
+        ) -> (SubActionTelemetry, Option<ArgStack>) {
+            unreachable!("the overlay analysis never runs a step")
+        }
+    }
+
     fn registry() -> SubActionRegistry {
-        let gate = Arc::new(ConditionGate::new(&EngineTunables::default()));
         let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(CoreLogicIfThenElseRunner::new(gate)))
-            .expect("the branching runner registers");
+        reg.register(Box::new(Branch))
+            .expect("the branching stub registers");
         reg
     }
 

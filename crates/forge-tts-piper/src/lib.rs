@@ -261,7 +261,7 @@ impl TtsEngine for PiperEngine {
             args.push(speaker.to_string().into());
         }
 
-        let mut input = request.text.into_string().into_bytes();
+        let mut input = request.text.into_bytes();
         if input.last() != Some(&b'\n') {
             input.push(b'\n');
         }

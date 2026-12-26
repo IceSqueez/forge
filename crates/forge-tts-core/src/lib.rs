@@ -41,38 +41,13 @@ pub fn engine_display_name(id: &str) -> &str {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpeechText(String);
-
-impl SpeechText {
-    pub fn plain(text: String) -> Self {
-        Self(text)
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn into_string(self) -> String {
-        self.0
-    }
-}
-
-impl std::ops::Deref for SpeechText {
-    type Target = str;
-
-    fn deref(&self) -> &str {
-        self.as_str()
-    }
-}
-
 const MIN_RATE_MULTIPLIER: f32 = 0.25;
 const MAX_RATE_MULTIPLIER: f32 = 4.0;
 const MAX_PITCH_SEMITONES: f32 = 12.0;
 
 #[derive(Debug, Clone)]
 pub struct SynthesisRequest {
-    pub text: SpeechText,
+    pub text: String,
     pub voice_id: VoiceId,
     pub pitch_semitones: f32,
     pub rate_multiplier: f32,
@@ -80,7 +55,7 @@ pub struct SynthesisRequest {
 
 impl SynthesisRequest {
     pub fn new(
-        text: SpeechText,
+        text: String,
         voice_id: VoiceId,
         pitch_semitones: f32,
         rate_multiplier: f32,

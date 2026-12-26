@@ -118,7 +118,6 @@ mod tests {
         over_catalog_cap, request_count, serving, throttled,
     };
     use forge_net::CallClass;
-    use forge_tts_core::SpeechText;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -154,7 +153,7 @@ mod tests {
 
     fn request_for(voice: &str) -> SynthesisRequest {
         SynthesisRequest {
-            text: SpeechText::plain("hello".into()),
+            text: "hello".into(),
             voice_id: VoiceId(voice.into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.0,

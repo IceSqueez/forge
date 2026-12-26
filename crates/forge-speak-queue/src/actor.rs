@@ -11,7 +11,7 @@ use forge_audio::{AudioError, AudioSink};
 use forge_net::TaskOwner;
 use forge_speech_types::{EngineId, TtsVoice, VoiceId};
 use forge_speech_types::{LanguageCode, PcmBuffer};
-use forge_tts_core::{SpeechText, SynthesisRequest, TtsRegistry, engine_display_name};
+use forge_tts_core::{SynthesisRequest, TtsRegistry, engine_display_name};
 use forge_tts_pipeline::{DetectionOutcome, LanguageDetector, PipelineResult, spoken_words};
 use forge_types::{MessageRef, Shared};
 
@@ -290,8 +290,7 @@ async fn synthesize(
         }
     };
 
-    let synthesis_req =
-        SynthesisRequest::new(SpeechText::plain(text), voice_id.clone(), pitch, rate);
+    let synthesis_req = SynthesisRequest::new(text, voice_id.clone(), pitch, rate);
 
     let outcome = match engine.synthesize(synthesis_req).await {
         Ok(pcm) => SynthOutcome::Speak {

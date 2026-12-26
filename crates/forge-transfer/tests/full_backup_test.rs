@@ -1,5 +1,5 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use common::{SQLITE_KEY, entry, files_under, sha256_hex};
 
 use std::collections::BTreeMap;

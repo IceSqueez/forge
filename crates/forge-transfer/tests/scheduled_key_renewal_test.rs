@@ -1,5 +1,5 @@
 #![expect(clippy::panic, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use common::{files_under, write_bundle_file};
 
 use std::io::{Read, Write};

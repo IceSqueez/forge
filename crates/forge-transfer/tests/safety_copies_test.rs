@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
+use crate::common;
 use forge_paths::MEDIA_DIR_NAME;
 use forge_storage::DataProvider;
-mod common;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

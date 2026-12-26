@@ -6,12 +6,11 @@ use forge_transfer::{
 };
 use tempfile::TempDir;
 
-mod common;
+use crate::common;
 use common::write_file;
 
 const STAGE_NAME: &str = "forge-backup-20261019-120000Z-abcdef";
-const KEY_OVERRIDE_TEST: &str =
-    "restore_writes_the_key_to_the_overridden_key_file_and_leaves_the_data_dir_one_alone";
+const KEY_OVERRIDE_TEST: &str = "restore_key_override_test::restore_writes_the_key_to_the_overridden_key_file_and_leaves_the_data_dir_one_alone";
 
 #[test]
 fn restore_writes_the_key_to_the_overridden_key_file_and_leaves_the_data_dir_one_alone() {

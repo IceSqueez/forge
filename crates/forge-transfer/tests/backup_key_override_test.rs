@@ -8,13 +8,12 @@ use forge_transfer::{
     write_full_backup,
 };
 
-mod common;
+use crate::common;
 use common::SQLITE_KEY;
 
 const PASSPHRASE: &str = "correct horse battery staple";
 
-const KEY_OVERRIDE_TEST: &str =
-    "full_backup_packs_the_overridden_credentials_key_instead_of_the_data_dir_one";
+const KEY_OVERRIDE_TEST: &str = "backup_key_override_test::full_backup_packs_the_overridden_credentials_key_instead_of_the_data_dir_one";
 
 #[tokio::test]
 async fn full_backup_packs_the_overridden_credentials_key_instead_of_the_data_dir_one() {

@@ -1,5 +1,5 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use common::{empty_documents, entry, file_named_anywhere, sha256_hex};
 
 use std::collections::{BTreeMap, HashMap};

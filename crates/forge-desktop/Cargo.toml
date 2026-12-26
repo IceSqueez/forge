@@ -19,6 +19,7 @@ async-trait = { workspace = true }
 forge-audio = { path = "../forge-audio" }
 forge-awake = { path = "../forge-awake" }
 forge-components = { path = "../forge-components" }
+forge-diagnostics = { path = "../forge-diagnostics" }
 forge-discord = { path = "../forge-discord" }
 forge-donatello = { path = "../forge-donatello" }
 forge-events = { path = "../forge-events" }
@@ -65,8 +66,6 @@ futures-util = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
 open = { workspace = true }
-percent-encoding = { workspace = true }
-regex = { workspace = true }
 rfd = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -87,6 +86,7 @@ forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-awake = { path = "../forge-awake", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
+forge-diagnostics = { path = "../forge-diagnostics", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

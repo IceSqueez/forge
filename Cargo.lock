@@ -2633,6 +2633,7 @@ dependencies = [
  "forge-awake",
  "forge-bus",
  "forge-components",
+ "forge-diagnostics",
  "forge-discord",
  "forge-donatello",
  "forge-durable",
@@ -2680,8 +2681,6 @@ dependencies = [
  "gpui_platform",
  "log",
  "open",
- "percent-encoding",
- "regex",
  "rfd",
  "serde",
  "serde_json",
@@ -2699,6 +2698,28 @@ dependencies = [
  "tracing-subscriber",
  "ulid",
  "unic-langid",
+]
+
+[[package]]
+name = "forge-diagnostics"
+version = "0.7.9"
+dependencies = [
+ "forge-audio",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-update",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2851,6 +2872,7 @@ dependencies = [
  "forge-steps",
  "forge-storage",
  "forge-storage-sqlite",
+ "forge-test-support",
  "forge-transfer",
  "forge-tts-cloud",
  "forge-tts-core",

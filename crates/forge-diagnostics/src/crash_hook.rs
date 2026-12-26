@@ -9,12 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use crate::diagnostics::crash_record::{
-    CrashRecord, crash_file_name, without_panic_machinery, write_crash,
-};
-use crate::diagnostics::system_info::{
-    BUILD_COMMIT, HostFacts, IdentityScrubber, SystemInfo, WindowFacts,
-};
+use crate::crash_record::{CrashRecord, crash_file_name, without_panic_machinery, write_crash};
+use crate::system_info::{BUILD_COMMIT, HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
 
 #[cfg(debug_assertions)]
 const DEBUG_PANIC_ENV: &str = "FORGE_DEBUG_PANIC";
@@ -24,7 +20,7 @@ const DEBUG_PANIC_OFF_MAIN_THREAD: &str = "background";
 static CRASH_RECORDED: AtomicBool = AtomicBool::new(false);
 static SYSTEM_INFO_SNAPSHOT: Mutex<Option<String>> = Mutex::new(None);
 
-pub(crate) fn install(crash_dir: PathBuf) {
+pub fn install_crash_hook(crash_dir: PathBuf) {
     let scrubber = IdentityScrubber::current();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -33,14 +29,14 @@ pub(crate) fn install(crash_dir: PathBuf) {
     }));
 }
 
-pub(crate) fn remember_system_info(report_text: String) {
+pub fn remember_system_info(report_text: String) {
     {
         let mut snapshot = SYSTEM_INFO_SNAPSHOT.lock_recover();
         *snapshot = Some(report_text);
     }
 }
 
-pub(crate) async fn snapshot_system_info(window: WindowFacts, rt_handle: &tokio::runtime::Handle) {
+pub async fn snapshot_system_info(window: WindowFacts, rt_handle: &tokio::runtime::Handle) {
     let collected = rt_handle.spawn_blocking(move || {
         SystemInfo::assemble(window, HostFacts::collect_static()).to_report_text()
     });
@@ -110,7 +106,7 @@ fn record_first_crash(
     clippy::panic,
     reason = "debug hook crashes on request to exercise crash reporting"
 )]
-pub(crate) fn panic_if_requested() {
+pub fn panic_if_requested() {
     let Some(request) = std::env::var_os(DEBUG_PANIC_ENV).filter(|value| !value.is_empty()) else {
         return;
     };

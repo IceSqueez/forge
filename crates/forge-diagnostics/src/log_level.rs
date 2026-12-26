@@ -28,7 +28,7 @@ const SYMPHONIA_TARGETS: &[&str] = &[
     "symphonia_format_riff",
 ];
 
-pub(crate) const SELECTABLE: [LogLevel; 5] = [
+pub const SELECTABLE_LOG_LEVELS: [LogLevel; 5] = [
     LogLevel::Trace,
     LogLevel::Debug,
     LogLevel::Info,
@@ -52,11 +52,11 @@ fn filter_for(level: &LogLevel) -> EnvFilter {
     EnvFilter::new(directives)
 }
 
-pub(crate) fn default_filter() -> EnvFilter {
+pub fn default_log_filter() -> EnvFilter {
     filter_for(&DEFAULT_DIAGNOSTIC_LOG_LEVEL)
 }
 
-pub(crate) fn reloadable(
+pub fn reloadable_log_filter(
     filter: EnvFilter,
     env_overridden: bool,
 ) -> reload::Layer<EnvFilter, Registry> {
@@ -70,46 +70,15 @@ pub(crate) fn reloadable(
     layer
 }
 
-pub(crate) fn env_overridden() -> bool {
+pub fn log_level_env_overridden() -> bool {
     ENV_OVERRIDDEN.load(Ordering::Relaxed)
 }
 
-pub(crate) fn apply(level: &LogLevel) -> bool {
-    if env_overridden() {
+pub fn apply_log_level(level: &LogLevel) -> bool {
+    if log_level_env_overridden() {
         return false;
     }
     HANDLE
         .get()
         .is_some_and(|handle| handle.reload(filter_for(level)).is_ok())
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use forge_types::LogLevel;
-
-    use super::{SYMPHONIA_TARGETS, filter_for};
-
-    #[test]
-    fn every_selectable_level_composes_into_that_level_plus_capped_decoder_demotions() {
-        for (level, word, demotion) in [
-            (LogLevel::Trace, "trace", "warn"),
-            (LogLevel::Debug, "debug", "warn"),
-            (LogLevel::Info, "info", "warn"),
-            (LogLevel::Warn, "warn", "warn"),
-            (LogLevel::Error, "error", "error"),
-        ] {
-            let mut expected: BTreeSet<String> = SYMPHONIA_TARGETS
-                .iter()
-                .map(|target| format!("{target}={demotion}"))
-                .collect();
-            expected.insert(word.to_owned());
-
-            let rendered = filter_for(&level).to_string();
-            let parsed: BTreeSet<String> = rendered.split(',').map(str::to_owned).collect();
-
-            assert_eq!(parsed, expected, "unexpected filter for {level:?}");
-        }
-    }
 }

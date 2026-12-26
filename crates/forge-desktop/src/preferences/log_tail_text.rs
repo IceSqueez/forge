@@ -2,7 +2,7 @@ use forge_components::{DateShape, ForgePalette, PaletteColor, TextTint, fmt_disp
 use gpui::{FontWeight, Rgba};
 use tracing::Level;
 
-use crate::diagnostics::log_tail::LogLine;
+use forge_diagnostics::LogLine;
 
 const COLUMN_GAP: &str = "  ";
 const LEVEL_COLUMN_CHARS: usize = 5;

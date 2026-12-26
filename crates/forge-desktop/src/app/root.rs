@@ -38,8 +38,6 @@ use crate::automation::queue_health::QueueHealth;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::update_flow::{GithubArtifactDownloader, UpdateFlow};
 use crate::data_flows::window_facts::read_window_facts;
-use crate::diagnostics::log_tail::LogTail;
-use crate::diagnostics::system_info::WindowFacts;
 use crate::integration_presence::bot_presence::BotPresence;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
@@ -54,6 +52,8 @@ use crate::ui_base::navigation::{Navigator, Screen};
 use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
 use forge_components::{ActivePresentation, Presentation};
+use forge_diagnostics::LogTail;
+use forge_diagnostics::WindowFacts;
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::platform_identities::PlatformIdentities;
 use forge_speak_queue::{SpeakError, SpeakEventStream};
@@ -583,10 +583,9 @@ fn start_update_services(
     );
     let rt_handle_for_snapshot = handles.rt_handle.clone();
     cx.spawn(async move |_| {
-        crate::diagnostics::crash_hook::snapshot_system_info(window_facts, &rt_handle_for_snapshot)
-            .await;
+        forge_diagnostics::snapshot_system_info(window_facts, &rt_handle_for_snapshot).await;
         #[cfg(debug_assertions)]
-        crate::diagnostics::crash_hook::panic_if_requested();
+        forge_diagnostics::panic_if_requested();
     })
     .detach();
 }

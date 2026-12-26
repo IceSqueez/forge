@@ -1,7 +1,7 @@
 use forge_components::tr;
 use forge_update::DownloadProgress;
 
-use crate::diagnostics::system_info::format_bytes;
+use forge_diagnostics::format_bytes;
 
 const WHOLE_PERCENT: u8 = 100;
 

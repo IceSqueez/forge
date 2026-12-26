@@ -47,6 +47,7 @@ members = [
   "crates/forge-speak-queue",
   "crates/forge-update",
   "crates/forge-host",
+  "crates/forge-diagnostics",
   "crates/forge-components",
   "crates/forge-desktop",
   "crates/forge-test-support",

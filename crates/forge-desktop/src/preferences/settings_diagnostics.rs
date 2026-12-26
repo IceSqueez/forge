@@ -21,8 +21,6 @@ use gpui::{
 use crate::data_flows::bundle_preview::{export_statement, statement_row};
 use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
 use crate::data_flows::maintenance_failure::log_archive_failure;
-use crate::diagnostics::log_archive;
-use crate::diagnostics::log_tail::{LogLine, LogTail};
 use crate::preferences::log_tail_text::log_tail_text;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
@@ -33,6 +31,7 @@ use crate::ui_base::error::DesktopError;
 use crate::ui_base::navigation::SettingsSection;
 use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
+use forge_diagnostics::{LogLine, LogTail};
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::integrations::BuiltinRegistry;
 use forge_transfer::ScheduledBackupHandle;
@@ -99,8 +98,8 @@ impl SettingsDiagnosticsView {
             level: DEFAULT_DIAGNOSTIC_LOG_LEVEL,
             level_load: Loadable::Loading,
             level_picked: false,
-            env_overridden: crate::diagnostics::log_level::env_overridden(),
-            apply_level: Rc::new(crate::diagnostics::log_level::apply),
+            env_overridden: forge_diagnostics::log_level_env_overridden(),
+            apply_level: Rc::new(forge_diagnostics::apply_log_level),
             active: initial_active,
             clear_pending: false,
             clearing: false,
@@ -373,7 +372,7 @@ impl SettingsDiagnosticsView {
         let dir = Self::log_dir();
         async_bridge::run_blocking(
             &self.rt_handle,
-            move || log_archive::clear(&dir).map_err(log_archive_failure),
+            move || forge_diagnostics::clear_log_archive(&dir).map_err(log_archive_failure),
             |this, result, cx| {
                 this.clearing = false;
                 match result {
@@ -492,7 +491,7 @@ impl SettingsDiagnosticsView {
         density: Density,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let segments = crate::diagnostics::log_level::SELECTABLE
+        let segments = forge_diagnostics::SELECTABLE_LOG_LEVELS
             .iter()
             .map(|level| {
                 let choice = level.clone();

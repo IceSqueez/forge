@@ -13,10 +13,10 @@ use tokio::runtime::Handle;
 
 use crate::data_flows::problem_report::{ProblemReport, ReportSubject};
 use crate::data_flows::window_facts::read_window_facts;
-use crate::diagnostics::system_info::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use crate::preferences::about_system_text::shown_value;
 use crate::ui_base::async_bridge;
 use crate::ui_base::clipboard::copy_to_clipboard;
+use forge_diagnostics::{HostFacts, InfoField, SystemInfo, WindowFacts};
 
 enum AboutState {
     NotStarted,
@@ -110,7 +110,7 @@ impl SettingsAboutView {
         cx: &mut Context<Self>,
     ) {
         let info = SystemInfo::assemble(window_facts, host);
-        crate::diagnostics::crash_hook::remember_system_info(info.to_report_text());
+        forge_diagnostics::remember_system_info(info.to_report_text());
         self.state = AboutState::Ready(Box::new(info));
         cx.notify();
     }

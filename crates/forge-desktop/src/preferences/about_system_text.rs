@@ -1,7 +1,7 @@
 use forge_components::tr;
 use forge_update::{InstallKind, InstallLayout, ManualReason};
 
-use crate::diagnostics::system_info::{InfoField, SpeechOutput, SystemInfo};
+use forge_diagnostics::{InfoField, SpeechOutput, SystemInfo};
 
 fn install_text(install: &InstallKind) -> String {
     match install {

@@ -20,7 +20,6 @@ use forge_types::Shared;
 
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::window_placement::{WINDOW_PLACEMENT, WindowPlacement};
-use crate::diagnostics::log_tail::LogTail;
 use crate::preferences::settings::DENSITY;
 use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
@@ -28,6 +27,7 @@ use crate::tools::server_failure::server_unavailable_failure;
 use crate::ui_base::interface_zoom::INTERFACE_ZOOM;
 use crate::ui_base::stay_awake::StayAwakeSetting;
 use crate::ui_base::window_chrome::{INTEGRATED_BY_DEFAULT, INTEGRATED_TITLEBAR};
+use forge_diagnostics::LogTail;
 
 pub(crate) enum BootFailure {
     UpgradeRequired { expected: u32, found: u32 },
@@ -229,12 +229,12 @@ async fn open_backend() -> Result<Arc<dyn DataProvider>, BootFailure> {
 }
 
 async fn apply_persisted_log_level(repo: &dyn SettingsRepo) {
-    if crate::diagnostics::log_level::env_overridden() {
+    if forge_diagnostics::log_level_env_overridden() {
         return;
     }
     match forge_storage::diagnostic_log_level(repo).await {
         Ok(level) => {
-            if crate::diagnostics::log_level::apply(&level) {
+            if forge_diagnostics::apply_log_level(&level) {
                 tracing::info!(?level, "log level applied from settings");
             } else {
                 tracing::warn!("log filter is not reloadable; keeping the boot level");

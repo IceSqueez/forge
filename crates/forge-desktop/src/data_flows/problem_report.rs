@@ -28,13 +28,13 @@ use crate::data_flows::bundle_preview::{export_statement, statement_row};
 use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
 use crate::data_flows::update_check::REPO_URL;
 use crate::data_flows::window_facts::read_window_facts;
-use crate::diagnostics::crash_record::{self, CrashRecord};
-use crate::diagnostics::issue_link::{
-    CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES, IssueForm, SYSTEM_INFO_FILE_NAME,
-};
-use crate::diagnostics::system_info::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::{self, detached, open_path};
+use forge_diagnostics::CrashRecord;
+use forge_diagnostics::{
+    CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES, IssueForm, SYSTEM_INFO_FILE_NAME,
+};
+use forge_diagnostics::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use forge_host::integrations::BuiltinRegistry;
 
 const REPORT_FOLDER_PREFIX: &str = "report-";
@@ -134,7 +134,7 @@ impl ProblemReport {
         let window_facts = read_window_facts(window, cx);
         let backend = Arc::clone(&self.backend);
         let integrations = diagnostic_bundle::integration_facts(&self.builtins);
-        let env_overridden = crate::diagnostics::log_level::env_overridden();
+        let env_overridden = forge_diagnostics::log_level_env_overridden();
         async_bridge::run_async(
             &self.rt_handle,
             gather(backend, integrations, env_overridden),
@@ -158,7 +158,7 @@ impl ProblemReport {
                 level,
             }) => {
                 let info = SystemInfo::assemble(window_facts, host);
-                crate::diagnostics::crash_hook::remember_system_info(info.to_report_text());
+                forge_diagnostics::remember_system_info(info.to_report_text());
                 let draft = ReportDraft::new(subject, bundle, level, &info);
                 self.stage = ReportStage::Previewing {
                     draft: Box::new(draft),
@@ -518,7 +518,7 @@ fn mark_crashes_handled(rt_handle: &Handle) {
     let crashes_dir = crate::ui_base::app_paths::app_paths().crashes_dir();
     let process_id = std::process::id();
     rt_handle.spawn_blocking(move || {
-        if let Err(error) = crash_record::mark_handled(&crashes_dir, process_id) {
+        if let Err(error) = forge_diagnostics::mark_crashes_handled(&crashes_dir, process_id) {
             tracing::warn!(error = %error, "crash files could not be marked handled");
         }
     });
@@ -531,8 +531,8 @@ pub(crate) fn start_crash_notice(
 ) {
     let crashes_dir = crate::ui_base::app_paths::app_paths().crashes_dir();
     let process_id = std::process::id();
-    let pending =
-        rt_handle.spawn_blocking(move || crash_record::latest_pending(&crashes_dir, process_id));
+    let pending = rt_handle
+        .spawn_blocking(move || forge_diagnostics::latest_pending_crash(&crashes_dir, process_id));
     cx.spawn(async move |cx| {
         let pending = match pending.await {
             Ok(Some(pending)) => pending,

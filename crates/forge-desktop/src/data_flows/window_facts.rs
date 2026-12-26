@@ -1,6 +1,6 @@
 use gpui::{App, Window};
 
-use crate::diagnostics::system_info::{DisplaySize, GpuFacts, WindowFacts};
+use forge_diagnostics::{DisplaySize, GpuFacts, WindowFacts};
 
 pub(crate) fn read_window_facts(window: &Window, cx: &App) -> WindowFacts {
     let gpu = window.gpu_specs().map(|specs| GpuFacts {

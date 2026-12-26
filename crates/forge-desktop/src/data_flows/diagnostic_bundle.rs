@@ -16,7 +16,6 @@ use forge_types::{REDACTION_STAMP, RehearsalKind};
 use time::OffsetDateTime;
 
 use crate::data_flows::maintenance_failure::log_archive_failure;
-use crate::diagnostics::log_archive;
 use forge_host::integrations::BuiltinRegistry;
 
 pub(crate) const RUN_HISTORY_LIMIT: u32 = 25;
@@ -143,11 +142,12 @@ pub(crate) fn assemble(input: &BundleInput) -> Result<Bundle, RepoFailure> {
     let room = TOTAL_BUDGET
         .saturating_sub(out.len())
         .saturating_sub(FRAMING_RESERVE);
-    let corpus = log_archive::corpus(&input.log_dir, room).map_err(log_archive_failure)?;
+    let corpus =
+        forge_diagnostics::log_corpus(&input.log_dir, room).map_err(log_archive_failure)?;
     let command_lines = corpus
         .text
         .lines()
-        .filter(|line| log_archive::line_target(line) == Some(COMMAND_LINE_TARGET))
+        .filter(|line| forge_diagnostics::log_line_target(line) == Some(COMMAND_LINE_TARGET))
         .count();
     let (script, rest) = split_script_lines(&corpus.text);
     let script_lines = script.lines().count();
@@ -168,7 +168,7 @@ fn split_script_lines(corpus: &str) -> (String, String) {
     let mut script = String::new();
     let mut rest = String::new();
     for line in corpus.lines() {
-        let sink = if log_archive::line_target(line) == Some(SCRIPT_LOG_TARGET) {
+        let sink = if forge_diagnostics::log_line_target(line) == Some(SCRIPT_LOG_TARGET) {
             &mut script
         } else {
             &mut rest
@@ -183,7 +183,7 @@ fn keep_newest_lines(text: String, budget: usize) -> (String, u64) {
     if text.len() <= budget {
         return (text, 0);
     }
-    let start = log_archive::line_start_at_or_after(&text, text.len() - budget);
+    let start = forge_diagnostics::line_start_at_or_after(&text, text.len() - budget);
     (text[start..].to_owned(), start as u64)
 }
 
@@ -431,7 +431,7 @@ fn write_script_section(out: &mut String, script: &str, total_lines: usize, elid
     out.push_str(script);
 }
 
-fn write_corpus_section(out: &mut String, rest: &str, corpus: &log_archive::Corpus) {
+fn write_corpus_section(out: &mut String, rest: &str, corpus: &forge_diagnostics::LogCorpus) {
     section(
         out,
         &format!(

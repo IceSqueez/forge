@@ -88,6 +88,7 @@ forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-sup
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-tts-pipeline = { path = "../forge-tts-pipeline" }
+forge-test-support = { path = "../forge-test-support" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }

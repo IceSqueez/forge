@@ -37,6 +37,7 @@ test-support = []
 
 [dev-dependencies]
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
+forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }

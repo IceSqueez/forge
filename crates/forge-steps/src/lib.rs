@@ -71,8 +71,6 @@ mod error;
 mod event_payload;
 mod file_sandbox;
 #[cfg(test)]
-mod global_mutation;
-#[cfg(test)]
 mod os_ports;
 mod regex_pattern;
 mod registration;

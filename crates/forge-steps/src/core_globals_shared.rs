@@ -29,3 +29,6 @@ pub(super) fn global_name(
         .read(config, args)
         .map(|name| strip_var_decoration(&name))
 }
+
+#[cfg(test)]
+mod script_parity_tests;

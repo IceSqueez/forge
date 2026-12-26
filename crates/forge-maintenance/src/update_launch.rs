@@ -139,13 +139,12 @@ fn init_supervisor_logging(data_dir: &Path) {
 mod tests {
 
     use forge_storage::{DATABASE_FILE_NAME, EXPECTED_SCHEMA_VERSION};
+    use forge_update::exit_code::{SUPERVISOR_ERROR, USAGE_ERROR};
     use forge_update::{SchemaProbe, SupervisorOutcome};
 
-    use super::{EXIT_SUPERVISOR_ERROR, StoredSchemaVersion, supervisor_exit_code};
+    use super::{StoredSchemaVersion, supervisor_exit_code};
     use forge_host::test_support::pack_fixture::Store;
     use forge_host::test_support::sqlite_database_schema;
-
-    const EXIT_USAGE_ERROR: i32 = 2;
 
     #[test]
     fn supervisor_exits_zero_only_when_the_new_version_is_kept_or_nothing_was_due() {
@@ -163,7 +162,7 @@ mod tests {
         ] {
             let code = supervisor_exit_code(outcome);
             assert!(
-                code != 0 && code != EXIT_USAGE_ERROR && code != EXIT_SUPERVISOR_ERROR,
+                code != 0 && code != USAGE_ERROR && code != SUPERVISOR_ERROR,
                 "{outcome:?} exits {code}, indistinguishable from success, usage or supervisor error"
             );
         }

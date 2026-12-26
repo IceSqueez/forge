@@ -615,9 +615,11 @@ fn main() {
 mod tests {
     use forge_update::CANDIDATE_FLAG;
 
+    use forge_update::exit_code::{RAISED_RUNNING_INSTANCE, STARTUP_FAILURE};
+
     use super::{
-        EXIT_RAISED_RUNNING_INSTANCE, EXIT_STARTUP_FAILURE, FLAG_SCREEN, FLAG_SELECT,
-        StartupRequest, await_previous_then_claim, claim_instance, parse_startup_request,
+        FLAG_SCREEN, FLAG_SELECT, StartupRequest, await_previous_then_claim, claim_instance,
+        parse_startup_request,
     };
     use crate::app::instance_raise;
     use forge_maintenance::PREVIOUS_INSTANCE_FLAG;
@@ -710,7 +712,7 @@ mod tests {
     #[test]
     fn a_data_directory_that_cannot_settle_a_restore_is_a_startup_failure() {
         if is_claim_child() {
-            assert_eq!(claim_instance().err(), Some(EXIT_STARTUP_FAILURE));
+            assert_eq!(claim_instance().err(), Some(STARTUP_FAILURE));
             return;
         }
         let data = tempfile::tempdir().unwrap();
@@ -725,7 +727,7 @@ mod tests {
     #[test]
     fn a_held_lock_with_no_instance_answering_is_a_startup_failure() {
         if is_claim_child() {
-            assert_eq!(claim_instance().err(), Some(EXIT_STARTUP_FAILURE));
+            assert_eq!(claim_instance().err(), Some(STARTUP_FAILURE));
             return;
         }
         let data = tempfile::tempdir().unwrap();
@@ -740,7 +742,7 @@ mod tests {
     #[test]
     fn a_held_lock_with_a_running_instance_raises_it_and_exits_cleanly() {
         if is_claim_child() {
-            assert_eq!(claim_instance().err(), Some(EXIT_RAISED_RUNNING_INSTANCE));
+            assert_eq!(claim_instance().err(), Some(RAISED_RUNNING_INSTANCE));
             return;
         }
         let data = tempfile::tempdir().unwrap();
@@ -763,7 +765,7 @@ mod tests {
             let previous = an_exited_process();
             assert_eq!(
                 await_previous_then_claim(previous).err(),
-                Some(EXIT_STARTUP_FAILURE)
+                Some(STARTUP_FAILURE)
             );
             return;
         }

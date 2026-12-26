@@ -15,7 +15,7 @@ use forge_registry::{
     FormField, RunContext, SubActionRegistry, SubActionRunner, UnitAmountBounds, effective_config,
 };
 use forge_runtime::RuntimeWiringParts;
-use forge_runtime::{CANCEL_SCHEDULED_KIND_ID, SCHEDULE_ACTION_KIND_ID};
+use forge_steps::{CANCEL_SCHEDULED_KIND_ID, SCHEDULE_ACTION_KIND_ID};
 use forge_storage::{DataProvider, MissedRunPolicy, ScheduledRun};
 use forge_types::{
     Action, ActionId, ArgStack, EventId, ExecutionContext, Queue, QueueId, SubActionConfig,

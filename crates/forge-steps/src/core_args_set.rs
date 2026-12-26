@@ -98,3 +98,38 @@ impl SubActionRunner for CoreArgsSetRunner {
         (timer.success(), Some(new_stack))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::{EventId, SubActionOutcome};
+
+    fn cfg(name: &str, value: Variant) -> SubActionConfig {
+        let mut c = SubActionConfig::new();
+        c.insert("name".to_owned(), Variant::String(name.to_owned()));
+        c.insert("value".to_owned(), value);
+        c
+    }
+
+    async fn run(config: &SubActionConfig) -> ArgStack {
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let (telemetry, new_stack) = CoreArgsSetRunner.execute(config, &ctx).await;
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
+        new_stack.expect("args.set always returns a mutated stack")
+    }
+
+    #[tokio::test]
+    async fn string_value_is_type_inferred_when_bound_to_arg_stack() {
+        let stack = run(&cfg("answer", Variant::String("42".to_owned()))).await;
+        assert!(matches!(stack.get("answer"), Some(Variant::Int(42))));
+    }
+
+    #[tokio::test]
+    async fn pretyped_non_string_value_is_stored_without_reparsing() {
+        let stack = run(&cfg("ratio", Variant::float(2.0).unwrap())).await;
+        assert!(matches!(stack.get("ratio"), Some(Variant::Float(f)) if (*f - 2.0).abs() < 1e-12));
+    }
+}

@@ -275,3 +275,54 @@ fn staged_sibling(abs_path: &std::path::Path) -> std::path::PathBuf {
         .unwrap_or_default();
     abs_path.with_file_name(format!(".{name}.{}.{writer}.tmp", std::process::id()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_content_utf8_returns_raw_utf8_bytes() {
+        let expected = "héllo".as_bytes().to_vec();
+        assert_eq!(encode_content("héllo", Encoding::Utf8).unwrap(), expected);
+    }
+
+    #[test]
+    fn encode_content_latin1_maps_each_char_to_one_byte() {
+        assert_eq!(
+            encode_content("Aÿ", Encoding::Latin1).unwrap(),
+            vec![0x41, 0xFF]
+        );
+    }
+
+    #[test]
+    fn encode_content_latin1_accepts_ff_boundary_and_rejects_above() {
+        assert_eq!(
+            encode_content("\u{00FF}", Encoding::Latin1).unwrap(),
+            vec![0xFF]
+        );
+        let err = encode_content("\u{0100}", Encoding::Latin1).unwrap_err();
+        assert_eq!(err.code(), &crate::step_messages::FILE_CHAR_NOT_LATIN1);
+        assert_eq!(
+            err.arg("char"),
+            Some(&forge_types::MessageArg::Verbatim(
+                forge_types::VerbatimText::new("\u{0100}")
+            ))
+        );
+    }
+
+    #[test]
+    fn encode_content_base64_decodes_trimmed_input() {
+        assert_eq!(encode_content("aGk=", Encoding::RawBase64).unwrap(), b"hi");
+        assert_eq!(
+            encode_content("  aGk=\n", Encoding::RawBase64).unwrap(),
+            b"hi"
+        );
+    }
+
+    #[test]
+    fn encode_content_base64_rejects_invalid_payload() {
+        let err = encode_content("not base64!", Encoding::RawBase64).unwrap_err();
+        assert_eq!(err.code(), &crate::step_messages::FILE_NOT_BASE64);
+        assert!(err.detail().is_some());
+    }
+}

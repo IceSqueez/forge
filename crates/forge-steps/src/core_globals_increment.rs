@@ -96,3 +96,31 @@ impl SubActionRunner for CoreGlobalsIncrementRunner {
         (timer.finish(outcome), None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::MapGlobals;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_registry::RunContext;
+    use forge_types::EventId;
+    use forge_types::Variant;
+
+    fn cfg(name: &str, amount: i64) -> SubActionConfig {
+        let mut c = SubActionConfig::new();
+        c.insert("name".to_owned(), Variant::String(name.to_owned()));
+        c.insert("amount".to_owned(), Variant::Int(amount));
+        c
+    }
+
+    #[tokio::test]
+    async fn increment_missing_key_reports_failed() {
+        let globals = Arc::new(MapGlobals::default());
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let runner = CoreGlobalsIncrementRunner::new(globals);
+        let outcome = runner.execute(&cfg("ghost", 1), &ctx).await.0.outcome;
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+    }
+}

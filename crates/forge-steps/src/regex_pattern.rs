@@ -27,3 +27,56 @@ fn one_line_summary(error: &regex::Error) -> String {
         })
         .unwrap_or(rendered)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn problem(key: &str, pattern: &str) -> ConfigProblem {
+        compiled_pattern(key, pattern).unwrap_err()
+    }
+
+    #[test]
+    fn a_valid_pattern_compiles() {
+        assert!(
+            compiled_pattern("search", r"^\w+$")
+                .unwrap()
+                .is_match("abc")
+        );
+    }
+
+    #[test]
+    fn a_syntax_error_is_reduced_to_its_one_line_reason_on_the_given_field() {
+        assert_eq!(
+            problem("search", "(ab"),
+            ConfigProblem::field(
+                "search",
+                ConfigReason::Coded(step_messages::regex_invalid("unclosed group"))
+            )
+        );
+    }
+
+    #[test]
+    fn a_syntax_error_detail_drops_the_parse_error_banner_and_the_echoed_pattern() {
+        for pattern in ["(ab", "[a-", "a{2,1}", "(?P<x"] {
+            let ConfigReason::Coded(message) = problem("pattern", pattern).reason else {
+                panic!("{pattern:?}: not a coded problem");
+            };
+            let detail = message.detail().unwrap().as_str();
+            assert!(
+                !detail.contains('\n')
+                    && !detail.contains("regex parse error")
+                    && !detail.starts_with(SYNTAX_DETAIL_PREFIX)
+                    && !detail.is_empty(),
+                "{pattern:?}: {detail:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_size_limit_error_keeps_its_own_message() {
+        let error = regex::Error::CompiledTooBig(10);
+
+        assert_eq!(one_line_summary(&error), error.to_string());
+    }
+}

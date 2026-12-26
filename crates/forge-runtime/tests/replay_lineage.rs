@@ -13,8 +13,9 @@ use forge_engine::{
 use forge_events::EventSubscription;
 use forge_events::{Event, EventPublisher, EventSource};
 use forge_registry::SubActionRunner;
-use forge_runtime::ScriptRunInlineRunner;
-use forge_runtime::{RuntimeWiringParts, ScriptCatalog};
+use forge_runtime::RuntimeWiringParts;
+use forge_steps::ScriptCatalog;
+use forge_steps::ScriptRunInlineRunner;
 use forge_storage::DataProvider;
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{ActionId, ArgStack, EventId, Queue, QueueId, Variant};
@@ -89,7 +90,7 @@ impl Harness {
 
     async fn action(&self, name: &str, script: Option<&str>) -> ActionId {
         let runner = ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
+            Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
             self.backend.globals_repo(),
             Arc::clone(&self.bus) as Arc<dyn EventPublisher>,
             self.backend.settings_repo(),

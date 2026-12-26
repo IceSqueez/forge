@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use forge_registry::{RunContext, SubActionRunner};
-use forge_runtime::{CoreUsersGetVarRunner, CoreUsersIncrementVarRunner, CoreUsersSetVarRunner};
+use forge_steps::{CoreUsersGetVarRunner, CoreUsersIncrementVarRunner, CoreUsersSetVarRunner};
 use forge_storage::{
     GlobalEntry, GlobalsRepo, StorageError, UserGlobalEntry, UserGlobalKey, UserGlobalViewer,
     UserGlobalsRepo,

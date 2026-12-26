@@ -471,3 +471,138 @@ pub(crate) fn inline_script_failed(error: &ScriptError) -> MessageRef {
 pub(crate) fn script_panicked(cause: impl Display) -> MessageRef {
     with_cause(SCRIPT_PANICKED, cause)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_test_support::assert_localizes_exactly;
+
+    #[test]
+    fn the_step_catalog_localizes_exactly_its_constructors_with_their_variables() {
+        let runtime_error = ScriptError::Runtime {
+            reason: "c".to_owned(),
+        };
+        assert_localizes_exactly(
+            &STEP_MESSAGES,
+            &[
+                step_wait_detail(1),
+                step_increment_detail("a", 1),
+                unknown_trigger_instance(TriggerInstanceId::new()),
+                action_nesting_too_deep(),
+                action_run_cancelled(),
+                action_run_disabled("a"),
+                action_run_failed("c"),
+                scheduler_failed("c"),
+                schedule_failed("c"),
+                system_service_failed("c"),
+                task_failed("c"),
+                http_failed("c"),
+                field_required("f"),
+                file_path_empty(),
+                file_path_absolute(),
+                file_path_parent(),
+                file_path_escapes(),
+                file_not_found(),
+                directory_not_found(),
+                path_not_directory(),
+                path_not_file(),
+                file_too_large(1),
+                directory_too_large(1),
+                file_io_failed("c"),
+                file_not_json("c"),
+                file_not_base64("c"),
+                file_char_not_latin1('x'),
+                global_missing("g"),
+                global_not_array("INT"),
+                global_not_bool("INT"),
+                amount_not_negatable(1),
+                user_variable_not_numeric(),
+                user_login_unset("v"),
+                user_login_empty(),
+                user_not_identifiable("x"),
+                loop_iteration_limit(1, 2),
+                loop_iterations_unrecorded(1, 2),
+                substring_start_out_of_range(1, 2),
+                substring_end_out_of_range(1, 2),
+                substring_start_after_end(1, 2),
+                time_out_of_range(1, "day", OffsetDateTime::UNIX_EPOCH),
+                time_pattern_invalid("p", "c"),
+                time_text_unreadable("t", "p", "c"),
+                search_pattern_invalid("c"),
+                expression_undefined_variables(&["a".to_owned()]),
+                expression_failed("c"),
+                url_not_http(),
+                script_not_found("s"),
+                script_failed("s", &runtime_error),
+                inline_script_failed(&runtime_error),
+                script_panicked("c"),
+                regex_invalid("c"),
+                entry_without_value("n"),
+                random_max_below_min(),
+                random_range_too_wide(),
+                weight_not_a_number(1),
+                weight_count_mismatch(1, 2),
+                weights_unusable("c"),
+                output_not_convertible("c"),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_script_input_failure_reports_the_engine_input_message_instead_of_a_script_failure() {
+        let missing = ScriptError::MissingInput {
+            name: "n".to_owned(),
+        };
+        let engine = forge_engine::script_input_failure(&missing).unwrap();
+
+        assert_eq!(
+            (
+                script_failed("s", &missing).code(),
+                inline_script_failed(&missing).code()
+            ),
+            (engine.code(), engine.code())
+        );
+    }
+
+    #[test]
+    fn a_stored_contract_kind_is_a_value_kind_and_any_other_text_stays_verbatim() {
+        for (actual, expected) in [
+            ("int", MessageArg::ValueKind(VariantKind::Int)),
+            (
+                "someday",
+                MessageArg::Verbatim(VerbatimText::new("someday")),
+            ),
+        ] {
+            assert_eq!(
+                global_not_array(actual).arg(ACTUAL_ARG),
+                Some(&expected),
+                "{actual}"
+            );
+            assert_eq!(
+                global_not_bool(actual).arg(ACTUAL_ARG),
+                Some(&expected),
+                "{actual}"
+            );
+        }
+    }
+
+    #[test]
+    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
+        let failure = script_failed(
+            "greet",
+            &ScriptError::Runtime {
+                reason: "boom".to_owned(),
+            },
+        );
+
+        assert_eq!(
+            failure.detail().map(|d| d.as_str()),
+            Some("runtime error: boom")
+        );
+        assert!(
+            failure
+                .args()
+                .all(|(_, v)| !format!("{v:?}").contains("boom"))
+        );
+    }
+}

@@ -49,3 +49,41 @@ pub(super) fn glob_matches(pattern: &str, name: &str) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glob_matches_table() {
+        let cases = [
+            ("*", "anything.txt", true),
+            ("", "anything.txt", true),
+            ("file.txt", "file.txt", true),
+            ("file.txt", "other.txt", false),
+            ("File", "file", false),
+            ("abcdef", "abc", false),
+            ("*.txt", "file.txt", true),
+            ("*.txt", "file.md", false),
+            ("file.*", "file.txt", true),
+            ("file.*", "other.txt", false),
+            ("a*b", "axxxb", true),
+            ("a*b", "ab", true),
+            ("a*b", "a", false),
+            ("a*b", "axbq", false),
+            ("a*b*c", "axbyc", true),
+            ("a*b*c", "axyc", false),
+            ("*mid*", "xxmidyy", true),
+            ("*mid*", "xxxyy", false),
+            ("f?le", "f?le", true),
+            ("f?le", "file", false),
+        ];
+        for (pattern, name, expected) in cases {
+            assert_eq!(
+                glob_matches(pattern, name),
+                expected,
+                "glob_matches({pattern:?}, {name:?})"
+            );
+        }
+    }
+}

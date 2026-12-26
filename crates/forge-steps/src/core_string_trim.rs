@@ -144,3 +144,30 @@ impl SubActionRunner for CoreStringTrimRunner {
         (timer.success(), Some(new_stack))
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::EventId;
+
+    async fn run(cfg: &SubActionConfig, stack: &ArgStack) -> Option<ArgStack> {
+        let ctx = RunContext::leaf(stack, 0, EventId::new(), &NullPublisher);
+        CoreStringTrimRunner.execute(cfg, &ctx).await.1
+    }
+
+    #[tokio::test]
+    async fn trim_mode_selects_which_sides_are_stripped() {
+        for (mode, expected) in [("both", "hi"), ("left", "hi  "), ("right", "  hi")] {
+            let mut cfg = SubActionConfig::new();
+            cfg.insert("source".to_owned(), Variant::String("  hi  ".to_owned()));
+            cfg.insert("mode".to_owned(), Variant::String(mode.to_owned()));
+            let out = run(&cfg, &ArgStack::new()).await.unwrap();
+            assert_eq!(
+                out.get("string.result").and_then(|v| v.as_str()),
+                Some(expected),
+                "mode {mode}"
+            );
+        }
+    }
+}

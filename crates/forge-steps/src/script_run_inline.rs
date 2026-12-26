@@ -178,3 +178,189 @@ impl SubActionRunner for ScriptRunInlineRunner {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ScriptCatalog;
+    use crate::step_messages;
+    use crate::test_support::failure::detail_of;
+    use crate::test_support::{Sandboxed, sandboxed_backend};
+    use forge_bus::{EventBus, NullEventLogRepo};
+    use forge_events::Event;
+    use forge_events::EventPublisher;
+    use forge_storage::DataProvider;
+    use forge_storage::write_setting;
+    use forge_storage_sqlite::SqliteBackend;
+    use forge_test_support::failure_message;
+    use forge_types::EventId;
+    use forge_types::Variant;
+
+    async fn make_backend() -> Sandboxed<Arc<SqliteBackend>> {
+        let backend = sandboxed_backend().await.map(Arc::new);
+        write_setting(
+            backend.settings_repo().as_ref(),
+            &forge_script::settings::TIMEOUT_MS,
+            &10_000,
+        )
+        .await
+        .unwrap();
+        write_setting(
+            backend.settings_repo().as_ref(),
+            &forge_script::settings::OP_LIMIT,
+            &1_000,
+        )
+        .await
+        .unwrap();
+        backend
+    }
+
+    async fn run_inline(body: &str) -> (SubActionOutcome, Option<Event>, Option<Event>) {
+        run_inline_on(make_backend().await, body).await
+    }
+
+    async fn run_inline_on(
+        backend: Sandboxed<Arc<SqliteBackend>>,
+        body: &str,
+    ) -> (SubActionOutcome, Option<Event>, Option<Event>) {
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let publisher: Arc<dyn EventPublisher> = Arc::clone(&bus) as Arc<dyn EventPublisher>;
+        let runner = ScriptRunInlineRunner::new(
+            Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
+            backend.globals_repo(),
+            publisher,
+            backend.settings_repo(),
+        );
+
+        let mut config = runner.default_config();
+        config.insert("body".to_owned(), Variant::String(body.to_owned()));
+
+        let mut sub = bus.subscribe();
+        let arg_stack = ArgStack::default();
+        let dummy_pub: Arc<dyn EventPublisher> = Arc::clone(&bus) as Arc<dyn EventPublisher>;
+        let ctx =
+            forge_registry::RunContext::leaf(&arg_stack, 0, EventId::new(), dummy_pub.as_ref());
+
+        let (telemetry, _) = runner.execute(&config, &ctx).await;
+
+        let mut exec = None;
+        let mut error = None;
+        while let Ok(Some(ev)) = sub.try_recv() {
+            match ev.kind.as_str() {
+                "script.exec" => exec = Some(ev),
+                "script.error" => error = Some(ev),
+                _ => {}
+            }
+        }
+        (telemetry.outcome, exec, error)
+    }
+
+    #[tokio::test]
+    async fn http_module_wired_denied_domain_returns_failed() {
+        let (outcome, _, _) = run_inline(r#"forge::http::get("https://nope.invalid")"#).await;
+
+        let msg = failure_message(&outcome);
+        assert_eq!(msg.code(), &step_messages::INLINE_SCRIPT_FAILED);
+        assert!(
+            detail_of(msg).is_some_and(|d| d.contains("domain not allowed")),
+            "expected domain-not-allowed error from wired http module, got: {msg:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn inline_script_http_call_runs_inside_the_runtime_and_reaches_an_allowlisted_server() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::any())
+            .respond_with(
+                wiremock::ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("pong"),
+            )
+            .mount(&server)
+            .await;
+        let backend = make_backend().await;
+        write_setting(
+            backend.settings_repo().as_ref(),
+            &forge_script::settings::HTTP_ALLOWED_DOMAINS,
+            &vec![server.address().ip().to_string()],
+        )
+        .await
+        .unwrap();
+        write_setting(
+            backend.settings_repo().as_ref(),
+            &forge_script::settings::HTTP_ALLOW_LOCAL,
+            &true,
+        )
+        .await
+        .unwrap();
+        let body = format!(
+            r#"let r = forge::http::get("{}/ping"); if r.body != "pong" {{ throw "bad body"; }}"#,
+            server.uri()
+        );
+
+        let (outcome, _, error) = run_inline_on(backend, &body).await;
+
+        assert_eq!(outcome, SubActionOutcome::Success, "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn inline_script_exec_and_error_carry_null_identity_and_inline_flag() {
+        let (_, exec, error) = run_inline("throw \"boom\";").await;
+
+        for ev in [
+            exec.expect("inline run must emit script.exec"),
+            error.expect("failing inline run must emit script.error"),
+        ] {
+            assert!(
+                ev.payload["script_id"].is_null(),
+                "inline {} must carry a null script_id",
+                ev.kind
+            );
+            assert!(
+                ev.payload["script_name"].is_null(),
+                "inline {} must carry a null script_name",
+                ev.kind
+            );
+            assert_eq!(
+                ev.payload["is_inline"].as_bool(),
+                Some(true),
+                "inline {} must flag is_inline=true",
+                ev.kind
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn inline_failure_text_and_error_event_omit_the_script_body() {
+        const SECRET: &str = "sk-live-0123456789";
+        for (body, error_type) in [
+            (
+                format!("let token = \"{SECRET}\"; let x = 1 / 0;"),
+                "runtime",
+            ),
+            (format!("let token = \"{SECRET}\"; @@@"), "syntax"),
+            (
+                format!("let token = \"{SECRET}\"; loop {{}}"),
+                "ops_exceeded",
+            ),
+        ] {
+            let (outcome, _, error) = run_inline(&body).await;
+            let message = failure_message(&outcome);
+            let payload = error
+                .expect("failing inline run must emit script.error")
+                .payload;
+            assert_eq!(payload["error_type"].as_str(), Some(error_type));
+            assert_eq!(
+                message.code(),
+                &step_messages::INLINE_SCRIPT_FAILED,
+                "{error_type}"
+            );
+            assert!(
+                !serde_json::to_string(message).unwrap().contains(SECRET)
+                    && !payload.to_string().contains(SECRET),
+                "{error_type}: {message:?} / {payload}"
+            );
+        }
+    }
+}

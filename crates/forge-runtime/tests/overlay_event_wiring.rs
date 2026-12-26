@@ -18,7 +18,7 @@ use forge_registry::{
     EventFilter, KindPlatformContract, SubActionRegistry, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerVariables,
 };
-use forge_runtime::{WAIT_KIND_ID, WAIT_MS_KEY};
+use forge_steps::{WAIT_KIND_ID, WAIT_MS_KEY};
 use forge_storage::{DataProvider, OverlayDefinition};
 use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_types::{

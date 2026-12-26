@@ -197,12 +197,12 @@ mod tests {
     };
 
     struct ScriptedPort {
-        results: Mutex<VecDeque<Result<(), OsPortError>>>,
+        results: Mutex<VecDeque<Result<(), RegistryError>>>,
         seen: Mutex<Vec<DesktopNotice>>,
     }
 
     impl ScriptedPort {
-        fn new(results: Vec<Result<(), OsPortError>>) -> Arc<Self> {
+        fn new(results: Vec<Result<(), RegistryError>>) -> Arc<Self> {
             Arc::new(Self {
                 results: Mutex::new(results.into()),
                 seen: Mutex::new(Vec::new()),
@@ -220,13 +220,13 @@ mod tests {
     }
 
     impl NotifyPort for ScriptedPort {
-        fn show(&self, notice: DesktopNotice) -> Result<(), OsPortError> {
+        fn show(&self, notice: DesktopNotice) -> Result<(), RegistryError> {
             self.seen.lock().unwrap().push(notice);
             self.results
                 .lock()
                 .unwrap()
                 .pop_front()
-                .unwrap_or_else(|| Err(OsPortError::OperationFailed("unscripted".to_owned())))
+                .unwrap_or_else(|| Err(RegistryError::OsOperationFailed("unscripted".to_owned())))
         }
     }
 
@@ -303,7 +303,7 @@ mod tests {
     fn a_desktop_notice_the_os_rejects_falls_back_to_exactly_one_error_toast(
         cx: &mut TestAppContext,
     ) {
-        let port = ScriptedPort::new(vec![Err(OsPortError::ServiceUnavailable(
+        let port = ScriptedPort::new(vec![Err(RegistryError::OsServiceUnavailable(
             "no daemon".to_owned(),
         ))]);
         let (event, intent) = run_failed("Shoutout");
@@ -320,7 +320,7 @@ mod tests {
     fn a_desktop_notice_the_os_shows_raises_no_toast(cx: &mut TestAppContext) {
         let port = ScriptedPort::new(vec![
             Ok(()),
-            Err(OsPortError::OperationFailed("daemon gone".to_owned())),
+            Err(RegistryError::OsOperationFailed("daemon gone".to_owned())),
         ]);
         let (shown_event, _) = run_failed("Alpha");
         let (rejected_event, rejected) = run_failed("Beta");

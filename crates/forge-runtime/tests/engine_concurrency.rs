@@ -26,7 +26,7 @@ use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRegistry, SubActionRunner,
 };
-use forge_runtime::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
+use forge_steps::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::{ActionRepo, ActionStats, CatalogRevision, HistoryRepo, StorageError};
 use forge_types::{

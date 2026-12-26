@@ -255,7 +255,7 @@ mod tests {
             core_settings::SERVER_OVERLAY_ROOT.name(),
             forge_script::settings::HTTP_ALLOWED_DOMAINS.name(),
             forge_script::settings::HTTP_ALLOW_LOCAL.name(),
-            forge_runtime::CORE_HTTP_ALLOW_LOCAL.name(),
+            forge_steps::CORE_HTTP_ALLOW_LOCAL.name(),
             crate::app::window_placement::WINDOW_PLACEMENT.name(),
             core_settings::AUDIO_OUTPUT_DEVICE_ID.name(),
             core_settings::AUDIO_VOICE_GATE_INPUT_DEVICE_ID.name(),

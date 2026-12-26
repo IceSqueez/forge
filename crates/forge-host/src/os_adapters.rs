@@ -100,7 +100,7 @@ pub(crate) fn system_os_ports() -> OsPorts {
 
 #[cfg(test)]
 mod tests {
-    use super::{OsPortError, launcher_failure};
+    use super::{RegistryError, launcher_failure};
 
     #[test]
     fn url_open_failure_text_carries_only_the_error_kind() {
@@ -110,7 +110,7 @@ mod tests {
 
         let err = launcher_failure(&cause);
 
-        let OsPortError::OperationFailed(msg) = err else {
+        let RegistryError::OsOperationFailed(msg) = err else {
             panic!("expected a Failed launcher error, got {err:?}");
         };
         assert!(

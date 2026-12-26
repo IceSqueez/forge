@@ -126,3 +126,75 @@ impl SubActionRunner for CoreGlobalsSetRunner {
         (timer.finish(outcome), None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::MapGlobals;
+    use crate::variant_text::parse_variant;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_registry::RunContext;
+    use forge_types::Variant;
+    use forge_types::{ArgStack, EventId};
+
+    #[test]
+    fn parse_variant_infers_type_per_input_format() {
+        assert!(matches!(parse_variant("42"), Variant::Int(42)));
+        assert!(matches!(parse_variant("-7"), Variant::Int(-7)));
+        let f = parse_variant("3.99");
+        assert!(matches!(f, Variant::Float(x) if (x - 3.99).abs() < 1e-10));
+        assert!(matches!(parse_variant("true"), Variant::Bool(true)));
+        assert!(matches!(parse_variant("TRUE"), Variant::Bool(true)));
+        assert!(matches!(parse_variant("false"), Variant::Bool(false)));
+        assert!(matches!(parse_variant("False"), Variant::Bool(false)));
+        assert!(matches!(parse_variant("hello"), Variant::String(s) if s == "hello"));
+        assert!(matches!(parse_variant(""), Variant::String(s) if s.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn set_runner_honors_configured_persisted_flag() {
+        for (configured, expected) in [(Some(true), true), (Some(false), false), (None, false)] {
+            let globals = Arc::new(MapGlobals::default());
+            let mut config = SubActionConfig::new();
+            config.insert("name".to_owned(), Variant::String("counter".to_owned()));
+            config.insert("value".to_owned(), Variant::String("42".to_owned()));
+            if let Some(p) = configured {
+                config.insert("persisted".to_owned(), Variant::Bool(p));
+            }
+
+            let runner = CoreGlobalsSetRunner::new(Arc::clone(&globals) as Arc<dyn GlobalsRepo>);
+            let stack = ArgStack::new();
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+            let outcome = runner.execute(&config, &ctx).await.0.outcome;
+
+            assert!(matches!(outcome, SubActionOutcome::Success));
+            assert_eq!(
+                globals.persisted_flag("counter"),
+                Some(expected),
+                "configured persisted {configured:?} must reach set() as {expected}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_step_sets_the_picked_or_variable_global_name() {
+        for (stored, set) in [("counter", "counter"), ("%which%", "stream_counter")] {
+            let globals = Arc::new(MapGlobals::default());
+            let config = SubActionConfig::from([
+                ("name".to_owned(), Variant::String(stored.to_owned())),
+                ("value".to_owned(), Variant::String("42".to_owned())),
+            ]);
+            let runner = CoreGlobalsSetRunner::new(Arc::clone(&globals) as Arc<dyn GlobalsRepo>);
+            let stack = ArgStack::new().set(
+                "which".to_owned(),
+                Variant::String("stream_counter".to_owned()),
+            );
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+
+            runner.execute(&config, &ctx).await;
+
+            assert_eq!(globals.snapshot(set), Some(Variant::Int(42)), "{stored}");
+        }
+    }
+}

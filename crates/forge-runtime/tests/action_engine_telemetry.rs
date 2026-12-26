@@ -16,8 +16,8 @@ use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRegistry,
     SubActionRunner,
 };
-use forge_runtime::ScriptCatalog;
-use forge_runtime::{ChatSendMessageRunner, ScriptRunInlineRunner};
+use forge_steps::ScriptCatalog;
+use forge_steps::{ChatSendMessageRunner, ScriptRunInlineRunner};
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::{
     ActionRepo, ActionStats, ActionTelemetry, CatalogRevision, ExecutionStatus, HistoryRepo,
@@ -802,7 +802,7 @@ impl ScriptHarness {
         let published = CapturingPublisher::shared();
         let mut reg = SubActionRegistry::new();
         reg.register(Box::new(ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
+            Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
             backend.globals_repo() as Arc<dyn forge_storage::GlobalsRepo>,
             Arc::clone(&published) as Arc<dyn forge_events::EventPublisher>,
             backend.settings_repo() as Arc<dyn forge_storage::SettingsRepo>,

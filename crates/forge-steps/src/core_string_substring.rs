@@ -142,3 +142,107 @@ impl SubActionRunner for CoreStringSubstringRunner {
         (timer.finish(outcome), None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::EventId;
+
+    fn cfg(source: &str, start: i64, end: i64) -> SubActionConfig {
+        let mut c = SubActionConfig::new();
+        c.insert("source".to_owned(), Variant::String(source.to_owned()));
+        c.insert("start_index".to_owned(), Variant::Int(start));
+        c.insert("end_index".to_owned(), Variant::Int(end));
+        c
+    }
+
+    async fn run(cfg: &SubActionConfig) -> (SubActionTelemetry, Option<ArgStack>) {
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        CoreStringSubstringRunner.execute(cfg, &ctx).await
+    }
+
+    #[tokio::test]
+    async fn substring_counts_chars_and_treats_minus_one_as_the_end() {
+        for (label, config, result) in [
+            (
+                "substring_indices_count_chars_not_bytes",
+                &cfg("Привіт", 0, 3),
+                "При",
+            ),
+            (
+                "substring_end_minus_one_extends_to_string_end",
+                &cfg("hello", 2, -1),
+                "llo",
+            ),
+        ] {
+            let out = run(config).await.1.unwrap();
+            assert_eq!(
+                out.get("string.result").and_then(|v| v.as_str()),
+                Some(result),
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn substring_out_of_range_or_inverted_bounds_fail_without_panic() {
+        for (start, end) in [(6, 7), (0, 9), (3, 1)] {
+            let (tel, stack) = run(&cfg("hello", start, end)).await;
+            assert!(
+                matches!(tel.outcome, SubActionOutcome::Failed(_)),
+                "expected Failed for start={start} end={end}"
+            );
+            assert!(
+                stack.is_none(),
+                "no stack on failure for start={start} end={end}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn substring_writes_to_into_var_override() {
+        let mut c = cfg("hello", 0, 2);
+        c.insert("into_var".to_owned(), Variant::String("slice".to_owned()));
+        let out = run(&c).await.1.unwrap();
+        assert_eq!(out.get("slice").and_then(|v| v.as_str()), Some("he"));
+        assert!(out.get("string.result").is_none());
+    }
+
+    #[test]
+    fn validate_config_rejects_negative_start_and_below_minus_one_end() {
+        let runner = CoreStringSubstringRunner;
+        assert!(runner.validate_config(&cfg("x", -1, 5)).is_err());
+        assert!(runner.validate_config(&cfg("x", 0, -2)).is_err());
+        assert!(runner.validate_config(&cfg("x", 0, -1)).is_ok());
+        assert!(runner.validate_config(&cfg("x", 0, 5)).is_ok());
+    }
+
+    #[tokio::test]
+    async fn substring_negative_indices_fail_at_run_time_naming_the_index_and_its_bound() {
+        for (start, end, key, floor) in [
+            (-1, 3, "start_index", 0),
+            (i64::MIN, -1, "start_index", 0),
+            (0, -2, "end_index", -1),
+            (0, i64::MIN, "end_index", -1),
+        ] {
+            let (tel, stack) = run(&cfg("hello", start, end)).await;
+            assert_eq!(
+                tel.outcome,
+                SubActionOutcome::Failed(crate::test_support::failure::step_problem(
+                    "core.string.substring",
+                    &forge_registry::ConfigProblem::field(
+                        key,
+                        forge_registry::ConfigReason::OutOfRange(
+                            forge_registry::ValueBounds::at_least(floor)
+                        )
+                    )
+                )),
+                "start={start} end={end}"
+            );
+            assert!(stack.is_none(), "start={start} end={end}");
+        }
+    }
+}

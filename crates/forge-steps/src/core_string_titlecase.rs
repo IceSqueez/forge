@@ -89,3 +89,31 @@ fn to_titlecase(s: &str) -> String {
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::EventId;
+
+    #[tokio::test]
+    async fn titlecase_capitalizes_only_after_whitespace_not_hyphen_or_underscore() {
+        let mut cfg = SubActionConfig::new();
+        cfg.insert(
+            "source".to_owned(),
+            Variant::String("foo-bar baz_qux".to_owned()),
+        );
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let out = CoreStringTitlecaseRunner
+            .execute(&cfg, &ctx)
+            .await
+            .1
+            .unwrap();
+        assert_eq!(
+            out.get("string.result").and_then(|v| v.as_str()),
+            Some("Foo-bar Baz_qux")
+        );
+    }
+}

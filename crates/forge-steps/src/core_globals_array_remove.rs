@@ -121,3 +121,117 @@ impl SubActionRunner for CoreGlobalsArrayRemoveRunner {
         (timer.finish(outcome), None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::MapGlobals;
+    use forge_events::test_support::CapturingPublisher;
+
+    use forge_events::test_support::NullPublisher;
+    use forge_types::EventId;
+    use forge_types::Variant;
+
+    fn cfg(key: &str, value: &str, remove_all: bool) -> SubActionConfig {
+        let mut c = SubActionConfig::new();
+        c.insert("name".to_owned(), Variant::String(key.to_owned()));
+        c.insert("value".to_owned(), Variant::String(value.to_owned()));
+        c.insert("remove_all".to_owned(), Variant::Bool(remove_all));
+        c
+    }
+
+    fn seeded() -> Arc<MapGlobals> {
+        Arc::new(MapGlobals::with([(
+            "list",
+            Variant::Array(vec![
+                Variant::Int(1),
+                Variant::Int(2),
+                Variant::Int(1),
+                Variant::Int(3),
+                Variant::Int(1),
+            ]),
+        )]))
+    }
+
+    async fn run(globals: Arc<MapGlobals>, config: &SubActionConfig) -> SubActionOutcome {
+        let runner = CoreGlobalsArrayRemoveRunner::new(globals);
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        runner.execute(config, &ctx).await.0.outcome
+    }
+
+    #[tokio::test]
+    async fn array_remove_drops_the_requested_matches() {
+        for (label, input, expected) in [
+            (
+                "array_remove_first_only_drops_leftmost_match",
+                &cfg("list", "1", false),
+                vec![
+                    Variant::Int(2),
+                    Variant::Int(1),
+                    Variant::Int(3),
+                    Variant::Int(1),
+                ],
+            ),
+            (
+                "array_remove_all_drops_every_match",
+                &cfg("list", "1", true),
+                vec![Variant::Int(2), Variant::Int(3)],
+            ),
+            (
+                "array_remove_absent_value_leaves_array_unchanged",
+                &cfg("list", "99", false),
+                vec![
+                    Variant::Int(1),
+                    Variant::Int(2),
+                    Variant::Int(1),
+                    Variant::Int(3),
+                    Variant::Int(1),
+                ],
+            ),
+        ] {
+            let globals = seeded();
+            let outcome = run(globals.clone(), input).await;
+            assert!(matches!(outcome, SubActionOutcome::Success), "{label}");
+            assert_eq!(globals.array("list"), expected, "{label}");
+        }
+    }
+
+    #[tokio::test]
+    async fn array_remove_missing_key_reports_failed() {
+        let globals = Arc::new(MapGlobals::default());
+        let outcome = run(globals, &cfg("ghost", "1", false)).await;
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+    }
+
+    #[tokio::test]
+    async fn array_remove_non_array_global_reports_failed() {
+        let globals = Arc::new(MapGlobals::with([("list", Variant::Int(5))]));
+        let outcome = run(globals, &cfg("list", "1", false)).await;
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+    }
+
+    #[tokio::test]
+    async fn array_remove_runner_emits_global_array_removed_with_element_and_length() {
+        let globals = seeded();
+        let publisher = CapturingPublisher::default();
+        let parent = EventId::new();
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, parent, &publisher);
+        let runner = CoreGlobalsArrayRemoveRunner::new(globals);
+        let outcome = runner
+            .execute(&cfg("list", "1", false), &ctx)
+            .await
+            .0
+            .outcome;
+
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        let captured = publisher.events();
+        let ev = &captured[0];
+        assert_eq!(ev.kind, "global.array_removed");
+        assert_eq!(ev.caused_by, Some(parent));
+        assert_eq!(ev.payload["key"], "list");
+        assert_eq!(ev.payload["new_length"].as_u64(), Some(4));
+        assert_eq!(ev.payload["element"].as_i64(), Some(1));
+    }
+}

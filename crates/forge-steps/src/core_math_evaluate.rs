@@ -193,3 +193,120 @@ impl SubActionRunner for CoreMathEvaluateRunner {
         (timer.finish(outcome), updated_stack)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::EventId;
+
+    fn cfg(expr: &str, into: &str, result_type: &str) -> SubActionConfig {
+        let mut c = SubActionConfig::new();
+        c.insert("expression".to_owned(), Variant::String(expr.to_owned()));
+        c.insert("into_var".to_owned(), Variant::String(into.to_owned()));
+        c.insert(
+            "result_type".to_owned(),
+            Variant::String(result_type.to_owned()),
+        );
+        c
+    }
+
+    async fn run(cfg: &SubActionConfig) -> (SubActionOutcome, Option<ArgStack>) {
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let (telemetry, out) = CoreMathEvaluateRunner::new().execute(cfg, &ctx).await;
+        (telemetry.outcome, out)
+    }
+
+    #[tokio::test]
+    async fn evaluate_stores_numeric_result_under_named_var() {
+        let (outcome, out) = run(&cfg("2 + 3", "total", "auto")).await;
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(out.unwrap().get("total"), Some(&Variant::Int(5)));
+    }
+
+    #[tokio::test]
+    async fn evaluate_result_type_converts_the_value() {
+        for (label, config, result) in [
+            (
+                "evaluate_result_type_int_truncates_float_value",
+                &cfg("10.0 / 4.0", "x", "int"),
+                &Variant::Int(2),
+            ),
+            (
+                "evaluate_result_type_float_promotes_int_value",
+                &cfg("5", "x", "float"),
+                &Variant::Float(5.0),
+            ),
+        ] {
+            let (_, out) = run(config).await;
+            assert_eq!(out.unwrap().get("x"), Some(result), "{label}");
+        }
+    }
+
+    #[tokio::test]
+    async fn evaluate_with_a_blank_output_var_fails_instead_of_writing_a_default_name() {
+        let (outcome, out) = run(&cfg("1 + 1", "", "auto")).await;
+        assert!(
+            matches!(&outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::is_field_problem(m, "into_var", "config.required")),
+            "{outcome:?}"
+        );
+        assert!(out.is_none());
+    }
+
+    #[tokio::test]
+    async fn evaluate_failed_expression_yields_failed_and_no_stack() {
+        let (outcome, out) = run(&cfg("\"not a number\"", "x", "auto")).await;
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+        assert!(out.is_none());
+    }
+
+    const TWO_TO_THE_63: f64 = 9_223_372_036_854_775_808.0;
+    const NEXT_FLOAT_BELOW_TWO_TO_THE_63: f64 = 9_223_372_036_854_774_784.0;
+    const NEXT_FLOAT_BELOW_MINUS_TWO_TO_THE_63: f64 = -9_223_372_036_854_777_856.0;
+
+    #[test]
+    fn int_coercion_keeps_every_float_that_fits_i64() {
+        for (float, expected) in [
+            (-TWO_TO_THE_63, i64::MIN),
+            (NEXT_FLOAT_BELOW_TWO_TO_THE_63, 9_223_372_036_854_774_784),
+            (-0.5, 0),
+        ] {
+            assert_eq!(
+                ResultType::Int.coerce(Variant::Float(float)).unwrap(),
+                Variant::Int(expected),
+                "{float}"
+            );
+        }
+    }
+
+    #[test]
+    fn int_coercion_refuses_a_float_that_does_not_fit_i64() {
+        for float in [
+            TWO_TO_THE_63,
+            NEXT_FLOAT_BELOW_MINUS_TWO_TO_THE_63,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            let refusal = ResultType::Int.coerce(Variant::Float(float)).unwrap_err();
+            assert_eq!(
+                refusal.code(),
+                &step_messages::OUTPUT_NOT_CONVERTIBLE,
+                "{float}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn evaluate_result_type_int_fails_the_step_when_the_value_does_not_fit() {
+        let (outcome, out) = run(&cfg("1e300", "x", "int")).await;
+
+        assert!(
+            matches!(outcome, SubActionOutcome::Failed(_)),
+            "{outcome:?}"
+        );
+        assert!(out.is_none());
+    }
+}

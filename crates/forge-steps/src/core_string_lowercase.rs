@@ -73,3 +73,31 @@ impl SubActionRunner for CoreStringLowercaseRunner {
         (timer.success(), Some(new_stack))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::EventId;
+
+    #[tokio::test]
+    async fn lowercase_folds_source_into_result_var() {
+        let mut cfg = SubActionConfig::new();
+        cfg.insert(
+            "source".to_owned(),
+            Variant::String("HELLO Wörld".to_owned()),
+        );
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let out = CoreStringLowercaseRunner
+            .execute(&cfg, &ctx)
+            .await
+            .1
+            .unwrap();
+        assert_eq!(
+            out.get("string.result").and_then(|v| v.as_str()),
+            Some("hello wörld")
+        );
+    }
+}

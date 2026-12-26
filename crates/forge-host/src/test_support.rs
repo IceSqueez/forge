@@ -1392,7 +1392,7 @@ pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegis
     let mut wiring = forge_runtime::RuntimeWiring::new(forge_runtime::RuntimeWiringParts {
         paths: forge_paths::AppPaths::at(std::env::temp_dir().join("forge-tests")),
         config: forge_engine::EngineTunables::default(),
-        os: forge_runtime::OsPorts::unavailable(),
+        os: forge_registry::OsPorts::unavailable(),
         date_names: forge_bus::DateNamesHandle::default(),
         tasks: forge_net::TaskOwner::new(),
         bus: Arc::clone(&bus),

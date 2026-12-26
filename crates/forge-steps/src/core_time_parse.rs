@@ -163,3 +163,136 @@ impl SubActionRunner for CoreTimeParseRunner {
         (timer.success(), Some(new_stack))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+    use forge_test_support::{failure_message, verbatim_arg};
+
+    use crate::os_ports::test_ports::utc;
+    use forge_registry::ConfigReason;
+    use forge_registry::RegistryError;
+    use forge_types::{EventId, SubActionOutcome};
+    use time::{Month, OffsetDateTime};
+
+    async fn run_with(
+        cfg: &SubActionConfig,
+        stack: ArgStack,
+    ) -> (SubActionOutcome, Option<ArgStack>) {
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let (t, out) = CoreTimeParseRunner.execute(cfg, &ctx).await;
+        (t.outcome, out)
+    }
+
+    async fn run(cfg: &SubActionConfig) -> (SubActionOutcome, Option<ArgStack>) {
+        run_with(cfg, ArgStack::new()).await
+    }
+
+    fn cfg(source: &str, fmt: &str) -> SubActionConfig {
+        let mut c = SubActionConfig::new();
+        c.insert("source".to_owned(), Variant::String(source.to_owned()));
+        c.insert("format".to_owned(), Variant::String(fmt.to_owned()));
+        c
+    }
+
+    fn utc_cfg(source: &str, fmt: &str) -> SubActionConfig {
+        let mut c = cfg(source, fmt);
+        c.insert("utc".to_owned(), Variant::Bool(true));
+        c
+    }
+
+    fn parsed(out: Option<ArgStack>) -> OffsetDateTime {
+        *out.unwrap()
+            .get("time.parsed")
+            .and_then(|v| v.as_datetime())
+            .unwrap()
+    }
+
+    fn pattern_problem(outcome: &SubActionOutcome) -> forge_types::MessageRef {
+        match outcome {
+            SubActionOutcome::Failed(reason) => {
+                crate::test_support::failure::nested_problem(reason)
+                    .cloned()
+                    .expect("a failure on the pattern field")
+            }
+            other => panic!("expected a failed outcome, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn parse_with_offset_in_text_yields_that_instant() {
+        let (outcome, out) = run(&cfg(
+            "2024-01-15T12:00:00+02:00",
+            "yyyy-MM-dd'T'HH:mm:ssxxx",
+        ))
+        .await;
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(parsed(out), utc(2024, Month::January, 15, 10, 0, 0));
+    }
+
+    #[tokio::test]
+    async fn parse_without_offset_reads_utc_when_utc_is_on() {
+        let (outcome, out) = run(&utc_cfg("15.01.2024 12:00", "dd.MM.yyyy HH:mm")).await;
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        let dt = parsed(out);
+        assert_eq!(dt, utc(2024, Month::January, 15, 12, 0, 0));
+        assert_eq!(dt.offset(), time::UtcOffset::UTC);
+    }
+
+    #[tokio::test]
+    async fn parse_interpolates_source_var_before_parsing() {
+        let stack = ArgStack::new().set(
+            "when".to_owned(),
+            Variant::String("2024-01-15 12:00:00".to_owned()),
+        );
+        let c = utc_cfg("%when%", "yyyy-MM-dd HH:mm:ss");
+        let (outcome, out) = run_with(&c, stack).await;
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(parsed(out), utc(2024, Month::January, 15, 12, 0, 0));
+    }
+
+    #[tokio::test]
+    async fn parse_unreadable_source_fails_naming_the_source_and_pattern() {
+        let (outcome, out) = run(&utc_cfg("not-a-date", "yyyy-MM-dd")).await;
+        let reason = failure_message(&outcome);
+        assert_eq!(reason.code(), &step_messages::TIME_TEXT_UNREADABLE);
+        assert_eq!(verbatim_arg(reason, "text"), Some("not-a-date"));
+        assert_eq!(verbatim_arg(reason, "pattern"), Some("yyyy-MM-dd"));
+        assert!(reason.detail().is_some());
+        assert!(out.is_none());
+    }
+
+    #[tokio::test]
+    async fn parse_with_invalid_pattern_yields_failed() {
+        let (outcome, out) = run(&cfg("2024-01-15", "yyyy qqq")).await;
+        let problem = pattern_problem(&outcome);
+        assert_eq!(problem.code(), &crate::step_messages::TIME_PATTERN_INVALID);
+        assert_eq!(
+            forge_test_support::verbatim_arg(&problem, "pattern"),
+            Some("yyyy qqq")
+        );
+        assert!(out.is_none());
+    }
+
+    #[test]
+    fn validate_reports_invalid_patterns_as_format_problems_on_the_pattern_key() {
+        let fmt = "yyyy qqq";
+        let result = CoreTimeParseRunner.validate_config(&cfg("", fmt));
+        assert!(
+            matches!(
+                &result,
+                Err(RegistryError::InvalidConfig(forge_registry::ConfigProblem {
+                    field: Some(field),
+                    reason: ConfigReason::Coded(message),
+                })) if field == PARSE_PATTERN_KEY
+                    && message.code() == &step_messages::TIME_PATTERN_INVALID
+                    && message.arg("pattern")
+                        == Some(&forge_types::MessageArg::Verbatim(
+                            forge_types::VerbatimText::new(fmt)
+                        ))
+            ),
+            "{fmt}: {result:?}"
+        );
+    }
+}

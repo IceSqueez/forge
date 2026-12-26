@@ -19,7 +19,8 @@ use forge_engine::{
 use forge_events::{Event, EventPublisher, EventSource, EventSubscription};
 use forge_overlay::config::HEADLINE;
 use forge_registry::SubActionRunner;
-use forge_runtime::{RuntimeWiringParts, ScriptCatalog, ScriptRunInlineRunner};
+use forge_runtime::RuntimeWiringParts;
+use forge_steps::{ScriptCatalog, ScriptRunInlineRunner};
 use forge_storage::{DataProvider, OverlayId};
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{
@@ -116,7 +117,7 @@ impl Harness {
 
     fn script_step(&self, body: &str) -> SubActionStep {
         let runner = ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
+            Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
             self.backend.globals_repo(),
             Arc::clone(&self.bus) as Arc<dyn EventPublisher>,
             self.backend.settings_repo(),

@@ -94,3 +94,108 @@ impl SubActionRunner for CoreRandomBoolRunner {
         (timer.success(), Some(new_stack))
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::{EventId, SubActionOutcome};
+
+    fn cfg(probability_true: Variant, into: &str) -> SubActionConfig {
+        let mut c = SubActionConfig::new();
+        c.insert(PROBABILITY_KEY.to_owned(), probability_true);
+        c.insert("into_var".to_owned(), Variant::String(into.to_owned()));
+        c
+    }
+
+    fn text(s: &str) -> Variant {
+        Variant::String(s.to_owned())
+    }
+
+    async fn run(
+        runner: &CoreRandomBoolRunner,
+        cfg: &SubActionConfig,
+    ) -> (SubActionOutcome, Option<ArgStack>) {
+        let stack = ArgStack::new().set("p".to_owned(), text("1"));
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let (telemetry, produced) = runner.execute(cfg, &ctx).await;
+        (telemetry.outcome, produced)
+    }
+
+    #[tokio::test]
+    async fn bool_probability_edges_produce_deterministic_value() {
+        for (probability, expected) in [
+            (text("1"), true),
+            (text("0"), false),
+            (text("%p%"), true),
+            (Variant::Float(1.0), true),
+            (Variant::Int(0), false),
+        ] {
+            let cfg = cfg(probability.clone(), "flag");
+            for _ in 0..50 {
+                let (outcome, produced) = run(&CoreRandomBoolRunner, &cfg).await;
+                assert!(matches!(outcome, SubActionOutcome::Success));
+                assert_eq!(
+                    produced.unwrap().get("flag"),
+                    Some(&Variant::Bool(expected)),
+                    "probability={probability:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn bool_probability_outside_unit_range_fails_naming_the_field() {
+        for probability in [
+            text("1.5"),
+            text("-0.1"),
+            text("NaN"),
+            text("abc"),
+            Variant::Float(2.0),
+            Variant::Int(-1),
+        ] {
+            let (outcome, produced) =
+                run(&CoreRandomBoolRunner, &cfg(probability.clone(), "flag")).await;
+            assert!(produced.is_none(), "{probability:?}");
+            assert!(
+                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some(PROBABILITY_KEY)),
+                "{probability:?}: {outcome:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_config_checks_literal_probabilities_only() {
+        for (probability, accepted) in [
+            (text("0"), true),
+            (text("1"), true),
+            (text("0.25"), true),
+            (text("%p%"), true),
+            (Variant::Float(0.5), true),
+            (text(""), false),
+            (text("1.5"), false),
+            (text("-0.1"), false),
+            (text("abc"), false),
+            (Variant::Float(2.0), false),
+        ] {
+            let result = CoreRandomBoolRunner.validate_config(&cfg(probability.clone(), "flag"));
+            assert_eq!(result.is_ok(), accepted, "{probability:?}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn validate_config_requires_an_output_variable_name() {
+        for into in ["", "%%", "  "] {
+            let result = CoreRandomBoolRunner.validate_config(&cfg(text("0.5"), into));
+
+            assert!(
+                matches!(
+                    &result,
+                    Err(forge_registry::RegistryError::InvalidConfig(problem))
+                        if problem.field.as_deref() == Some(INTO_VAR_KEY)
+                ),
+                "{into:?}: {result:?}"
+            );
+        }
+    }
+}

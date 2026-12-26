@@ -122,3 +122,27 @@ impl SubActionRunner for CoreStringLengthRunner {
         (timer.success(), Some(new_stack))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_types::EventId;
+
+    async fn length_of(mode: &str) -> i64 {
+        let mut cfg = SubActionConfig::new();
+        cfg.insert("source".to_owned(), Variant::String("Привіт".to_owned()));
+        cfg.insert("mode".to_owned(), Variant::String(mode.to_owned()));
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let out = CoreStringLengthRunner.execute(&cfg, &ctx).await.1.unwrap();
+        out.get("string.result").and_then(|v| v.as_int()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn length_bytes_mode_exceeds_char_count_for_non_ascii() {
+        assert_eq!(length_of("chars").await, 6);
+        assert_eq!(length_of("bytes").await, 12);
+    }
+}

@@ -104,3 +104,67 @@ impl SubActionRunner for CoreClipboardReadRunner {
         (timer.finish(outcome), updated_stack)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::os_ports::test_ports::{MockErr, NullPublisher, RecordingClipboardPort};
+    use forge_types::EventId;
+
+    async fn run(
+        clipboard: Arc<RecordingClipboardPort>,
+        into_var: &str,
+    ) -> (SubActionOutcome, Option<ArgStack>) {
+        let mut cfg = SubActionConfig::new();
+        cfg.insert("into_var".to_owned(), Variant::String(into_var.to_owned()));
+        let stack = ArgStack::new();
+        let publisher = NullPublisher;
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
+        let (telemetry, updated) = CoreClipboardReadRunner::new(clipboard)
+            .execute(&cfg, &ctx)
+            .await;
+        (telemetry.outcome, updated)
+    }
+
+    #[tokio::test]
+    async fn writes_clipboard_value_into_named_var() {
+        let port = Arc::new(RecordingClipboardPort::new().reads("hello"));
+        let (outcome, updated) = run(port, "my.var").await;
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        let stack = updated.unwrap();
+        assert_eq!(stack.get("my.var").and_then(|v| v.as_str()), Some("hello"));
+    }
+
+    #[tokio::test]
+    async fn empty_buffer_succeeds_with_empty_string() {
+        let port = Arc::new(RecordingClipboardPort::new().reads(""));
+        let (outcome, updated) = run(port, "my.var").await;
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(
+            updated.unwrap().get("my.var").and_then(|v| v.as_str()),
+            Some("")
+        );
+    }
+
+    #[tokio::test]
+    async fn unavailable_clipboard_maps_to_failed_and_yields_no_stack() {
+        let port = Arc::new(RecordingClipboardPort::new().read_fails(MockErr::Unavailable));
+        let (outcome, updated) = run(port, "my.var").await;
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+        assert!(
+            updated.is_none(),
+            "a failed read must not mutate the arg stack"
+        );
+    }
+
+    #[tokio::test]
+    async fn blank_into_var_fails_instead_of_writing_a_default_name() {
+        let port = Arc::new(RecordingClipboardPort::new().reads("data"));
+        let (outcome, updated) = run(port, "").await;
+        assert!(
+            matches!(&outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::is_field_problem(m, "into_var", "config.required")),
+            "{outcome:?}"
+        );
+        assert!(updated.is_none());
+    }
+}

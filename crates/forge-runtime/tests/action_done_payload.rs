@@ -18,7 +18,7 @@ use forge_engine::{
 use forge_events::Event;
 use forge_events::EventSubscription;
 use forge_registry::SubActionRegistry;
-use forge_runtime::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
+use forge_steps::{CoreLogicWaitRunner, WAIT_KIND_ID, WAIT_MS_KEY};
 use forge_storage::DataProvider;
 use forge_types::{
     Action, ActionId, ArgStack, DEFAULT_QUEUE_ID, EventId, Queue, SubActionConfig,

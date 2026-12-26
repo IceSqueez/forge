@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use forge_registry::{RunContext, SubActionRunner};
-use forge_runtime::{CoreActionStateRunner, CoreTriggerStateRunner};
+use forge_steps::{CoreActionStateRunner, CoreTriggerStateRunner};
 use forge_storage::{ActionRepo, StorageError, TriggerInstanceRepo};
 use forge_types::{
     Action, ActionId, ArgStack, EventId, PermissionRung, QueueId, SubActionConfig,

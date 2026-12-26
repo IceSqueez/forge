@@ -13,9 +13,10 @@ use forge_engine::{
 };
 use forge_events::EventPublisher;
 use forge_registry::RunContext;
-use forge_runtime::ScriptRunInlineRunner;
-use forge_runtime::{FrozenRuntime, RuntimeWiring, ScriptApiDeps, ScriptCatalog};
+use forge_runtime::{FrozenRuntime, RuntimeWiring};
 use forge_script::{ScriptError, SpeakRequester};
+use forge_steps::ScriptRunInlineRunner;
+use forge_steps::{ScriptApiDeps, ScriptCatalog};
 use forge_storage::MockQueueRepo;
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::{DataProvider, MissedRunPolicy, StorageError};

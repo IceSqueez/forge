@@ -17,7 +17,7 @@ mod tests {
     use std::sync::Arc;
 
     use forge_engine::{ConditionGate, EngineTunables};
-    use forge_runtime::CoreLogicIfThenElseRunner;
+    use forge_steps::CoreLogicIfThenElseRunner;
     use forge_types::{SubActionConfig, Variant};
 
     use super::*;

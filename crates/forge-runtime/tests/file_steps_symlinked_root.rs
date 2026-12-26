@@ -2,7 +2,7 @@
 
 use forge_events::test_support::NullPublisher;
 use forge_registry::{RunContext, SubActionRunner};
-use forge_runtime::{CoreFileListRunner, CoreFileWriteRunner};
+use forge_steps::{CoreFileListRunner, CoreFileWriteRunner};
 use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, Variant};
 
 #[tokio::test]

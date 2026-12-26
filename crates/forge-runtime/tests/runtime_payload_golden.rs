@@ -13,7 +13,8 @@ use std::time::Duration;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_engine::{QueueAdmission, QueueMode, SchedulerRequest};
 use forge_events::{Event, EventSubscription, EventsError};
-use forge_runtime::{FrozenRuntime, ScriptCatalog};
+use forge_runtime::FrozenRuntime;
+use forge_steps::ScriptCatalog;
 use forge_storage::{DataProvider, ScriptRecord};
 use forge_types::{ArgStack, EventId, Queue, ScriptContract, SubActionStep, Variant};
 use serde_json::{Value, json};
@@ -224,7 +225,7 @@ async fn script_reload_payload_matches_the_golden() {
     let mut sub = bus.subscribe();
     let stamp = OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap();
 
-    ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())
+    ScriptCatalog::new(forge_steps::ScriptApiDeps::default())
         .reload(
             ScriptRecord {
                 id: serde_json::from_value(json!(SCRIPT_ID)).unwrap(),

@@ -246,3 +246,214 @@ pub fn register_core_sub_actions(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CoreActionScheduleRunner, CoreHttpRunner, CoreLogicIfThenElseRunner, CoreLogicLoopRunner,
+        CoreLogicSwitchCaseRunner, CoreLogicWaitRunner, CoreLogicWaitUntilRunner,
+        CoreNotifyShowRunner, CoreStringLengthRunner, CoreStringTrimRunner, CoreTimeAddRunner,
+        CoreTimeDiffRunner, CoreTimeNowRunner,
+    };
+    use crate::egress::{EgressClient, HttpMethod};
+    use crate::test_support::sandboxed_backend;
+    use forge_engine::ConditionGate;
+    use forge_engine::EngineTunables;
+    use forge_engine::TimerTickDescriptor;
+    use forge_events::test_support::NullPublisher;
+
+    use forge_registry::{
+        DurationBounds, FormField, RegistryError, RunContext, SubActionRunner,
+        TriggerKindDescriptor,
+    };
+
+    use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, Variant};
+    use std::sync::Arc;
+
+    #[test]
+    fn flow_control_composites_declare_nested_chain_fields() {
+        let gate = Arc::new(ConditionGate::new(&EngineTunables::default()));
+        let if_then_else = CoreLogicIfThenElseRunner::new(Arc::clone(&gate));
+        let loop_runner = CoreLogicLoopRunner::new(gate);
+        let switch_case = CoreLogicSwitchCaseRunner;
+
+        let expectations: &[(&dyn SubActionRunner, &str, bool)] = &[
+            (&if_then_else, "then_chain", false),
+            (&if_then_else, "else_chain", false),
+            (&loop_runner, "body", false),
+            (&switch_case, "cases", true),
+            (&switch_case, "default_chain", false),
+        ];
+
+        for (runner, key, is_case_list) in expectations {
+            let fields = runner.config_fields();
+            let found = fields.iter().find(|f| match f {
+                FormField::SubChain { key: k, .. } | FormField::CaseList { key: k, .. } => k == key,
+                _ => false,
+            });
+            match found {
+                Some(FormField::CaseList { .. }) if *is_case_list => {}
+                Some(FormField::SubChain { .. }) if !is_case_list => {}
+                other => panic!("chain field `{key}` wrong or missing: {other:?}"),
+            }
+        }
+    }
+
+    fn duration_bounds_of(fields: Vec<FormField>, key: &str) -> Option<DurationBounds> {
+        fields.into_iter().find_map(|field| match field {
+            FormField::Duration { key: k, bounds, .. } if k == key => Some(bounds),
+            FormField::Optional { inner, .. } => duration_bounds_of(vec![*inner], key),
+            _ => None,
+        })
+    }
+
+    #[tokio::test]
+    async fn duration_fields_keep_their_stored_key_base_and_bounds() {
+        let gate = Arc::new(ConditionGate::new(&EngineTunables::default()));
+        let backend = sandboxed_backend().await.map(Arc::new);
+        let settings = forge_storage::DataProvider::settings_repo(&**backend);
+        let http = CoreHttpRunner::new(
+            HttpMethod::Get,
+            settings,
+            Arc::new(EgressClient::new().unwrap()),
+        );
+        let wait_until = CoreLogicWaitUntilRunner::new(gate);
+        let notify = CoreNotifyShowRunner::new(forge_registry::OsPorts::unavailable().notify);
+        let (scheduled_runs, _start) = forge_engine::reserve_scheduled_runs(
+            forge_storage::DataProvider::scheduled_run_repo(&**backend),
+            Arc::new(forge_types::SystemWallClock),
+        );
+        let schedule = CoreActionScheduleRunner::new(scheduled_runs);
+
+        let expectations: &[(&str, Vec<FormField>, &str, DurationBounds)] = &[
+            (
+                "core.logic.wait",
+                CoreLogicWaitRunner.config_fields(),
+                "ms",
+                DurationBounds::in_millis(0, 60_000),
+            ),
+            (
+                "core.logic.wait_until",
+                wait_until.config_fields(),
+                "poll_interval_ms",
+                DurationBounds::in_millis(100, 30_000),
+            ),
+            (
+                "core.logic.wait_until",
+                wait_until.config_fields(),
+                "timeout_ms",
+                DurationBounds::in_millis(100, 600_000),
+            ),
+            (
+                "core.notify.show",
+                notify.config_fields(),
+                "timeout_ms",
+                DurationBounds::in_millis(1_000, 60_000),
+            ),
+            (
+                "core.http",
+                http.config_fields(),
+                "timeout_ms",
+                DurationBounds::in_millis(100, 60_000),
+            ),
+            (
+                "core.action.schedule",
+                schedule.config_fields(),
+                "late_tolerance_minutes",
+                DurationBounds::in_minutes(2, 525_600),
+            ),
+            (
+                "timer.tick",
+                TimerTickDescriptor.config_fields(),
+                "interval_minutes",
+                DurationBounds::in_minutes(1, 1_440),
+            ),
+        ];
+
+        for (owner, fields, key, expected) in expectations {
+            assert_eq!(
+                duration_bounds_of(fields.clone(), key),
+                Some(*expected),
+                "{owner} `{key}`"
+            );
+        }
+    }
+
+    fn datetime(text: &str) -> Variant {
+        Variant::Datetime(
+            time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+                .unwrap(),
+        )
+    }
+
+    type ChoiceCase<'a> = (
+        &'a dyn SubActionRunner,
+        &'static str,
+        &'static str,
+        Vec<(&'static str, Variant)>,
+    );
+
+    #[tokio::test]
+    async fn unknown_choice_values_fail_validation_and_execution_naming_the_field() {
+        let cases: [ChoiceCase<'_>; 5] = [
+            (
+                &CoreTimeAddRunner,
+                "unit",
+                "weeks",
+                vec![
+                    ("base", datetime("2024-01-01T00:00:00Z")),
+                    ("add_amount", Variant::Int(5)),
+                ],
+            ),
+            (
+                &CoreTimeDiffRunner,
+                "unit",
+                "months",
+                vec![
+                    ("from", datetime("2024-01-01T00:00:00Z")),
+                    ("to", datetime("2024-02-01T00:00:00Z")),
+                ],
+            ),
+            (
+                &CoreStringTrimRunner,
+                "mode",
+                "middle",
+                vec![("source", Variant::String("  hi  ".to_owned()))],
+            ),
+            (
+                &CoreStringLengthRunner,
+                "mode",
+                "graphemes",
+                vec![("source", Variant::String("hi".to_owned()))],
+            ),
+            (&CoreTimeNowRunner, "format", "rfc2822", Vec::new()),
+        ];
+        for (runner, key, bad, base) in cases {
+            let mut config = SubActionConfig::new();
+            for (field, value) in base {
+                config.insert(field.to_owned(), value);
+            }
+            config.insert(key.to_owned(), Variant::String(bad.to_owned()));
+            let id = runner.id().to_owned();
+
+            assert!(
+                matches!(
+                    runner.validate_config(&config),
+                    Err(RegistryError::InvalidConfig(problem))
+                        if problem.field.as_deref() == Some(key)
+                ),
+                "{id} must reject {key} = {bad} at validation"
+            );
+
+            let stack = ArgStack::new();
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+            let (telemetry, produced) = runner.execute(&config, &ctx).await;
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some(key)),
+                "{id} must fail {key} = {bad} at run time, got {:?}",
+                telemetry.outcome
+            );
+            assert!(produced.is_none(), "{id} must not write a scope stack");
+        }
+    }
+}

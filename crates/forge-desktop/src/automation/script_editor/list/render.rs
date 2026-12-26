@@ -568,7 +568,7 @@ mod tests {
     use crate::test_support::{
         NullEventLogRepo, action_running, runtime, step, test_backend_with_scripts_and_actions,
     };
-    use forge_runtime::ScriptCatalog;
+    use forge_steps::ScriptCatalog;
     use forge_types::IntegrationAvailability;
 
     const STORED: [&str; 4] = ["zeta", "beta", "gamma", "alpha"];
@@ -661,7 +661,7 @@ mod tests {
             let view = cx.new(|cx| {
                 ScriptEditorView::new(
                     backend,
-                    Arc::new(ScriptCatalog::new(forge_runtime::ScriptApiDeps::default())),
+                    Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
                     bus,
                     Arc::new(NothingDisabled),
                     handle,

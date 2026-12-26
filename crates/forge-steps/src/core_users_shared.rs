@@ -227,3 +227,379 @@ fn actor_text(arg_stack: &ArgStack, role: ActorRole, slot: ActorSlot) -> Option<
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use forge_storage::{GlobalEntry, StorageError};
+    use forge_types::Variant;
+
+    struct FakeGlobals {
+        broadcaster: Option<Variant>,
+        forbid_get: bool,
+    }
+
+    struct UnreadableGlobals;
+
+    #[async_trait]
+    impl GlobalsRepo for UnreadableGlobals {
+        async fn get(&self, _name: &str) -> Result<Option<Variant>, StorageError> {
+            Err(StorageError::Connection {
+                reason: "disk gone".to_owned(),
+            })
+        }
+        async fn set(&self, _name: &str, _value: Variant, _p: bool) -> Result<(), StorageError> {
+            Ok(())
+        }
+        async fn delete(&self, _name: &str) -> Result<bool, StorageError> {
+            Ok(false)
+        }
+        async fn list(&self) -> Result<Vec<GlobalEntry>, StorageError> {
+            Ok(vec![])
+        }
+        async fn incr(&self, _name: &str, _amount: i64) -> Result<Variant, StorageError> {
+            Ok(Variant::Int(0))
+        }
+
+        async fn peek(
+            &self,
+            name: &str,
+        ) -> Result<Option<forge_types::Variant>, forge_storage::StorageError> {
+            forge_storage::GlobalsRepo::get(self, name).await
+        }
+
+        async fn persisted(&self, name: &str) -> Result<Option<bool>, forge_storage::StorageError> {
+            Ok(forge_storage::GlobalsRepo::list(self)
+                .await?
+                .into_iter()
+                .find(|entry| entry.name == name)
+                .map(|entry| entry.persisted))
+        }
+
+        async fn set_persisted(
+            &self,
+            _name: &str,
+            _persisted: bool,
+        ) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn rename(
+            &self,
+            _old_name: &str,
+            _new_name: &str,
+        ) -> Result<(), forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn rename_and_set(
+            &self,
+            _old_name: &str,
+            _new_name: &str,
+            _value: Variant,
+            _persisted: bool,
+        ) -> Result<(), forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn count(&self) -> Result<usize, forge_storage::StorageError> {
+            Ok(forge_storage::GlobalsRepo::list(self).await?.len())
+        }
+
+        async fn archive(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn restore(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn list_archived(
+            &self,
+        ) -> Result<Vec<forge_storage::GlobalEntry>, forge_storage::StorageError> {
+            Ok(Vec::new())
+        }
+
+        async fn array_append(
+            &self,
+            _name: &str,
+            _item: forge_types::Variant,
+            _max_len: Option<usize>,
+        ) -> Result<usize, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn array_remove(
+            &self,
+            _name: &str,
+            _item: &forge_types::Variant,
+            _remove_all: bool,
+        ) -> Result<usize, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn toggle(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl GlobalsRepo for FakeGlobals {
+        async fn get(&self, name: &str) -> Result<Option<Variant>, StorageError> {
+            assert!(
+                !self.forbid_get,
+                "globals must not be consulted when scope carries broadcaster_id"
+            );
+            if name == "broadcaster_id" {
+                Ok(self.broadcaster.clone())
+            } else {
+                Ok(None)
+            }
+        }
+        async fn set(&self, _name: &str, _value: Variant, _p: bool) -> Result<(), StorageError> {
+            Ok(())
+        }
+        async fn delete(&self, _name: &str) -> Result<bool, StorageError> {
+            Ok(false)
+        }
+        async fn list(&self) -> Result<Vec<GlobalEntry>, StorageError> {
+            Ok(vec![])
+        }
+        async fn incr(&self, _name: &str, _amount: i64) -> Result<Variant, StorageError> {
+            Ok(Variant::Int(0))
+        }
+
+        async fn peek(
+            &self,
+            name: &str,
+        ) -> Result<Option<forge_types::Variant>, forge_storage::StorageError> {
+            forge_storage::GlobalsRepo::get(self, name).await
+        }
+
+        async fn persisted(&self, name: &str) -> Result<Option<bool>, forge_storage::StorageError> {
+            Ok(forge_storage::GlobalsRepo::list(self)
+                .await?
+                .into_iter()
+                .find(|entry| entry.name == name)
+                .map(|entry| entry.persisted))
+        }
+
+        async fn set_persisted(
+            &self,
+            _name: &str,
+            _persisted: bool,
+        ) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn rename(
+            &self,
+            _old_name: &str,
+            _new_name: &str,
+        ) -> Result<(), forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn rename_and_set(
+            &self,
+            _old_name: &str,
+            _new_name: &str,
+            _value: Variant,
+            _persisted: bool,
+        ) -> Result<(), forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn count(&self) -> Result<usize, forge_storage::StorageError> {
+            Ok(forge_storage::GlobalsRepo::list(self).await?.len())
+        }
+
+        async fn archive(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn restore(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn list_archived(
+            &self,
+        ) -> Result<Vec<forge_storage::GlobalEntry>, forge_storage::StorageError> {
+            Ok(Vec::new())
+        }
+
+        async fn array_append(
+            &self,
+            _name: &str,
+            _item: forge_types::Variant,
+            _max_len: Option<usize>,
+        ) -> Result<usize, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn array_remove(
+            &self,
+            _name: &str,
+            _item: &forge_types::Variant,
+            _remove_all: bool,
+        ) -> Result<usize, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+
+        async fn toggle(&self, _name: &str) -> Result<bool, forge_storage::StorageError> {
+            Err(forge_storage::StorageError::Connection {
+                reason: "unavailable".to_owned(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn scope_broadcaster_id_wins_without_consulting_globals() {
+        let stack = ArgStack::new().set(
+            "broadcaster_id".to_owned(),
+            Variant::String("chan-42".to_owned()),
+        );
+        let globals = FakeGlobals {
+            broadcaster: Some(Variant::String("other".to_owned())),
+            forbid_get: true,
+        };
+        assert_eq!(
+            resolve_broadcaster_id(&stack, &globals).await.unwrap(),
+            "chan-42"
+        );
+    }
+
+    #[tokio::test]
+    async fn absent_from_scope_falls_back_to_named_global() {
+        let globals = FakeGlobals {
+            broadcaster: Some(Variant::String("chan-from-global".to_owned())),
+            forbid_get: false,
+        };
+        assert_eq!(
+            resolve_broadcaster_id(&ArgStack::new(), &globals)
+                .await
+                .unwrap(),
+            "chan-from-global"
+        );
+    }
+
+    #[tokio::test]
+    async fn absent_everywhere_uses_local_namespace() {
+        let globals = FakeGlobals {
+            broadcaster: None,
+            forbid_get: false,
+        };
+        assert_eq!(
+            resolve_broadcaster_id(&ArgStack::new(), &globals)
+                .await
+                .unwrap(),
+            "local"
+        );
+    }
+
+    #[tokio::test]
+    async fn unreadable_globals_are_an_error_not_the_local_namespace() {
+        let resolved = resolve_broadcaster_id(&ArgStack::new(), &UnreadableGlobals).await;
+
+        assert!(
+            matches!(resolved, Err(StorageError::Connection { .. })),
+            "{resolved:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_broadcaster_in_scope_uses_the_local_namespace() {
+        let stack =
+            ArgStack::new().set("broadcaster_id".to_owned(), Variant::String(String::new()));
+        let globals = FakeGlobals {
+            broadcaster: Some(Variant::String("unused".to_owned())),
+            forbid_get: true,
+        };
+
+        assert_eq!(
+            resolve_broadcaster_id(&stack, &globals).await.unwrap(),
+            "local"
+        );
+    }
+
+    fn login_stack(login: &str) -> ArgStack {
+        ArgStack::new().set("user_login".to_owned(), Variant::String(login.to_owned()))
+    }
+
+    #[test]
+    fn user_login_is_trimmed_stripped_of_at_and_lowercased() {
+        for (template, stack, expected) in [
+            ("%user_login%", login_stack("@Name "), "name"),
+            ("%user_login%", login_stack("  @ MiXeD"), "mixed"),
+            ("%user_login%", login_stack("viewer"), "viewer"),
+            ("  @Literal  ", ArgStack::new(), "literal"),
+        ] {
+            assert_eq!(
+                resolve_user_login(template, &stack).as_deref(),
+                Ok(expected),
+                "{template:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn user_login_fails_naming_the_variable_when_it_is_not_in_scope() {
+        let reason = resolve_user_login("%user_login%", &ArgStack::new()).unwrap_err();
+        assert_eq!(reason.code(), &crate::step_messages::USER_LOGIN_UNSET);
+        assert_eq!(
+            reason.arg("variable"),
+            Some(&forge_types::MessageArg::Verbatim(
+                forge_types::VerbatimText::new("user_login")
+            ))
+        );
+    }
+
+    #[test]
+    fn user_login_that_resolves_to_nothing_fails() {
+        for (template, stack) in [
+            ("", ArgStack::new()),
+            ("   ", ArgStack::new()),
+            ("@", ArgStack::new()),
+            ("%user_login%", login_stack("")),
+            ("%user_login%", login_stack("  @  ")),
+        ] {
+            let reason = resolve_user_login(template, &stack).unwrap_err();
+            assert_eq!(
+                reason.code(),
+                &crate::step_messages::USER_LOGIN_EMPTY,
+                "{template:?}"
+            );
+        }
+    }
+}

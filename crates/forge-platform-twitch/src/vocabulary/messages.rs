@@ -891,6 +891,19 @@ mod tests {
             bot_credentials_unreadable(),
             bot_phone_unverified(),
             bot_not_moderator(),
+            sign_in_denied(),
+            sign_in_link_unsafe(),
+            bot_sign_in_same_account(),
+            bot_sign_in_denied(),
+            bot_sign_in_expired(),
+            bot_sign_in_failed(request_failed("d")),
+            bot_sign_out_failed(request_failed("d")),
+            moderator_change_no_bot(),
+            moderator_change_streamer_reauth(),
+            moderator_change_bot_banned(),
+            moderator_change_bot_vip(),
+            moderator_change_refused("r"),
+            moderator_change_unavailable(VerbatimText::new("r").into()),
             permission_denied("d"),
             message_forbidden("d"),
             message_dropped("c", "d"),
@@ -953,6 +966,8 @@ mod tests {
             HEALTH_EVENTSUB,
             HEALTH_API_CALLS,
             STORED_SIGN_IN_UNREADABLE,
+            SIGN_IN_DESCRIPTION,
+            CREDENTIALS_MISSING,
         ];
         for code in TWITCH_MESSAGES.codes {
             assert!(

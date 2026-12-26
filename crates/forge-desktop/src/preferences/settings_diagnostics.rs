@@ -769,7 +769,7 @@ fn note_row(
 mod tests {
     use super::{Bundle, LogLevel, export_statement, level_label_key};
     use crate::data_flows::bundle_preview::StatementTone;
-    use crate::diagnostics::log_level::SELECTABLE;
+    use forge_diagnostics::SELECTABLE_LOG_LEVELS;
 
     #[test]
     fn every_level_label_key_is_defined_in_both_catalogs() {
@@ -779,7 +779,7 @@ mod tests {
                 .join(locale)
                 .join("main.ftl");
             let catalog = std::fs::read_to_string(&path).unwrap();
-            for level in SELECTABLE {
+            for level in SELECTABLE_LOG_LEVELS {
                 let key = level_label_key(&level);
                 let definition = format!("{key} = ");
                 assert!(
@@ -821,7 +821,7 @@ mod tests {
 
     #[test]
     fn the_command_line_warning_follows_the_bundle_contents_not_the_active_level() {
-        for level in SELECTABLE {
+        for level in SELECTABLE_LOG_LEVELS {
             assert!(
                 note_keys(&bundle(0, 3, 0), &level).contains(&TRACE_NOTE.to_owned()),
                 "a bundle carrying command lines must warn at level {level:?}",
@@ -839,7 +839,10 @@ mod tests {
             note_keys(&bundle(0, 0, 0), &LogLevel::Trace).contains(&TRACE_NONE_NOTE.to_owned()),
         );
 
-        for level in SELECTABLE.into_iter().filter(|l| *l != LogLevel::Trace) {
+        for level in SELECTABLE_LOG_LEVELS
+            .into_iter()
+            .filter(|l| *l != LogLevel::Trace)
+        {
             assert!(
                 !note_keys(&bundle(0, 0, 0), &level).contains(&TRACE_NONE_NOTE.to_owned()),
                 "level {level:?} must not explain trace behaviour it is not running at",
@@ -921,7 +924,7 @@ mod tests {
         let view = cx.update(|cx| {
             cx.new(|cx| {
                 super::SettingsDiagnosticsView::new(
-                    crate::diagnostics::log_tail::LogTail::new(),
+                    forge_diagnostics::LogTail::default(),
                     backend.clone() as std::sync::Arc<dyn forge_storage::DataProvider>,
                     forge_host::integrations::BuiltinRegistry::default(),
                     rt.handle().clone(),

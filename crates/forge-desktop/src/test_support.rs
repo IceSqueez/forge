@@ -28,9 +28,9 @@ pub(crate) use forge_host::test_support::{
     GatedSchedule, ReadFault, RecordingSink, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED,
     SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend, alive_tasks,
     default_twitch_bot, every_registry_entry, gated_running_schedule,
-    gated_running_schedule_sharing, install_tracing_interest_floor, keyless_enabled_schedule,
-    neutral_pipeline_config, overlay_definition, overlay_named, pump, pump_until, runtime,
-    stopped_handle, stopped_server_handle, stopped_server_hosting, stub_catalog, test_backend,
+    gated_running_schedule_sharing, keyless_enabled_schedule, neutral_pipeline_config,
+    overlay_definition, overlay_named, pump, pump_until, runtime, stopped_handle,
+    stopped_server_handle, stopped_server_hosting, stub_catalog, test_backend,
     test_backend_with_actions_and_triggers, test_backend_with_gated_export,
     test_backend_with_late_export, test_backend_with_media, test_backend_with_scripts,
     test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
@@ -59,7 +59,7 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
     crate::app::boot::present_host(
         booted.host,
         backend,
-        crate::diagnostics::log_tail::LogTail::new(),
+        forge_diagnostics::LogTail::default(),
         pre_boot,
     )
     .await

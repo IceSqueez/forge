@@ -110,8 +110,8 @@ fn shown_audio(info: &SystemInfo) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::shown_value;
-    use crate::diagnostics::system_info::InfoField;
-    use crate::diagnostics::system_info::tests::{full_host, full_window, info, scrubber};
+    use forge_diagnostics::InfoField;
+    use forge_diagnostics::test_support::{full_host, full_window, info, scrubber};
 
     #[test]
     fn the_build_line_follows_the_interface_language() {

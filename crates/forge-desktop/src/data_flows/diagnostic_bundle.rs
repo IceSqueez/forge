@@ -509,7 +509,11 @@ mod tests {
             ("two fields".to_owned(), None),
             (String::new(), None),
         ] {
-            assert_eq!(log_archive::line_target(&input), expected, "line {input:?}");
+            assert_eq!(
+                forge_diagnostics::log_line_target(&input),
+                expected,
+                "line {input:?}"
+            );
         }
     }
 
@@ -529,7 +533,7 @@ mod tests {
         assert!(
             script
                 .lines()
-                .all(|l| log_archive::line_target(l) == Some(SCRIPT_LOG_TARGET))
+                .all(|l| forge_diagnostics::log_line_target(l) == Some(SCRIPT_LOG_TARGET))
         );
         assert_eq!(rest.lines().count(), 2);
         assert!(

@@ -1020,7 +1020,7 @@ mod tests {
             RootView::new(
                 BootInputs {
                     rt_handle: handle,
-                    log_tail: LogTail::new(),
+                    log_tail: LogTail::default(),
                     endpoints: PlatformEndpoints::default(),
                     initial_screen: Screen::Home,
                 },

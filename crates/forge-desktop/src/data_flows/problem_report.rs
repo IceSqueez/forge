@@ -589,11 +589,10 @@ mod tests {
     };
     use crate::data_flows::diagnostic_bundle::{BUNDLE_FILE_NAME, Bundle};
     use crate::data_flows::update_check::REPO_URL;
-    use crate::diagnostics::crash_record::CrashRecord;
-    use crate::diagnostics::issue_link::{
-        CRASH_REPORT_FILE_NAME, FIELD_VERSION, ISSUE_URL_MAX_BYTES,
-    };
-    use crate::diagnostics::system_info::{HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
+    use forge_diagnostics::CrashRecord;
+    use forge_diagnostics::test_support::issue_version;
+    use forge_diagnostics::{CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES};
+    use forge_diagnostics::{HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
 
     fn contents(crash_text: Option<&str>) -> ReportFolderContents {
         ReportFolderContents {
@@ -748,12 +747,6 @@ mod tests {
             LogLevel::Info,
             &system_info(),
         );
-        let version = draft
-            .form
-            .fields
-            .iter()
-            .find(|field| field.id == FIELD_VERSION)
-            .unwrap();
-        assert_eq!(version.value, "v0.6.2 (abc1234)");
+        assert_eq!(issue_version(&draft.form), Some("v0.6.2 (abc1234)"));
     }
 }

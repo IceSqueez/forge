@@ -1,5 +1,4 @@
-mod common;
-use common::{ALERT_KIND, CHAT_KIND, text, with_kind};
+use crate::common::{ALERT_KIND, CHAT_KIND, text, with_kind};
 
 use forge_overlay::config::{AVATAR, PLATFORM, SHOW_AVATARS, USER_ID};
 use forge_overlay::{ChatAvatarSlot, OverlayConfig, page_avatar_url, settle_chat_avatar};

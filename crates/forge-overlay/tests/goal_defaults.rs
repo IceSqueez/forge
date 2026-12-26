@@ -1,6 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::{GOAL_KIND, registry, text};
+use crate::common::{GOAL_KIND, registry, text};
 
 use forge_overlay::config::{LABEL, TARGET, VALUE};
 use forge_overlay::{OverlayConfig, PreviewComposition};

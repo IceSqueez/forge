@@ -1,6 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::{LATEST_KIND, registry};
+use crate::common::{LATEST_KIND, registry};
 
 use forge_overlay::config::{HEADLINE, SLOT};
 use forge_overlay::{OverlayConfig, PreviewLineRole, PreviewMark, PreviewShape};

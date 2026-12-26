@@ -1,5 +1,4 @@
-mod common;
-use common::{ALERT_KIND, CHAT_KIND, text, with_kind};
+use crate::common::{ALERT_KIND, CHAT_KIND, text, with_kind};
 
 use std::collections::BTreeMap;
 

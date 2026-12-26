@@ -3,8 +3,7 @@
     clippy::expect_used,
     reason = "test fixtures assert directly"
 )]
-mod common;
-use common::{LATEST_KIND, registry, text};
+use crate::common::{LATEST_KIND, registry, text};
 
 use std::collections::BTreeMap;
 

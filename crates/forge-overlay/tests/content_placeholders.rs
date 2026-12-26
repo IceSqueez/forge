@@ -1,5 +1,4 @@
-mod common;
-use common::registry;
+use crate::common::registry;
 
 use forge_registry::FormField;
 

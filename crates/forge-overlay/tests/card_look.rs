@@ -1,6 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::{
+use crate::common::{
     ALERT_KIND, CARD_KIND, FRAME_KIND, GOAL_KIND, js_block, js_function, registry, text, with_kind,
 };
 

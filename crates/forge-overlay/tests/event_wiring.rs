@@ -3,8 +3,7 @@
     clippy::panic,
     reason = "test fixtures assert directly"
 )]
-mod common;
-use common::{BLANK_KIND, CHAT_KIND, GOAL_KIND, LATEST_KIND};
+use crate::common::{BLANK_KIND, CHAT_KIND, GOAL_KIND, LATEST_KIND};
 
 use std::collections::BTreeSet;
 

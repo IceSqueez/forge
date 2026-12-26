@@ -1,4 +1,4 @@
-#![allow(dead_code, clippy::expect_used, clippy::panic)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 use std::fs;

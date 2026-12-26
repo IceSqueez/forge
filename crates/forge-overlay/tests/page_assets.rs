@@ -1,5 +1,4 @@
-mod common;
-use common::{ALERT_KIND, registry};
+use crate::common::{ALERT_KIND, registry};
 
 use std::collections::BTreeSet;
 

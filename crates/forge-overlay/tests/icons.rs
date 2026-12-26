@@ -1,6 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::BLOB_IDENTITY;
+use crate::common::BLOB_IDENTITY;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

@@ -1,6 +1,7 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::{ALERT_KIND, BLANK_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry};
+use crate::common::{
+    ALERT_KIND, BLANK_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry,
+};
 
 use forge_overlay::{MotionIssue, OverlayKindDescriptor, OverriddenSources, motion_issues};
 

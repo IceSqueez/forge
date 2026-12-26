@@ -3,8 +3,7 @@
     clippy::expect_used,
     reason = "test fixtures assert directly"
 )]
-mod common;
-use common::{
+use crate::common::{
     ALERT_KIND, BLOB_IDENTITY, IDENTITY, UNSAFE_IDENTITIES, names_in, registry, sub_alert_instance,
     unborn_root,
 };

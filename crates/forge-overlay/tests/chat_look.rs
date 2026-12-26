@@ -1,6 +1,6 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::{ALERT_KIND, BLOB_IDENTITY, CHAT_KIND, registry, sub_alert_instance};
+use crate::common;
+use crate::common::{ALERT_KIND, BLOB_IDENTITY, CHAT_KIND, registry, sub_alert_instance};
 
 use forge_overlay::config::{
     BACKGROUND_COLOR, BACKGROUND_OPACITY, KICK_ICON, PLATFORM, PLATFORM_ICON_KEYS, ROW_WIDTH,

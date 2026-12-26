@@ -1,6 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::{CHAT_KIND, registry, sub_alert_instance, text, with_kind};
+use crate::common::{CHAT_KIND, registry, sub_alert_instance, text, with_kind};
 
 use forge_overlay::config::{
     DEFAULT_ROW_LIMIT, HIDE_ROWS, HIDE_ROWS_AFTER_MAX_SECS, HIDE_ROWS_AFTER_MIN_SECS,

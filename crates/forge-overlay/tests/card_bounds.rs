@@ -1,6 +1,8 @@
 #![expect(clippy::expect_used, reason = "test fixtures assert directly")]
-mod common;
-use common::{ALERT_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry, with_kind};
+use crate::common;
+use crate::common::{
+    ALERT_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry, with_kind,
+};
 
 use std::collections::BTreeSet;
 

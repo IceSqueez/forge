@@ -1,5 +1,4 @@
-mod common;
-use common::{
+use crate::common::{
     ALERT_KIND, BLANK_KIND, CARD_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, LATEST_KIND, TICKER_KIND,
     registry, text, with_kind,
 };

@@ -1,5 +1,4 @@
-mod common;
-use common::{CHAT_KIND, text, with_kind};
+use crate::common::{CHAT_KIND, text, with_kind};
 
 use forge_overlay::config::{
     AUTHOR, COMMAND_PREFIX, EVENT, HIDDEN_ACCOUNTS, HIDE_COMMANDS, MESSAGE, POSITION, TEXT_SIZE,

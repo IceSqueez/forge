@@ -1,5 +1,4 @@
-mod common;
-use common::{CHAT_KIND, text, with_kind};
+use crate::common::{CHAT_KIND, text, with_kind};
 
 use std::collections::BTreeSet;
 

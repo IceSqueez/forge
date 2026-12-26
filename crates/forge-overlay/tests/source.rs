@@ -1,5 +1,4 @@
-mod common;
-use common::{IDENTITY, UNSAFE_IDENTITIES, names_in, unborn_root};
+use crate::common::{IDENTITY, UNSAFE_IDENTITIES, names_in, unborn_root};
 
 use std::fs;
 

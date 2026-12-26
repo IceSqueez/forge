@@ -3,8 +3,8 @@
     clippy::panic,
     reason = "test fixtures assert directly"
 )]
-mod common;
-use common::{CHAT_KIND, registry};
+use crate::common;
+use crate::common::{CHAT_KIND, registry};
 
 use std::collections::BTreeSet;
 

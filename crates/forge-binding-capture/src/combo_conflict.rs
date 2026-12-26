@@ -171,3 +171,210 @@ pub fn conflict_prompt<V: 'static>(
         )
         .into_any_element()
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::Language;
+    use forge_types::{ActionId, OutputDevice};
+    use time::OffsetDateTime;
+
+    use super::*;
+    use forge_hotkey::BindingHalf;
+
+    fn half(instance_id: TriggerInstanceId, action: Option<&str>) -> BindingHalf {
+        BindingHalf {
+            instance_id,
+            enabled: true,
+            action: action.map(|name| (ActionId::new(), name.to_owned())),
+        }
+    }
+
+    fn press_row(combo: &str, action: Option<&str>) -> BindingRow {
+        let press = TriggerInstanceId::new();
+        BindingRow {
+            key: press,
+            combo: combo.to_owned(),
+            registered: true,
+            press: Some(half(press, action)),
+            release: None,
+        }
+    }
+
+    fn hold_row(combo: &str) -> (BindingRow, TriggerInstanceId, TriggerInstanceId) {
+        let press = TriggerInstanceId::new();
+        let release = TriggerInstanceId::new();
+        let row = BindingRow {
+            key: press,
+            combo: combo.to_owned(),
+            registered: true,
+            press: Some(half(press, Some("Mute mic"))),
+            release: Some(half(release, None)),
+        };
+        (row, press, release)
+    }
+
+    fn clip_key(combo: &str, name: &str) -> ClipKey {
+        ClipKey {
+            id: ClipId::new(),
+            name: name.to_owned(),
+            combo: combo.to_owned(),
+        }
+    }
+
+    fn stored_clip(name: &str, hotkey: Option<&str>) -> StoredClip {
+        StoredClip {
+            id: ClipId::new(),
+            name: name.to_owned(),
+            file_path: format!("/clips/{name}.wav").into(),
+            volume: 1.0,
+            output_device: OutputDevice::Default,
+            hotkey: hotkey.map(str::to_owned),
+            created_at: OffsetDateTime::now_utc(),
+            category: String::new(),
+            loop_playback: false,
+            duration_secs: None,
+            builtin_id: None,
+        }
+    }
+
+    #[test]
+    fn a_hold_is_one_holder_for_whichever_half_is_being_edited() {
+        let (row, press, release) = hold_row("Ctrl+F1");
+        let rows = vec![row];
+
+        for (case, claimant, expect_holder) in [
+            ("editing the press half", Claimant::Trigger(press), false),
+            (
+                "editing the release half",
+                Claimant::Trigger(release),
+                false,
+            ),
+            (
+                "editing an unrelated binding",
+                Claimant::Trigger(TriggerInstanceId::new()),
+                true,
+            ),
+            ("adding a new binding", Claimant::NewTrigger, true),
+        ] {
+            assert_eq!(
+                holder_of_combo(&rows, &[], "Ctrl+F1", claimant).is_some(),
+                expect_holder,
+                "wrong holder verdict while {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn combo_holder_ignores_rows_bound_to_another_combo() {
+        let (row, _, _) = hold_row("Ctrl+F1");
+        let rows = vec![row];
+
+        assert!(combo_holder(&rows, "Ctrl+F2", None).is_none());
+    }
+
+    #[test]
+    fn only_a_new_trigger_may_join_a_row_whose_other_edge_is_free() {
+        let rows = vec![press_row("F9", Some("Scene"))];
+
+        for (claimant, expected) in [
+            (Claimant::NewTrigger, None),
+            (
+                Claimant::Clip(None),
+                Some(ComboHolder::Action(Some("Scene".to_owned()))),
+            ),
+        ] {
+            assert_eq!(
+                holder_of_combo(&rows, &[], "F9", claimant),
+                expected,
+                "{claimant:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_trigger_row_is_named_before_a_clip_sharing_its_combo() {
+        let rows = vec![press_row("F9", Some("Scene"))];
+        let clips = vec![clip_key("F9", "airhorn")];
+
+        assert_eq!(
+            holder_of_combo(&rows, &clips, "F9", Claimant::Clip(None)),
+            Some(ComboHolder::Action(Some("Scene".to_owned())))
+        );
+    }
+
+    #[test]
+    fn a_clip_holds_its_combo_against_every_claimant_but_itself() {
+        let held = clip_key("F9", "airhorn");
+        let clips = vec![held.clone()];
+        let as_holder = Some(ComboHolder::Clip {
+            id: held.id,
+            name: held.name.clone(),
+        });
+
+        for (case, claimant, expected) in [
+            (
+                "the clip recapturing its own key",
+                Claimant::Clip(Some(held.id)),
+                None,
+            ),
+            (
+                "another clip",
+                Claimant::Clip(Some(ClipId::new())),
+                as_holder.clone(),
+            ),
+            (
+                "a clip being added",
+                Claimant::Clip(None),
+                as_holder.clone(),
+            ),
+            ("a new trigger", Claimant::NewTrigger, as_holder.clone()),
+            (
+                "a trigger being rebound",
+                Claimant::Trigger(TriggerInstanceId::new()),
+                as_holder.clone(),
+            ),
+        ] {
+            assert_eq!(
+                holder_of_combo(&[], &clips, "F9", claimant),
+                expected,
+                "wrong holder for {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hand_typed_clip_key_conflicts_with_its_captured_canonical_spelling() {
+        let typed = stored_clip("airhorn", Some("ctrl+f9"));
+        let clips = clip_keys(&[typed.clone(), stored_clip("bell", Some("  "))]);
+
+        assert_eq!(
+            holder_of_combo(&[], &clips, "Ctrl+F9", Claimant::NewTrigger),
+            Some(ComboHolder::Clip {
+                id: typed.id,
+                name: typed.name,
+            })
+        );
+    }
+
+    #[test]
+    fn a_holder_is_labelled_by_its_action_or_its_soundboard_clip() {
+        crate::test_support::install_language(Language::En);
+
+        for (holder, expected) in [
+            (ComboHolder::Action(Some("Scene".to_owned())), "Scene"),
+            (ComboHolder::Action(None), "an unassigned binding"),
+            (
+                ComboHolder::Clip {
+                    id: ClipId::new(),
+                    name: "airhorn".to_owned(),
+                },
+                "Soundboard: airhorn",
+            ),
+        ] {
+            let label = holder
+                .label()
+                .replace(forge_ui_base::test_support::FORMAT_ISOLATES, "");
+            assert_eq!(label, expected, "{holder:?}");
+        }
+    }
+}

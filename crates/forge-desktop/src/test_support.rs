@@ -318,15 +318,12 @@ pub(crate) fn wait_until_worker_drains_to(rt: &tokio::runtime::Runtime, backgrou
 
 pub(crate) fn stored_shortcut_overrides(
     raw: Option<&str>,
-) -> Result<crate::binding_capture::shortcut_overrides::ShortcutOverrides, StorageError> {
+) -> Result<forge_binding_capture::ShortcutOverrides, StorageError> {
     let (backend, _writes) = test_backend();
     if let Some(raw) = raw {
-        backend.seed_raw(
-            &crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS,
-            raw,
-        );
+        backend.seed_raw(&forge_binding_capture::KEYBOARD_SHORTCUTS, raw);
     }
-    runtime().block_on(crate::binding_capture::shortcut_overrides::load_overrides(
+    runtime().block_on(forge_binding_capture::load_overrides(
         backend.settings_repo(),
     ))
 }

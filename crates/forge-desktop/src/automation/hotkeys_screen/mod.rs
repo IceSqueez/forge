@@ -439,13 +439,13 @@ mod tests {
     use gpui::{Entity, TestAppContext, VisualTestContext};
 
     use super::*;
-    use crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
     use crate::test_support::{
         ReadFault, SETTINGS_READ_FAILED, Sandboxed, SettingWrite, TestBackend,
         click_outside_the_list, hub_crumb_targets, install_presentation, open_under_root,
         quiet_bus, runtime, sandboxed_provider, settle_focus, test_backend, writes_to,
     };
     use capture::Capture;
+    use forge_binding_capture::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
     use forge_components::Toasts;
     use forge_ui_base::Screen;
 

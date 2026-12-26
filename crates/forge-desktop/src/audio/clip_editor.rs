@@ -750,7 +750,7 @@ mod tests {
     use gpui::{Modifiers, TestAppContext};
 
     use super::*;
-    use crate::binding_capture::combo_conflict::ClipKey;
+    use forge_binding_capture::ClipKey;
     use forge_components::Presentation;
     use forge_components::Toasts;
     use forge_hotkey::{BindingHalf, BindingRow};

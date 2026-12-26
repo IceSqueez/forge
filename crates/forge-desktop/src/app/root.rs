@@ -1069,13 +1069,10 @@ mod tests {
 
     #[gpui::test]
     fn boot_with_an_undecodable_stored_shortcut_value_leaves_it_unwritten(cx: &mut TestAppContext) {
-        let key = crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS.name();
+        let key = forge_binding_capture::KEYBOARD_SHORTCUTS.name();
         let rt = runtime();
         let (backend, mut writes) = test_backend();
-        backend.seed_raw(
-            &crate::binding_capture::shortcut_overrides::KEYBOARD_SHORTCUTS,
-            "not json",
-        );
+        backend.seed_raw(&forge_binding_capture::KEYBOARD_SHORTCUTS, "not json");
 
         apply_persisted_shortcuts(
             &mut cx.to_async(),

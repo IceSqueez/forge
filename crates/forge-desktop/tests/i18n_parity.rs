@@ -17,6 +17,15 @@ fn ui_base_locale_path(locale: &str) -> PathBuf {
         .join("ui_base.ftl")
 }
 
+fn binding_capture_locale_path(locale: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("forge-binding-capture")
+        .join("locales")
+        .join(locale)
+        .join("binding_capture.ftl")
+}
+
 fn kit_locale_path(locale: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -32,9 +41,10 @@ fn load(locale: &str) -> String {
 
 fn load_app(locale: &str) -> String {
     format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         read_catalog(&app_locale_path(locale)),
-        read_catalog(&ui_base_locale_path(locale))
+        read_catalog(&ui_base_locale_path(locale)),
+        read_catalog(&binding_capture_locale_path(locale))
     )
 }
 
@@ -425,7 +435,7 @@ fn argument_names(rest: &str) -> Vec<String> {
 fn source_tr_calls() -> BTreeMap<String, BTreeSet<String>> {
     let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut calls = tr_calls(&crates.join("forge-desktop").join("src"));
-    for other in ["forge-ui-base", "forge-components"] {
+    for other in ["forge-ui-base", "forge-binding-capture", "forge-components"] {
         for (key, args) in tr_calls(&crates.join(other).join("src")) {
             calls.entry(key).or_default().extend(args);
         }

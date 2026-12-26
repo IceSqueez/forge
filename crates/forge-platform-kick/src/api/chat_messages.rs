@@ -1,12 +1,14 @@
-use forge_net::{Gateway, GatewayRequest};
-use forge_platform_core::PlatformError;
+use forge_net::{Gateway, GatewayRequest, GatewayResponse};
+use forge_platform_core::{ChatSendFailure, ChatSendOutcome, PlatformError, SentChat, SentFlag};
 use serde::Deserialize;
 
-use crate::gateway::{RefusalReasons, authorized, json_body, platform_error};
+use crate::gateway::{RefusalReasons, authorized, json_body, malformed, platform_error};
 
 const CHAT_PATH: &str = "/chat";
 const SEND_LABEL: &str = "/chat";
 const DELETE_LABEL: &str = "/chat/{message_id}";
+const NOT_SENT_REASON: &str = "send-chat answered is_sent false";
+const SENT_FLAG_MISSING: &str = "send-chat answer carries no boolean is_sent";
 
 const SEND_REFUSALS: RefusalReasons = RefusalReasons {
     unauthorized: "send-chat token rejected (401)",
@@ -22,12 +24,20 @@ const DELETE_REFUSALS: RefusalReasons = RefusalReasons {
 
 #[derive(Deserialize)]
 struct SendEnvelope {
-    data: SentChatData,
+    data: Option<SentChatData>,
+    message: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct SentChatData {
+    is_sent: Option<serde_json::Value>,
     message_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatAuthor {
+    Broadcaster { user_id: u64 },
+    Bot,
 }
 
 pub struct KickSendChat {
@@ -43,60 +53,30 @@ impl KickSendChat {
         &self,
         content: &str,
         token: &str,
-        broadcaster_user_id: u64,
-        as_bot: bool,
-    ) -> Result<Option<String>, PlatformError> {
-        self.post(content, token, broadcaster_user_id, as_bot, None)
-            .await
-    }
-
-    pub async fn send_reply(
-        &self,
-        content: &str,
-        token: &str,
-        broadcaster_user_id: u64,
-        reply_to_message_id: &str,
-    ) -> Result<Option<String>, PlatformError> {
-        self.post(
-            content,
-            token,
-            broadcaster_user_id,
-            false,
-            Some(reply_to_message_id),
-        )
-        .await
-    }
-
-    async fn post(
-        &self,
-        content: &str,
-        token: &str,
-        broadcaster_user_id: u64,
-        as_bot: bool,
+        author: ChatAuthor,
         reply_to_message_id: Option<&str>,
-    ) -> Result<Option<String>, PlatformError> {
-        let mut body = serde_json::json!({
-            "content": content,
-            "type": if as_bot { "bot" } else { "user" },
-        });
-        if !as_bot {
-            body["broadcaster_user_id"] = serde_json::json!(broadcaster_user_id);
+    ) -> ChatSendOutcome {
+        let mut body = serde_json::json!({ "content": content });
+        match author {
+            ChatAuthor::Broadcaster { user_id } => {
+                body["type"] = serde_json::json!("user");
+                body["broadcaster_user_id"] = serde_json::json!(user_id);
+            }
+            ChatAuthor::Bot => body["type"] = serde_json::json!("bot"),
         }
         if let Some(parent) = reply_to_message_id {
             body["reply_to_message_id"] = serde_json::json!(parent);
         }
 
-        let request =
-            authorized(GatewayRequest::post(CHAT_PATH), token, SEND_LABEL).body(json_body(&body)?);
-        let response = self
-            .api
-            .send(request)
-            .await
-            .map_err(|failure| platform_error(failure, SEND_REFUSALS))?;
-        Ok(response
-            .json::<SendEnvelope>()
-            .ok()
-            .and_then(|envelope| envelope.data.message_id))
+        let request = authorized(GatewayRequest::post(CHAT_PATH), token, SEND_LABEL)
+            .body(json_body(&body).map_err(ChatSendFailure::before_hand_off)?);
+        match self.api.send(request).await {
+            Ok(response) => sent_chat(&response),
+            Err(failure) => {
+                let cause = platform_error(failure.clone(), SEND_REFUSALS);
+                Err(ChatSendFailure::dispatch_failed(&failure, cause))
+            }
+        }
     }
 
     pub async fn delete(&self, message_id: &str, token: &str) -> Result<(), PlatformError> {
@@ -110,6 +90,30 @@ impl KickSendChat {
             .await
             .map(drop)
             .map_err(|failure| platform_error(failure, DELETE_REFUSALS))
+    }
+}
+
+fn sent_chat(response: &GatewayResponse) -> ChatSendOutcome {
+    let envelope = response
+        .json::<SendEnvelope>()
+        .map_err(|error| ChatSendFailure::unconfirmed(malformed(error)))?;
+    let data = envelope.data.as_ref();
+    match SentFlag::read(data.and_then(|data| data.is_sent.as_ref())) {
+        SentFlag::Sent => Ok(SentChat {
+            sent_as: None,
+            message_id: data.and_then(|data| data.message_id.clone()),
+        }),
+        SentFlag::NotSent => Err(ChatSendFailure::refused(PlatformError::Refused {
+            reason: not_sent_reason(envelope.message.as_deref()),
+        })),
+        SentFlag::Unconfirmed => Err(ChatSendFailure::unconfirmed(malformed(SENT_FLAG_MISSING))),
+    }
+}
+
+fn not_sent_reason(detail: Option<&str>) -> String {
+    match detail.map(str::trim).filter(|detail| !detail.is_empty()) {
+        Some(detail) => format!("{NOT_SENT_REASON}: {detail}"),
+        None => NOT_SENT_REASON.to_owned(),
     }
 }
 

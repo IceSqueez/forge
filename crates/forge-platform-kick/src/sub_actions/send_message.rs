@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{
-    ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, FailedDelivery, SenderRole, TypedEvent,
-};
-use forge_platform_core::PlatformError;
+use forge_events::{EventSource, SenderRole};
+use forge_platform_core::{ChatSendOutcome, ChatSendTranscript, PlatformError};
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TextEditor, TextField, ToggleField, TypedField,
@@ -16,9 +14,8 @@ use futures::future::BoxFuture;
 
 use super::step_failure;
 use crate::api::chat_messages::KickSendChat;
+use crate::api::chat_sender::{ChatLine, ChatSendStage, KickChatSender, UndeliveredChat};
 use crate::vocabulary::{config_keys, sub_action_ids};
-
-const BROADCASTER_IGNORED_FOR_BOT: u64 = 0;
 
 const MESSAGE: TextField = TextField {
     key: config_keys::MESSAGE,
@@ -41,10 +38,7 @@ fn read_config(config: &SubActionConfig, args: &ArgStack) -> Result<(String, boo
 }
 
 pub(crate) struct SendMessageRunner {
-    client: Arc<KickSendChat>,
-    token_source: Arc<dyn Fn() -> BoxFuture<'static, Result<String, PlatformError>> + Send + Sync>,
-    broadcaster_id_source:
-        Arc<dyn Fn() -> BoxFuture<'static, Result<u64, PlatformError>> + Send + Sync>,
+    sender: KickChatSender,
 }
 
 impl SendMessageRunner {
@@ -58,52 +52,17 @@ impl SendMessageRunner {
         >,
     ) -> Self {
         Self {
-            client,
-            token_source,
-            broadcaster_id_source,
+            sender: KickChatSender::new(client, token_source, broadcaster_id_source),
         }
     }
-
-    async fn send(&self, message: &str, as_bot: bool) -> Result<Option<String>, Box<SendFailure>> {
-        let token = (self.token_source)()
-            .await
-            .map_err(|cause| SendFailure::before_send(step_failure::token_failed(&cause), cause))?;
-        let broadcaster_user_id = if as_bot {
-            BROADCASTER_IGNORED_FOR_BOT
-        } else {
-            (self.broadcaster_id_source)().await.map_err(|cause| {
-                SendFailure::before_send(step_failure::broadcaster_failed(&cause), cause)
-            })?
-        };
-        self.client
-            .send(message, &token, broadcaster_user_id, as_bot)
-            .await
-            .map_err(|cause| SendFailure::during_send(step_failure::failed(&cause), cause))
-    }
 }
 
-struct SendFailure {
-    step: UserText,
-    cause: PlatformError,
-    delivery: FailedDelivery,
-}
-
-impl SendFailure {
-    fn before_send(step: UserText, cause: PlatformError) -> Box<Self> {
-        Box::new(Self {
-            step,
-            cause,
-            delivery: FailedDelivery::NotDelivered,
-        })
-    }
-
-    fn during_send(step: UserText, cause: PlatformError) -> Box<Self> {
-        let delivery = cause.failed_delivery();
-        Box::new(Self {
-            step,
-            cause,
-            delivery,
-        })
+fn step_text(undelivered: &UndeliveredChat) -> UserText {
+    let cause = undelivered.failure.cause();
+    match undelivered.stage {
+        ChatSendStage::Token => step_failure::token_failed(cause),
+        ChatSendStage::Broadcaster => step_failure::broadcaster_failed(cause),
+        ChatSendStage::HandOff => step_failure::failed(cause),
     }
 }
 
@@ -146,42 +105,37 @@ impl SubActionRunner for SendMessageRunner {
             Err(problem) => return (timer.invalid_config(&problem), None),
         };
 
-        let channel = PlatformId::Kick.as_str().to_owned();
-        let attempt = ChatSendAttempt {
-            channel: channel.clone(),
-            message: message.clone(),
-            sent_as: Some(if as_bot {
-                SenderRole::Bot
-            } else {
-                SenderRole::Streamer
-            }),
-        }
-        .into_event(EventSource::Kick, Some(ctx.parent_event_id));
-        let attempt_id = attempt.id;
-        ctx.publisher.publish(attempt);
+        let transcript = ChatSendTranscript::message(
+            EventSource::Kick,
+            PlatformId::Kick.as_str(),
+            message.as_str(),
+        );
+        let sent_as = if as_bot {
+            SenderRole::Bot
+        } else {
+            SenderRole::Streamer
+        };
+        let outcomes_caused_by = transcript
+            .attempt(Some(sent_as), ctx.parent_event_id)
+            .map_or(ctx.parent_event_id, |attempt| {
+                let attempt_id = attempt.id;
+                ctx.publisher.publish(attempt);
+                attempt_id
+            });
 
-        let outcome = match self.send(&message, as_bot).await {
-            Ok(message_id) => {
-                ChatSent {
-                    channel,
-                    message,
-                    reply_to_message_id: None,
-                    sent_as: None,
-                    message_id,
-                }
-                .publish(ctx.publisher, EventSource::Kick, Some(attempt_id));
-                SubActionOutcome::Success
-            }
-            Err(failure) => {
-                ChatSendFailed {
-                    channel,
-                    error: failure.cause.to_string(),
-                    delivery: failure.delivery,
-                }
-                .publish(ctx.publisher, EventSource::Kick, Some(attempt_id));
-                SubActionOutcome::Failed(failure.step)
+        let (sent, outcome): (ChatSendOutcome, _) = match self
+            .sender
+            .send(&message, ChatLine::Message { as_bot })
+            .await
+        {
+            Ok(sent) => (Ok(sent), SubActionOutcome::Success),
+            Err(undelivered) => {
+                let step = step_text(&undelivered);
+                (Err(undelivered.failure), SubActionOutcome::Failed(step))
             }
         };
+        ctx.publisher
+            .publish(transcript.outcome(&sent, outcomes_caused_by));
         (timer.finish(outcome), None)
     }
 }

@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, watch};
 use crate::ban_ledger::observed_ban;
 
 use crate::api::chat_messages::KickSendChat;
+use crate::api::chat_sender::{ChatLine, KickChatSender};
 use crate::auth::credentials_manager::KickCredentialsManager;
 use crate::platform::sessions::{ChatSessions, PLATFORM_ID, SessionPublisher};
 use crate::pusher::chat::{ChatLinkFailure, ChatLinkStatus, KickChat, PusherTiming};
@@ -28,7 +29,7 @@ pub struct KickPlatform {
     endpoints: PlatformEndpoints,
     channel_info: Arc<ChannelInfoFetcher>,
     realtime: Arc<PusherSettingsSource>,
-    sender: Arc<KickSendChat>,
+    sender: KickChatSender,
     ban_ledger: Arc<dyn BanLedgerRepo>,
     sessions: ChatSessions,
     pusher_timing: PusherTiming,
@@ -45,6 +46,7 @@ impl KickPlatform {
         pusher_timing: PusherTiming,
     ) -> Self {
         let events = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+        let sender = credentialed_sender(sender, &credentials_manager);
         Self {
             sessions: ChatSessions::new(Arc::clone(&events)),
             events,
@@ -72,12 +74,25 @@ impl KickPlatform {
     pub(crate) fn ban_ledger(&self) -> &Arc<dyn BanLedgerRepo> {
         &self.ban_ledger
     }
+}
 
-    async fn send_credentials(&self) -> Result<(String, u64), PlatformError> {
-        let user_id = self.credentials_manager.user_id().await?;
-        let token = self.credentials_manager.get_valid_access_token().await?;
-        Ok((token, user_id))
-    }
+fn credentialed_sender(
+    client: Arc<KickSendChat>,
+    credentials_manager: &Arc<KickCredentialsManager>,
+) -> KickChatSender {
+    let token_manager = Arc::clone(credentials_manager);
+    let identity_manager = Arc::clone(credentials_manager);
+    KickChatSender::new(
+        client,
+        Arc::new(move || {
+            let manager = Arc::clone(&token_manager);
+            Box::pin(async move { manager.get_valid_access_token().await })
+        }),
+        Arc::new(move || {
+            let manager = Arc::clone(&identity_manager);
+            Box::pin(async move { manager.user_id().await })
+        }),
+    )
 }
 
 struct ObservedBanRecorder {
@@ -183,11 +198,10 @@ impl ChatPlatform for KickPlatform {
     }
 
     async fn send_message(&self, _channel: &str, text: &str) -> Result<SentChat, PlatformError> {
-        let (token, broadcaster_user_id) = self.send_credentials().await?;
         self.sender
-            .send(text, &token, broadcaster_user_id, false)
+            .send(text, ChatLine::Message { as_bot: false })
             .await
-            .map(sent_chat)
+            .map_err(|undelivered| undelivered.failure.into_cause())
     }
 
     async fn send_reply(
@@ -196,22 +210,19 @@ impl ChatPlatform for KickPlatform {
         reply_parent_message_id: &str,
         text: &str,
     ) -> Result<SentChat, PlatformError> {
-        let (token, broadcaster_user_id) = self.send_credentials().await?;
         self.sender
-            .send_reply(text, &token, broadcaster_user_id, reply_parent_message_id)
+            .send(
+                text,
+                ChatLine::Reply {
+                    parent_message_id: reply_parent_message_id,
+                },
+            )
             .await
-            .map(sent_chat)
+            .map_err(|undelivered| undelivered.failure.into_cause())
     }
 
     fn events(&self) -> EventSubscription {
         self.events.subscribe()
-    }
-}
-
-fn sent_chat(message_id: Option<String>) -> SentChat {
-    SentChat {
-        sent_as: None,
-        message_id,
     }
 }
 

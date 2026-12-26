@@ -1,10 +1,9 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use common::{Store, at, saved_action, store};
+use crate::common::{Store, at, saved_action, store};
 use forge_events::{Event, EventSource};
 use forge_storage::{
     BanLedgerEntry, BanLedgerKey, BanLedgerRepo, BanOrigin, ChatHistoryRepo, ChatModerationTarget,

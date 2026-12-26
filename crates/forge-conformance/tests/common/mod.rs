@@ -1,5 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 

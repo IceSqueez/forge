@@ -1,10 +1,9 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use common::{Store, at, store};
+use crate::common::{Store, at, store};
 use forge_speech_types::{AliasId, AliasState, AssignmentStrategy, EngineId, VoiceAlias, VoiceId};
 use forge_storage::{
     DataProvider, FilterRule, FilterRuleKind, MediaBlobId, MediaReferrer, MediaReferrerKind,

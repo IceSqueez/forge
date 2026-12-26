@@ -114,7 +114,6 @@ mod tests {
         serving, throttled,
     };
     use forge_speech_types::VoiceId;
-    use forge_tts_core::SpeechText;
     use forge_tts_core::TtsEngineFactory;
     use forge_types::Secret;
     use wiremock::ResponseTemplate;
@@ -137,7 +136,7 @@ mod tests {
 
     fn request() -> SynthesisRequest {
         SynthesisRequest {
-            text: SpeechText::plain("hello".into()),
+            text: "hello".into(),
             voice_id: VoiceId("en-US-AriaNeural".into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.0,

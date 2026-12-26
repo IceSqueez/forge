@@ -135,13 +135,12 @@ mod tests {
     use crate::polly::signer::test_support::{
         assert_reveals_no_credential, credentials, echo_server, echoing, outcome,
     };
-    use forge_tts_core::SpeechText;
     use wiremock::matchers::{body_string, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn plain_req(text: &str) -> SynthesisRequest {
         SynthesisRequest {
-            text: SpeechText::plain(text.into()),
+            text: text.into(),
             voice_id: VoiceId("Joanna".into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.0,
@@ -168,7 +167,7 @@ mod tests {
     #[test]
     fn synthesize_wraps_plain_text_in_ssml_when_prosody_differs() {
         let req = SynthesisRequest {
-            text: SpeechText::plain("hello".into()),
+            text: "hello".into(),
             voice_id: VoiceId("Joanna".into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.5,

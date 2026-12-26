@@ -1543,7 +1543,7 @@ mod tests {
             &self,
             req: SynthesisRequest,
         ) -> Result<PcmBuffer, forge_tts_core::TtsError> {
-            self.seen.lock().unwrap().push(req.text.into_string());
+            self.seen.lock().unwrap().push(req.text);
             Ok(PcmBuffer::new(vec![0i16; 4], 22_050, 1))
         }
     }

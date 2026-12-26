@@ -181,7 +181,6 @@ mod tests {
     use forge_speech_types::{VoiceGender, VoiceId};
 
     use super::*;
-    use crate::SpeechText;
 
     const WORKER_THREAD: &str = "thread-engine-test";
     const ENGINE: &str = "fake";
@@ -221,12 +220,7 @@ mod tests {
     }
 
     fn plain(text: &str) -> SynthesisRequest {
-        SynthesisRequest::new(
-            SpeechText::plain(text.into()),
-            VoiceId(KNOWN_VOICE.into()),
-            0.0,
-            1.0,
-        )
+        SynthesisRequest::new(text.into(), VoiceId(KNOWN_VOICE.into()), 0.0, 1.0)
     }
 
     fn current_thread_name() -> String {
@@ -285,7 +279,7 @@ mod tests {
                 Ok((state, vec![voice(KNOWN_VOICE)]))
             },
             move |_state, request, watch| {
-                let text = request.text.into_string();
+                let text = request.text;
                 served_by_worker
                     .lock()
                     .expect("served log")
@@ -673,12 +667,7 @@ mod tests {
             for _ in 0..GATE_STOPS {
                 worker.permits.send(()).expect("worker alive");
             }
-            let request = SynthesisRequest::new(
-                SpeechText::plain("hi".into()),
-                VoiceId(voice_id.into()),
-                0.0,
-                1.0,
-            );
+            let request = SynthesisRequest::new("hi".into(), VoiceId(voice_id.into()), 0.0, 1.0);
 
             let outcome = guarded(engine.synthesize(request)).await;
 

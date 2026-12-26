@@ -39,7 +39,7 @@ impl TtsEngine for ScriptedEngine {
         if let Some(failure) = self.failure {
             return Err(failure());
         }
-        self.spoken.lock().unwrap().push(req.text.into_string());
+        self.spoken.lock().unwrap().push(req.text);
         Ok(PcmBuffer::new(vec![0i16; 8], 22_050, 1))
     }
 }

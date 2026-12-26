@@ -773,7 +773,7 @@ mod tests {
             &self,
             request: forge_tts_core::SynthesisRequest,
         ) -> Result<forge_speech_types::PcmBuffer, forge_tts_core::TtsError> {
-            self.heard.lock().unwrap().push(request.text.into_string());
+            self.heard.lock().unwrap().push(request.text);
             Ok(forge_speech_types::PcmBuffer::new(vec![0i16; 4], 22_050, 1))
         }
     }

@@ -98,7 +98,6 @@ mod tests {
         serving, throttled,
     };
     use forge_speech_types::VoiceId;
-    use forge_tts_core::SpeechText;
     use forge_tts_core::TtsEngineFactory;
     use forge_types::Secret;
     use wiremock::ResponseTemplate;
@@ -120,7 +119,7 @@ mod tests {
 
     fn request() -> SynthesisRequest {
         SynthesisRequest {
-            text: SpeechText::plain("hello".to_owned()),
+            text: "hello".to_owned(),
             voice_id: VoiceId("alloy".into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.0,

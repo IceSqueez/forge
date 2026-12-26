@@ -147,13 +147,12 @@ mod tests {
         API_KEY, NO_HINT_WAIT_SECS, assert_reveals_nothing, catalog_cap_text, link_to,
         over_catalog_cap, serving, throttled,
     };
-    use forge_tts_core::SpeechText;
     use wiremock::matchers::{body_string, header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn plain_req(text: &str) -> SynthesisRequest {
         SynthesisRequest {
-            text: SpeechText::plain(text.into()),
+            text: text.into(),
             voice_id: VoiceId("en-US-AriaNeural".into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.0,
@@ -175,7 +174,7 @@ mod tests {
     #[test]
     fn synthesize_wraps_prosody_when_rate_differs() {
         let req = SynthesisRequest {
-            text: SpeechText::plain("hello".into()),
+            text: "hello".into(),
             voice_id: VoiceId("en-US-AriaNeural".into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.5,

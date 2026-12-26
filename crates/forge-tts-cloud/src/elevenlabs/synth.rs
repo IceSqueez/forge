@@ -115,13 +115,12 @@ mod tests {
         API_KEY, NO_HINT_WAIT_SECS, assert_reveals_nothing, catalog_cap_text, link_to,
         over_catalog_cap, request_count, serving, throttled,
     };
-    use forge_tts_core::SpeechText;
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn request_for(voice: &str) -> SynthesisRequest {
         SynthesisRequest {
-            text: SpeechText::plain("hello".into()),
+            text: "hello".into(),
             voice_id: VoiceId(voice.into()),
             pitch_semitones: 0.0,
             rate_multiplier: 1.0,

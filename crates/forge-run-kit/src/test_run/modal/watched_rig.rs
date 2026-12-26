@@ -5,7 +5,7 @@ use forge_engine::{ActionCancelRegistry, Catalog, QueueScheduler, spawn_action_e
 use forge_registry::{RunContext, StepTimer, SubActionRegistry};
 use forge_storage::DataProvider;
 use forge_types::{Action, SubActionConfig, SubActionTelemetry};
-use gpui::Entity;
+use gpui::{App, Entity};
 use tokio::sync::watch;
 
 use super::*;

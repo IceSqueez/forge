@@ -32,6 +32,7 @@ ulid = { workspace = true }
 test-support = []
 
 [dev-dependencies]
+forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }

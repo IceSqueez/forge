@@ -91,3 +91,142 @@ impl SentFlag {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forge_net::{BodyExcerpt, HostRejection, InvalidRequest, ThrottleScope};
+    use serde_json::json;
+
+    use super::*;
+
+    fn cause() -> PlatformError {
+        PlatformError::Refused {
+            reason: "channel is in followers-only mode".into(),
+        }
+    }
+
+    fn rate_limited(status: u16) -> GatewayFailure {
+        GatewayFailure::RateLimited {
+            status,
+            retry_after: Duration::from_secs(1),
+            scope: ThrottleScope::Bucket,
+            excerpt: BodyExcerpt::default(),
+        }
+    }
+
+    fn rejected(status: u16) -> GatewayFailure {
+        GatewayFailure::ClientRejected {
+            status,
+            excerpt: BodyExcerpt::default(),
+        }
+    }
+
+    fn server_error(status: u16) -> GatewayFailure {
+        GatewayFailure::ServerError {
+            status,
+            excerpt: BodyExcerpt::default(),
+        }
+    }
+
+    fn unexpected(status: u16) -> GatewayFailure {
+        GatewayFailure::UnexpectedStatus {
+            status,
+            excerpt: BodyExcerpt::default(),
+        }
+    }
+
+    #[test]
+    fn dispatch_failure_before_hand_off_or_answered_with_client_error_is_not_delivered() {
+        let failures = [
+            GatewayFailure::BudgetExhausted { retry_after: None },
+            GatewayFailure::AddressRefused(HostRejection::PrivateOrSpecial),
+            GatewayFailure::InvalidRequest(InvalidRequest::MalformedUrl),
+            GatewayFailure::Unauthorized {
+                excerpt: BodyExcerpt::default(),
+            },
+            GatewayFailure::Forbidden {
+                excerpt: BodyExcerpt::default(),
+            },
+            GatewayFailure::NotFound {
+                excerpt: BodyExcerpt::default(),
+            },
+            rate_limited(429),
+            rejected(400),
+            rejected(499),
+            unexpected(400),
+            unexpected(499),
+        ];
+        for failure in failures {
+            let delivery = ChatSendFailure::dispatch_failed(&failure, cause()).delivery();
+            assert_eq!(delivery, FailedDelivery::NotDelivered, "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn dispatch_failure_after_hand_off_without_a_client_error_is_unconfirmed() {
+        let failures = [
+            server_error(500),
+            server_error(503),
+            unexpected(399),
+            unexpected(500),
+            unexpected(302),
+            rejected(500),
+            rate_limited(503),
+            GatewayFailure::ProtocolNotOffered {
+                excerpt: BodyExcerpt::default(),
+            },
+            GatewayFailure::ResponseTooLarge { cap: 1024 },
+            GatewayFailure::Cancelled,
+        ];
+        for failure in failures {
+            let delivery = ChatSendFailure::dispatch_failed(&failure, cause()).delivery();
+            assert_eq!(delivery, FailedDelivery::Unconfirmed, "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn each_explicit_constructor_carries_its_stated_class() {
+        let cases = [
+            (
+                ChatSendFailure::before_hand_off(cause()),
+                FailedDelivery::NotDelivered,
+            ),
+            (
+                ChatSendFailure::refused(cause()),
+                FailedDelivery::NotDelivered,
+            ),
+            (
+                ChatSendFailure::unconfirmed(cause()),
+                FailedDelivery::Unconfirmed,
+            ),
+        ];
+        for (failure, expected) in cases {
+            assert_eq!(failure.delivery(), expected, "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn failure_displays_exactly_the_cause_text() {
+        let failure = ChatSendFailure::unconfirmed(cause());
+        assert_eq!(failure.to_string(), cause().to_string());
+    }
+
+    #[test]
+    fn sent_flag_reads_only_an_explicit_boolean_as_decided() {
+        let cases = [
+            (Some(json!(true)), SentFlag::Sent),
+            (Some(json!(false)), SentFlag::NotSent),
+            (None, SentFlag::Unconfirmed),
+            (Some(json!(null)), SentFlag::Unconfirmed),
+            (Some(json!("true")), SentFlag::Unconfirmed),
+            (Some(json!(1)), SentFlag::Unconfirmed),
+            (Some(json!(0)), SentFlag::Unconfirmed),
+            (Some(json!({ "is_sent": true })), SentFlag::Unconfirmed),
+        ];
+        for (flag, expected) in cases {
+            assert_eq!(SentFlag::read(flag.as_ref()), expected, "{flag:?}");
+        }
+    }
+}

@@ -134,3 +134,177 @@ impl ChatSendTranscript {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_events::{ActingSender, FailedDelivery};
+    use serde::de::DeserializeOwned;
+
+    use super::*;
+    use crate::PlatformError;
+    use crate::chat::SentChat;
+    use crate::chat_send_outcome::ChatSendFailure;
+
+    const SOURCE: EventSource = EventSource::Kick;
+    const CHANNEL: &str = "streamer_channel";
+    const MESSAGE: &str = "hello chat";
+    const PARENT_ID: &str = "parent-message-1";
+    const RECIPIENT: &str = "viewer_login";
+
+    fn message() -> ChatSendTranscript {
+        ChatSendTranscript::message(SOURCE, CHANNEL, MESSAGE)
+    }
+
+    fn reply() -> ChatSendTranscript {
+        ChatSendTranscript::reply(SOURCE, CHANNEL, MESSAGE, PARENT_ID)
+    }
+
+    fn whisper() -> ChatSendTranscript {
+        ChatSendTranscript::whisper(SOURCE, CHANNEL, MESSAGE, RECIPIENT)
+    }
+
+    fn bot() -> ActingSender {
+        ActingSender {
+            role: SenderRole::Bot,
+            login: "forge_bot".into(),
+        }
+    }
+
+    fn delivered() -> ChatSendOutcome {
+        Ok(SentChat {
+            sent_as: Some(bot()),
+            message_id: Some("sent-message-7".into()),
+        })
+    }
+
+    fn cause() -> PlatformError {
+        PlatformError::Refused {
+            reason: "message is a duplicate".into(),
+        }
+    }
+
+    fn payload<T: TypedEvent + DeserializeOwned>(event: &Event) -> T {
+        assert_eq!(event.kind, T::KIND);
+        serde_json::from_value(event.payload.clone()).unwrap()
+    }
+
+    #[test]
+    fn chat_post_attempt_carries_channel_message_sender_and_cause() {
+        for transcript in [message(), reply()] {
+            let caused_by = EventId::new();
+            let event = transcript
+                .attempt(Some(SenderRole::Streamer), caused_by)
+                .unwrap();
+            assert_eq!((event.source, event.caused_by), (SOURCE, Some(caused_by)));
+            assert_eq!(
+                payload::<ChatSendAttempt>(&event),
+                ChatSendAttempt {
+                    channel: CHANNEL.into(),
+                    message: MESSAGE.into(),
+                    sent_as: Some(SenderRole::Streamer),
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn whisper_produces_no_chat_attempt() {
+        assert!(whisper().attempt(None, EventId::new()).is_none());
+    }
+
+    #[test]
+    fn correlated_attempt_names_the_outcome_cause_on_both_links() {
+        let outcomes_caused_by = EventId::new();
+        let event = reply()
+            .correlated_attempt(Some(SenderRole::Bot), outcomes_caused_by)
+            .unwrap();
+        assert_eq!(event.caused_by, Some(outcomes_caused_by));
+        assert_eq!(
+            payload::<CorrelatedChatSendAttempt>(&event),
+            CorrelatedChatSendAttempt {
+                attempt: ChatSendAttempt {
+                    channel: CHANNEL.into(),
+                    message: MESSAGE.into(),
+                    sent_as: Some(SenderRole::Bot),
+                },
+                outcomes_caused_by: Some(outcomes_caused_by),
+            },
+        );
+    }
+
+    #[test]
+    fn whisper_produces_no_correlated_attempt() {
+        assert!(whisper().correlated_attempt(None, EventId::new()).is_none());
+    }
+
+    #[test]
+    fn delivered_message_becomes_chat_sent_without_reply_parent() {
+        let caused_by = EventId::new();
+        let event = message().outcome(&delivered(), caused_by);
+        assert_eq!((event.source, event.caused_by), (SOURCE, Some(caused_by)));
+        assert_eq!(
+            payload::<ChatSent>(&event),
+            ChatSent {
+                channel: CHANNEL.into(),
+                message: MESSAGE.into(),
+                reply_to_message_id: None,
+                sent_as: Some(bot()),
+                message_id: Some("sent-message-7".into()),
+            },
+        );
+    }
+
+    #[test]
+    fn delivered_reply_becomes_chat_sent_naming_its_parent() {
+        let event = reply().outcome(&delivered(), EventId::new());
+        assert_eq!(
+            payload::<ChatSent>(&event).reply_to_message_id.as_deref(),
+            Some(PARENT_ID),
+        );
+    }
+
+    #[test]
+    fn delivered_whisper_becomes_whisper_sent_to_the_recipient() {
+        let caused_by = EventId::new();
+        let event = whisper().outcome(&delivered(), caused_by);
+        assert_eq!(event.caused_by, Some(caused_by));
+        assert_eq!(
+            payload::<WhisperSent>(&event),
+            WhisperSent {
+                channel: CHANNEL.into(),
+                whisper_to_login: RECIPIENT.into(),
+                sent_as: Some(bot()),
+            },
+        );
+    }
+
+    #[test]
+    fn failed_send_becomes_send_failed_carrying_its_class_and_cause_text() {
+        let failures = [
+            (
+                ChatSendFailure::refused(cause()),
+                FailedDelivery::NotDelivered,
+            ),
+            (
+                ChatSendFailure::unconfirmed(cause()),
+                FailedDelivery::Unconfirmed,
+            ),
+        ];
+        for (failure, expected_delivery) in failures {
+            let outcome: ChatSendOutcome = Err(failure);
+            for transcript in [message(), reply(), whisper()] {
+                let caused_by = EventId::new();
+                let event = transcript.outcome(&outcome, caused_by);
+                assert_eq!(event.caused_by, Some(caused_by));
+                assert_eq!(
+                    payload::<ChatSendFailed>(&event),
+                    ChatSendFailed {
+                        channel: CHANNEL.into(),
+                        error: cause().to_string(),
+                        delivery: expected_delivery,
+                    },
+                );
+            }
+        }
+    }
+}

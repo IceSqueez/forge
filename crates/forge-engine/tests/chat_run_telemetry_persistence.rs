@@ -1,5 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -94,7 +93,7 @@ impl EventLogRepo for StoredEvents {
 }
 
 fn empty_action() -> Action {
-    common::sequential_action(ActionId::new(), "greet", QueueId::new(), Vec::new())
+    forge_test_support::sequential_action(ActionId::new(), "greet", QueueId::new(), Vec::new())
 }
 
 struct Persisted {

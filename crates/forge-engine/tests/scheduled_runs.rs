@@ -1,7 +1,6 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
-use common::{FixedClock, base};
 use forge_storage::RunRefusal;
+use forge_test_support::{FixedClock, fixed_now};
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -60,14 +59,14 @@ fn spec(target: ActionId, due_at: OffsetDateTime) -> ScheduledRunSpec {
         scheduled_by_run: None,
         trigger_event_id: None,
         replay: false,
-        scheduled_at: base() - Duration::from_secs(3_600),
+        scheduled_at: fixed_now() - Duration::from_secs(3_600),
         label: "follow-up".to_owned(),
         data_origin: forge_types::DataOrigin::Local,
     }
 }
 
 fn overdue(target: ActionId, late: Duration) -> ScheduledRunSpec {
-    spec(target, base() - late)
+    spec(target, fixed_now() - late)
 }
 
 fn request(target: ActionId) -> ScheduleRequest {
@@ -114,7 +113,9 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
-        let (backend, media) = common::sqlite_backend().await;
+        let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+            .await
+            .into_parts();
         let dp: Arc<dyn DataProvider> = Arc::new(backend);
         let queue = Queue {
             id: QueueId::new(),
@@ -205,8 +206,12 @@ impl Harness {
     }
 
     async fn action(&self, shape: impl FnOnce(&mut Action)) -> Action {
-        let mut action =
-            common::sequential_action(ActionId::new(), "follow-up", self.queue_id, Vec::new());
+        let mut action = forge_test_support::sequential_action(
+            ActionId::new(),
+            "follow-up",
+            self.queue_id,
+            Vec::new(),
+        );
         shape(&mut action);
         self.dp.action_repo().save(&action).await.unwrap();
         action
@@ -826,7 +831,7 @@ async fn scheduling_stores_the_first_known_origin_of_its_causes_or_local_without
 async fn run_now_dispatches_a_pending_run_before_it_is_due() {
     let harness = Harness::new().await;
     let action = harness.action(|_| {}).await;
-    let mut future = spec(action.id, base() + MAX_SCHEDULE_DELAY);
+    let mut future = spec(action.id, fixed_now() + MAX_SCHEDULE_DELAY);
     future.missed_run_policy = MissedRunPolicy::SkipIfLateBy(MIN_LATE_TOLERANCE);
     let id = harness.place(&future).await;
     let handle = harness.start(CatchUpSettle::immediately());
@@ -847,7 +852,7 @@ async fn run_now_hands_off_with_zero_lateness_and_an_empty_key() {
     let mut harness = Harness::new().await;
     let action = harness.action(|_| {}).await;
     let id = harness
-        .place(&spec(action.id, base() + MIN_SCHEDULE_DELAY))
+        .place(&spec(action.id, fixed_now() + MIN_SCHEDULE_DELAY))
         .await;
     let handle = harness.start(CatchUpSettle::immediately());
 
@@ -877,9 +882,13 @@ async fn run_now_reports_not_pending_for_a_run_that_was_cancelled_or_already_han
     let harness = Harness::new().await;
     let action = harness.action(|_| {}).await;
     let handle = harness.start(CatchUpSettle::immediately());
-    let cancelled = harness.place(&spec(action.id, base() + FIVE_MINUTES)).await;
+    let cancelled = harness
+        .place(&spec(action.id, fixed_now() + FIVE_MINUTES))
+        .await;
     assert!(handle.cancel(cancelled).await.unwrap());
-    let handed = harness.place(&spec(action.id, base() + FIVE_MINUTES)).await;
+    let handed = harness
+        .place(&spec(action.id, fixed_now() + FIVE_MINUTES))
+        .await;
     assert_eq!(handle.run_now(handed).await.unwrap(), HandOff::Dispatched);
 
     for (case, id) in [("cancelled", cancelled), ("handed off", handed)] {
@@ -904,27 +913,30 @@ async fn schedule_places_the_run_only_for_delays_within_the_bounds() {
         ),
         (
             ScheduleDue::After(MIN_SCHEDULE_DELAY),
-            Ok(base() + MIN_SCHEDULE_DELAY),
+            Ok(fixed_now() + MIN_SCHEDULE_DELAY),
         ),
         (
             ScheduleDue::After(MAX_SCHEDULE_DELAY),
-            Ok(base() + MAX_SCHEDULE_DELAY),
+            Ok(fixed_now() + MAX_SCHEDULE_DELAY),
         ),
         (
             ScheduleDue::After(MAX_SCHEDULE_DELAY + ONE_SECOND),
             Err("delay_too_long"),
         ),
-        (ScheduleDue::At(base() - ONE_SECOND), Err("due_too_soon")),
         (
-            ScheduleDue::At(base() + MIN_SCHEDULE_DELAY - ONE_SECOND),
+            ScheduleDue::At(fixed_now() - ONE_SECOND),
             Err("due_too_soon"),
         ),
         (
-            ScheduleDue::At(base() + MIN_SCHEDULE_DELAY),
-            Ok(base() + MIN_SCHEDULE_DELAY),
+            ScheduleDue::At(fixed_now() + MIN_SCHEDULE_DELAY - ONE_SECOND),
+            Err("due_too_soon"),
         ),
         (
-            ScheduleDue::At(base() + MAX_SCHEDULE_DELAY + ONE_SECOND),
+            ScheduleDue::At(fixed_now() + MIN_SCHEDULE_DELAY),
+            Ok(fixed_now() + MIN_SCHEDULE_DELAY),
+        ),
+        (
+            ScheduleDue::At(fixed_now() + MAX_SCHEDULE_DELAY + ONE_SECOND),
             Err("delay_too_long"),
         ),
     ] {
@@ -1053,11 +1065,11 @@ async fn schedule_refuses_a_target_that_is_missing_or_archived() {
 async fn place_pending(harness: &Harness, target: ActionId, count: u64, key: Option<&str>) {
     for _ in 0..count {
         harness
-            .place(&spec(target, base() + MAX_SCHEDULE_DELAY))
+            .place(&spec(target, fixed_now() + MAX_SCHEDULE_DELAY))
             .await;
     }
     if let Some(key) = key {
-        let mut keyed = spec(target, base() + MAX_SCHEDULE_DELAY);
+        let mut keyed = spec(target, fixed_now() + MAX_SCHEDULE_DELAY);
         keyed.key = Some(key.to_owned());
         harness.place(&keyed).await;
     }
@@ -1291,7 +1303,7 @@ async fn catch_up_starts_at_the_settle_limit_when_integrations_never_settle() {
     let (passes_tx, mut passes) = mpsc::unbounded_channel();
     let mut repo = MockScheduledRunRepo::new();
     repo.expect_next_due()
-        .returning(|| Ok(Some(base() - FIVE_MINUTES)));
+        .returning(|| Ok(Some(fixed_now() - FIVE_MINUTES)));
     repo.expect_fail_unreadable_due().returning(move |_, _| {
         #[expect(
             clippy::let_underscore_must_use,
@@ -1350,7 +1362,7 @@ async fn a_dispatch_pass_fails_unreadable_due_runs_at_the_wall_clock_time() {
     let (calls_tx, mut calls) = mpsc::unbounded_channel();
     let mut repo = MockScheduledRunRepo::new();
     repo.expect_next_due()
-        .returning(|| Ok(Some(base() - FIVE_MINUTES)));
+        .returning(|| Ok(Some(fixed_now() - FIVE_MINUTES)));
     repo.expect_fail_unreadable_due()
         .returning(move |now, reason| {
             #[expect(
@@ -1369,7 +1381,7 @@ async fn a_dispatch_pass_fails_unreadable_due_runs_at_the_wall_clock_time() {
     ));
 
     let first = timeout(DEADLINE, calls.recv()).await.unwrap().unwrap();
-    assert_eq!(first, (base(), RunRefusal::Unreadable));
+    assert_eq!(first, (fixed_now(), RunRefusal::Unreadable));
 }
 
 struct ShiftingClock(AtomicU64);
@@ -1386,7 +1398,7 @@ impl ShiftingClock {
 
 impl WallClock for ShiftingClock {
     fn now(&self) -> OffsetDateTime {
-        base() + Duration::from_secs(self.0.load(Ordering::SeqCst))
+        fixed_now() + Duration::from_secs(self.0.load(Ordering::SeqCst))
     }
 }
 
@@ -1417,7 +1429,7 @@ impl WallClock for MidPassResume {
             .unwrap();
             self.resumed.store(true, Ordering::SeqCst);
         }
-        base()
+        fixed_now()
     }
 }
 
@@ -1630,7 +1642,7 @@ async fn a_waiting_skip_if_late_run_is_judged_against_its_tolerance_on_the_next_
         let harness = Harness::new().await;
         harness.set_mode(QueueMode::PAUSED).await;
         let action = harness.action(|_| {}).await;
-        let mut due_now = spec(action.id, base());
+        let mut due_now = spec(action.id, fixed_now());
         due_now.missed_run_policy = MissedRunPolicy::SkipIfLateBy(MIN_LATE_TOLERANCE);
         let id = harness.place(&due_now).await;
         let clock = ShiftingClock::new();
@@ -1776,7 +1788,8 @@ async fn a_run_waiting_on_a_paused_queue_is_rechecked_no_faster_than_the_wall_cl
         description: String::new(),
         concurrency: std::num::NonZeroU32::MIN,
     };
-    let action = common::sequential_action(ActionId::new(), "follow-up", queue.id, Vec::new());
+    let action =
+        forge_test_support::sequential_action(ActionId::new(), "follow-up", queue.id, Vec::new());
     let mut actions = MockActionRepo::new();
     let listed = action.clone();
     actions
@@ -1824,7 +1837,7 @@ async fn a_run_waiting_on_a_paused_queue_is_rechecked_no_faster_than_the_wall_cl
     let (hot_tx, mut hot) = mpsc::unbounded_channel();
     let mut repo = MockScheduledRunRepo::new();
     repo.expect_next_due()
-        .returning(|| Ok(Some(base() - FIVE_MINUTES)));
+        .returning(|| Ok(Some(fixed_now() - FIVE_MINUTES)));
     repo.expect_fail_unreadable_due()
         .returning(|_, _| Ok(Vec::new()));
     let counted = Arc::clone(&reads);
@@ -1862,7 +1875,9 @@ async fn a_run_waiting_on_a_paused_queue_is_rechecked_no_faster_than_the_wall_cl
 async fn schedule_and_run_now_report_a_stopped_scheduler_once_stop_returns() {
     let harness = Harness::new().await;
     let action = harness.action(|_| {}).await;
-    let pending = harness.place(&spec(action.id, base() + FIVE_MINUTES)).await;
+    let pending = harness
+        .place(&spec(action.id, fixed_now() + FIVE_MINUTES))
+        .await;
     let handle = harness.start(CatchUpSettle::immediately());
     assert_eq!(
         handle.clone().stop(DEADLINE).await,
@@ -1939,7 +1954,7 @@ async fn a_stop_during_a_hand_off_returns_only_after_the_run_is_dispatched() {
 async fn stop_returns_without_waiting_for_the_next_due_time() {
     let mut repo = MockScheduledRunRepo::new();
     repo.expect_next_due()
-        .returning(|| Ok(Some(base() + FIVE_MINUTES)));
+        .returning(|| Ok(Some(fixed_now() + FIVE_MINUTES)));
     let handle = spawn_scheduled_runs(mock_parts(
         repo,
         CatalogRevision::new(),

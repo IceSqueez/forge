@@ -3,7 +3,6 @@
     clippy::expect_used,
     reason = "test fixtures assert directly"
 )]
-mod common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +19,9 @@ use tempfile::TempDir;
 const PIPELINE_TIMEOUT_MS: u64 = 30_000;
 
 async fn make_dp() -> (Arc<dyn DataProvider>, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     (Arc::new(backend), media)
 }
 
@@ -83,7 +84,7 @@ async fn spawn_pipeline() -> PipelineFixture {
 
     let queue_id = queue.id;
     let action_id = ActionId::new();
-    let action = common::sequential_action(
+    let action = forge_test_support::sequential_action(
         action_id,
         "replay-test action",
         queue_id,

@@ -4,8 +4,7 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-mod common;
-use common::repos::InMemoryActionRepo;
+use forge_storage::test_support::MemoryActions;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -161,7 +160,7 @@ fn queue_with(id: QueueId, concurrency: u32) -> Queue {
 }
 
 fn gated_action(id: ActionId, queue_id: QueueId) -> Action {
-    common::sequential_action(
+    forge_test_support::sequential_action(
         id,
         "gated",
         queue_id,
@@ -190,7 +189,7 @@ fn req(queue_id: QueueId, action_id: ActionId) -> SchedulerRequest {
 
 async fn gated_queue(concurrency: u32, actions: &[ActionId]) -> GatedQueue {
     let q_id = QueueId::new();
-    let repo = InMemoryActionRepo::new();
+    let repo = MemoryActions::default();
     for id in actions {
         repo.save(&gated_action(*id, q_id)).await.unwrap();
     }

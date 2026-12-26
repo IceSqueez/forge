@@ -1,8 +1,8 @@
 use super::viewer_drawer::ViewerDrawer;
 use super::{ChatView, PlatformFilter};
-use crate::integration_presence::bot_presence::BotPresence;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use forge_integration_lifecycle::LifecycleState;
+use forge_integration_presence::BotPresence;
+use forge_integration_presence::IntegrationLifecycle;
 use forge_types::PlatformId;
 use gpui::{App, Context, Entity};
 use std::sync::Arc;

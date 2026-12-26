@@ -36,14 +36,14 @@ use self::viewer_drawer::{DrawerServices, ViewerDrawer, ViewerDrawerEvent};
 use self::{banned_tab::BannedHost, viewer_actions::ViewerTarget, viewer_count::ChatViewerCount};
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::home_stats::HomeStats;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::integration_presence::limitation_banners::LimitationBanners;
 use composer::ChatComposer;
 use forge_components::drive_overlay_focus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ForgePalette, Spacing, TextInput, page_frame, spacing, tr,
 };
 use forge_host::integrations::BuiltinRegistry;
+use forge_integration_presence::IntegrationLifecycle;
+use forge_integration_presence::LimitationBanners;
 use forge_storage::ViewerRepo;
 use forge_types::{PlatformId, SystemWallClock};
 use gpui::{App, Context, Entity, Pixels, Point, Window, div, prelude::*, px};

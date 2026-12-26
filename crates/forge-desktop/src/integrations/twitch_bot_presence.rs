@@ -5,7 +5,7 @@ use forge_platform_twitch::vocabulary::BotStatusChanged;
 use forge_platform_twitch::{BotModerator, BotStatus, TwitchBotAccount};
 use gpui::{App, AsyncApp, Entity};
 
-use crate::integration_presence::bot_presence::BotPresence;
+use forge_integration_presence::BotPresence;
 
 pub(crate) struct TwitchBotPresence {
     status: BotStatus,

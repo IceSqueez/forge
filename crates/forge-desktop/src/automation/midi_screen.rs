@@ -10,7 +10,6 @@ mod tests;
 pub(crate) use self::mapping_store::MIDI_KNOWN_DEVICES;
 use crate::automation::midi_mapping_modal::MidiMappingModal;
 use crate::automation::midi_signal::MidiSignal;
-use crate::integration_presence::hub_crumb::hub_crumb;
 use forge_bus::EventBus;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
@@ -18,6 +17,7 @@ use forge_components::{
 };
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSlot;
+use forge_integration_presence::hub_crumb;
 use forge_midi::{MidiClient, MidiMonitorEvent, SwitchableMidiSink};
 use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};
 use forge_types::{ActionId, TriggerInstanceId};

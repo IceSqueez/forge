@@ -1,9 +1,9 @@
 use super::PlatformFilter;
 use super::timeline::ChatTimeline;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage};
-use crate::integration_presence::platform_visuals::platform_color;
 use forge_components::{ForgePalette, InputEvent, TextInput, hash_accent};
 use forge_events::PlatformDataErased;
+use forge_integration_presence::platform_color;
 use forge_types::is_bot_account;
 use gpui::{Context, Entity, Rgba};
 use std::collections::VecDeque;

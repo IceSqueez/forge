@@ -9,10 +9,10 @@ use crate::automation::globals::Globals;
 use crate::automation::queue_health::QueueHealth;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::update_flow::UpdateFlow;
-use crate::integration_presence::bot_presence::BotPresence;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
+use forge_integration_presence::BotPresence;
+use forge_integration_presence::IntegrationLifecycle;
 use forge_ui_base::AwakeState;
 
 pub(crate) struct Topics {

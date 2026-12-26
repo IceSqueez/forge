@@ -19,7 +19,6 @@ use gpui::{
 use time::OffsetDateTime;
 
 use crate::automation::hotkey_failure::hotkey_failure;
-use crate::integration_presence::hub_crumb::hub_crumb;
 use forge_binding_capture::ComboCapture;
 use forge_binding_capture::{ClipKey, clip_keys, combo_holder};
 use forge_binding_capture::{ShortcutOverrides, load_overrides, save_overrides};
@@ -28,6 +27,7 @@ use forge_host::integrations::BuiltinObject;
 use forge_hotkey::HotkeyReconciler;
 use forge_hotkey::{BindingRow, HotkeyEdge, conflict_count, load_bindings, registered_combos};
 use forge_integration_lifecycle::IntegrationSlot;
+use forge_integration_presence::hub_crumb;
 use forge_ui_base::ListCursor;
 use forge_ui_base::NavRequested;
 use forge_ui_base::RepoFailure;

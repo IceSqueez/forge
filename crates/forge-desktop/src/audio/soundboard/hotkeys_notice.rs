@@ -3,7 +3,7 @@ use forge_types::IntegrationId;
 use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
 use super::SoundboardView;
-use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
+use forge_integration_presence::{IntegrationSwitch, SwitchWatch};
 use forge_ui_base::integration_name;
 
 pub(crate) fn hotkeys_integration() -> IntegrationId {

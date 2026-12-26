@@ -11,9 +11,9 @@ use crate::audience::chat_drawer::{
 };
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::chat_viewer_messages::ViewerMessages;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use forge_components::{ActivePresentation, InputEvent, SearchState, TextInput, tr};
 use forge_events::PlatformDataErased;
+use forge_integration_presence::IntegrationLifecycle;
 use forge_speak_queue::SpeakQueueHandle;
 use forge_storage::{ChatHistoryRepo, ViewerRepo, VoiceAliasRepo};
 use forge_types::PlatformId;

@@ -5,9 +5,9 @@ use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div,
 
 use crate::app::runtime_status::RuntimeStatus;
 use crate::audience::event_loss::{EventLoss, breakdown, consumer_label, tier_label};
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use forge_components::{ActivePresentation, Presentation};
+use forge_integration_presence::IntegrationLifecycle;
 use forge_ui_base::{AwakeState, AwakeTone};
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

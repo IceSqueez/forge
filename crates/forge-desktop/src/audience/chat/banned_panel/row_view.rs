@@ -17,8 +17,8 @@ use super::row_keys::BanCursor;
 use crate::audience::chat::ban_labels::{
     banned_at_label, expiry_label, optional_label, refusal_label, unavailable_label,
 };
-use crate::integration_presence::integration_disabled::disclaimer_line;
-use crate::integration_presence::platform_visuals::platform_color;
+use forge_integration_presence::disclaimer_line;
+use forge_integration_presence::platform_color;
 use forge_ui_base::platform_display_name;
 
 const GROUP_DOT: Rems = design_rems(6.0);

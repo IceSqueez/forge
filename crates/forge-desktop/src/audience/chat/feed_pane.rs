@@ -5,13 +5,13 @@ use super::viewer_actions::ViewerTarget;
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::chat_gap_row::chat_gap_row;
 use crate::audience::chat_row::{ChatRow, chat_row};
-use crate::integration_presence::platform_visuals::{platform_mark, role_badge};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, DateShape, Density, FONT_XS, ForgePalette, Icon,
     KeyActivated, Radius, SEARCH_FIELD_WIDTH, Spacing, chip, empty_state, fmt_display, icon,
     radius, spacing, tr,
 };
+use forge_integration_presence::{platform_mark, role_badge};
 use forge_types::PlatformId;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, MouseButton, MouseDownEvent, Rems, Rgba,

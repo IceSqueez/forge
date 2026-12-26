@@ -1,10 +1,10 @@
 use super::IntegrationsHubView;
-use crate::integration_presence::hub_card::{
+use forge_components::{Density, ForgePalette, Icon, toggle, tr};
+use forge_integration_presence::CardStatus;
+use forge_integration_presence::activity_key;
+use forge_integration_presence::{
     CompactTone, HubNote, compact_button, hub_note, keeping_card_click,
 };
-use crate::integration_presence::integration_catalog::activity_key;
-use crate::integration_presence::integration_lifecycle::CardStatus;
-use forge_components::{Density, ForgePalette, Icon, toggle, tr};
 use forge_platform_core::{IntegrationDeclaration, IntegrationDisclaimer};
 use forge_types::IntegrationId;
 use forge_ui_base::Screen;

@@ -1,6 +1,4 @@
-use crate::integration_presence::platform_visuals::{
-    send_target, send_target_id, send_target_platforms,
-};
+use forge_integration_presence::{send_target, send_target_id, send_target_platforms};
 use std::sync::Arc;
 
 use forge_bus::EventBus;
@@ -16,9 +14,9 @@ use super::send_plan::{
 };
 use crate::audience::chat_input_bar::{InputBar, InputBarEvent, InputBarSwitch};
 use crate::audience::home_stats::HomeStats;
-use crate::integration_presence::bot_presence::BotPresence;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use forge_components::PushToast;
+use forge_integration_presence::BotPresence;
+use forge_integration_presence::IntegrationLifecycle;
 use forge_ui_base::platform_display_name;
 
 const BOT_SWITCH_OPTION: usize = 1;

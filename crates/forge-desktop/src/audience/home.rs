@@ -21,8 +21,8 @@ use gpui::{
 use crate::audience::event_loss::EventLoss;
 use crate::audience::event_loss_card::event_loss_card;
 use crate::audience::home_stats::{ConnectionsTally, HomeEvent, HomeStats, ObsHealth};
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
+use forge_integration_presence::IntegrationLifecycle;
 use forge_types::IntegrationId;
 use forge_ui_base::NavRequested;
 use forge_ui_base::Screen;

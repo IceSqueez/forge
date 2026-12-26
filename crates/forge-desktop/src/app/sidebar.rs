@@ -14,11 +14,11 @@ use gpui::{
     Rems, Rgba, SharedString, Window, div, prelude::*, px,
 };
 
-use crate::integration_presence::integration_catalog::{core_features, look_of};
-use crate::integration_presence::integration_lifecycle::{CardStatus, IntegrationLifecycle};
 use crate::integrations::platforms::PlatformConnectivity;
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::integration_catalog::declarations;
+use forge_integration_presence::{CardStatus, IntegrationLifecycle};
+use forge_integration_presence::{core_features, look_of};
 use forge_ui_base::FocusContent;
 use forge_ui_base::{NavRequested, Screen};
 

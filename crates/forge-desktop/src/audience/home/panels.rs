@@ -1,7 +1,7 @@
 use super::*;
-use crate::integration_presence::integration_catalog::{connection_strip_mark, tint_color};
 use forge_components::ActivePresentation;
 use forge_components::design_rems;
+use forge_integration_presence::{connection_strip_mark, tint_color};
 use forge_types::IntegrationId;
 use gpui::{App, Rems};
 

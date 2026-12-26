@@ -4,7 +4,7 @@ use forge_platform_core::IntegrationDeclaration;
 use forge_registry::{SubActionCategory, SubActionRegistry, SubActionRunner};
 use gpui::Rgba;
 
-use crate::integration_presence::integration_catalog::{catalog_text, tint_color};
+use forge_integration_presence::{catalog_text, tint_color};
 
 struct CategoryLook {
     slug: &'static str,

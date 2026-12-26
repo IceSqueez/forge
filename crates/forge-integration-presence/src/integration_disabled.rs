@@ -23,17 +23,17 @@ use gpui::{
     Rems, SharedString, Subscription, Window, div, prelude::*, px, relative,
 };
 
-use crate::integration_presence::hub_card::card_status_badge;
-use crate::integration_presence::hub_card::hub_tile;
-use crate::integration_presence::integration_catalog::{disclaimer_of, look_of};
-use crate::integration_presence::integration_lifecycle::{CardStatus, IntegrationLifecycle};
-use crate::integration_presence::integration_references::load_references;
+use crate::hub_card::card_status_badge;
+use crate::hub_card::hub_tile;
+use crate::integration_catalog::{disclaimer_of, look_of};
+use crate::integration_lifecycle::{CardStatus, IntegrationLifecycle};
+use crate::integration_references::load_references;
 use forge_components::grow_cell;
 use forge_host::integration_catalog::declaration_of;
 use forge_ui_base::NavRequested;
 use forge_ui_base::Screen;
 
-use crate::integration_presence::hub_crumb::hub_crumb;
+use crate::hub_crumb::hub_crumb;
 use forge_components::{PushToast, ToastKind};
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::{IntegrationSlot, IntegrationStartError, LifecycleState};
@@ -68,12 +68,12 @@ const KEPT_PAD_BOTTOM: Pixels = px(12.0);
 const KEPT_ROW_GAP: Pixels = px(8.0);
 const KEPT_ICON: Rems = design_rems(12.0);
 
-pub(crate) struct DisabledLaunch {
-    pub(crate) slot: Option<IntegrationSlot<BuiltinObject>>,
-    pub(crate) backend: Arc<dyn DataProvider>,
-    pub(crate) sub_actions: Arc<SubActionRegistry>,
-    pub(crate) triggers: Arc<TriggerRegistry>,
-    pub(crate) rt_handle: tokio::runtime::Handle,
+pub struct DisabledLaunch {
+    pub slot: Option<IntegrationSlot<BuiltinObject>>,
+    pub backend: Arc<dyn DataProvider>,
+    pub sub_actions: Arc<SubActionRegistry>,
+    pub triggers: Arc<TriggerRegistry>,
+    pub rt_handle: tokio::runtime::Handle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +81,7 @@ enum Kept {
     Credentials,
 }
 
-pub(crate) struct IntegrationDisabledView {
+pub struct IntegrationDisabledView {
     id: IntegrationId,
     declaration: Option<IntegrationDeclaration>,
     lifecycle: Entity<IntegrationLifecycle>,
@@ -94,7 +94,7 @@ pub(crate) struct IntegrationDisabledView {
 impl EventEmitter<NavRequested> for IntegrationDisabledView {}
 
 impl IntegrationDisabledView {
-    pub(crate) fn new(
+    pub fn new(
         id: IntegrationId,
         lifecycle: Entity<IntegrationLifecycle>,
         launch: DisabledLaunch,
@@ -322,7 +322,7 @@ pub(crate) fn disclaimer_block(
         .map(|line| div().mb(DISCLAIMER_MB).child(line).into_any_element())
 }
 
-pub(crate) fn disclaimer_line(
+pub fn disclaimer_line(
     id: &IntegrationId,
     palette: &ForgePalette,
     density: Density,
@@ -623,204 +623,5 @@ impl Render for IntegrationDisabledView {
 
         let crumbs = self.crumbs(cx);
         page_frame(crumbs, &palette).header_right(badge).body(body)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-
-    use forge_storage::{CredentialId, integration_enabled_key};
-    use forge_types::ActionId;
-    use gpui::{TestAppContext, size};
-
-    use super::*;
-    use crate::test_support::{
-        Sandboxed, click_selector, idle_supervisor, link, owned_sub_actions, owned_triggers, pump,
-        runtime, sandboxed_provider, seed_action, seed_trigger, settle_until, step, test_backend,
-    };
-    use forge_components::Presentation;
-    use forge_integration_lifecycle::LifecycleStates;
-    use forge_registry::ReferencingAction;
-
-    const OBS_SCENE: &str = "obs.scene.set";
-    const TWITCH_CHAT: &str = "twitch.chat";
-    const WINDOW_W: f32 = 1000.0;
-    const WINDOW_H: f32 = 800.0;
-    const FIRST_ACTION_ROW: &str = "integration-disabled-action-0";
-
-    fn obs() -> IntegrationId {
-        IntegrationId::new("obs")
-    }
-
-    fn kick() -> IntegrationId {
-        IntegrationId::new("kick")
-    }
-
-    fn seeded_storage(
-        rt: &tokio::runtime::Runtime,
-    ) -> (Sandboxed<Arc<dyn DataProvider>>, ActionId) {
-        rt.block_on(async {
-            let storage = sandboxed_provider().await;
-            let scene = seed_action(&storage, "Scene", vec![step(OBS_SCENE, true)]).await;
-            let chat = seed_trigger(&storage, TWITCH_CHAT).await;
-            link(&storage, scene, chat).await;
-            (storage.credentials_repo())
-                .store(&CredentialId::new("obs:password"), "hunter2")
-                .await
-                .unwrap();
-            (storage, scene)
-        })
-    }
-
-    fn open(
-        cx: &mut TestAppContext,
-        rt: &tokio::runtime::Runtime,
-        storage: &Sandboxed<Arc<dyn DataProvider>>,
-        id: IntegrationId,
-        slot: Option<IntegrationSlot<BuiltinObject>>,
-    ) -> Entity<IntegrationDisabledView> {
-        let launch = DisabledLaunch {
-            slot,
-            backend: Arc::clone(storage),
-            sub_actions: Arc::new(owned_sub_actions(&[(OBS_SCENE, "obs")])),
-            triggers: Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
-            rt_handle: rt.handle().clone(),
-        };
-        cx.update(|cx| {
-            let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
-            cx.new(|cx| IntegrationDisabledView::new(id, lifecycle, launch, cx))
-        })
-    }
-
-    fn page_settles(
-        cx: &mut TestAppContext,
-        rt: &tokio::runtime::Runtime,
-        view: &Entity<IntegrationDisabledView>,
-        loaded: impl Fn(&IntegrationDisabledView) -> bool,
-    ) {
-        settle_until(cx, rt, |cx| view.read_with(cx, |view, _| loaded(view)));
-    }
-
-    #[gpui::test]
-    fn the_page_lists_what_the_integration_breaks_and_keeps_its_sign_in(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, scene) = seeded_storage(&rt);
-        let view = open(cx, &rt, &storage, obs(), None);
-
-        page_settles(cx, &rt, &view, |view| !view.kept.is_empty());
-
-        view.read_with(cx, |view, _| {
-            assert_eq!(
-                view.references.actions,
-                vec![ReferencingAction {
-                    id: scene,
-                    name: "Scene".to_owned(),
-                }]
-            );
-            assert_eq!(view.references.triggers, 0);
-            assert_eq!(view.kept, vec![Kept::Credentials]);
-        });
-    }
-
-    #[gpui::test]
-    fn the_page_of_an_unused_integration_with_no_sign_in_lists_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, _) = seeded_storage(&rt);
-        let view = open(cx, &rt, &storage, kick(), None);
-        view.update(cx, |view, _| {
-            view.apply_loaded(
-                IntegrationReferences {
-                    actions: vec![ReferencingAction {
-                        id: ActionId::new(),
-                        name: "stale".to_owned(),
-                    }],
-                    triggers: 1,
-                },
-                true,
-            )
-        });
-
-        page_settles(cx, &rt, &view, |view| view.kept.is_empty());
-
-        view.read_with(cx, |view, _| assert_eq!(view.references.total(), 0));
-    }
-
-    #[gpui::test]
-    fn enabling_from_the_page_switches_the_integration_on(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, _) = seeded_storage(&rt);
-        let (settings, mut writes) = test_backend();
-        let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[obs()]);
-        pump(&rt);
-        while writes.try_recv().is_ok() {}
-        let view = open(cx, &rt, &storage, obs(), supervisor.slot(&obs()));
-
-        view.update(cx, |view, cx| view.enable(cx));
-        pump(&rt);
-
-        let written: Vec<_> = std::iter::from_fn(|| writes.try_recv().ok()).collect();
-        assert_eq!(
-            written,
-            vec![(integration_enabled_key(&obs()), "true".to_owned())]
-        );
-    }
-
-    #[gpui::test]
-    fn an_enable_that_could_not_start_raises_an_error_toast(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, _) = seeded_storage(&rt);
-        let view = open(cx, &rt, &storage, obs(), None);
-        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-
-        view.update(cx, |view, cx| {
-            view.apply_enable_outcome(Err(crate::test_support::start_failure("port in use")), cx)
-        });
-
-        assert_eq!(cx.update(|cx| crate::test_support::error_toasts(cx)), 1);
-    }
-
-    struct Heard {
-        screens: Vec<Screen>,
-        _sub: gpui::Subscription,
-    }
-
-    #[gpui::test]
-    fn clicking_an_affected_action_opens_that_action(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            cx.set_global(Presentation::new(
-                forge_components::ThemeId::ForgeDefault,
-                forge_components::Density::Cozy,
-            ))
-        });
-        let rt = runtime();
-        let (storage, scene) = seeded_storage(&rt);
-        let launch = DisabledLaunch {
-            slot: None,
-            backend: Arc::clone(&storage),
-            sub_actions: Arc::new(owned_sub_actions(&[(OBS_SCENE, "obs")])),
-            triggers: Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
-            rt_handle: rt.handle().clone(),
-        };
-        let (view, vcx) = cx.add_window_view(|_window, cx| {
-            let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
-            IntegrationDisabledView::new(obs(), lifecycle, launch, cx)
-        });
-        let heard = vcx.update(|_window, cx| {
-            cx.new(|cx| Heard {
-                screens: Vec::new(),
-                _sub: cx.subscribe(&view, |heard: &mut Heard, _, event: &NavRequested, _| {
-                    heard.screens.push(event.0.clone());
-                }),
-            })
-        });
-        vcx.simulate_resize(size(px(WINDOW_W), px(WINDOW_H)));
-        page_settles(vcx, &rt, &view, |view| !view.references.actions.is_empty());
-
-        click_selector(vcx, FIRST_ACTION_ROW);
-
-        assert_eq!(
-            heard.read_with(vcx, |heard, _| heard.screens.clone()),
-            vec![Screen::Actions(Some(scene))]
-        );
     }
 }

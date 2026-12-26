@@ -6,13 +6,13 @@ use gpui::{
     Subscription, Window, div,
 };
 
-use crate::integration_presence::platform_visuals::SendTarget;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_SM, FONT_XXS, KeyActivated, Radius, Spacing, radius,
     spacing,
 };
 use forge_components::{Icon, icon, tr};
 use forge_components::{InputEvent, TextInput};
+use forge_integration_presence::SendTarget;
 
 #[derive(Debug, Clone)]
 struct TargetSlot {

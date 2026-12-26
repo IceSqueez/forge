@@ -3,12 +3,12 @@ use super::step_presentation::variable_text;
 use super::*;
 use crate::form_kit::config_problem_text::config_problem_text;
 use crate::form_kit::step_glyph::{UNKNOWN_STEP_ICON, step_glyph};
-use crate::integration_presence::integration_switch::ClosedGate;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, Radius, Spacing,
     health_tile, icon, radius, row_card, scaled, spacing, tooltip_lines_builder, tr,
 };
+use forge_integration_presence::ClosedGate;
 use forge_registry::{Finding, FormField, HealthSeverity, StepHealth, UndecodableStep};
 use forge_types::SubActionStep;
 use forge_ui_base::integration_name;

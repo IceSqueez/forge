@@ -1,6 +1,4 @@
 use super::IntegrationDetail;
-use crate::integration_presence::integration_catalog::chat_platform_of;
-use crate::integration_presence::integration_catalog::{identity_of, tint_color};
 use crate::integrations::health_text::connection_label;
 use crate::integrations::integration_quick_actions::outline_icon_button;
 use crate::integrations::youtube_consent::{PolicyLink, youtube_consent_line};
@@ -10,6 +8,8 @@ use forge_components::{
     platform_hero, radius, scaled, spacing, status_dot, tr,
 };
 use forge_events::ConnectionState;
+use forge_integration_presence::chat_platform_of;
+use forge_integration_presence::{identity_of, tint_color};
 use forge_platform_core::{HeaderAction, HeroBadge, HeroBadgeTone};
 use forge_types::{IntegrationId, PlatformId};
 use forge_ui_base::ErrorSink;

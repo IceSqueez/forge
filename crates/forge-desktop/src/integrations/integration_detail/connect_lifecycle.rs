@@ -1,6 +1,5 @@
 use super::state::BuiltinPorts;
 use super::{ActiveConnect, IntegrationDetail, IntegrationSignedOut};
-use crate::integration_presence::integration_catalog::chat_platform_of;
 use crate::integrations::connect_flow::{
     ConnectFlow, ConnectFlowEvent, ConnectFlowLaunch, ConnectSignIn,
 };
@@ -8,6 +7,7 @@ use forge_components::{PushToast, ToastKind, tr};
 use forge_events::ConnectionState;
 use forge_host::integration_sign_out::SignOutOutcome;
 use forge_host::integrations::BuiltinObject;
+use forge_integration_presence::chat_platform_of;
 use forge_platform_core::LoopbackSignIn;
 use forge_types::PlatformId;
 use forge_ui_base::Screen;

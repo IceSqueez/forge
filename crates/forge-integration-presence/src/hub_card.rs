@@ -16,7 +16,7 @@ use gpui::{
 use forge_components::ForgePalette;
 use forge_components::tr;
 
-use crate::integration_presence::integration_lifecycle::CardStatus;
+use crate::integration_lifecycle::CardStatus;
 use forge_components::status_dot;
 use forge_components::tooltip_builder;
 use forge_components::{
@@ -39,7 +39,7 @@ const DESC_SIZE: Rems = FONT_LABEL;
 const DESC_LINE: Rems = design_rems(16.0);
 const DESC_LINES: usize = 2;
 
-pub(crate) const HUB_TILE_SIZE: Rems = design_rems(40.0);
+pub const HUB_TILE_SIZE: Rems = design_rems(40.0);
 const TILE_CORNER_DIVISOR: f32 = 4.0;
 const TILE_GLYPH_DIVISOR: f32 = 2.0;
 
@@ -71,12 +71,12 @@ const SECTION_BLURB_SIZE: Rems = FONT_META;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-pub(crate) enum HubTileGlyph {
+pub enum HubTileGlyph {
     Letter(SharedString),
     Icon(Icon),
 }
 
-pub(crate) fn hub_tile(
+pub fn hub_tile(
     glyph: HubTileGlyph,
     color: Rgba,
     muted: bool,
@@ -116,14 +116,14 @@ pub(crate) fn hub_tile(
     }
 }
 
-pub(crate) enum BadgeMarker {
+pub enum BadgeMarker {
     None,
     Dot(Rgba),
     Glyph(Icon),
     Spinner,
 }
 
-pub(crate) fn lifecycle_badge(
+pub fn lifecycle_badge(
     marker: BadgeMarker,
     label: impl Into<SharedString>,
     color: Rgba,
@@ -154,7 +154,7 @@ pub(crate) fn lifecycle_badge(
     row.child(div().min_w_0().truncate().child(label.into()))
 }
 
-pub(crate) struct HubNote {
+pub struct HubNote {
     glyph: Icon,
     tint: Rgba,
     text: SharedString,
@@ -163,7 +163,7 @@ pub(crate) struct HubNote {
     action: Option<AnyElement>,
 }
 
-pub(crate) fn hub_note(glyph: Icon, tint: Rgba, text: impl Into<SharedString>) -> HubNote {
+pub fn hub_note(glyph: Icon, tint: Rgba, text: impl Into<SharedString>) -> HubNote {
     HubNote {
         glyph,
         tint,
@@ -176,26 +176,26 @@ pub(crate) fn hub_note(glyph: Icon, tint: Rgba, text: impl Into<SharedString>) -
 
 impl HubNote {
     #[must_use]
-    pub(crate) fn emphasized(mut self) -> Self {
+    pub fn emphasized(mut self) -> Self {
         self.emphasized = true;
         self
     }
 
     #[must_use]
-    pub(crate) fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.tooltip = Some(text.into());
         self
     }
 
     #[must_use]
-    pub(crate) fn action(mut self, action: impl IntoElement) -> Self {
+    pub fn action(mut self, action: impl IntoElement) -> Self {
         self.action = Some(action.into_any_element());
         self
     }
 }
 
 #[derive(IntoElement)]
-pub(crate) struct HubCard {
+pub struct HubCard {
     id: ElementId,
     muted: bool,
     tile: Option<AnyElement>,
@@ -210,7 +210,7 @@ pub(crate) struct HubCard {
     palette: ForgePalette,
 }
 
-pub(crate) fn hub_card(
+pub fn hub_card(
     id: impl Into<ElementId>,
     title: impl Into<SharedString>,
     description: impl Into<SharedString>,
@@ -234,49 +234,49 @@ pub(crate) fn hub_card(
 
 impl HubCard {
     #[must_use]
-    pub(crate) fn muted(mut self, muted: bool) -> Self {
+    pub fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
         self
     }
 
     #[must_use]
-    pub(crate) fn tile(mut self, tile: impl IntoElement) -> Self {
+    pub fn tile(mut self, tile: impl IntoElement) -> Self {
         self.tile = Some(tile.into_any_element());
         self
     }
 
     #[must_use]
-    pub(crate) fn badge(mut self, badge: impl IntoElement) -> Self {
+    pub fn badge(mut self, badge: impl IntoElement) -> Self {
         self.badge = Some(badge.into_any_element());
         self
     }
 
     #[must_use]
-    pub(crate) fn trailing(mut self, trailing: impl IntoElement) -> Self {
+    pub fn trailing(mut self, trailing: impl IntoElement) -> Self {
         self.trailing = Some(trailing.into_any_element());
         self
     }
 
     #[must_use]
-    pub(crate) fn note(mut self, note: Option<HubNote>) -> Self {
+    pub fn note(mut self, note: Option<HubNote>) -> Self {
         self.note = note;
         self
     }
 
     #[must_use]
-    pub(crate) fn footer_left(mut self, el: impl IntoElement) -> Self {
+    pub fn footer_left(mut self, el: impl IntoElement) -> Self {
         self.footer_left = Some(el.into_any_element());
         self
     }
 
     #[must_use]
-    pub(crate) fn footer_action(mut self, el: impl IntoElement) -> Self {
+    pub fn footer_action(mut self, el: impl IntoElement) -> Self {
         self.footer_actions.push(el.into_any_element());
         self
     }
 
     #[must_use]
-    pub(crate) fn on_click(
+    pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
@@ -431,12 +431,12 @@ impl RenderOnce for HubCard {
     }
 }
 
-pub(crate) enum CompactTone {
+pub enum CompactTone {
     Ghost,
     Primary,
 }
 
-pub(crate) fn compact_button(
+pub fn compact_button(
     tone: CompactTone,
     glyph: Icon,
     label: Option<SharedString>,
@@ -473,7 +473,7 @@ pub(crate) fn compact_button(
         .gap(scaled(COMPACT_GAP, density))
 }
 
-pub(crate) fn keeping_card_click(
+pub fn keeping_card_click(
     handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     move |event, window, cx| {
@@ -482,7 +482,7 @@ pub(crate) fn keeping_card_click(
     }
 }
 
-pub(crate) fn hub_section_header(
+pub fn hub_section_header(
     label: impl Into<SharedString>,
     blurb: impl Into<SharedString>,
     count: Option<SharedString>,
@@ -523,7 +523,7 @@ pub(crate) fn hub_section_header(
         }))
 }
 
-pub(crate) fn card_status_badge(
+pub fn card_status_badge(
     status: &CardStatus,
     palette: &ForgePalette,
     density: Density,

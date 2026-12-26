@@ -6,7 +6,6 @@ use crate::form_kit::trigger_gate_copy::{
     cooldown_suffix, permission_rung_label, permission_suffix,
 };
 use crate::form_kit::trigger_platform::{TriggerPlatform, platform_dot_color, platform_kind_line};
-use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
 use forge_components::FONT_BADGE;
 use forge_components::FONT_META;
 use forge_components::FONT_SM;
@@ -19,6 +18,7 @@ use forge_components::{
     SearchState, TextInput, ToastKind, page_frame, primary_button_with_icon, tr,
 };
 use forge_host::integrations::BuiltinRegistry;
+use forge_integration_presence::{IntegrationSwitch, SwitchWatch};
 use forge_registry::TriggerRegistry;
 use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};
 use forge_types::{

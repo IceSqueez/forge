@@ -38,8 +38,6 @@ use crate::automation::queue_health::QueueHealth;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::update_flow::{GithubArtifactDownloader, UpdateFlow};
 use crate::data_flows::window_facts::read_window_facts;
-use crate::integration_presence::bot_presence::BotPresence;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{
     TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
@@ -51,6 +49,8 @@ use forge_diagnostics::LogTail;
 use forge_diagnostics::WindowFacts;
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::platform_identities::PlatformIdentities;
+use forge_integration_presence::BotPresence;
+use forge_integration_presence::IntegrationLifecycle;
 use forge_speak_queue::{SpeakError, SpeakEventStream};
 use forge_ui_base::AwakeState;
 use forge_ui_base::PresenceGate;

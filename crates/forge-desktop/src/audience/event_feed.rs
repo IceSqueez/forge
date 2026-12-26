@@ -1,4 +1,3 @@
-use crate::integration_presence::platform_visuals::platform_color;
 use forge_components::FONT_BADGE;
 use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
@@ -6,6 +5,7 @@ use forge_components::ROW_HOVER_WASH_ALPHA;
 use forge_components::SEARCH_FIELD_WIDTH;
 use forge_components::design_rems;
 use forge_components::{design_px, rems_from_design_px};
+use forge_integration_presence::platform_color;
 use forge_ui_base::DesktopError;
 use forge_ui_base::RepoFailure;
 use std::collections::{HashSet, VecDeque};

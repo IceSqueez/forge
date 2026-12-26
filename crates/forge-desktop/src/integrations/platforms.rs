@@ -5,8 +5,8 @@ use forge_platform_core::{BuiltinStatus, RevisionWait};
 use forge_types::IntegrationId;
 use gpui::{App, Entity};
 
-use crate::integration_presence::integration_catalog::connection_roster;
 use forge_host::integrations::BuiltinRegistry;
+use forge_integration_presence::connection_roster;
 
 pub(crate) struct PlatformConnectivity {
     connections: Vec<(IntegrationId, bool)>,

@@ -2659,6 +2659,7 @@ dependencies = [
  "forge-host",
  "forge-hotkey",
  "forge-integration-lifecycle",
+ "forge-integration-presence",
  "forge-midi",
  "forge-monobank",
  "forge-net",
@@ -2955,6 +2956,30 @@ dependencies = [
  "futures-util",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "forge-integration-presence"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audience-state",
+ "forge-components",
+ "forge-events",
+ "forge-host",
+ "forge-integration-lifecycle",
+ "forge-net",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "futures-util",
+ "gpui",
+ "time",
  "tokio",
  "tracing",
 ]

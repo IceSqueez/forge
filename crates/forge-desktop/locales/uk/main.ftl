@@ -2282,18 +2282,6 @@ kick_description = Чат, підписки, хости - гібрид: офіц
 
 ## Живий чат - заголовок / фільтри
 
-chat_badge_broadcaster = BROADCASTER
-chat_badge_mod = MOD
-chat_badge_vip = VIP
-chat_badge_sub = SUB
-chat_badge_bot = BOT
-chat_badge_partner = PARTNER
-chat_badge_prime = PRIME
-chat_badge_founder = FOUNDER
-chat_badge_turbo = TURBO
-chat_badge_hype = HYPE
-chat_badge_bits = BITS
-chat_badge_bits_leader = BITS LEADER
 chat_breadcrumb_audience = Аудиторія
 chat_breadcrumb_chat = Чат
 chat_filter_all = Всі
@@ -2625,9 +2613,6 @@ integration_quick_action_na = Н/Д
 integration_quick_action_not_live = Недоступно в поточному стані
 integration_status_authenticated = Автентифіковано
 integration_token_expires_in = термін токена спливає через { $time }
-integration_limitation_title = { $integration } - { $reason }
-integration_limitation_resets_in = Скидання через { $time }, о { $at }
-integration_limitation_resetting = Скидається зараз - чекаємо підтвердження від { $integration }
 integration_viewers_delta = { $delta } за останні { $window }
 integration_qa_filter_placeholder = Фільтрувати дії...
 integration_qa_no_matches = Немає дій за фільтром
@@ -2726,7 +2711,6 @@ widget_header_action_reconnect = Підключитися
 widget_header_action_refresh_token = Оновити токен
 widget_header_action_disconnect = Відключитися
 widget_header_action_settings = Налаштування
-widget_header_capability_limited = Обмежено
 
 ## Widget - builtin content
 
@@ -2937,10 +2921,6 @@ script_editor_rename_failed = Не вдалося перейменувати с�
 ## Storage error screen
 
 ## Недоступна інтеграція
-msg-desktop-health_status = Статус
-msg-desktop-health_uptime = Час роботи
-msg-desktop-health_endpoint = Адреса
-msg-desktop-health_version = Версія
 
 obs_connect_title = OBS Studio
 obs_connect_subtitle = Підключіться, щоб керувати сценами, джерелами, звуком, фільтрами та записом
@@ -4449,7 +4429,6 @@ overlays_wire_refused_name = Назвіть нову дію.
 overlays_wire_refused_action = Цієї дії більше не існує.
 overlays_wire_refused_queue = Цієї черги більше не існує.
 nav_item_integrations = Інтеграції
-integrations_breadcrumb = Інтеграції
 integrations_title = Інтеграції
 integrations_subtitle = Увімкніть те, чим користуєтеся. Вимкнена інтеграція не запускається взагалі - жодних з'єднань, жодної фонової роботи. Входи й налаштування зберігаються.
 integration_enabled_of_total = {" "}з { $total } увімкнено
@@ -4484,13 +4463,6 @@ integration_core_overlays_description = Браузерні джерела для
 integration_core_server_description = Локальний API для оверлеїв та інструментів
 integration_core_open = Відкрити
 integration_core_always_on = Завжди увімкнено - частина Forge
-integration_status_disabled = Вимкнено
-integration_status_starting = Запуск
-integration_status_stopping = Зупинка
-integration_status_failed = Не вдалося запустити
-integration_status_active = Активно
-integration_status_connected = Підключено
-integration_status_not_connected = Не підключено
 integration_status_built_in = Вбудовано
 integration_refs_none = Ще не використовується
 integration_refs_actions = { $count ->
@@ -4506,13 +4478,8 @@ integration_refs_triggers = { $count ->
    *[other] { $count } тригера
 }
 integration_refs_used_by = використовують { $parts }
-integration_retry_failed = Не вдалося перезапустити { $name }
-integration_enable_failed = Не вдалося увімкнути { $name }
 integration_connect_failed = Не вдалося підключити { $name }
 integration_disconnect_failed = Не вдалося відключити { $name }
-integration_failed_title = { $name } не вдалося запустити
-integration_failed_lead = Повторна спроба запустить її знову. Вхід і налаштування зберігаються.
-integration_failed_retrying = Запускається знову
 integration_connect = Підключити
 integration_disconnect = Відключити
 integration_settings_tooltip = Налаштування { $name }
@@ -4563,26 +4530,6 @@ integration_welcome_on = Увімкнено
 integration_welcome_skip = Пропустити
 integration_welcome_enter = Увійти до Forge
 integration_welcome_turn_one_on = Увімкніть щось, щоб продовжити
-integration_disabled_title = { $name } вимкнено
-integration_disabled_lead = Не працює - без з'єднання і фонової роботи. Вхід і налаштування зберігаються.
-integration_disabled_all = Усі інтеграції
-integration_disabled_enable = Увімкнути { $name }
-integration_disabled_affected = Зачеплено, поки вимкнено
-integration_disabled_unused = { $name } ще ніде не використовується.
-integration_disabled_steps_fail = Кроки { $name } завершаться помилкою
-integration_disabled_triggers_idle = { $count ->
-    [one] { $count } тригер не спрацює
-    [few] { $count } тригери не спрацюють
-    [many] { $count } тригерів не спрацюють
-   *[other] { $count } тригера не спрацюють
-}
-integration_disabled_kept = Збережено до повторного увімкнення
-integration_disabled_nothing_kept = Ще нічого не налаштовано.
-integration_kept_sign_in = Вхід збережено
-integration_kept_credentials = Облікові дані збережено
-integration_inactive_short = неактивний
-integration_inactive_badge = неактивний · { $name } вимкнено
-integration_inactive_category_badge = неактивний · жодної інтеграції з розділу { $category } не увімкнено
 donation_settings_title = Токен { $service }
 donation_token_label = API-токен
 donation_token_placeholder = Вставте токен сюди

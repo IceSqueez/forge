@@ -14,9 +14,6 @@ pub(crate) use self::state::DetailServices;
 use self::state::{
     BuiltinPorts, DetailBackground, DetailModals, LiveTallies, ShownState, SignInState,
 };
-use crate::integration_presence::hub_crumb::hub_crumb;
-use crate::integration_presence::integration_catalog::chat_platform_of;
-use crate::integration_presence::limitation_banners::LimitationBanners;
 use crate::integrations::builtin_sections::{
     SectionHooks, SectionRefresh, SectionStepRun, StepClick, content_sections, health_grid,
 };
@@ -33,6 +30,9 @@ use forge_components::{
 use forge_events::ConnectionState;
 use forge_host::integration_catalog::declaration_of;
 use forge_host::integrations::BuiltinObject;
+use forge_integration_presence::LimitationBanners;
+use forge_integration_presence::chat_platform_of;
+use forge_integration_presence::hub_crumb;
 use forge_types::{IntegrationId, PlatformId};
 use forge_ui_base::NavRequested;
 use gpui::{

@@ -1,5 +1,4 @@
 use crate::form_kit::picker_favorites::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
-use crate::integration_presence::integration_switch::SwitchWatch;
 use crate::run_kit::run_history_modal::RunHistoryModal;
 use forge_components::PushToast;
 use forge_components::Radius;
@@ -12,6 +11,7 @@ use forge_components::{
     icon, overlay, page_frame, primary_button_with_icon, tr,
 };
 use forge_engine::ActionDetail;
+use forge_integration_presence::SwitchWatch;
 use forge_overlay::OverlayKindRegistry;
 use forge_registry::{SubActionRegistry, TriggerCategory, TriggerRegistry};
 use forge_storage::{ActionRepo, ActionTelemetry, SettingsRepo, StorageError, TriggerInstanceRepo};
@@ -206,7 +206,7 @@ impl ScreenActionsView {
     #[must_use]
     pub(crate) fn with_integration_switch(
         self,
-        switch: crate::integration_presence::integration_switch::IntegrationSwitch,
+        switch: forge_integration_presence::IntegrationSwitch,
         cx: &mut Context<Self>,
     ) -> Self {
         self.editor.update(cx, |editor, cx| {

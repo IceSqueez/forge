@@ -1,4 +1,4 @@
-use crate::integration_presence::platform_visuals::BadgeKind;
+use forge_integration_presence::BadgeKind;
 
 use forge_audience_state::FollowKnowledgeHandle;
 use forge_components::{DateShape, ForgePalette, fmt_display, tr};

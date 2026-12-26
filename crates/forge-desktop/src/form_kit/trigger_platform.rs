@@ -6,7 +6,7 @@ use forge_types::IntegrationId;
 use gpui::Rgba;
 
 use crate::form_kit::kind_copy::trigger_name;
-use crate::integration_presence::integration_catalog::{catalog_text, tint_color};
+use forge_integration_presence::{catalog_text, tint_color};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TriggerPlatform {

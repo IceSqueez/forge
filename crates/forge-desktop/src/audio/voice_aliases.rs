@@ -1,4 +1,3 @@
-use crate::integration_presence::platform_visuals::platform_color;
 use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::FONT_ROLE_BADGE;
@@ -6,6 +5,7 @@ use forge_components::FONT_ROW;
 use forge_components::SEARCH_FIELD_WIDTH;
 use forge_components::design_rems;
 use forge_components::focus_inside_modal;
+use forge_integration_presence::platform_color;
 use forge_ui_base::RepoFailure;
 use std::future::Future;
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 use super::header::hero_badge_elem;
 use super::{IntegrationDetail, VIEWER_DELTA_WINDOW_MINUTES};
-use crate::integration_presence::integration_catalog::chat_platform_of;
 use forge_components::{ForgePalette, tr};
+use forge_integration_presence::chat_platform_of;
 use forge_platform_core::{HealthMetric, HealthMetricId, HealthText, HealthValue};
 use forge_types::{UserText, VerbatimText};
 use forge_ui_base::user_text_string;

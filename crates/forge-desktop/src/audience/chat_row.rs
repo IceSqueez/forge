@@ -17,7 +17,7 @@ use forge_components::{ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, scale
 use forge_components::{ForgePalette, tr, with_alpha};
 use forge_components::{Icon, icon};
 
-use crate::integration_presence::platform_visuals::{PlatformMark, RoleBadge};
+use forge_integration_presence::{PlatformMark, RoleBadge};
 
 const ROW_GAP: Pixels = px(8.0);
 

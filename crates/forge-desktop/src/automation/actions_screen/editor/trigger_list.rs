@@ -1,10 +1,10 @@
 use super::cards::{add_row_button, empty_placeholder_card};
 use super::*;
-use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     PushToast, Radius, Spacing, icon, radius, row_card, spacing, status_dot, tr,
 };
+use forge_integration_presence::{category_inactive_badge, inactive_badge};
 use forge_registry::TriggerKindDescriptor;
 use forge_types::{TriggerInstance, TriggerInstanceId};
 use forge_ui_base::RepoFailure;

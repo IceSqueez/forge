@@ -1,4 +1,4 @@
-use crate::integration_presence::platform_visuals::BadgeKind;
+use forge_integration_presence::BadgeKind;
 use std::collections::HashMap;
 
 use forge_components::{ForgePalette, fmt_display_relative, hash_accent};

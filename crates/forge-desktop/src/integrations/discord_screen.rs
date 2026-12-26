@@ -28,7 +28,6 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::integration_presence::hub_crumb::hub_crumb;
 use crate::integrations::discord_failure::discord_failure;
 use crate::integrations::discord_webhook_modal::{
     DiscordWebhookModal, DiscordWebhookModalEvent, WebhookDraft, WebhookModalLaunch,
@@ -40,6 +39,7 @@ use forge_components::PushToast;
 use forge_components::{grow_cell, stat_card};
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSlot;
+use forge_integration_presence::hub_crumb;
 use forge_ui_base::NavRequested;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::{BridgeFlow, Loadable, drain_events};

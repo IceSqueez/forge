@@ -1,10 +1,10 @@
 use std::collections::VecDeque;
 
-use crate::integration_presence::platform_visuals::platform_color;
 use forge_audience_state::LiveViewerCount;
 use forge_components::{ForgePalette, fmt_number, fmt_uptime, tr};
 use forge_engine::DashboardStats;
 use forge_events::{Event, EventSource};
+use forge_integration_presence::platform_color;
 use forge_types::{DataOrigin, IntegrationId, PlatformId};
 use gpui::{Rgba, SharedString};
 use time::OffsetDateTime;
@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 use crate::audience::event_categories::EventCategories;
 use crate::audience::event_log::EventLog;
 use crate::audience::feed_kind::FeedKind;
-use crate::integration_presence::integration_catalog::connection_roster;
+use forge_integration_presence::connection_roster;
 
 const NO_DATA: &str = "-";
 

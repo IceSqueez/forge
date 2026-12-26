@@ -4,13 +4,13 @@ use super::viewer_actions::{ViewerAction, ViewerTarget};
 use super::viewer_drawer::ViewerDrawer;
 use super::viewer_follow::follow_display;
 use crate::audience::chat_drawer::{DASH, SubStatus, ViewerSummary};
-use crate::integration_presence::platform_visuals::{BadgeKind, badge_color, badge_label};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_MD, FONT_SM, FONT_XS, FONT_XXS, ForgePalette,
     Icon, KeyActivated, Radius, Spacing, avatar_tile, badge, ghost_button_with_icon, radius,
     spacing, tr,
 };
+use forge_integration_presence::{BadgeKind, badge_color, badge_label};
 use forge_storage::PLATFORM_DATA_RETENTION_DAYS;
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, FontWeight, Rems, Rgba,

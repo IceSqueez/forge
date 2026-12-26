@@ -9,11 +9,11 @@ use forge_components::wrap_grid;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::integration_presence::hub_card::{
+use forge_integration_presence::load_references;
+use forge_integration_presence::{
     BadgeMarker, HUB_TILE_SIZE, HubTileGlyph, card_status_badge, hub_card, hub_section_header,
     hub_tile, lifecycle_badge,
 };
-use crate::integration_presence::integration_references::load_references;
 
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
@@ -32,19 +32,15 @@ use gpui::{
     Rems, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use crate::integration_presence::integration_catalog::{
-    CoreFeature, core_features, disclaimer_of, look_of, tint_color,
-};
-use crate::integration_presence::integration_failed::LiveDetailRequested;
-use crate::integration_presence::integration_lifecycle::{
-    CardStatus, IntegrationLifecycle, is_desired_on,
-};
 use crate::integrations::integration_disable_modal::{DisablePrompt, render_disable_modal};
 use crate::integrations::platforms::PlatformConnectivity;
 use forge_components::PushToast;
 use forge_host::integration_catalog::{declaration_of, declarations};
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
 use forge_integration_lifecycle::{IntegrationSupervisor, LifecycleState};
+use forge_integration_presence::LiveDetailRequested;
+use forge_integration_presence::{CardStatus, IntegrationLifecycle, is_desired_on};
+use forge_integration_presence::{CoreFeature, core_features, disclaimer_of, look_of, tint_color};
 use forge_ui_base::Generation;
 use forge_ui_base::NavRequested;
 use forge_ui_base::Screen;

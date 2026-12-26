@@ -1,5 +1,5 @@
-use crate::integration_presence::platform_visuals::{platform_color, platform_letter};
 use forge_components::design_rems;
+use forge_integration_presence::{platform_color, platform_letter};
 use gpui::Rems;
 mod device_code;
 mod local_callback;

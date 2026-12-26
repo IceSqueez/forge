@@ -1,5 +1,4 @@
 use super::*;
-use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
 use forge_components::OverflowRevealingFocus;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::SEARCH_FIELD_WIDTH;
@@ -11,6 +10,7 @@ use forge_components::{
     toggle, tr,
 };
 use forge_components::{MultiSelection, SelectGesture};
+use forge_integration_presence::{category_inactive_badge, inactive_badge};
 use forge_ui_base::{ListStep, NavigableList, navigable_list, stepped_index};
 use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 use gpui::{

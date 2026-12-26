@@ -6,8 +6,8 @@ use crate::app::shell::AppShell;
 use crate::app::sidebar::SidebarNav;
 use crate::app::titlebar::TitleBar;
 use crate::audience::event_loss::EventLoss;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
+use forge_integration_presence::IntegrationLifecycle;
 use forge_ui_base::AwakeState;
 use forge_ui_base::Screen;
 

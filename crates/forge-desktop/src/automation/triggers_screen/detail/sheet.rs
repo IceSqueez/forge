@@ -1,5 +1,4 @@
 use super::*;
-use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
 use forge_components::FONT_SM;
 use forge_components::OverflowRevealingFocus;
 use forge_components::ROW_OFF_OPACITY;
@@ -11,6 +10,7 @@ use forge_components::{
     ghost_button_with_icon, icon, install_resize, primary_button, radius, scaled, spacing,
     status_dot, toggle, tr,
 };
+use forge_integration_presence::{category_inactive_badge, inactive_badge};
 use gpui::{AnyElement, ClickEvent, FontWeight, Rems, SharedString, relative};
 
 const DETAIL_SHEET_MIN: Pixels = px(320.0);

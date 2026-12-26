@@ -63,9 +63,9 @@ use gpui::{
 };
 
 use crate::form_kit::picker_favorites::StoredFavorites;
-use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
 use forge_components::PushToast;
 use forge_host::audio_router::AudioRouter;
+use forge_integration_presence::{core_category, hub_crumb};
 use forge_ui_base::ListCursor;
 use forge_ui_base::NavRequested;
 use forge_ui_base::RepoFailure;

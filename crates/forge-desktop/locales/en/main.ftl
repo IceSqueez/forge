@@ -2233,18 +2233,6 @@ kick_description = Chat, subs, hosts - hybrid: official OAuth API for send, comm
 
 ## Live Chat - page header / filters
 
-chat_badge_broadcaster = BROADCASTER
-chat_badge_mod = MOD
-chat_badge_vip = VIP
-chat_badge_sub = SUB
-chat_badge_bot = BOT
-chat_badge_partner = PARTNER
-chat_badge_prime = PRIME
-chat_badge_founder = FOUNDER
-chat_badge_turbo = TURBO
-chat_badge_hype = HYPE
-chat_badge_bits = BITS
-chat_badge_bits_leader = BITS LEADER
 chat_breadcrumb_audience = Audience
 chat_breadcrumb_chat = Chat
 chat_filter_all = All
@@ -2563,9 +2551,6 @@ integration_quick_action_na = N/A
 integration_quick_action_not_live = Unavailable in current state
 integration_status_authenticated = Authenticated
 integration_token_expires_in = token expires in { $time }
-integration_limitation_title = { $integration } - { $reason }
-integration_limitation_resets_in = Resets in { $time }, at { $at }
-integration_limitation_resetting = Resetting now - waiting for { $integration } to confirm
 integration_viewers_delta = { $delta } last { $window }
 integration_qa_filter_placeholder = Filter actions...
 integration_qa_no_matches = No actions match your filter
@@ -2664,7 +2649,6 @@ widget_header_action_reconnect = Reconnect
 widget_header_action_refresh_token = Refresh token
 widget_header_action_disconnect = Disconnect
 widget_header_action_settings = Settings
-widget_header_capability_limited = Limited
 
 ## Widget - builtin content
 
@@ -2854,10 +2838,6 @@ script_editor_rename_failed = Could not rename the script: { $error }
 ## Storage error screen
 
 ## Unavailable integration
-msg-desktop-health_status = Status
-msg-desktop-health_uptime = Uptime
-msg-desktop-health_endpoint = Endpoint
-msg-desktop-health_version = Version
 
 obs_connect_title = OBS Studio
 obs_connect_subtitle = Connect to control scenes, sources, audio, filters, and recording
@@ -4342,7 +4322,6 @@ overlays_wire_refused_name = Name the new action.
 overlays_wire_refused_action = That action no longer exists.
 overlays_wire_refused_queue = That queue no longer exists.
 nav_item_integrations = Integrations
-integrations_breadcrumb = Integrations
 integrations_title = Integrations
 integrations_subtitle = Turn on what you use. A disabled integration does not start at all - no connections, no background work. Sign-ins and settings are kept.
 integration_enabled_of_total = {" "}of { $total } enabled
@@ -4377,13 +4356,6 @@ integration_core_overlays_description = Browser sources for alerts and widgets
 integration_core_server_description = Local API for overlays and tools
 integration_core_open = Open
 integration_core_always_on = Always on - part of Forge
-integration_status_disabled = Disabled
-integration_status_starting = Starting
-integration_status_stopping = Stopping
-integration_status_failed = Failed to start
-integration_status_active = Active
-integration_status_connected = Connected
-integration_status_not_connected = Not connected
 integration_status_built_in = Built in
 integration_refs_none = Not used yet
 integration_refs_actions = { $count ->
@@ -4395,13 +4367,8 @@ integration_refs_triggers = { $count ->
    *[other] { $count } triggers
 }
 integration_refs_used_by = used by { $parts }
-integration_retry_failed = Could not restart { $name }
-integration_enable_failed = Could not enable { $name }
 integration_connect_failed = Could not connect { $name }
 integration_disconnect_failed = Could not disconnect { $name }
-integration_failed_title = { $name } could not start
-integration_failed_lead = Retry starts it again. Sign-in and settings are kept.
-integration_failed_retrying = Starting again
 integration_connect = Connect
 integration_disconnect = Disconnect
 integration_settings_tooltip = { $name } settings
@@ -4446,24 +4413,6 @@ integration_welcome_on = On
 integration_welcome_skip = Skip for now
 integration_welcome_enter = Enter Forge
 integration_welcome_turn_one_on = Turn one on to continue
-integration_disabled_title = { $name } is disabled
-integration_disabled_lead = It is not running - no connection, no background work. Sign-in and settings are kept.
-integration_disabled_all = All integrations
-integration_disabled_enable = Enable { $name }
-integration_disabled_affected = Affected while disabled
-integration_disabled_unused = Nothing uses { $name } yet.
-integration_disabled_steps_fail = { $name } steps will fail
-integration_disabled_triggers_idle = { $count ->
-    [one] { $count } trigger will not fire
-   *[other] { $count } triggers will not fire
-}
-integration_disabled_kept = Kept for when you turn it back on
-integration_disabled_nothing_kept = Nothing set up yet.
-integration_kept_sign_in = Sign-in saved
-integration_kept_credentials = Credentials saved
-integration_inactive_short = inactive
-integration_inactive_badge = inactive · { $name } disabled
-integration_inactive_category_badge = inactive · no { $category } integration enabled
 donation_settings_title = { $service } token
 donation_token_label = API token
 donation_token_placeholder = Paste the token here

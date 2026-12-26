@@ -1,6 +1,6 @@
 use super::*;
-use crate::integration_presence::integration_switch::{ClosedGate, IntegrationSwitch};
 use forge_components::{ActivePresentation, integration_disabled_notice};
+use forge_integration_presence::{ClosedGate, IntegrationSwitch};
 use forge_types::IntegrationId;
 use forge_ui_base::integration_name;
 

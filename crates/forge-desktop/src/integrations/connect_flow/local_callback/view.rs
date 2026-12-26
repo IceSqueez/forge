@@ -37,8 +37,7 @@ impl ConnectFlow {
         density: Density,
         cx: &App,
     ) -> AnyElement {
-        let accent =
-            crate::integration_presence::platform_visuals::platform_color(self.platform, palette);
+        let accent = forge_integration_presence::platform_color(self.platform, palette);
         let (indicator, label, color): (AnyElement, String, Rgba) = match self.phase() {
             LocalCallbackFlowPhase::Starting | LocalCallbackFlowPhase::Waiting => (
                 spinner(Icon::Loader2, SPINNER_SIZE, accent).into_any_element(),

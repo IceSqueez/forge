@@ -1,0 +1,41 @@
+[package]
+name = "forge-integration-presence"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge-components = { path = "../forge-components" }
+forge-events = { path = "../forge-events" }
+forge-host = { path = "../forge-host" }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
+forge-platform-core = { path = "../forge-platform-core" }
+forge-registry = { path = "../forge-registry" }
+forge-storage = { path = "../forge-storage" }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+futures-util = { workspace = true }
+gpui = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[features]
+test-support = ["gpui/test-support", "forge-ui-base/test-support"]
+
+[dev-dependencies]
+async-trait = { workspace = true }
+forge-audience-state = { path = "../forge-audience-state" }
+forge-net = { path = "../forge-net" }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-test-support = { path = "../forge-test-support" }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["test-util"] }

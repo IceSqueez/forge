@@ -9,7 +9,6 @@ mod server_control;
 #[cfg(test)]
 mod tests;
 
-use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
 use crate::tools::server_bearer;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
@@ -17,6 +16,7 @@ use forge_components::{
     page_frame, spacing, tr,
 };
 use forge_events::EventSource;
+use forge_integration_presence::{core_category, hub_crumb};
 use forge_server::{ClientId, ServerHandle};
 use forge_storage::{CredentialsRepo, SettingsRepo};
 use forge_types::Secret;

@@ -2,7 +2,6 @@ use super::{
     ClientLiveness, HEADER_GLYPH, OwnedClientRow, OwnedSubscriptionChip, ServerConsoleView,
     SubscriptionChipKind,
 };
-use crate::integration_presence::platform_visuals::platform_color;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ColumnWidth, ConfirmTone, DataRow, Density, FONT_SM, FONT_XS,
@@ -11,6 +10,7 @@ use forge_components::{
     tooltip_builder, tr, virtual_table,
 };
 use forge_events::EventSource;
+use forge_integration_presence::platform_color;
 use forge_server::ClientId;
 use forge_types::PlatformId;
 use gpui::Rems;

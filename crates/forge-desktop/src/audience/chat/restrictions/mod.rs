@@ -29,7 +29,7 @@ use super::viewer_actions::ViewerTarget;
 use crate::audience::chat_author::{AuthorHandle, AuthorKey};
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::event_categories::EventCategories;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
+use forge_integration_presence::IntegrationLifecycle;
 use forge_ui_base::EventBatch;
 
 const STATUS_READ_DEADLINE: Duration = Duration::from_secs(30);

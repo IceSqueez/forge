@@ -15,10 +15,10 @@ use crate::audience::event_categories::EventCategories;
 use crate::audience::event_feed::EventFeedView;
 use crate::audience::home::HomeView;
 use crate::audience::home_stats_refresh::refresh_dashboard_stats;
-use crate::automation::actions_screen::ScreenActionsView;
 use crate::integrations::integrations_hub::IntegrationsHubView;
 use crate::preferences::settings::SettingsView;
 use crate::tools::overlays_screen::{OverlaysLaunch, OverlaysView};
+use forge_actions::ScreenActionsView;
 use forge_audio_screens::ClipKeyState;
 use forge_audio_screens::SoundboardView;
 use forge_audio_screens::TtsView;
@@ -323,7 +323,7 @@ impl AppShell {
         let pack_export = Self::transfer_port(cx);
         let view = cx.new(|cx| {
             ScreenActionsView::new(
-                crate::automation::actions_screen::ActionsDeps {
+                forge_actions::ActionsDeps {
                     action_repo,
                     queue_repo,
                     actions_service,

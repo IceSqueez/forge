@@ -1605,3 +1605,7 @@ triggers_new_trigger = Новий тригер
 ## Реєстр тригерів - деталі у бічній панелі
 
 triggers_sheet_no_config = Налаштованих полів немає
+
+## Soundboard - redesigned screen
+
+soundboard_pad_source_missing = файл зник

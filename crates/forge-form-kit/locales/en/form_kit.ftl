@@ -1605,3 +1605,7 @@ triggers_new_trigger = New trigger
 ## Triggers registry - sheet detail
 
 triggers_sheet_no_config = No configurable fields
+
+## Soundboard - redesigned screen
+
+soundboard_pad_source_missing = file missing

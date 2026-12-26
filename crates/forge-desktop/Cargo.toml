@@ -66,6 +66,7 @@ forge-automation-data = { path = "../forge-automation-data" }
 forge-maintenance = { path = "../forge-maintenance" }
 forge-audio-screens = { path = "../forge-audio-screens" }
 forge-triggers = { path = "../forge-triggers" }
+forge-actions = { path = "../forge-actions" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }

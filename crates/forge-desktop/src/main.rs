@@ -2,7 +2,6 @@
 
 mod app;
 mod audience;
-mod automation;
 mod integrations;
 mod preferences;
 #[cfg(test)]

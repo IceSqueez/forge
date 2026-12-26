@@ -2490,6 +2490,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
+name = "forge-actions"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-bus",
+ "forge-components",
+ "forge-engine",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-integration-lifecycle",
+ "forge-integration-presence",
+ "forge-overlay",
+ "forge-overlay-delivery",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-run-kit",
+ "forge-soundboard",
+ "forge-speak-queue",
+ "forge-speech-types",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-audience-state"
 version = "0.7.9"
 dependencies = [
@@ -2704,6 +2737,7 @@ dependencies = [
  "flate2",
  "fluent",
  "fluent-langneg",
+ "forge-actions",
  "forge-audience-state",
  "forge-audio",
  "forge-audio-screens",

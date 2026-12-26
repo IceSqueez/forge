@@ -235,8 +235,8 @@ mod tests {
     use forge_events::EventSource;
     use forge_events::TypedEvent;
     use forge_types::{
-        ChatModerationAction, ChatModerationPayload, ChatPayload, ChatSegment, EventId,
-        ModerationMarks, PlatformId,
+        AuthorAccount, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatSegment,
+        EventId, ModerationMarks, PlatformId,
     };
     use gpui::{AppContext as _, TestAppContext};
 
@@ -257,6 +257,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         };
         Event::new(
             EventSource::Twitch,

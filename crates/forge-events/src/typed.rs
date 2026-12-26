@@ -75,8 +75,8 @@ mod tests {
         GlobalIncremented, GlobalSet, GlobalToggled, LatestChanged, ManualTestRun, NowPlaying,
         PlatformConnectionChanged, PlatformDataErased, PlaybackState, QuickActionDone,
         RequestFailed, RunOutcome, ScriptFailed, ScriptHttpCall, ScriptHttpMethod, ScriptLogLevel,
-        ScriptLogged, ScriptReloaded, ScriptStarted, SenderRole, SubActionDone, SubActionRun,
-        TimerTick, WhisperSent,
+        ScriptLogged, ScriptReloaded, ScriptStarted, SendOrigin, SenderRole, SubActionDone,
+        SubActionRun, TimerTick, WhisperSent,
     };
 
     fn decodes_back<T: TypedEvent + Clone + PartialEq + Debug>(value: T) {
@@ -224,6 +224,7 @@ mod tests {
             channel: "twitch".to_owned(),
             message: "hello".to_owned(),
             sent_as: Some(SenderRole::Bot),
+            origin: SendOrigin::Automation,
         });
         decodes_back(ChatSendFailed {
             channel: "kick".to_owned(),

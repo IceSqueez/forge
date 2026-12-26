@@ -1372,6 +1372,7 @@ mod tests {
                             channel: "twitch".to_owned(),
                             message: "m".to_owned(),
                             sent_as,
+                            origin: SendOrigin::Automation,
                         },
                         outcomes_caused_by: Some(req_id),
                     })

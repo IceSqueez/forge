@@ -3,7 +3,9 @@ use forge_registry::{
     TriggerVariables, USER_AVATAR_VARIABLE, USER_BADGE_IMAGES_VARIABLE, USER_BADGES_VARIABLE,
     USER_COLOR_VARIABLE, message_badge_images,
 };
-use forge_types::{ArgStack, BadgeImage, ChatPayload, UserBadge, Variant, VariantKind};
+use forge_types::{
+    ArgStack, AuthorAccount, BadgeImage, ChatPayload, UserBadge, Variant, VariantKind,
+};
 use serde_json::{Value, json};
 
 const LOOK_NAMES: [&str; 3] = [
@@ -31,6 +33,8 @@ fn pictured(
         is_event: false,
         event_detail: None,
         moderation: Default::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     })
     .unwrap_or(Value::Null)
 }

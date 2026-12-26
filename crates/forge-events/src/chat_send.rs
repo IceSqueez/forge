@@ -146,6 +146,7 @@ mod tests {
             channel: "kick".to_owned(),
             message: "!scene ending".to_owned(),
             sent_as: Some(SenderRole::Bot),
+            origin: SendOrigin::Automation,
         }
     }
 

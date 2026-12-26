@@ -200,7 +200,11 @@ mod tests {
         for transcript in [message(), reply()] {
             let caused_by = EventId::new();
             let event = transcript
-                .attempt(Some(SenderRole::Streamer), caused_by)
+                .attempt(
+                    SendOrigin::Automation,
+                    Some(SenderRole::Streamer),
+                    caused_by,
+                )
                 .unwrap();
             assert_eq!((event.source, event.caused_by), (SOURCE, Some(caused_by)));
             assert_eq!(
@@ -209,6 +213,7 @@ mod tests {
                     channel: CHANNEL.into(),
                     message: MESSAGE.into(),
                     sent_as: Some(SenderRole::Streamer),
+                    origin: SendOrigin::Automation,
                 },
             );
         }
@@ -216,14 +221,22 @@ mod tests {
 
     #[test]
     fn whisper_produces_no_chat_attempt() {
-        assert!(whisper().attempt(None, EventId::new()).is_none());
+        assert!(
+            whisper()
+                .attempt(SendOrigin::Automation, None, EventId::new())
+                .is_none()
+        );
     }
 
     #[test]
     fn correlated_attempt_names_the_outcome_cause_on_both_links() {
         let outcomes_caused_by = EventId::new();
         let event = reply()
-            .correlated_attempt(Some(SenderRole::Bot), outcomes_caused_by)
+            .correlated_attempt(
+                SendOrigin::Automation,
+                Some(SenderRole::Bot),
+                outcomes_caused_by,
+            )
             .unwrap();
         assert_eq!(event.caused_by, Some(outcomes_caused_by));
         assert_eq!(
@@ -233,6 +246,7 @@ mod tests {
                     channel: CHANNEL.into(),
                     message: MESSAGE.into(),
                     sent_as: Some(SenderRole::Bot),
+                    origin: SendOrigin::Automation,
                 },
                 outcomes_caused_by: Some(outcomes_caused_by),
             },
@@ -241,7 +255,11 @@ mod tests {
 
     #[test]
     fn whisper_produces_no_correlated_attempt() {
-        assert!(whisper().correlated_attempt(None, EventId::new()).is_none());
+        assert!(
+            whisper()
+                .correlated_attempt(SendOrigin::Automation, None, EventId::new())
+                .is_none()
+        );
     }
 
     #[test]

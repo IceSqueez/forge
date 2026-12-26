@@ -21,8 +21,9 @@ use forge_registry::{
 use forge_runtime::{FrozenRuntime, RuntimeWiring};
 use forge_storage::DataProvider;
 use forge_types::{
-    Action, ArgStack, ChatPayload, ChatSegment, ModerationMarks, PermissionRung, Queue, QueueId,
-    SubActionConfig, SubActionStep, TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
+    Action, ArgStack, AuthorAccount, ChatPayload, ChatSegment, ModerationMarks, PermissionRung,
+    Queue, QueueId, SubActionConfig, SubActionStep, TriggerConfig, TriggerInstance,
+    TriggerInstanceId, Variant,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -172,6 +173,8 @@ fn command_event() -> Event {
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
     Event::new(
         EventSource::Twitch,

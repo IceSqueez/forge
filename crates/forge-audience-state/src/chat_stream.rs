@@ -96,7 +96,8 @@ fn try_map_chat_event(
 mod tests {
     use forge_events::{Event, EventSource};
     use forge_types::{
-        ChatModerationAction, ChatModerationPayload, ChatSegment, ModerationMarks, UserRemoval,
+        AuthorAccount, ChatModerationAction, ChatModerationPayload, ChatSegment, ModerationMarks,
+        UserRemoval,
     };
 
     use super::*;
@@ -114,6 +115,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         };
         Event::new(
             source,

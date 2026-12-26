@@ -145,8 +145,8 @@ fn chat_line(event: &Event) -> Option<ChatPayload> {
 mod tests {
     use std::time::Duration;
 
-    use forge_events::{ActingSender, SenderRole};
-    use forge_types::{AUTHOR_IS_CONNECTED_BOT_FIELD, ChatSegment, ModerationMarks};
+    use forge_events::{ActingSender, SendOrigin, SenderRole};
+    use forge_types::{AUTHOR_IS_CONNECTED_BOT_FIELD, AuthorAccount, ChatSegment, ModerationMarks};
     use serde_json::json;
 
     use super::*;
@@ -171,6 +171,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         };
         Event::new(
             EventSource::from(platform),
@@ -198,6 +200,7 @@ mod tests {
             channel: platform.as_str().to_owned(),
             message: text.to_owned(),
             sent_as,
+            origin: SendOrigin::Automation,
         }
         .into_event(EventSource::from(platform), Some(EventId::new()))
     }
@@ -208,6 +211,7 @@ mod tests {
                 channel: platform.as_str().to_owned(),
                 message: ECHO.to_owned(),
                 sent_as,
+                origin: SendOrigin::Automation,
             },
             outcomes_caused_by: Some(request.id),
         }
@@ -219,6 +223,7 @@ mod tests {
             channel: platform.as_str().to_owned(),
             message: ECHO.to_owned(),
             sent_as: None,
+            origin: SendOrigin::Automation,
         }
         .into_event(EventSource::from(platform), Some(caused_by.id))
     }

@@ -560,9 +560,9 @@ mod tests {
     use forge_events::{ActionStarted, CommandMatched, Event, EventSource, TypedEvent};
     use forge_integration_presence::BadgeKind;
     use forge_types::{
-        ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply,
-        ChatSegment, ChatViewer, CurrencyCode, EventId, ModerationMarks, MoneyAmount, PlatformId,
-        UnifiedChatRow, UserBadge, UserRemoval,
+        AuthorAccount, ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload,
+        ChatReply, ChatSegment, ChatViewer, CurrencyCode, EventId, ModerationMarks, MoneyAmount,
+        PlatformId, UnifiedChatRow, UserBadge, UserRemoval,
     };
     use time::OffsetDateTime;
 
@@ -602,6 +602,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         };
         let mut envelope = serde_json::json!({ ChatPayload::KEY: payload });
         if let Some(value) = reply {

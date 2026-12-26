@@ -544,9 +544,9 @@ mod tests {
     use forge_storage_sqlite::SqliteBackend;
     use forge_test_support::log_capture::{capture, on_target};
     use forge_types::{
-        AUTHOR_IS_CONNECTED_BOT_FIELD, Action, ActionId, ChatSegment, DeclaredVariable,
-        ModerationMarks, PlatformId, PlatformScope, Queue, QueueId, SubActionStep, TriggerInstance,
-        TriggerInstanceId, UserBadge, VariableSchema, VariantKind,
+        AUTHOR_IS_CONNECTED_BOT_FIELD, Action, ActionId, AuthorAccount, ChatSegment,
+        DeclaredVariable, ModerationMarks, PlatformId, PlatformScope, Queue, QueueId,
+        SubActionStep, TriggerInstance, TriggerInstanceId, UserBadge, VariableSchema, VariantKind,
     };
     use serde_json::json;
 
@@ -1040,6 +1040,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         }
     }
 
@@ -2319,6 +2321,7 @@ mod tests {
             channel: platform.as_str().to_owned(),
             message: text.to_owned(),
             sent_as,
+            origin: forge_events::SendOrigin::Automation,
         }
         .into_event(EventSource::from(platform), Some(EventId::new()))
     }

@@ -761,7 +761,7 @@ mod tests {
     use forge_storage::{
         DataProvider, chat_history_per_viewer_limit, set_action_history_retention_days,
     };
-    use forge_types::{ChatPayload, ModerationMarks};
+    use forge_types::{AuthorAccount, ChatPayload, ModerationMarks};
     use gpui::{AppContext, Entity, TestAppContext};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -880,6 +880,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         };
         Event::new(
             EventSource::Twitch,

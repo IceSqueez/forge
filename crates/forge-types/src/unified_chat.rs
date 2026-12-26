@@ -476,6 +476,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         }
     }
 
@@ -505,6 +507,8 @@ mod tests {
                 timed_out: false,
                 banned: false,
             },
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         }
     }
 
@@ -705,6 +709,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         }
     }
 

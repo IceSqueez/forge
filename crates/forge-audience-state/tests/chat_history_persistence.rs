@@ -15,8 +15,8 @@ use forge_storage::{
     UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT,
 };
 use forge_types::{
-    ChatModerationAction, ChatModerationPayload, ChatPayload, ModerationMarks, PlatformId,
-    UserRemoval,
+    AuthorAccount, ChatModerationAction, ChatModerationPayload, ChatPayload, ModerationMarks,
+    PlatformId, UserRemoval,
 };
 use tokio::sync::mpsc;
 use tokio::time::{Duration, timeout};
@@ -41,6 +41,8 @@ fn chat_event(msg_id: &str) -> Event {
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
     Event::new(
         EventSource::Twitch,

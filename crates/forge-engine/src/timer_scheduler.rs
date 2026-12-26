@@ -266,8 +266,8 @@ mod tests {
     use forge_storage::MockTriggerInstanceRepo;
     use forge_storage::{ActionRepo, CatalogRevision, TriggerInstanceRepo};
     use forge_types::{
-        Action, ActionId, ChatPayload, ChatSegment, ModerationMarks, PermissionRung, PlatformId,
-        QueueId, TriggerConfig, TriggerInstance, Variant,
+        Action, ActionId, AuthorAccount, ChatPayload, ChatSegment, ModerationMarks, PermissionRung,
+        PlatformId, QueueId, TriggerConfig, TriggerInstance, Variant,
     };
     use serde_json::json;
     use tokio::sync::mpsc::UnboundedSender;
@@ -494,6 +494,8 @@ mod tests {
                 is_event,
                 event_detail: None,
                 moderation: ModerationMarks::default(),
+                author_account: AuthorAccount::default(),
+                mirrored: false,
             };
             self.bus.publish(Event::new(
                 source,
@@ -730,6 +732,8 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::default(),
+            mirrored: false,
         };
         let mut replayed = Event::new(
             EventSource::Twitch,

@@ -24,7 +24,6 @@ use crate::app::leave_dialog::{LeaveDialogHandlers, leave_dialog};
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
 use crate::app::topics::Topics;
-use crate::audience::home_stats_refresh::refresh_dashboard_stats;
 use crate::integrations::detail_route::{DetailRoute, is_detail_of};
 use crate::integrations::discord_screen::DiscordScreenView;
 use crate::integrations::integration_detail::{
@@ -35,6 +34,7 @@ use crate::integrations::obs_connect::ObsConnectView;
 use crate::integrations::obs_credentials_form::ObsConnected;
 use crate::integrations::vtube_connect::VTubeConnectView;
 use crate::integrations::vtube_connect_form::VTubeConnected;
+use forge_audience_screens::refresh_dashboard_stats;
 use forge_automation_data::ScheduledRunsView;
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::integrations::SeededClient;

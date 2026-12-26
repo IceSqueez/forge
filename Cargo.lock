@@ -2523,6 +2523,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-audience-screens"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audience-state",
+ "forge-audio-screens",
+ "forge-binding-capture",
+ "forge-bus",
+ "forge-components",
+ "forge-engine",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-integration-lifecycle",
+ "forge-integration-presence",
+ "forge-overlay-delivery",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-run-kit",
+ "forge-speak-queue",
+ "forge-speech-dispatch",
+ "forge-speech-types",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-audience-state"
 version = "0.7.9"
 dependencies = [
@@ -2738,6 +2774,7 @@ dependencies = [
  "fluent",
  "fluent-langneg",
  "forge-actions",
+ "forge-audience-screens",
  "forge-audience-state",
  "forge-audio",
  "forge-audio-screens",

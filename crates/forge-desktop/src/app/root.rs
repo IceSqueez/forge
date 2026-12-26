@@ -26,17 +26,17 @@ use crate::app::runtime_status::RuntimeStatus;
 use crate::app::shell::AppShell;
 use crate::app::titlebar::TitleBar;
 use crate::app::topics::Topics;
-use crate::audience::chat_feed::{ChatFeed, ChatMessage, DEFAULT_DISPLAY_LIMIT};
-use crate::audience::chat_feed_bridge::ChatFeedBridge;
-use crate::audience::event_categories::EventCategories;
-use crate::audience::event_log::EventLog;
-use crate::audience::event_loss::{EventLoss, UI_EVENTS};
-use crate::audience::home_stats::HomeStats;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{
     TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
 };
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
+use forge_audience_screens::ChatFeedBridge;
+use forge_audience_screens::EventCategories;
+use forge_audience_screens::EventLog;
+use forge_audience_screens::HomeStats;
+use forge_audience_screens::{ChatFeed, ChatMessage};
+use forge_audience_screens::{EventLoss, UI_EVENTS};
 use forge_audio_screens::SpeakState;
 use forge_automation_data::Globals;
 use forge_automation_data::QueueHealth;
@@ -52,6 +52,7 @@ use forge_maintenance::ProblemReport;
 use forge_maintenance::read_window_facts;
 use forge_maintenance::{GithubArtifactDownloader, UpdateFlow};
 use forge_speak_queue::{SpeakError, SpeakEventStream};
+use forge_storage::DEFAULT_CHAT_HISTORY_DISPLAY_LIMIT;
 use forge_ui_base::AwakeState;
 use forge_ui_base::PresenceGate;
 use forge_ui_base::RepoFailure;
@@ -147,9 +148,9 @@ struct BootEntities {
 impl BootEntities {
     fn new(cx: &mut App) -> Self {
         let status = cx.new(|_| RuntimeStatus::new());
-        let chat_feed = cx.new(|_| ChatFeed::new());
-        let home_stats = cx.new(|_| HomeStats::new());
-        let event_log = cx.new(|_| EventLog::new());
+        let chat_feed = cx.new(|_| ChatFeed::default());
+        let home_stats = cx.new(|_| HomeStats::default());
+        let event_log = cx.new(|_| EventLog::default());
         let globals = cx.new(|_| Globals::empty());
         let platforms = cx.new(|_| PlatformConnectivity::new());
         mirror_connections_into_home(&platforms, home_stats.clone(), cx);
@@ -613,7 +614,7 @@ async fn seed_chat_history(
             .await
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "chat history limit unreadable; the default applies");
-                DEFAULT_DISPLAY_LIMIT
+                DEFAULT_CHAT_HISTORY_DISPLAY_LIMIT
             });
         let rows = backend
             .chat_history_repo()

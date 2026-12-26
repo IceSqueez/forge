@@ -1,11 +1,11 @@
 use gpui::Entity;
 
-use crate::audience::chat_feed::ChatFeed;
-use crate::audience::event_log::EventLog;
-use crate::audience::event_loss::EventLoss;
-use crate::audience::home_stats::HomeStats;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
+use forge_audience_screens::ChatFeed;
+use forge_audience_screens::EventLog;
+use forge_audience_screens::EventLoss;
+use forge_audience_screens::HomeStats;
 use forge_audio_screens::SpeakState;
 use forge_automation_data::Globals;
 use forge_automation_data::QueueHealth;

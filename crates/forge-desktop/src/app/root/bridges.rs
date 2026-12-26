@@ -1,7 +1,7 @@
 use super::*;
-use crate::audience::home_stats::StreamHealthReading;
-use crate::audience::platform_erasure::erased_platform;
 use crate::tools::overlay_speech_failure::report_overlay_speech_failure;
+use forge_audience_screens::StreamHealthReading;
+use forge_audience_screens::erased_platform;
 use forge_audio_screens::report_clip_playback_event;
 
 pub(super) fn mirror_connections_into_home(

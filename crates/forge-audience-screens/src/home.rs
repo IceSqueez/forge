@@ -1,0 +1,432 @@
+mod hero;
+mod panels;
+
+use panels::GlanceCounts;
+
+use forge_components::FONT_XL;
+use forge_components::FONT_XXL;
+use forge_components::RevealsFocusIn;
+use forge_components::design_rems;
+use forge_components::{
+    ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Density, FONT_LG, FONT_MD, FONT_SM, FONT_XS,
+    FONT_XXS, ForgePalette, Icon, KeyActivated, Radius, Spacing, card, dropdown, dropdown_row,
+    dropdown_surface, empty_state, ghost_button_with_icon, grow_cell, icon, page_frame, pulse_dot,
+    radius, scaled, spacing, sparkline, status_dot, tr, wrap_grid,
+};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FontWeight, Pixels, Rems, Rgba,
+    ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
+};
+
+use crate::event_loss::EventLoss;
+use crate::event_loss_card::event_loss_card;
+use crate::home_stats::{ConnectionsTally, HomeEvent, HomeStats, ObsHealth};
+use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
+use forge_integration_presence::IntegrationLifecycle;
+use forge_types::IntegrationId;
+use forge_ui_base::NavRequested;
+use forge_ui_base::Screen;
+use forge_ui_base::{ListCursor, ListStep, NavigableList, navigable_list};
+use forge_ui_base::{TransferPort, TransferRequest};
+
+const RECENT_EVENT_ROWS: usize = 5;
+
+#[derive(Clone, Debug, PartialEq)]
+enum HomeRow {
+    Jump(Screen),
+    Connection(IntegrationId),
+    Event(SharedString),
+}
+
+impl HomeRow {
+    fn target(&self) -> Screen {
+        match self {
+            Self::Jump(target) => target.clone(),
+            Self::Connection(integration) => Screen::BuiltinDetail(integration.clone()),
+            Self::Event(_) => Screen::EventFeed,
+        }
+    }
+}
+
+fn jump_targets() -> [Screen; 3] {
+    [
+        Screen::Chat,
+        Screen::Actions(None),
+        Screen::Integrations(None),
+    ]
+}
+
+fn event_time_width() -> Rems {
+    match active_display_formats().clock {
+        ClockStyle::TwentyFourHour => EVENT_TIME_W,
+        ClockStyle::TwelveHour => EVENT_TIME_W_TWELVE_HOUR,
+    }
+}
+
+const BODY_PAD_V: Pixels = px(22.0);
+const BODY_PAD_H: Pixels = px(28.0);
+
+const HERO_PAD_V: Pixels = px(22.0);
+const HERO_PAD_H: Rems = design_rems(24.0);
+const HERO_BRAND_BOX: Rems = design_rems(54.0);
+const HERO_BRAND_FONT: Rems = design_rems(26.0);
+const HERO_TITLE_FONT: Rems = FONT_XL;
+
+const HERO_TITLE_MIN_W: Rems = design_rems(200.0);
+
+const JUMP_PAD_H: Pixels = px(18.0);
+const JUMP_CARD_MIN_W: Rems = design_rems(200.0);
+const JUMP_CARD_COLUMNS: usize = 3;
+const JUMP_ICON_BOX: Rems = design_rems(34.0);
+const JUMP_ICON_RADIUS: Rems = design_rems(8.0);
+const JUMP_ICON_GLYPH: Rems = FONT_LG;
+const JUMP_STAT_FONT: Rems = FONT_XXL;
+const JUMP_HINT_ARROW: Rems = design_rems(12.0);
+const JUMP_WARN_ICON: Rems = design_rems(14.0);
+
+const CONN_HEADER_PAD_V: Rems = design_rems(10.0);
+const CONN_HEADER_PAD_H: Pixels = px(14.0);
+const CONN_HEADER_ICON: Rems = design_rems(14.0);
+const CONN_CELL_PAD_V: Pixels = px(12.0);
+const CONN_CELL_PAD_H: Pixels = px(14.0);
+const CONN_BRAND_DOT: Rems = design_rems(10.0);
+const CONN_BRAND_DOT_RADIUS: Rems = design_rems(3.0);
+const CONN_STATUS_DOT: Rems = design_rems(8.0);
+const CELL_GAP: Rems = design_rems(1.0);
+const CONN_GRID_COLUMNS: usize = 5;
+
+const HEALTH_ICON: Rems = design_rems(14.0);
+const HEALTH_LIVE_DOT: Rems = design_rems(6.0);
+
+const EVENT_ROW_PAD_V: Pixels = px(7.0);
+const EVENT_TIME_W: Rems = design_rems(60.0);
+const EVENT_TIME_W_TWELVE_HOUR: Rems = design_rems(84.0);
+const EVENT_DOT: Rems = design_rems(6.0);
+const EVENT_LIVE_DOT: Rems = design_rems(6.0);
+const EVENT_HEADER_ICON: Rems = design_rems(14.0);
+
+const GLANCE_ROW_PAD_V: Pixels = px(5.0);
+const DIVIDER_H: Pixels = BORDER_THIN;
+const GLANCE_HEADER_ICON: Rems = design_rems(14.0);
+const RECENT_GROW: f32 = 1.4;
+const GLANCE_GROW: f32 = 1.0;
+const BOTTOM_CARD_MIN_W: Rems = design_rems(240.0);
+
+const EXPORT_MENU_W: Rems = design_rems(180.0);
+
+struct JumpCard {
+    id: &'static str,
+    glyph: Icon,
+    glyph_color: Rgba,
+    section: String,
+    title: String,
+    stat: String,
+    stat_label: String,
+    hint: String,
+    warn: bool,
+    target: Screen,
+}
+
+struct HomeSubscriptions {
+    _transfers: Option<Subscription>,
+    _stats: Subscription,
+    _loss: Subscription,
+    _lifecycle: Option<Subscription>,
+}
+
+pub struct HomeView {
+    stats: Entity<HomeStats>,
+    event_loss: Entity<EventLoss>,
+    lifecycle: Option<Entity<IntegrationLifecycle>>,
+    transfer: Option<TransferPort>,
+    export_menu_open: bool,
+    row_keys: ListCursor<HomeRow>,
+    scroll: ScrollHandle,
+    subs: HomeSubscriptions,
+}
+
+impl HomeView {
+    pub fn new(
+        stats: Entity<HomeStats>,
+        event_loss: Entity<EventLoss>,
+        transfer: Option<TransferPort>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let stats_obs = cx.observe(&stats, |_, _, cx| cx.notify());
+        let loss_obs = cx.observe(&event_loss, |_, _, cx| cx.notify());
+        let transfer_obs = transfer
+            .as_ref()
+            .map(|port| cx.observe(port.status(), |_, _, cx| cx.notify()));
+        Self {
+            stats,
+            event_loss,
+            lifecycle: None,
+            transfer,
+            export_menu_open: false,
+            row_keys: ListCursor::new(cx),
+            scroll: ScrollHandle::new(),
+            subs: HomeSubscriptions {
+                _transfers: transfer_obs,
+                _stats: stats_obs,
+                _loss: loss_obs,
+                _lifecycle: None,
+            },
+        }
+    }
+
+    #[must_use]
+    pub fn with_lifecycle(
+        mut self,
+        lifecycle: Entity<IntegrationLifecycle>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.subs._lifecycle = Some(cx.observe(&lifecycle, |_, _, cx| cx.notify()));
+        self.lifecycle = Some(lifecycle);
+        self
+    }
+
+    fn connections(&self, cx: &App) -> ConnectionsTally {
+        let stats = self.stats.read(cx);
+        match &self.lifecycle {
+            Some(lifecycle) => {
+                let lifecycle = lifecycle.read(cx);
+                stats.enabled_connections(|integ| lifecycle.is_on(integ))
+            }
+            None => stats.enabled_connections(|_| true),
+        }
+    }
+
+    fn go(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        cx.emit(NavRequested(screen));
+    }
+
+    fn cursor_rows(&self, cx: &App) -> Vec<HomeRow> {
+        let mut rows: Vec<HomeRow> = jump_targets().into_iter().map(HomeRow::Jump).collect();
+        rows.extend(
+            self.connections(cx)
+                .connections
+                .into_iter()
+                .map(|(integration, _)| HomeRow::Connection(integration)),
+        );
+        rows.extend(
+            self.stats
+                .read(cx)
+                .recent(RECENT_EVENT_ROWS)
+                .into_iter()
+                .map(|event| HomeRow::Event(event.id)),
+        );
+        rows
+    }
+
+    fn with_row_anchor(
+        &self,
+        key: &HomeRow,
+        row: gpui::Stateful<gpui::Div>,
+    ) -> gpui::Stateful<gpui::Div> {
+        if self.row_keys.is_at(key) {
+            row.child(self.row_keys.row_anchor(Some(&self.scroll)))
+        } else {
+            row
+        }
+    }
+
+    fn transfer_busy(&self, cx: &App) -> bool {
+        self.transfer
+            .as_ref()
+            .is_some_and(|port| port.status().read(cx).busy())
+    }
+
+    fn request_import(&mut self, cx: &mut Context<Self>) {
+        cx.emit(TransferRequest::Import);
+    }
+
+    fn toggle_export_menu(&mut self, cx: &mut Context<Self>) {
+        self.export_menu_open = !self.export_menu_open && !self.transfer_busy(cx);
+        cx.notify();
+    }
+
+    fn close_export_menu(&mut self, cx: &mut Context<Self>) {
+        self.export_menu_open = false;
+        cx.notify();
+    }
+
+    fn export_full_backup(&mut self, cx: &mut Context<Self>) {
+        self.export_menu_open = false;
+        cx.emit(TransferRequest::FullBackup);
+        cx.notify();
+    }
+
+    fn export_pack(&mut self, cx: &mut Context<Self>) {
+        self.export_menu_open = false;
+        cx.emit(TransferRequest::Pack);
+        cx.notify();
+    }
+
+    fn export_setup(&mut self, cx: &mut Context<Self>) {
+        self.export_menu_open = false;
+        cx.emit(TransferRequest::Setup);
+        cx.notify();
+    }
+}
+
+impl EventEmitter<NavRequested> for HomeView {}
+
+impl EventEmitter<TransferRequest> for HomeView {}
+
+impl NavigableList for HomeView {
+    fn step_list(&mut self, step: ListStep, cx: &mut Context<Self>) {
+        if self.export_menu_open {
+            return;
+        }
+        let rows = self.cursor_rows(cx);
+        if self.row_keys.step(&rows, None, step).is_some() {
+            cx.notify();
+        }
+    }
+
+    fn activate_list(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.export_menu_open {
+            return;
+        }
+        if let Some(row) = self.row_keys.activation_target(&self.cursor_rows(cx)) {
+            self.go(row.target(), cx);
+        }
+    }
+}
+
+impl Render for HomeView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.row_keys.claim_focus_once(window, cx);
+        let palette = cx.palette();
+        let density = cx.density();
+
+        let stats = self.stats.read(cx);
+        let viewers = stats.viewers_display();
+        let glance = GlanceCounts {
+            actions: stats.actions_display(),
+            commands: stats.commands_display(),
+            fired: stats.triggers_fired_display(),
+            globals: stats.globals_display(),
+        };
+        let tally = self.connections(cx);
+        let warn = tally.warn();
+        let (connected, total) = (tally.connected, tally.total);
+        let connections = tally.connections;
+        let recent = stats.recent(RECENT_EVENT_ROWS);
+        let obs_health = stats.obs_health_snapshot();
+
+        let hero = self.render_hero(&palette, density, cx);
+        let cards = jump_card_specs(
+            viewers,
+            &glance,
+            format!("{connected}/{total}"),
+            warn,
+            &palette,
+        );
+        let jump_cards = self.render_jump_cards(cards, &palette, density, cx);
+        let connections_strip =
+            self.render_connections(connections, connected, total, &palette, density, cx);
+        let recent_card = self.render_recent_events(recent, &palette, density, cx);
+        let glance_card = self.render_glance(glance, &palette, density, cx);
+        let loss_card = event_loss_card(self.event_loss.read(cx), &palette, density, cx);
+
+        let bottom = div()
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .gap(spacing(Spacing::Sm, density))
+            .child(grow_cell(recent_card, RECENT_GROW).min_w(BOTTOM_CARD_MIN_W))
+            .child(grow_cell(glance_card, GLANCE_GROW).min_w(BOTTOM_CARD_MIN_W));
+
+        let content = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(spacing(Spacing::Md, density))
+            .child(hero)
+            .child(jump_cards)
+            .children(
+                obs_health.map(|health| self.render_stream_health(health, &palette, density, cx)),
+            )
+            .child(loss_card)
+            .child(connections_strip)
+            .child(bottom);
+
+        let focus = self.row_keys.focus().clone();
+        let body = navigable_list(div().id("home-scroll"), &focus, cx)
+            .track_scroll(&self.scroll)
+            .reveals_focus_in(&self.scroll)
+            .flex_1()
+            .overflow_y_scroll()
+            .bg(palette.base)
+            .child(
+                div()
+                    .w_full()
+                    .pt(scaled(BODY_PAD_V, density))
+                    .pb(scaled(BODY_PAD_V, density))
+                    .px(scaled(BODY_PAD_H, density))
+                    .child(content),
+            );
+
+        div()
+            .relative()
+            .size_full()
+            .child(page_frame(vec![BreadcrumbCrumb::leaf(tr!("nav_home"))], &palette).body(body))
+            .children(
+                self.transfer
+                    .iter()
+                    .flat_map(|port| port.layers().iter().cloned()),
+            )
+    }
+}
+
+fn jump_card_specs(
+    viewers: String,
+    glance: &GlanceCounts,
+    connections_stat: String,
+    warn: bool,
+    palette: &ForgePalette,
+) -> [JumpCard; 3] {
+    let [to_chat, to_actions, to_integrations] = jump_targets();
+    [
+        JumpCard {
+            id: "home-jump-chat",
+            glyph: Icon::MessageCircle,
+            glyph_color: palette.brand,
+            section: tr!("home_card_audience_section"),
+            title: tr!("home_card_audience_title"),
+            stat: viewers,
+            stat_label: tr!("home_card_audience_stat_label"),
+            hint: tr!("home_card_audience_hint"),
+            warn: false,
+            target: to_chat,
+        },
+        JumpCard {
+            id: "home-jump-actions",
+            glyph: Icon::Bolt,
+            glyph_color: palette.warning,
+            section: tr!("home_card_automation_section"),
+            title: tr!("home_card_automation_title"),
+            stat: glance.actions.clone(),
+            stat_label: tr!(
+                "home_card_automation_stat_label",
+                fired = glance.fired.clone()
+            ),
+            hint: tr!("home_card_automation_hint"),
+            warn: false,
+            target: to_actions,
+        },
+        JumpCard {
+            id: "home-jump-connections",
+            glyph: Icon::Plug,
+            glyph_color: palette.success,
+            section: tr!("home_card_connections_section"),
+            title: tr!("home_card_connections_title"),
+            stat: connections_stat,
+            stat_label: tr!("home_card_connections_stat_label"),
+            hint: tr!("home_card_connections_hint"),
+            warn,
+            target: to_integrations,
+        },
+    ]
+}

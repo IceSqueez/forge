@@ -14,6 +14,12 @@ pub(crate) const UNOFFICIAL_CHAT_NOTICE_SUMMARY: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "unofficial_chat_notice_summary");
 pub(crate) const UNOFFICIAL_CHAT_NOTICE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "unofficial_chat_notice");
+pub(crate) const HYBRID_TRANSPORT_HEADLINE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "hybrid_transport_headline");
+pub(crate) const SIGN_IN_DESCRIPTION: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "sign_in_description");
+pub(crate) const SIGN_IN_CREDENTIALS_MISSING: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "sign_in_credentials_missing");
 pub const STORED_SIGN_IN_UNREADABLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "stored_sign_in_unreadable");
 
@@ -136,6 +142,9 @@ pub const KICK_MESSAGES: MessageCatalog = MessageCatalog {
         KICK_COMMUNITY_NOTE,
         UNOFFICIAL_CHAT_NOTICE_SUMMARY,
         UNOFFICIAL_CHAT_NOTICE,
+        HYBRID_TRANSPORT_HEADLINE,
+        SIGN_IN_DESCRIPTION,
+        SIGN_IN_CREDENTIALS_MISSING,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),

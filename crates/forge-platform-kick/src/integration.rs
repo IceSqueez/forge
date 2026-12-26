@@ -4,11 +4,14 @@ use forge_platform_core::{
     BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
     IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeSegment, NoticeSurface,
-    SignInRoute, TileMark,
+    SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
-use crate::vocabulary::messages::{UNOFFICIAL_CHAT_NOTICE, UNOFFICIAL_CHAT_NOTICE_SUMMARY};
+use crate::vocabulary::messages::{
+    HYBRID_TRANSPORT_HEADLINE, KICK_COMMUNITY_NOTE, SIGN_IN_CREDENTIALS_MISSING,
+    SIGN_IN_DESCRIPTION, UNOFFICIAL_CHAT_NOTICE, UNOFFICIAL_CHAT_NOTICE_SUMMARY,
+};
 
 pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     id: IntegrationId::from_static(crate::vocabulary::INTEGRATION_ID),
@@ -34,13 +37,24 @@ pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "Kick",
         dot_tint: IntegrationTint::PlatformBrand(PlatformId::Kick),
     }),
-    sign_in_texts: None,
-    notices: &[IntegrationNotice {
-        surfaces: &[NoticeSurface::Detail],
-        headline: None,
-        summary: Some(UNOFFICIAL_CHAT_NOTICE_SUMMARY),
-        body: &[NoticeSegment::Text(UNOFFICIAL_CHAT_NOTICE)],
-    }],
+    sign_in_texts: Some(SignInTexts {
+        description: SIGN_IN_DESCRIPTION,
+        credentials_missing: SIGN_IN_CREDENTIALS_MISSING,
+    }),
+    notices: &[
+        IntegrationNotice {
+            surfaces: &[NoticeSurface::Detail],
+            headline: None,
+            summary: Some(UNOFFICIAL_CHAT_NOTICE_SUMMARY),
+            body: &[NoticeSegment::Text(UNOFFICIAL_CHAT_NOTICE)],
+        },
+        IntegrationNotice {
+            surfaces: &[NoticeSurface::SignIn],
+            headline: Some(HYBRID_TRANSPORT_HEADLINE),
+            summary: None,
+            body: &[NoticeSegment::Text(KICK_COMMUNITY_NOTE)],
+        },
+    ],
 };
 
 const MAX_CHAT_MESSAGE_CHARS: usize = 500;

@@ -20,6 +20,26 @@ pub struct ChatPayload {
     pub event_detail: Option<ChatEventDetail>,
     #[serde(default)]
     pub moderation: ModerationMarks,
+    #[serde(default, skip_serializing_if = "AuthorAccount::is_widest")]
+    pub author_account: AuthorAccount,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirrored: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthorAccount {
+    #[default]
+    Streamer,
+    ConnectedBot,
+    PossiblyBot,
+    Other,
+}
+
+impl AuthorAccount {
+    fn is_widest(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +60,8 @@ impl fmt::Debug for ChatPayload {
             .field("is_event", &self.is_event)
             .field("event_detail", &self.event_detail)
             .field("moderation", &self.moderation)
+            .field("author_account", &self.author_account)
+            .field("mirrored", &self.mirrored)
             .finish()
     }
 }

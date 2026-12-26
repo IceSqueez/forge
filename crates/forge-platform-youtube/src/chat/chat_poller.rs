@@ -7,8 +7,8 @@ use forge_platform_core::{PlatformError, ViewerReport};
 use forge_storage::BanLedgerRepo;
 use forge_types::Secret;
 use forge_types::{
-    ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatSegment,
-    ChatViewer, CurrencyCode, ModerationMarks, MoneyAmount, UserBadge, UserRemoval,
+    AuthorAccount, ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload,
+    ChatSegment, ChatViewer, CurrencyCode, ModerationMarks, MoneyAmount, UserBadge, UserRemoval,
 };
 use time::OffsetDateTime;
 use tokio::sync::mpsc::UnboundedSender;

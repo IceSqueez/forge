@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{EventPublisher, EventSource};
+use forge_events::{EventPublisher, EventSource, SendOrigin};
 use forge_platform_core::{ChatSendOutcome, ChatSendTranscript, SenderPreference};
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
@@ -81,14 +81,13 @@ impl ReplyChatRunner {
             message,
             parent_message_id,
         );
-        let outcomes_caused_by =
-            transcript
-                .attempt(sender.fixed_role(), caused_by)
-                .map_or(caused_by, |attempt| {
-                    let attempt_id = attempt.id;
-                    events.publish(attempt);
-                    attempt_id
-                });
+        let outcomes_caused_by = transcript
+            .attempt(SendOrigin::Automation, sender.fixed_role(), caused_by)
+            .map_or(caused_by, |attempt| {
+                let attempt_id = attempt.id;
+                events.publish(attempt);
+                attempt_id
+            });
 
         let delivery = ChatDelivery::Reply {
             text: message,

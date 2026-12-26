@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{EventSource, SenderRole};
+use forge_events::{EventSource, SendOrigin, SenderRole};
 use forge_platform_core::{ChatSendOutcome, ChatSendTranscript, PlatformError};
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
@@ -116,7 +116,7 @@ impl SubActionRunner for SendMessageRunner {
             SenderRole::Streamer
         };
         let outcomes_caused_by = transcript
-            .attempt(Some(sent_as), ctx.parent_event_id)
+            .attempt(SendOrigin::Automation, Some(sent_as), ctx.parent_event_id)
             .map_or(ctx.parent_event_id, |attempt| {
                 let attempt_id = attempt.id;
                 ctx.publisher.publish(attempt);

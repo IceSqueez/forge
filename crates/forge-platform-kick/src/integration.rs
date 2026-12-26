@@ -1,7 +1,10 @@
+use std::time::Duration;
+
 use forge_platform_core::{
-    BanListScope, CatalogLabel, ChatLimits, ConnectionAffordance, ConnectionStripMark,
-    IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationIdentity,
-    IntegrationNotice, IntegrationTint, NoticeSegment, NoticeSurface, SignInRoute, TileMark,
+    BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
+    ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
+    IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeSegment, NoticeSurface,
+    SignInRoute, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
@@ -42,9 +45,12 @@ pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
 
 const MAX_CHAT_MESSAGE_CHARS: usize = 500;
 
+const CHAT_ECHO_BOUND: Duration = Duration::from_secs(105);
+
 pub const KICK_CHAT_LIMITS: ChatLimits = ChatLimits {
     max_message_chars: MAX_CHAT_MESSAGE_CHARS,
     replies_to_messages: false,
     follow_lookup: false,
     ban_list: BanListScope::SeenByForge,
+    echo: ChatEchoBounds::over_gateway(CHAT_ECHO_BOUND),
 };

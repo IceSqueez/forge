@@ -2,6 +2,8 @@ use forge_types::{IntegrationId, MessageCode, PlatformId};
 
 use crate::integration_notice::{IntegrationNotice, NoticeSurface};
 
+use crate::chat_echo_bounds::ChatEchoBounds;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IntegrationCategory {
     key: &'static str,
@@ -157,6 +159,7 @@ pub struct ChatLimits {
     pub replies_to_messages: bool,
     pub follow_lookup: bool,
     pub ban_list: BanListScope,
+    pub echo: ChatEchoBounds,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

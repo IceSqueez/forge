@@ -84,6 +84,8 @@ pub(super) fn text_message_event(
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
 
     let mut payload = serde_json::json!({
@@ -141,6 +143,8 @@ pub(super) fn super_chat_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
 
     let mut payload = serde_json::json!({
@@ -188,6 +192,8 @@ pub(super) fn super_sticker_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
 
     let mut payload = serde_json::json!({
@@ -232,6 +238,8 @@ pub(super) fn new_sponsor_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
 
     let mut payload = serde_json::json!({
@@ -291,6 +299,8 @@ pub(super) fn member_milestone_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
 
     let mut payload = serde_json::json!({
@@ -423,6 +433,8 @@ pub(super) fn membership_gifting_event(
         is_event: true,
         event_detail: None,
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
 
     let mut payload = serde_json::json!({
@@ -467,6 +479,8 @@ pub(super) fn gift_membership_received_event(
         is_event: true,
         event_detail: None,
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     };
 
     let mut payload = serde_json::json!({

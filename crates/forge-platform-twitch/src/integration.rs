@@ -1,8 +1,10 @@
 use crate::vocabulary::PLATFORM_ID;
+use std::time::Duration;
+
 use forge_platform_core::{
-    BanListScope, CatalogLabel, ChatLimits, ConnectionAffordance, ConnectionStripMark,
-    IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationIdentity,
-    IntegrationTint, SignInRoute, TileMark,
+    BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
+    ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
+    IntegrationIdentity, IntegrationTint, SignInRoute, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
@@ -34,9 +36,12 @@ pub const TWITCH_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     notices: &[],
 };
 
+const CHAT_ECHO_BOUND: Duration = Duration::from_secs(30);
+
 pub const TWITCH_CHAT_LIMITS: ChatLimits = ChatLimits {
     max_message_chars: crate::chat::MAX_MESSAGE_LEN,
     replies_to_messages: true,
     follow_lookup: true,
     ban_list: BanListScope::WholeChannel,
+    echo: ChatEchoBounds::over_gateway(CHAT_ECHO_BOUND),
 };

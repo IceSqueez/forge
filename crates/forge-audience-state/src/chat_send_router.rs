@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use forge_events::{
-    ChatSendFailed, ChatSendRequest, Event, EventSource, EventsError, FailedDelivery, TypedEvent,
+    ChatSendFailed, ChatSendRequest, Event, EventSource, EventsError, FailedDelivery, SendOrigin,
+    TypedEvent,
 };
 use forge_platform_core::{ChatPlatform, ChatSendTranscript, PlatformError, SenderPreference};
 use forge_types::{EventId, PlatformId, requested_chat_target};
@@ -160,7 +161,13 @@ fn spawn_chat_send_worker(
             } = request;
             let transcript = route.transcript(&message, &intent);
             let pending = automated
-                .then(|| transcript.correlated_attempt(sender.fixed_role(), caused_by))
+                .then(|| {
+                    transcript.correlated_attempt(
+                        SendOrigin::Automation,
+                        sender.fixed_role(),
+                        caused_by,
+                    )
+                })
                 .flatten()
                 .map(|attempt| {
                     bus.publish(attempt);

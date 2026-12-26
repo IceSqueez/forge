@@ -1,5 +1,6 @@
 mod bus;
 mod channel;
+mod chat_receive;
 mod chat_send;
 mod connection;
 mod donation;
@@ -24,9 +25,10 @@ pub use channel::{
     Delivery, EventChannel, EventObserver, EventSubscription, LagRecorder,
     PLATFORM_EVENT_CHANNEL_CAPACITY,
 };
+pub use chat_receive::{ChatReceiveHealth, ChatReceiveHealthChanged};
 pub use chat_send::{
     ActingSender, ChatSendAttempt, ChatSendFailed, ChatSendRequest, ChatSent,
-    CorrelatedChatSendAttempt, FailedDelivery, SENT_AS_FIELD, SenderRole, WhisperSent,
+    CorrelatedChatSendAttempt, FailedDelivery, SENT_AS_FIELD, SendOrigin, SenderRole, WhisperSent,
 };
 pub use connection::{ConnectionState, PlatformConnectionChanged};
 pub use donation::{DONATION_PROVIDER_CONFIG_KEY, DONATION_RECEIVED_KIND, DonationReceived};

@@ -1,4 +1,6 @@
-use forge_types::{ChatEventDetail, ChatPayload, ChatSegment, ModerationMarks, UserBadge};
+use forge_types::{
+    AuthorAccount, ChatEventDetail, ChatPayload, ChatSegment, ModerationMarks, UserBadge,
+};
 
 const ANONYMOUS_AUTHOR: &str = "anonymous";
 
@@ -130,6 +132,8 @@ pub(crate) fn build_chat_message_chat_payload(event_data: &serde_json::Value) ->
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     }
 }
 
@@ -163,6 +167,8 @@ pub(crate) fn build_subscribe_chat_payload(
             message: None,
         }),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     }
 }
 
@@ -216,6 +222,8 @@ pub(crate) fn build_resubscribe_chat_payload(
             message: sub_message,
         }),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     }
 }
 
@@ -257,6 +265,8 @@ pub(crate) fn build_gift_sub_chat_payload(
             message: None,
         }),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     }
 }
 
@@ -302,6 +312,8 @@ pub(crate) fn build_cheer_chat_payload(
         is_event: true,
         event_detail: Some(ChatEventDetail::Cheer { bits, message }),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     }
 }
 
@@ -333,6 +345,8 @@ pub(crate) fn build_raid_chat_payload(
         is_event: true,
         event_detail: Some(ChatEventDetail::Raid { viewer_count }),
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     }
 }
 

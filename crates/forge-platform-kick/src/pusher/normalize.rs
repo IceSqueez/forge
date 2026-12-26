@@ -1,7 +1,7 @@
 use forge_platform_core::{RestrictionChange, RestrictionTerm};
 use forge_types::{
-    ChatModerationAction, ChatPayload, ChatSegment, ChatViewer, ModerationMarks, UserBadge,
-    UserRemoval,
+    AuthorAccount, ChatModerationAction, ChatPayload, ChatSegment, ChatViewer, ModerationMarks,
+    UserBadge, UserRemoval,
 };
 use serde_json::Value;
 use tracing::debug;
@@ -103,6 +103,8 @@ pub(crate) fn chat_message_chat_payload(raw: &Value) -> ChatPayload {
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
+        author_account: AuthorAccount::default(),
+        mirrored: false,
     }
 }
 

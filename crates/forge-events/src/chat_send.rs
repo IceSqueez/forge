@@ -50,6 +50,22 @@ pub struct ChatSendAttempt {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_as: Option<SenderRole>,
+    #[serde(default, skip_serializing_if = "SendOrigin::is_automation")]
+    pub origin: SendOrigin,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendOrigin {
+    Operator,
+    #[default]
+    Automation,
+}
+
+impl SendOrigin {
+    fn is_automation(&self) -> bool {
+        *self == Self::Automation
+    }
 }
 
 impl TypedEvent for ChatSendAttempt {

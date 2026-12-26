@@ -1,6 +1,6 @@
 use forge_events::{
     ChatSendAttempt, ChatSendFailed, ChatSent, CorrelatedChatSendAttempt, Event, EventSource,
-    SenderRole, TypedEvent, WhisperSent,
+    SendOrigin, SenderRole, TypedEvent, WhisperSent,
 };
 use forge_types::EventId;
 
@@ -68,21 +68,27 @@ impl ChatSendTranscript {
         }
     }
 
-    pub fn attempt(&self, sent_as: Option<SenderRole>, caused_by: EventId) -> Option<Event> {
+    pub fn attempt(
+        &self,
+        origin: SendOrigin,
+        sent_as: Option<SenderRole>,
+        caused_by: EventId,
+    ) -> Option<Event> {
         self.posts_to_chat().then(|| {
-            self.attempt_payload(sent_as)
+            self.attempt_payload(origin, sent_as)
                 .into_event(self.source, Some(caused_by))
         })
     }
 
     pub fn correlated_attempt(
         &self,
+        origin: SendOrigin,
         sent_as: Option<SenderRole>,
         outcomes_caused_by: EventId,
     ) -> Option<Event> {
         self.posts_to_chat().then(|| {
             CorrelatedChatSendAttempt {
-                attempt: self.attempt_payload(sent_as),
+                attempt: self.attempt_payload(origin, sent_as),
                 outcomes_caused_by: Some(outcomes_caused_by),
             }
             .into_event(self.source, Some(outcomes_caused_by))
@@ -115,11 +121,12 @@ impl ChatSendTranscript {
         }
     }
 
-    fn attempt_payload(&self, sent_as: Option<SenderRole>) -> ChatSendAttempt {
+    fn attempt_payload(&self, origin: SendOrigin, sent_as: Option<SenderRole>) -> ChatSendAttempt {
         ChatSendAttempt {
             channel: self.channel.clone(),
             message: self.message.clone(),
             sent_as,
+            origin,
         }
     }
 

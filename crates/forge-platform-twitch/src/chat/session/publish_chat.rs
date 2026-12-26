@@ -48,6 +48,9 @@ impl ChatSession {
             .as_ref()
             .and_then(|bot| bot.connected_user_id())
             .is_some_and(|bot_user_id| bot_user_id == user_id);
+        if is_connected_bot {
+            chat_payload.author_account = AuthorAccount::ConnectedBot;
+        }
         let viewer = ChatViewer::new(user_id.clone(), user_login.clone());
         let reply = event_data
             .get("reply")

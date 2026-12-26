@@ -5,7 +5,6 @@ mod integrations;
 mod preferences;
 #[cfg(test)]
 mod test_support;
-mod tools;
 
 use std::cell::Cell;
 use std::rc::Rc;

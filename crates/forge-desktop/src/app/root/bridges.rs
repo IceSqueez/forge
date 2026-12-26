@@ -1,8 +1,8 @@
 use super::*;
-use crate::tools::overlay_speech_failure::report_overlay_speech_failure;
 use forge_audience_screens::StreamHealthReading;
 use forge_audience_screens::erased_platform;
 use forge_audio_screens::report_clip_playback_event;
+use forge_overlay_designer::report_overlay_speech_failure;
 
 pub(super) fn mirror_connections_into_home(
     platforms: &Entity<PlatformConnectivity>,

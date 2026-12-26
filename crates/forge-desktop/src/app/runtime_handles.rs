@@ -19,8 +19,7 @@ pub(crate) struct RuntimeHandles {
     pub(crate) anonymous_donor: forge_types::Shared<String>,
     pub(crate) date_names: DateNamesHandle,
     pub(crate) credentials_key_loss: Option<CredentialsKeyLoss>,
-    pub(crate) overlay_build_failure:
-        Option<crate::tools::overlay_build_failure::OverlayBuildFailure>,
+    pub(crate) overlay_build_failure: Option<forge_overlay_designer::OverlayBuildFailure>,
     pub(crate) boot_warnings: forge_host::boot_warnings::BootWarnings,
     pub(crate) server_unavailable: Option<forge_ui_base::RepoFailure>,
     pub(crate) stay_awake: forge_ui_base::StayAwakeSetting,

@@ -9,7 +9,7 @@ use forge_components::{
 use forge_server::ServerSettings;
 use gpui::{ClickEvent, Context, div};
 
-use crate::tools::overlay_build_failure::OverlayBuildFailure;
+use forge_overlay_designer::OverlayBuildFailure;
 use forge_ui_base::RepoFailure;
 
 impl SettingsWebSocketView {

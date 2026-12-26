@@ -2801,6 +2801,7 @@ dependencies = [
  "forge-obs",
  "forge-overlay",
  "forge-overlay-delivery",
+ "forge-overlay-designer",
  "forge-platform-core",
  "forge-platform-kick",
  "forge-platform-twitch",
@@ -3323,6 +3324,44 @@ dependencies = [
  "tokio",
  "tracing",
  "ulid",
+]
+
+[[package]]
+name = "forge-overlay-designer"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audio",
+ "forge-bus",
+ "forge-components",
+ "forge-engine",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-integration-lifecycle",
+ "forge-integration-presence",
+ "forge-net",
+ "forge-overlay",
+ "forge-overlay-delivery",
+ "forge-registry",
+ "forge-run-kit",
+ "forge-server",
+ "forge-server-console",
+ "forge-soundboard",
+ "forge-speak-queue",
+ "forge-speech-dispatch",
+ "forge-speech-types",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

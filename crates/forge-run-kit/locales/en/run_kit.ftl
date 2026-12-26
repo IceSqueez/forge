@@ -52,3 +52,4 @@ action_editor_test_run_toast_stopped = Test of "{ $name }" was stopped
 action_editor_test_run_toast_notstarted = Test of "{ $name }" did not start
 action_editor_test_run_again = Run again
 action_editor_test_run_close = Close
+action_editor_test_failed = Test trigger failed: { $error }

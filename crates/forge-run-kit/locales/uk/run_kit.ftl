@@ -52,3 +52,4 @@ action_editor_test_run_toast_stopped = Тест «{ $name }» зупинено
 action_editor_test_run_toast_notstarted = Тест «{ $name }» не запустився
 action_editor_test_run_again = Запустити знову
 action_editor_test_run_close = Закрити
+action_editor_test_failed = Не вдалося запустити тестовий тригер: { $error }

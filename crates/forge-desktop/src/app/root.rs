@@ -30,7 +30,6 @@ use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{
     TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
 };
-use crate::tools::overlay_build_failure::OverlayBuildFailure;
 use forge_audience_screens::ChatFeedBridge;
 use forge_audience_screens::EventCategories;
 use forge_audience_screens::EventLog;
@@ -51,6 +50,7 @@ use forge_integration_presence::IntegrationLifecycle;
 use forge_maintenance::ProblemReport;
 use forge_maintenance::read_window_facts;
 use forge_maintenance::{GithubArtifactDownloader, UpdateFlow};
+use forge_overlay_designer::OverlayBuildFailure;
 use forge_speak_queue::{SpeakError, SpeakEventStream};
 use forge_storage::DEFAULT_CHAT_HISTORY_DISPLAY_LIMIT;
 use forge_ui_base::AwakeState;

@@ -68,6 +68,7 @@ forge-audio-screens = { path = "../forge-audio-screens" }
 forge-triggers = { path = "../forge-triggers" }
 forge-actions = { path = "../forge-actions" }
 forge-audience-screens = { path = "../forge-audience-screens" }
+forge-overlay-designer = { path = "../forge-overlay-designer" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }
@@ -105,6 +106,7 @@ forge-maintenance = { path = "../forge-maintenance", features = ["test-support"]
 forge-audio-screens = { path = "../forge-audio-screens", features = ["test-support"] }
 forge-triggers = { path = "../forge-triggers", features = ["test-support"] }
 forge-audience-screens = { path = "../forge-audience-screens", features = ["test-support"] }
+forge-overlay-designer = { path = "../forge-overlay-designer", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

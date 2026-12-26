@@ -27,7 +27,7 @@ const APP_CATALOGS: &[MessageCatalog] = &[
     forge_ui_base::REPO_MESSAGES,
     forge_run_kit::SCRIPT_MESSAGES,
     forge_server_console::SERVER_CONSOLE_MESSAGES,
-    crate::tools::overlays_screen::delivery_failure::OVERLAY_DESIGNER_MESSAGES,
+    forge_overlay_designer::OVERLAY_DESIGNER_MESSAGES,
 ];
 
 fn namespace_owning_catalogs() -> Vec<MessageCatalog> {

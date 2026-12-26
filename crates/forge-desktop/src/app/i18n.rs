@@ -35,6 +35,7 @@ pub(crate) fn app_catalogs(lang: Language) -> Vec<&'static str> {
         forge_triggers::locale_fragment(lang),
         forge_actions::locale_fragment(lang),
         forge_audience_screens::locale_fragment(lang),
+        forge_overlay_designer::locale_fragment(lang),
     ]
     .into_iter()
     .chain(crate::app::message_catalogs::fragments(lang))

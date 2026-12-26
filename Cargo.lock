@@ -3700,6 +3700,7 @@ dependencies = [
  "forge-server",
  "forge-server-console",
  "forge-soundboard",
+ "forge-speak-queue",
  "forge-speech-types",
  "forge-storage",
  "forge-transfer",

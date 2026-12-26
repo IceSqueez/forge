@@ -2,11 +2,11 @@ use forge_types::RecoverMutex;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::SpeakQueueHandle;
 use forge_audio::{DeviceId, VoiceGateConfig, VoiceGateMonitor, VoiceGateState, VoiceGateWatch};
-use forge_speak_queue::SpeakQueueHandle;
 use forge_storage::VoiceGateSettings;
 
-pub(crate) fn config_from_settings(settings: &VoiceGateSettings) -> VoiceGateConfig {
+pub fn config_from_settings(settings: &VoiceGateSettings) -> VoiceGateConfig {
     VoiceGateConfig {
         device: settings.input_device_id.clone().map(DeviceId::new),
         threshold: settings.threshold,

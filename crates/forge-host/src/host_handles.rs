@@ -17,6 +17,7 @@ use forge_overlay_delivery::{
 };
 use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_server::ServerHandle;
+use forge_speak_queue::VoiceGateOwner;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use forge_types::Shared;
 
@@ -27,7 +28,6 @@ use crate::integration_sign_out::IntegrationSignOut;
 use crate::integrations::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
 use crate::server_boot::ServerUnavailable;
 use crate::stop::OrderedStop;
-use crate::voice_gate::VoiceGateOwner;
 
 pub struct CoreHandles {
     pub bus: Arc<EventBus>,

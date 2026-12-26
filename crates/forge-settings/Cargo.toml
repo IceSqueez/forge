@@ -28,6 +28,7 @@ forge-overlay-designer = { path = "../forge-overlay-designer" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }
 forge-server-console = { path = "../forge-server-console" }
+forge-speak-queue = { path = "../forge-speak-queue" }
 forge-speech-types = { path = "../forge-speech-types" }
 forge-storage = { path = "../forge-storage" }
 forge-transfer = { path = "../forge-transfer" }

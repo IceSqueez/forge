@@ -20,7 +20,7 @@ use crate::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
 };
-use forge_host::voice_gate::VoiceGateOwner;
+use forge_speak_queue::VoiceGateOwner;
 use forge_ui_base::PresenceGate;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::{ErrorSink, Loadable};

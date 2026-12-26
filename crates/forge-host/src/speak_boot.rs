@@ -24,7 +24,7 @@ use crate::boot_warnings::{BootWarning, BootWarnings};
 use crate::cloud_tts_boot::register_cloud_engines;
 use crate::routed_sink::RoutedSink;
 use crate::speak_bridge::SpeakBridge;
-use crate::voice_gate::{VoiceGateOwner, config_from_settings};
+use forge_speak_queue::{VoiceGateOwner, config_from_settings};
 
 pub enum TtsEngineAdmission {
     Unprobed,

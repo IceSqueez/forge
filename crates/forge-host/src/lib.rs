@@ -33,4 +33,3 @@ pub mod speak_bridge;
 pub mod stop;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
-pub mod voice_gate;

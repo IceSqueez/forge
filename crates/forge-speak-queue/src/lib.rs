@@ -6,6 +6,7 @@ mod filters;
 mod queues;
 pub mod vocabulary;
 mod voice;
+mod voice_gate;
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
@@ -28,6 +29,7 @@ use forge_tts_core::{RegisteredEngine, TtsEngineFactory, TtsRegistry};
 use forge_tts_pipeline::EmoteTokenSet;
 use forge_types::{MessageRef, Shared};
 pub use voice::{AliasKey, ResolveResult, VoiceAliasResolver, VoiceSkip};
+pub use voice_gate::{VoiceGateOwner, config_from_settings};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RequestId(pub String);

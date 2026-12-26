@@ -14,7 +14,6 @@ workspace = true
 forge-types = { path = "../forge-types" }
 forge-events = { path = "../forge-events" }
 forge-bus = { path = "../forge-bus" }
-forge-audience-state = { path = "../forge-audience-state" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-engine = { path = "../forge-engine" }
 forge-registry = { path = "../forge-registry" }
@@ -36,6 +35,7 @@ time = { workspace = true }
 [dev-dependencies]
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
+forge-audience-state = { path = "../forge-audience-state" }
 regex = { workspace = true }
 serde_json = { workspace = true }
 forge-engine = { path = "../forge-engine", features = ["test-support"] }

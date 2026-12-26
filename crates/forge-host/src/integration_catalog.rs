@@ -51,6 +51,20 @@ pub const fn chat_limits(platform: PlatformId) -> ChatLimits {
     }
 }
 
+pub const fn event_relay_consumer(platform: PlatformId) -> &'static str {
+    match platform {
+        PlatformId::Twitch => "twitch_event_relay",
+        PlatformId::YouTube => "youtube_event_relay",
+        PlatformId::Kick => "kick_event_relay",
+    }
+}
+
+pub fn event_relay_platform(consumer: &str) -> Option<PlatformId> {
+    PlatformId::ALL
+        .into_iter()
+        .find(|platform| event_relay_consumer(*platform) == consumer)
+}
+
 pub const fn loopback_authorize_endpoint(platform: PlatformId) -> &'static str {
     match platform {
         PlatformId::YouTube => forge_platform_youtube::GOOGLE_AUTHORIZE_ENDPOINT,

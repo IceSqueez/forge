@@ -20,6 +20,7 @@ use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 use futures_util::future::BoxFuture;
 use tokio::sync::mpsc;
 
+use crate::integration_catalog::event_relay_consumer;
 use crate::integration_sign_out::SignOutRoute;
 use crate::integration_start_errors::{
     hotkey_start_error, kick_start_error, midi_start_error, twitch_start_error, youtube_start_error,
@@ -35,10 +36,6 @@ use crate::platform_identities::OAuthClientIdentity;
 use forge_hotkey::HotkeyReconciler;
 use forge_hotkey::bound_hotkey_combos;
 use forge_hotkey::clip_bindings_of;
-
-pub const TWITCH_EVENT_RELAY: &str = "twitch_event_relay";
-pub const YOUTUBE_EVENT_RELAY: &str = "youtube_event_relay";
-pub const KICK_EVENT_RELAY: &str = "kick_event_relay";
 
 const CONNECT_GUARD: Duration = Duration::from_secs(5);
 const KICK_POLLER_QUEUE_CAPACITY: usize = 256;
@@ -152,7 +149,7 @@ impl IntegrationFactory<BuiltinObject> for TwitchFactory {
             publisher(&self.bus),
             chat_platform
                 .events()
-                .recording_lag(self.bus.relay_lag(TWITCH_EVENT_RELAY)),
+                .recording_lag(self.bus.relay_lag(event_relay_consumer(PlatformId::Twitch))),
             "twitch",
         );
         let mut tasks = spawn_chat_send_router(
@@ -276,9 +273,10 @@ impl IntegrationFactory<BuiltinObject> for YouTubeFactory {
 
         let relay = EventRelay::spawn(
             publisher(&self.bus),
-            chat_platform
-                .events()
-                .recording_lag(self.bus.relay_lag(YOUTUBE_EVENT_RELAY)),
+            chat_platform.events().recording_lag(
+                self.bus
+                    .relay_lag(event_relay_consumer(PlatformId::YouTube)),
+            ),
             "youtube",
         );
         let mut tasks = TaskGroup::default();
@@ -493,7 +491,7 @@ impl IntegrationFactory<BuiltinObject> for KickFactory {
             Arc::clone(&bus),
             chat_platform
                 .events()
-                .recording_lag(self.bus.relay_lag(KICK_EVENT_RELAY)),
+                .recording_lag(self.bus.relay_lag(event_relay_consumer(PlatformId::Kick))),
             "kick",
         );
         tasks.track(spawn_connect(chat_platform, "kick"));

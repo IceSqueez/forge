@@ -2,10 +2,9 @@ use forge_audience_state::{CHAT_HISTORY, FOLLOW_KNOWLEDGE, VIEWER_TRACKER};
 use forge_bus::{ConsumerLoss, DeliveryTier, EVENT_LOG, EVENT_TRAIL, LossCount, UNNAMED_OBSERVER};
 use forge_components::tr;
 use forge_engine::{RUN_HISTORY, TRIGGER_EVALUATOR};
-use forge_host::integration_factories::{
-    KICK_EVENT_RELAY, TWITCH_EVENT_RELAY, YOUTUBE_EVENT_RELAY,
-};
+use forge_host::integration_catalog::event_relay_platform;
 use forge_overlay_delivery::{LATEST_OVERLAYS, LATEST_VALUES};
+use forge_ui_base::platform_display_name;
 
 use crate::chat_feed_bridge::UI_CHAT_FEED;
 
@@ -81,6 +80,12 @@ impl EventLoss {
 }
 
 pub fn consumer_label(consumer: &str) -> String {
+    if let Some(platform) = event_relay_platform(consumer) {
+        return tr!(
+            "event_loss_consumer_platform_event_relay",
+            platform = platform_display_name(platform)
+        );
+    }
     match consumer {
         TRIGGER_EVALUATOR => tr!("event_loss_consumer_trigger_evaluator"),
         EVENT_LOG => tr!("event_loss_consumer_event_log"),
@@ -95,9 +100,6 @@ pub fn consumer_label(consumer: &str) -> String {
         UI_EVENTS => tr!("event_loss_consumer_ui_events"),
         UI_CHAT_FEED => tr!("event_loss_consumer_ui_chat_feed"),
         UI_CHAT_DISPLAY => tr!("event_loss_consumer_ui_chat_display"),
-        TWITCH_EVENT_RELAY => tr!("event_loss_consumer_twitch_event_relay"),
-        YOUTUBE_EVENT_RELAY => tr!("event_loss_consumer_youtube_event_relay"),
-        KICK_EVENT_RELAY => tr!("event_loss_consumer_kick_event_relay"),
         other => other.replace('_', " "),
     }
 }
@@ -145,9 +147,7 @@ mod tests {
 
     use forge_audience_state::{CHAT_HISTORY, FOLLOW_KNOWLEDGE};
     use forge_bus::{EVENT_TRAIL, UNNAMED_OBSERVER};
-    use forge_host::integration_factories::{
-        KICK_EVENT_RELAY, TWITCH_EVENT_RELAY, YOUTUBE_EVENT_RELAY,
-    };
+    use forge_host::integration_catalog::event_relay_consumer;
     use forge_overlay_delivery::{LATEST_OVERLAYS, LATEST_VALUES};
 
     use super::{EventLoss, UI_CHAT_DISPLAY, UI_CHAT_FEED, UI_EVENTS, breakdown, consumer_label};
@@ -327,9 +327,9 @@ mod tests {
             UI_EVENTS,
             UI_CHAT_FEED,
             UI_CHAT_DISPLAY,
-            TWITCH_EVENT_RELAY,
-            YOUTUBE_EVENT_RELAY,
-            KICK_EVENT_RELAY,
+            event_relay_consumer(forge_types::PlatformId::Twitch),
+            event_relay_consumer(forge_types::PlatformId::YouTube),
+            event_relay_consumer(forge_types::PlatformId::Kick),
         ];
         for language in [forge_storage::Language::En, forge_storage::Language::Uk] {
             crate::test_support::install_language(language);

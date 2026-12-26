@@ -655,7 +655,7 @@ pub(crate) fn spawn_connect(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::integration_factories::TWITCH_EVENT_RELAY;
+    use crate::integration_catalog::event_relay_consumer;
     use crate::test_support::{every_registry_entry, yield_until};
     use forge_events::{ConnectionState, Event, EventChannel, EventSource};
     use forge_types::MessageCode;
@@ -1021,7 +1021,7 @@ mod tests {
         let platform = EventChannel::new(CAPACITY);
         let events = platform
             .subscribe()
-            .recording_lag(bus.relay_lag(TWITCH_EVENT_RELAY));
+            .recording_lag(bus.relay_lag(event_relay_consumer(PlatformId::Twitch)));
         for index in 0..SENT {
             platform.publish(Event::new(
                 EventSource::Core,
@@ -1047,7 +1047,7 @@ mod tests {
         let skipped = bus
             .loss_report()
             .into_iter()
-            .find(|entry| entry.consumer == TWITCH_EVENT_RELAY)
+            .find(|entry| entry.consumer == event_relay_consumer(PlatformId::Twitch))
             .map(|entry| entry.loss.skipped);
         assert_eq!(skipped, Some((SENT - CAPACITY) as u64));
         for index in (SENT - CAPACITY)..SENT {

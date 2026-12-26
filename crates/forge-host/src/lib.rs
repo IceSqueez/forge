@@ -9,7 +9,7 @@ pub mod donation_services;
 pub mod host;
 pub mod host_handles;
 pub mod integration_catalog;
-pub mod integration_factories;
+mod integration_factories;
 pub mod integration_sign_out;
 mod integration_start_errors;
 pub mod integrations;

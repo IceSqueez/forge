@@ -455,6 +455,18 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_send_summary_is_the_platform_reason() {
+        let failed = ChatSendFailed {
+            channel: "kick".to_owned(),
+            error: "slow mode".to_owned(),
+            delivery: forge_events::FailedDelivery::Unconfirmed,
+        }
+        .into_event(EventSource::Kick, None);
+
+        assert_eq!(summary(&failed), "slow mode");
+    }
+
+    #[test]
     fn action_done_summary_is_the_wire_outcome_word() {
         for (outcome, expected) in [
             (RunOutcome::Success, "success"),

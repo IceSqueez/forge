@@ -567,6 +567,35 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_takes_its_delivery_class_from_the_delivery_field_not_the_cause_text() {
+        let request = EventId::new();
+        for (error, delivery, expected) in [
+            (
+                "timed out waiting for confirmation",
+                "not_delivered",
+                DeliveryResult::NotDelivered("timed out waiting for confirmation".to_owned()),
+            ),
+            (
+                "banned from chat",
+                "unconfirmed",
+                DeliveryResult::Unconfirmed,
+            ),
+        ] {
+            let event = answer(
+                ChatSendFailed::KIND,
+                serde_json::json!({ "channel": "kick", "error": error, "delivery": delivery }),
+                request,
+            );
+
+            assert_eq!(
+                delivery_response(&event, &[request]),
+                Some((K, expected)),
+                "{error:?} marked {delivery}"
+            );
+        }
+    }
+
+    #[test]
     fn record_keeps_the_first_answer_per_recipient() {
         let mut report = SendReport::unanswered("hi".to_owned(), &[T]);
 

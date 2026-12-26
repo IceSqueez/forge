@@ -330,7 +330,7 @@ mod tests {
     use crate::home_stats::HomeStats;
     use crate::test_support::{install_presentation, pump, runtime};
     use forge_components::Toasts;
-    use forge_events::{ChatSendRequest, ChatSent, TypedEvent};
+    use forge_events::{ChatSendFailed, ChatSendRequest, ChatSent, FailedDelivery, TypedEvent};
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
     use forge_integration_presence::BotPresence;
     use forge_integration_presence::IntegrationLifecycle;
@@ -457,74 +457,160 @@ mod tests {
         assert_eq!(in_flight.as_deref(), Some("first"));
     }
 
+    fn notices(vcx: &mut VisualTestContext) -> Vec<(ToastKind, String)> {
+        vcx.update(|_window, cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| (toast.kind, toast.message.to_string()))
+                .collect()
+        })
+    }
+
+    fn apply(composer: &Entity<ChatComposer>, vcx: &mut VisualTestContext, report: SendReport) {
+        vcx.update(|_window, cx| {
+            composer.update(cx, |composer, cx| composer.apply_report(report, cx));
+        });
+    }
+
+    fn report(results: Vec<(PlatformId, DeliveryResult)>) -> SendReport {
+        SendReport {
+            message: "hello".to_owned(),
+            results,
+        }
+    }
+
+    fn not_delivered(reason: &str) -> DeliveryResult {
+        DeliveryResult::NotDelivered(reason.to_owned())
+    }
+
     #[gpui::test]
-    fn the_report_clears_the_field_only_when_delivered_and_the_text_is_unchanged(
-        cx: &mut TestAppContext,
-    ) {
-        for (typed, result, cleared) in [
-            ("hello ", DeliveryResult::Delivered, true),
-            ("hello again", DeliveryResult::Delivered, false),
-            (
-                "hello",
-                DeliveryResult::NotDelivered("banned".to_owned()),
-                false,
-            ),
-            ("hello", DeliveryResult::NoResponse, false),
+    fn the_field_clears_only_when_some_platform_confirmed_delivery(cx: &mut TestAppContext) {
+        use DeliveryResult::{Delivered, NoResponse, Unconfirmed};
+        const T: PlatformId = PlatformId::Twitch;
+        const K: PlatformId = PlatformId::Kick;
+        for (results, cleared) in [
+            (vec![(T, Delivered)], true),
+            (vec![(T, not_delivered("banned"))], false),
+            (vec![(T, Unconfirmed)], false),
+            (vec![(T, NoResponse)], false),
+            (vec![(T, Delivered), (K, not_delivered("banned"))], true),
+            (vec![(T, Unconfirmed), (K, Delivered)], true),
+            (vec![(T, Unconfirmed), (K, not_delivered("banned"))], false),
+            (vec![(T, NoResponse), (K, Unconfirmed)], false),
         ] {
             let rt = runtime();
-            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-            type_text(&composer, vcx, typed);
-            let report = SendReport {
-                message: "hello".to_owned(),
-                results: vec![(PlatformId::Twitch, result.clone())],
-            };
+            let (composer, vcx) = mount(cx, &rt, &[T.integration_id(), K.integration_id()]);
+            type_text(&composer, vcx, "hello");
 
-            vcx.update(|_window, cx| {
-                composer.update(cx, |composer, cx| composer.apply_report(report, cx));
-            });
+            apply(&composer, vcx, report(results.clone()));
 
-            let expected = if cleared { "" } else { typed };
-            assert_eq!(
-                field(&composer, vcx),
-                expected,
-                "typed {typed:?}, {result:?}"
-            );
+            let expected = if cleared { "" } else { "hello" };
+            assert_eq!(field(&composer, vcx), expected, "{results:?}");
         }
     }
 
     #[gpui::test]
-    fn an_undelivered_report_toasts_once_per_problem_platform(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(
-            cx,
-            &rt,
-            &[
-                PlatformId::Twitch.integration_id(),
-                PlatformId::Kick.integration_id(),
-            ],
-        );
-        let report = SendReport {
-            message: "hello".to_owned(),
-            results: vec![
-                (PlatformId::Twitch, DeliveryResult::Delivered),
-                (
-                    PlatformId::Kick,
-                    DeliveryResult::NotDelivered("banned".to_owned()),
-                ),
-            ],
-        };
+    fn a_delivered_report_clears_the_field_only_while_it_still_holds_the_sent_text(
+        cx: &mut TestAppContext,
+    ) {
+        for (typed, expected) in [("hello ", ""), ("hello again", "hello again")] {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            type_text(&composer, vcx, typed);
 
-        vcx.update(|_window, cx| {
-            composer.update(cx, |composer, cx| composer.apply_report(report, cx));
-        });
+            apply(
+                &composer,
+                vcx,
+                report(vec![(PlatformId::Twitch, DeliveryResult::Delivered)]),
+            );
+
+            assert_eq!(field(&composer, vcx), expected, "typed {typed:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn each_undelivered_platform_gets_the_notice_of_its_delivery_class(cx: &mut TestAppContext) {
+        let kick = platform_display_name(PlatformId::Kick);
+        let unconfirmed = (
+            ToastKind::Warn,
+            tr!("chat_send_unconfirmed", platform = kick),
+        );
+        for (result, expected) in [
+            (
+                not_delivered("banned"),
+                (
+                    ToastKind::Error,
+                    tr!(
+                        "chat_send_not_delivered",
+                        platform = kick,
+                        error = "banned".to_owned()
+                    ),
+                ),
+            ),
+            (DeliveryResult::Unconfirmed, unconfirmed.clone()),
+            (DeliveryResult::NoResponse, unconfirmed.clone()),
+        ] {
+            let rt = runtime();
+            let (composer, vcx) = mount(
+                cx,
+                &rt,
+                &[
+                    PlatformId::Twitch.integration_id(),
+                    PlatformId::Kick.integration_id(),
+                ],
+            );
+
+            apply(
+                &composer,
+                vcx,
+                report(vec![
+                    (PlatformId::Twitch, DeliveryResult::Delivered),
+                    (PlatformId::Kick, result.clone()),
+                ]),
+            );
+
+            assert_eq!(notices(vcx), vec![expected], "{result:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_failure_marked_unconfirmed_warns_whatever_its_cause_text_says(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+        let bus = connected_bus(&composer, vcx);
+        let mut observer = bus.subscribe();
+        type_text(&composer, vcx, "hello");
+
+        send(&composer, vcx, "hello");
+        pump(&rt);
+        let request = observer
+            .try_recv()
+            .unwrap()
+            .expect("a send request on the bus");
+        bus.publish(
+            ChatSendFailed {
+                channel: "twitch".to_owned(),
+                error: "rejected: banned from chat".to_owned(),
+                delivery: FailedDelivery::Unconfirmed,
+            }
+            .into_event(EventSource::Twitch, Some(request.id)),
+        );
+        pump(&rt);
+        vcx.run_until_parked();
 
         assert_eq!(
-            error_toasts(vcx),
-            vec![tr!(
-                "chat_send_not_delivered",
-                platform = platform_display_name(PlatformId::Kick),
-                error = "banned".to_owned()
-            )]
+            (notices(vcx), field(&composer, vcx)),
+            (
+                vec![(
+                    ToastKind::Warn,
+                    tr!(
+                        "chat_send_unconfirmed",
+                        platform = platform_display_name(PlatformId::Twitch)
+                    )
+                )],
+                "hello".to_owned()
+            )
         );
     }
 

@@ -1342,6 +1342,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_failed_send_row_tags_its_delivery_class() {
+        for (delivery, expected) in [
+            ("not_delivered", "not sent"),
+            ("unconfirmed", "may have been sent"),
+        ] {
+            let tag = send_outcome(
+                "chat.send.failed",
+                serde_json::json!({ "channel": "kick", "error": "slow mode", "delivery": delivery }),
+            );
+
+            assert_eq!(tag, Some(expected.into()), "{delivery}");
+        }
+    }
+
     fn logged(id: &str) -> EventItem {
         item(id)
     }

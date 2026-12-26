@@ -1,5 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -104,7 +103,9 @@ async fn back_to_back_lines_of_one_viewer_from_many_threads_yield_exactly_one_fi
 
 #[tokio::test]
 async fn a_viewer_greeted_before_a_restart_is_not_first_again_after_it() {
-    let (backend, _media) = common::sqlite_backend().await;
+    let (backend, _media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     let viewers: Arc<dyn ViewerRepo> = backend.viewer_repo();
 
     let before = bus_with(Some(FirstChatLedger::load(viewers.as_ref()).await.unwrap()));

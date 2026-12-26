@@ -464,7 +464,11 @@ mod tests {
         for (typed, result, cleared) in [
             ("hello ", DeliveryResult::Delivered, true),
             ("hello again", DeliveryResult::Delivered, false),
-            ("hello", DeliveryResult::Failed("banned".to_owned()), false),
+            (
+                "hello",
+                DeliveryResult::NotDelivered("banned".to_owned()),
+                false,
+            ),
             ("hello", DeliveryResult::NoResponse, false),
         ] {
             let rt = runtime();
@@ -505,7 +509,7 @@ mod tests {
                 (PlatformId::Twitch, DeliveryResult::Delivered),
                 (
                     PlatformId::Kick,
-                    DeliveryResult::Failed("banned".to_owned()),
+                    DeliveryResult::NotDelivered("banned".to_owned()),
                 ),
             ],
         };
@@ -517,7 +521,7 @@ mod tests {
         assert_eq!(
             error_toasts(vcx),
             vec![tr!(
-                "chat_send_failed",
+                "chat_send_not_delivered",
                 platform = platform_display_name(PlatformId::Kick),
                 error = "banned".to_owned()
             )]

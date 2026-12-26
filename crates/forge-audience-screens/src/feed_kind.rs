@@ -176,7 +176,11 @@ mod tests {
                     delivery: forge_events::FailedDelivery::NotDelivered,
                 }
                 .into_event(EventSource::Kick, None),
-                FeedKind::ChatSendFailed,
+                FeedKind::ChatSendFailed(ChatSendFailed {
+                    channel: "kick".to_owned(),
+                    error: "rate limited".to_owned(),
+                    delivery: forge_events::FailedDelivery::NotDelivered,
+                }),
             ),
             (
                 CommandMatched {

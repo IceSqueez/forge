@@ -515,10 +515,10 @@ mod tests {
             (
                 answer(
                     ChatSendFailed::KIND,
-                    serde_json::json!({ "channel": "kick", "error": "slow mode" }),
+                    serde_json::json!({ "channel": "kick", "error": "slow mode", "delivery": "not_delivered" }),
                     ours,
                 ),
-                Some((K, DeliveryResult::Failed("slow mode".to_owned()))),
+                Some((K, DeliveryResult::NotDelivered("slow mode".to_owned()))),
             ),
             (
                 answer(
@@ -570,13 +570,13 @@ mod tests {
     fn record_keeps_the_first_answer_per_recipient() {
         let mut report = SendReport::unanswered("hi".to_owned(), &[T]);
 
-        let first = report.record(T, DeliveryResult::Failed("boom".to_owned()));
+        let first = report.record(T, DeliveryResult::NotDelivered("boom".to_owned()));
         let second = report.record(T, DeliveryResult::Delivered);
 
         assert_eq!((first, second), (true, false));
         assert_eq!(
             report.results,
-            vec![(T, DeliveryResult::Failed("boom".to_owned()))]
+            vec![(T, DeliveryResult::NotDelivered("boom".to_owned()))]
         );
     }
 
@@ -595,7 +595,7 @@ mod tests {
 
         report.record(T, DeliveryResult::Delivered);
         settled.push(report.is_settled());
-        report.record(K, DeliveryResult::Failed("x".to_owned()));
+        report.record(K, DeliveryResult::NotDelivered("x".to_owned()));
         settled.push(report.is_settled());
 
         assert_eq!(settled, vec![false, false, true]);
@@ -605,7 +605,7 @@ mod tests {
     fn problems_list_every_recipient_that_did_not_deliver() {
         let mut report = SendReport::unanswered("hi".to_owned(), &[T, Y, K]);
         report.record(T, DeliveryResult::Delivered);
-        report.record(K, DeliveryResult::Failed("banned".to_owned()));
+        report.record(K, DeliveryResult::NotDelivered("banned".to_owned()));
 
         let problems: Vec<_> = report.problems().cloned().collect();
 
@@ -614,7 +614,7 @@ mod tests {
             problems,
             vec![
                 (Y, DeliveryResult::NoResponse),
-                (K, DeliveryResult::Failed("banned".to_owned())),
+                (K, DeliveryResult::NotDelivered("banned".to_owned())),
             ]
         );
     }
@@ -622,7 +622,7 @@ mod tests {
     #[test]
     fn any_delivered_is_false_when_nothing_landed() {
         let mut report = SendReport::unanswered("hi".to_owned(), &[T, K]);
-        report.record(T, DeliveryResult::Failed("x".to_owned()));
+        report.record(T, DeliveryResult::NotDelivered("x".to_owned()));
 
         assert!(!report.any_delivered());
     }

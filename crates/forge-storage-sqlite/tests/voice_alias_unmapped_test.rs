@@ -5,7 +5,7 @@ use forge_storage_sqlite::{SqliteViewerRepo, SqliteVoiceAliasRepo};
 use forge_types::PlatformId;
 use sqlx::SqlitePool;
 
-mod common;
+use crate::common;
 
 const ALIAS_ID: &str = "alias-1";
 const BACKDATED_MS: i64 = 1_000;

@@ -9,7 +9,7 @@ use forge_types::{
     Variant,
 };
 
-mod common;
+use crate::common;
 use common::{insert_action, setup, trigger_instance};
 
 async fn saved_instances_in_id_order<const N: usize>(

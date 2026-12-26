@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect};
 use sqlx::SqlitePool;
 use tempfile::TempDir;

@@ -5,7 +5,7 @@ use forge_storage::DataProvider;
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{PermissionRung, TriggerInstance, TriggerInstanceId, Variant};
 
-mod common;
+use crate::common;
 use common::{insert_action, setup};
 
 const COMMAND: &str = "twitch.command";

@@ -1,5 +1,5 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

@@ -10,7 +10,7 @@ use forge_storage::{
 };
 use forge_storage_sqlite::SqliteBackend;
 
-mod common;
+use crate::common;
 use common::{Sandboxed, TEST_KEY};
 
 const PORTABLE_KIND: RowClasses = RowClasses {

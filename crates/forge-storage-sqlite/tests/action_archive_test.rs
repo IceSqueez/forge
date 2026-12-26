@@ -2,7 +2,7 @@ use forge_storage::DataProvider;
 
 use forge_types::{Action, ActionId, QueueId};
 
-mod common;
+use crate::common;
 use common::{action_named, default_queue_id, setup};
 
 fn make_action(name: &str, group: Option<&str>, queue_id: QueueId) -> Action {

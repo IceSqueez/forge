@@ -5,7 +5,7 @@ use forge_types::PlatformId;
 use sqlx::SqlitePool;
 use time::{Duration, OffsetDateTime};
 
-mod common;
+use crate::common;
 
 const VERSION_BEFORE_BAN_LEDGER: i64 = 51;
 const BAN_LEDGER_VERSION: i64 = VERSION_BEFORE_BAN_LEDGER + 1;

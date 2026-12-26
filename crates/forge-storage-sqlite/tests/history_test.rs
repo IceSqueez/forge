@@ -5,7 +5,7 @@ use forge_types::{ActionId, EventId, ExecutionContext, ExecutionMetadata, Execut
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 use common::setup;
 
 fn make_ctx(action_id: ActionId, event_id: EventId) -> ExecutionContext {

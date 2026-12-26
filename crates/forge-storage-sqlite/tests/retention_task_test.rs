@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use common::TEST_KEY;
 use std::future::Future;
 use std::sync::Arc;

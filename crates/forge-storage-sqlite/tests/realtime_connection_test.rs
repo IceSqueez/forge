@@ -3,7 +3,7 @@ use forge_storage::{RealtimeConnection, RealtimeConnectionRepo};
 use forge_storage_sqlite::{SqlitePools, SqliteRealtimeConnectionRepo};
 use forge_types::PlatformId;
 
-mod common;
+use crate::common;
 
 struct Store {
     repo: SqliteRealtimeConnectionRepo,

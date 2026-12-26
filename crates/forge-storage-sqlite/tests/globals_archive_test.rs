@@ -2,7 +2,7 @@ use forge_storage::{GlobalsRepo, StorageError};
 use forge_storage_sqlite::SqliteGlobalsRepo;
 use forge_types::Variant;
 
-mod common;
+use crate::common;
 
 async fn setup() -> common::Sandboxed<SqliteGlobalsRepo> {
     let pools = common::migrated_pools().await;

@@ -5,7 +5,7 @@ use forge_storage::{
 };
 use forge_storage_sqlite::{SqliteBackend, SqliteTtsFiltersRepo};
 
-mod common;
+use crate::common;
 use common::{Sandboxed, TEST_KEY};
 
 async fn repo() -> Sandboxed<SqliteTtsFiltersRepo> {

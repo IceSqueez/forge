@@ -12,7 +12,7 @@ use forge_storage::{
 };
 use forge_storage_sqlite::{SqliteBackend, SqliteSettingsRepo};
 
-mod common;
+use crate::common;
 use common::{Sandboxed, TEST_KEY};
 use forge_storage::DEFAULT_EVENT_LOG_RETENTION_DAYS;
 

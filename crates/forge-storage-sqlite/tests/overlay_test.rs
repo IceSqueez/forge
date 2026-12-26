@@ -10,7 +10,7 @@ use forge_types::Variant;
 use sqlx::SqlitePool;
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 
 async fn fresh() -> (SqliteOverlayRepo, common::Sandboxed<SqlitePools>) {
     let pools = common::migrated_pools().await;

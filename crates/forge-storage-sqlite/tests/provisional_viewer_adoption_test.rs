@@ -4,7 +4,7 @@ use forge_storage_sqlite::{SqlitePools, SqliteUserGlobalsRepo, SqliteViewerRepo}
 use forge_types::{PlatformId, Variant};
 use sqlx::SqlitePool;
 
-mod common;
+use crate::common;
 
 const BROADCASTER: &str = "bc1";
 const POINTS: &str = "points";

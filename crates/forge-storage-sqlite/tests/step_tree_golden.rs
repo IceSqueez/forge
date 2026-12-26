@@ -6,7 +6,7 @@ use forge_storage_sqlite::{SqliteActionRepo, SqlitePools};
 use forge_types::ActionId;
 use sqlx::SqlitePool;
 
-mod common;
+use crate::common;
 
 const CASES: &[(&str, &str)] = &[
     ("nested.stored.json", "nested.stored.json"),

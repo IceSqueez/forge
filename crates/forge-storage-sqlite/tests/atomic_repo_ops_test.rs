@@ -5,7 +5,7 @@ use forge_storage::{DataProvider, GlobalsRepo, StorageError, UserGlobalKey, User
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{Action, ActionId, SubActionConfig, SubActionStep, Variant};
 
-mod common;
+use crate::common;
 use common::{Sandboxed, TEST_KEY};
 
 const WRITERS: usize = 40;

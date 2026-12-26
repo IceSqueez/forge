@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use std::collections::BTreeMap;
 
 use forge_storage_sqlite::{MIGRATIONS, connect};

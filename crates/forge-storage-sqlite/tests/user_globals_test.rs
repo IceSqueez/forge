@@ -4,7 +4,7 @@ use forge_storage_sqlite::SqliteUserGlobalsRepo;
 use forge_types::{PlatformId, Variant};
 use sqlx::SqlitePool;
 
-mod common;
+use crate::common;
 
 const OLD_UNMAPPED_SINCE_MS: i64 = 1_000;
 

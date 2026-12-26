@@ -1,7 +1,7 @@
 use forge_storage::DataProvider;
 use forge_types::{DEFAULT_QUEUE_ID, Queue, QueueId};
 
-mod common;
+use crate::common;
 use common::setup;
 
 fn make_queue(name: &str, concurrency: u32) -> Queue {

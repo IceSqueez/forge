@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 

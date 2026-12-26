@@ -2,7 +2,7 @@
 use forge_storage::DataProvider;
 use forge_types::Variant;
 
-mod common;
+use crate::common;
 use common::TEST_KEY;
 
 fn sibling(path: &std::path::Path, suffix: &str) -> std::path::PathBuf {

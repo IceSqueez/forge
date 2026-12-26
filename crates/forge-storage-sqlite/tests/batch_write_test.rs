@@ -14,7 +14,7 @@ use forge_types::{
 use sqlx::SqlitePool;
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 
 const TWO_STATEMENTS: usize = 257;
 const POISON: &str = "poison";

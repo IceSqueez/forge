@@ -5,7 +5,7 @@ use forge_storage::{DataProvider, GlobalsExport, GlobalsRepo, StorageError};
 use forge_storage_sqlite::{SqliteBackend, SqliteGlobalsRepo};
 use forge_types::Variant;
 
-mod common;
+use crate::common;
 use common::{Sandboxed, TEST_KEY};
 
 async fn setup() -> Sandboxed<SqliteGlobalsRepo> {

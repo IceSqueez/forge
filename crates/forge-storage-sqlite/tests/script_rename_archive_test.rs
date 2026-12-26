@@ -10,7 +10,7 @@ use forge_types::{
 };
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 
 const RUN_NAMED: &str = "script.run.named";
 const OLD_NAME: &str = "greet";

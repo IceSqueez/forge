@@ -1,7 +1,7 @@
 use forge_storage::{DataProvider, StorageError};
 use forge_types::TriggerInstanceId;
 
-mod common;
+use crate::common;
 use common::{insert_action, setup, trigger_instance};
 
 #[tokio::test]

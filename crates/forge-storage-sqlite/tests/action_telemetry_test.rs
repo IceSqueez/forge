@@ -6,7 +6,7 @@ use forge_types::ActionId;
 
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 use common::{action_named, default_queue_id, setup};
 
 fn at(secs: i64) -> OffsetDateTime {

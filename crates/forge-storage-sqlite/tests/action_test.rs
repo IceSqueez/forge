@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use forge_types::{SubActionStep, Variant};
 
-mod common;
+use crate::common;
 use common::{action_named, default_queue_id, setup};
 
 #[tokio::test]

@@ -15,7 +15,7 @@ use forge_storage_sqlite::{
 use forge_types::{ActionId, EventId, Variant};
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 use common::{MILLIS_PER_MINUTE, MILLIS_PER_SECOND, TEST_KEY, action_named, setup};
 
 const BASE_UNIX_SECS: i64 = 1_791_115_200;

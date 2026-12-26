@@ -5,7 +5,7 @@ use forge_types::{
 };
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 use common::setup;
 
 fn action(queue_id: QueueId) -> Action {

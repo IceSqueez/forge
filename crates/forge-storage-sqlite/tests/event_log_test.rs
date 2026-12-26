@@ -3,7 +3,7 @@ use forge_storage::DataProvider;
 use forge_types::EventId;
 use time::OffsetDateTime;
 
-mod common;
+use crate::common;
 use common::setup;
 
 fn make_event_at(source: EventSource, kind: &str, ts: OffsetDateTime) -> Event {

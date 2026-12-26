@@ -4,7 +4,7 @@ use forge_storage_sqlite::{SqliteFollowKnowledgeRepo, SqlitePools};
 use forge_types::PlatformId;
 use time::{Duration, OffsetDateTime};
 
-mod common;
+use crate::common;
 
 const POISONED_VIEWER: &str = "poisoned";
 const ONE_STATEMENT_OF_ROWS: usize = 256;

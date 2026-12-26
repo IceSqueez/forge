@@ -14,7 +14,7 @@ use forge_storage_sqlite::{OpenConfig, SqliteBackend, SqliteMediaRepo, SqlitePoo
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
-mod common;
+use crate::common;
 use common::TEST_KEY;
 
 const TINY_GIF: &[u8] = b"GIF89a";

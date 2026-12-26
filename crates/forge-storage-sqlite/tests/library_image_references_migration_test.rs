@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use forge_storage::{MediaFormat, MediaKind};
 use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect_pools};
 

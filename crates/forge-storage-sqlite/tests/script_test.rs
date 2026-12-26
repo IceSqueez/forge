@@ -2,7 +2,7 @@ use forge_storage::DataProvider;
 use forge_storage::{ScriptRecord, ScriptRepo};
 use forge_types::{ScriptContract, ScriptId, ScriptInput, VariantKind};
 
-mod common;
+use crate::common;
 use common::setup;
 
 fn make_record(name: &str, enabled: bool) -> ScriptRecord {

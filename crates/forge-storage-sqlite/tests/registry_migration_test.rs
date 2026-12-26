@@ -7,7 +7,7 @@ use forge_storage_sqlite::{
 use forge_types::{Action, ActionId, QueueId, SubActionStep, Variant};
 use sqlx::SqlitePool;
 
-mod common;
+use crate::common;
 use common::{DEFAULT_QUEUE, TEST_KEY};
 
 #[tokio::test]

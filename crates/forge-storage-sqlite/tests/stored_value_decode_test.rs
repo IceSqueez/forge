@@ -1,7 +1,7 @@
 use forge_storage::{ActionRepo, StorageError, VoiceAliasRepo};
 use forge_storage_sqlite::{SqliteActionRepo, SqliteVoiceAliasRepo};
 
-mod common;
+use crate::common;
 
 #[tokio::test]
 async fn an_action_with_an_unknown_execution_mode_fails_to_decode() {

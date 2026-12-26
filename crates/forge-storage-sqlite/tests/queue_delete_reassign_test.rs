@@ -3,7 +3,7 @@ use forge_storage::{ActionRepo, QueueRepo, StorageError};
 use forge_storage_sqlite::{SqliteActionRepo, SqlitePools, SqliteQueueRepo};
 use forge_types::{ActionId, DEFAULT_QUEUE_ID, Queue, QueueId};
 
-mod common;
+use crate::common;
 use common::action_named;
 
 struct Db {

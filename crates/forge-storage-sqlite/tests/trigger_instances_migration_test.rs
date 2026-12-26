@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use forge_storage_sqlite::{apply_migrations, connect};
 
 #[tokio::test]

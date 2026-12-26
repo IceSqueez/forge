@@ -8,7 +8,7 @@ use forge_components::{
 use forge_server::ServerSettings;
 use gpui::{App, ClickEvent, Context, Focusable, Rems, Window, div, px};
 
-use crate::tools::server_restart::restart_ignoring_disabled;
+use forge_server_console::restart_ignoring_disabled;
 use forge_ui_base::RepoFailure;
 
 const ORIGINS_PERSIST_CONTEXT: &str = "websocket additional origins";

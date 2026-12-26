@@ -11,9 +11,7 @@ use forge_server::ServerSettings;
 use forge_types::Secret;
 use gpui::{AnyElement, ClickEvent, Context, Rems, div};
 
-use crate::tools::server_bearer;
-use crate::tools::server_failure::server_failure;
-use crate::tools::server_link_token;
+use forge_server_console::server_failure;
 use forge_ui_base::ErrorSink;
 use forge_ui_base::RepoFailure;
 
@@ -143,7 +141,7 @@ impl SettingsWebSocketView {
         self.overlay_token_regenerating = false;
         match result {
             Ok((token, note)) => {
-                server_link_token::publish(token, cx);
+                forge_server_console::publish_link_token(token, cx);
                 match note {
                     TokenRegenerateNote::Clean => {}
                     TokenRegenerateNote::RewriteFailed(reason) => {
@@ -207,7 +205,7 @@ impl SettingsWebSocketView {
                     this.bearer_token = token;
                     cx.notify();
                 }
-                Err(reason) => server_bearer::token_regenerate_failed(&reason.text(), cx),
+                Err(reason) => forge_server_console::token_regenerate_failed(&reason.text(), cx),
             },
             cx,
         );
@@ -381,8 +379,9 @@ impl SettingsWebSocketView {
         density: Density,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let shown =
-            server_link_token::displayed(self.overlay_token.as_ref().map_or("", Secret::expose));
+        let shown = forge_server_console::displayed_link_token(
+            self.overlay_token.as_ref().map_or("", Secret::expose),
+        );
 
         let mut field = readonly_mono_field(shown, palette, density, cx);
         if self.overlay_token.is_some() {

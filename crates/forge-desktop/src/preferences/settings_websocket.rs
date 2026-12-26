@@ -18,10 +18,8 @@ use gpui::{
 };
 
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::tools::server_bearer;
-use crate::tools::server_failure::server_failure;
-use crate::tools::server_link_token;
-use crate::tools::server_restart::restart_ignoring_disabled;
+use forge_server_console::restart_ignoring_disabled;
+use forge_server_console::server_failure;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::SettingsSection;
 
@@ -145,13 +143,13 @@ impl SettingsWebSocketView {
         );
         subs.push(cx.on_release(|this, cx| this.persist_origins_on_release(cx)));
 
-        subs.push(server_link_token::follow(
+        subs.push(forge_server_console::follow_link_token(
             server.as_ref(),
             &rt_handle,
             |this: &mut Self, token| this.overlay_token = token,
             cx,
         ));
-        let overlay_token = server_link_token::current(cx);
+        let overlay_token = forge_server_console::current_link_token(cx);
 
         let running = server
             .as_ref()
@@ -286,14 +284,14 @@ impl SettingsWebSocketView {
         let server = self.server.clone();
         forge_ui_base::run_async(
             &self.rt_handle,
-            server_bearer::current_bearer_token(server, credentials),
+            forge_server_console::current_bearer_token(server, credentials),
             |this, result: Result<Option<Secret>, RepoFailure>, cx| match result {
                 Ok(Some(token)) => {
                     this.bearer_token = token;
                     cx.notify();
                 }
                 Ok(None) => {}
-                Err(reason) => server_bearer::token_load_failed(&reason.text(), cx),
+                Err(reason) => forge_server_console::token_load_failed(&reason.text(), cx),
             },
             cx,
         );
@@ -536,9 +534,7 @@ impl Render for SettingsWebSocketView {
             .flex()
             .flex_col()
             .gap(spacing(Spacing::Md, density))
-            .children(crate::tools::server_unavailable::unavailable_banner(
-                cx, &palette,
-            ))
+            .children(forge_server_console::unavailable_banner(cx, &palette))
             .children(self.load_failure.clone().map(|reason| {
                 error_row_with_retry(
                     "settings-ws-load-retry",
@@ -580,7 +576,7 @@ impl Render for SettingsWebSocketView {
             root = root.child(self.overlay_token_confirm(&palette, cx));
         }
         if self.regenerate_pending {
-            root = root.child(server_bearer::regenerate_confirm(
+            root = root.child(forge_server_console::regenerate_confirm(
                 &palette,
                 Self::cancel_regenerate,
                 Self::confirm_regenerate,

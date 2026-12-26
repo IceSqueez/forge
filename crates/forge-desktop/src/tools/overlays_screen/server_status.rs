@@ -3,7 +3,6 @@ use forge_types::Secret;
 use gpui::{Context, Subscription};
 
 use super::OverlaysView;
-use crate::tools::server_link_token;
 use std::net::SocketAddr;
 
 use forge_server::{overlay_origin, overlay_page_url, resolve_routable_host};
@@ -36,7 +35,7 @@ impl ServerStatus {
 
     fn displayed_overlay_url(&self, id: &OverlayId) -> Option<String> {
         self.page_url(
-            &server_link_token::displayed(self.token.as_ref()?.expose()),
+            &forge_server_console::displayed_link_token(self.token.as_ref()?.expose()),
             id,
         )
     }
@@ -74,14 +73,15 @@ impl OverlaysView {
     }
 
     pub(super) fn displayed_served_path(&self, id: &OverlayId, file: &str) -> String {
-        let token =
-            server_link_token::displayed(self.served.token.as_ref().map_or("", Secret::expose));
+        let token = forge_server_console::displayed_link_token(
+            self.served.token.as_ref().map_or("", Secret::expose),
+        );
         format!("{}{file}", overlay_page_url("", &token, id.as_str()))
     }
 
     fn follow_overlay_token(&mut self, cx: &mut Context<Self>) {
-        self.served.token = server_link_token::current(cx);
-        self.served.token_watch = Some(server_link_token::follow(
+        self.served.token = forge_server_console::current_link_token(cx);
+        self.served.token_watch = Some(forge_server_console::follow_link_token(
             self.handles.server.as_ref(),
             &self.handles.rt_handle,
             |this: &mut Self, token| this.served.token = token,

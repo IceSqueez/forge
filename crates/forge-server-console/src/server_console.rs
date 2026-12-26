@@ -9,7 +9,7 @@ mod server_control;
 #[cfg(test)]
 mod tests;
 
-use crate::tools::server_bearer;
+use crate::server_bearer;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Confirm, FONT_XXS, ForgePalette, Spacing, grow_cell,
@@ -159,7 +159,7 @@ struct OverlayState {
     selected: Option<String>,
 }
 
-pub(crate) struct ServerConsoleView {
+pub struct ServerConsoleView {
     services: ServerConsoleServices,
     lifecycle: ServerLifecycleState,
     secrets: ServerSecretsState,
@@ -170,7 +170,7 @@ pub(crate) struct ServerConsoleView {
 }
 
 impl ServerConsoleView {
-    pub(crate) fn new(
+    pub fn new(
         server: Option<ServerHandle>,
         rt_handle: tokio::runtime::Handle,
         credentials: Arc<dyn CredentialsRepo>,
@@ -180,8 +180,8 @@ impl ServerConsoleView {
         let running = server
             .as_ref()
             .is_some_and(|handle| handle.run_state().is_running());
-        let overlay_token = crate::tools::server_link_token::current(cx);
-        let overlay_token_watch = crate::tools::server_link_token::follow(
+        let overlay_token = crate::server_link_token::current_link_token(cx);
+        let overlay_token_watch = crate::server_link_token::follow_link_token(
             server.as_ref(),
             &rt_handle,
             |this: &mut Self, token| this.secrets.overlay_token = token,
@@ -257,9 +257,7 @@ impl Render for ServerConsoleView {
             .gap(spacing(Spacing::Sm, density))
             .py(spacing(Spacing::Md, density))
             .px(spacing(Spacing::Lg, density))
-            .children(crate::tools::server_unavailable::unavailable_banner(
-                cx, &palette,
-            ))
+            .children(crate::server_unavailable::unavailable_banner(cx, &palette))
             .child(self.credentials_card(&palette, density, cx))
             .child(self.stats_grid(&palette, density, cx))
             .child(self.throughput_card(&palette, density, cx))

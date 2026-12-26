@@ -44,6 +44,7 @@ forge-steps = { path = "../forge-steps" }
 forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }
+forge-server-console = { path = "../forge-server-console" }
 forge-soundboard = { path = "../forge-soundboard" }
 forge-speak-queue = { path = "../forge-speak-queue" }
 forge-storage = { path = "../forge-storage" }

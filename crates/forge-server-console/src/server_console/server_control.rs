@@ -1,5 +1,5 @@
 use super::ServerConsoleView;
-use crate::tools::server_restart::restart_ignoring_disabled;
+use crate::server_restart::restart_ignoring_disabled;
 use forge_components::{
     ActivePresentation, Density, FONT_XXS, ForgePalette, Icon, KeyActivated, Spacing,
     ghost_button_with_icon, spacing, tr,

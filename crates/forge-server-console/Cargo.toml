@@ -1,0 +1,33 @@
+[package]
+name = "forge-server-console"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge-components = { path = "../forge-components" }
+forge-events = { path = "../forge-events" }
+forge-integration-presence = { path = "../forge-integration-presence" }
+forge-overlay = { path = "../forge-overlay" }
+forge-server = { path = "../forge-server" }
+forge-storage = { path = "../forge-storage" }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+gpui = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }
+time = { workspace = true }

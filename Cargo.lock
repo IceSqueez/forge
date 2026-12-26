@@ -2675,6 +2675,7 @@ dependencies = [
  "forge-runtime",
  "forge-script",
  "forge-server",
+ "forge-server-console",
  "forge-soundboard",
  "forge-speak-queue",
  "forge-speech-dispatch",
@@ -3371,6 +3372,27 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "forge-server-console"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-components",
+ "forge-events",
+ "forge-host",
+ "forge-integration-presence",
+ "forge-overlay",
+ "forge-server",
+ "forge-storage",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "tempfile",
+ "time",
+ "tokio",
  "tracing",
 ]
 

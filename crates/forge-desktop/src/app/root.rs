@@ -407,7 +407,7 @@ fn seed_shell_globals(
         cx,
     );
     if let Some(reason) = handles.server_unavailable.clone() {
-        cx.set_global(crate::tools::server_unavailable::ServerUnavailable(reason));
+        cx.set_global(forge_server_console::ServerUnavailable(reason));
     }
     platforms.update(cx, |connectivity, cx| {
         connectivity.seed_from_builtins(&handles.integrations.builtins);

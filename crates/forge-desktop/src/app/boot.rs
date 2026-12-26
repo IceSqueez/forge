@@ -8,6 +8,7 @@ use forge_components::{AccentColor, Density, DisplayFormatChoices, InterfaceZoom
 use forge_host::host::{HostInputs, build_host};
 use forge_host::host_handles::{BootOutcomes, Host};
 use forge_host::platform_identities::PlatformIdentities;
+use forge_host::server_boot::ServerUnavailable;
 use forge_host::speak_boot::LocalTtsEngine;
 use forge_platform_core::PlatformEndpoints;
 use forge_storage::settings::core_settings::{ACCENT, FONT_BODY, FONT_MONO, LANGUAGE, THEME};
@@ -22,12 +23,19 @@ use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::window_placement::{WINDOW_PLACEMENT, WindowPlacement};
 use crate::preferences::settings::DENSITY;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
-use crate::tools::server_failure::server_unavailable_failure;
 use forge_diagnostics::LogTail;
+use forge_server_console::server_failure;
 use forge_ui_base::INTERFACE_ZOOM;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::StayAwakeSetting;
 use forge_ui_base::{INTEGRATED_BY_DEFAULT, INTEGRATED_TITLEBAR};
+
+fn server_unavailable_failure(reason: ServerUnavailable) -> RepoFailure {
+    match reason {
+        ServerUnavailable::Settings(error) => RepoFailure::from(error),
+        ServerUnavailable::State(error) => server_failure(error),
+    }
+}
 
 pub(crate) enum BootFailure {
     UpgradeRequired { expected: u32, found: u32 },

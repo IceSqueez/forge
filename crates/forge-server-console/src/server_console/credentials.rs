@@ -1,6 +1,6 @@
 use super::{BindState, CONTROL_GLYPH, LINK_GLYPH, ServerConsoleView, caption};
-use crate::tools::server_bearer;
-use crate::tools::server_failure::server_failure;
+use crate::server_bearer;
+use crate::server_failure::server_failure;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, Spacing, card, design_rems, icon, radius, spacing, tooltip_builder, tr,

@@ -4,7 +4,7 @@ use super::{
     ClientLiveness, OwnedClientRow, OwnedSubscriptionChip, RECENT_CLIENT_WINDOW_SECONDS,
     ServerConsoleView, ServerStats, SubscriptionChipKind,
 };
-use crate::tools::server_bearer;
+use crate::server_bearer;
 use forge_components::fmt_uptime_short;
 use forge_server::{
     ConnectedClientSnapshot, EventFilterSnapshot, ServerSettings, ServerSnapshot,

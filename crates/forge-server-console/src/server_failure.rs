@@ -1,4 +1,3 @@
-use forge_host::server_boot::ServerUnavailable;
 use forge_server::ServerError;
 use forge_types::{MessageCatalog, MessageCode, MessageRef, VerbatimText};
 
@@ -13,14 +12,14 @@ const ADDRESS_INVALID: MessageCode = MessageCode::from_static(NAMESPACE, "addres
 const LAN_DISABLED: MessageCode = MessageCode::from_static(NAMESPACE, "lan_disabled");
 const SWITCHED_OFF: MessageCode = MessageCode::from_static(NAMESPACE, "switched_off");
 
-pub(crate) const SERVER_CONSOLE_MESSAGES: MessageCatalog = MessageCatalog {
+pub const SERVER_CONSOLE_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: NAMESPACE,
     codes: &[ADDRESS_BUSY, ADDRESS_INVALID, LAN_DISABLED, SWITCHED_OFF],
-    en_ftl: include_str!("../../locales/en/server_console_messages.ftl"),
-    uk_ftl: include_str!("../../locales/uk/server_console_messages.ftl"),
+    en_ftl: include_str!("../locales/en/server_console_messages.ftl"),
+    uk_ftl: include_str!("../locales/uk/server_console_messages.ftl"),
 };
 
-pub(crate) fn server_failure(error: ServerError) -> RepoFailure {
+pub fn server_failure(error: ServerError) -> RepoFailure {
     let message =
         match &error {
             ServerError::Storage(storage) => return RepoFailure::from_storage_ref(storage),
@@ -33,11 +32,4 @@ pub(crate) fn server_failure(error: ServerError) -> RepoFailure {
             _ => MessageRef::new(OPERATION_FAILED),
         };
     RepoFailure::shown(message, error)
-}
-
-pub(crate) fn server_unavailable_failure(reason: ServerUnavailable) -> RepoFailure {
-    match reason {
-        ServerUnavailable::Settings(error) => RepoFailure::from(error),
-        ServerUnavailable::State(error) => server_failure(error),
-    }
 }

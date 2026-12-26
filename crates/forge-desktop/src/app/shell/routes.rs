@@ -26,9 +26,9 @@ use crate::automation::triggers_screen::TriggersRegistryView;
 use crate::integrations::integrations_hub::IntegrationsHubView;
 use crate::preferences::settings::SettingsView;
 use crate::tools::overlays_screen::{OverlaysLaunch, OverlaysView};
-use crate::tools::server_console::ServerConsoleView;
 use forge_components::ActivePresentation;
 use forge_hotkey::HotkeySyncedTriggerRepo;
+use forge_server_console::ServerConsoleView;
 
 impl AppShell {
     pub(super) fn home_route(

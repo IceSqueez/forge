@@ -10,12 +10,15 @@ use crate::error::TwitchError;
 use crate::helix::{FixedTokenSource, HelixHttpTransport, HelixTransport};
 use crate::lifecycle::TwitchLifecycle;
 use crate::subscriptions::SubscriptionTracker;
-use crate::vocabulary::{self, PlatformReauthRequired, RaidDirection};
-use forge_events::{ConnectionState, Event, EventPublisher, EventSource, TypedEvent};
+use crate::vocabulary::{self, PlatformReauthRequired, RaidDirection, topics};
+use forge_events::{
+    ChatReceiveHealth, ChatReceiveHealthChanged, ConnectionState, Event, EventPublisher,
+    EventSource, TypedEvent,
+};
 use forge_net::{Backoff, Gateway};
 use forge_platform_core::{
-    ConnectionTransition, CredentialState, PlatformEndpoints, PlatformError,
-    connection_state_changed_event,
+    CollectionRevisions, ConnectionTransition, CredentialState, PlatformEndpoints, PlatformError,
+    RevisionWait, connection_state_changed_event,
 };
 use forge_types::{
     AUTHOR_IS_CONNECTED_BOT_FIELD, AuthorAccount, ChatModerationAction, ChatModerationPayload,
@@ -38,11 +41,13 @@ mod publish_polls;
 mod publish_rewards;
 mod publish_stream;
 mod publish_subs;
+mod receive_health;
 mod socket;
 mod subscription_pass;
 mod wire;
 
 use self::publish_subs::{HeldSub, sleep_until_due};
+use self::receive_health::{ReceiveHealthGauge, await_tracker_change};
 use self::socket::*;
 use self::subscription_pass::*;
 use self::wire::*;
@@ -194,6 +199,7 @@ pub(crate) struct ChatSession {
     keepalive_timeout: Duration,
     retries_rx: Option<oneshot::Receiver<TopicRetries>>,
     sub_notices: Mutex<SubNoticePairing<HeldSub>>,
+    receive_health: ReceiveHealthGauge,
 }
 
 impl ChatSession {
@@ -249,6 +255,7 @@ impl ChatSession {
             keepalive_timeout: timing.keepalive_timeout,
             retries_rx: None,
             sub_notices: Mutex::default(),
+            receive_health: ReceiveHealthGauge::default(),
         };
         (session, shutdown_tx)
     }
@@ -277,6 +284,7 @@ impl ChatSession {
             self.publish_connection_event();
 
             let outcome = self.run_session(&url).await;
+            self.lose_receive();
             self.release_waiting_subs();
 
             match outcome {
@@ -335,6 +343,7 @@ impl ChatSession {
         let mut topic_retries: Option<TopicRetryRun> = None;
         let mut held_frames: Vec<String> = Vec::new();
         let mut keepalive_deadline = Instant::now() + self.keepalive_timeout;
+        let mut tracker_changes = self.config.tracker.revisions();
         let mut badge_fetch: Option<BadgeFetchRun> = Some(Box::pin(fetch_badge_catalog(
             Arc::clone(&self.config.manager),
             self.config.helix.clone(),
@@ -374,6 +383,7 @@ impl ChatSession {
                             self.set_state(ChatSessionState::Connected);
                             self.publish_connection_event();
                             info!(broadcaster_id = %self.config.broadcaster_id, "chat connected");
+                            self.assess_receive(live.is_some(), true);
                             for text in std::mem::take(&mut held_frames) {
                                 match self.handle_frame(&text, &mut session_id).await {
                                     FrameAction::Continue | FrameAction::Subscribe(_) => {}
@@ -403,6 +413,10 @@ impl ChatSession {
                     topic_retries = None;
                 }
 
+                () = await_tracker_change(&mut tracker_changes) => {
+                    self.assess_receive(live.is_some(), subscription_pass.is_none());
+                }
+
                 () = sleep_until_due(sub_release_at) => {
                     self.release_expired_subs();
                 }
@@ -414,6 +428,7 @@ impl ChatSession {
                     }
                     debug!("predecessor socket went silent while the successor connects");
                     live = None;
+                    self.lose_receive();
                 }
 
                 dialed = await_successor(&mut successor) => {
@@ -452,6 +467,7 @@ impl ChatSession {
                             );
                             live = Some(socket);
                             keepalive_deadline = Instant::now() + self.keepalive_timeout;
+                            self.assess_receive(true, subscription_pass.is_none());
                         }
                         Err(reason) => {
                             warn!(error = %reason, "successor eventsub connection failed");
@@ -497,6 +513,7 @@ impl ChatSession {
                                 return SessionOutcome::Disconnected;
                             }
                             live = None;
+                            self.lose_receive();
                         }
                         Some(Ok(Message::Close(_))) | None => {
                             debug!("eventsub socket closed");
@@ -504,6 +521,7 @@ impl ChatSession {
                                 return SessionOutcome::Disconnected;
                             }
                             live = None;
+                            self.lose_receive();
                         }
                         Some(Ok(_)) => {}
                     }
@@ -754,6 +772,7 @@ impl Drop for ChatSession {
             Err(_) => self.transition,
         };
         self.release_waiting_subs();
+        self.lose_receive();
         self.state_tx.send_replace(ChatSessionState::Disconnected);
         self.config.bus.publish(connection_state_changed_event(
             vocabulary::PLATFORM_ID,

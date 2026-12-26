@@ -32,7 +32,8 @@ impl ChatSession {
             .get("source_broadcaster_user_id")
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
-        let from_channel = if !source_id.is_empty() && source_id != broadcaster_id {
+        let mirrored = !source_id.is_empty() && source_id != broadcaster_id;
+        let from_channel = if mirrored {
             wire_non_empty(event_data, "source_broadcaster_user_login")
                 .zip(wire_non_empty(event_data, "source_broadcaster_user_name"))
                 .map(|(login, display_name)| ChatOrigin {
@@ -42,15 +43,10 @@ impl ChatSession {
         } else {
             None
         };
-        let is_connected_bot = self
-            .config
-            .bot
-            .as_ref()
-            .and_then(|bot| bot.connected_user_id())
-            .is_some_and(|bot_user_id| bot_user_id == user_id);
-        if is_connected_bot {
-            chat_payload.author_account = AuthorAccount::ConnectedBot;
-        }
+        let author_account = self.author_account_of(&user_id);
+        let is_connected_bot = author_account == AuthorAccount::ConnectedBot;
+        chat_payload.author_account = author_account;
+        chat_payload.mirrored = mirrored;
         let viewer = ChatViewer::new(user_id.clone(), user_login.clone());
         let reply = event_data
             .get("reply")
@@ -91,6 +87,23 @@ impl ChatSession {
             attach_chat_reply_payload(&mut event.payload, reply);
         }
         self.config.bus.publish(event);
+    }
+
+    fn author_account_of(&self, chatter_user_id: &str) -> AuthorAccount {
+        if chatter_user_id.is_empty() || chatter_user_id == self.config.broadcaster_id {
+            return AuthorAccount::Streamer;
+        }
+        let is_connected_bot = self
+            .config
+            .bot
+            .as_ref()
+            .and_then(|bot| bot.connected_user_id())
+            .is_some_and(|bot_user_id| bot_user_id == chatter_user_id);
+        if is_connected_bot {
+            AuthorAccount::ConnectedBot
+        } else {
+            AuthorAccount::Other
+        }
     }
 
     pub(in crate::chat) fn publish_gift_sub_event(

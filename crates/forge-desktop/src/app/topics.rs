@@ -1,7 +1,5 @@
 use gpui::Entity;
 
-use crate::integrations::platforms::PlatformConnectivity;
-use crate::integrations::twitch_bot_presence::TwitchBotPresence;
 use forge_audience_screens::ChatFeed;
 use forge_audience_screens::EventLog;
 use forge_audience_screens::EventLoss;
@@ -11,6 +9,8 @@ use forge_automation_data::Globals;
 use forge_automation_data::QueueHealth;
 use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
+use forge_integration_screens::PlatformConnectivity;
+use forge_integration_screens::TwitchBotPresence;
 use forge_maintenance::ProblemReport;
 use forge_maintenance::UpdateFlow;
 use forge_ui_base::AwakeState;

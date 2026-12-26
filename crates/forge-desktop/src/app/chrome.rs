@@ -5,9 +5,9 @@ use crate::app::runtime_status::RuntimeStatus;
 use crate::app::shell::AppShell;
 use crate::app::sidebar::SidebarNav;
 use crate::app::titlebar::TitleBar;
-use crate::integrations::platforms::PlatformConnectivity;
 use forge_audience_screens::EventLoss;
 use forge_integration_presence::IntegrationLifecycle;
+use forge_integration_screens::PlatformConnectivity;
 use forge_ui_base::AwakeState;
 use forge_ui_base::Screen;
 

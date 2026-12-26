@@ -2769,7 +2769,6 @@ dependencies = [
 name = "forge-desktop"
 version = "0.7.9"
 dependencies = [
- "async-trait",
  "flate2",
  "fluent",
  "fluent-langneg",
@@ -2794,6 +2793,7 @@ dependencies = [
  "forge-hotkey",
  "forge-integration-lifecycle",
  "forge-integration-presence",
+ "forge-integration-screens",
  "forge-maintenance",
  "forge-midi",
  "forge-monobank",
@@ -2844,7 +2844,6 @@ dependencies = [
  "time",
  "tokio",
  "tokio-tungstenite 0.30.0",
- "tokio-util",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -3140,6 +3139,46 @@ dependencies = [
  "gpui",
  "time",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "forge-integration-screens"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audience-state",
+ "forge-bus",
+ "forge-components",
+ "forge-discord",
+ "forge-donatello",
+ "forge-engine",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-integration-lifecycle",
+ "forge-integration-presence",
+ "forge-monobank",
+ "forge-net",
+ "forge-obs",
+ "forge-platform-core",
+ "forge-platform-kick",
+ "forge-platform-twitch",
+ "forge-platform-youtube",
+ "forge-registry",
+ "forge-run-kit",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "forge-vtube",
+ "futures-util",
+ "gpui",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-util",
  "tracing",
 ]
 

@@ -26,10 +26,6 @@ use crate::app::runtime_status::RuntimeStatus;
 use crate::app::shell::AppShell;
 use crate::app::titlebar::TitleBar;
 use crate::app::topics::Topics;
-use crate::integrations::platforms::PlatformConnectivity;
-use crate::integrations::twitch_bot_presence::{
-    TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
-};
 use forge_audience_screens::ChatFeedBridge;
 use forge_audience_screens::EventCategories;
 use forge_audience_screens::EventLog;
@@ -47,6 +43,10 @@ use forge_host::boot_warnings::BootWarnings;
 use forge_host::platform_identities::PlatformIdentities;
 use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
+use forge_integration_screens::PlatformConnectivity;
+use forge_integration_screens::{
+    TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
+};
 use forge_maintenance::ProblemReport;
 use forge_maintenance::read_window_facts;
 use forge_maintenance::{GithubArtifactDownloader, UpdateFlow};
@@ -152,13 +152,13 @@ impl BootEntities {
         let home_stats = cx.new(|_| HomeStats::default());
         let event_log = cx.new(|_| EventLog::default());
         let globals = cx.new(|_| Globals::empty());
-        let platforms = cx.new(|_| PlatformConnectivity::new());
+        let platforms = cx.new(|_| PlatformConnectivity::default());
         mirror_connections_into_home(&platforms, home_stats.clone(), cx);
         let speak = cx.new(|_| SpeakState::new());
         let queue_health = cx.new(|_| QueueHealth::default());
         let event_loss = cx.new(|_| EventLoss::new());
         let awake = cx.new(|_| AwakeState::default());
-        let twitch_bot = cx.new(|_| TwitchBotPresence::new());
+        let twitch_bot = cx.new(|_| TwitchBotPresence::default());
         let bot_presence = cx.new(|_| BotPresence::default());
         mirror_into_bot_presence(&twitch_bot, bot_presence.clone(), cx);
         Self {
@@ -414,13 +414,13 @@ fn seed_shell_globals(
         connectivity.seed_from_builtins(&handles.integrations.builtins);
         cx.notify();
     });
-    crate::integrations::donation_services::mirror_donation_connectivity(
+    forge_integration_screens::mirror_donation_connectivity(
         &handles.integrations.donation_services,
         platforms,
         cx,
     );
     if let Some(discord) = handles.integrations.discord_client.clone() {
-        crate::integrations::platforms::mirror_status_connectivity(discord, platforms, cx);
+        forge_integration_screens::mirror_status_connectivity(discord, platforms, cx);
     }
 }
 

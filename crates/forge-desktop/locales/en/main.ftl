@@ -453,63 +453,7 @@ soundboard_import_too_large = { $file } is { $size }, over the { $limit } limit 
 
 ## Platforms - feature chips
 
-## Twitch panel
-
-twitch_reauth_btn = Re-authorize
-
 ## OBS panel
-
-## OAuth / local callback flow
-
-oauth_connect_explainer_prefix = Forge uses
-oauth_connect_explainer_emphasis = { " " }OAuth 2.0 Authorization Code with PKCE
-oauth_connect_explainer_suffix = . Your browser opens { $name }, and the response returns to a local loopback address - no secret is ever stored.
-oauth_status_authorizing = Authorizing
-oauth_status_authorized = Authorized
-oauth_step_open_title = Open { $name } in your browser
-oauth_step_approve_title = Approve access on the platform
-oauth_step_approve_caption = Forge is listening on the loopback redirect for the authorization code.
-oauth_step_exchange_title = Exchange code for token (+ verifier)
-oauth_step_exchange_caption = PKCE code_verifier proves the request; tokens are stored encrypted on this device.
-oauth_step_connected_title = Connected
-oauth_progress_launching = Launching your browser...
-oauth_progress_waiting = Waiting for you to approve on { $name }...
-oauth_progress_subline = loopback :{ $port } · scopes: { $scopes }
-oauth_done_authorized = Authorized - finishing up...
-oauth_footer_choose_different = Choose different platform
-oauth_footer_signin = Sign in with { $name }
-oauth_btn_retry = Retry
-oauth_btn_cancel = Cancel
-oauth_failed_title = Authorization failed
-oauth_kick_hybrid_title = Hybrid chat transport
-youtube_consent_prefix = By connecting YouTube you agree to the{ " " }
-youtube_consent_terms_link = YouTube Terms of Service
-youtube_consent_joiner = { " " }and the{ " " }
-youtube_consent_privacy_link = forge Privacy Policy
-youtube_consent_suffix = .
-
-## Twitch device code flow
-
-twitch_device_explainer_prefix = Twitch uses the
-twitch_device_explainer_emphasis = { " " }OAuth 2.0 Device Code
-twitch_device_explainer_suffix = { " " }grant. Open the link, enter the code, and Forge auto-detects when you're done - no secret is ever stored.
-twitch_device_open_title = Open this URL in any browser
-twitch_device_open_btn = Open
-twitch_device_enter_title = Enter this code on the page
-twitch_device_copy = Copy
-twitch_device_copied = Copied
-twitch_device_expires_in = Expires in
-twitch_device_get_new_code = Get new code
-twitch_device_waiting = Waiting for you to authorize on { $name }...
-twitch_device_requesting = Requesting a code from { $name }...
-twitch_device_polling_subline = polling every { $interval }s · scopes: { $scopes }
-twitch_device_requesting_subline = scopes: { $scopes }
-twitch_device_do_later = I'll do this later
-twitch_device_expired_title = This code expired before you finished
-twitch_device_denied_title = Authorization denied
-twitch_device_failed_title = Could not start authorization
-twitch_device_denied_detail = You declined access on Twitch. Retry to request a new code.
-twitch_device_unsafe_link = Twitch returned a sign-in link that is not a secure https address, so it was not opened. Retry to request a new code.
 
 ## Server screen
 
@@ -517,20 +461,6 @@ server_not_running = Not running
 server_btn_restart = Restart
 server_btn_restarting = Restarting...
 server_btn_regenerate = Regenerate
-
-## Common status badges (shared across platform detail pages)
-
-common_status_not_connected = Not connected
-common_status_connected = Connected
-
-## YouTube platform detail
-
-twitch_description = Chat, subs, bits, raids, channel points, and EventSub.
-youtube_description = Live chat, super chats, channel memberships, subscribers.
-
-## Kick platform detail
-
-kick_description = Chat, subs, hosts - hybrid: official OAuth API for send, community Pusher WS for receive. Not affiliated with Kick.com.
 
 ## VTube Studio platform detail
 
@@ -555,112 +485,12 @@ script_editor_health = { $ok }/{ $total } healthy
 
 ## Integration detail - OBS / quick-action
 
-builtin_disconnect_confirm_hint = You will be disconnected and will need to reconnect manually. Live events from this integration stop arriving until then.
-integration_sign_out_age_out_hint = { $days ->
-    [one] Signing out revokes forge's access to { $name }. Data already stored for it is deleted after { $days } day, like all platform data. Live events from { $name } stop arriving.
-   *[other] Signing out revokes forge's access to { $name }. Data already stored for it is deleted after { $days } days, like all platform data. Live events from { $name } stop arriving.
-}
-integration_sign_out_erase_hint = Signing out revokes forge's access to { $name } and deletes the chat messages, viewers, bans and events stored for it. This cannot be undone. Live events from { $name } stop arriving.
-integration_disconnect_title = Disconnect integration
-integration_settings_coming_soon = Settings coming soon
-integration_control_failed = Control command failed
-integration_sign_out_failed = Could not sign out of { $name }: the saved credentials could not be removed
-integration_sign_out_still_connected = Signed out of { $name }, but its live connection could not be closed. Restart forge if it stays connected.
-integration_sign_out_data_erasure_pending = Signed out of { $name }, but the data stored for it could not be deleted yet. forge tries again at the next start.
-integration_signing_out = Signing out...
-integration_quick_action_failed = Quick action failed
-integration_row_action_failed = Could not run that row action: { $error }
-integration_open_url_failed = Could not open the link in your browser
-integration_quick_action_na = N/A
-integration_quick_action_not_live = Unavailable in current state
-integration_status_authenticated = Authenticated
-integration_token_expires_in = token expires in { $time }
-integration_viewers_delta = { $delta } last { $window }
-integration_qa_filter_placeholder = Filter actions...
-integration_qa_no_matches = No actions match your filter
-integration_quick_action_ran = Ran "{ $label }"
-integration_run_history = Run history
-integration_run_history_failed = Could not load run history
-integration_qa_modal_subtitle = Test this without writing an action
-integration_qa_modal_confirm_body = Run "{ $label }" right now using current channel state?
-integration_qa_modal_footer_immediate = Runs immediately - no action created
-integration_qa_modal_footer_destructive = This affects your live channel immediately
-integration_qa_modal_run = Run
-integration_qa_modal_confirm = Confirm
-integration_qa_field_loading = Loading options...
-integration_qa_field_select = Select...
-integration_qa_field_empty = Nothing to choose right now
-integration_qa_field_awaits_parent = Choose the field above first
 option_hint_visible = visible
 option_hint_loaded = loaded
 option_hint_active = active
 option_hint_locked = locked
-collection_modal_subtitle = Changes apply directly - no action created
-collection_form_creating = New item
-collection_form_editing = Editing "{ $title }"
-collection_form_footer = Saved directly to the integration
-collection_new = New
-collection_save = Save
-collection_close = Close
-collection_loading = Loading...
-collection_empty = Nothing here yet
-collection_read_only = READ-ONLY
-collection_count = { $count } items
-collection_count_of = { $count } of { $capacity } used
-collection_count_full = Limit reached - { $capacity } of { $capacity }
-collection_count_unknown = -
-collection_saved = Saved "{ $title }"
-collection_deleted = Deleted "{ $title }"
-collection_delete_title = Delete item?
-collection_delete_body = This removes it from the integration permanently.
-collection_delete_confirm = Delete
-collection_field_unsupported = This field can't be edited here
-collection_field_max_chars = Up to { $max } characters
-collection_failure_not_connected = Not connected - connect the integration first
-collection_failure_unauthorized = Authorization expired - sign in again
-collection_failure_not_owned = Created outside forge - it can't be changed here
-collection_failure_capacity = The limit is reached - delete an item first
-collection_failure_not_eligible = This channel isn't eligible for this feature - Twitch channel point rewards need Affiliate or Partner status
-collection_failure_rate_limited = Rate limited - try again shortly
-collection_failure_transport = Connection error - try again
-integration_state_connecting_title = Connecting...
-integration_state_connecting_detail = Establishing a session with this integration.
-integration_state_reconnecting_title = Reconnecting...
-integration_state_reconnecting_detail = The session dropped; forge is re-establishing it.
-integration_state_disconnected_detail = Use Reconnect above to link this integration.
-integration_reauth_title = { $name } needs you to sign in again
-integration_credential_rejected_title = { $name } rejected the saved credentials
-integration_reauth_detail = The saved sign-in no longer works. Sign in again to restore the connection.
-integration_reauth_btn = Sign in again
-integration_credential_update_btn = Update credentials
-
-## OAuth / authentication errors
-
-auth_error_credentials_missing_twitch = Twitch integration is not configured. Set FORGE_TWITCH_CLIENT_ID with your own registered application's client_id and restart the app.
-auth_error_credentials_missing_youtube = YouTube OAuth client credentials are not configured
-auth_error_credentials_missing_kick = Kick integration is not configured. Set FORGE_KICK_CLIENT_ID and FORGE_KICK_CLIENT_SECRET with your own registered application's credentials and restart the app.
 
 ## Widget - chat row
-
-## Widget - builtin header actions
-
-widget_header_action_reconnect = Reconnect
-widget_header_action_refresh_token = Refresh token
-widget_header_action_disconnect = Disconnect
-widget_header_action_settings = Settings
-
-## Widget - builtin content
-
-widget_builtin_stream_health = STREAM HEALTH
-widget_builtin_active_badge = ACTIVE
-widget_builtin_live_badge = LIVE
-widget_builtin_active_count = { $count } active
-widget_builtin_event_count =
-    { $count ->
-        [one] { $count } event
-       *[other] { $count } events
-    }
-widget_builtin_chip_grid_empty = No items yet
 
 ## Widget - server file list
 
@@ -688,10 +518,6 @@ widget_picker_no_results = No results.
 widget_device_default_suffix = (default)
 widget_device_default_label = { $name } { widget_device_default_suffix }
 widget_device_test = Test
-
-## Widget - quick actions panel
-
-widget_quick_actions_title = Quick actions
 
 ## Widget - console (script output)
 
@@ -766,182 +592,9 @@ settings_voice_gate_persist_error = Failed to save voice gate settings: { $error
 
 ## Storage error screen
 
-## Unavailable integration
-
-obs_connect_title = OBS Studio
-obs_connect_subtitle = Connect to control scenes, sources, audio, filters, and recording
-obs_connect_guide_title = Before you start
-obs_connect_guide_intro = In OBS Studio, enable the built-in WebSocket server, then copy the settings here.
-obs_connect_step_menu_prefix = In OBS:
-obs_connect_step_menu_path = Tools → WebSocket Server Settings
-obs_connect_step_enable_prefix = Check
-obs_connect_step_enable_option = Enable WebSocket server
-obs_connect_step_port_prefix = Note the
-obs_connect_step_port_field = port
-obs_connect_step_port_default_prefix = (default
-connect_step_port_default_value = { $port })
-obs_connect_step_reveal_prefix = Click
-obs_connect_step_reveal_button = Show Connect Info
-obs_connect_step_reveal_suffix = to reveal the password
-obs_connect_settings_title = Connection settings
-obs_connect_field_host = HOST
-obs_connect_field_port = PORT
-obs_connect_field_password = PASSWORD
-obs_connect_password_note = stored encrypted
-obs_connect_auto_reconnect_label = Auto-reconnect on disconnect
-obs_connect_auto_reconnect_hint = Retry with exponential backoff
-obs_connect_on_launch_label = Connect on app launch
-obs_connect_on_launch_hint = Start connecting when Forge opens
-obs_connect_btn_test = Test connection
-obs_connect_btn_connect = Connect
-obs_connect_btn_save_reconnect = Save & reconnect
-obs_connect_testing = Testing connection
-obs_connect_connecting = Connecting
-obs_connect_test_successful = Test successful
-obs_connect_test_detail = obs-websocket v{ $version } · { $scenes } scenes · { $rtt }ms RTT
-obs_connect_test_failed = Test failed
-obs_connect_failed = Connection failed
-obs_connect_error_title = Invalid settings
-obs_connect_error_unreachable = Nothing answered on that host and port. Is OBS running with its WebSocket server on?
-obs_connect_error_auth = OBS rejected the password
-obs_connect_error_timeout = OBS did not answer in time
-obs_connect_error_unknown = OBS ended the connection attempt
-obs_connect_error_invalid_port = Port must be a number between 1 and 65535
-obs_connect_settings_save_failed = Could not save the OBS connection settings
-
-vtube_connect_title = VTube Studio
-vtube_connect_subtitle = Connect to control your avatar: expressions, hotkeys, and thrown items
-vtube_connect_guide_title = Before you start
-vtube_connect_guide_intro = VTube Studio must be running with its API enabled. You approve Forge as a plugin inside the app.
-vtube_connect_step_open_prefix = In VTube Studio: open
-vtube_connect_step_open_path = Settings → API
-vtube_connect_step_enable_prefix = Enable
-vtube_connect_step_enable_option = Start API (allow plugins)
-vtube_connect_step_port_prefix = Note the
-vtube_connect_step_port_field = port
-vtube_connect_step_port_default_prefix = (default
-vtube_connect_step_approve_prefix = Click
-vtube_connect_step_approve_button = Connect
-vtube_connect_step_approve_suffix = here, then Allow the popup in VTube Studio
-vtube_connect_settings_title = Connection settings
-vtube_connect_field_host = HOST
-vtube_connect_field_port = PORT
-vtube_connect_field_plugin = PLUGIN NAME
-vtube_connect_auto_reconnect_label = Auto-reconnect on disconnect
-vtube_connect_auto_reconnect_hint = Retry with exponential backoff
-vtube_connect_on_launch_label = Connect on app launch
-vtube_connect_on_launch_hint = Start connecting when Forge opens
-vtube_connect_idle_hint = Not connected yet - start VTube Studio, then connect.
-vtube_connect_awaiting_title = Waiting for approval in VTube Studio...
-vtube_connect_awaiting_hint = click "Allow" on the plugin popup
-vtube_connect_btn_test = Test connection
-vtube_connect_btn_connect = Connect
-vtube_connect_testing = Testing connection
-vtube_connect_connecting = Connecting
-vtube_connect_test_successful = Test successful
-vtube_connect_test_detail = VTube Studio { $version } · { $rtt }ms RTT · { $auth }
-vtube_connect_test_authorized = already authorized
-vtube_connect_test_unauthorized = approval needed
-vtube_connect_test_failed = Test failed
-vtube_connect_failed = Connection failed
-vtube_connect_error_title = Invalid settings
-vtube_connect_error_invalid_port = Port must be a number between 1 and 65535
-vtube_connect_error_invalid_host = Host must be a host name or IP address, without a scheme, path or spaces
-vtube_connect_error_unreachable = Nothing answered on that host and port. Is VTube Studio running with its API on?
-vtube_connect_error_token_rejected = The stored plugin token was rejected. Approve Forge again.
-vtube_connect_error_denied = Approval was declined in VTube Studio
-vtube_connect_error_timeout = The approval popup was not answered in time
-vtube_connect_error_auth = Plugin authentication failed
-vtube_connect_error_subscribe = Authorized, but subscribing to VTube Studio events failed
-vtube_connect_error_socket_closed = VTube Studio closed the connection
-vtube_connect_error_unresponsive = VTube Studio stopped answering requests
-vtube_connect_error_no_answer = VTube Studio did not answer in time. Is its API on?
-vtube_connect_error_unknown = VTube Studio ended the connection attempt
-vtube_connect_settings_save_failed = Could not save the VTube Studio connection settings
-obs_settings_disconnect_hint = The WebSocket session closes. Scene switches and source toggles stop working until you reconnect.
-
 ## Hotkeys - bindings
 
 hotkeys_capture_prompt = Press the key combination...
-
-## Discord - breadcrumb + hero
-
-discord_hero_title = Discord
-discord_hero_blurb = Post to your server channels through incoming webhooks. Each binding is one channel endpoint an action can write to.
-discord_hero_webhooks = { $count } webhooks
-discord_hero_webhooks_sub = configured
-discord_header_summary = { $webhooks } webhooks · { $actions } actions
-discord_toast_error = Webhook operation failed: { $message }
-discord_toast_saved = Webhook saved
-discord_toast_deleted = Webhook deleted
-discord_toast_name_taken = A webhook named { $name } already exists
-discord_toast_test_sent = Test message posted
-discord_toast_test_failed = Test post failed: { $message }
-discord_test_content = Test message from forge.
-
-## Discord - stats
-
-discord_stat_latency = Webhook latency
-discord_stat_latency_value = { $ms } ms
-discord_stat_latency_hint = p50 · last { $count }
-discord_stat_no_sends = nothing sent yet
-discord_stat_budget = Rate limit
-discord_stat_budget_value = { $used } / { $total }
-discord_stat_budget_hint = bucket used
-discord_stat_budget_unknown = no bucket data yet
-discord_stat_send = Last send
-discord_stat_send_ok = Delivered
-discord_stat_send_failed = Failed
-discord_stat_send_none = no sends yet
-discord_stat_errors = Errors
-discord_stat_errors_hint = last 60 min
-
-## Discord - channel bindings
-
-discord_section_bindings = Channel bindings
-discord_section_bindings_count = { $count } bound
-discord_bindings_empty = No channel bound yet.
-discord_binding_no_actions = no action posts here
-discord_binding_action_count = { $count } actions post here
-discord_add_binding = Bind channel
-discord_menu_edit = Edit...
-discord_menu_test = Test
-
-## Discord - recent posts
-
-discord_section_posts = Recent posts
-discord_posts_empty = Nothing posted yet.
-discord_posts_never = never
-discord_post_kind_embed = embed
-discord_post_kind_message = message
-
-## Discord - webhook modal
-
-discord_modal_title_add = Bind channel
-discord_modal_title_edit = Edit binding
-discord_modal_subtitle = Webhook endpoints are stored encrypted and never logged.
-discord_modal_name_label = Name
-discord_modal_name_placeholder = go-live
-discord_modal_name_locked = Actions reference this webhook by name, so it cannot be renamed here.
-discord_modal_url_label = Webhook URL
-discord_modal_url_placeholder = https://discord.com/api/webhooks/...
-discord_modal_url_hint = Copy it from Channel settings - Integrations - Webhooks.
-discord_modal_url_invalid = This is not a Discord webhook URL.
-discord_modal_test = Test post
-discord_modal_testing = Posting...
-discord_modal_add = Bind channel
-discord_modal_save_changes = Save changes
-
-## Discord - delete + footer
-
-discord_confirm_delete_title = Delete webhook?
-discord_confirm_delete_body = The endpoint will be removed from storage. This cannot be undone.
-discord_confirm_delete_body_linked = { $count } actions post to this webhook and will start failing. This cannot be undone.
-discord_footer_webhooks = { $count } webhooks
-discord_footer_linked = { $count } linked actions
-discord_footer_healthy = Sending
-discord_footer_failing = Last send failed
-discord_footer_idle = Nothing sent yet
 
 ## Overlays - toasts + delete
 
@@ -952,9 +605,6 @@ config_form_choice_custom = use typed value
 ## Overlays - event wiring
 
 nav_item_integrations = Integrations
-integrations_title = Integrations
-integrations_subtitle = Turn on what you use. A disabled integration does not start at all - no connections, no background work. Sign-ins and settings are kept.
-integration_enabled_of_total = {" "}of { $total } enabled
 integration_category_streaming = Streaming
 integration_category_streaming_blurb = Chat and events from the platforms you stream on
 integration_category_donations = Donations
@@ -969,7 +619,6 @@ integration_category_controls = Controls
 integration_category_controls_blurb = Physical and system inputs that fire triggers
 integration_category_tools = Tools
 integration_category_tools_blurb = Browser sources and the local API, built into Forge
-integration_category_on_count = { $on } of { $total } on
 integration_twitch_description = Chat, EventSub, channel points, bits, raids
 integration_youtube_description = Live chat, super chats, memberships
 integration_kick_description = Chat, subs, channel events
@@ -984,24 +633,6 @@ integration_core_tts_description = Voices, aliases, speak queue
 integration_core_soundboard_description = Clips from pads, hotkeys, actions
 integration_core_overlays_description = Browser sources for alerts and widgets
 integration_core_server_description = Local API for overlays and tools
-integration_core_open = Open
-integration_core_always_on = Always on - part of Forge
-integration_status_built_in = Built in
-integration_refs_none = Not used yet
-integration_refs_actions = { $count ->
-    [one] { $count } action
-   *[other] { $count } actions
-}
-integration_refs_triggers = { $count ->
-    [one] { $count } trigger
-   *[other] { $count } triggers
-}
-integration_refs_used_by = used by { $parts }
-integration_connect_failed = Could not connect { $name }
-integration_disconnect_failed = Could not disconnect { $name }
-integration_connect = Connect
-integration_disconnect = Disconnect
-integration_settings_tooltip = { $name } settings
 integration_kick_disclaimer_short = Chat via unofficial WebSocket - may break
 integration_kick_disclaimer = Chat is read through Kick's unofficial WebSocket and may break without notice.
 integration_activity_discord = { $count ->
@@ -1016,83 +647,7 @@ integration_activity_hotkey = { $count ->
     [one] { $count } binding
    *[other] { $count } bindings
 }
-integration_disable_title = Disable { $name }?
-integration_disable_subtitle = Stops it now. Sign-in and settings are kept.
-integration_disable_lead_prefix = { $name } is used by{" "}
-integration_disable_lead_and = {" "}and{" "}
-integration_disable_lead_suffix = . While it is disabled:
-integration_disable_lead_unknown = forge could not check what uses { $name }. While it is disabled:
-integration_disable_fails_prefix = { $name } steps fail with{" "}
 integration_disable_reason = integration disabled
-integration_disable_fails_suffix = {" "}in run history
-integration_disable_triggers_inactive = Its triggers are inactive and will not fire
-integration_disable_kept = Your sign-in and settings stay - turn it back on any time
-integration_disable_used_by = Used by
-integration_disable_more = +{ $count } more
-integration_disable_confirm = Disable { $name }
-integration_disable_esc_hint = Esc to cancel
-integration_welcome_title = Welcome to Forge
-integration_welcome_lead = Turn on what you stream with. Everything you leave off stays off - no connections, no background work.
-integration_welcome_lead_later = You can change this any time in Integrations.
-integration_welcome_nothing_on = Nothing turned on yet
-integration_welcome_some_on = { $count } on - { $names }
-integration_welcome_progress = { $on } / { $total }
-integration_welcome_built_in = Text-to-Speech, Soundboard, Overlays and the WebSocket server are built in - always available.
-integration_welcome_off = Off - turn on to set up
-integration_welcome_on = On
-integration_welcome_skip = Skip for now
-integration_welcome_enter = Enter Forge
-integration_welcome_turn_one_on = Turn one on to continue
-donation_settings_title = { $service } token
-donation_token_label = API token
-donation_token_placeholder = Paste the token here
-donation_token_status_saved = Token saved
-donation_token_status_missing = No token saved
-donation_token_status_unknown = Checking stored token
-donation_token_hint_new = Copy the token from your { $service } account and paste it here.
-donation_token_hint_replace = A token is saved. Paste a new one to replace it.
-donation_token_page_link = Open token page
-donation_token_encrypted_note = Stored encrypted on this computer
-donation_token_check = Check token
-donation_token_checking = Checking...
-donation_token_save = Save token
-donation_token_saving = Saving...
-donation_token_remove = Remove token
-donation_token_remove_title = Remove the token?
-donation_token_remove_body = Donations stop arriving until you paste a token again.
-donation_token_remove_body_monobank = Donations stop arriving and the jar choice is cleared until you paste a token again.
-donation_token_works = The token works.
-donation_token_works_as = The token works. Account: { $name }
-donation_token_saved = Token saved. Polling for donations.
-donation_token_saved_as = Token saved for { $name }. Polling for donations.
-donation_token_removed = Token removed.
-donation_jar_label = Jar
-donation_jar_hint = Load your jars, then pick the one that receives donations.
-donation_jar_loading = Loading jars...
-donation_jar_load = Load jars
-donation_jar_loading_button = Loading...
-donation_jar_save = Use this jar
-donation_jar_saved = Saved. Watching the jar { $jar }.
-donation_jar_none = This account has no jars. Create a jar in the monobank app first.
-donation_jar_untitled = Untitled jar
-donation_jar_goal = goal { $goal }
-donation_poll_label = Check for new donations every
-donation_poll_hint = forge asks Donatello for new donations every { $seconds } s.
-donation_poll_seconds = { $seconds } s
-donation_poll_minutes = { $minutes } min
-donation_token_problem_missing = Paste a token first.
-donation_token_problem_malformed = This does not look like a token. Copy it again without extra characters.
-donation_token_problem_rejected = { $service } rejected the token. Create a new one and paste it here.
-donation_token_problem_profile_incomplete = Your Donatello profile setup is not finished. Complete it in the Donatello panel, then try again.
-donation_token_problem_no_jar = Pick a jar first.
-donation_token_problem_jar_not_found = This jar is not among the jars of this token. Load the jars again.
-donation_token_problem_cooling_down = { $service } allows one request per minute. Try again in { $seconds } s.
-donation_token_problem_cooling_down_soon = { $service } asked to slow down. Try again in a minute.
-donation_token_problem_unreachable = Could not reach { $service }. Check the internet connection.
-donation_token_problem_service_error = { $service } answered with an error (HTTP { $status }). Try again later.
-donation_token_problem_unreadable = { $service } sent an answer forge could not read. Try again later.
-donation_token_problem_storage = The token could not be stored on this computer.
-donation_token_problem_local = Something went wrong inside forge. Restart it and try again.
 
 ## Shell - leaving a screen with unsaved changes
 shell_unsaved_leave_title = Leave with unsaved changes?
@@ -1100,38 +655,6 @@ shell_unsaved_leave_body = This screen has edits that were never saved. Save the
 shell_unsaved_leave_cancel = Keep editing
 shell_unsaved_leave_save = Save and leave
 shell_unsaved_leave_discard = Discard
-
-twitch_bot_section_title = Bot account
-twitch_bot_header_signing_in = signing in
-twitch_bot_header_reauth = sign-in needed
-twitch_bot_intro = Send chat as a second Twitch account. Events, moderation and rewards stay on your streamer account.
-twitch_bot_connect_btn = Connect bot account
-twitch_bot_private_window_hint = Open the link in a private browser window signed in as the bot account, then enter the code. Do not use a window where your streamer account is signed in.
-twitch_bot_activation_link = Activation link
-twitch_bot_activation_code = Code
-twitch_bot_requesting = Requesting a sign-in code...
-twitch_bot_waiting = Waiting for the bot account to authorize...
-twitch_bot_try_again_btn = Try again
-twitch_bot_disconnect_btn = Disconnect
-twitch_bot_disconnect_failed = Could not disconnect the bot: { $error }
-twitch_bot_reauth_detail = The bot account needs to sign in again.
-twitch_bot_fallback_active = Default messages are going out as @{ $login } until then.
-twitch_bot_reauth_btn = Sign in again
-twitch_bot_not_moderator_note = The bot is not a moderator of your channel. Announcements and shoutouts need it, and non-moderators are limited to 20 messages per 30 seconds.
-twitch_bot_make_moderator_btn = Make the bot a moderator
-twitch_bot_sent_as_label = Sent as
-twitch_bot_sent_as_role_bot = bot account
-twitch_bot_sent_as_role_streamer = streamer account
-twitch_bot_error_same_account = This is your streamer account. Sign in as the bot account in a private window.
-twitch_bot_error_denied = The bot sign-in was denied on Twitch.
-twitch_bot_error_expired = The sign-in code expired. Try again for a new code.
-twitch_bot_error_failed = Bot sign-in failed: { $error }
-twitch_bot_mod_error_not_connected = No bot account is signed in.
-twitch_bot_mod_error_streamer_reauth = Sign in to your streamer account again to allow moderator changes.
-twitch_bot_mod_error_banned = The bot is banned in your channel. Unban it first.
-twitch_bot_mod_error_vip = The bot is a VIP in your channel. Remove its VIP status first.
-twitch_bot_mod_error_refused = Twitch refused: { $reason }
-twitch_bot_mod_error_unavailable = Could not change moderators: { $reason }
 
 ## Step and trigger names and descriptions
 
@@ -1161,6 +684,5 @@ settings_language_persist_failed = Failed to save language
 
 ## Shared load notice
 
-discord_bindings_loading = Loading webhooks...
 settings_storage_limits_loading = Loading storage limits...
 settings_diagnostics_level_loading = Loading the log level...

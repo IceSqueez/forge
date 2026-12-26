@@ -2685,6 +2685,7 @@ name = "forge-binding-capture"
 version = "0.7.9"
 dependencies = [
  "forge-components",
+ "forge-events",
  "forge-host",
  "forge-hotkey",
  "forge-storage",
@@ -2693,6 +2694,8 @@ dependencies = [
  "gpui",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -2990,6 +2993,7 @@ version = "0.7.9"
 dependencies = [
  "async-trait",
  "forge-components",
+ "forge-conformance",
  "forge-engine",
  "forge-host",
  "forge-integration-presence",

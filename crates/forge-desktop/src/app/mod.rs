@@ -5,8 +5,6 @@ pub(crate) mod boot_restore;
 pub(crate) mod boot_signal;
 mod chrome;
 #[cfg(test)]
-mod combo_release_tests;
-#[cfg(test)]
 mod config_form_live_pickers_tests;
 #[cfg(test)]
 mod failure_presentation_tests;
@@ -28,6 +26,4 @@ pub(crate) mod sidebar;
 mod soundboard_catalog_tests;
 pub(crate) mod titlebar;
 mod topics;
-#[cfg(test)]
-mod trigger_roster_tests;
 pub(crate) mod window_placement;

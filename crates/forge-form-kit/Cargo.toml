@@ -35,6 +35,7 @@ test-support = []
 
 [dev-dependencies]
 async-trait = { workspace = true }
+forge-conformance = { path = "../forge-conformance" }
 forge-engine = { path = "../forge-engine" }
 forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }

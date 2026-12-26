@@ -25,6 +25,10 @@ serde_json = { workspace = true }
 test-support = ["dep:forge-host", "forge-host/test-support"]
 
 [dev-dependencies]
+forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+tempfile = { workspace = true }
+tokio = { workspace = true }

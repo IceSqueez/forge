@@ -10,7 +10,6 @@ pub(crate) use forge_host::test_support::{
     worker_runtime, writes_to,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
-pub(crate) use forge_storage::test_support::stored_clip;
 pub(crate) use forge_ui_base::test_support::{
     FORMAT_ISOLATES, install_presentation, settle_paused_runtime_work, settle_runtime_work,
 };
@@ -42,9 +41,7 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
     .await
 }
 
-pub(crate) const STORAGE_KEY: [u8; 32] = [0x11; 32];
-
-pub(crate) use forge_storage_sqlite::test_support::{Sandboxed, sandboxed_backend_at};
+pub(crate) use forge_storage_sqlite::test_support::sandboxed_backend_at;
 
 pub(crate) fn hold_one_dispatch(
     rt: &tokio::runtime::Runtime,

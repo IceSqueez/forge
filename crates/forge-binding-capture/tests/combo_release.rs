@@ -1,3 +1,9 @@
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "fixture helpers fail the calling test"
+)]
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -9,18 +15,18 @@ use forge_types::{
     ClipId, PermissionRung, PlatformScope, TriggerInstance, TriggerInstanceId, Variant,
 };
 
-use crate::test_support::{STORAGE_KEY, Sandboxed, sandboxed_backend_at, stored_clip};
+use forge_host::test_support::sandboxed_provider;
+use forge_storage::test_support::stored_clip;
 
 struct Rig {
-    backend: Sandboxed<Arc<dyn DataProvider>>,
+    backend: Arc<dyn DataProvider>,
     reconciler: Arc<HotkeyReconciler>,
+    _sandbox: tempfile::TempDir,
 }
 
 impl Rig {
     async fn start() -> Self {
-        let backend = sandboxed_backend_at("sqlite::memory:", STORAGE_KEY)
-            .await
-            .map(|backend| Arc::new(backend) as Arc<dyn DataProvider>);
+        let (backend, sandbox) = sandboxed_provider().await.into_parts();
         let (client, _recorder) = forge_hotkey::testing::test_client(
             forge_hotkey::HotkeyConfig::default(),
             Arc::new(forge_events::test_support::NullPublisher),
@@ -33,6 +39,7 @@ impl Rig {
         Self {
             backend,
             reconciler,
+            _sandbox: sandbox,
         }
     }
 

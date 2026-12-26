@@ -17,6 +17,7 @@ msg-discord-embed_image_url_scheme = Частина ембеда { $part } ма�
 msg-discord-message_id_invalid = Ідентифікатор повідомлення не схожий на ідентифікатор повідомлення Discord.
 msg-discord-not_webhook_endpoint = Ця адреса не є адресою вебхука Discord.
 msg-discord-webhook_name_empty = Назва вебхука порожня.
+msg-discord-webhook_name_taken = Вебхук з назвою "{ $webhook }" уже існує.
 msg-discord-body_encoding_failed = Не вдалося закодувати тіло запиту для Discord.
 msg-discord-file_name_unavailable = Не вдалося взяти назву файлу з { $path }.
 msg-discord-file_unreadable = Не вдалося прочитати файл { $path }.

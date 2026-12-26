@@ -7,6 +7,12 @@ use crate::error::{DiscordError, ValidationFault};
 use crate::mention::MentionPolicy;
 use crate::route::WebhookRoute;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WebhookWrite {
+    Create,
+    Replace,
+}
+
 pub fn validate_webhook_url(url: &str) -> Result<(), DiscordError> {
     WebhookRoute::parse(url).map(|_| ())
 }
@@ -39,7 +45,20 @@ impl DiscordClient {
         Ok(names)
     }
 
+    pub async fn create_webhook(&self, name: &str, url: &str) -> Result<(), DiscordError> {
+        self.write_webhook(name, url, WebhookWrite::Create).await
+    }
+
     pub async fn save_webhook(&self, name: &str, url: &str) -> Result<(), DiscordError> {
+        self.write_webhook(name, url, WebhookWrite::Replace).await
+    }
+
+    async fn write_webhook(
+        &self,
+        name: &str,
+        url: &str,
+        write: WebhookWrite,
+    ) -> Result<(), DiscordError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(DiscordError::Validation(ValidationFault::WebhookNameEmpty));
@@ -48,6 +67,13 @@ impl DiscordClient {
         validate_webhook_url(url)?;
 
         let _serial = self.webhook_registry_serial().lock().await;
+        if write == WebhookWrite::Create && self.webhook_stored(name).await? {
+            return Err(DiscordError::Validation(
+                ValidationFault::WebhookNameTaken {
+                    name: name.to_owned(),
+                },
+            ));
+        }
         let payload = serde_json::to_string(&WebhookCredential {
             name: name.to_owned(),
             url: Secret::new(url),
@@ -61,6 +87,14 @@ impl DiscordClient {
         self.status_signal().bump();
 
         Ok(())
+    }
+
+    async fn webhook_stored(&self, name: &str) -> Result<bool, DiscordError> {
+        self.creds()
+            .load(&credential_id(name))
+            .await
+            .map(|stored| stored.is_some())
+            .map_err(|e| DiscordError::Credential(e.to_string()))
     }
 
     pub async fn delete_webhook(&self, name: &str) -> Result<bool, DiscordError> {

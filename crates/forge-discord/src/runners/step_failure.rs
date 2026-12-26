@@ -32,6 +32,7 @@ fn validation_message(fault: &ValidationFault) -> MessageRef {
         ValidationFault::MessageIdNotSnowflake => messages::message_id_invalid(),
         ValidationFault::NotWebhookEndpoint => messages::not_webhook_endpoint(),
         ValidationFault::WebhookNameEmpty => messages::webhook_name_empty(),
+        ValidationFault::WebhookNameTaken { name } => messages::webhook_name_taken(name),
         ValidationFault::ContentTooLong { length, max } => {
             messages::content_too_long(*length, *max)
         }

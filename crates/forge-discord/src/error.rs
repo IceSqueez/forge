@@ -35,6 +35,9 @@ pub enum ValidationFault {
     #[error("webhook name is empty")]
     WebhookNameEmpty,
 
+    #[error("webhook name {name:?} is already used")]
+    WebhookNameTaken { name: String },
+
     #[error("message content length {length} exceeds {max}")]
     ContentTooLong { length: usize, max: usize },
 

@@ -17,6 +17,7 @@ msg-discord-embed_image_url_scheme = The embed { $part } must start with http://
 msg-discord-message_id_invalid = The message id is not a valid Discord message id.
 msg-discord-not_webhook_endpoint = The address is not a Discord webhook address.
 msg-discord-webhook_name_empty = The webhook name is empty.
+msg-discord-webhook_name_taken = A webhook named "{ $webhook }" already exists.
 msg-discord-body_encoding_failed = The request body could not be encoded for Discord.
 msg-discord-file_name_unavailable = The file name could not be taken from { $path }.
 msg-discord-file_unreadable = The file { $path } could not be read.

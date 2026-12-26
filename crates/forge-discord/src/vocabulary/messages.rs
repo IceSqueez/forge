@@ -40,6 +40,8 @@ const NOT_WEBHOOK_ENDPOINT: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "not_webhook_endpoint");
 const WEBHOOK_NAME_EMPTY: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "webhook_name_empty");
+const WEBHOOK_NAME_TAKEN: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "webhook_name_taken");
 const BODY_ENCODING_FAILED: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "body_encoding_failed");
 const FILE_NAME_UNAVAILABLE: MessageCode =
@@ -111,6 +113,7 @@ pub const DISCORD_MESSAGES: MessageCatalog = MessageCatalog {
         MESSAGE_ID_INVALID,
         NOT_WEBHOOK_ENDPOINT,
         WEBHOOK_NAME_EMPTY,
+        WEBHOOK_NAME_TAKEN,
         BODY_ENCODING_FAILED,
         FILE_NAME_UNAVAILABLE,
         FILE_UNREADABLE,
@@ -230,6 +233,10 @@ pub(crate) fn not_webhook_endpoint() -> MessageRef {
 
 pub(crate) fn webhook_name_empty() -> MessageRef {
     MessageRef::new(WEBHOOK_NAME_EMPTY)
+}
+
+pub(crate) fn webhook_name_taken(name: &str) -> MessageRef {
+    MessageRef::new(WEBHOOK_NAME_TAKEN).with_arg(WEBHOOK_ARG, VerbatimText::new(name))
 }
 
 pub(crate) fn body_encoding_failed(text: &str) -> MessageRef {

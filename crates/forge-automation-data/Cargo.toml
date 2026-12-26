@@ -19,7 +19,6 @@ forge-form-kit = { path = "../forge-form-kit" }
 forge-integration-presence = { path = "../forge-integration-presence" }
 forge-run-kit = { path = "../forge-run-kit" }
 forge-script = { path = "../forge-script" }
-forge-steps = { path = "../forge-steps" }
 forge-storage = { path = "../forge-storage" }
 forge-types = { path = "../forge-types" }
 forge-ui-base = { path = "../forge-ui-base" }

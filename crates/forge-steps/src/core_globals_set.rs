@@ -15,7 +15,7 @@ use forge_types::{
 };
 
 use crate::core_globals_shared::NAME_KEY;
-use crate::global_mutation::GlobalMutation;
+use forge_engine::GlobalMutation;
 
 pub const GLOBAL_VALUE_KEY: &str = "value";
 

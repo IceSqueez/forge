@@ -2547,7 +2547,6 @@ dependencies = [
  "forge-integration-presence",
  "forge-run-kit",
  "forge-script",
- "forge-steps",
  "forge-storage",
  "forge-test-support",
  "forge-types",

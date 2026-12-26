@@ -9,7 +9,7 @@ use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use crate::core_globals_shared::{GLOBAL_BY_NAME, global_name};
-use crate::global_mutation::GlobalMutation;
+use forge_engine::GlobalMutation;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&GLOBAL_BY_NAME]);
 

@@ -12,8 +12,8 @@ use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use crate::core_globals_shared::{AMOUNT, GLOBAL_BY_NAME, global_name};
-use crate::global_mutation::GlobalMutation;
 use crate::step_messages;
+use forge_engine::GlobalMutation;
 
 const CONFIG: ConfigSpec = ConfigSpec::new(&[&GLOBAL_BY_NAME, &AMOUNT]);
 

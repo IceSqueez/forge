@@ -18,6 +18,9 @@ pub enum EngineError {
     #[error(transparent)]
     Script(#[from] ScriptError),
 
+    #[error("compile: {0}")]
+    ScriptCompile(String),
+
     #[error("condition evaluation did not run to completion")]
     ConditionCanceled,
 

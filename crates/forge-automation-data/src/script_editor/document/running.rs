@@ -3,10 +3,9 @@ use super::ScriptDocument;
 use super::run_modal::{RunDraft, RunModal, RunModalEvent};
 use crate::script_failure::script_failure;
 use forge_components::tr;
-use forge_engine::SchedulingContext;
+use forge_engine::OutsideRunParts;
 use forge_events::EventPublisher;
-use forge_script::{RunResult, ScriptCapabilities, ScriptHost, run_inline};
-use forge_steps::RuntimeScriptGlobals;
+use forge_script::{RunResult, run_inline};
 use forge_types::{ArgStack, ScriptId, VariantKind};
 use forge_ui_base::RepoFailure;
 use gpui::prelude::*;
@@ -74,23 +73,15 @@ impl ScriptDocument {
             .as_ref()
             .map(|o| o.record.contract.clone())
             .unwrap_or_default();
-        let host = ScriptHost {
-            globals: Arc::new(RuntimeScriptGlobals::new(
-                self.deps.backend.globals_repo(),
-                Arc::clone(&self.deps.bus) as Arc<dyn EventPublisher>,
-            )),
-            settings: self.deps.backend.settings_repo(),
-            bus: Arc::clone(&self.deps.bus) as Arc<dyn EventPublisher>,
-            capabilities: ScriptCapabilities {
-                speak: self.deps.script_catalog.speak_requester(),
-                integrations: Some(Arc::clone(&self.deps.integrations)),
-                latest_values: self.deps.script_catalog.latest_values(),
-                scheduler: self
-                    .deps
-                    .script_catalog
-                    .action_scheduler(SchedulingContext::outside_any_run(args.clone())),
+        let host = self.deps.script_catalog.host_outside_any_run(
+            OutsideRunParts {
+                globals: self.deps.backend.globals_repo(),
+                settings: self.deps.backend.settings_repo(),
+                publisher: Arc::clone(&self.deps.bus) as Arc<dyn EventPublisher>,
+                integrations: Arc::clone(&self.deps.integrations),
             },
-        };
+            args.clone(),
+        );
         forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {

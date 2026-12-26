@@ -18,10 +18,10 @@ use forge_types::{
 };
 use time::OffsetDateTime;
 
-use crate::global_mutation::RuntimeScriptGlobals;
-use crate::script_catalog::{SCRIPT_PANIC_ERROR_TYPE, ScriptCatalog};
+use crate::script_run_inline::SCRIPT_PANIC_ERROR_TYPE;
 use crate::step_messages;
 use forge_engine::SchedulingContext;
+use forge_engine::{RuntimeScriptGlobals, ScriptCatalog};
 
 const TARGET_VAR_KEY: &str = "target_var";
 

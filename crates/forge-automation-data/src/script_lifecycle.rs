@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use forge_bus::EventBus;
 use forge_components::tr;
-use forge_steps::ScriptCatalog;
+use forge_engine::ScriptCatalog;
 use forge_storage::{ScriptReferences, ScriptReferrer, ScriptRepo};
 use forge_types::ScriptId;
 

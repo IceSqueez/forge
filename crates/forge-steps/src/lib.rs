@@ -70,12 +70,12 @@ mod egress;
 mod error;
 mod event_payload;
 mod file_sandbox;
+#[cfg(test)]
 mod global_mutation;
 #[cfg(test)]
 mod os_ports;
 mod regex_pattern;
 mod registration;
-mod script_catalog;
 mod script_emit_event;
 mod script_run_inline;
 mod script_run_named;
@@ -132,10 +132,8 @@ pub use script_run_inline::ScriptRunInlineRunner;
 pub use server_broadcast::ServerBroadcastRunner;
 
 pub use error::StepsError;
-pub use global_mutation::RuntimeScriptGlobals;
 pub use registration::{
     CoreSubActionDeps, register_core_sub_actions, register_scheduled_run_sub_actions,
 };
-pub use script_catalog::{LoadedScript, ScriptApiDeps, ScriptCatalog};
 pub use step_messages::STEP_MESSAGES;
 pub use step_settings::CORE_HTTP_ALLOW_LOCAL;

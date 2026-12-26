@@ -33,7 +33,6 @@ use crate::core_time_add::CoreTimeAddRunner;
 use crate::core_time_diff::CoreTimeDiffRunner;
 use crate::core_url_open::CoreUrlOpenRunner;
 use crate::egress::{EgressClient, HttpMethod};
-use crate::script_catalog::ScriptCatalog;
 use crate::script_emit_event::ScriptEmitEventRunner;
 use crate::script_run_named::ScriptRunNamedRunner;
 use crate::{
@@ -55,6 +54,7 @@ use forge_engine::EngineTunables;
 use forge_engine::FrozenTriggers;
 use forge_engine::QueueSchedulerHandle;
 use forge_engine::ScheduledRunsHandle;
+use forge_engine::ScriptCatalog;
 
 pub fn register_scheduled_run_sub_actions(
     reg: &mut SubActionRegistry,

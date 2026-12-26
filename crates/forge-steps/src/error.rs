@@ -1,13 +1,5 @@
-use forge_storage::StorageError;
-
 #[derive(Debug, thiserror::Error)]
 pub enum StepsError {
-    #[error(transparent)]
-    Storage(#[from] StorageError),
-
-    #[error("compile: {0}")]
-    ScriptCompile(String),
-
     #[error("invalid url")]
     InvalidUrl,
 

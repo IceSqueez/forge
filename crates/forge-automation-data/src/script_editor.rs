@@ -13,7 +13,7 @@ use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ConfirmTone, Density, FONT_XXS, ForgePalette, Icon,
     Spacing, confirm_modal, drive_overlay_focus, icon, overlay, page_frame, spacing, tr,
 };
-use forge_steps::ScriptCatalog;
+use forge_engine::ScriptCatalog;
 use forge_storage::DataProvider;
 use forge_types::{IntegrationAvailability, ScriptId};
 use forge_ui_base::ScreenShortcuts;

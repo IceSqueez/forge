@@ -20,6 +20,8 @@ mod run_watch;
 mod schedule_limits;
 mod scheduled_origin;
 mod scheduled_runs;
+mod script_catalog;
+mod script_globals;
 #[cfg(test)]
 mod test_support;
 mod timer_scheduler;
@@ -65,6 +67,8 @@ pub use scheduled_runs::{
     ScheduledRunsStart, ScheduledRunsStartParts, SchedulingContext, ScriptScheduling,
     WaitingForQueueWatch, WaitingRuns, reserve_scheduled_runs, spawn_scheduled_runs,
 };
+pub use script_catalog::{LoadedScript, OutsideRunParts, ScriptApiDeps, ScriptCatalog};
+pub use script_globals::{GlobalMutation, RuntimeScriptGlobals};
 pub use timer_scheduler::{TimerSchedulerHandle, spawn_timer_scheduler};
 pub use trigger_evaluator::{
     COMMAND_LINE_TARGET, TRIGGER_EVALUATOR, TriggerEvaluatorHandle, spawn_trigger_evaluator,

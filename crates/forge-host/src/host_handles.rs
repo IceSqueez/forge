@@ -4,6 +4,7 @@ use forge_audience_state::{
     ChatHistoryRetentionHandle, FollowKnowledgeHandle, LiveViewerAggregatorHandle,
 };
 use forge_bus::EventBus;
+use forge_engine::ScriptCatalog;
 use forge_engine::{ActionEngineHandle, ActionsService, QueueSchedulerHandle, ScheduledRunsHandle};
 use forge_integration_lifecycle::{
     IntegrationSupervisor, LifecycleStates, NotificationPolicyHandle,
@@ -16,7 +17,6 @@ use forge_overlay_delivery::{
 };
 use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_server::ServerHandle;
-use forge_steps::ScriptCatalog;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use forge_types::Shared;
 

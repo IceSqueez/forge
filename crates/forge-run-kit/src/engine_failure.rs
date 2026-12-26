@@ -1,7 +1,7 @@
 use forge_engine::{EngineError, script_input_failure};
 use forge_types::MessageRef;
 
-use crate::script_rejection::script_rejection;
+use crate::script_rejection::{script_rejected, script_rejection};
 use forge_ui_base::{ITEM_GONE, RepoFailure, VALUE_REJECTED};
 
 pub fn engine_failure(error: EngineError) -> RepoFailure {
@@ -10,6 +10,7 @@ pub fn engine_failure(error: EngineError) -> RepoFailure {
         EngineError::Script(script) => {
             return script_rejection(script_input_failure(script), script);
         }
+        EngineError::ScriptCompile(detail) => script_rejected(detail.as_str()),
         EngineError::ScheduleUnknownAction => return RepoFailure::action_gone(),
         EngineError::QueueNotFound(_) => MessageRef::new(ITEM_GONE),
         EngineError::DelayTooShort

@@ -34,6 +34,7 @@ deny = [
   { crate = "gpui", reason = "only the component kit, the UI crates and the binary render with gpui", wrappers = [
     "forge-components",
     "forge-desktop",
+    "forge-ui-base",
     "gpui_platform",
     "gpui_platform_apple",
     "gpui_platform_ios",
@@ -49,6 +50,7 @@ deny = [
   ] },
   { crate = "forge-components", reason = "only UI crates and the binary name the component kit", wrappers = [
     "forge-desktop",
+    "forge-ui-base",
   ] },
   { crate = "forge-storage-sqlite", reason = "UI crates below the binary reach storage through the storage contract and the host", wrappers = [
     "forge-audience-state",

@@ -17,7 +17,6 @@ use super::labels::section_label;
 use super::pad::{PAD_GLYPH, pad_grid};
 use super::{SMALL_GLYPH, SoundboardHandles};
 use crate::form_kit::clip_messages::failure_message;
-use crate::ui_base::async_bridge;
 
 const SUBLABEL_MT: gpui::Pixels = px(3.0);
 
@@ -45,10 +44,10 @@ impl SoundboardLibrary {
     }
 
     pub(super) fn refresh_builtins(&self, imported_ids: HashSet<String>, cx: &mut Context<Self>) {
-        async_bridge::run_blocking(
+        forge_ui_base::run_blocking(
             &self.handles.rt_handle,
             move || {
-                let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
+                let data_dir = forge_ui_base::app_paths().data_dir();
                 let available = builtin_availability(&data_dir);
                 available
                     .into_iter()
@@ -70,10 +69,10 @@ impl SoundboardLibrary {
         let category = entry.category.as_str().to_owned();
         let library = Arc::clone(&self.handles.library);
         let player = Arc::clone(&self.handles.player);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
-                let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
+                let data_dir = forge_ui_base::app_paths().data_dir();
                 let Some(path) = resolve_builtin_path(&data_dir, &builtin_id) else {
                     return Err(SoundboardError::SourceMissing(name));
                 };

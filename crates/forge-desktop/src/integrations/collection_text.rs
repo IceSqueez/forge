@@ -1,7 +1,7 @@
 use forge_components::tr;
 use forge_platform_core::CollectionFailure;
 
-use crate::shared::user_text::resolve_message;
+use forge_ui_base::resolve_message;
 
 pub(crate) fn collection_failure_message(failure: &CollectionFailure) -> String {
     match failure {

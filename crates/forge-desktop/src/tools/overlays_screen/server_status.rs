@@ -100,7 +100,7 @@ impl OverlaysView {
             loop {
                 let running = run_state.latest();
                 let probe = handle.clone();
-                let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
+                let reply = forge_ui_base::on_runtime(&rt_handle, async move {
                     let bind_address = probe.bind_addr().await;
                     let routable_host = resolve_routable_host(bind_address);
                     ServedEndpoint {

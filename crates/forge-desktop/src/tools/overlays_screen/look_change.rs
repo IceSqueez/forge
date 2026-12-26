@@ -14,9 +14,8 @@ use super::base_sections::{BaseLaunch, LookSummary};
 use super::kind_visuals::kind_text;
 use super::writes::{Regenerated, regenerate};
 use super::{OverlayProblem, OverlaysView};
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 pub(super) fn look_summary(descriptor: &dyn OverlayKindDescriptor) -> LookSummary {
     LookSummary {
@@ -100,7 +99,7 @@ impl OverlaysView {
         let service = self.handles.service.clone();
         let samples = Arc::clone(&self.handles.samples);
         let target = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 let changed = service

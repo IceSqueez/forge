@@ -19,10 +19,10 @@ use gpui::{
 };
 
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::ui_base::async_bridge::{
-    self, Debounced, ErrorSink, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter, WriteOutcome,
+use forge_ui_base::SettingsSection;
+use forge_ui_base::{
+    Debounced, ErrorSink, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter, WriteOutcome,
 };
-use crate::ui_base::navigation::SettingsSection;
 
 const REMOVE_GLYPH: Rems = design_rems(11.0);
 const NUMERIC_INPUT_WIDTH: Rems = design_rems(120.0);
@@ -232,7 +232,7 @@ impl SettingsScriptingView {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_scripting_settings(self.settings_repo()),
             |this, snapshot, cx| this.apply_loaded(snapshot, cx),
@@ -244,7 +244,7 @@ impl SettingsScriptingView {
         self.allowed_domains = Loadable::Loading;
         self.domain_draft
             .update(cx, |input, cx| input.set_read_only(true, cx));
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_allowed_domains(self.settings_repo()),
             |this, result, cx| this.apply_domains(result, cx),
@@ -337,7 +337,7 @@ impl SettingsScriptingView {
 
     fn persist_flag(&self, setting: &'static Setting<Flag>, value: bool, cx: &mut Context<Self>) {
         let repo = self.settings_repo();
-        async_bridge::report_failure(
+        forge_ui_base::report_failure(
             &self.rt_handle,
             async move { write_setting(repo.as_ref(), setting, &value).await },
             ErrorSink::Toast,

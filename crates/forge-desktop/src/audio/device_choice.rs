@@ -6,7 +6,7 @@ use forge_components::{ForgePalette, dropdown, dropdown_list, dropdown_row, tr};
 use gpui::{AnyElement, ClickEvent, Context, ElementId, FocusHandle, prelude::*};
 
 use crate::audio::audio_failure::audio_failure;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(crate) enum DeviceDirection {
     Output,

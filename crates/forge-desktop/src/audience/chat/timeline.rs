@@ -2,9 +2,9 @@ use super::PlatformFilter;
 use super::viewer_actions::ViewerTarget;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_feed::ChatFeed;
-use crate::ui_base::navigable_list::ListCursor;
 use forge_components::{ActivePresentation, SearchState, tr};
 use forge_types::Shared;
+use forge_ui_base::ListCursor;
 use gpui::{
     Context, Entity, EventEmitter, ListAlignment, ListState, Pixels, Point, Subscription, Window,
     prelude::*, px,

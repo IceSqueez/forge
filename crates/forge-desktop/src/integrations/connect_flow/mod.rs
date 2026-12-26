@@ -13,9 +13,9 @@ use forge_storage::CredentialsRepo;
 use forge_types::PlatformId;
 use gpui::{AnyElement, App, Context, EventEmitter, Rgba, Window, div, prelude::*};
 
-use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSlot;
+use forge_ui_base::ErrorSink;
 
 use device_code::DeviceCodeState;
 use forge_platform_core::LoopbackSignIn;
@@ -122,7 +122,7 @@ impl ConnectFlow {
     }
 
     fn open_url(&self, url: String, cx: &mut Context<Self>) {
-        async_bridge::open_external(
+        forge_ui_base::open_external(
             &self.rt_handle,
             url,
             ErrorSink::Toast,

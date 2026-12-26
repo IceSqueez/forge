@@ -41,14 +41,14 @@ use crate::integration_presence::integration_lifecycle::{
 };
 use crate::integrations::integration_disable_modal::{DisablePrompt, render_disable_modal};
 use crate::integrations::platforms::PlatformConnectivity;
-use crate::ui_base::async_bridge::{self, Generation};
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
-use crate::ui_base::start_failure::StartRemedy;
 use forge_components::PushToast;
 use forge_host::integration_catalog::{declaration_of, declarations};
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
 use forge_integration_lifecycle::{IntegrationSupervisor, LifecycleState};
+use forge_ui_base::Generation;
+use forge_ui_base::NavRequested;
+use forge_ui_base::Screen;
+use forge_ui_base::StartRemedy;
 
 mod card_parts;
 mod welcome;
@@ -157,7 +157,7 @@ impl IntegrationsHubView {
         let sub_actions = Arc::clone(&self.launch.sub_actions);
         let triggers = Arc::clone(&self.launch.triggers);
         let builtins = self.launch.builtins.clone();
-        let reply = crate::ui_base::async_bridge::on_runtime(&self.launch.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.launch.rt_handle, async move {
             let references = match load_references(backend.as_ref(), &sub_actions, &triggers).await
             {
                 Ok(references) => Some(references),
@@ -259,7 +259,7 @@ impl IntegrationsHubView {
             return;
         };
         let id = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.launch.rt_handle,
             async move {
                 if connect {

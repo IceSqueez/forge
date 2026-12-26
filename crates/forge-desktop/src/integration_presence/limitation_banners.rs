@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use time::OffsetDateTime;
 
-use crate::shared::user_text::user_text_string;
-use crate::ui_base::window_presence::PresenceGate;
+use forge_ui_base::PresenceGate;
+use forge_ui_base::user_text_string;
 
 const MINUTES_PER_HOUR: u64 = 60;
 const MINUTE: Duration = Duration::from_secs(60);

@@ -18,8 +18,8 @@ use crate::data_flows::restore_flow::{LEGACY_ARCHIVE_DIALOG_EXTENSION, RestoreFl
 use crate::data_flows::restore_problem::RestoreProblem;
 use crate::data_flows::setup_export::SetupExportFlow;
 use crate::data_flows::setup_import_flow::{SetupImportFlow, SetupImported};
-use crate::ui_base::async_bridge::{self, DialogFilter};
-use crate::ui_base::transfer_port::{TransferPort, TransferRequest, TransferStatus};
+use forge_ui_base::DialogFilter;
+use forge_ui_base::{TransferPort, TransferRequest, TransferStatus};
 
 pub(crate) struct TransferFlows {
     pub(crate) restore: Entity<RestoreFlow>,
@@ -165,9 +165,9 @@ impl TransferFlows {
                 LEGACY_ARCHIVE_DIALOG_EXTENSION,
             ],
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::pick_file(Some(filter)),
+            forge_ui_base::pick_file(Some(filter)),
             |this, result, cx| this.import_picked(result, cx),
             cx,
         );
@@ -178,7 +178,7 @@ impl TransferFlows {
         match picked {
             Some(path) => {
                 let bundle = path.clone();
-                async_bridge::run_async(
+                forge_ui_base::run_async(
                     &self.rt_handle,
                     async move { read_bundle_kind(bundle).await },
                     move |this, kind, cx| this.route_import(path, kind, cx),

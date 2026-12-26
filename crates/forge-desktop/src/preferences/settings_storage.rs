@@ -28,10 +28,10 @@ use crate::data_flows::backup_schedule::BackupScheduleView;
 use crate::data_flows::safety_copies::SafetyCopiesView;
 use crate::data_flows::transfer_flows::TransferFlows;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::navigation::SettingsSection;
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::SettingsSection;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 const LIMIT_INPUT_W: Rems = design_rems(120.0);
 const PER_VIEWER_PRESETS: [u32; 3] = [25, 50, 100];
@@ -236,7 +236,7 @@ impl SettingsStorageView {
     fn load(&mut self, cx: &mut Context<Self>) {
         self.limits_load = Loadable::Loading;
         let repo = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_limits(repo),
             |this, result, cx| this.apply_loaded(result, cx),
@@ -320,7 +320,7 @@ impl SettingsStorageView {
             self.retention.set_per_viewer_limit(value);
         }
         let repo = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             persist_limit(repo, limit, value),
             move |this, result, cx| this.apply_persisted(limit, previous, result, cx),
@@ -499,7 +499,7 @@ impl SettingsStorageView {
         density: Density,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let db_path = crate::ui_base::app_paths::app_paths()
+        let db_path = forge_ui_base::app_paths()
             .data_dir()
             .join(forge_storage::DATABASE_FILE_NAME);
         let backup_label = if status.backing_up {

@@ -26,7 +26,6 @@ use crate::integrations::integration_quick_actions::{
     QuickActionServices, QuickActionsPanel, QuickActionsPanelEvent,
 };
 use crate::integrations::obs_credentials_form::ObsConnected;
-use crate::ui_base::navigation::NavRequested;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Density, ForgePalette, page_frame, scaled,
@@ -35,6 +34,7 @@ use forge_events::ConnectionState;
 use forge_host::integration_catalog::declaration_of;
 use forge_host::integrations::BuiltinObject;
 use forge_types::{IntegrationId, PlatformId};
+use forge_ui_base::NavRequested;
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, EventEmitter, Pixels, Subscription, Window, div,
     prelude::*, px,

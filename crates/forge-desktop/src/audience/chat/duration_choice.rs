@@ -1,11 +1,11 @@
 use super::moderation::ChatModeration;
 use super::viewer_actions::{ViewerAction, ViewerTarget};
-use crate::shared::integration_names::platform_display_name;
 use forge_components::{
     DurationPick, ForgePalette, anchored_popover, duration_picker, fmt_duration, tr,
 };
 use forge_host::integration_catalog::timeout_range;
 use forge_types::PlatformId;
+use forge_ui_base::platform_display_name;
 use gpui::{AnyElement, App, Context, FocusHandle, Pixels, Point, Window, prelude::*};
 
 struct DurationRequest {

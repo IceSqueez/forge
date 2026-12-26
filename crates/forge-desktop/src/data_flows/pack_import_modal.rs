@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use crate::form_kit::kind_copy::listed_step_name;
-use crate::shared::integration_names::integration_name;
+use forge_ui_base::integration_name;
 
 const PREVIEW_H: Rems = design_rems(440.0);
 const NOTICE_TINT_ALPHA: f32 = 0.08;

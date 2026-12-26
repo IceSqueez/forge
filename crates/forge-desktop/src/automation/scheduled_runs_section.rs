@@ -27,14 +27,14 @@ use crate::automation::scheduled_run_labels::{
 };
 use crate::integration_presence::hub_card::hub_section_header;
 use crate::run_kit::engine_failure::engine_failure;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
-use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
 use forge_components::{DateShape, fmt_display};
+use forge_ui_base::Loadable;
+use forge_ui_base::NavRequested;
+use forge_ui_base::PresenceGate;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::Screen;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 const RECENT_LIMIT: usize = 20;
 const COUNTDOWN_TICK: Duration = Duration::from_secs(30);
@@ -174,7 +174,7 @@ impl ScheduledRunsView {
     fn reload(&self, cx: &mut Context<Self>) {
         let repo = Arc::clone(&self.repo);
         let action_repo = Arc::clone(&self.action_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_snapshot(repo, action_repo),
             |this, result, cx| match result {
@@ -224,7 +224,7 @@ impl ScheduledRunsView {
             return;
         }
         let runs = self.runs.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { runs.run_now(id).await.map_err(engine_failure) },
             move |this, result, cx| this.on_run_now_result(id, &label, result, cx),
@@ -277,7 +277,7 @@ impl ScheduledRunsView {
             return;
         }
         let runs = self.runs.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { runs.cancel(id).await.map_err(engine_failure) },
             move |this, result, cx| this.on_cancel_result(id, result, cx),

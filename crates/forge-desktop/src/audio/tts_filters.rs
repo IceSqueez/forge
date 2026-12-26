@@ -11,14 +11,13 @@ mod tests;
 use self::add_filter_modal::AddFilterModal;
 use self::filter_edits::renumber;
 use self::preview::{CachedPreview, PreviewConfig};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
-use crate::ui_base::async_bridge::{Loadable, SnapshotWriter};
 use forge_components::design_rems;
 use forge_components::{ActivePresentation, FONT_XXS, ForgePalette, InputEvent, TextArea, tr};
 use forge_speak_queue::{PipelineConfigHandle, SpeakQueueHandle};
 use forge_storage::{FilterRule, TtsFiltersRepo, TtsPipelineSettings};
 use forge_types::Shared;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{Loadable, SnapshotWriter};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, SharedString, Subscription, Window, div};
 use std::sync::{Arc, LazyLock};
@@ -99,7 +98,7 @@ impl TtsFiltersView {
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.filters = Loadable::Loading;
         let repo = Arc::clone(&self.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let rules = repo.list_rules().await.map_err(RepoFailure::from)?;

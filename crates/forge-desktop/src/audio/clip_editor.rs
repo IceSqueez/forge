@@ -28,9 +28,8 @@ use crate::binding_capture::combo_conflict::{
 };
 use crate::binding_capture::keycaps::keycaps;
 use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
-use crate::shared::integration_names::integration_name;
-use crate::ui_base::async_bridge;
 use forge_soundboard::SoundCategory;
+use forge_ui_base::integration_name;
 
 const MODAL_W: gpui::Rems = design_rems(440.0);
 const LABEL_FS: Rems = FONT_LABEL;
@@ -215,13 +214,13 @@ impl ClipEditor {
     }
 
     fn browse_file(&mut self, cx: &mut Context<Self>) {
-        let filter = async_bridge::DialogFilter {
+        let filter = forge_ui_base::DialogFilter {
             name: tr!("soundboard_file_filter_audio"),
             extensions: audio_dialog_extensions(),
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::pick_file(Some(filter)),
+            forge_ui_base::pick_file(Some(filter)),
             |this, picked, cx| {
                 if let Some(path) = picked {
                     this.apply_picked_file(path, cx);

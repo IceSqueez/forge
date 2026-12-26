@@ -9,13 +9,12 @@ use std::time::Duration;
 
 const AUTHORIZATION_TIMEOUT: Duration = Duration::from_secs(300);
 
-use crate::ui_base::async_bridge;
-use crate::ui_base::error::DesktopError;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     Radius, Spacing, icon, pulse_dot, radius, scaled, spacing, spinner, tr, with_alpha,
 };
 use forge_types::PlatformId;
+use forge_ui_base::DesktopError;
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, HighlightStyle, Hsla, Rgba, SharedString,
     StyledText, div, prelude::*, px,
@@ -23,12 +22,12 @@ use gpui::{
 use tokio_util::sync::CancellationToken;
 
 use super::{ConnectFlow, FlowState, credentials_missing, status_dot};
-use crate::shared::user_text::resolve_message;
-use crate::ui_base::start_failure::start_failure_text;
 use forge_host::integration_catalog::loopback_authorize_endpoint;
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::IntegrationStartError;
 use forge_platform_core::{LoopbackAttempt, LoopbackSignIn};
+use forge_ui_base::resolve_message;
+use forge_ui_base::start_failure_text;
 
 mod view;
 
@@ -146,7 +145,7 @@ impl ConnectFlow {
         fut: impl std::future::Future<Output = Result<LocalCallbackData, DesktopError>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             fut,
             move |this, result, cx| {
@@ -201,7 +200,7 @@ impl ConnectFlow {
         fut: impl std::future::Future<Output = Result<(), DesktopError>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             fut,
             move |this, result, cx| {
@@ -235,7 +234,7 @@ impl ConnectFlow {
             self.fail_local(credentials_missing(self.platform), cx);
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { slot.activate().await },
             |this, result, cx| this.apply_activation(result, cx),

@@ -23,11 +23,10 @@ use gpui::{
 use tokio_util::sync::CancellationToken;
 
 use super::{ConnectFlow, FlowState, credentials_missing, status_dot};
-use crate::ui_base::async_bridge;
-use crate::ui_base::error::DesktopError;
-use crate::ui_base::start_failure::start_failure_text;
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::IntegrationStartError;
+use forge_ui_base::DesktopError;
+use forge_ui_base::start_failure_text;
 
 mod view;
 
@@ -245,7 +244,7 @@ impl ConnectFlow {
         let attempt = TwitchDeviceState::starting();
         let cancel = attempt.cancel.clone();
         self.set_device(Some(attempt));
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             request_code(Arc::clone(&handle)),
             move |this, result, cx| this.on_twitch_device_start(handle, cancel, result, cx),
@@ -306,7 +305,7 @@ impl ConnectFlow {
         }
         self.follow_poll_cadence(info.poll_cadence, cancel.clone(), cx);
         let credentials = Arc::clone(&self.credentials);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             wait_for_auth(handle, cancel.clone(), credentials),
             move |this, result, cx| this.on_twitch_wait(&cancel, result, cx),
@@ -414,7 +413,7 @@ impl ConnectFlow {
             cx.notify();
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { slot.activate().await },
             |this, result, cx| this.apply_twitch_activation(result, cx),

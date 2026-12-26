@@ -13,7 +13,7 @@ use crate::form_kit::icon_choice::{
     offers_library_images_only, picked_icon, picker_groups,
 };
 use crate::form_kit::picker_favorites::{StoredFavorites, bind_picker, follow_picker_event};
-use crate::ui_base::async_bridge::{self, DialogFilter};
+use forge_ui_base::DialogFilter;
 
 pub(crate) enum IconHostEvent {
     ImagesChanged,
@@ -45,7 +45,7 @@ struct OpenIconPicker {
 pub(crate) struct IconPickerHost {
     images: Vec<IconImage>,
     picker: Option<OpenIconPicker>,
-    images_gen: async_bridge::Generation,
+    images_gen: forge_ui_base::Generation,
     media: Arc<dyn MediaRepo>,
     rt_handle: tokio::runtime::Handle,
     favorites: Entity<StoredFavorites>,
@@ -63,7 +63,7 @@ impl IconPickerHost {
         let mut host = Self {
             images: Vec::new(),
             picker: None,
-            images_gen: async_bridge::Generation::default(),
+            images_gen: forge_ui_base::Generation::default(),
             media,
             rt_handle,
             favorites,
@@ -79,7 +79,7 @@ impl IconPickerHost {
     pub(crate) fn load_images(&mut self, cx: &mut Context<Self>) {
         let ticket = self.images_gen.next();
         let media = Arc::clone(&self.media);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let blobs = media.list().await?;
@@ -215,9 +215,9 @@ impl IconPickerHost {
             name: tr!("overlays_icon_file_filter"),
             extensions: image_dialog_extensions(),
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::pick_file(Some(filter)),
+            forge_ui_base::pick_file(Some(filter)),
             move |this, picked: Option<PathBuf>, cx| match picked {
                 Some(path) => this.import_icon_image(key, path, cx),
                 None => cx.emit(IconHostEvent::ImportCancelled { key }),
@@ -228,7 +228,7 @@ impl IconPickerHost {
 
     fn import_icon_image(&mut self, key: String, path: PathBuf, cx: &mut Context<Self>) {
         let media = Arc::clone(&self.media);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { media.import_file(&path).await },
             move |this, result: Result<MediaBlob, StorageError>, cx| {

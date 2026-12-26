@@ -7,10 +7,10 @@ use crate::form_kit::config_form::{
     sparse_overrides, toggle_bool_field,
 };
 use crate::form_kit::trigger_form_shape::{trigger_form_defaults, trigger_form_specs};
-use crate::ui_base::async_bridge::{self, WriteOutcome};
 use forge_components::FONT_LABEL;
 use forge_components::{InputEvent, Picker, PickerEvent, TextInput, tr};
 use forge_registry::effective_config;
+use forge_ui_base::WriteOutcome;
 use gpui::{App, Rems, SharedString};
 
 mod sections;
@@ -161,7 +161,7 @@ impl TriggerDetailPane {
     fn load_detail(&self, id: TriggerInstanceId, cx: &mut Context<Self>) {
         let repo = Arc::clone(&self.deps.repo);
         let action_repo = Arc::clone(&self.deps.action_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { load_detail_data(&*repo, &*action_repo, id).await },
             move |this, result, cx| match result {
@@ -521,7 +521,7 @@ impl TriggerDetailPane {
             ..src
         };
         let repo = Arc::clone(&self.deps.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { save_then_list(&*repo, &instance).await },
             move |_, result, cx| match result {

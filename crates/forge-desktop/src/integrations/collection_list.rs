@@ -11,10 +11,10 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, EventEmitter, SharedString, Window, div, prelude::*, px,
 };
 
-use crate::shared::repo_failure::RepoFailure;
-use crate::shared::user_text::user_text_string;
-use crate::ui_base::clipboard::copy_to_clipboard;
 use forge_components::{FONT_FIELD, failure_note, failure_with_retry, field_frame};
+use forge_ui_base::RepoFailure;
+use forge_ui_base::copy_to_clipboard;
+use forge_ui_base::user_text_string;
 
 const LIST_GAP: Rems = design_rems(6.0);
 const ROW_GAP: Rems = design_rems(10.0);

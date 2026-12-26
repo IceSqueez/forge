@@ -8,9 +8,8 @@ use forge_components::{
 use forge_server::ServerSettings;
 use gpui::{App, ClickEvent, Context, Focusable, Rems, Window, div, px};
 
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_restart::restart_ignoring_disabled;
-use crate::ui_base::async_bridge::{self};
+use forge_ui_base::RepoFailure;
 
 const ORIGINS_PERSIST_CONTEXT: &str = "websocket additional origins";
 const WARNING_GLYPH: Rems = design_rems(12.0);
@@ -94,7 +93,7 @@ impl SettingsWebSocketView {
         let repo = self.backend.settings_repo();
         let reload = self.running || self.restarting;
         let server = self.server.clone().filter(|_| reload);
-        async_bridge::detached(&self.rt_handle, ORIGINS_PERSIST_CONTEXT, async move {
+        forge_ui_base::detached(&self.rt_handle, ORIGINS_PERSIST_CONTEXT, async move {
             ServerSettings::save_additional_origins(repo.as_ref(), &origins)
                 .await
                 .map_err(RepoFailure::from)?;

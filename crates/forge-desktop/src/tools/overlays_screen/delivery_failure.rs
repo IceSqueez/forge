@@ -2,7 +2,7 @@ use forge_overlay::OverlayError;
 use forge_overlay_delivery::OverlayDeliveryError;
 use forge_types::{MessageCatalog, MessageCode, MessageRef, VerbatimText};
 
-use crate::shared::repo_failure::{ITEM_GONE, OPERATION_FAILED, RepoFailure, VALUE_REJECTED};
+use forge_ui_base::{ITEM_GONE, OPERATION_FAILED, RepoFailure, VALUE_REJECTED};
 
 const NAMESPACE: &str = "overlay_designer";
 

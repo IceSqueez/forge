@@ -22,9 +22,9 @@ use super::restrictions::{ListingTicket, ViewerRestrictions};
 use crate::audience::event_categories::EventCategories;
 use crate::audience::platform_erasure::erased_platform;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::ui_base::async_bridge::{self, EventBatch};
-use crate::ui_base::navigable_list::{ListCursor, navigable_list};
 use forge_host::integrations::BuiltinRegistry;
+use forge_ui_base::EventBatch;
+use forge_ui_base::{ListCursor, navigable_list};
 
 mod ban_group;
 mod row_keys;
@@ -145,7 +145,7 @@ impl BannedPanel {
         let mut subscription = bus.subscribe();
         cx.spawn(async move |this, cx| {
             while let EventBatch::Ready(batch) =
-                async_bridge::recv_event_batch(&mut subscription).await
+                forge_ui_base::recv_event_batch(&mut subscription).await
             {
                 let erased: Vec<PlatformId> = batch.iter().filter_map(erased_platform).collect();
                 let platforms = changed_platforms(&batch, &catalog);
@@ -290,7 +290,7 @@ impl BannedPanel {
             _ => 1,
         };
 
-        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
             list_pages(source.as_ref(), after, depth).await
         });
         let request = cx.spawn(async move |this, cx| {

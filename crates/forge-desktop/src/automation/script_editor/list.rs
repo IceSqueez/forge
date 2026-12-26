@@ -8,15 +8,15 @@ use self::rename::RenameState;
 pub(super) use self::render::RowMenu;
 use super::ScriptDeps;
 use super::console::{LogTag, ScriptConsole, push_line};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::navigable_list::ListCursor;
 use forge_components::{
     ActivePresentation, Confirm, FONT_XS, Icon, Radius, SearchState, TextInput, tr,
 };
 use forge_script::validate_syntax;
 use forge_storage::{SCRIPT_NAME_KEY, SCRIPT_RUN_NAMED_KIND, ScriptRecord, ScriptReferences};
 use forge_types::{Action, ActionId, ScriptId};
+use forge_ui_base::ListCursor;
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
 use gpui::prelude::*;
 use gpui::{Context, Entity, EventEmitter, Pixels, ScrollHandle, Subscription, Window, px};
 
@@ -161,7 +161,7 @@ impl ScriptList {
         self.list_load = Loadable::Loading;
         let repo = self.deps.backend.script_repo();
         let action_repo = self.deps.backend.action_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 let records = repo.list().await.map_err(RepoFailure::from)?;

@@ -13,7 +13,7 @@ use crate::integration_presence::bot_presence::BotPresence;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
-use crate::ui_base::awake_state::AwakeState;
+use forge_ui_base::AwakeState;
 
 pub(crate) struct Topics {
     pub(crate) chat_feed: Entity<ChatFeed>,

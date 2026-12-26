@@ -21,7 +21,7 @@ use crate::audio::tts_engines::TtsEnginesView;
 use crate::audio::tts_filters::TtsFiltersView;
 use crate::audio::voice_aliases::VoiceAliasesView;
 use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
-use crate::ui_base::navigation::{NavRequested, Screen, TtsSection};
+use forge_ui_base::{NavRequested, Screen, TtsSection};
 
 const TAB_PAD_V: gpui::Pixels = px(7.0);
 const TAB_PAD_H: gpui::Pixels = px(14.0);
@@ -30,14 +30,12 @@ const TAB_GAP: gpui::Pixels = px(2.0);
 const TAB_BAR_PAD_T: gpui::Pixels = px(8.0);
 const TAB_BAR_PAD_H: gpui::Pixels = px(14.0);
 
-impl TtsSection {
-    fn label(self) -> String {
-        match self {
-            TtsSection::Dashboard => tr!("tts_tab_dashboard"),
-            TtsSection::Engines => tr!("tts_tab_engines"),
-            TtsSection::Aliases => tr!("tts_tab_aliases"),
-            TtsSection::Filters => tr!("tts_tab_filters"),
-        }
+fn tab_label(section: TtsSection) -> String {
+    match section {
+        TtsSection::Dashboard => tr!("tts_tab_dashboard"),
+        TtsSection::Engines => tr!("tts_tab_engines"),
+        TtsSection::Aliases => tr!("tts_tab_aliases"),
+        TtsSection::Filters => tr!("tts_tab_filters"),
     }
 }
 
@@ -230,7 +228,7 @@ impl TtsView {
                     .font_weight(weight)
                     .text_size(FONT_XS)
                     .text_color(fg)
-                    .child(section.label()),
+                    .child(tab_label(section)),
             )
     }
 
@@ -260,7 +258,7 @@ impl Render for TtsView {
             vec![
                 hub_crumb(core_category(&Screen::Tts(None)), cx),
                 BreadcrumbCrumb::leaf(tr!("tts_breadcrumb_tts")),
-                BreadcrumbCrumb::leaf(self.section.label()),
+                BreadcrumbCrumb::leaf(tab_label(self.section)),
             ],
             &palette,
         )

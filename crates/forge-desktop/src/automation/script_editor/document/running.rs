@@ -2,14 +2,13 @@ use super::super::console::{LogTag, push_line};
 use super::ScriptDocument;
 use super::run_modal::{RunDraft, RunModal, RunModalEvent};
 use crate::automation::script_failure::script_failure;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::tr;
 use forge_engine::SchedulingContext;
 use forge_events::EventPublisher;
 use forge_script::{RunResult, ScriptCapabilities, ScriptHost, run_inline};
 use forge_steps::RuntimeScriptGlobals;
 use forge_types::{ArgStack, ScriptId, VariantKind};
+use forge_ui_base::RepoFailure;
 use gpui::prelude::*;
 use gpui::{Context, Entity, SharedString};
 use std::sync::Arc;
@@ -92,7 +91,7 @@ impl ScriptDocument {
                     .action_scheduler(SchedulingContext::outside_any_run(args.clone())),
             },
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 run_inline(body, contract, args, host, script_id)

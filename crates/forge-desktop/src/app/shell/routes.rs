@@ -1,7 +1,7 @@
 use super::*;
-use crate::ui_base::navigation::{SettingsSection, TtsSection};
 use forge_platform_core::IntegrationCategory;
 use forge_types::{ActionId, TriggerInstanceId};
+use forge_ui_base::{SettingsSection, TtsSection};
 use std::sync::Arc;
 
 use forge_storage::{CredentialsRepo, GlobalsRepo, SettingsRepo};

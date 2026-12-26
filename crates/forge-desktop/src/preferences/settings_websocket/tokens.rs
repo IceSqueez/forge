@@ -11,11 +11,11 @@ use forge_server::ServerSettings;
 use forge_types::Secret;
 use gpui::{AnyElement, ClickEvent, Context, Rems, div};
 
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
 use crate::tools::server_failure::server_failure;
 use crate::tools::server_link_token;
-use crate::ui_base::async_bridge::{self, ErrorSink};
+use forge_ui_base::ErrorSink;
+use forge_ui_base::RepoFailure;
 
 const TOKEN_ACTION_GLYPH: Rems = design_rems(12.0);
 
@@ -76,7 +76,7 @@ impl SettingsWebSocketView {
 
     fn copy_overlay_token(&mut self, cx: &mut Context<Self>) {
         if let Some(token) = &self.overlay_token {
-            crate::ui_base::clipboard::copy_to_clipboard(token.expose().to_owned(), cx);
+            forge_ui_base::copy_to_clipboard(token.expose().to_owned(), cx);
         }
     }
 
@@ -110,7 +110,7 @@ impl SettingsWebSocketView {
         self.overlay_token_regenerating = true;
         let overlays = self.overlays.clone();
         let samples = Arc::clone(&self.overlay_samples);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 match handle
@@ -171,7 +171,7 @@ impl SettingsWebSocketView {
     }
 
     fn copy_token(&mut self, cx: &mut Context<Self>) {
-        crate::ui_base::clipboard::copy_to_clipboard(self.bearer_token.expose().to_owned(), cx);
+        forge_ui_base::copy_to_clipboard(self.bearer_token.expose().to_owned(), cx);
     }
 
     fn request_regenerate(&mut self, cx: &mut Context<Self>) {
@@ -194,7 +194,7 @@ impl SettingsWebSocketView {
         let Some(handle) = self.server.clone() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 handle

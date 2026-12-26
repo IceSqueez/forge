@@ -336,7 +336,7 @@ impl EventWiringView {
         cx: &mut Context<Self>,
     ) {
         let palette = cx.palette();
-        let language = crate::ui_base::presentation::active_names_language(cx);
+        let language = forge_ui_base::active_names_language(cx);
         let Some(form) = self.form_mut() else {
             return;
         };

@@ -6,7 +6,6 @@ use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
 use super::pads::SoundboardPads;
 use crate::form_kit::clip_messages::failure_message;
-use crate::ui_base::async_bridge;
 
 impl SoundboardPads {
     pub(super) fn request_delete(&mut self, id: ClipId, cx: &mut Context<Self>) {
@@ -27,7 +26,7 @@ impl SoundboardPads {
         self.playing.remove(&id);
         cx.notify();
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { library.delete_clip(id).await },
             |this, result, cx| match result {

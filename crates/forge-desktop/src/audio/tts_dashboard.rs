@@ -38,8 +38,8 @@ use gpui::{
 
 use crate::audio::speak_state::{NowSpeaking, QueueItem, SessionStats, SpeakState};
 use crate::audio::tts_engine_roster::{RosterEngine, engine_class_label, load_engine_roster};
-use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::{PushToast, ToastKind};
+use forge_ui_base::ErrorSink;
 
 const NO_LATENCY_READING: &str = "-";
 const VOL_SLIDER_W: gpui::Rems = design_rems(90.0);
@@ -182,7 +182,7 @@ pub(crate) struct TtsDashboardView {
     pending_stop_all: bool,
     dragged_row: Option<RequestId>,
     test_input: Entity<TextInput>,
-    volume_debounce: async_bridge::Debounced,
+    volume_debounce: forge_ui_base::Debounced,
     _test_sub: Subscription,
     _speak_obs: Subscription,
 }
@@ -222,7 +222,7 @@ impl TtsDashboardView {
             pending_stop_all: false,
             dragged_row: None,
             test_input,
-            volume_debounce: async_bridge::Debounced::new(async_bridge::SLIDER_PERSIST_DEBOUNCE),
+            volume_debounce: forge_ui_base::Debounced::new(forge_ui_base::SLIDER_PERSIST_DEBOUNCE),
             _test_sub: test_sub,
             _speak_obs: speak_obs,
         }
@@ -255,7 +255,7 @@ impl TtsDashboardView {
             cx.push_toast(ToastKind::Error, tr!("tts_dashboard_queue_unavailable"));
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { handle.send(cmd).await.map_err(|error| error.to_string()) },
             move |this, result, cx| match result {
@@ -381,7 +381,7 @@ impl Render for TtsDashboardView {
             .speak_state
             .read(cx)
             .last_drop()
-            .map(|reason| crate::shared::user_text::resolve_user_text(reason).inline());
+            .map(|reason| forge_ui_base::resolve_user_text(reason).inline());
 
         let voices = self
             .speak

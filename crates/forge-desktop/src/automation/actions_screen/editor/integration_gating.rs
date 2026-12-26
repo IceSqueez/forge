@@ -1,8 +1,8 @@
 use super::*;
 use crate::integration_presence::integration_switch::{ClosedGate, IntegrationSwitch};
-use crate::shared::integration_names::integration_name;
 use forge_components::{ActivePresentation, integration_disabled_notice};
 use forge_types::IntegrationId;
+use forge_ui_base::integration_name;
 
 impl ActionEditor {
     pub(in crate::automation::actions_screen) fn attach_integration_switch(

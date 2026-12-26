@@ -4,7 +4,7 @@ use forge_events::{Event, EventSource, ManualTestRun, TypedEvent};
 use forge_types::{ActionId, ArgStack, QueueId};
 
 use crate::run_kit::engine_failure::engine_failure;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(super) fn manual_test_root(action_id: ActionId) -> Event {
     ManualTestRun { action_id }.into_event(EventSource::Core, None)

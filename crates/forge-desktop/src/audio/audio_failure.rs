@@ -4,7 +4,7 @@ use forge_speak_queue::{FilterMappingError, SpeakError};
 use forge_tts_core::TtsError;
 use forge_types::{MessageRef, UpstreamDetail};
 
-use crate::shared::repo_failure::{RepoFailure, VALUE_REJECTED};
+use forge_ui_base::{RepoFailure, VALUE_REJECTED};
 
 pub(crate) fn audio_failure(error: AudioError) -> RepoFailure {
     RepoFailure::shown(messages::audio_failure(&error), error)

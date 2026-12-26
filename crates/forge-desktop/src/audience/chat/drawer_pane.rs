@@ -6,7 +6,6 @@ use super::viewer_detail::{drawer_role_badge, viewer_avatar, with_transparent};
 use super::viewer_drawer::{ViewerDrawer, ViewerDrawerEvent};
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_drawer::{ViewerSummary, author_summary, current_name, selected_summary};
-use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list};
 use forge_components::SIDE_PANEL_MAX_SHARE;
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
@@ -15,6 +14,7 @@ use forge_components::{
     Radius, ResizeEdge, ResizeRange, Spacing, icon, install_resize, menu_button, menu_divider,
     menu_item, spacing, tr,
 };
+use forge_ui_base::{ListStep, NavigableList, navigable_list};
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rems, ScrollStrategy, SharedString,
     Window, div, prelude::*, px, relative, uniform_list,

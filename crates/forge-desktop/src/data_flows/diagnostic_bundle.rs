@@ -7,12 +7,12 @@ use crate::run_kit::run_disclosure::{
     DisclosedOutcome, DisclosedRun, DisclosedStep, DisclosedStepOutcome, DisclosedTrigger,
     DisclosedValue,
 };
-use crate::shared::repo_failure::RepoFailure;
 use forge_engine::COMMAND_LINE_TARGET;
 use forge_platform_core::HealthValue;
 use forge_storage::{DataProvider, disclose_rows, load_setting_rows};
 use forge_types::{INTEGRATION_DISABLED, LogLevel, SCRIPT_LOG_TARGET};
 use forge_types::{REDACTION_STAMP, RehearsalKind};
+use forge_ui_base::RepoFailure;
 use time::OffsetDateTime;
 
 use crate::data_flows::maintenance_failure::log_archive_failure;
@@ -104,7 +104,7 @@ fn health_shape(value: &HealthValue) -> String {
 }
 
 pub(crate) fn log_dir() -> PathBuf {
-    crate::ui_base::app_paths::app_paths().logs_dir()
+    forge_ui_base::app_paths().logs_dir()
 }
 
 pub(crate) async fn gather_input(

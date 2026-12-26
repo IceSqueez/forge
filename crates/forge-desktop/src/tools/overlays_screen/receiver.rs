@@ -5,14 +5,13 @@ use forge_storage::{OverlayId, SettingsRepo, StorageError};
 use gpui::Context;
 
 use super::{OverlayProblem, OverlaysView};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_host::audio_routes::{AudioDomain, load_audio_routes, set_destination, set_route};
+use forge_ui_base::RepoFailure;
 
 impl OverlaysView {
     pub(super) fn load_receiver(&mut self, cx: &mut Context<Self>) {
         let settings = Arc::clone(&self.handles.settings_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { load_audio_routes(settings.as_ref()).await.destination },
             |this, destination, cx| this.apply_receiver(destination, cx),
@@ -49,7 +48,7 @@ impl OverlaysView {
 
         let settings = Arc::clone(&self.handles.settings_repo);
         let router = Arc::clone(&self.handles.audio_router);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 route_audio_to(settings.as_ref(), next.as_ref())

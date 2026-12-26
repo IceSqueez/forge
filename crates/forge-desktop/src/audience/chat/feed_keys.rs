@@ -1,10 +1,8 @@
 use super::timeline::{ChatTimeline, ChatTimelineEvent};
 use super::viewer_actions::ViewerTarget;
-use crate::ui_base::actions::{
-    LIST_CONTEXT, ListActivate, ListOpenMenu, ListSelectNext, ListSelectPrev,
-};
-use crate::ui_base::navigable_list::ListStep;
 use forge_components::{ForgePalette, with_focus_ring};
+use forge_ui_base::ListStep;
+use forge_ui_base::{LIST_CONTEXT, ListActivate, ListOpenMenu, ListSelectNext, ListSelectPrev};
 use gpui::{Context, InteractiveElement};
 
 impl ChatTimeline {

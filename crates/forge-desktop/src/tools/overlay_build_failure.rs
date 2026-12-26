@@ -7,7 +7,7 @@ use gpui::App;
 
 use forge_components::PushToast;
 
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(crate) enum OverlayBuildFailure {
     Pages(usize),

@@ -36,14 +36,14 @@ use crate::integrations::discord_webhook_modal::{
 use crate::integrations::discord_webhooks::{
     WebhookRow, distinct_linked_actions, load_webhooks, name_is_taken,
 };
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, BridgeFlow, Loadable, drain_events};
-use crate::ui_base::navigation::NavRequested;
 use forge_components::PushToast;
 use forge_components::{grow_cell, stat_card};
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSlot;
+use forge_ui_base::NavRequested;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{BridgeFlow, Loadable, drain_events};
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 const SCROLL_PAD_X: Pixels = px(22.0);
 const SCROLL_PAD_Y: Pixels = px(18.0);
@@ -197,7 +197,7 @@ impl DiscordScreenView {
     fn load(&mut self, cx: &mut Context<Self>) {
         let client = Arc::clone(&self.services.client);
         let actions = Arc::clone(&self.services.action_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             load_webhooks(client, actions),
             |this, result, cx| this.apply_webhooks(result, cx),
@@ -292,7 +292,7 @@ impl DiscordScreenView {
         self.row_menu.open = None;
         let client = Arc::clone(&self.services.client);
         let lookup = name.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 client
@@ -360,7 +360,7 @@ impl DiscordScreenView {
         self.data.saving = true;
         let client = Arc::clone(&self.services.client);
         let url = draft.url.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 client
@@ -391,7 +391,7 @@ impl DiscordScreenView {
         let name = draft.name.clone();
         let url = draft.url.clone();
         let content = tr!("discord_test_content");
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 client
@@ -420,7 +420,7 @@ impl DiscordScreenView {
         let settled_name = name.clone();
         let client = Arc::clone(&self.services.client);
         let content = tr!("discord_test_content");
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 client
@@ -469,7 +469,7 @@ impl DiscordScreenView {
         };
         let client = Arc::clone(&self.services.client);
         let name = prompt.name;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 client

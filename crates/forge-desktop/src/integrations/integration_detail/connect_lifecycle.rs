@@ -4,14 +4,13 @@ use crate::integration_presence::integration_catalog::chat_platform_of;
 use crate::integrations::connect_flow::{
     ConnectFlow, ConnectFlowEvent, ConnectFlowLaunch, ConnectSignIn,
 };
-use crate::ui_base::async_bridge;
-use crate::ui_base::navigation::Screen;
 use forge_components::{PushToast, ToastKind, tr};
 use forge_events::ConnectionState;
 use forge_host::integration_sign_out::SignOutOutcome;
 use forge_host::integrations::BuiltinObject;
 use forge_platform_core::LoopbackSignIn;
 use forge_types::PlatformId;
+use forge_ui_base::Screen;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;
 
@@ -133,7 +132,7 @@ impl IntegrationDetail {
         let control = self.ports.control.clone();
         self.live.signing_out = true;
         cx.notify();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             entry.run(control),
             move |this, result, cx| {

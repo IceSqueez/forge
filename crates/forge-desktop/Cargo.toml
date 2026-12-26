@@ -59,14 +59,13 @@ forge-tts-piper = { path = "../forge-tts-piper" }
 forge-tts-pipeline = { path = "../forge-tts-pipeline" }
 forge-tts-sapi = { path = "../forge-tts-sapi" }
 forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }
 futures-util = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
-open = { workspace = true }
-rfd = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sys-locale = { workspace = true }
@@ -87,6 +86,7 @@ forge-awake = { path = "../forge-awake", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-diagnostics = { path = "../forge-diagnostics", features = ["test-support"] }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

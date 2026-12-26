@@ -8,10 +8,10 @@ use forge_types::IntegrationId;
 use gpui::{App, Context, Entity, IntoElement, Subscription};
 
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::shared::integration_names::integration_name;
 use forge_host::integration_catalog::declarations;
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSupervisor;
+use forge_ui_base::integration_name;
 
 #[derive(Clone)]
 pub(crate) struct IntegrationSwitch {

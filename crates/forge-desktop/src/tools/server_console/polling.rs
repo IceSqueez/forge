@@ -4,16 +4,15 @@ use super::{
     ClientLiveness, OwnedClientRow, OwnedSubscriptionChip, RECENT_CLIENT_WINDOW_SECONDS,
     ServerConsoleView, ServerStats, SubscriptionChipKind,
 };
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
-use crate::ui_base::async_bridge;
-use crate::ui_base::window_presence::PresenceGate;
 use forge_components::fmt_uptime_short;
 use forge_server::{
     ConnectedClientSnapshot, EventFilterSnapshot, ServerSettings, ServerSnapshot,
     resolve_routable_host,
 };
 use forge_types::Secret;
+use forge_ui_base::PresenceGate;
+use forge_ui_base::RepoFailure;
 use gpui::Context;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -74,7 +73,7 @@ impl ServerConsoleView {
     pub(super) fn fetch_token(&self, cx: &mut Context<Self>) {
         let credentials = Arc::clone(&self.services.credentials);
         let server = self.services.server.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             server_bearer::current_bearer_token(server, credentials),
             |this, result: Result<Option<Secret>, RepoFailure>, cx| match result {
@@ -91,7 +90,7 @@ impl ServerConsoleView {
 
     pub(super) fn fetch_enabled(&self, cx: &mut Context<Self>) {
         let settings = Arc::clone(&self.services.settings);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 ServerSettings::load(settings.as_ref())
@@ -113,7 +112,7 @@ impl ServerConsoleView {
 
     fn resolve_routable_host_for(&mut self, bind_address: SocketAddr, cx: &mut Context<Self>) {
         self.lifecycle.routable_host_resolved_for = Some(bind_address);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move { resolve_routable_host(bind_address) },
             move |this, routable_host: Option<String>, cx| {
@@ -141,7 +140,7 @@ impl ServerConsoleView {
                 let want_serving_facts = serving_facts_stale || run_state_changed;
                 serving_facts_stale = false;
                 let handle = handle.clone();
-                let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
+                let reply = forge_ui_base::on_runtime(&rt_handle, async move {
                     let snapshot = handle.snapshot().await;
                     let (bind_address, overlay) = if want_serving_facts {
                         let root = handle.overlay_root().await;

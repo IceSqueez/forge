@@ -26,8 +26,8 @@ use std::sync::Arc;
 use crate::integrations::collection_manager::CollectionManager;
 use crate::integrations::integration_quick_action_modal::QuickActionModal;
 use crate::run_kit::run_history_modal::RunHistoryModal;
-use crate::shared::user_text::user_text_string;
-use crate::ui_base::navigation::Screen;
+use forge_ui_base::Screen;
+use forge_ui_base::user_text_string;
 
 const GRID_COLUMNS: u16 = 3;
 const LIVE_DOT: Rems = design_rems(5.0);

@@ -1,6 +1,5 @@
 use super::IntegrationDetail;
 use crate::integration_presence::integration_catalog::chat_platform_of;
-use crate::shared::user_text::resolve_message;
 use forge_components::{
     ActivePresentation, BORDER_THIN, CTA_HOVER_ALPHA, ConfirmTone, Density, FONT_SM, FONT_XS,
     ForgePalette, Icon, KeyActivated, Radius, Spacing, confirm_modal, icon, overlay, radius,
@@ -10,6 +9,7 @@ use forge_events::ConnectionState;
 use forge_host::integration_catalog::declaration_of;
 use forge_platform_core::{CredentialState, HeaderAction, SignInRoute};
 use forge_storage::PLATFORM_DATA_RETENTION_DAYS;
+use forge_ui_base::resolve_message;
 use gpui::{AnyElement, App, ClickEvent, Context, Rgba, Window, div, prelude::*, px};
 
 pub(super) const CREDENTIAL_RECOVERY_SELECTOR: &str = "credential-recovery";

@@ -3,7 +3,6 @@ use forge_storage::OverlayDefinition;
 use gpui::Context;
 
 use super::OverlaysView;
-use crate::ui_base::async_bridge;
 
 const OWN_TIMERS: [&str; 2] = ["setTimeout", "setInterval"];
 
@@ -36,7 +35,7 @@ impl OverlaysView {
 
         let service = self.handles.service.clone();
         let id = definition.id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 match service.read_source(&id, BEHAVIOR_FILE).await {

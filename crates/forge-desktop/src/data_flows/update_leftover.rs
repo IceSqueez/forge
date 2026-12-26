@@ -12,9 +12,9 @@ use forge_update::{InstallEnvironment, leftover_machine_install};
 use gpui::{App, AsyncApp};
 use tokio::runtime::Handle;
 
-use crate::ui_base::async_bridge::{detached, open_path};
-use crate::ui_base::error::DesktopError;
 use forge_components::PushToast;
+use forge_ui_base::DesktopError;
+use forge_ui_base::{detached, open_path};
 
 const INSTALLED_APPS_SETTINGS: &str = "ms-settings:appsfeatures";
 
@@ -56,7 +56,7 @@ pub(crate) fn start_leftover_install_notice(
         return;
     }
     let detection_backend = Arc::clone(&backend);
-    let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
+    let reply = forge_ui_base::on_runtime(&rt_handle, async move {
         unnoticed_leftover(detection_backend).await
     });
     cx.spawn(async move |cx| {

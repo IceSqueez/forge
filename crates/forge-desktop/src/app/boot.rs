@@ -21,13 +21,13 @@ use forge_types::Shared;
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::window_placement::{WINDOW_PLACEMENT, WindowPlacement};
 use crate::preferences::settings::DENSITY;
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
 use crate::tools::server_failure::server_unavailable_failure;
-use crate::ui_base::interface_zoom::INTERFACE_ZOOM;
-use crate::ui_base::stay_awake::StayAwakeSetting;
-use crate::ui_base::window_chrome::{INTEGRATED_BY_DEFAULT, INTEGRATED_TITLEBAR};
 use forge_diagnostics::LogTail;
+use forge_ui_base::INTERFACE_ZOOM;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::StayAwakeSetting;
+use forge_ui_base::{INTEGRATED_BY_DEFAULT, INTEGRATED_TITLEBAR};
 
 pub(crate) enum BootFailure {
     UpgradeRequired { expected: u32, found: u32 },
@@ -36,7 +36,7 @@ pub(crate) enum BootFailure {
 }
 
 fn default_db_path() -> PathBuf {
-    crate::ui_base::app_paths::app_paths()
+    forge_ui_base::app_paths()
         .data_dir()
         .join(forge_storage::DATABASE_FILE_NAME)
 }
@@ -206,12 +206,7 @@ async fn open_backend() -> Result<Arc<dyn DataProvider>, BootFailure> {
         });
     }
     let url = sqlite_url(&db_path);
-    match SqliteBackend::open(OpenConfig::app_data(
-        &url,
-        crate::ui_base::app_paths::app_paths(),
-    ))
-    .await
-    {
+    match SqliteBackend::open(OpenConfig::app_data(&url, forge_ui_base::app_paths())).await {
         Ok(backend) => Ok(Arc::new(backend) as Arc<dyn DataProvider>),
         Err(e) => {
             let err: StorageError = e.into();
@@ -275,7 +270,7 @@ pub(crate) async fn build_runtime(inputs: RuntimeInputs) -> Result<RuntimeHandle
     let pre_boot = run_pre_boot(&backend).await;
     let host = build_host(HostInputs {
         provider: Arc::clone(&backend),
-        data_dir: crate::ui_base::app_paths::app_paths().data_dir(),
+        data_dir: forge_ui_base::app_paths().data_dir(),
         endpoints,
         hotkey_main_thread,
         audio_sinks,
@@ -319,12 +314,9 @@ pub(crate) async fn run_pre_boot(backend: &Arc<dyn DataProvider>) -> PreBoot {
     {
         tracing::warn!(error = %e, "failed to persist detected locale");
     }
-    let stay_awake = crate::ui_base::stay_awake::start_stay_awake(
+    let stay_awake = forge_ui_base::start_stay_awake(
         Arc::clone(&settings_repo),
-        crate::app::i18n::message_in(
-            startup_language,
-            crate::ui_base::stay_awake::HOLD_REASON_KEY,
-        ),
+        crate::app::i18n::message_in(startup_language, forge_ui_base::HOLD_REASON_KEY),
     )
     .await;
     let startup_display_formats =
@@ -333,12 +325,10 @@ pub(crate) async fn run_pre_boot(backend: &Arc<dyn DataProvider>) -> PreBoot {
     if let Err(e) = forge_host::os_adapters::SystemNotifyPort::adopt_app_identity() {
         tracing::warn!(error = %e, "desktop notifications keep the default app identity");
     }
-    let date_names = DateNamesHandle::new(crate::ui_base::presentation::date_names_language(
-        startup_language,
-    ));
+    let date_names = DateNamesHandle::new(forge_ui_base::date_names_language(startup_language));
     let anonymous_donor = Shared::new(crate::app::i18n::message_in(
         startup_language,
-        crate::ui_base::presentation::ANONYMOUS_DONOR_KEY,
+        forge_ui_base::ANONYMOUS_DONOR_KEY,
     ));
     PreBoot {
         settings_catalog,

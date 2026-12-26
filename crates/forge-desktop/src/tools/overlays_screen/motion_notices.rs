@@ -12,7 +12,6 @@ use gpui::Context;
 
 use super::OverlaysView;
 use super::property_panel::OverlayPropertyPanel;
-use crate::ui_base::async_bridge;
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct MotionNotices {
@@ -115,7 +114,7 @@ impl OverlaysView {
             self.apply_motion_notices(ticket, MotionNotices::default(), cx);
             return;
         }
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             scan_overrides(
                 Arc::clone(&self.handles.kinds),

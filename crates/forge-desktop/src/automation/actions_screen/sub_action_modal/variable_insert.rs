@@ -107,7 +107,7 @@ impl EditSubActionForm {
         let palette = cx.palette();
         let groups = variable_groups(
             &self.variables.scope,
-            crate::ui_base::presentation::active_names_language(cx),
+            forge_ui_base::active_names_language(cx),
             OffsetDateTime::now_utc(),
             &palette,
         );

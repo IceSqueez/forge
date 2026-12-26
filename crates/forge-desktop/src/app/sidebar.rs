@@ -17,10 +17,10 @@ use gpui::{
 use crate::integration_presence::integration_catalog::{core_features, look_of};
 use crate::integration_presence::integration_lifecycle::{CardStatus, IntegrationLifecycle};
 use crate::integrations::platforms::PlatformConnectivity;
-use crate::ui_base::actions::FocusContent;
-use crate::ui_base::navigation::{NavRequested, Screen};
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::integration_catalog::declarations;
+use forge_ui_base::FocusContent;
+use forge_ui_base::{NavRequested, Screen};
 
 const SIDEBAR_WIDTH: Pixels = px(210.0);
 const SIDEBAR_MIN: Pixels = px(170.0);

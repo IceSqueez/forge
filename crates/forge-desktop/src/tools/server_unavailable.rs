@@ -2,7 +2,7 @@ use forge_components::ActivePresentation;
 use forge_components::{ForgePalette, error_row, tr};
 use gpui::{AnyElement, App, Global, IntoElement};
 
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(crate) struct ServerUnavailable(pub(crate) RepoFailure);
 

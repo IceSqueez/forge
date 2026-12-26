@@ -11,7 +11,6 @@ mod tests;
 
 use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
 use crate::tools::server_bearer;
-use crate::ui_base::navigation::{NavRequested, Screen};
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Confirm, FONT_XXS, ForgePalette, Spacing, grow_cell,
@@ -21,6 +20,7 @@ use forge_events::EventSource;
 use forge_server::{ClientId, ServerHandle};
 use forge_storage::{CredentialsRepo, SettingsRepo};
 use forge_types::Secret;
+use forge_ui_base::{NavRequested, Screen};
 use gpui::{
     App, Context, EventEmitter, SharedString, Subscription, UniformListScrollHandle, Window, div,
     prelude::*, px,

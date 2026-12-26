@@ -14,8 +14,8 @@ use tokio::runtime::Handle;
 
 use crate::data_flows::backup_passphrase_modal::{BackupPassphraseEvent, BackupPassphraseModal};
 use crate::data_flows::maintenance_failure::transfer_failure;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, DialogFilter};
+use forge_ui_base::DialogFilter;
+use forge_ui_base::RepoFailure;
 
 const BACKUP_TOAST_DURATION: Duration = Duration::from_secs(10);
 
@@ -111,9 +111,9 @@ impl BackupFlow {
             extensions: vec![BUNDLE_EXTENSION],
         };
         let default_name = default_bundle_name(OffsetDateTime::now_utc(), &unique_suffix());
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::save_file(Some(filter), Some(default_name)),
+            forge_ui_base::save_file(Some(filter), Some(default_name)),
             move |this, result, cx| this.file_chosen(result, passphrase, cx),
             cx,
         );
@@ -146,7 +146,7 @@ impl BackupFlow {
             destination,
             passphrase,
         });
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 backup.await.map_err(|error| {

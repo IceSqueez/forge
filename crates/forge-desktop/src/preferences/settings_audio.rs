@@ -22,10 +22,10 @@ use crate::preferences::settings::SettingsAudioLaunch;
 use crate::preferences::settings_audio_routing::SettingsAudioRoutingView;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::preferences::settings_voice_gate::SettingsVoiceGateView;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::navigation::SettingsSection;
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::SettingsSection;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 const TEST_TONE_SAMPLE_RATE: u32 = 22_050;
 
@@ -53,7 +53,7 @@ pub(crate) struct SettingsAudioView {
     picker_open: bool,
     overlay_focus: FocusHandle,
     focus_restore: Option<FocusHandle>,
-    devices_gen: async_bridge::Generation,
+    devices_gen: forge_ui_base::Generation,
     routing: Entity<SettingsAudioRoutingView>,
     voice_gate: Entity<SettingsVoiceGateView>,
 }
@@ -107,7 +107,7 @@ impl SettingsAudioView {
             picker_open: false,
             overlay_focus: cx.focus_handle(),
             focus_restore: None,
-            devices_gen: async_bridge::Generation::default(),
+            devices_gen: forge_ui_base::Generation::default(),
             routing,
             voice_gate,
         };
@@ -124,7 +124,7 @@ impl SettingsAudioView {
         self.devices_load = Loadable::Loading;
         let ticket = self.devices_gen.next();
         let settings = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             enumerate_devices_and_preference(settings, uncached),
             move |this, result, cx| {
@@ -171,7 +171,7 @@ impl SettingsAudioView {
             .swap(stored_output_device(self.selected_id.clone()));
         let settings = self.backend.settings_repo();
         let device_id = self.selected_id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 write_setting(
@@ -202,7 +202,7 @@ impl SettingsAudioView {
         }
         self.test_playing = true;
         self.test_error = None;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             play_test_tone(Arc::clone(&self.speech_output)),
             |this, result, cx| this.apply_test_result(result, cx),

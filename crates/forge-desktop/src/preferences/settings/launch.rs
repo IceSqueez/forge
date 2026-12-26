@@ -15,8 +15,8 @@ use forge_storage::{DataProvider, Language};
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use forge_types::Shared;
 
-use crate::ui_base::stay_awake::StayAwakeSetting;
 use forge_diagnostics::LogTail;
+use forge_ui_base::StayAwakeSetting;
 
 pub(crate) struct SettingsServices {
     pub(crate) backend: Arc<dyn DataProvider>,

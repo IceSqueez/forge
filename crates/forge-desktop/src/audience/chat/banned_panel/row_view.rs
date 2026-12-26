@@ -19,7 +19,7 @@ use crate::audience::chat::ban_labels::{
 };
 use crate::integration_presence::integration_disabled::disclaimer_line;
 use crate::integration_presence::platform_visuals::platform_color;
-use crate::shared::integration_names::platform_display_name;
+use forge_ui_base::platform_display_name;
 
 const GROUP_DOT: Rems = design_rems(6.0);
 const ROW_HEIGHT: Pixels = px(38.0);

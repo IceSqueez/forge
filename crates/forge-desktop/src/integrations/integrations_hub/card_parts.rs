@@ -4,12 +4,12 @@ use crate::integration_presence::hub_card::{
 };
 use crate::integration_presence::integration_catalog::activity_key;
 use crate::integration_presence::integration_lifecycle::CardStatus;
-use crate::shared::user_text::resolve_message;
-use crate::ui_base::navigation::Screen;
-use crate::ui_base::start_failure::{StartRemedy, start_failure_text, start_failure_tooltip};
 use forge_components::{Density, ForgePalette, Icon, toggle, tr};
 use forge_platform_core::{IntegrationDeclaration, IntegrationDisclaimer};
 use forge_types::IntegrationId;
+use forge_ui_base::Screen;
+use forge_ui_base::resolve_message;
+use forge_ui_base::{StartRemedy, start_failure_text, start_failure_tooltip};
 use gpui::{ClickEvent, Context, ElementId, prelude::*};
 
 impl IntegrationsHubView {

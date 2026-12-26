@@ -23,7 +23,6 @@ use crate::integrations::connect_scaffold::{
     strip_frame, strip_icon,
 };
 use crate::integrations::vtube_disconnect::VTubeDisconnect;
-use crate::ui_base::async_bridge;
 use forge_host::integrations::VTubeInstallSeed;
 use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 
@@ -143,7 +142,7 @@ impl VTubeConnectForm {
     fn load_prefill(&mut self, cx: &mut Context<Self>) {
         let credentials = Arc::clone(&self.credentials);
         let settings = Arc::clone(&self.settings);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { load_prefill(credentials, settings).await },
             |this, prefill, cx| this.apply_prefill(prefill, cx),
@@ -219,7 +218,7 @@ impl VTubeConnectForm {
         };
         self.testing = true;
         self.status = Status::Attempt(AttemptStatus::Busy(tr!("vtube_connect_testing")));
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { forge_vtube::probe_connection(&form.client_config()).await },
             |this, result, cx| this.apply_probe(result, cx),

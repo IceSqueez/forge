@@ -6,8 +6,8 @@ use forge_platform_core::{AccountTarget, SavedAccount, TokenCheck};
 use forge_storage::{CredentialsRepo, SettingsRepo, has_credentials_for};
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
 
-use crate::ui_base::async_bridge::{self, ErrorSink, SnapshotWriter, WriteOutcome};
 use forge_host::donation_services::DonationService;
+use forge_ui_base::{ErrorSink, SnapshotWriter, WriteOutcome};
 
 mod problem;
 mod render;
@@ -112,7 +112,7 @@ impl DonationSettingsView {
         let credentials = Arc::clone(&self.launch.credentials);
         let service = self.launch.service.clone();
         let settings = Arc::clone(&self.launch.settings);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.launch.rt_handle,
             async move {
                 let present = has_credentials_for(credentials.as_ref(), service.id()).await;
@@ -195,7 +195,7 @@ impl DonationSettingsView {
 
     fn open_token_page(&mut self, cx: &mut Context<Self>) {
         let page = self.launch.service.setup().token_page();
-        async_bridge::open_external(
+        forge_ui_base::open_external(
             &self.launch.rt_handle,
             page,
             ErrorSink::Toast,
@@ -236,7 +236,7 @@ impl DonationSettingsView {
             Busy::Checking
         };
         self.begin(busy, cx);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.launch.rt_handle,
             async move {
                 match source {
@@ -297,7 +297,7 @@ impl DonationSettingsView {
             return;
         }
         self.begin(Busy::Saving, cx);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.launch.rt_handle,
             async move {
                 match (source, target) {
@@ -356,7 +356,7 @@ impl DonationSettingsView {
         self.remove_pending = false;
         self.begin(Busy::Removing, cx);
         let setup = self.launch.service.setup();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.launch.rt_handle,
             async move { setup.remove_token().await },
             |this, result, cx| match result {

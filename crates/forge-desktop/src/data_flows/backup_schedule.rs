@@ -29,9 +29,9 @@ use crate::data_flows::backup_passphrase_modal::{
     BackupPassphraseEvent, BackupPassphraseModal, PassphrasePurpose,
 };
 use crate::data_flows::schedule_key_renewal::{ScheduleKeyRenewed, schedule_key_renewal};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{
-    self, ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter, WriteOutcome,
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{
+    ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter, WriteOutcome,
 };
 
 pub(crate) use model::*;
@@ -139,7 +139,7 @@ impl BackupScheduleView {
     fn load(&mut self, cx: &mut Context<Self>) {
         self.settings = Loadable::Loading;
         self.lock_numbers(cx);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_schedule(self.settings_repo()),
             |this, result, cx| match result {
@@ -287,7 +287,7 @@ impl BackupScheduleView {
         if let Some(value) = parsed {
             field.value = value;
             let ticket = field.pending_save.next();
-            async_bridge::run_async(
+            forge_ui_base::run_async(
                 &self.rt_handle,
                 async move { tokio::time::sleep(SLIDER_PERSIST_DEBOUNCE).await },
                 move |this, (), cx| this.save_number(number, ticket, cx),
@@ -369,9 +369,9 @@ impl BackupScheduleView {
         if !self.settings.is_loaded() {
             return;
         }
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::pick_folder(),
+            forge_ui_base::pick_folder(),
             |this, result, cx| this.folder_chosen(result, cx),
             cx,
         );
@@ -494,7 +494,7 @@ impl BackupScheduleView {
         modal.update(cx, |modal, cx| modal.set_working(true, cx));
         let repo = self.settings_repo();
         let service = self.service.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let enable = matches!(work, KeyWork::Create(_));

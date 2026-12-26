@@ -19,8 +19,8 @@ use super::adoption::SettledAdoption;
 use crate::audio::clip_editor::ClipEditorLaunch;
 use crate::audio::clip_key_state::{ClipKeyState, canonical_combo};
 use crate::audio::clip_playback::ClipPlayback;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::ui_base::async_bridge::{self, Loadable};
+use forge_ui_base::Loadable;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 pub(super) struct SoundClip {
     pub(super) id: ClipId,
@@ -63,8 +63,8 @@ pub(super) struct SoundboardPads {
     pub(super) keys: ClipKeyState,
     pub(super) handles: SoundboardHandles,
     pub(super) on_edit: EditRequest,
-    pub(super) reload_gen: async_bridge::Generation,
-    pub(super) availability_gen: async_bridge::Generation,
+    pub(super) reload_gen: forge_ui_base::Generation,
+    pub(super) availability_gen: forge_ui_base::Generation,
     _search_sub: Subscription,
 }
 
@@ -93,8 +93,8 @@ impl SoundboardPads {
             keys,
             handles,
             on_edit,
-            reload_gen: async_bridge::Generation::default(),
-            availability_gen: async_bridge::Generation::default(),
+            reload_gen: forge_ui_base::Generation::default(),
+            availability_gen: forge_ui_base::Generation::default(),
             _search_sub: search_sub,
         };
         view.reload(cx);

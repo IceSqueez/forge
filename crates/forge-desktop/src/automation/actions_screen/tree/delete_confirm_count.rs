@@ -6,7 +6,7 @@ impl ActionTree {
         let Some(repo) = self.scheduled_runs.as_ref().map(Arc::clone) else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { repo.count_pending_for_action(id).await },
             move |this, result, cx| {

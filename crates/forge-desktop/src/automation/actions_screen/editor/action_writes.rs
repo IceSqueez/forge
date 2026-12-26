@@ -1,7 +1,7 @@
 use super::*;
 use crate::automation::actions_screen::tree::next_list_read;
-use crate::shared::repo_failure::RepoFailure;
 use forge_types::ExecutionMode;
+use forge_ui_base::RepoFailure;
 
 #[derive(Clone)]
 pub(in crate::automation::actions_screen) struct ActionSettings {
@@ -394,7 +394,7 @@ impl ActionEditor {
         let latest = queue.latest.clone();
         let repo = Arc::clone(&self.deps.action_repo);
         let list_reads = Arc::clone(&self.list_reads);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             perform_writes(repo, id, latest, writes, list_reads),
             move |this, outcome, cx| this.finish_action_writes(id, outcome, cx),

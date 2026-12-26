@@ -28,14 +28,14 @@ use crate::data_flows::bundle_preview::{export_statement, statement_row};
 use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
 use crate::data_flows::update_check::REPO_URL;
 use crate::data_flows::window_facts::read_window_facts;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, detached, open_path};
 use forge_diagnostics::CrashRecord;
 use forge_diagnostics::{
     CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES, IssueForm, SYSTEM_INFO_FILE_NAME,
 };
 use forge_diagnostics::{HostFacts, InfoField, SystemInfo, WindowFacts};
 use forge_host::integrations::BuiltinRegistry;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{detached, open_path};
 
 const REPORT_FOLDER_PREFIX: &str = "report-";
 const FIRST_COLLISION_SUFFIX: u32 = 2;
@@ -135,7 +135,7 @@ impl ProblemReport {
         let backend = Arc::clone(&self.backend);
         let integrations = diagnostic_bundle::integration_facts(&self.builtins);
         let env_overridden = forge_diagnostics::log_level_env_overridden();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             gather(backend, integrations, env_overridden),
             move |this, gathered, cx| this.finish_preparing(subject, window_facts, gathered, cx),
@@ -215,9 +215,9 @@ impl ProblemReport {
             system_info: draft.system_info.clone(),
             crash_text: draft.subject.crash().map(CrashRecord::to_text),
         };
-        let reports_dir = crate::ui_base::app_paths::app_paths().problem_reports_dir();
+        let reports_dir = forge_ui_base::app_paths().problem_reports_dir();
         let folder_name = report_folder_name(OffsetDateTime::now_utc());
-        async_bridge::run_blocking(
+        forge_ui_base::run_blocking(
             &self.rt_handle,
             move || write_report_folder(&reports_dir.join(folder_name), &contents),
             |this, written, cx| this.finish_saving(written, cx),
@@ -447,7 +447,7 @@ async fn gather(
     let input =
         diagnostic_bundle::gather_input(backend, integrations, level.clone(), env_overridden)
             .await?;
-    let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
+    let data_dir = forge_ui_base::app_paths().data_dir();
     tokio::task::spawn_blocking(move || {
         let host = HostFacts::collect(&data_dir, speech_preference);
         let mut bundle = diagnostic_bundle::assemble(&input)?;
@@ -515,7 +515,7 @@ fn write_report_folder(folder: &Path, contents: &ReportFolderContents) -> io::Re
 }
 
 fn mark_crashes_handled(rt_handle: &Handle) {
-    let crashes_dir = crate::ui_base::app_paths::app_paths().crashes_dir();
+    let crashes_dir = forge_ui_base::app_paths().crashes_dir();
     let process_id = std::process::id();
     rt_handle.spawn_blocking(move || {
         if let Err(error) = forge_diagnostics::mark_crashes_handled(&crashes_dir, process_id) {
@@ -529,7 +529,7 @@ pub(crate) fn start_crash_notice(
     report: Entity<ProblemReport>,
     rt_handle: Handle,
 ) {
-    let crashes_dir = crate::ui_base::app_paths::app_paths().crashes_dir();
+    let crashes_dir = forge_ui_base::app_paths().crashes_dir();
     let process_id = std::process::id();
     let pending = rt_handle
         .spawn_blocking(move || forge_diagnostics::latest_pending_crash(&crashes_dir, process_id));

@@ -54,7 +54,7 @@ pub(in crate::automation::actions_screen) enum ActionEditorEvent {
     EditAction(Action),
     OpenHistory,
     ExportPack(ActionId),
-    Navigate(crate::ui_base::navigation::Screen),
+    Navigate(forge_ui_base::Screen),
 }
 
 struct StepChoices {
@@ -62,8 +62,8 @@ struct StepChoices {
     select_options_failed: bool,
     builtins: BuiltinRegistry,
     integration_options: ChoiceOptions,
-    option_choices_gen: async_bridge::Generation,
-    select_options_gen: async_bridge::Generation,
+    option_choices_gen: forge_ui_base::Generation,
+    select_options_gen: forge_ui_base::Generation,
     option_keys: Vec<String>,
     _option_watch: Option<Task<()>>,
 }
@@ -75,8 +75,8 @@ impl StepChoices {
             select_options_failed: false,
             builtins: BuiltinRegistry::default(),
             integration_options: ChoiceOptions::new(),
-            option_choices_gen: async_bridge::Generation::default(),
-            select_options_gen: async_bridge::Generation::default(),
+            option_choices_gen: forge_ui_base::Generation::default(),
+            select_options_gen: forge_ui_base::Generation::default(),
             option_keys: Vec::new(),
             _option_watch: None,
         }

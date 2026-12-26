@@ -9,8 +9,8 @@ use crate::integrations::connect_scaffold::{ConnectPage, GuideStep, fragment, mo
 use crate::integrations::obs_credentials_form::{
     DEFAULT_PORT, ObsConnected, ObsCredentialsForm, ObsSubmit,
 };
-use crate::ui_base::navigation::NavRequested;
 use forge_host::integrations::ObsInstallSeed;
+use forge_ui_base::NavRequested;
 
 pub(crate) struct ObsConnectView {
     form: Entity<ObsCredentialsForm>,

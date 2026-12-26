@@ -7,7 +7,7 @@ use forge_storage::{SettingsRepo, read_stored_setting, write_setting};
 use gpui::Context;
 use tokio::runtime::Handle;
 
-use crate::ui_base::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
+use forge_ui_base::{Loadable, SnapshotWriter, WriteOutcome};
 
 const MAX_CUSTOM_ACCENTS: usize = 24;
 
@@ -66,7 +66,7 @@ impl CustomAccents {
     fn load(&mut self, cx: &mut Context<Self>) {
         self.colors = Loadable::Loading;
         let repo = Arc::clone(&self.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 read_stored_setting(repo.as_ref(), &OVERLAY_CUSTOM_ACCENTS)

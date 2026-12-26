@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use crate::audience::chat::restrictions::restriction_platform;
 use crate::audience::chat_drawer::DASH;
 use crate::audience::event_categories::EventCategories;
-use crate::shared::integration_names::platform_display_name;
+use forge_ui_base::platform_display_name;
 
 pub(crate) fn changed_platforms(events: &[Event], catalog: &EventCategories) -> Vec<PlatformId> {
     let mut platforms = Vec::new();

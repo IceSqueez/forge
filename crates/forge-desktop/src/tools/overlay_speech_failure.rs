@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use forge_components::PushToast;
 
-use crate::shared::user_text::resolve_message;
+use forge_ui_base::resolve_message;
 
 pub(crate) fn report_overlay_speech_failure(event: &Event, cx: &mut App) {
     if let Some(message) = overlay_speech_failure_text(event) {

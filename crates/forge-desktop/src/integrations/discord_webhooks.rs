@@ -8,7 +8,7 @@ use forge_storage::ActionRepo;
 use forge_types::{Action, ActionId};
 
 use crate::integrations::discord_failure::discord_failure;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(crate) struct WebhookRow {
     pub(crate) name: String,

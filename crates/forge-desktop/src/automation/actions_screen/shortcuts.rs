@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui_base::screen_shortcuts::ScreenShortcuts;
+use forge_ui_base::ScreenShortcuts;
 
 impl ScreenActionsView {
     fn has_open_modal(&self, cx: &App) -> bool {

@@ -17,7 +17,6 @@ use super::property_panel::{
     AccentListEdit, OverlayPropertyPanel, PanelLaunch, PropertyPanelEvent,
 };
 use crate::form_kit::engine_voice_choices::engine_voice_options;
-use crate::ui_base::async_bridge;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum EditorMode {
@@ -38,8 +37,8 @@ pub(super) struct EditorState {
     pub(super) mode: EditorMode,
     pub(super) code: Entity<OverlayCodeEditor>,
     pub(super) panel: Option<OpenPanel>,
-    pub(super) hide_probe_gen: async_bridge::Generation,
-    pub(super) motion_probe_gen: async_bridge::Generation,
+    pub(super) hide_probe_gen: forge_ui_base::Generation,
+    pub(super) motion_probe_gen: forge_ui_base::Generation,
 }
 
 impl EditorState {
@@ -48,8 +47,8 @@ impl EditorState {
             mode: EditorMode::Design,
             code: cx.new(|cx| OverlayCodeEditor::new(services, cx)),
             panel: None,
-            hide_probe_gen: async_bridge::Generation::default(),
-            motion_probe_gen: async_bridge::Generation::default(),
+            hide_probe_gen: forge_ui_base::Generation::default(),
+            motion_probe_gen: forge_ui_base::Generation::default(),
         }
     }
 }

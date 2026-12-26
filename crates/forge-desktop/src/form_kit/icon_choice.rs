@@ -20,7 +20,7 @@ use gpui::{App, Div, Rems, Rgba, SharedString, div, prelude::*, px};
 use crate::form_kit::clip_messages::storage_refusal_message;
 use crate::form_kit::config_form::{CHOICE_GLYPH, CHOICE_PAD_H, CHOICE_PAD_V, FILL_VAL_FS};
 use crate::form_kit::picker_favorites::FavoritesList;
-use crate::shared::user_text::resolve_message;
+use forge_ui_base::resolve_message;
 
 const NO_ICON_ID: &str = "forge-icon-none";
 const IMPORT_ICON_ID: &str = "forge-icon-import";

@@ -1,18 +1,17 @@
 use super::super::console::{LogTag, push_line};
 use super::{ScriptEntry, ScriptList, ScriptListEvent};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 use forge_components::{ToastKind, tr};
 use forge_storage::{ScriptRecord, ScriptReferences, ScriptRepo};
 use forge_types::{ScriptContract, ScriptId, VariantKind};
+use forge_ui_base::RepoFailure;
 use gpui::{App, Context};
 use time::OffsetDateTime;
 
 impl ScriptList {
     pub(in super::super) fn create_script(&mut self, cx: &mut Context<Self>) {
         let repo = self.deps.backend.script_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 let now = OffsetDateTime::now_utc();
@@ -81,7 +80,7 @@ impl ScriptList {
             return;
         };
         let lifecycle = self.deps.lifecycle();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { lifecycle.referrers(name).await },
             move |this, result, cx| this.apply_delete_referrers(id, result, cx),
@@ -127,7 +126,7 @@ impl ScriptList {
             .map(|e| e.name.clone())
             .unwrap_or_default();
         let lifecycle = self.deps.lifecycle();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { lifecycle.archive(id).await },
             move |this, result, cx| this.apply_deleted(id, name, result, cx),
@@ -178,7 +177,7 @@ impl ScriptList {
 
     fn restore_archived(&mut self, id: ScriptId, cx: &mut Context<Self>) {
         let lifecycle = self.deps.lifecycle();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { lifecycle.restore(id).await },
             |this, result, cx| this.apply_restored(result, cx),
@@ -201,7 +200,7 @@ impl ScriptList {
         self.row_menu = None;
         cx.notify();
         let repo = self.deps.backend.script_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 let Some(mut record) = ScriptRepo::get(&*repo, id)

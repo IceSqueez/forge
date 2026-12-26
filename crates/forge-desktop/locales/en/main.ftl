@@ -203,13 +203,6 @@ footer_uptime = { $uptime } uptime
 event_loss_tooltip_title = Events lost since start
 event_loss_tooltip_row = { $consumer } ({ $tier }) - { $detail }
 stay_awake_footer_label = Awake
-stay_awake_tooltip_both = Stay awake: display and system kept awake
-stay_awake_tooltip_display_only = Stay awake: display kept awake
-stay_awake_tooltip_system_only = Stay awake: system kept awake
-stay_awake_tooltip_starting = Stay awake: starting
-stay_awake_tooltip_inactive = Stay awake: not active
-stay_awake_tooltip_display_refused = Display: unavailable - { $reason }
-stay_awake_tooltip_system_refused = System: unavailable - { $reason }
 event_loss_tier_critical = lossless
 event_loss_tier_observer = display
 event_loss_part_priority = { $count ->
@@ -292,8 +285,6 @@ settings_density_persist_failed = Failed to save interface density
 settings_appearance_scale_label = Interface scale
 settings_appearance_scale_hint = Makes text and controls bigger or smaller on this computer - applies instantly
 settings_appearance_scale_reset = Reset to 100%
-settings_interface_zoom_persist_failed = Failed to save interface scale
-interface_zoom_percent = { $percent }%
 settings_check_updates_failed = Could not open the releases page
 settings_appearance_fonts_label = Fonts
 settings_appearance_theme_hint = How Forge should look
@@ -475,17 +466,9 @@ update_toast_unverified = forge { $version } could not be verified, so it was no
 update_toast_handoff_failed = forge { $version } could not be prepared for install.
 update_toast_retry_action = Retry
 
-system_notice_action_failed_title = Action failed
-system_notice_action_failed_body = { $action } did not finish.
-system_notice_action_failed_body_reason = { $action } - { $reason }
 system_notice_backup_failed_title = Scheduled backup failed
 system_notice_backup_failed_body = forge could not write a scheduled backup: { $reason }.
 system_notice_backup_failed_open = Open settings
-system_notice_actions_folded_title = More actions failed
-system_notice_actions_folded_body = { $count ->
-    [one] { $count } more action failed. See the event log.
-   *[other] { $count } more actions failed. See the event log.
-}
 update_leftover_install = Another forge is installed for all users. Uninstall it so only one copy uses your data.
 update_leftover_open_action = Open installed apps
 update_report_updated = forge updated to { $version }
@@ -749,20 +732,6 @@ settings_storage_platform_data_notice = { $days ->
 ## Settings → Shortcuts pane
 
 settings_shortcuts_subtitle = These shortcuts work only while the forge window is focused. System-wide combinations live under Hotkeys.
-settings_shortcuts_action_nav_home = Go to Hub
-settings_shortcuts_action_nav_live_chat = Open Live Chat
-settings_shortcuts_action_nav_actions = Open Actions
-settings_shortcuts_action_nav_triggers = Open Triggers
-settings_shortcuts_action_nav_twitch = Open Twitch
-settings_shortcuts_action_nav_settings = Open Settings
-settings_shortcuts_action_save = Save
-settings_shortcuts_action_new_action = New action
-settings_shortcuts_action_toggle_live_chat = Toggle Live Chat
-settings_shortcuts_action_toggle_event_feed = Toggle Event Feed
-settings_shortcuts_action_run_script = Run script
-settings_shortcuts_action_zoom_in = Zoom in
-settings_shortcuts_action_zoom_out = Zoom out
-settings_shortcuts_action_zoom_reset = Reset zoom
 settings_shortcuts_unbound = Not bound
 settings_shortcuts_load_failed = Could not load your saved shortcuts, so editing is off to protect them: { $reason }
 settings_shortcuts_capture_prompt = Press a shortcut... Esc to cancel
@@ -944,13 +913,6 @@ action_editor_health_failed = Integration failed
 action_editor_health_integration_failed = { $name } failed to start
 action_editor_health_date_format_not_datetime = The step formats %{ $name }% as a date, but this variable is not a date and time, so the pattern is ignored and the value shows as is
 action_editor_health_invalid_date_pattern = The date pattern in %{ $name }:{ $pattern }% is invalid: { $reason }
-value_kind_int = a whole number
-value_kind_float = a decimal number
-value_kind_bool = a true/false value
-value_kind_string = text
-value_kind_datetime = a date and time
-value_kind_array = an array
-value_kind_object = an object
 action_editor_health_invalid_step_config = Step settings are invalid: { $message }
 action_editor_health_undecodable_step = Nested step { $position } cannot be read; it is kept as stored and skipped when the action runs
 action_editor_step_failed_notice = { $name } failed to start - this step fails until it runs
@@ -2734,7 +2696,6 @@ widget_confirm_delete_kind_script = script
 
 ## Widget - save indicator
 
-widget_copied_toast = Copied to clipboard
 
 ## Widget - server bearer token
 
@@ -2749,8 +2710,6 @@ widget_picker_no_results = No results.
 
 widget_device_default_suffix = (default)
 widget_device_default_label = { $name } { widget_device_default_suffix }
-system_notice_toast = { $title } - { $body }
-stay_awake_hold_reason = forge keeps the system and display awake while it runs
 widget_device_test = Test
 
 ## Widget - quick actions panel
@@ -4445,7 +4404,6 @@ integration_refs_triggers = { $count ->
    *[other] { $count } triggers
 }
 integration_refs_used_by = used by { $parts }
-integration_retry = Retry
 integration_retry_failed = Could not restart { $name }
 integration_enable_failed = Could not enable { $name }
 integration_connect_failed = Could not connect { $name }
@@ -4453,7 +4411,6 @@ integration_disconnect_failed = Could not disconnect { $name }
 integration_failed_title = { $name } could not start
 integration_failed_lead = Retry starts it again. Sign-in and settings are kept.
 integration_failed_retrying = Starting again
-integration_failed_sign_in = Sign in again
 integration_connect = Connect
 integration_disconnect = Disconnect
 integration_settings_tooltip = { $name } settings
@@ -4516,7 +4473,6 @@ integration_kept_credentials = Credentials saved
 integration_inactive_short = inactive
 integration_inactive_badge = inactive · { $name } disabled
 integration_inactive_category_badge = inactive · no { $category } integration enabled
-donation_anonymous_donor = Anonymous
 donation_settings_title = { $service } token
 donation_token_label = API token
 donation_token_placeholder = Paste the token here
@@ -5446,17 +5402,7 @@ triggers_release_persist_failed = The last changes to trigger "{ $name }" could 
 action_editor_options_load_failed = Some pickers could not be loaded and may be incomplete. Details are in the log.
 server_refresh_overlay_files = Refresh file list
 tts_aliases_preview_failed = Could not play the voice preview.
-desktop_error_file = The file could not be read or written. Details are in the log.
-desktop_error_encoding = The data could not be encoded. Details are in the log.
-desktop_error_task_stopped = The background task stopped before it finished.
 overlays_wire_refused_missing = The overlay or the event no longer exists.
-desktop_error_sign_in_consumed = This sign-in attempt was already used. Start again.
-desktop_error_sign_in_cancelled = The sign-in was cancelled.
-desktop_error_network = The service could not be reached. Check the connection and try again.
-desktop_error_auth_refused = The sign-in was refused. Try again.
-desktop_error_loopback_port = Port { $port } is in use, another forge may be running.
-desktop_error_rate_limited = The service is rate limiting requests. Try again shortly.
-desktop_error_platform = The service refused the request. Details are in the log.
 viewer_step_shoutout = Shoutout { $name }
 viewer_step_whisper = Whisper { $name }
 viewer_step_timeout = Timeout { $name }
@@ -5466,7 +5412,6 @@ viewer_step_reply = Reply to { $name }
 
 ## Shared load notice
 
-load_notice_failed = Could not load: { $reason }
 triggers_loading = Loading triggers...
 script_editor_loading = Loading scripts...
 discord_bindings_loading = Loading webhooks...

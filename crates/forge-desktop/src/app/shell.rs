@@ -16,7 +16,7 @@ use gpui::{
     Window, div, prelude::*,
 };
 
-use crate::ui_base::navigable_list::forward_root_focus_to_list;
+use forge_ui_base::forward_root_focus_to_list;
 
 use crate::app::chrome::Chrome;
 use crate::app::first_run;
@@ -49,22 +49,20 @@ use crate::integrations::obs_connect::ObsConnectView;
 use crate::integrations::obs_credentials_form::ObsConnected;
 use crate::integrations::vtube_connect::VTubeConnectView;
 use crate::integrations::vtube_connect_form::VTubeConnected;
-use crate::shared::unsaved_work::{UnsavedWork, UnsavedWorkHandle};
-use crate::ui_base::actions::{
-    FocusContent, GoActions, GoChat, GoHome, GoSettings, GoTriggers, GoTwitch, NewAction, Quit,
-    ResetZoom, RunFocused, SHELL_CONTEXT, SaveFocused, ToggleEventFeed, ToggleLiveChat, ZoomIn,
-    ZoomOut,
-};
-use crate::ui_base::navigation::{NavRequested, Navigator, Screen};
-use crate::ui_base::screen_shortcuts::{
-    ScreenShortcuts, ScreenShortcutsHandle, ToggleReturn, toggle_destination,
-};
-use crate::ui_base::transfer_port::{TransferPort, TransferRequest};
-use crate::ui_base::zoom_control::{ZoomStep, step_interface_zoom, zoom_indicator_view};
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::integrations::SeededClient;
 use forge_hotkey::HotkeyReconciler;
 use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
+use forge_ui_base::{
+    FocusContent, GoActions, GoChat, GoHome, GoSettings, GoTriggers, GoTwitch, NewAction, Quit,
+    ResetZoom, RunFocused, SHELL_CONTEXT, SaveFocused, ToggleEventFeed, ToggleLiveChat, ZoomIn,
+    ZoomOut,
+};
+use forge_ui_base::{NavRequested, Navigator, Screen};
+use forge_ui_base::{ScreenShortcuts, ScreenShortcutsHandle, ToggleReturn, toggle_destination};
+use forge_ui_base::{TransferPort, TransferRequest};
+use forge_ui_base::{UnsavedWork, UnsavedWorkHandle};
+use forge_ui_base::{ZoomStep, step_interface_zoom, zoom_indicator_view};
 
 fn settled_kinds(states: &LifecycleStates) -> HashMap<IntegrationId, Discriminant<LifecycleState>> {
     states
@@ -202,7 +200,7 @@ impl AppShell {
         let transfers = cx.new(|cx| {
             TransferFlows::new(
                 handle_groups::pack_services(handles),
-                crate::ui_base::app_paths::app_paths().data_dir(),
+                forge_ui_base::app_paths().data_dir(),
                 cx,
             )
             .with_setup_live(handle_groups::setup_live_handles(handles), cx)
@@ -254,7 +252,7 @@ impl AppShell {
         let restore_close = cx.new(|_| {
             RestoreClose::new(
                 topics.update_flow.clone(),
-                crate::ui_base::app_paths::app_paths().data_dir(),
+                forge_ui_base::app_paths().data_dir(),
                 handles.rt_handle.clone(),
             )
             .with_scheduled_backups(handles.core.scheduled_backups.clone())

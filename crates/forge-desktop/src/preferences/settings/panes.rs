@@ -8,7 +8,7 @@ use forge_components::{
 };
 use gpui::Div;
 
-use crate::ui_base::zoom_control::current_zoom;
+use forge_ui_base::current_zoom;
 
 const SKETCH_RADIUS: Rems = design_rems(2.0);
 const SWATCH_RADIUS: Rems = design_rems(11.0);
@@ -197,8 +197,8 @@ impl SettingsView {
                 list = list.child(
                     nav_rail_item(
                         SharedString::from(format!("settings-nav-{}", section.key())),
-                        icon(section.icon(), NAV_ROW_ICON, tint),
-                        section.label(),
+                        icon(section_icon(section), NAV_ROW_ICON, tint),
+                        section_label(section),
                         active,
                         palette,
                     )
@@ -256,8 +256,8 @@ impl SettingsView {
             .font_family(cx.body_family())
             .text_size(NAV_ROW_FONT)
             .text_color(text_color)
-            .child(icon(section.icon(), NAV_ROW_ICON, icon_color))
-            .child(section.label())
+            .child(icon(section_icon(section), NAV_ROW_ICON, icon_color))
+            .child(section_label(section))
             .key_activated(palette.text_primary)
             .on_click(
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.select_section(section, cx)),

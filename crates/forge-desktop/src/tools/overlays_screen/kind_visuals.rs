@@ -4,7 +4,7 @@ use forge_storage::OverlayDefinition;
 use forge_types::{MessageCode, MessageRef, NamesLanguage};
 use gpui::{Rgba, rgb};
 
-use crate::shared::user_text::resolve_message;
+use forge_ui_base::resolve_message;
 
 pub(super) struct KindVisuals {
     pub(super) icon: Icon,

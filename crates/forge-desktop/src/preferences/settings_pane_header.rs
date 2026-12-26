@@ -6,7 +6,9 @@ use gpui::{
     SharedString, Styled, Window, div, px,
 };
 
-use crate::ui_base::navigation::SettingsSection;
+use forge_ui_base::SettingsSection;
+
+use crate::preferences::settings::{section_icon, section_label};
 
 const ICON_SIZE: Rems = design_rems(20.0);
 const SUBTITLE_FONT: Rems = FONT_ROW;
@@ -52,7 +54,7 @@ impl RenderOnce for SettingsPaneHeader {
             .flex()
             .items_center()
             .gap(spacing(Spacing::Sm, density))
-            .child(icon(self.section.icon(), ICON_SIZE, palette.brand))
+            .child(icon(section_icon(self.section), ICON_SIZE, palette.brand))
             .child(
                 div()
                     .min_w(px(0.0))
@@ -60,7 +62,7 @@ impl RenderOnce for SettingsPaneHeader {
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(FONT_LG)
                     .text_color(palette.text_primary)
-                    .child(self.section.label()),
+                    .child(section_label(self.section)),
             );
         if !self.trailing.is_empty() {
             title_row = title_row.child(div().flex_1().min_w(px(0.0))).child(

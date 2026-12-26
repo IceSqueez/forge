@@ -28,7 +28,7 @@ use forge_transfer::{
 use time::OffsetDateTime;
 
 use crate::data_flows::restore_problem::RestoreProblem;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScheduleNumber {

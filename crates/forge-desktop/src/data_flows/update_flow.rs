@@ -18,10 +18,10 @@ use crate::data_flows::update_handoff::{
 };
 use crate::data_flows::update_progress::download_readout;
 use crate::data_flows::update_toast::{UpdateCommand, toast_data, update_toast};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{detached, open_path, run_async};
 use forge_components::Toasts;
 use forge_transfer::{ScheduleState, ScheduledBackupHandle, TransferExclusivity, TransferGuard};
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{detached, open_path, run_async};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InstallTarget {
@@ -310,7 +310,7 @@ impl UpdateFlow {
                 .download(&artifact, &staging_dir, &progress_sender, &cancel)
                 .await
         };
-        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, download);
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, download);
 
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             #[expect(

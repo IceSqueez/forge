@@ -10,8 +10,7 @@ use crate::automation::hotkey_failure::hotkey_failure;
 use crate::binding_capture::combo_conflict::{
     ComboHolder, ConflictChoices, conflict_prompt, release_holder,
 };
-use crate::ui_base::actions::chord_caps;
-use crate::ui_base::async_bridge;
+use forge_ui_base::chord_caps;
 
 pub(super) struct ConflictPrompt {
     pub(super) combo: String,
@@ -53,7 +52,7 @@ impl HotkeysScreenView {
         let reconciler = Arc::clone(&self.reconciler);
         let backend = Arc::clone(&self.backend);
         let doomed = combo.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             release_holder(holder, doomed, reconciler, backend),
             move |this, result: Result<(), HotkeyError>, cx| match result {

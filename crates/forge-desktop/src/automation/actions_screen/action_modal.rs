@@ -1,6 +1,4 @@
 use super::*;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::NAME_FIELD_LIMIT;
 use forge_components::PushToast;
 use forge_components::design_rems;
@@ -12,6 +10,7 @@ use forge_components::{
 };
 use forge_storage::QueueRepo;
 use forge_types::{DEFAULT_QUEUE_ID, ExecutionMode, Queue};
+use forge_ui_base::RepoFailure;
 use gpui::Rems;
 use gpui::{AnyElement, App, ClickEvent, Context, Rgba, SharedString, Window, div};
 use std::sync::Arc;
@@ -119,7 +118,7 @@ impl ActionFormModal {
             ),
             None => (true, false, false, false, None),
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             rt_handle,
             async move { queue_repo.list().await.map_err(RepoFailure::from) },
             |this, result, cx| match result {

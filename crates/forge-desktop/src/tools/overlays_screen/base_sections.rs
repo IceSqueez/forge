@@ -33,9 +33,8 @@ use super::sizing_section::with_source_box;
 use crate::form_kit::config_form::{
     ChoiceDropdown, ConfigField, ConfigFieldHandlers, render_config_control,
 };
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 const LOOK_FIELD_KEY: &str = "look";
 const ROW_GAP: Pixels = px(8.0);
@@ -356,7 +355,7 @@ impl OverlayPropertyPanel {
         let id = self.overlay_id.clone();
         let sample = self.edited_config(cx);
         if self.base.slot_bound() {
-            async_bridge::run_async(
+            forge_ui_base::run_async(
                 &self.rt_handle,
                 async move {
                     service
@@ -371,7 +370,7 @@ impl OverlayPropertyPanel {
             cx.notify();
             return;
         }
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let args = samples.sample(&id).await.args();
@@ -412,7 +411,7 @@ impl OverlayPropertyPanel {
             Ok(Fired::Applied(delivery)) => self.base.fire = ShowFire::Applied(delivery),
             Ok(Fired::Queued(delivery, ticket)) => {
                 self.base.fire = ShowFire::Playing(delivery);
-                async_bridge::run_async(
+                forge_ui_base::run_async(
                     &self.rt_handle,
                     ticket.finished(),
                     move |this, end, cx| this.on_show_ended(epoch, end, cx),

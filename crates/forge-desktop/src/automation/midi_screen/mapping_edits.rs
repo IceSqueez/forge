@@ -4,10 +4,9 @@ use crate::automation::midi_mapping_modal::{
     MappingDraft, MappingModalLaunch, MidiMappingModal, MidiMappingModalEvent,
 };
 use crate::automation::midi_signal::MidiSignal;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::{PushToast, tr};
 use forge_types::{ActionId, TriggerInstance, TriggerInstanceId};
+use forge_ui_base::RepoFailure;
 use gpui::{App, Context, Entity, Pixels, Point, Window, prelude::*};
 use std::sync::Arc;
 
@@ -96,7 +95,7 @@ impl MidiScreenView {
         let saved_device = draft.signal.device.clone();
         let triggers = Arc::clone(&self.trigger_repo);
         let actions = Arc::clone(&self.action_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { save_mapping(&*triggers, &*actions, draft).await },
             move |this, result, cx| {
@@ -142,7 +141,7 @@ impl MidiScreenView {
         };
         let triggers = Arc::clone(&self.trigger_repo);
         let actions = Arc::clone(&self.action_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let source = triggers
@@ -177,7 +176,7 @@ impl MidiScreenView {
         };
         let triggers = Arc::clone(&self.trigger_repo);
         let actions = Arc::clone(&self.action_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 triggers.archive(id).await.map_err(RepoFailure::from)?;
@@ -204,7 +203,7 @@ impl MidiScreenView {
             move |_window, app: &mut App| {
                 let triggers = Arc::clone(&triggers);
                 let actions = Arc::clone(&actions);
-                async_bridge::run_async_entity(
+                forge_ui_base::run_async_entity(
                     &rt_handle,
                     view.clone(),
                     async move {

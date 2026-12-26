@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 
 use super::book::Restriction;
 use crate::audience::chat::ban_labels::refusal_label;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LiftKind {

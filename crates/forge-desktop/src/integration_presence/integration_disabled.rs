@@ -28,17 +28,16 @@ use crate::integration_presence::hub_card::hub_tile;
 use crate::integration_presence::integration_catalog::{disclaimer_of, look_of};
 use crate::integration_presence::integration_lifecycle::{CardStatus, IntegrationLifecycle};
 use crate::integration_presence::integration_references::load_references;
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
 use forge_components::grow_cell;
 use forge_host::integration_catalog::declaration_of;
+use forge_ui_base::NavRequested;
+use forge_ui_base::Screen;
 
 use crate::integration_presence::hub_crumb::hub_crumb;
-use crate::shared::integration_names::integration_name;
-use crate::ui_base::async_bridge;
 use forge_components::{PushToast, ToastKind};
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::{IntegrationSlot, IntegrationStartError, LifecycleState};
+use forge_ui_base::integration_name;
 
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);
@@ -140,7 +139,7 @@ impl IntegrationDisabledView {
             };
             (references, has_credentials)
         };
-        crate::ui_base::async_bridge::run_async(
+        forge_ui_base::run_async(
             &rt_handle,
             load,
             |view, (references, has_credentials), cx| {
@@ -164,7 +163,7 @@ impl IntegrationDisabledView {
         let Some(slot) = self.launch.slot.clone() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.launch.rt_handle,
             async move { slot.set_enabled(true).await },
             |this, outcome, cx| this.apply_enable_outcome(outcome, cx),

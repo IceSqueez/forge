@@ -8,12 +8,12 @@ use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOT
 use crate::data_flows::update_leftover::LEFTOVER_INSTALL_NOTICED;
 use crate::data_flows::update_report::ROLLED_BACK_VERSION;
 use crate::preferences::settings::DENSITY;
-use crate::ui_base::interface_zoom::INTERFACE_ZOOM;
-use crate::ui_base::stay_awake::STAY_AWAKE;
-use crate::ui_base::window_chrome::INTEGRATED_TITLEBAR;
 use forge_donatello::DONATELLO_POLL_INTERVAL_SECS;
 use forge_host::audio_routes::{CLIPS_ROUTE, SPEECH_ROUTE};
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
+use forge_ui_base::INTEGRATED_TITLEBAR;
+use forge_ui_base::INTERFACE_ZOOM;
+use forge_ui_base::STAY_AWAKE;
 use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 
 const SETTING_SPECS: &[SettingSpec] = &[

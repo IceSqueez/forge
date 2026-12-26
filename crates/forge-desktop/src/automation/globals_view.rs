@@ -4,10 +4,6 @@ mod inspect;
 mod table;
 
 use crate::automation::globals::{Global, Globals, GlobalsFilter};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, KeyedSnapshotWriters, Loadable, WriteOutcome};
-use crate::ui_base::error::DesktopError;
-use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList};
 use editor::{EditorMode, GlobalDraft, GlobalEditor, GlobalEditorEvent};
 use forge_bus::EventBus;
 use forge_components::design_rems;
@@ -18,6 +14,10 @@ use forge_components::{
 };
 use forge_storage::{GlobalEntry, GlobalTransit, GlobalsExport, GlobalsRepo};
 use forge_types::VariantKind;
+use forge_ui_base::DesktopError;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{KeyedSnapshotWriters, Loadable, WriteOutcome};
+use forge_ui_base::{ListCursor, ListStep, NavigableList};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, FocusHandle, ScrollStrategy, SharedString, Subscription, Task,
@@ -58,7 +58,7 @@ pub(crate) struct GlobalsView {
     table_scroll: UniformListScrollHandle,
     _globals_obs: Subscription,
     _search_sub: Subscription,
-    reload_generation: async_bridge::Generation,
+    reload_generation: forge_ui_base::Generation,
     persist_writers: KeyedSnapshotWriters<String>,
     persist_pending: HashMap<String, bool>,
     _runtime_writes: Option<Task<()>>,
@@ -104,7 +104,7 @@ impl GlobalsView {
             table_scroll: UniformListScrollHandle::new(),
             _globals_obs: globals_obs,
             _search_sub: search_sub,
-            reload_generation: async_bridge::Generation::default(),
+            reload_generation: forge_ui_base::Generation::default(),
             persist_writers,
             persist_pending: HashMap::new(),
             _runtime_writes: None,
@@ -115,16 +115,16 @@ impl GlobalsView {
 
     pub(crate) fn follow_runtime_writes(&mut self, bus: Arc<EventBus>, cx: &mut Context<Self>) {
         self._runtime_writes = Some(cx.spawn(async move |this, cx| {
-            async_bridge::drain_events(&bus, cx, move |batch, cx| {
+            forge_ui_base::drain_events(&bus, cx, move |batch, cx| {
                 if !batch
                     .iter()
                     .any(|event| event.kind.starts_with(GLOBAL_EVENT_PREFIX))
                 {
-                    return async_bridge::BridgeFlow::Continue;
+                    return forge_ui_base::BridgeFlow::Continue;
                 }
                 match this.update(cx, |this, cx| this.reload(cx)) {
-                    Ok(()) => async_bridge::BridgeFlow::Continue,
-                    Err(_) => async_bridge::BridgeFlow::Stop,
+                    Ok(()) => forge_ui_base::BridgeFlow::Continue,
+                    Err(_) => forge_ui_base::BridgeFlow::Stop,
                 }
             })
             .await;
@@ -145,7 +145,7 @@ impl GlobalsView {
         cx: &mut Context<Self>,
     ) {
         let ticket = self.reload_generation.next();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             work,
             move |this, result, cx| match result {
@@ -162,7 +162,7 @@ impl GlobalsView {
         write: impl Future<Output = Result<T, RepoFailure>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             write,
             |this, written, cx| this.on_write_settled(written.map(drop), cx),
@@ -317,7 +317,7 @@ impl GlobalsView {
         let backend = Arc::clone(&self.backend);
         let key = name.to_string();
         let restore_backend = Arc::clone(&self.backend);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 backend.archive(&key).await.map_err(RepoFailure::from)?;
@@ -356,7 +356,7 @@ impl GlobalsView {
 
     fn export(&mut self, cx: &mut Context<Self>) {
         let repo = Arc::clone(&self.backend);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             export_globals_to_chosen_file(repo),
             |_this, result, cx| match result {
@@ -513,7 +513,7 @@ impl GlobalsView {
 
         let backend = Arc::clone(&self.backend);
         let target = name.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 match rename_from {
@@ -634,11 +634,11 @@ async fn export_globals_to_chosen_file(
 ) -> Result<Option<PathBuf>, DesktopError> {
     let json = globals_export_json(repo.export_all().await?)?;
     let default_name = default_export_name(time::OffsetDateTime::now_utc());
-    let filter = async_bridge::DialogFilter {
+    let filter = forge_ui_base::DialogFilter {
         name: "JSON".to_owned(),
         extensions: vec!["json"],
     };
-    let Some(path) = async_bridge::save_file(Some(filter), Some(default_name)).await else {
+    let Some(path) = forge_ui_base::save_file(Some(filter), Some(default_name)).await else {
         return Ok(None);
     };
     tokio::fs::write(&path, json).await?;

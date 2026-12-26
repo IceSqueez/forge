@@ -18,15 +18,14 @@ use crate::integration_presence::hub_card::card_status_badge;
 use crate::integration_presence::hub_crumb::hub_crumb;
 use crate::integration_presence::integration_disabled::{disclaimer_block, hero_card};
 use crate::integration_presence::integration_lifecycle::{CardStatus, IntegrationLifecycle};
-use crate::shared::integration_names::integration_name;
-use crate::ui_base::async_bridge;
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
-use crate::ui_base::start_failure::{StartRemedy, start_failure_text};
 use forge_components::PushToast;
 use forge_host::integration_catalog::declaration_of;
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::{IntegrationSlot, IntegrationStartError, LifecycleState};
+use forge_ui_base::NavRequested;
+use forge_ui_base::Screen;
+use forge_ui_base::integration_name;
+use forge_ui_base::{StartRemedy, start_failure_text};
 
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);
@@ -72,7 +71,7 @@ impl IntegrationFailedView {
         let Some(slot) = self.slot.clone() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { slot.set_enabled(true).await },
             |this, outcome, cx| this.apply_retry_outcome(outcome, cx),

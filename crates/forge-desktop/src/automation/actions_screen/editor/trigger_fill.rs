@@ -3,9 +3,8 @@ use crate::form_kit::option_choices::ChoiceOptions;
 use crate::form_kit::trigger_fill_form::{
     TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::tr;
+use forge_ui_base::RepoFailure;
 use gpui::{App, Context, Entity, WeakEntity, Window, div};
 use std::rc::Rc;
 
@@ -107,7 +106,7 @@ impl TriggerFillModal {
 
         let action_id = self.action_id;
         let service = Arc::clone(&self.deps.actions_service);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 service

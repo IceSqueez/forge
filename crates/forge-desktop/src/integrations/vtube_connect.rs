@@ -7,8 +7,8 @@ use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, prelude::*}
 
 use crate::integrations::connect_scaffold::{ConnectPage, GuideStep, fragment, mono_fragment};
 use crate::integrations::vtube_connect_form::{DEFAULT_PORT, VTubeConnectForm, VTubeConnected};
-use crate::ui_base::navigation::NavRequested;
 use forge_host::integrations::VTubeInstallSeed;
+use forge_ui_base::NavRequested;
 
 pub(crate) struct VTubeConnectView {
     form: Entity<VTubeConnectForm>,

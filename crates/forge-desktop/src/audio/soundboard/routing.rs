@@ -18,8 +18,8 @@ use gpui::{
 use super::labels::{field_lite_label, section_label};
 use super::{LABEL_FS, SMALL_GLYPH, SoundboardHandles};
 use crate::audio::audio_failure::audio_failure;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, ErrorSink};
+use forge_ui_base::ErrorSink;
+use forge_ui_base::RepoFailure;
 
 const DEVICE_HINT_MT: gpui::Pixels = px(5.0);
 
@@ -35,8 +35,8 @@ pub(super) struct SoundboardRouting {
     device_menu_open: bool,
     pub(super) settings_repo: Arc<dyn SettingsRepo>,
     pub(super) handles: SoundboardHandles,
-    master_volume_debounce: async_bridge::Debounced,
-    pub(super) settings_writers: async_bridge::KeyedSnapshotWriters<&'static str>,
+    master_volume_debounce: forge_ui_base::Debounced,
+    pub(super) settings_writers: forge_ui_base::KeyedSnapshotWriters<&'static str>,
     _settings_bridge: Task<()>,
 }
 
@@ -53,9 +53,9 @@ impl SoundboardRouting {
             devices: Vec::new(),
             device_menu_open: false,
             settings_repo,
-            settings_writers: async_bridge::KeyedSnapshotWriters::new(&handles.rt_handle),
-            master_volume_debounce: async_bridge::Debounced::new(
-                async_bridge::SLIDER_PERSIST_DEBOUNCE,
+            settings_writers: forge_ui_base::KeyedSnapshotWriters::new(&handles.rt_handle),
+            master_volume_debounce: forge_ui_base::Debounced::new(
+                forge_ui_base::SLIDER_PERSIST_DEBOUNCE,
             ),
             handles,
             _settings_bridge: settings_bridge,
@@ -81,7 +81,7 @@ impl SoundboardRouting {
     }
 
     fn reload_devices(&self, cx: &mut Context<Self>) {
-        async_bridge::run_blocking(
+        forge_ui_base::run_blocking(
             &self.handles.rt_handle,
             || list_output_devices().map_err(audio_failure),
             |this, result: Result<Vec<_>, RepoFailure>, cx| {

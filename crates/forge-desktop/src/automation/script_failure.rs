@@ -3,7 +3,7 @@ use forge_script::ScriptError;
 use forge_steps::StepsError;
 
 use crate::run_kit::script_rejection::{script_rejected, script_rejection};
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(crate) fn script_failure(error: &ScriptError) -> RepoFailure {
     script_rejection(script_input_failure(error), error)

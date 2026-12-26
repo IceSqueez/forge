@@ -28,8 +28,8 @@ use crate::integrations::quick_action_controls::{
     ChoiceControl, ChoiceState, FieldControl, OptionListSupport, QuickField, QuickFieldControls,
     QuickFieldHandlers, QuickFieldIds, QuickFieldSeed,
 };
-use crate::shared::user_text::user_text_string;
-use crate::ui_base::async_bridge::{self, Generation};
+use forge_ui_base::Generation;
+use forge_ui_base::user_text_string;
 
 const TEXT_DEPENDENCY_DEBOUNCE: Duration = Duration::from_millis(400);
 const CURRENT_VALUE_READ_DEADLINE: Duration = Duration::from_secs(4);
@@ -164,7 +164,7 @@ impl QuickActionModal {
             field.awaiting_current = keys.contains(&field.key);
         }
         cx.notify();
-        let reply = async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
             tokio::time::timeout(CURRENT_VALUE_READ_DEADLINE, source.read_current(&keys))
                 .await
                 .unwrap_or_default()
@@ -326,7 +326,7 @@ impl QuickActionModal {
             }
         }
         cx.notify();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { source.resolve(&list, &values).await },
             move |this, outcome, cx| this.apply_option_list(index, ticket, outcome, cx),

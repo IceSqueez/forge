@@ -13,8 +13,8 @@ use gpui::{AnyElement, App, ClickEvent, Context, Window, div, prelude::*};
 use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_services::PackServices;
 use crate::data_flows::restore_confirm::statement;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, DialogFilter};
+use forge_ui_base::DialogFilter;
+use forge_ui_base::RepoFailure;
 
 pub(crate) const SETUP_TOAST_DURATION: Duration = Duration::from_secs(10);
 const SETUP_FILE_STEM: &str = "forge-setup";
@@ -72,9 +72,9 @@ impl SetupExportFlow {
             name: tr!("setup_export_dialog_filter"),
             extensions: vec![BUNDLE_EXTENSION],
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
-            async_bridge::save_file(Some(filter), Some(setup_file_name())),
+            forge_ui_base::save_file(Some(filter), Some(setup_file_name())),
             |this, result, cx| this.file_chosen(result, cx),
             cx,
         );
@@ -93,7 +93,7 @@ impl SetupExportFlow {
         self.step = SetupExportStep::Writing;
         let provider = Arc::clone(&self.services.backend);
         let overlays = self.services.overlays.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 let overlay_root = overlays.root().await;

@@ -25,18 +25,16 @@ use crate::binding_capture::shortcut_overrides::{
     ShortcutOverrides, load_overrides, save_overrides,
 };
 use crate::integration_presence::hub_crumb::hub_crumb;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::actions::SHORTCUTS;
-use crate::ui_base::async_bridge::{
-    self, BridgeFlow, Loadable, SnapshotWriter, WriteOutcome, drain_events,
-};
-use crate::ui_base::navigable_list::ListCursor;
-use crate::ui_base::navigation::NavRequested;
 use forge_components::PushToast;
 use forge_host::integrations::BuiltinObject;
 use forge_hotkey::HotkeyReconciler;
 use forge_hotkey::{BindingRow, HotkeyEdge, conflict_count, load_bindings, registered_combos};
 use forge_integration_lifecycle::IntegrationSlot;
+use forge_ui_base::ListCursor;
+use forge_ui_base::NavRequested;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::SHORTCUTS;
+use forge_ui_base::{BridgeFlow, Loadable, SnapshotWriter, WriteOutcome, drain_events};
 
 mod action_modal;
 mod app_row;
@@ -209,7 +207,7 @@ impl HotkeysScreenView {
     fn load(&mut self, cx: &mut Context<Self>) {
         let backend = Arc::clone(&self.backend);
         let registered = registered_combos(&self.client);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let clips = backend
@@ -245,7 +243,7 @@ impl HotkeysScreenView {
     fn load_shortcuts(&mut self, cx: &mut Context<Self>) {
         self.shortcuts = Loadable::Loading;
         let repo = Arc::clone(&self.settings_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_overrides(repo),
             |this, result, cx| this.apply_shortcuts(result, cx),
@@ -257,7 +255,7 @@ impl HotkeysScreenView {
     fn rollback_shortcuts(&mut self, cx: &mut Context<Self>) {
         self.shortcuts = Loadable::Loading;
         let repo = Arc::clone(&self.settings_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_overrides(repo),
             |this, result, cx| {

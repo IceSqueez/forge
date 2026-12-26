@@ -18,7 +18,7 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use crate::ui_base::async_bridge::{self, ErrorSink};
+use forge_ui_base::ErrorSink;
 
 const BOX_TEXT_SIZE: Rems = FONT_XS;
 const BOX_PAD_V: Pixels = px(7.0);
@@ -131,7 +131,7 @@ pub(crate) fn persist_flag<V: 'static>(
 ) {
     let settings = Arc::clone(settings);
     let setting = spec.declaration(flag);
-    async_bridge::report_failure(
+    forge_ui_base::report_failure(
         rt_handle,
         async move { write_setting(&*settings, setting, &value).await },
         ErrorSink::Toast,

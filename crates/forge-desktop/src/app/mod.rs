@@ -1,7 +1,11 @@
+#[cfg(test)]
+mod assembled_user_text_tests;
 pub(crate) mod boot;
 pub(crate) mod boot_restore;
 pub(crate) mod boot_signal;
 mod chrome;
+#[cfg(test)]
+mod failure_presentation_tests;
 pub(crate) mod first_run;
 mod footer;
 pub(crate) mod i18n;

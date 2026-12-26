@@ -24,8 +24,7 @@ use gpui::{
 };
 
 use crate::data_flows::maintenance_failure::transfer_failure;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 const MODE_SELECT_W: Rems = design_rems(200.0);
 const NUMBER_INPUT_W: Rems = design_rems(96.0);
@@ -300,7 +299,7 @@ impl SafetyCopiesView {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         let repo = self.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 SafetyCopySettings::load(repo.as_ref())
@@ -333,7 +332,7 @@ impl SafetyCopiesView {
 
     fn refresh_usage(&mut self, cx: &mut Context<Self>) {
         let data_dir = self.data_dir.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { safety_copy_usage(&data_dir).await.map_err(transfer_failure) },
             |this, result, cx| this.apply_usage(result, cx),
@@ -411,7 +410,7 @@ impl SafetyCopiesView {
         let repo = self.settings_repo();
         let data_dir = self.data_dir.clone();
         let exclusivity = self.exclusivity.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 change_safety_copy_settings(repo.as_ref(), &data_dir, &exclusivity, changed)
@@ -445,7 +444,7 @@ impl SafetyCopiesView {
         self.cleaning = true;
         let data_dir = self.data_dir.clone();
         let exclusivity = self.exclusivity.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 clean_up_safety_copies(&data_dir, &exclusivity)

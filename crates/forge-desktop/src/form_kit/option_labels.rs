@@ -1,6 +1,6 @@
 use forge_components::{TrArgs, ftl_id, tr_find, tr_lookup};
 
-use crate::shared::step_field_copy::scoped_copy;
+use forge_ui_base::scoped_copy;
 
 const OPTION_PREFIX: &str = "opt_";
 const DURATION_SECONDS_KEY: &str = "duration_seconds";

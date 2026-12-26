@@ -17,9 +17,8 @@ use tokio::runtime::Handle;
 use super::color_choice::COLOR_FIELD_KEYS;
 use super::custom_accents::{CustomAccents, normalized_accent, without_accent};
 use super::writes::{Regenerated, regenerate};
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 pub(super) struct OpenConfig {
     pub(super) id: OverlayId,
@@ -209,7 +208,7 @@ impl ColorRemoval {
         cx: &mut Context<Self>,
     ) {
         let repo = Arc::clone(&self.write.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { repo.list().await.map_err(RepoFailure::from) },
             move |this, result, cx| this.settle_request(color, open, result, cx),
@@ -258,7 +257,7 @@ impl ColorRemoval {
         let next_list = without_accent(self.accents.read(cx).colors(), &prompt.color);
         let adopted_list = next_list.clone();
         let color = prompt.color.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             self.write
                 .clone()

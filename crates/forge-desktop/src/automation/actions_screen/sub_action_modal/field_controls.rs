@@ -1,7 +1,6 @@
 use super::variable_insert::InsertTarget;
 use super::*;
 use crate::form_kit::config_form::{ConfigField, InputFlavor, toggle_bool_field};
-use crate::ui_base::async_bridge;
 use forge_components::{
     ActivePresentation, FONT_XS, FONT_XXS, Spacing, field_label, ghost_button_with_icon, spacing,
     toggle,
@@ -15,9 +14,9 @@ impl EditSubActionForm {
     }
 
     fn browse_sub_field(&mut self, input: Entity<TextInput>, cx: &mut Context<Self>) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::pick_file(None),
+            forge_ui_base::pick_file(None),
             move |_this, picked, cx| {
                 if let Some(path) = picked {
                     input.update(cx, |input, cx| {

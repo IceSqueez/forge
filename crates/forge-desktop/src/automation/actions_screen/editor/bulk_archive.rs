@@ -1,5 +1,5 @@
 use super::*;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 struct BulkTally {
     waiting: usize,

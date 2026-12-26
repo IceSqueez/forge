@@ -2674,14 +2674,13 @@ dependencies = [
  "forge-tts-piper",
  "forge-tts-sapi",
  "forge-types",
+ "forge-ui-base",
  "forge-update",
  "forge-vtube",
  "futures-util",
  "gpui",
  "gpui_platform",
  "log",
- "open",
- "rfd",
  "serde",
  "serde_json",
  "sys-locale",
@@ -3610,6 +3609,34 @@ dependencies = [
  "time",
  "tracing",
  "ulid",
+]
+
+[[package]]
+name = "forge-ui-base"
+version = "0.7.9"
+dependencies = [
+ "forge-audio",
+ "forge-awake",
+ "forge-bus",
+ "forge-components",
+ "forge-events",
+ "forge-host",
+ "forge-integration-lifecycle",
+ "forge-net",
+ "forge-paths",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "gpui",
+ "open",
+ "rfd",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

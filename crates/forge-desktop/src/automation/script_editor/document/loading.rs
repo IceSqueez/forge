@@ -1,11 +1,10 @@
 use super::super::console::{LogTag, push_line};
 use super::{OpenScript, ScriptDocument, ScriptDocumentEvent};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::tr;
 use forge_script::EngineConfig;
 use forge_storage::{ScriptRecord, ScriptRepo};
 use forge_types::ScriptId;
+use forge_ui_base::RepoFailure;
 use gpui::{App, Context};
 use std::time::Duration;
 
@@ -14,7 +13,7 @@ const COMPILE_DEBOUNCE: Duration = Duration::from_millis(300);
 impl ScriptDocument {
     pub(super) fn load_engine_timeout(&mut self, cx: &mut Context<Self>) {
         let settings = self.deps.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { EngineConfig::read(settings.as_ref()).await.wall_time_ms },
             |this, wall_time_ms, cx| this.apply_engine_timeout(wall_time_ms, cx),
@@ -36,7 +35,7 @@ impl ScriptDocument {
 
     pub(in super::super) fn open_script(&mut self, id: ScriptId, cx: &mut Context<Self>) {
         let repo = self.deps.backend.script_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { ScriptRepo::get(&*repo, id).await.map_err(RepoFailure::from) },
             |this, result, cx| {
@@ -91,7 +90,7 @@ impl ScriptDocument {
     pub(super) fn load_telemetry(&mut self, id: ScriptId, cx: &mut Context<Self>) {
         self.telemetry = None;
         let repo = self.deps.backend.script_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { repo.telemetry(id).await.map_err(RepoFailure::from) },
             move |this, result, cx| {

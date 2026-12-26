@@ -13,7 +13,7 @@ use gpui::{AnyElement, ClickEvent, Context, div, prelude::*, px};
 use super::pads::{PlaybackProgress, SoundboardPads};
 use crate::audio::clip_playback::PadPlayClaims;
 use crate::form_kit::clip_messages::failure_message;
-use crate::ui_base::window_presence::PresenceGate;
+use forge_ui_base::PresenceGate;
 
 const STOP_ALL_ICON_GAP: gpui::Pixels = px(5.0);
 
@@ -82,9 +82,8 @@ impl SoundboardPads {
         let player_dur = Arc::clone(&self.handles.player);
         let rt = self.handles.rt_handle.clone();
         cx.spawn(async move |this, cx| {
-            let reply = crate::ui_base::async_bridge::on_runtime(&rt, async move {
-                player_play.play(id, None).await
-            });
+            let reply =
+                forge_ui_base::on_runtime(&rt, async move { player_play.play(id, None).await });
             let Ok(result) = reply.await else {
                 return;
             };

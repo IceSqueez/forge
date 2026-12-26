@@ -14,8 +14,8 @@ use gpui::{App, AsyncApp, Task};
 use tokio::runtime::Handle;
 
 use crate::data_flows::update_check::{CURRENT_VERSION, REPO_URL};
-use crate::ui_base::async_bridge::{detached, open_path};
 use forge_components::PushToast;
+use forge_ui_base::{detached, open_path};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ReportOffer {
@@ -156,7 +156,7 @@ pub(crate) fn start_update_report(
     backend: Arc<dyn DataProvider>,
     rt_handle: Handle,
 ) -> Task<Option<String>> {
-    let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
+    let data_dir = forge_ui_base::app_paths().data_dir();
     let settle = cx
         .background_executor()
         .spawn(async move { settle_boot_update(data_dir) });

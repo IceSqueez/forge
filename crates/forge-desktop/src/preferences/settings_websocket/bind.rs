@@ -13,7 +13,7 @@ use gpui::{
     SharedString, Window, div, px,
 };
 
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 const TITLE_SUBTITLE_GAP: Pixels = px(2.0);
 const BADGE_GAP: Pixels = px(3.0);

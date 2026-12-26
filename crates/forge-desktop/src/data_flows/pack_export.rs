@@ -10,8 +10,8 @@ use gpui::{Context, Entity, Subscription, Window, div, prelude::*};
 use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_export_modal::{PackDraft, PackExportModal, PackExportModalEvent};
 use crate::data_flows::pack_services::PackServices;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, DialogFilter};
+use forge_ui_base::DialogFilter;
+use forge_ui_base::RepoFailure;
 
 const PACK_TOAST_DURATION: Duration = Duration::from_secs(10);
 const FALLBACK_FILE_STEM: &str = "pack";
@@ -94,9 +94,9 @@ impl PackExportFlow {
             extensions: vec![BUNDLE_EXTENSION],
         };
         let default_name = pack_file_name(&draft.metadata.name);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
-            async_bridge::save_file(Some(filter), Some(default_name)),
+            forge_ui_base::save_file(Some(filter), Some(default_name)),
             move |this, result, cx| this.file_chosen(result, draft, cx),
             cx,
         );
@@ -116,7 +116,7 @@ impl PackExportFlow {
         cx.push_toast(ToastKind::Info, tr!("pack_export_writing"));
         let provider = Arc::clone(&self.services.backend);
         let overlays = self.services.overlays.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 let overlay_root = overlays.root().await;

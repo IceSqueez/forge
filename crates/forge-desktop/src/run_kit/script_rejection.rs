@@ -1,6 +1,6 @@
 use forge_types::{MessageCatalog, MessageCode, MessageRef, UpstreamDetail};
 
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 const NAMESPACE: &str = "scripts";
 

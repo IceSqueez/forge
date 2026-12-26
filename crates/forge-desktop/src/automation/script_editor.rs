@@ -7,9 +7,6 @@ mod tests;
 use self::document::{ScriptDocument, ScriptDocumentEvent};
 use self::list::{ScriptList, ScriptListEvent};
 use crate::automation::script_lifecycle::ScriptLifecycle;
-use crate::shared::unsaved_work::UnsavedWork;
-use crate::ui_base::navigation::{NavRequested, Screen};
-use crate::ui_base::screen_shortcuts::ScreenShortcuts;
 use forge_bus::EventBus;
 use forge_components::design_rems;
 use forge_components::{
@@ -19,6 +16,9 @@ use forge_components::{
 use forge_steps::ScriptCatalog;
 use forge_storage::DataProvider;
 use forge_types::{IntegrationAvailability, ScriptId};
+use forge_ui_base::ScreenShortcuts;
+use forge_ui_base::UnsavedWork;
+use forge_ui_base::{NavRequested, Screen};
 use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{

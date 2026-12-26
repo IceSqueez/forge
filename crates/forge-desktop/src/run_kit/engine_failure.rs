@@ -2,7 +2,7 @@ use forge_engine::{EngineError, script_input_failure};
 use forge_types::MessageRef;
 
 use crate::run_kit::script_rejection::script_rejection;
-use crate::shared::repo_failure::{ITEM_GONE, RepoFailure, VALUE_REJECTED};
+use forge_ui_base::{ITEM_GONE, RepoFailure, VALUE_REJECTED};
 
 pub(crate) fn engine_failure(error: EngineError) -> RepoFailure {
     let message = match &error {

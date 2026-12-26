@@ -4,7 +4,6 @@ use super::{ActionEditor, AddTriggerStage};
 use crate::form_kit::option_choices::{
     ChoiceOptions, distinct_keys, resolve_options, watch_option_changes,
 };
-use crate::ui_base::async_bridge;
 
 impl ActionEditor {
     fn option_keys(&self, cx: &App) -> Vec<String> {
@@ -33,7 +32,7 @@ impl ActionEditor {
         }
         let builtins = self.choices.builtins.clone();
         let ticket = self.choices.option_choices_gen.next();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             resolve_options(builtins, keys),
             move |this, options, cx| {

@@ -1,12 +1,12 @@
 use super::*;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
 use forge_components::design_rems;
 use forge_components::{
     Confirm, FONT_XS, InlineEditEvent, InputEvent, MultiSelection, SelectGesture, Spacing,
     inline_edit, spacing,
 };
 use forge_storage::ScheduledRunRepo;
+use forge_ui_base::{ListCursor, ListStep, NavigableList, navigable_list};
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 use gpui::Rems;
 use gpui::ScrollHandle;
 use std::sync::atomic::AtomicU64;
@@ -213,7 +213,7 @@ impl ActionTree {
         cx: &mut Context<Self>,
     ) {
         let list_read = next_list_read(&self.list_reads);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             work,
             move |this, result, cx| this.land_list(list_read, result, cx),
@@ -302,7 +302,7 @@ impl ActionTree {
     fn reload_filter_actions(&self, cx: &mut Context<Self>) {
         let filter_by_kind = self.filter_by_kind_id();
         let repo = Arc::clone(&self.deps.trigger_instance_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 actions_by_trigger_filter(&*repo, &filter_by_kind)

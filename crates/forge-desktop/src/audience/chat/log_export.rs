@@ -1,8 +1,7 @@
 use super::timeline::ChatTimeline;
 use crate::audience::chat_row::ChatBody;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::{PushToast, ToastAction, ToastKind, tr};
+use forge_ui_base::RepoFailure;
 use gpui::{App, Context};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -61,12 +60,10 @@ impl ChatTimeline {
         let contents = format!("{title}\n{rule}\n{}", lines.join("\n"));
         let filename = format!("forge-chat-{}.txt", stamp.unix_timestamp());
 
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
-                let path = crate::ui_base::app_paths::app_paths()
-                    .data_dir()
-                    .join(filename);
+                let path = forge_ui_base::app_paths().data_dir().join(filename);
                 tokio::fs::write(&path, contents)
                     .await
                     .map(|()| path)

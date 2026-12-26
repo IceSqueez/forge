@@ -11,11 +11,9 @@ mod integration_presence;
 mod integrations;
 mod preferences;
 mod run_kit;
-mod shared;
 #[cfg(test)]
 mod test_support;
 mod tools;
-mod ui_base;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -32,14 +30,12 @@ use crate::app::root::{BootInputs, RestoreWaitView, RootView, run_boot};
 use crate::app::shutdown::{RUNTIME_SHUTDOWN_BUDGET, RuntimeSlot, silence_logging};
 use crate::app::sidebar::SIDEBAR_MAX;
 use crate::preferences::settings::{NAV_WIDTH, PANE_MIN_WIDTH};
-use crate::ui_base::actions::register_key_bindings;
-use crate::ui_base::navigation::Screen;
-use crate::ui_base::window_chrome::TITLEBAR_HEIGHT;
-use crate::ui_base::window_chrome::{
-    TitlebarChoice, repaint_on_decoration_change, requested_decorations,
-};
 use forge_components::{AccentColor, Density, FontFamilies, Presentation, ThemeId};
 use forge_diagnostics::LogTail;
+use forge_ui_base::Screen;
+use forge_ui_base::TITLEBAR_HEIGHT;
+use forge_ui_base::register_key_bindings;
+use forge_ui_base::{TitlebarChoice, repaint_on_decoration_change, requested_decorations};
 
 const SHELL_MIN_CONTENT_HEIGHT: Pixels = px(480.0);
 const TRAFFIC_LIGHT_OFFSET: Point<Pixels> = point(px(14.0), px(10.0));
@@ -148,7 +144,7 @@ fn init_tracing() -> (Option<tracing_appender::non_blocking::WorkerGuard>, LogTa
 
     const RETAINED_LOG_FILES: usize = 14;
 
-    let log_dir = crate::ui_base::app_paths::app_paths().logs_dir();
+    let log_dir = forge_ui_base::app_paths().logs_dir();
     let appender = forge_durable::create_private_dir_all(&log_dir)
         .ok()
         .and_then(|()| {
@@ -235,19 +231,19 @@ enum StartupGate {
 }
 
 struct InstanceClaim {
-    instance_lock: Option<ui_base::instance_lock::InstanceLock>,
+    instance_lock: Option<forge_ui_base::InstanceLock>,
     restore_outcome: forge_transfer::RestoreOutcome,
 }
 
 fn claim_instance() -> Result<InstanceClaim, i32> {
     let instance_lock =
-        match ui_base::instance_lock::acquire(&crate::ui_base::app_paths::app_paths().data_dir()) {
-            ui_base::instance_lock::LockOutcome::Acquired(lock) => Some(lock),
-            ui_base::instance_lock::LockOutcome::AlreadyRunning => {
+        match forge_ui_base::acquire_instance_lock(&forge_ui_base::app_paths().data_dir()) {
+            forge_ui_base::LockOutcome::Acquired(lock) => Some(lock),
+            forge_ui_base::LockOutcome::AlreadyRunning => {
                 app::boot_signal::already_running();
                 return Err(
                     match app::instance_raise::ask_running_instance(
-                        &crate::ui_base::app_paths::app_paths().data_dir(),
+                        &forge_ui_base::app_paths().data_dir(),
                     ) {
                         Ok(()) => EXIT_RAISED_RUNNING_INSTANCE,
                         Err(err) => {
@@ -257,13 +253,13 @@ fn claim_instance() -> Result<InstanceClaim, i32> {
                     },
                 );
             }
-            ui_base::instance_lock::LockOutcome::Unavailable(err) => {
+            forge_ui_base::LockOutcome::Unavailable(err) => {
                 tracing::warn!(error = %err, "single-instance lock unavailable; starting anyway");
                 None
             }
         };
     let restore_outcome = app::boot_restore::settle_pending_restore(
-        &crate::ui_base::app_paths::app_paths().data_dir(),
+        &forge_ui_base::app_paths().data_dir(),
         instance_lock.is_some(),
     )
     .map_err(|err| {
@@ -272,7 +268,7 @@ fn claim_instance() -> Result<InstanceClaim, i32> {
     })?;
     if instance_lock.is_some()
         && let Err(err) =
-            forge_transfer::sweep_import_staging(&crate::ui_base::app_paths::app_paths().data_dir())
+            forge_transfer::sweep_import_staging(&forge_ui_base::app_paths().data_dir())
     {
         tracing::warn!(error = %err, "leftover import staging could not be removed");
     }
@@ -357,7 +353,7 @@ fn begin_boot(claim: InstanceClaim, launch: MainWindowLaunch, cx: &mut App) {
         .adopt_lock(instance_lock);
     cx.set_global(app::boot_restore::BootRestore(restore_outcome));
     if holds_lock {
-        match app::instance_raise::listen(&crate::ui_base::app_paths::app_paths().data_dir()) {
+        match app::instance_raise::listen(&forge_ui_base::app_paths().data_dir()) {
             Ok(requests) => app::instance_raise::follow_raise_requests(requests, cx),
             Err(err) => tracing::warn!(error = %err, "raise endpoint unavailable"),
         }
@@ -438,9 +434,9 @@ fn open_main_window(
         )
     });
     let opening_window = cx.open_window(options, move |window, cx| {
-        crate::ui_base::interface_zoom::follow_interface_zoom(window, cx);
+        forge_ui_base::follow_interface_zoom(window, cx);
         repaint_on_decoration_change(window);
-        crate::ui_base::window_presence::track_window_presence(window, cx);
+        forge_ui_base::track_window_presence(window, cx);
         if let Some((backend, rt_handle, persisted)) = placement_storage {
             crate::app::window_placement::track_window_placement(
                 window,
@@ -512,22 +508,23 @@ fn prepare_application(cx: &mut App) {
         tracing::error!(error = %err, "failed to register embedded fonts");
     }
 
-    crate::ui_base::presentation::seed_presentation(cx);
+    forge_ui_base::seed_presentation(cx);
     cx.set_global(forge_components::Toasts::new());
 
     crate::app::i18n::install_os_default();
 
     register_key_bindings(cx);
-    cx.on_action(|_: &crate::ui_base::actions::Quit, cx| cx.quit());
+    cx.on_action(|_: &forge_ui_base::Quit, cx| cx.quit());
     if cfg!(target_os = "macos") {
         cx.set_menus([gpui::Menu::new("forge").items([gpui::MenuItem::action(
             forge_components::tr!("app_menu_quit"),
-            crate::ui_base::actions::Quit,
+            forge_ui_base::Quit,
         )])]);
     }
 }
 
 fn main() {
+    forge_ui_base::install_integration_declarations(forge_host::integration_catalog::declarations());
     let deferred_update_error = match data_flows::update_launch::decide_start(
         std::env::args_os().skip(1),
         app::boot::database_file_schema(),
@@ -535,14 +532,14 @@ fn main() {
         data_flows::update_launch::StartDecision::Boot { deferred_error } => deferred_error,
         data_flows::update_launch::StartDecision::Exit(code) => std::process::exit(code),
     };
-    forge_diagnostics::install_crash_hook(crate::ui_base::app_paths::app_paths().crashes_dir());
+    forge_diagnostics::install_crash_hook(forge_ui_base::app_paths().crashes_dir());
 
     let Some(initial_screen) = requested_screen_or_exit() else {
         return;
     };
 
     let data_dir_privacy =
-        forge_durable::create_private_dir_all(&crate::ui_base::app_paths::app_paths().data_dir());
+        forge_durable::create_private_dir_all(&forge_ui_base::app_paths().data_dir());
     let (log_guard, log_tail) = init_tracing();
     if let Err(error) = data_dir_privacy {
         tracing::warn!(error = %error, "data directory could not be restricted to its owner");

@@ -1,8 +1,6 @@
 use super::{MappingRow, MidiScreenView};
 use crate::automation::midi_mapping_modal::MappingDraft;
 use crate::automation::midi_signal::MidiSignal;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable, WriteOutcome};
 use forge_components::{PushToast, ToastKind, tr};
 use forge_midi::vocabulary::event_kinds::INPUT_PREFIX;
 use forge_storage::{
@@ -10,6 +8,8 @@ use forge_storage::{
     read_stored_setting, write_setting,
 };
 use forge_types::{ActionId, TriggerInstance};
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{Loadable, WriteOutcome};
 use gpui::Context;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -127,7 +127,7 @@ impl MidiScreenView {
         self.load_known_devices(cx);
         let triggers = Arc::clone(&self.trigger_repo);
         let actions = Arc::clone(&self.action_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { load_mappings(&*triggers, &*actions).await },
             |this, mappings, cx| this.apply_mappings(mappings, cx),
@@ -138,7 +138,7 @@ impl MidiScreenView {
     pub(super) fn load_known_devices(&mut self, cx: &mut Context<Self>) {
         self.known_devices = Loadable::Loading;
         let settings = Arc::clone(&self.settings_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 read_stored_setting(settings.as_ref(), &MIDI_KNOWN_DEVICES)

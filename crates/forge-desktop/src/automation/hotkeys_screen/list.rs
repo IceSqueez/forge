@@ -13,8 +13,8 @@ use gpui::{
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
-use crate::ui_base::actions::SHORTCUTS;
-use crate::ui_base::navigable_list::{ListStep, NavigableList, cursor_ring, navigable_list};
+use forge_ui_base::SHORTCUTS;
+use forge_ui_base::{ListStep, NavigableList, cursor_ring, navigable_list};
 
 const SECTION_HINT_FS: Rems = FONT_MICRO;
 

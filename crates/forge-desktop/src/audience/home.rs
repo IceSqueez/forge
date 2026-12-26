@@ -22,12 +22,12 @@ use crate::audience::event_loss::EventLoss;
 use crate::audience::event_loss_card::event_loss_card;
 use crate::audience::home_stats::{ConnectionsTally, HomeEvent, HomeStats, ObsHealth};
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, navigable_list};
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
-use crate::ui_base::transfer_port::{TransferPort, TransferRequest};
 use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
 use forge_types::IntegrationId;
+use forge_ui_base::NavRequested;
+use forge_ui_base::Screen;
+use forge_ui_base::{ListCursor, ListStep, NavigableList, navigable_list};
+use forge_ui_base::{TransferPort, TransferRequest};
 
 const RECENT_EVENT_ROWS: usize = 5;
 

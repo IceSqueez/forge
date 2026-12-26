@@ -17,7 +17,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::shared::user_text::user_text_string;
+use forge_ui_base::user_text_string;
 
 const MULTILINE_H: Rems = design_rems(80.0);
 const CHOICE_GAP: Pixels = px(8.0);

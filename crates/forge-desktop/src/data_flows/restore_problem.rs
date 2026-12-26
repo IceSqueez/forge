@@ -1,8 +1,8 @@
 use forge_components::tr;
 use forge_transfer::{BundleKind, TransferError};
 
-use crate::shared::repo_failure::FailureWording;
-use crate::shared::user_text::resolve_message;
+use forge_ui_base::FailureWording;
+use forge_ui_base::resolve_message;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RestoreProblem {

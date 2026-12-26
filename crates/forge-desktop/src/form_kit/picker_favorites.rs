@@ -9,7 +9,7 @@ use forge_storage::{JsonDocument, Setting, SettingsRepo, read_stored_setting, wr
 use gpui::{App, AppContext, Context, Entity, Global, SharedString, Subscription};
 use tokio::runtime::Handle;
 
-use crate::ui_base::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
+use forge_ui_base::{Loadable, SnapshotWriter, WriteOutcome};
 
 #[derive(Clone, Copy)]
 pub(crate) struct FavoritesList {
@@ -88,7 +88,7 @@ impl StoredFavorites {
         self.ids = Loadable::Loading;
         let repo = Arc::clone(&self.repo);
         let list = self.list;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 read_stored_setting(repo.as_ref(), list.setting)

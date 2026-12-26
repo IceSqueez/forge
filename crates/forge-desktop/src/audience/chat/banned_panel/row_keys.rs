@@ -7,7 +7,7 @@ use gpui::{
 
 use super::BannedPanel;
 use super::ban_group::{BanRow, GroupStatus};
-use crate::ui_base::navigable_list::{ListStep, NavigableList};
+use forge_ui_base::{ListStep, NavigableList};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum BanCursor {

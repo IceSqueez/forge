@@ -4,7 +4,7 @@ use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
 use super::SoundboardView;
 use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
-use crate::shared::integration_names::integration_name;
+use forge_ui_base::integration_name;
 
 pub(crate) fn hotkeys_integration() -> IntegrationId {
     forge_hotkey::HOTKEY_INTEGRATION.id

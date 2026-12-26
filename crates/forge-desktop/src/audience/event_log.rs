@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 
 use crate::audience::event_categories::{EventCategories, EventClasses};
 use crate::audience::feed_kind::FeedKind;
-use crate::shared::user_text::resolve_message;
+use forge_ui_base::resolve_message;
 
 const RING_CAP: usize = 500;
 

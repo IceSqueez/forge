@@ -9,9 +9,8 @@ use forge_components::{
 use forge_server::ServerSettings;
 use gpui::{ClickEvent, Context, div};
 
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
-use crate::ui_base::async_bridge::{self};
+use forge_ui_base::RepoFailure;
 
 impl SettingsWebSocketView {
     pub(super) fn toggle_cors(&mut self, cx: &mut Context<Self>) {
@@ -36,9 +35,9 @@ impl SettingsWebSocketView {
     }
 
     fn browse_overlay_folder(&mut self, cx: &mut Context<Self>) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::pick_folder(),
+            forge_ui_base::pick_folder(),
             |this, picked, cx| {
                 if let Some(path) = picked {
                     this.apply_overlay_root(path, cx);
@@ -58,7 +57,7 @@ impl SettingsWebSocketView {
         let overlays = self.overlays.clone();
         let samples = Arc::clone(&self.overlay_samples);
         self.save_state = SaveState::Saving;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 ServerSettings::save_overlay_root(repo.as_ref(), &path_str)

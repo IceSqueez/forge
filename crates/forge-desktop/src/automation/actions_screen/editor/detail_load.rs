@@ -38,7 +38,7 @@ impl ActionEditor {
 
     pub(super) fn load_detail_for(&self, id: ActionId, cx: &mut Context<Self>) {
         let service = Arc::clone(&self.deps.actions_service);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { service.load_detail(id).await.map_err(RepoFailure::from) },
             move |this, result, cx| match result {
@@ -49,7 +49,7 @@ impl ActionEditor {
         );
 
         let service = Arc::clone(&self.deps.actions_service);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { service.load_telemetry(id).await.map_err(RepoFailure::from) },
             move |this, result, cx| match result {
@@ -60,7 +60,7 @@ impl ActionEditor {
         );
 
         let service = Arc::clone(&self.deps.actions_service);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { service.recent_runs(id, 1).await.map_err(RepoFailure::from) },
             move |this, result, cx| match result {

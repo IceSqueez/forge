@@ -1,14 +1,13 @@
 use super::cards::{add_row_button, empty_placeholder_card};
 use super::*;
 use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     PushToast, Radius, Spacing, icon, radius, row_card, spacing, status_dot, tr,
 };
 use forge_registry::TriggerKindDescriptor;
 use forge_types::{TriggerInstance, TriggerInstanceId};
+use forge_ui_base::RepoFailure;
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, FontWeight, SharedString, Window, div,
 };
@@ -115,7 +114,7 @@ impl ActionEditor {
             return;
         };
         let service = Arc::clone(&self.deps.actions_service);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 service
@@ -159,7 +158,7 @@ impl ActionEditor {
         cx: &mut Context<Self>,
     ) {
         let service = Arc::clone(&self.deps.actions_service);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 service

@@ -4,8 +4,6 @@ use super::*;
 use crate::form_kit::config_problem_text::config_problem_text;
 use crate::form_kit::step_glyph::{UNKNOWN_STEP_ICON, step_glyph};
 use crate::integration_presence::integration_switch::ClosedGate;
-use crate::shared::integration_names::integration_name;
-use crate::shared::user_text::resolve_user_text;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, Radius, Spacing,
@@ -13,6 +11,8 @@ use forge_components::{
 };
 use forge_registry::{Finding, FormField, HealthSeverity, StepHealth, UndecodableStep};
 use forge_types::SubActionStep;
+use forge_ui_base::integration_name;
+use forge_ui_base::resolve_user_text;
 use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Rgba, SharedString, div, px};
 
 fn analyzer_finding_message(
@@ -69,7 +69,7 @@ fn analyzer_finding_message(
                 "action_editor_health_invalid_date_pattern",
                 name = name.clone(),
                 pattern = pattern.clone(),
-                reason = crate::shared::user_text::resolve_message(reason).primary
+                reason = forge_ui_base::resolve_message(reason).primary
             )
         }
         Finding::InvalidStepConfig(problem) => {

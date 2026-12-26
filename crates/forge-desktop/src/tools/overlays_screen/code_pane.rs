@@ -21,10 +21,9 @@ use gpui::{
 };
 use std::sync::Arc;
 
-use crate::shared::repo_failure::RepoFailure;
-use crate::shared::unsaved_work::UnsavedWork;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::UnsavedWork;
 
 use super::editor_state::EditorMode;
 use super::{OverlayProblem, OverlaysView, report_problem};
@@ -236,7 +235,7 @@ impl OverlayCodeEditor {
         let revision = self.revision;
         let service = self.services.service.clone();
         let target = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 service
@@ -312,7 +311,7 @@ impl OverlayCodeEditor {
         let service = self.services.service.clone();
         let stored = body.clone();
         let saved = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 service
@@ -365,7 +364,7 @@ impl OverlayCodeEditor {
         let service = self.services.service.clone();
         let samples = Arc::clone(&self.services.samples);
         let target = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 service

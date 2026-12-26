@@ -24,9 +24,9 @@ use gpui::{
 use crate::audio::clip_editor::ClipEditor;
 use crate::audio::clip_key_state::ClipKeyState;
 use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
-use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
+use forge_ui_base::NavRequested;
+use forge_ui_base::Screen;
+use forge_ui_base::{BridgeFlow, drain_events};
 
 mod adoption;
 mod categories;

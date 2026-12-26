@@ -203,13 +203,6 @@ footer_uptime = працює { $uptime }
 event_loss_tooltip_title = Події, втрачені від запуску
 event_loss_tooltip_row = { $consumer } ({ $tier }) - { $detail }
 stay_awake_footer_label = Без сну
-stay_awake_tooltip_both = Без сну: екран і система не засинають
-stay_awake_tooltip_display_only = Без сну: екран не засинає
-stay_awake_tooltip_system_only = Без сну: система не засинає
-stay_awake_tooltip_starting = Без сну: запуск
-stay_awake_tooltip_inactive = Без сну: не активно
-stay_awake_tooltip_display_refused = Екран: недоступно - { $reason }
-stay_awake_tooltip_system_refused = Система: недоступно - { $reason }
 event_loss_tier_critical = без втрат
 event_loss_tier_observer = відображення
 event_loss_part_priority = { $count ->
@@ -300,8 +293,6 @@ settings_density_persist_failed = Не вдалося зберегти щіль�
 settings_appearance_scale_label = Масштаб інтерфейсу
 settings_appearance_scale_hint = Збільшує або зменшує текст і елементи керування на цьому комп'ютері - застосовується одразу
 settings_appearance_scale_reset = Скинути до 100%
-settings_interface_zoom_persist_failed = Не вдалося зберегти масштаб інтерфейсу
-interface_zoom_percent = { $percent }%
 settings_check_updates_failed = Не вдалося відкрити сторінку релізів
 settings_appearance_fonts_label = Шрифти
 settings_appearance_theme_hint = Який вигляд матиме Forge
@@ -485,19 +476,9 @@ update_toast_unverified = Не вдалося перевірити forge { $vers
 update_toast_handoff_failed = Не вдалося підготувати forge { $version } до встановлення.
 update_toast_retry_action = Повторити
 
-system_notice_action_failed_title = Дія не виконалася
-system_notice_action_failed_body = { $action } не завершилася.
-system_notice_action_failed_body_reason = { $action } - { $reason }
 system_notice_backup_failed_title = Запланована копія не вдалася
 system_notice_backup_failed_body = forge не зміг записати заплановану копію: { $reason }.
 system_notice_backup_failed_open = Відкрити налаштування
-system_notice_actions_folded_title = Не виконалися й інші дії
-system_notice_actions_folded_body = { $count ->
-    [one] Ще { $count } дія не виконалася. Перегляньте журнал подій.
-    [few] Ще { $count } дії не виконалися. Перегляньте журнал подій.
-    [many] Ще { $count } дій не виконалися. Перегляньте журнал подій.
-   *[other] Ще { $count } дій не виконалися. Перегляньте журнал подій.
-}
 update_leftover_install = Інша копія forge встановлена для всіх користувачів. Видаліть її, щоб ваші дані використовувала лише одна копія.
 update_leftover_open_action = Відкрити встановлені програми
 update_report_updated = forge оновлено до { $version }
@@ -774,20 +755,6 @@ settings_storage_platform_data_notice = { $days ->
 ## Налаштування → панель гарячих клавіш (ярлики)
 
 settings_shortcuts_subtitle = Ці скорочення працюють лише тоді, коли вікно forge у фокусі. Системні комбінації - у розділі «Хоткеї».
-settings_shortcuts_action_nav_home = Перейти на Хаб
-settings_shortcuts_action_nav_live_chat = Відкрити живий чат
-settings_shortcuts_action_nav_actions = Відкрити дії
-settings_shortcuts_action_nav_triggers = Відкрити тригери
-settings_shortcuts_action_nav_twitch = Відкрити Twitch
-settings_shortcuts_action_nav_settings = Відкрити налаштування
-settings_shortcuts_action_save = Зберегти
-settings_shortcuts_action_new_action = Нова дія
-settings_shortcuts_action_toggle_live_chat = Перемкнути живий чат
-settings_shortcuts_action_toggle_event_feed = Перемкнути стрічку подій
-settings_shortcuts_action_run_script = Запустити скрипт
-settings_shortcuts_action_zoom_in = Збільшити масштаб
-settings_shortcuts_action_zoom_out = Зменшити масштаб
-settings_shortcuts_action_zoom_reset = Скинути масштаб
 settings_shortcuts_unbound = Не призначено
 settings_shortcuts_load_failed = Не вдалося завантажити збережені скорочення, тому редагування вимкнено, щоб їх зберегти: { $reason }
 settings_shortcuts_capture_prompt = Натисніть скорочення... Esc для скасування
@@ -969,13 +936,6 @@ action_editor_health_failed = Інтеграція не запустилася
 action_editor_health_integration_failed = { $name } не вдалося запустити
 action_editor_health_date_format_not_datetime = Крок форматує %{ $name }% як дату, але ця змінна не є датою й часом, тому шаблон ігнорується і значення показується як є
 action_editor_health_invalid_date_pattern = Шаблон дати в %{ $name }:{ $pattern }% недійсний: { $reason }
-value_kind_int = ціле число
-value_kind_float = дробове число
-value_kind_bool = логічне значення
-value_kind_string = текст
-value_kind_datetime = дату й час
-value_kind_array = масив
-value_kind_object = об'єкт
 action_editor_health_invalid_step_config = Налаштування кроку недійсні: { $message }
 action_editor_health_undecodable_step = Вкладений крок { $position } неможливо прочитати; він зберігається без змін і пропускається під час запуску дії
 action_editor_step_failed_notice = { $name } не вдалося запустити - цей крок завершуватиметься помилкою, доки інтеграція не запрацює
@@ -2799,7 +2759,6 @@ widget_confirm_delete_kind_script = скрипт
 
 ## Widget - save indicator
 
-widget_copied_toast = Скопійовано в буфер обміну
 
 ## Widget - server bearer token
 
@@ -2814,8 +2773,6 @@ widget_picker_no_results = Нічого не знайдено.
 
 widget_device_default_suffix = (за замовчуванням)
 widget_device_default_label = { $name } { widget_device_default_suffix }
-system_notice_toast = { $title } - { $body }
-stay_awake_hold_reason = forge не дає системі й дисплею заснути, поки працює
 widget_device_test = Тест
 
 ## Widget - quick actions panel
@@ -4558,7 +4515,6 @@ integration_refs_triggers = { $count ->
    *[other] { $count } тригера
 }
 integration_refs_used_by = використовують { $parts }
-integration_retry = Повторити
 integration_retry_failed = Не вдалося перезапустити { $name }
 integration_enable_failed = Не вдалося увімкнути { $name }
 integration_connect_failed = Не вдалося підключити { $name }
@@ -4566,7 +4522,6 @@ integration_disconnect_failed = Не вдалося відключити { $name
 integration_failed_title = { $name } не вдалося запустити
 integration_failed_lead = Повторна спроба запустить її знову. Вхід і налаштування зберігаються.
 integration_failed_retrying = Запускається знову
-integration_failed_sign_in = Увійти знову
 integration_connect = Підключити
 integration_disconnect = Відключити
 integration_settings_tooltip = Налаштування { $name }
@@ -4637,7 +4592,6 @@ integration_kept_credentials = Облікові дані збережено
 integration_inactive_short = неактивний
 integration_inactive_badge = неактивний · { $name } вимкнено
 integration_inactive_category_badge = неактивний · жодної інтеграції з розділу { $category } не увімкнено
-donation_anonymous_donor = Анонім
 donation_settings_title = Токен { $service }
 donation_token_label = API-токен
 donation_token_placeholder = Вставте токен сюди
@@ -5570,17 +5524,7 @@ triggers_release_persist_failed = Не вдалося зберегти оста�
 action_editor_options_load_failed = Деякі списки вибору не завантажилися і можуть бути неповними. Подробиці в журналі.
 server_refresh_overlay_files = Оновити список файлів
 tts_aliases_preview_failed = Не вдалося відтворити прослуховування голосу.
-desktop_error_file = Не вдалося прочитати або записати файл. Подробиці в журналі.
-desktop_error_encoding = Не вдалося закодувати дані. Подробиці в журналі.
-desktop_error_task_stopped = Фонове завдання зупинилося, не завершившись.
 overlays_wire_refused_missing = Цього оверлея або події більше не існує.
-desktop_error_sign_in_consumed = Цю спробу входу вже використано. Почніть спочатку.
-desktop_error_sign_in_cancelled = Вхід скасовано.
-desktop_error_network = Не вдалося зв'язатися із сервісом. Перевірте з'єднання і спробуйте ще раз.
-desktop_error_auth_refused = У вході відмовлено. Спробуйте ще раз.
-desktop_error_loopback_port = Порт { $port } зайнятий, можливо, працює інший forge.
-desktop_error_rate_limited = Сервіс обмежує запити. Спробуйте трохи згодом.
-desktop_error_platform = Сервіс відхилив запит. Подробиці в журналі.
 viewer_step_shoutout = Шаут-аут { $name }
 viewer_step_whisper = Шепіт { $name }
 viewer_step_timeout = Тайм-аут { $name }
@@ -5590,7 +5534,6 @@ viewer_step_reply = Відповідь { $name }
 
 ## Shared load notice
 
-load_notice_failed = Не вдалося завантажити: { $reason }
 triggers_loading = Завантаження тригерів...
 script_editor_loading = Завантаження скриптів...
 discord_bindings_loading = Завантаження вебхуків...

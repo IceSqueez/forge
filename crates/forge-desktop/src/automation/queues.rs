@@ -9,11 +9,6 @@ pub(crate) use queue_card::running_pill;
 use crate::automation::queue_health::QueueHealth;
 use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::run_kit::engine_failure::engine_failure;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::window_presence::PresenceGate;
 use edit_modal::{EditQueueEvent, EditQueueModal, QueueDraft};
 use forge_components::design_rems;
 use forge_components::{
@@ -27,6 +22,11 @@ use forge_engine::{
 };
 use forge_storage::{ActionRepo, QueueRepo};
 use forge_types::{ActionId, DEFAULT_QUEUE_ID, Queue, QueueId};
+use forge_ui_base::Loadable;
+use forge_ui_base::NavRequested;
+use forge_ui_base::PresenceGate;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 use gpui::prelude::*;
 use gpui::{
     ClickEvent, Context, Entity, EventEmitter, Pixels, Point, Rems, Rgba, SharedString,
@@ -455,7 +455,7 @@ impl QueuesView {
         let queue_repo = Arc::clone(&self.queue_repo);
         let action_repo = Arc::clone(&self.action_repo);
         let scheduler = self.scheduler.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_queues(queue_repo, action_repo, scheduler),
             |this, result, cx| match result {
@@ -513,7 +513,7 @@ impl QueuesView {
 
     fn apply_live(&mut self, id: QueueId, cx: &mut Context<Self>) {
         let service = self.queue_service();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { service.apply_live(id).await.map_err(LiveApplyFailure::from) },
             |this, result, cx| {
@@ -537,7 +537,7 @@ impl QueuesView {
 
     fn dispatch_mode(&self, id: QueueId, mode: QueueMode, cx: &mut Context<Self>) {
         let scheduler = self.scheduler.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { scheduler.set_mode(id, mode).await.map_err(engine_failure) },
             |this, result, cx| {
@@ -554,7 +554,7 @@ impl QueuesView {
 
     fn dispatch_pause_all(&self, ids: Vec<QueueId>, cx: &mut Context<Self>) {
         let scheduler = self.scheduler.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let mut failure: Option<RepoFailure> = None;
@@ -628,7 +628,7 @@ impl QueuesView {
         let name = q.name.clone();
 
         let scheduler = self.scheduler.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 scheduler
@@ -685,7 +685,7 @@ impl QueuesView {
         cx.notify();
 
         let service = self.queue_service();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { service.delete(deleted_id).await.map_err(RepoFailure::from) },
             |this, result, cx| match result {
@@ -777,7 +777,7 @@ impl QueuesView {
         cx.notify();
 
         let service = self.queue_service();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let membership = service.save_live(queue).await.map_err(RepoFailure::from)?;

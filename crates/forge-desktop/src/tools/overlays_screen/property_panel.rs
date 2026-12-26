@@ -37,9 +37,8 @@ use crate::form_kit::config_form::{
     resolve_dependent_choices, set_picked_value, sparse_overrides, toggle_bool_field,
 };
 use crate::form_kit::icon_choice::{IconImage, IconPickResult, icon_field_row};
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 const PANE_W: Rems = design_rems(246.0);
 const PANE_PAD: Pixels = px(14.0);
@@ -341,7 +340,7 @@ impl OverlayPropertyPanel {
         let service = self.service.clone();
         let samples = Arc::clone(&self.samples);
         let id = self.overlay_id.clone();
-        async_bridge::detached(&self.rt_handle, RELEASE_PERSIST_CONTEXT, async move {
+        forge_ui_base::detached(&self.rt_handle, RELEASE_PERSIST_CONTEXT, async move {
             let stored = service
                 .update_config(&id, &sparse)
                 .await

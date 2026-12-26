@@ -15,8 +15,8 @@ use super::conflict::ConflictPrompt;
 use crate::binding_capture::combo_capture::{CapturedKey, captured_key, warn_if_typing_key};
 use crate::binding_capture::combo_conflict::{Claimant, holder_of_combo};
 use crate::binding_capture::shortcut_overrides::ChordVerdict;
-use crate::ui_base::actions::shortcut_entry;
 use forge_components::PushToast;
+use forge_ui_base::shortcut_entry;
 
 const ADD_BAR_PAD_H: Pixels = px(12.0);
 

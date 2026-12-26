@@ -16,7 +16,7 @@ use gpui::{
 };
 
 use super::OverlaysView;
-use crate::ui_base::clipboard::copy_to_clipboard;
+use forge_ui_base::copy_to_clipboard;
 
 const CARD_PAD: Pixels = px(12.0);
 const CARD_RADIUS: Rems = design_rems(10.0);

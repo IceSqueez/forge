@@ -44,12 +44,7 @@ use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{
     TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
 };
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
-use crate::ui_base::async_bridge::{BridgeFlow, drain_subscription};
-use crate::ui_base::awake_state::AwakeState;
-use crate::ui_base::navigation::{Navigator, Screen};
-use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
 use forge_components::{ActivePresentation, Presentation};
 use forge_diagnostics::LogTail;
@@ -57,6 +52,11 @@ use forge_diagnostics::WindowFacts;
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::platform_identities::PlatformIdentities;
 use forge_speak_queue::{SpeakError, SpeakEventStream};
+use forge_ui_base::AwakeState;
+use forge_ui_base::PresenceGate;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{BridgeFlow, drain_subscription};
+use forge_ui_base::{Navigator, Screen};
 
 mod bridges;
 
@@ -233,7 +233,7 @@ pub(crate) fn run_boot(
     let (hotkey_host, hotkey_main_thread) = forge_hotkey::main_thread_channel();
     cx.spawn(async move |_| hotkey_host.run().await).detach();
 
-    let booted = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
+    let booted = forge_ui_base::on_runtime(&rt_handle, async move {
         let preopened = match opening {
             Some(opening) => opening.finished().await.map(Some),
             None => Ok(None),
@@ -331,7 +331,7 @@ fn install_shell(
             Arc::clone(&handles.backend),
             Arc::new(GithubArtifactDownloader),
             handles.rt_handle.clone(),
-            crate::ui_base::app_paths::app_paths().data_dir(),
+            forge_ui_base::app_paths().data_dir(),
         )
         .with_exclusivity(handles.core.transfer_exclusivity.clone())
         .with_scheduled_backups(handles.core.scheduled_backups.clone())
@@ -389,13 +389,13 @@ fn seed_shell_globals(
     cx: &mut Context<RootView>,
 ) {
     crate::app::i18n::install_process_language(handles.startup_language);
-    crate::ui_base::presentation::install_presentation(
+    forge_ui_base::install_presentation(
         handles.startup_language,
         handles.startup_display_formats,
         cx,
     );
     crate::app::message_catalogs::report_catalog_problems(cx);
-    crate::ui_base::zoom_control::install_zoom_control(
+    forge_ui_base::install_zoom_control(
         handles.backend.settings_repo(),
         handles.rt_handle.clone(),
         cx,
@@ -494,7 +494,11 @@ async fn start_boot_services(
     }
     let warnings_navigator = navigator.clone();
     cx.update(|cx| {
-        crate::ui_base::boot_warnings::raise_boot_warnings(&boot_warnings, warnings_navigator, cx);
+        crate::preferences::boot_warnings::raise_boot_warnings(
+            &boot_warnings,
+            warnings_navigator,
+            cx,
+        );
     });
     seed_chat_history(
         cx,
@@ -535,7 +539,7 @@ async fn start_boot_services(
 }
 
 fn start_boot_notices(handles: &Arc<RuntimeHandles>, navigator: Navigator, cx: &mut AsyncApp) {
-    crate::ui_base::system_notices::start_system_notices(
+    forge_ui_base::start_system_notices(
         cx,
         &handles.core.notification_policy,
         Arc::new(forge_host::os_adapters::SystemNotifyPort),
@@ -607,7 +611,7 @@ async fn seed_chat_history(
     backend: Arc<dyn forge_storage::DataProvider>,
     rt_handle: tokio::runtime::Handle,
 ) {
-    let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
+    let reply = forge_ui_base::on_runtime(&rt_handle, async move {
         let settings = backend.settings_repo();
         let limit = forge_storage::chat_history_display_limit(settings.as_ref())
             .await
@@ -788,12 +792,10 @@ fn pre_baseline_screen(
         .flex()
         .gap(spacing(Spacing::Sm, density))
         .child(
-            secondary_button(tr!("boot_pre_baseline_open_folder"), palette).on_click(
-                "boot-open-data-folder",
-                |_, _window, cx: &mut App| {
-                    cx.reveal_path(&crate::ui_base::app_paths::app_paths().data_dir())
-                },
-            ),
+            secondary_button(tr!("boot_pre_baseline_open_folder"), palette)
+                .on_click("boot-open-data-folder", |_, _window, cx: &mut App| {
+                    cx.reveal_path(&forge_ui_base::app_paths().data_dir())
+                }),
         )
         .child(
             primary_button(tr!("boot_pre_baseline_quit"), palette)

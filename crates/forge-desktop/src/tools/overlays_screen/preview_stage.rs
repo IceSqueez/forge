@@ -24,9 +24,9 @@ use gpui::{
     fill, point, prelude::*, px, size,
 };
 
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge::{self, ErrorSink};
+use forge_ui_base::ErrorSink;
+use forge_ui_base::RepoFailure;
 
 use super::OverlaysView;
 use super::event_wiring::{self, LinkedActions};
@@ -206,7 +206,7 @@ impl OverlaysView {
         let service = self.handles.service.clone();
         let samples = self.handles.samples.clone();
         let target = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 service
@@ -344,7 +344,7 @@ impl OverlaysView {
         let Some(address) = self.preview_address() else {
             return;
         };
-        async_bridge::open_external(
+        forge_ui_base::open_external(
             &self.handles.rt_handle,
             address,
             ErrorSink::Toast,

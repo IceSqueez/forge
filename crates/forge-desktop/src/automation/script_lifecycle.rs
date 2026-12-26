@@ -7,7 +7,7 @@ use forge_storage::{ScriptReferences, ScriptReferrer, ScriptRepo};
 use forge_types::ScriptId;
 
 use crate::automation::script_failure::script_catalog_failure;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(crate) struct ScriptLifecycle {
     repo: Arc<dyn ScriptRepo>,

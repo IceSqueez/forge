@@ -5,7 +5,7 @@ use forge_registry::FormField;
 use gpui::SharedString;
 
 use crate::form_kit::config_form::ConfigField;
-use crate::shared::step_field_copy::{LABEL_PREFIX, OPTIONAL_PREFIX, scoped_copy, short_label};
+use forge_ui_base::{LABEL_PREFIX, OPTIONAL_PREFIX, scoped_copy, short_label};
 
 const PLACEHOLDER_PREFIX: &str = "field_placeholder_";
 const PLATFORM_NEUTRAL_SENDER_STEPS: [&str; 1] = [CHAT_SEND_KIND_ID];

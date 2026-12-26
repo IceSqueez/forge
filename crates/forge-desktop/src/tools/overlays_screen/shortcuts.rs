@@ -2,8 +2,8 @@ use gpui::Context;
 
 use super::OverlaysView;
 use super::editor_state::EditorMode;
-use crate::shared::unsaved_work::UnsavedWork;
-use crate::ui_base::screen_shortcuts::ScreenShortcuts;
+use forge_ui_base::ScreenShortcuts;
+use forge_ui_base::UnsavedWork;
 
 impl ScreenShortcuts for OverlaysView {
     fn save_shortcut(&mut self, cx: &mut Context<Self>) {

@@ -1,8 +1,5 @@
 use super::*;
 use crate::integration_presence::integration_switch::{category_inactive_badge, inactive_badge};
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::ui_base::async_bridge;
-use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
 use forge_components::OverflowRevealingFocus;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::SEARCH_FIELD_WIDTH;
@@ -14,6 +11,8 @@ use forge_components::{
     toggle, tr,
 };
 use forge_components::{MultiSelection, SelectGesture};
+use forge_ui_base::{ListStep, NavigableList, navigable_list, stepped_index};
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight, MouseButton, MouseDownEvent,
     Pixels, Point, Rgba, ScrollStrategy, SharedString, Window, div, px, uniform_list,
@@ -46,7 +45,7 @@ impl EventEmitter<TriggerListEvent> for TriggerList {}
 pub(super) struct TriggerList {
     deps: TriggerScreenDeps,
     list_load: Loadable<()>,
-    reload_generation: async_bridge::Generation,
+    reload_generation: forge_ui_base::Generation,
     enabled_writers: KeyedSnapshotWriters<TriggerInstanceId>,
     instances: Vec<TriggerInstanceRow>,
     visible: Vec<usize>,
@@ -90,7 +89,7 @@ impl TriggerList {
         let list = Self {
             deps,
             list_load: Loadable::Loading,
-            reload_generation: async_bridge::Generation::default(),
+            reload_generation: forge_ui_base::Generation::default(),
             enabled_writers,
             instances: Vec::new(),
             visible: Vec::new(),
@@ -155,7 +154,7 @@ impl TriggerList {
         cx: &mut Context<Self>,
     ) {
         let ticket = self.reload_generation.next();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             work,
             move |this, result, cx| match result {
@@ -186,7 +185,7 @@ impl TriggerList {
         write: impl Future<Output = Result<T, RepoFailure>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             write,
             |this, written, cx| this.on_write_settled(written.map(drop), cx),
@@ -538,7 +537,7 @@ impl TriggerList {
 
         let repo = Arc::clone(&self.deps.repo);
         let restore_repo = Arc::clone(&self.deps.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 repo.archive(id).await.map_err(RepoFailure::from)?;

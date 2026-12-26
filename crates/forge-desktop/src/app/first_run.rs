@@ -7,8 +7,8 @@ use forge_storage::{
 };
 
 use crate::integration_presence::integration_lifecycle::is_desired_on;
-use crate::ui_base::navigation::Screen;
 use forge_integration_lifecycle::LifecycleStates;
+use forge_ui_base::Screen;
 
 pub(crate) const FIRST_RUN_COMPLETED: Setting<Flag> = Setting::new(
     "integrations.first_run_completed",

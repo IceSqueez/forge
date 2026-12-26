@@ -20,11 +20,11 @@ use crate::audio::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
 };
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, ErrorSink, Loadable};
-use crate::ui_base::window_presence::PresenceGate;
 use forge_host::voice_gate::VoiceGateOwner;
+use forge_ui_base::PresenceGate;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{ErrorSink, Loadable};
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 const METER_WIDTH: Rems = design_rems(72.0);
 const METER_HEIGHT: Rems = design_rems(6.0);
@@ -58,9 +58,9 @@ pub(crate) struct SettingsVoiceGateView {
     focus_restore: Option<FocusHandle>,
     active: bool,
     ticking: bool,
-    devices_gen: async_bridge::Generation,
-    threshold_debounce: async_bridge::Debounced,
-    hold_debounce: async_bridge::Debounced,
+    devices_gen: forge_ui_base::Generation,
+    threshold_debounce: forge_ui_base::Debounced,
+    hold_debounce: forge_ui_base::Debounced,
     _subs: Vec<Subscription>,
 }
 
@@ -109,9 +109,11 @@ impl SettingsVoiceGateView {
             focus_restore: None,
             active: initial_active,
             ticking: false,
-            devices_gen: async_bridge::Generation::default(),
-            threshold_debounce: async_bridge::Debounced::new(async_bridge::SLIDER_PERSIST_DEBOUNCE),
-            hold_debounce: async_bridge::Debounced::new(async_bridge::SLIDER_PERSIST_DEBOUNCE),
+            devices_gen: forge_ui_base::Generation::default(),
+            threshold_debounce: forge_ui_base::Debounced::new(
+                forge_ui_base::SLIDER_PERSIST_DEBOUNCE,
+            ),
+            hold_debounce: forge_ui_base::Debounced::new(forge_ui_base::SLIDER_PERSIST_DEBOUNCE),
             _subs: subs,
         };
         view.load(false, cx);
@@ -140,7 +142,7 @@ impl SettingsVoiceGateView {
         self.devices_load = Loadable::Loading;
         let ticket = self.devices_gen.next();
         let settings = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_devices_and_settings(settings, uncached),
             move |this, result, cx| {
@@ -239,7 +241,7 @@ impl SettingsVoiceGateView {
         }
         let settings = self.backend.settings_repo();
         let enabled = self.enabled;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 forge_storage::set_voice_gate_enabled(settings.as_ref(), enabled)
@@ -270,7 +272,7 @@ impl SettingsVoiceGateView {
         self.owner.reconfigure(self.config());
         let settings = self.backend.settings_repo();
         let device_id = self.selected_id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 forge_storage::set_voice_gate_input_device_id(settings.as_ref(), device_id)

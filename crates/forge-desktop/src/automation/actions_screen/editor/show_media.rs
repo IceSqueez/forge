@@ -3,7 +3,6 @@ use crate::automation::actions_screen::sub_action_modal::{EditSubActionForm, Sub
 use crate::form_kit::icon_choice::{ICON_FAVORITES, IconPickResult};
 use crate::form_kit::icon_picker_host::{IconHostEvent, IconPickerHost};
 use crate::form_kit::picker_favorites::StoredFavorites;
-use crate::ui_base::async_bridge;
 use forge_overlay::config::IMAGE;
 use forge_overlay::{MediaValue, SHOW_SOUND, read_media_value};
 use forge_soundboard::SoundboardError;
@@ -114,7 +113,7 @@ impl ActionEditor {
             return;
         };
         let library = Arc::clone(&self.deps.clip_library);
-        async_bridge::detached(
+        forge_ui_base::detached(
             &self.deps.rt_handle,
             SHOW_SOUND_ADOPTION_CONTEXT,
             async move {

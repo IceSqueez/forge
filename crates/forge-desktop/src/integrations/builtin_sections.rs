@@ -21,8 +21,8 @@ use forge_platform_core::{
 use forge_types::SubActionStep;
 
 use crate::integrations::health_text::{health_metric_label, health_text};
-use crate::shared::user_text::user_text_string;
 use forge_components::OverflowRevealingFocus;
+use forge_ui_base::user_text_string;
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, Div, FontWeight, ListSizingBehavior, Pixels, Rems,
     Rgba, SharedString, Window, div, prelude::*, px, relative, svg, uniform_list,

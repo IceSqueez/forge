@@ -1,8 +1,8 @@
 use super::{MappingRow, MidiScreenView};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::tr;
 use forge_integration_lifecycle::LifecycleState;
+use forge_ui_base::ErrorSink;
+use forge_ui_base::RepoFailure;
 use gpui::Context;
 
 pub(super) fn resolve_selection(known: &[String], current: Option<&str>) -> Option<String> {
@@ -69,7 +69,7 @@ impl MidiScreenView {
         self.enabled = !previous;
         let enabled = self.enabled;
         let integration = self.integration.clone();
-        async_bridge::optimistic(
+        forge_ui_base::optimistic(
             &self.rt_handle,
             "midi selection",
             previous,
@@ -101,7 +101,7 @@ impl MidiScreenView {
         let Some(client) = self.client.clone() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { client.rescan_ports().await.map_err(RepoFailure::operation) },
             |this, result: Result<(), RepoFailure>, cx| match result {

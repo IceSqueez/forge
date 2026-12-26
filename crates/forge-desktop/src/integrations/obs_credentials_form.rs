@@ -16,10 +16,9 @@ use crate::integrations::connect_scaffold::{
     FIELD_BLOCK_GAP, FormButtons, StripLook, endpoint_input, endpoint_row, field_label, flag_rows,
     form_buttons, input_box, persist_flag, read_endpoint,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_host::integrations::ObsInstallSeed;
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
+use forge_ui_base::RepoFailure;
 
 const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 4455;
@@ -159,7 +158,7 @@ impl ObsCredentialsForm {
     fn load_prefill(&mut self, cx: &mut Context<Self>) {
         let credentials = Arc::clone(&self.credentials);
         let settings = Arc::clone(&self.settings);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { load_prefill(credentials, settings).await },
             |this, prefill, cx| this.apply_prefill(prefill, cx),
@@ -239,7 +238,7 @@ impl ObsCredentialsForm {
         };
         self.busy = true;
         self.banner = Some(AttemptStatus::Busy(tr!("obs_connect_testing")));
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { probe(form).await },
             |this, result, cx| this.apply_probe(result, cx),
@@ -283,7 +282,7 @@ impl ObsCredentialsForm {
         let bus = Arc::clone(&self.bus);
         let seed = self.seed.clone();
         let flags = self.flags;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { connect_obs(credentials, settings, bus, seed, form, flags).await },
             |this, result, cx| this.apply_connect(result, cx),

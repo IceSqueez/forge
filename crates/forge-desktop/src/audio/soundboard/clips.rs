@@ -7,14 +7,14 @@ use gpui::Context;
 
 use super::categories::category_glyph;
 use super::pads::{PadsEvent, SoundClip, SoundboardPads};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
 
 impl SoundboardPads {
     pub(super) fn reload(&self, cx: &mut Context<Self>) {
         let ticket = self.reload_gen.next();
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { library.list().await },
             move |this, result, cx| {

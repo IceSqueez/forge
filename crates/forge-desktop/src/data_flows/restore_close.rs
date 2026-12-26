@@ -11,8 +11,8 @@ use tokio::runtime::Handle;
 use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::update_exit::ExitHandoff;
 use crate::data_flows::update_flow::UpdateFlow;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::run_async;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::run_async;
 
 pub(crate) enum RestoreCloseEvent {
     CloseRequested,

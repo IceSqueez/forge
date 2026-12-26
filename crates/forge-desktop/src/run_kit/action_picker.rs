@@ -13,9 +13,9 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px,
 };
 
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::navigable_list::{ListCursor, ListStep, NavigableList, list_keys};
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{ListCursor, ListStep, NavigableList, list_keys};
 
 const SECTION_LABEL_MB: Rems = design_rems(8.0);
 const FILTER_MAX_W: Rems = design_rems(220.0);
@@ -76,7 +76,7 @@ impl ActionPicker {
     ) -> Self {
         let filter = SearchState::new(cx, copy.filter.clone());
         let filter_sub = cx.subscribe(filter.field(), Self::on_filter_event);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             rt_handle,
             async move {
                 action_repo

@@ -1,8 +1,4 @@
 use crate::form_kit::template_segments::parse_variable_segments;
-use crate::shared::integration_names::integration_name;
-use crate::shared::repo_failure::RepoFailure;
-use crate::shared::user_text::{ResolvedText, resolve_user_text};
-use crate::ui_base::async_bridge::Loadable;
 use forge_components::BORDER_THIN;
 use forge_components::Language;
 use forge_components::OverflowRevealingFocus;
@@ -18,6 +14,10 @@ use forge_types::{
     ActionId, ExecutionContext, ExecutionMetadata, ExecutionOutcome, IntegrationId, RehearsalKind,
     SubActionOutcome, SubActionTelemetry,
 };
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::integration_name;
+use forge_ui_base::{ResolvedText, resolve_user_text};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, EventEmitter, Pixels, Rems, Rgba,
     SharedString, Window, div, prelude::*, px,

@@ -2,16 +2,14 @@ use forge_components::{
     BORDER_THIN, FONT_SM, FONT_XS, Radius, WindowControlsLayout, client_corners, design_rems,
     radius, scaled, window_controls,
 };
+use forge_ui_base::brand_mark;
 use gpui::{
     ClickEvent, Context, Decorations, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Rems, Window, WindowControlArea, div, prelude::*, px,
 };
 
-use crate::ui_base::actions::Quit;
-use crate::ui_base::brand_mark::brand_mark;
-use crate::ui_base::window_chrome::{
-    forge_titlebar_shown, forge_window_controls_shown, titlebar_height,
-};
+use forge_ui_base::Quit;
+use forge_ui_base::{forge_titlebar_shown, forge_window_controls_shown, titlebar_height};
 
 use forge_components::{ActivePresentation, Presentation};
 

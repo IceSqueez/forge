@@ -1,13 +1,13 @@
 use super::duration_choice::DurationChoice;
 use super::restrictions::{IssuedRestriction, RestrictionLift};
 use super::viewer_actions::{ViewerAction, ViewerTarget};
-use crate::shared::repo_failure::RepoFailure;
 use forge_components::{
     Confirm, ConfirmTone, ForgePalette, PushToast, ToastKind, confirm_modal, fmt_duration, overlay,
     tr,
 };
 use forge_engine::ActionEngineHandle;
 use forge_types::SubActionStep;
+use forge_ui_base::RepoFailure;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, prelude::*};
 
 pub(super) enum ChatModerationEvent {
@@ -84,7 +84,7 @@ impl ChatModeration {
         cx: &mut Context<Self>,
     ) {
         let engine = self.action_engine.clone();
-        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
             crate::run_kit::quick_step::run_quick_step(
                 engine,
                 step,

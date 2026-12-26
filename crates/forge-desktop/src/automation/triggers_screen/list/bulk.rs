@@ -106,7 +106,7 @@ impl TriggerList {
         self.clear_marked(cx);
         let repo = Arc::clone(&self.deps.repo);
         let restore_repo = Arc::clone(&self.deps.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 let mut archived = Vec::with_capacity(deletable.len());

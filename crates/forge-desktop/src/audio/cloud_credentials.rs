@@ -28,10 +28,10 @@ use gpui::{
 use serde::Deserialize;
 
 use crate::audio::audio_failure::tts_failure;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Generation};
 use forge_components::PushToast;
 use forge_host::cloud_tts_boot;
+use forge_ui_base::Generation;
+use forge_ui_base::RepoFailure;
 
 const VALUE_BOX_GAP: gpui::Pixels = px(8.0);
 const NOTE_GAP: gpui::Pixels = px(5.0);
@@ -439,7 +439,7 @@ impl CloudCredentialsView {
         };
         let repo = Arc::clone(&self.credentials);
         let credential_id = kind.credential_id();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 repo.store(&CredentialId::new(credential_id), &json)
@@ -510,7 +510,7 @@ impl CloudCredentialsView {
         let ticket = form.test_gen.next();
         cx.notify();
         let gateways = self.gateways.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { creds.test(gateways).await },
             move |this, result: Result<(), RepoFailure>, cx| {

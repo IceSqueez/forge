@@ -2,8 +2,8 @@ use forge_components::tr;
 use gpui::{App, Context, Task};
 
 use crate::form_kit::option_choices::{ChoiceOptions, resolve_options, watch_option_changes};
-use crate::ui_base::async_bridge::{self, Generation};
 use forge_host::integrations::BuiltinRegistry;
+use forge_ui_base::Generation;
 
 pub(super) struct ChoiceFeed {
     builtins: BuiltinRegistry,
@@ -55,7 +55,7 @@ fn reload_option_choices<V: ChoiceHost>(view: &mut V, cx: &mut Context<V>) {
     let feed = view.feed();
     let builtins = feed.builtins.clone();
     let ticket = feed.generation.next();
-    async_bridge::run_async(
+    forge_ui_base::run_async(
         &feed.rt_handle,
         resolve_options(builtins, keys),
         move |view: &mut V, options, cx| {

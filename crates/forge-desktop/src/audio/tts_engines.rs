@@ -39,9 +39,9 @@ use crate::audio::voice_listing::VoiceListing;
 use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{
-    self, Debounced, ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter,
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{
+    Debounced, ErrorSink, Generation, Loadable, SLIDER_PERSIST_DEBOUNCE, SnapshotWriter,
     WriteOutcome,
 };
 use voice_filters::VoiceBrowser;
@@ -166,7 +166,7 @@ impl TtsEnginesView {
     fn load_disabled(&mut self, cx: &mut Context<Self>) {
         self.disabled = Loadable::Loading;
         let settings = Arc::clone(&self.settings);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { forge_storage::disabled_tts_engines(settings.as_ref()).await },
             |this, result: Result<Vec<String>, StorageError>, cx| {
@@ -184,7 +184,7 @@ impl TtsEnginesView {
     fn rollback_disabled(&mut self, cx: &mut Context<Self>) {
         self.disabled = Loadable::Loading;
         let settings = Arc::clone(&self.settings);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { forge_storage::disabled_tts_engines(settings.as_ref()).await },
             |this, result: Result<Vec<String>, StorageError>, cx| {
@@ -214,7 +214,7 @@ impl TtsEnginesView {
                 )
             })
             .collect();
-        async_bridge::report_failure(
+        forge_ui_base::report_failure(
             &self.rt_handle,
             async move {
                 for command in commands {
@@ -232,7 +232,7 @@ impl TtsEnginesView {
         self.params = Loadable::Loading;
         let settings = Arc::clone(&self.settings);
         let requested = engine_id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { forge_storage::engine_params(settings.as_ref(), &requested).await },
             move |this, result: Result<EngineParams, StorageError>, cx| {
@@ -322,7 +322,7 @@ impl TtsEnginesView {
         let ids: Vec<String> = disabled.iter().cloned().collect();
         if let Some(speak) = self.speak.clone() {
             let eid = EngineId(engine_id);
-            async_bridge::report_failure(
+            forge_ui_base::report_failure(
                 &self.rt_handle,
                 async move {
                     speak
@@ -375,7 +375,7 @@ impl TtsEnginesView {
             ticket,
             params,
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { tokio::time::sleep(SLIDER_PERSIST_DEBOUNCE).await },
             move |this, (), cx| this.save_params(pending, cx),
@@ -481,7 +481,7 @@ impl TtsEnginesView {
             return;
         };
         self.refreshing_voices = true;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { handle.refresh_voice_catalog().await },
             |this, result, cx| {
@@ -517,7 +517,7 @@ impl TtsEnginesView {
         };
         let repo = Arc::clone(&self.credentials);
         let id = engine_id.to_owned();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { stored_region(repo.as_ref(), kind).await },
             move |this, region: Result<Option<String>, RepoFailure>, cx| match region {
@@ -545,7 +545,7 @@ impl TtsEnginesView {
         );
         let voice = (EngineId(engine_id), VoiceId(voice_id));
         let request = voice_preview_request(text, String::new(), String::new(), Some(voice));
-        async_bridge::report_failure(
+        forge_ui_base::report_failure(
             &self.rt_handle,
             async move { speak.send(SpeakCommand::Preview(request)).await },
             ErrorSink::Toast,

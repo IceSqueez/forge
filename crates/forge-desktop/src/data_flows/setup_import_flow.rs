@@ -20,8 +20,7 @@ use crate::data_flows::restore_close::RestoreClose;
 use crate::data_flows::restore_problem::RestoreProblem;
 use crate::data_flows::setup_confirm::{SetupConfirmCard, SetupCount, setup_counts};
 use crate::data_flows::setup_export::SETUP_TOAST_DURATION;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 const DISCARD_CONTEXT: &str = "staged setup discard";
 
@@ -105,7 +104,7 @@ impl SetupImportFlow {
         self.step = SetupImportStep::Staging;
         let data_dir = self.data_dir.clone();
         let services = self.services.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 let staged = stage_setup(bundle, data_dir)
@@ -159,7 +158,7 @@ impl SetupImportFlow {
         let services = self.services.clone();
         let live = self.live.clone();
         let data_dir = self.data_dir.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move { apply_staged(services, live, data_dir, staged).await },
             |this, result, cx| this.applied(result, cx),
@@ -210,7 +209,7 @@ impl SetupImportFlow {
     }
 
     fn discard(&self, staged: StagedSetup) {
-        async_bridge::detached(
+        forge_ui_base::detached(
             &self.services.rt_handle,
             DISCARD_CONTEXT,
             discard_staged_setup(staged),

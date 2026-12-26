@@ -11,7 +11,6 @@ use gpui::{AnyElement, App, Context, div, prelude::*, px};
 use super::HOTKEY_FS;
 use super::pads::{PadsEvent, SoundboardPads};
 use crate::audio::clip_key_state::{PadKey, canonical_combo};
-use crate::ui_base::async_bridge;
 use forge_hotkey::HotkeyReconciler;
 
 const HOTKEY_RADIUS: gpui::Rems = design_rems(4.0);
@@ -24,7 +23,7 @@ impl SoundboardPads {
         let Some(load) = self.keys.load_rows() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             load,
             |this, result, cx| match result {

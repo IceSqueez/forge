@@ -19,11 +19,11 @@ use crate::binding_capture::shortcut_overrides::{
     ChordVerdict, ShortcutOverrides, load_overrides, save_overrides,
 };
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::actions::{SHORTCUTS, ShortcutEntry, platform_default_aliases, shortcut_entry};
-use crate::ui_base::async_bridge::{self, ErrorSink, Loadable, SnapshotWriter, WriteOutcome};
-use crate::ui_base::navigation::SettingsSection;
 use forge_hotkey::{load_hold_ceiling, save_hold_ceiling};
+use forge_ui_base::RepoFailure;
+use forge_ui_base::SettingsSection;
+use forge_ui_base::{ErrorSink, Loadable, SnapshotWriter, WriteOutcome};
+use forge_ui_base::{SHORTCUTS, ShortcutEntry, platform_default_aliases, shortcut_entry};
 
 const CEILING_MIN_SECS: u64 = 1;
 const CEILING_MAX_SECS: u64 = 3600;
@@ -53,7 +53,7 @@ pub(crate) struct SettingsShortcutsView {
     hold_ceiling_on: bool,
     hold_ceiling_input: Entity<TextInput>,
     hold_ceiling_invalid: bool,
-    hold_ceiling_debounce: async_bridge::Debounced,
+    hold_ceiling_debounce: forge_ui_base::Debounced,
     capture_sub: Option<Subscription>,
     _subs: Vec<Subscription>,
 }
@@ -94,8 +94,8 @@ impl SettingsShortcutsView {
             hold_ceiling_on: true,
             hold_ceiling_input,
             hold_ceiling_invalid: false,
-            hold_ceiling_debounce: async_bridge::Debounced::new(
-                async_bridge::SLIDER_PERSIST_DEBOUNCE,
+            hold_ceiling_debounce: forge_ui_base::Debounced::new(
+                forge_ui_base::SLIDER_PERSIST_DEBOUNCE,
             ),
             rt_handle,
             capture_sub: None,
@@ -109,7 +109,7 @@ impl SettingsShortcutsView {
     fn load(&mut self, cx: &mut Context<Self>) {
         self.overrides = Loadable::Loading;
         let repo = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_overrides(repo),
             |this, result, cx| this.apply_loaded(result, cx),
@@ -121,7 +121,7 @@ impl SettingsShortcutsView {
     fn rollback(&mut self, cx: &mut Context<Self>) {
         self.overrides = Loadable::Loading;
         let repo = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_overrides(repo),
             |this, result, cx| {
@@ -142,7 +142,7 @@ impl SettingsShortcutsView {
 
     fn load_hold_ceiling(&mut self, cx: &mut Context<Self>) {
         let repo = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { Ok::<_, RepoFailure>(load_hold_ceiling(repo.as_ref()).await) },
             |this, result: Result<Option<u64>, RepoFailure>, cx| {

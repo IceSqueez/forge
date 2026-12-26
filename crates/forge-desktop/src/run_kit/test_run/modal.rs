@@ -1,6 +1,3 @@
-use crate::shared::repo_failure::RepoFailure;
-use crate::shared::user_text::resolve_user_text;
-use crate::ui_base::async_bridge::{BridgeFlow, drain_subscription};
 use forge_bus::EventBus;
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::design_rems;
@@ -18,6 +15,9 @@ use forge_events::{
 };
 use forge_types::{ActionId, QueueId};
 use forge_types::{ArgStack, EventId, ExecutionOutcome};
+use forge_ui_base::RepoFailure;
+use forge_ui_base::resolve_user_text;
+use forge_ui_base::{BridgeFlow, drain_subscription};
 use gpui::Rems;
 use gpui::{
     AnyElement, ClickEvent, Context, EventEmitter, FocusHandle, Pixels, Point, SharedString,
@@ -273,7 +273,7 @@ impl TestRunModal {
 
         let dispatch_root = super::dispatch::manual_test_root(action_id);
         let dispatched = dispatch_root.id;
-        let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&rt_handle, async move {
             super::dispatch::dispatch_test_run(
                 &scheduler,
                 &bus,

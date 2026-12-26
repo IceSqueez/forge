@@ -3,12 +3,11 @@ use super::{ScriptList, ScriptListEvent};
 use crate::automation::script_lifecycle::{
     ScriptRenamed, counted_names, has_referrers, referrer_count,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 use forge_components::{FONT_XS, InlineEdit, InlineEditEvent, ToastKind, inline_edit, tr};
 use forge_storage::ScriptReferences;
 use forge_types::ScriptId;
+use forge_ui_base::RepoFailure;
 use gpui::{Context, Entity, Subscription, Window};
 
 pub(in super::super) struct PendingRename {
@@ -80,7 +79,7 @@ impl ScriptList {
 
         let lifecycle = self.deps.lifecycle();
         let lookup = old_name.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { lifecycle.referrers(lookup).await },
             move |this, result, cx| {
@@ -133,7 +132,7 @@ impl ScriptList {
 
     fn run_rename(&mut self, id: ScriptId, name: String, cx: &mut Context<Self>) {
         let lifecycle = self.deps.lifecycle();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { lifecycle.rename(id, name).await },
             |this, result, cx| this.apply_renamed(result, cx),

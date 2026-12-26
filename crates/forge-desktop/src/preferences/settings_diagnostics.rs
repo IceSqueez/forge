@@ -21,20 +21,20 @@ use gpui::{
 use crate::data_flows::bundle_preview::{export_statement, statement_row};
 use crate::data_flows::diagnostic_bundle::{self, BUNDLE_FILE_NAME, Bundle};
 use crate::data_flows::maintenance_failure::log_archive_failure;
+use crate::preferences::boot_warnings::boot_warning_message;
 use crate::preferences::log_tail_text::log_tail_text;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::boot_warnings::boot_warning_message;
-use crate::ui_base::error::DesktopError;
-use crate::ui_base::navigation::SettingsSection;
-use crate::ui_base::window_presence::PresenceGate;
 use forge_components::PushToast;
 use forge_diagnostics::{LogLine, LogTail};
 use forge_host::boot_warnings::BootWarnings;
 use forge_host::integrations::BuiltinRegistry;
 use forge_transfer::ScheduledBackupHandle;
+use forge_ui_base::DesktopError;
+use forge_ui_base::Loadable;
+use forge_ui_base::PresenceGate;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::SettingsSection;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 const TAIL_REFRESH: Duration = Duration::from_secs(2);
 const TAIL_MAX_HEIGHT: Rems = design_rems(320.0);
@@ -137,7 +137,7 @@ impl SettingsDiagnosticsView {
     fn load_level(&mut self, cx: &mut Context<Self>) {
         self.level_load = Loadable::Loading;
         let repo = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 diagnostic_log_level(repo.as_ref())
@@ -177,7 +177,7 @@ impl SettingsDiagnosticsView {
         let previous = std::mem::replace(&mut self.level, level.clone());
         self.level_picked = true;
         let repo = self.backend.settings_repo();
-        async_bridge::optimistic(
+        forge_ui_base::optimistic(
             &self.rt_handle,
             "diagnostics log level",
             previous,
@@ -278,7 +278,7 @@ impl SettingsDiagnosticsView {
         let level = self.level.clone();
         let env_overridden = self.env_overridden;
 
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let input =
@@ -315,15 +315,15 @@ impl SettingsDiagnosticsView {
         };
         let text = bundle.text;
         let filter_name = tr!("settings_diagnostics_export_filter_text");
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
-                let filter = async_bridge::DialogFilter {
+                let filter = forge_ui_base::DialogFilter {
                     name: filter_name,
                     extensions: vec!["txt"],
                 };
                 let Some(path) =
-                    async_bridge::save_file(Some(filter), Some(BUNDLE_FILE_NAME.to_owned())).await
+                    forge_ui_base::save_file(Some(filter), Some(BUNDLE_FILE_NAME.to_owned())).await
                 else {
                     return Ok(None);
                 };
@@ -370,7 +370,7 @@ impl SettingsDiagnosticsView {
         self.clear_pending = false;
         self.clearing = true;
         let dir = Self::log_dir();
-        async_bridge::run_blocking(
+        forge_ui_base::run_blocking(
             &self.rt_handle,
             move || forge_diagnostics::clear_log_archive(&dir).map_err(log_archive_failure),
             |this, result, cx| {

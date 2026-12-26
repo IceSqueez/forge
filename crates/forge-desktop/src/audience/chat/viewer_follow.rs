@@ -146,10 +146,9 @@ impl ViewerDrawer {
         };
         let knowledge = source.knowledge.clone();
         let platform = key.platform;
-        let reply =
-            crate::ui_base::async_bridge::on_runtime(&self.services.rt_handle, async move {
-                knowledge.peek(platform, &request.viewer_id).await
-            });
+        let reply = forge_ui_base::on_runtime(&self.services.rt_handle, async move {
+            knowledge.peek(platform, &request.viewer_id).await
+        });
         self.follows._peek = Some(cx.spawn(async move |this, cx| {
             let Ok(status) = reply.await else {
                 return;
@@ -191,20 +190,19 @@ impl ViewerDrawer {
         let builtins = source.builtins.clone();
         let knowledge = source.knowledge.clone();
         let platform = key.platform;
-        let reply =
-            crate::ui_base::async_bridge::on_runtime(&self.services.rt_handle, async move {
-                let lookup = builtins
-                    .get(&request.builtin)
-                    .and_then(|object| object.follow);
-                match lookup {
-                    Some(lookup) => {
-                        knowledge
-                            .resolve(platform, &request.viewer_id, lookup.as_ref())
-                            .await
-                    }
-                    None => FollowStatus::Unavailable,
+        let reply = forge_ui_base::on_runtime(&self.services.rt_handle, async move {
+            let lookup = builtins
+                .get(&request.builtin)
+                .and_then(|object| object.follow);
+            match lookup {
+                Some(lookup) => {
+                    knowledge
+                        .resolve(platform, &request.viewer_id, lookup.as_ref())
+                        .await
                 }
-            });
+                None => FollowStatus::Unavailable,
+            }
+        });
         self.follows._resolve = Some(cx.spawn(async move |this, cx| {
             let Ok(status) = reply.await else {
                 return;

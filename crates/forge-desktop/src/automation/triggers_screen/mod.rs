@@ -7,10 +7,6 @@ use crate::form_kit::trigger_gate_copy::{
 };
 use crate::form_kit::trigger_platform::{TriggerPlatform, platform_dot_color, platform_kind_line};
 use crate::integration_presence::integration_switch::{IntegrationSwitch, SwitchWatch};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{KeyedSnapshotWriters, Loadable, WriteOutcome};
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
 use forge_components::FONT_BADGE;
 use forge_components::FONT_META;
 use forge_components::FONT_SM;
@@ -28,6 +24,10 @@ use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};
 use forge_types::{
     ActionId, IntegrationId, PermissionRung, TriggerConfig, TriggerInstance, TriggerInstanceId,
 };
+use forge_ui_base::NavRequested;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::Screen;
+use forge_ui_base::{KeyedSnapshotWriters, Loadable, WriteOutcome};
 use gpui::{
     ClickEvent, Context, Entity, EventEmitter, FocusHandle, Pixels, Rems, Rgba, SharedString,
     Subscription, UniformListScrollHandle, Window, div, prelude::*, px,

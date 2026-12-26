@@ -1,5 +1,4 @@
 use crate::integration_presence::platform_visuals::platform_color;
-use crate::shared::repo_failure::RepoFailure;
 use forge_components::FONT_LABEL;
 use forge_components::FONT_META;
 use forge_components::FONT_ROLE_BADGE;
@@ -7,6 +6,7 @@ use forge_components::FONT_ROW;
 use forge_components::SEARCH_FIELD_WIDTH;
 use forge_components::design_rems;
 use forge_components::focus_inside_modal;
+use forge_ui_base::RepoFailure;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -41,9 +41,9 @@ use crate::audio::voice_test_text::{
     default_voice_test_text, spoken_voice_test_text, voice_preview_request,
 };
 use crate::form_kit::engine_voice_choices::voice_row_sublabel;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::ui_base::async_bridge::{self, Loadable, SnapshotWriter, WriteOutcome};
 use forge_components::PushToast;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
+use forge_ui_base::{Loadable, SnapshotWriter, WriteOutcome};
 
 mod rendering;
 
@@ -207,7 +207,7 @@ impl VoiceAliasesView {
     fn load_strategy(&mut self, cx: &mut Context<Self>) {
         self.strategy = Loadable::Loading;
         let repo = Arc::clone(&self.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { repo.get_strategy().await },
             |this, result: Result<AssignmentStrategy, StorageError>, cx| {
@@ -258,7 +258,7 @@ impl VoiceAliasesView {
     fn reload(&self, cx: &mut Context<Self>) {
         let repo = Arc::clone(&self.repo);
         let viewer_repo = Arc::clone(&self.viewer_repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let aliases = list_aliases(repo.as_ref(), viewer_repo.as_ref())
@@ -280,7 +280,7 @@ impl VoiceAliasesView {
         work: impl Future<Output = Result<Vec<ListedAlias>, RepoFailure>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             work,
             |this, result, cx| match result {
@@ -544,7 +544,7 @@ impl VoiceAliasesView {
             let form = form.read(cx);
             (form.is_editing(), form.names_the_viewer())
         });
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let alias = if typed_viewer {
@@ -608,7 +608,7 @@ impl VoiceAliasesView {
         let viewer_name = row.viewer_name.clone();
         let default_text = default_voice_test_text();
         let settings = Arc::clone(&self.settings);
-        async_bridge::report_failure(
+        forge_ui_base::report_failure(
             &self.rt_handle,
             async move {
                 let stored = forge_storage::voice_test_text(settings.as_ref())
@@ -621,7 +621,7 @@ impl VoiceAliasesView {
                     .await
                     .map_err(speak_failure)
             },
-            async_bridge::ErrorSink::Toast,
+            forge_ui_base::ErrorSink::Toast,
             tr!("tts_aliases_preview_failed"),
             cx,
         );

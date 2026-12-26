@@ -1,6 +1,5 @@
 use super::GLYPH_ACTION;
 use super::document::diagnostics::{EditorProblem, ProblemLevel};
-use crate::ui_base::async_bridge::{BridgeFlow, drain_events};
 use forge_bus::EventBus;
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
@@ -11,6 +10,7 @@ use forge_components::{
 };
 use forge_events::{ScriptLogLevel, ScriptLogged, TypedEvent};
 use forge_types::ScriptId;
+use forge_ui_base::{BridgeFlow, drain_events};
 use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{

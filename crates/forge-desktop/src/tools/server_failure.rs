@@ -2,7 +2,7 @@ use forge_host::server_boot::ServerUnavailable;
 use forge_server::ServerError;
 use forge_types::{MessageCatalog, MessageCode, MessageRef, VerbatimText};
 
-use crate::shared::repo_failure::{OPERATION_FAILED, RepoFailure};
+use forge_ui_base::{OPERATION_FAILED, RepoFailure};
 
 const NAMESPACE: &str = "server_console";
 

@@ -30,11 +30,11 @@ use gpui::{
 use crate::form_kit::picker_favorites::{
     StoredFavorites, TRIGGER_FAVORITES, bind_picker, follow_picker_event,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Generation};
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
 use forge_components::PushToast;
+use forge_ui_base::Generation;
+use forge_ui_base::NavRequested;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::Screen;
 
 use form::{TargetMode, WiringChoices, WiringForm};
 use plan::{FeedRow, WiringDraft};
@@ -213,7 +213,7 @@ impl EventWiringView {
         let ticket = self.feeds_gen.next();
         let wiring = Arc::clone(&self.handles.wiring);
         let sub_actions = Arc::clone(&self.handles.sub_actions);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { wiring.overlay_feeds(&id, &sub_actions).await },
             move |this, result: Result<Vec<OverlayFeed>, _>, cx| {
@@ -238,7 +238,7 @@ impl EventWiringView {
         let wiring = Arc::clone(&self.handles.wiring);
         let sub_actions = Arc::clone(&self.handles.sub_actions);
         let target = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { wiring.overlay_feeds(&target, &sub_actions).await },
             move |this, result: Result<Vec<OverlayFeed>, _>, cx| match result {
@@ -384,7 +384,7 @@ impl EventWiringView {
         let wiring = Arc::clone(&self.handles.wiring);
         let sub_actions = Arc::clone(&self.handles.sub_actions);
         let probe = kind_id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 match wiring
@@ -406,7 +406,7 @@ impl EventWiringView {
     fn load_choices(&mut self, kind_id: String, cx: &mut Context<Self>) {
         let actions = Arc::clone(&self.handles.actions);
         let queues = Arc::clone(&self.handles.queues);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 let summaries = actions.list_summaries().await;
@@ -472,7 +472,7 @@ impl EventWiringView {
         };
         stage.planning = true;
         cx.notify();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { plan_wiring(&context, &input).await },
             move |this, check, cx| this.settle_plan(&kind_id, ticket, check, cx),
@@ -554,7 +554,7 @@ impl EventWiringView {
         stage.writing = true;
         cx.notify();
 
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 match context

@@ -18,13 +18,12 @@ use gpui::{
 };
 
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
 use crate::tools::server_failure::server_failure;
 use crate::tools::server_link_token;
 use crate::tools::server_restart::restart_ignoring_disabled;
-use crate::ui_base::async_bridge;
-use crate::ui_base::navigation::SettingsSection;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::SettingsSection;
 
 mod bind;
 mod origins;
@@ -188,7 +187,7 @@ impl SettingsWebSocketView {
             origins_input,
             origins_blur: None,
             regenerate_pending: false,
-            default_overlay_root: crate::ui_base::app_paths::app_paths()
+            default_overlay_root: forge_ui_base::app_paths()
                 .overlays_dir()
                 .display()
                 .to_string(),
@@ -197,7 +196,7 @@ impl SettingsWebSocketView {
             _subs: subs,
             _run_state_bridge: None,
         };
-        async_bridge::attach_to_window(Self::attach_origins_blur, cx);
+        forge_ui_base::attach_to_window(Self::attach_origins_blur, cx);
         view.load(cx);
         view.fetch_token(cx);
         view.start_run_state_bridge(cx);
@@ -236,7 +235,7 @@ impl SettingsWebSocketView {
         self.load_failure = None;
         self.save_state = SaveState::Saved;
         let repo = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_websocket_settings(repo),
             |this, result, cx| this.apply_loaded(result, cx),
@@ -285,7 +284,7 @@ impl SettingsWebSocketView {
     fn fetch_token(&self, cx: &mut Context<Self>) {
         let credentials = self.backend.credentials_repo();
         let server = self.server.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             server_bearer::current_bearer_token(server, credentials),
             |this, result: Result<Option<Secret>, RepoFailure>, cx| match result {
@@ -309,7 +308,7 @@ impl SettingsWebSocketView {
         cx: &mut Context<Self>,
     ) {
         self.save_state = SaveState::Saving;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             fut,
             move |this, result: Result<(), RepoFailure>, cx| {
@@ -378,7 +377,7 @@ impl SettingsWebSocketView {
         let Some(handle) = self.server.clone() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 if enabled {
@@ -408,7 +407,7 @@ impl SettingsWebSocketView {
         }
         self.restarting = true;
         self.restart_queued = false;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { restart_ignoring_disabled(&handle).await },
             |this, result: Result<(), RepoFailure>, cx| this.finish_restart(result, cx),

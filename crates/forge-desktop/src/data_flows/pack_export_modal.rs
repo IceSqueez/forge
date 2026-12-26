@@ -19,9 +19,9 @@ use gpui::{
 
 use crate::data_flows::maintenance_failure::transfer_failure;
 use crate::data_flows::pack_services::{PackServices, PackSource};
-use crate::shared::integration_names::integration_name;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Generation, Loadable};
+use forge_ui_base::RepoFailure;
+use forge_ui_base::integration_name;
+use forge_ui_base::{Generation, Loadable};
 
 const ACTION_LIST_H: Rems = design_rems(320.0);
 const COUNT_COLUMNS: usize = 2;
@@ -155,7 +155,7 @@ impl PackExportModal {
             cx.subscribe(&description, Self::on_field_event),
         ];
         let loader = services.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &services.rt_handle,
             async move { loader.load_source().await },
             |this, result, cx| this.source_loaded(result, cx),
@@ -220,7 +220,7 @@ impl PackExportModal {
         self.resolving = Some(ticket);
         let services = self.services.clone();
         let source = ready.source.clone();
-        async_bridge::run_blocking(
+        forge_ui_base::run_blocking(
             &self.services.rt_handle,
             move || {
                 resolve_pack_closure(&source.inventory, services.registries(), &roots)

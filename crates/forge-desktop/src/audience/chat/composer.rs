@@ -18,8 +18,8 @@ use crate::audience::chat_input_bar::{InputBar, InputBarEvent, InputBarSwitch};
 use crate::audience::home_stats::HomeStats;
 use crate::integration_presence::bot_presence::BotPresence;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::shared::integration_names::platform_display_name;
 use forge_components::PushToast;
+use forge_ui_base::platform_display_name;
 
 const BOT_SWITCH_OPTION: usize = 1;
 
@@ -237,7 +237,7 @@ impl ChatComposer {
         let fallback = pending.clone();
         self.in_flight = Some(plan.message);
 
-        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
             let subscription = bus.subscribe();
             for request in requests {
                 bus.publish(request);

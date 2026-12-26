@@ -7,10 +7,10 @@ use gpui::Context;
 use super::HotkeysScreenView;
 use crate::automation::hotkey_action_modal::BindingDraft;
 use crate::automation::hotkey_failure::hotkey_failure;
-use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_hotkey::{
     BindingUpdate, HotkeyError, do_bind, rebind_combo, set_binding_enabled, update_binding,
 };
+use forge_ui_base::ErrorSink;
 
 impl HotkeysScreenView {
     pub(super) fn persist_draft(&mut self, draft: BindingDraft, cx: &mut Context<Self>) {
@@ -56,7 +56,7 @@ impl HotkeysScreenView {
         work: impl Future<Output = Result<(), HotkeyError>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             work,
             |this, result: Result<(), HotkeyError>, cx| match result {
@@ -86,7 +86,7 @@ impl HotkeysScreenView {
         }
         let backend = Arc::clone(&self.backend);
         let reconciler = Arc::clone(&self.reconciler);
-        async_bridge::optimistic(
+        forge_ui_base::optimistic(
             &self.rt_handle,
             "hotkey binding write",
             previous,

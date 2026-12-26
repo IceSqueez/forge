@@ -6,14 +6,13 @@ use crate::integrations::integration_quick_action_modal::{
 use crate::run_kit::run_history_modal::{
     RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
-use crate::ui_base::navigation::Screen;
 use forge_components::focus_inside_modal;
 use forge_components::{ActivePresentation, InputEvent, PushToast, TextInput, ToastKind, tr};
 use forge_engine::{ActionEngineHandle, QuickActionOrigin};
 use forge_platform_core::{BuiltinCollections, CollectionId, QuickAction, QuickActions};
 use forge_types::SubActionStep;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::Screen;
 use gpui::{Context, Entity, Rgba, Window, prelude::*};
 use std::sync::Arc;
 
@@ -27,7 +26,7 @@ pub(crate) fn enqueue_builtin_step<V: 'static>(
     settled: impl FnOnce(&mut V, Result<(), RepoFailure>, &mut Context<V>) + Send + 'static,
     cx: &mut Context<V>,
 ) {
-    async_bridge::run_async(
+    forge_ui_base::run_async(
         rt_handle,
         crate::run_kit::quick_step::run_quick_step(engine, step, origin),
         settled,
@@ -226,7 +225,7 @@ impl QuickActionsPanel {
 
         let history = Arc::clone(&self.services.history);
         let builtin_id = self.source.id.as_str().to_owned();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 history

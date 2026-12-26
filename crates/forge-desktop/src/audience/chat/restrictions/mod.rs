@@ -30,7 +30,7 @@ use crate::audience::chat_author::{AuthorHandle, AuthorKey};
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::event_categories::EventCategories;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::ui_base::async_bridge::{self, EventBatch};
+use forge_ui_base::EventBatch;
 
 const STATUS_READ_DEADLINE: Duration = Duration::from_secs(30);
 const COUNTDOWN_TICK: Duration = Duration::from_secs(60);
@@ -153,7 +153,7 @@ impl ViewerRestrictions {
         let mut subscription = bus.subscribe();
         cx.spawn(async move |this, cx| {
             while let EventBatch::Ready(batch) =
-                async_bridge::recv_event_batch(&mut subscription).await
+                forge_ui_base::recv_event_batch(&mut subscription).await
             {
                 let signals = restriction_signals(&batch, &catalog);
                 if signals.is_empty() {
@@ -252,7 +252,7 @@ impl ViewerRestrictions {
             return;
         };
         let viewer_ids = ticket.viewer_ids.clone();
-        let reply = async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
             tokio::time::timeout(STATUS_READ_DEADLINE, source.restriction_status(&viewer_ids))
                 .await
                 .unwrap_or(RestrictionStatusOutcome::Unavailable(

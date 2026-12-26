@@ -10,7 +10,6 @@ use gpui::{AnyElement, Context, EventEmitter, Rems, SharedString, Window, div, p
 use std::sync::Arc;
 
 use super::SoundboardHandles;
-use crate::ui_base::async_bridge;
 
 pub(super) const FOOTER_FS: Rems = FONT_XXS;
 const FOOTER_DOT: gpui::Rems = design_rems(6.0);
@@ -65,7 +64,7 @@ impl SoundboardFooter {
 
     pub(super) fn refresh_library_size(&self, cx: &mut Context<Self>) {
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { library.total_bytes().await },
             |this, result, cx| {

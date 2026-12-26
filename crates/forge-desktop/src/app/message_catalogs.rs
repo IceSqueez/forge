@@ -11,7 +11,7 @@ use forge_types::{COMMON_MESSAGES, MessageCatalog, MessageCode, TypesError};
 use gpui::{AppContext, Context};
 
 use crate::app::i18n::app_catalogs;
-use crate::ui_base::presentation::catalog_language;
+use forge_ui_base::catalog_language;
 
 const APP_CATALOGS: &[MessageCatalog] = &[
     COMMON_MESSAGES,
@@ -24,7 +24,7 @@ const APP_CATALOGS: &[MessageCatalog] = &[
     forge_awake::AWAKE_MESSAGES,
     forge_audio::AUDIO_MESSAGES,
     forge_overlay::OVERLAY_MESSAGES,
-    crate::shared::repo_failure::REPO_MESSAGES,
+    forge_ui_base::REPO_MESSAGES,
     crate::run_kit::script_rejection::SCRIPT_MESSAGES,
     crate::tools::server_failure::SERVER_CONSOLE_MESSAGES,
     crate::tools::overlays_screen::delivery_failure::OVERLAY_DESIGNER_MESSAGES,

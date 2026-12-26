@@ -10,7 +10,7 @@ use forge_transfer::{ClosureRegistries, PackInventory, load_pack_inventory};
 use tokio::runtime::Handle;
 
 use crate::data_flows::maintenance_failure::transfer_failure;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 #[derive(Clone)]
 pub(crate) struct PackServices {

@@ -1,9 +1,9 @@
 use super::*;
-use crate::ui_base::actions::{STEP_DRAG_CONTEXT, StepDragCancel};
 use forge_components::{
     ActivePresentation, BORDER_THIN, DRAG_SOURCE_OPACITY, FONT_XS, ForgePalette, Icon, Radius,
     Spacing, icon, radius, scaled, spacing,
 };
+use forge_ui_base::{STEP_DRAG_CONTEXT, StepDragCancel};
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, CursorStyle, DispatchPhase, DragMoveEvent,
     FocusHandle, FontWeight, Half, MouseUpEvent, Pixels, Rgba, SharedString, Window, canvas, div,

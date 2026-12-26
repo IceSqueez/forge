@@ -1,8 +1,6 @@
 use super::{ACTION_HOVER_ALPHA, GlobalsView, ROW_DOT, RowMenu, VALUE_ICON};
 use crate::automation::globals::Global;
 use crate::form_kit::variant_kind_color::variant_kind_color;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::ui_base::navigable_list::navigable_list;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, ColumnWidth, DataRow, Density, FONT_SECTION_LABEL, FONT_XS, ForgePalette,
@@ -11,6 +9,8 @@ use forge_components::{
     with_alpha,
 };
 use forge_types::{Variant, VariantKind};
+use forge_ui_base::navigable_list;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 use gpui::prelude::*;
 use gpui::{
     ClickEvent, Context, MouseButton, MouseDownEvent, Rgba, SharedString, Window, div, px, svg,

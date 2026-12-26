@@ -8,7 +8,7 @@ use forge_storage::{CredentialId, CredentialsRepo, SERVER_BEARER_CREDENTIAL_ID};
 use forge_types::Secret;
 use gpui::{AnyElement, App, ClickEvent, Context, prelude::*};
 
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 pub(crate) async fn current_bearer_token(
     server: Option<ServerHandle>,

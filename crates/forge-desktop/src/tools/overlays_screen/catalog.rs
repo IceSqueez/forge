@@ -8,19 +8,18 @@ use gpui::{Context, Entity};
 use super::OverlaysView;
 use super::property_panel::{AdoptClipRequested, OverlayPropertyPanel};
 use super::sound_choice;
-use crate::ui_base::async_bridge;
 
 #[derive(Default)]
 pub(super) struct MediaCatalog {
     pub(super) clip_choices: Vec<ChoiceOption>,
-    clips_gen: async_bridge::Generation,
+    clips_gen: forge_ui_base::Generation,
 }
 
 impl OverlaysView {
     pub(super) fn load_clips(&mut self, cx: &mut Context<Self>) {
         let ticket = self.catalog.clips_gen.next();
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { library.list().await },
             move |this, result: Result<Vec<StoredClip>, SoundboardError>, cx| {
@@ -57,7 +56,7 @@ impl OverlaysView {
         let clip = event.clip;
         let key = event.key.clone();
         let value = event.value.clone();
-        async_bridge::run_async_entity(
+        forge_ui_base::run_async_entity(
             &self.handles.rt_handle,
             view,
             async move {

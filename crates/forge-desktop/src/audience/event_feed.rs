@@ -1,6 +1,4 @@
 use crate::integration_presence::platform_visuals::platform_color;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::error::DesktopError;
 use forge_components::FONT_BADGE;
 use forge_components::FONT_META;
 use forge_components::FONT_MICRO;
@@ -8,6 +6,8 @@ use forge_components::ROW_HOVER_WASH_ALPHA;
 use forge_components::SEARCH_FIELD_WIDTH;
 use forge_components::design_rems;
 use forge_components::{design_px, rems_from_design_px};
+use forge_ui_base::DesktopError;
+use forge_ui_base::RepoFailure;
 use std::collections::{HashSet, VecDeque};
 
 use forge_components::{
@@ -30,10 +30,9 @@ use gpui::{
 
 use crate::audience::event_log::{EventCausation, EventFilter, EventItem, EventLog};
 use crate::audience::feed_kind::FeedKind;
-use crate::ui_base::async_bridge;
-use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list, stepped_index};
 use forge_components::PushToast;
 use forge_components::{ClockStyle, DateShape, active_display_formats, fmt_display};
+use forge_ui_base::{ListStep, NavigableList, navigable_list, stepped_index};
 
 mod inspector;
 
@@ -323,15 +322,15 @@ impl EventFeedView {
             .iter()
             .map(|item| EventItem::clone(item))
             .collect();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
-                let filter = async_bridge::DialogFilter {
+                let filter = forge_ui_base::DialogFilter {
                     name: "JSON".to_owned(),
                     extensions: vec!["json"],
                 };
                 let Some(path) =
-                    async_bridge::save_file(Some(filter), Some("forge-events.json".to_owned()))
+                    forge_ui_base::save_file(Some(filter), Some("forge-events.json".to_owned()))
                         .await
                 else {
                     return Ok(None);
@@ -376,7 +375,7 @@ impl EventFeedView {
         self.replaying = true;
         cx.notify();
         let bus = Arc::clone(&self.bus);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { bus.replay_and_publish(event_id).await },
             |this, result, cx| {

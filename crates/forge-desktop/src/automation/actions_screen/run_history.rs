@@ -2,8 +2,7 @@ use super::*;
 use crate::run_kit::run_history_modal::{
     RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 const RUN_HISTORY_PAGE: u32 = 50;
 
@@ -32,7 +31,7 @@ impl ScreenActionsView {
         self.sync_step_drag_lock(cx);
 
         let service = Arc::clone(&self.deps.actions_service);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 service

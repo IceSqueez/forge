@@ -4,8 +4,6 @@ use super::filter_options::{
 };
 use super::{FilterSet, TtsFiltersView};
 use crate::audio::audio_failure::filter_mapping_failure;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::WriteOutcome;
 use forge_components::{PushToast, tr};
 use forge_speak_queue::{
     SpeakCommand, build_config, emote_treatment, repeat_window, store_emote_treatment,
@@ -13,6 +11,8 @@ use forge_speak_queue::{
 use forge_storage::LanguageAwareVoice;
 use forge_storage::{BlocklistMode, FilterRule, FilterRuleKind, SkipRegex, TtsPipelineSettings};
 use forge_tts_pipeline::EmoteTreatment;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::WriteOutcome;
 use gpui::prelude::*;
 use gpui::{App, Context, Entity};
 use std::cell::Cell;

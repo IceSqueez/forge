@@ -46,15 +46,13 @@ use crate::preferences::settings_shortcuts::SettingsShortcutsView;
 use crate::preferences::settings_storage::SettingsStorageView;
 use crate::preferences::settings_update_status::{UpdateCheckStatus, update_status};
 use crate::preferences::settings_websocket::SettingsWebSocketView;
-use crate::ui_base::async_bridge::{self, ErrorSink, KeyedSnapshotWriters, WriteOutcome};
-use crate::ui_base::awake_state::AwakeState;
-use crate::ui_base::navigation::SettingsSection;
-use crate::ui_base::presentation::{LanguageSinks, LocaleState, apply_language};
-use crate::ui_base::window_chrome::{
-    APPLIES_LIVE, INTEGRATED_TITLEBAR, TitlebarChoice, apply_titlebar_choice,
-};
-use crate::ui_base::zoom_control::choose_interface_zoom;
 use forge_components::{ActivePresentation, Presentation};
+use forge_ui_base::AwakeState;
+use forge_ui_base::SettingsSection;
+use forge_ui_base::choose_interface_zoom;
+use forge_ui_base::{APPLIES_LIVE, INTEGRATED_TITLEBAR, TitlebarChoice, apply_titlebar_choice};
+use forge_ui_base::{ErrorSink, KeyedSnapshotWriters, WriteOutcome};
+use forge_ui_base::{LanguageSinks, LocaleState, apply_language};
 
 pub(crate) const DENSITY: Setting<OptionalText> =
     Setting::new("density", OptionalText, Portable, Verbatim);
@@ -113,37 +111,35 @@ const NAV_GROUPS: [(&str, &[SettingsSection]); 3] = [
     ),
 ];
 
-impl SettingsSection {
-    pub(crate) fn label(self) -> String {
-        match self {
-            SettingsSection::General => tr!("settings_nav_general"),
-            SettingsSection::Appearance => tr!("settings_nav_appearance"),
-            SettingsSection::Language => tr!("settings_nav_language_region"),
-            SettingsSection::Shortcuts => tr!("settings_nav_shortcuts"),
-            SettingsSection::Notifications => tr!("settings_nav_notifications"),
-            SettingsSection::Audio => tr!("settings_nav_audio"),
-            SettingsSection::Scripting => tr!("settings_scripting_title"),
-            SettingsSection::Storage => tr!("settings_storage_section_title"),
-            SettingsSection::WebSocket => tr!("settings_ws_title"),
-            SettingsSection::About => tr!("settings_about_title"),
-            SettingsSection::Diagnostics => tr!("settings_diagnostics_section_title"),
-        }
+pub(crate) fn section_label(section: SettingsSection) -> String {
+    match section {
+        SettingsSection::General => tr!("settings_nav_general"),
+        SettingsSection::Appearance => tr!("settings_nav_appearance"),
+        SettingsSection::Language => tr!("settings_nav_language_region"),
+        SettingsSection::Shortcuts => tr!("settings_nav_shortcuts"),
+        SettingsSection::Notifications => tr!("settings_nav_notifications"),
+        SettingsSection::Audio => tr!("settings_nav_audio"),
+        SettingsSection::Scripting => tr!("settings_scripting_title"),
+        SettingsSection::Storage => tr!("settings_storage_section_title"),
+        SettingsSection::WebSocket => tr!("settings_ws_title"),
+        SettingsSection::About => tr!("settings_about_title"),
+        SettingsSection::Diagnostics => tr!("settings_diagnostics_section_title"),
     }
+}
 
-    pub(crate) fn icon(self) -> Icon {
-        match self {
-            SettingsSection::General => Icon::Settings,
-            SettingsSection::Appearance => Icon::Palette,
-            SettingsSection::Language => Icon::Language,
-            SettingsSection::Shortcuts => Icon::Keyboard,
-            SettingsSection::Notifications => Icon::Bell,
-            SettingsSection::Audio => Icon::Volume,
-            SettingsSection::Scripting => Icon::Code,
-            SettingsSection::Storage => Icon::Database,
-            SettingsSection::WebSocket => Icon::Network,
-            SettingsSection::About => Icon::InfoCircle,
-            SettingsSection::Diagnostics => Icon::Bug,
-        }
+pub(crate) fn section_icon(section: SettingsSection) -> Icon {
+    match section {
+        SettingsSection::General => Icon::Settings,
+        SettingsSection::Appearance => Icon::Palette,
+        SettingsSection::Language => Icon::Language,
+        SettingsSection::Shortcuts => Icon::Keyboard,
+        SettingsSection::Notifications => Icon::Bell,
+        SettingsSection::Audio => Icon::Volume,
+        SettingsSection::Scripting => Icon::Code,
+        SettingsSection::Storage => Icon::Database,
+        SettingsSection::WebSocket => Icon::Network,
+        SettingsSection::About => Icon::InfoCircle,
+        SettingsSection::Diagnostics => Icon::Bug,
     }
 }
 
@@ -238,7 +234,7 @@ impl SettingsView {
                 rt_handle.clone(),
                 scheduled_backups.clone(),
                 transfer_exclusivity.clone(),
-                crate::ui_base::app_paths::app_paths().data_dir(),
+                forge_ui_base::app_paths().data_dir(),
                 cx,
             )
         });
@@ -248,7 +244,7 @@ impl SettingsView {
                 rt_handle.clone(),
                 transfer_exclusivity.clone(),
                 scheduled_backups.clone(),
-                crate::ui_base::app_paths::app_paths().data_dir(),
+                forge_ui_base::app_paths().data_dir(),
                 cx,
             )
         });
@@ -399,7 +395,7 @@ impl SettingsView {
     fn stay_awake_enabled(&self, cx: &App) -> bool {
         self.stay_awake_pending
             .or_else(|| self.awake.read(cx).enabled())
-            .unwrap_or(crate::ui_base::stay_awake::ENABLED_BY_DEFAULT)
+            .unwrap_or(forge_ui_base::ENABLED_BY_DEFAULT)
     }
 
     fn toggle_stay_awake(&mut self, cx: &mut Context<Self>) {
@@ -755,7 +751,7 @@ impl SettingsView {
     }
 
     fn open_releases_page(&mut self, cx: &mut Context<Self>) {
-        async_bridge::open_external(
+        forge_ui_base::open_external(
             &self.services.rt_handle,
             RELEASES_URL,
             ErrorSink::Toast,
@@ -786,7 +782,7 @@ impl Render for SettingsView {
         let frame = page_frame(
             vec![
                 BreadcrumbCrumb::leaf(tr!("settings_page_title")),
-                BreadcrumbCrumb::leaf(self.section.label()),
+                BreadcrumbCrumb::leaf(section_label(self.section)),
             ],
             &palette,
         )

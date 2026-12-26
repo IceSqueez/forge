@@ -13,14 +13,14 @@ use forge_components::{
     radius, scaled, tr,
 };
 use forge_platform_core::IntegrationDeclaration;
+use forge_ui_base::brand_mark;
 use gpui::{
     AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rems, SharedString, div, prelude::*,
     px, relative,
 };
 
 use super::IntegrationsHubView;
-use crate::ui_base::brand_mark::brand_mark;
-use crate::ui_base::navigation::Screen;
+use forge_ui_base::Screen;
 
 const COLUMN_WIDTH: Rems = design_rems(1040.0);
 const COLUMN_MAX_FRACTION: f32 = 0.94;

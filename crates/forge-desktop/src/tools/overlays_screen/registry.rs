@@ -9,10 +9,10 @@ use gpui::{Context, Pixels, Point};
 use super::code_pane::LeaveIntent;
 use super::sound_choice;
 use super::{OverlayProblem, OverlaysView};
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge::{self, Loadable};
-use crate::ui_base::clipboard::copy_to_clipboard;
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::copy_to_clipboard;
 
 #[derive(Default)]
 pub(super) struct RegistryState {
@@ -96,7 +96,7 @@ impl OverlaysView {
     pub(super) fn load(&mut self, cx: &mut Context<Self>) {
         self.registry.list_load = Loadable::Loading;
         let repo = Arc::clone(&self.handles.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { repo.list().await.map_err(RepoFailure::from) },
             |this, result, cx| this.apply_list(result, cx),
@@ -177,7 +177,7 @@ impl OverlaysView {
 
         let service = self.handles.service.clone();
         let target = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 service

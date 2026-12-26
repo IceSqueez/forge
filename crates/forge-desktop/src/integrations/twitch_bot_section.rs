@@ -18,8 +18,7 @@ use gpui::{
 
 use crate::integrations::builtin_sections::{PanelIcon, panel_header_row};
 use crate::integrations::twitch_bot_presence::TwitchBotPresence;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 const SECTION_ICON: &str = "user-check";
 const ROW_PAD_X: Pixels = px(14.0);
@@ -116,7 +115,7 @@ impl TwitchBotSection {
 
     fn refresh_presence(&mut self, cx: &mut Context<Self>) {
         let bot = Arc::clone(&self.bot);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { (bot.status(), bot.moderator_status()) },
             |this, (status, moderator), cx| {
@@ -160,7 +159,7 @@ impl TwitchBotSection {
         self.login = BotLogin::Requesting;
         self.problem = None;
         let bot = Arc::clone(&self.bot);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { bot.begin_login().await },
             move |this, result, cx| this.apply_login_code(ticket, result, cx),
@@ -185,7 +184,7 @@ impl TwitchBotSection {
                     verification_uri: info.verification_uri,
                 };
                 let bot = Arc::clone(&self.bot);
-                async_bridge::run_async(
+                forge_ui_base::run_async(
                     &self.rt_handle,
                     async move { bot.await_login().await },
                     move |this, result, cx| this.apply_login_outcome(ticket, result, cx),
@@ -231,7 +230,7 @@ impl TwitchBotSection {
         self.busy = Some(BotTask::Disconnecting);
         self.problem = None;
         let bot = Arc::clone(&self.bot);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { bot.logout().await },
             |this, result, cx| this.apply_disconnect(result, cx),
@@ -261,7 +260,7 @@ impl TwitchBotSection {
         self.busy = Some(BotTask::Promoting);
         self.problem = None;
         let bot = Arc::clone(&self.bot);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { bot.make_moderator().await },
             |this, result, cx| this.apply_make_moderator(result, cx),
@@ -287,7 +286,7 @@ impl TwitchBotSection {
     }
 
     fn copy(text: String, cx: &mut Context<Self>) {
-        crate::ui_base::clipboard::copy_to_clipboard(text, cx);
+        forge_ui_base::copy_to_clipboard(text, cx);
     }
 
     fn header_status(&self, status: &BotStatus) -> String {

@@ -1,5 +1,4 @@
 use super::TtsFiltersView;
-use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::{PushToast, ToastKind, tr};
 use forge_speak_queue::{
     Priority, ReplacementSource, RequestId, SpeakCommand, SpeakRequest, build_config,
@@ -9,6 +8,7 @@ use forge_tts_pipeline::{
     AppliedReplacement, EmoteTokenSet, PipelineConfig, PipelineResult, ReplacementOrigin,
     StageOutcome,
 };
+use forge_ui_base::ErrorSink;
 use gpui::Context;
 use std::ops::Range;
 
@@ -165,7 +165,7 @@ impl TtsFiltersView {
             };
             handle.send(SpeakCommand::Enqueue(request)).await
         };
-        async_bridge::report_failure(
+        forge_ui_base::report_failure(
             &self.rt_handle,
             send,
             ErrorSink::Toast,

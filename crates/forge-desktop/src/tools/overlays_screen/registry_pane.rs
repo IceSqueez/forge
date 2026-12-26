@@ -1,5 +1,3 @@
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::ui_base::navigable_list::{ListStep, NavigableList, cursor_ring, list_keys};
 use forge_components::Density;
 use forge_components::FONT_FIELD;
 use forge_components::FONT_ROW;
@@ -13,6 +11,8 @@ use forge_components::{
     icon, menu_button, menu_divider, menu_item, pad_tile, scaled, toggle, tooltip_builder, tr,
 };
 use forge_storage::{OverlayDefinition, OverlayId};
+use forge_ui_base::{ListStep, NavigableList, cursor_ring, list_keys};
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, FontWeight, Pixels, Rems, Rgba, SharedString,
     Window, div, prelude::*, px,

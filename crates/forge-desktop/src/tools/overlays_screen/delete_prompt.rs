@@ -8,7 +8,6 @@ use gpui::{AnyElement, ClickEvent, Context, prelude::*};
 
 use super::{OverlayProblem, OverlaysView};
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge;
 use forge_components::PushToast;
 
 pub(super) struct PendingDelete {
@@ -55,7 +54,7 @@ impl OverlaysView {
         let router = Arc::clone(&self.handles.audio_router);
         let id = prompt.id;
         let deleted = id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { remove_overlay(&service, settings.as_ref(), &router, &id).await },
             move |this, result: Result<OverlayRemoval, OverlayDeliveryError>, cx| match result {

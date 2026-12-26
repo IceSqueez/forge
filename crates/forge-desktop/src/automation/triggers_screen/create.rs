@@ -5,7 +5,6 @@ use crate::form_kit::trigger_fill_form::{
     TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed,
 };
 use crate::form_kit::trigger_kind_groups::build_kind_groups;
-use crate::ui_base::async_bridge;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GridPicker, GridPickerArt, GridPickerConfig, GridPickerEvent,
@@ -197,7 +196,7 @@ impl TriggerCreateFlow {
         form.update(cx, |form, cx| form.set_saving(true, cx));
 
         let repo = Arc::clone(&self.deps.repo);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move { save_then_list(&*repo, &instance).await },
             move |this, result, cx| match result {

@@ -10,8 +10,8 @@ use gpui::{App, Context, Entity, FocusHandle, Subscription, Window, prelude::*};
 use crate::run_kit::test_run::{
     TestRunEvent, TestRunLaunch, TestRunModal, TestRunRegistries, default_test_trigger,
 };
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Generation};
+use forge_ui_base::Generation;
+use forge_ui_base::RepoFailure;
 
 pub(in crate::tools::overlays_screen) struct LinkedRunLaunch {
     pub(crate) actions: Arc<ActionsService>,
@@ -117,7 +117,7 @@ impl LinkedRunHost {
     fn open(&mut self, action_id: ActionId, pick: TriggerPick, cx: &mut Context<Self>) {
         let ticket = self.opening.next();
         let actions = Arc::clone(&self.handles.actions);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 actions

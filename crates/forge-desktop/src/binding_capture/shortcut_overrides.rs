@@ -9,8 +9,8 @@ use forge_storage::{
 use gpui::{App, Keystroke};
 use serde::{Deserialize, Serialize};
 
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::actions::{
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{
     SHORTCUTS, ShortcutEntry, canonical_chord, chord_is_bindable, effective_chord,
     platform_default_aliases, platform_default_chord, reapply_key_bindings, shortcut_entry,
 };

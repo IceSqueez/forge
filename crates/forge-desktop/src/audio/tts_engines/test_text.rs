@@ -13,7 +13,7 @@ use crate::audio::voice_test_text::{
     VOICE_TEST_TEXT_MAX_CHARS, default_voice_test_text, stored_voice_test_text,
     voice_test_text_too_long,
 };
-use crate::ui_base::async_bridge::{self, ErrorSink, Loadable};
+use forge_ui_base::{ErrorSink, Loadable};
 
 const TEST_TEXT_H: gpui::Rems = design_rems(56.0);
 
@@ -30,7 +30,7 @@ impl TtsEnginesView {
     pub(super) fn load_test_text(&mut self, cx: &mut Context<Self>) {
         self.test_text_load = Loadable::Loading;
         let settings = Arc::clone(&self.settings);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { forge_storage::voice_test_text(settings.as_ref()).await },
             |this, result: Result<Option<String>, StorageError>, cx| {

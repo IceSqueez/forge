@@ -64,12 +64,12 @@ use gpui::{
 
 use crate::form_kit::picker_favorites::StoredFavorites;
 use crate::integration_presence::hub_crumb::{core_category, hub_crumb};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::navigable_list::ListCursor;
-use crate::ui_base::navigation::NavRequested;
-use crate::ui_base::navigation::Screen;
 use forge_components::PushToast;
 use forge_host::audio_router::AudioRouter;
+use forge_ui_base::ListCursor;
+use forge_ui_base::NavRequested;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::Screen;
 
 use crate::form_kit::icon_choice::ICON_FAVORITES;
 use crate::form_kit::icon_picker_host::IconPickerHost;

@@ -20,7 +20,7 @@ pub(crate) async fn refresh_dashboard_stats(
     let globals: Arc<dyn GlobalsRepo> = backend.globals_repo();
     let history = backend.history_repo();
     let triggers = backend.trigger_instance_repo();
-    let reply = crate::ui_base::async_bridge::on_runtime(&rt_handle, async move {
+    let reply = forge_ui_base::on_runtime(&rt_handle, async move {
         compute_stats(
             &*actions,
             &*globals,

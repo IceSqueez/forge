@@ -6,9 +6,9 @@ use forge_components::{
 use gpui::{AnyElement, ClickEvent, Context, Pixels, Rems, div, prelude::*, px};
 
 use super::{HotkeysScreenView, LABEL_FS};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_integration_lifecycle::LifecycleState;
+use forge_ui_base::ErrorSink;
+use forge_ui_base::RepoFailure;
 
 const HERO_PAD_V: Pixels = px(14.0);
 const HERO_PAD_H: Pixels = px(18.0);
@@ -27,7 +27,7 @@ impl HotkeysScreenView {
         self.enabled = !previous;
         let enabled = self.enabled;
         let engine = self.engine.clone();
-        async_bridge::optimistic(
+        forge_ui_base::optimistic(
             &self.rt_handle,
             "hotkey hero toggle",
             previous,

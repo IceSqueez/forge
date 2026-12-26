@@ -15,14 +15,14 @@ use gpui::{
 
 use crate::audio::audio_failure::audio_failure;
 use crate::preferences::settings_audio::test_tone;
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge::{self, Loadable};
 use forge_host::audio_router::{AppliedRoutes, AudioRouter};
 use forge_host::audio_routes::{
     AudioDomain, RouteFallback, RoutePlan, load_audio_routes, plan_route, resolve_destination,
     set_destination, set_route,
 };
+use forge_ui_base::Loadable;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 
 const ROUTE_LOCAL_KEY: &str = "settings_audio_route_local";
 const ROUTE_OVERLAY_KEY: &str = "settings_audio_route_overlay";
@@ -68,8 +68,8 @@ pub(crate) struct SettingsAudioRoutingView {
     destination: Option<OverlayId>,
     choices: Vec<OverlayChoice>,
     connected_pages: Option<usize>,
-    pages_gen: async_bridge::Generation,
-    apply_gen: async_bridge::Generation,
+    pages_gen: forge_ui_base::Generation,
+    apply_gen: forge_ui_base::Generation,
     in_effect: Option<InEffect>,
     picker_open: bool,
     overlay_focus: FocusHandle,
@@ -103,8 +103,8 @@ impl SettingsAudioRoutingView {
             destination: None,
             choices: Vec::new(),
             connected_pages: None,
-            pages_gen: async_bridge::Generation::default(),
-            apply_gen: async_bridge::Generation::default(),
+            pages_gen: forge_ui_base::Generation::default(),
+            apply_gen: forge_ui_base::Generation::default(),
             in_effect: None,
             picker_open: false,
             overlay_focus: cx.focus_handle(),
@@ -118,7 +118,7 @@ impl SettingsAudioRoutingView {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             load_routing(
                 Arc::clone(&self.settings),
@@ -161,7 +161,7 @@ impl SettingsAudioRoutingView {
         let settings = Arc::clone(&self.settings);
         let router = Arc::clone(&self.router);
         let ticket = self.apply_gen.next();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 set_route(settings.as_ref(), domain, route)
@@ -184,7 +184,7 @@ impl SettingsAudioRoutingView {
         let settings = Arc::clone(&self.settings);
         let router = Arc::clone(&self.router);
         let ticket = self.apply_gen.next();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 set_destination(settings.as_ref(), destination.as_ref())
@@ -206,7 +206,7 @@ impl SettingsAudioRoutingView {
             return;
         };
         let service = self.overlay_service.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { service.receivers(&id).await.sources },
             move |this, sources, cx| {
@@ -258,7 +258,7 @@ impl SettingsAudioRoutingView {
         self.testing = true;
         self.test_error = None;
         let sink = Arc::clone(&self.speech_sink);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { sink.play(test_tone()).await.map_err(audio_failure) },
             |this, result, cx| this.apply_tested(result, cx),

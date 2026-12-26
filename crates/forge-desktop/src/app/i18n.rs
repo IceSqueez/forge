@@ -8,7 +8,7 @@ use forge_storage::{
 };
 use unic_langid::LanguageIdentifier;
 
-use crate::ui_base::presentation::catalog_language;
+use forge_ui_base::catalog_language;
 
 const EN_MAIN_FTL: &str = include_str!("../../locales/en/main.ftl");
 const UK_MAIN_FTL: &str = include_str!("../../locales/uk/main.ftl");
@@ -21,7 +21,8 @@ const fn main_ftl(lang: Language) -> &'static str {
 }
 
 pub(crate) fn app_catalogs(lang: Language) -> Vec<&'static str> {
-    std::iter::once(main_ftl(lang))
+    [main_ftl(lang), forge_ui_base::locale_fragment(lang)]
+        .into_iter()
         .chain(crate::app::message_catalogs::fragments(lang))
         .collect()
 }
@@ -122,6 +123,7 @@ pub(crate) fn install_process_language(lang: Language) {
 
 #[cfg(test)]
 pub(crate) fn install_language(lang: Language) {
+    forge_ui_base::install_integration_declarations(forge_host::integration_catalog::declarations());
     forge_components::install_thread_language(catalog_language(lang), &app_catalogs(lang));
 }
 

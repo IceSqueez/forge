@@ -3,7 +3,6 @@ use super::{
     SubscriptionChipKind,
 };
 use crate::integration_presence::platform_visuals::platform_color;
-use crate::ui_base::async_bridge;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ColumnWidth, ConfirmTone, DataRow, Density, FONT_SM, FONT_XS,
@@ -163,7 +162,7 @@ impl ServerConsoleView {
         let (Some(id), Some(handle)) = (target, self.services.server.clone()) else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move { (id, handle.kick_client(id).await) },
             |this, (id, kicked): (ClientId, bool), cx| {

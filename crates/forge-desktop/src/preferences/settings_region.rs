@@ -15,8 +15,8 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::ui_base::async_bridge::KeyedSnapshotWriters;
-use crate::ui_base::presentation::apply_display_formats;
+use forge_ui_base::KeyedSnapshotWriters;
+use forge_ui_base::apply_display_formats;
 
 const SELECT_WIDTH: Rems = design_rems(240.0);
 

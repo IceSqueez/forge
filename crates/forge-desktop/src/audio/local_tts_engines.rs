@@ -14,8 +14,7 @@ const PIPER_SYNTHESIS_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) async fn discover_local_tts_engines() -> Vec<LocalTtsEngine> {
     let mut engines = Vec::new();
     if let Some(piper_binary) = PiperEngine::locate().await {
-        let voices_dir =
-            PiperEngine::voices_dir(&crate::ui_base::app_paths::app_paths().data_dir());
+        let voices_dir = PiperEngine::voices_dir(&forge_ui_base::app_paths().data_dir());
         if let Err(e) = std::fs::create_dir_all(&voices_dir) {
             tracing::warn!(error = %e, path = %voices_dir.display(), "failed to create the piper voices dir");
         }

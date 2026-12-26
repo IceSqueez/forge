@@ -12,12 +12,12 @@ use crate::audience::chat_drawer::{
 use crate::audience::chat_feed::ChatFeed;
 use crate::audience::chat_viewer_messages::ViewerMessages;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::ui_base::navigable_list::ListCursor;
 use forge_components::{ActivePresentation, InputEvent, SearchState, TextInput, tr};
 use forge_events::PlatformDataErased;
 use forge_speak_queue::SpeakQueueHandle;
 use forge_storage::{ChatHistoryRepo, ViewerRepo, VoiceAliasRepo};
 use forge_types::PlatformId;
+use forge_ui_base::ListCursor;
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, Subscription,
     UniformListScrollHandle, Window, prelude::*,

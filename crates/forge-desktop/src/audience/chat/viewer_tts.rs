@@ -13,9 +13,8 @@ use crate::audio::voice_alias_form::{
     AliasForm, AliasFormEvent, AliasIdentity, AliasValues, platform_scope,
 };
 use crate::audio::voice_alias_store::{block_viewer, save_alias};
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::PushToast;
+use forge_ui_base::RepoFailure;
 
 pub(super) struct TtsVoiceHost {
     pub(super) view: Entity<AliasForm>,
@@ -32,7 +31,7 @@ impl ViewerDrawer {
         let repo = Arc::clone(&self.services.voice_alias_repo);
         let speak = self.services.speak.clone();
         let name = target.name;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move { block_viewer(repo.as_ref(), speak.as_ref(), key, name).await },
             |_this, outcome, cx| match outcome {
@@ -65,10 +64,9 @@ impl ViewerDrawer {
         };
         let repo = Arc::clone(&self.services.voice_alias_repo);
         let lookup_key = key.clone();
-        let reply =
-            crate::ui_base::async_bridge::on_runtime(&self.services.rt_handle, async move {
-                repo.find_by_alias_key(&lookup_key).await
-            });
+        let reply = forge_ui_base::on_runtime(&self.services.rt_handle, async move {
+            repo.find_by_alias_key(&lookup_key).await
+        });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(found) = reply.await else {
                 return;
@@ -153,7 +151,7 @@ impl ViewerDrawer {
         });
         let repo = Arc::clone(&self.services.voice_alias_repo);
         let speak = self.services.speak.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move { save_alias(repo.as_ref(), speak.as_ref(), &alias, replaces_existing).await },
             move |this, outcome, cx| match outcome {

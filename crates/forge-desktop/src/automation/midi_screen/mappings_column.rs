@@ -1,6 +1,5 @@
 use super::{Capture, MappingRow, MidiScreenView};
 use crate::automation::midi_signal::kind_color;
-use crate::ui_base::navigable_list::{ListStep, NavigableList, cursor_ring, navigable_list};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_BADGE, FONT_LABEL, FONT_MICRO, FONT_XS,
@@ -9,6 +8,7 @@ use forge_components::{
     status_dot, tr,
 };
 use forge_types::TriggerInstanceId;
+use forge_ui_base::{ListStep, NavigableList, cursor_ring, navigable_list};
 use gpui::{AnyElement, App, ClickEvent, Context, Pixels, Rems, Window, div, prelude::*, px};
 
 const BINDINGS_FS: Rems = FONT_MICRO;

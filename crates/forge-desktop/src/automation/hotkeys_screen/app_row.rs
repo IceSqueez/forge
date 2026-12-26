@@ -15,7 +15,7 @@ use super::row_style::{
     TARGET_FS,
 };
 use crate::binding_capture::keycaps::keycaps;
-use crate::ui_base::actions::{ShortcutEntry, chord_caps};
+use forge_ui_base::{ShortcutEntry, chord_caps};
 
 const UNBOUND_FS: Rems = FONT_LABEL;
 const UNKNOWN_CHORD: &str = "-";

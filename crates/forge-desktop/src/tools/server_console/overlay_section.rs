@@ -3,7 +3,6 @@ use super::{
     CONTROL_GLYPH, HEADER_GLYPH, LINK_GLYPH, OwnedOverlayEntry, OwnedOverlayKind,
     ServerConsoleView, caption,
 };
-use crate::ui_base::async_bridge::{self, ErrorSink};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XXS, ForgePalette, Icon, KeyActivated,
@@ -11,6 +10,7 @@ use forge_components::{
 };
 use forge_overlay::MARKUP_FILE;
 use forge_server::{overlay_file_url, overlay_origin, overlay_page_url};
+use forge_ui_base::ErrorSink;
 use gpui::Rems;
 use gpui::{AnyElement, ClickEvent, Context, ElementId, FontWeight, div, prelude::*, px};
 use std::ffi::OsStr;
@@ -131,7 +131,7 @@ impl ServerConsoleView {
 
     pub(super) fn copy_browser_source_url(&mut self, cx: &mut Context<Self>) {
         if let Some(url) = self.browser_source_url() {
-            crate::ui_base::clipboard::copy_to_clipboard(url, cx);
+            forge_ui_base::copy_to_clipboard(url, cx);
         }
     }
 
@@ -139,11 +139,11 @@ impl ServerConsoleView {
         let Some(handle) = self.services.server.clone() else {
             return;
         };
-        async_bridge::report_failure(
+        forge_ui_base::report_failure(
             &self.services.rt_handle,
             async move {
                 let root = handle.overlay_root().await;
-                async_bridge::open_path((*root).clone()).await
+                forge_ui_base::open_path((*root).clone()).await
             },
             ErrorSink::Toast,
             tr!("server_open_overlay_folder_failed"),
@@ -155,7 +155,7 @@ impl ServerConsoleView {
         let Some(handle) = self.services.server.clone() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 let root = handle.overlay_root().await;

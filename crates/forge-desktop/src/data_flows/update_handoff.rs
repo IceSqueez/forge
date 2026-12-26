@@ -14,7 +14,7 @@ use tokio::time::Instant;
 
 use crate::data_flows::maintenance_failure::update_failure;
 use crate::data_flows::update_check::CURRENT_VERSION;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 const HANDOFF_PREPARE_BUDGET: Duration = Duration::from_secs(30);
 

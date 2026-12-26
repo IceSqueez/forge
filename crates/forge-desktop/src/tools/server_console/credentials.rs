@@ -1,13 +1,12 @@
 use super::{BindState, CONTROL_GLYPH, LINK_GLYPH, ServerConsoleView, caption};
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::server_bearer;
 use crate::tools::server_failure::server_failure;
-use crate::ui_base::async_bridge;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
     KeyActivated, Radius, Spacing, card, design_rems, icon, radius, spacing, tooltip_builder, tr,
 };
 use forge_types::Secret;
+use forge_ui_base::RepoFailure;
 use gpui::{AnyElement, App, ClickEvent, Context, Div, Rems, div, prelude::*, px};
 
 const CREDENTIAL_COLUMN_MIN_W: Rems = design_rems(260.0);
@@ -39,15 +38,12 @@ impl ServerConsoleView {
 
     fn copy_bind_address(&mut self, cx: &mut Context<Self>) {
         if let Some(address) = self.lifecycle.bind_address {
-            crate::ui_base::clipboard::copy_to_clipboard(address.to_string(), cx);
+            forge_ui_base::copy_to_clipboard(address.to_string(), cx);
         }
     }
 
     fn copy_token(&mut self, cx: &mut Context<Self>) {
-        crate::ui_base::clipboard::copy_to_clipboard(
-            self.secrets.bearer_token.expose().to_owned(),
-            cx,
-        );
+        forge_ui_base::copy_to_clipboard(self.secrets.bearer_token.expose().to_owned(), cx);
     }
 
     pub(super) fn request_regenerate(&mut self, cx: &mut Context<Self>) {
@@ -70,7 +66,7 @@ impl ServerConsoleView {
         let Some(handle) = self.services.server.clone() else {
             return;
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move {
                 handle

@@ -18,8 +18,7 @@ use crate::data_flows::pack_import_modal::{
 };
 use crate::data_flows::pack_services::PackServices;
 use crate::data_flows::restore_problem::RestoreProblem;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
+use forge_ui_base::RepoFailure;
 
 const PACK_TOAST_DURATION: Duration = Duration::from_secs(10);
 const DISCARD_CONTEXT: &str = "staged pack discard";
@@ -137,7 +136,7 @@ impl PackImportFlow {
         self.step = PackImportStep::Planning;
         let services = self.services.clone();
         let data_dir = self.data_dir.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move { stage_and_plan(services, bundle, data_dir).await },
             |this, result, cx| this.planned(result.map_err(PlanFailure::into_failure), cx),
@@ -191,7 +190,7 @@ impl PackImportFlow {
         preview.modal.update(cx, |modal, cx| modal.begin_apply(cx));
         let services = self.services.clone();
         let data_dir = self.data_dir.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.services.rt_handle,
             async move { apply_staged(services, data_dir, staged, plan).await },
             |this, result, cx| this.applied(result, cx),
@@ -255,7 +254,7 @@ impl PackImportFlow {
     }
 
     fn discard(&self, staged: StagedPack) {
-        async_bridge::detached(
+        forge_ui_base::detached(
             &self.services.rt_handle,
             DISCARD_CONTEXT,
             discard_staged_pack(staged),

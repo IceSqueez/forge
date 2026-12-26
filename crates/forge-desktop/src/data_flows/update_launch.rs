@@ -37,7 +37,7 @@ pub(crate) fn decide_start(
         LaunchRole::Candidate => StartDecision::Boot {
             deferred_error: None,
         },
-        LaunchRole::Regular => regular_start(&crate::ui_base::app_paths::app_paths().data_dir()),
+        LaunchRole::Regular => regular_start(&forge_ui_base::app_paths().data_dir()),
     }
 }
 

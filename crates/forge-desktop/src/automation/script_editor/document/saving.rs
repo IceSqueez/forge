@@ -1,11 +1,10 @@
 use super::super::console::{LogTag, push_line};
 use super::{ScriptDocument, ScriptDocumentEvent};
 use crate::automation::script_failure::script_catalog_failure;
-use crate::shared::repo_failure::RepoFailure;
-use crate::ui_base::async_bridge;
 use forge_components::tr;
 use forge_script::{format_script, validate_syntax};
 use forge_storage::{ScriptRecord, ScriptRepo};
+use forge_ui_base::RepoFailure;
 use gpui::Context;
 use std::sync::Arc;
 use time::OffsetDateTime;
@@ -32,7 +31,7 @@ impl ScriptDocument {
         let registry = Arc::clone(&self.deps.script_catalog);
         let bus = Arc::clone(&self.deps.bus);
         self.saving = true;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             async move {
                 let candidate = record.body.clone();

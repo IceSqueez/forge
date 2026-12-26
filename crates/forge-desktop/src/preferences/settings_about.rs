@@ -14,9 +14,8 @@ use tokio::runtime::Handle;
 use crate::data_flows::problem_report::{ProblemReport, ReportSubject};
 use crate::data_flows::window_facts::read_window_facts;
 use crate::preferences::about_system_text::shown_value;
-use crate::ui_base::async_bridge;
-use crate::ui_base::clipboard::copy_to_clipboard;
 use forge_diagnostics::{HostFacts, InfoField, SystemInfo, WindowFacts};
+use forge_ui_base::copy_to_clipboard;
 
 enum AboutState {
     NotStarted,
@@ -55,7 +54,7 @@ impl SettingsAboutView {
 
     pub(crate) fn begin_collection(&mut self, cx: &mut Context<Self>) {
         if matches!(self.state, AboutState::NotStarted) {
-            async_bridge::attach_to_window(
+            forge_ui_base::attach_to_window(
                 |this: &mut Self, window, cx| this.start_collection(window, cx),
                 cx,
             );
@@ -69,7 +68,7 @@ impl SettingsAboutView {
         self.state = AboutState::Collecting;
         let window_facts = read_window_facts(window, cx);
         let settings = self.backend.settings_repo();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 match read_setting(settings.as_ref(), &core_settings::AUDIO_OUTPUT_DEVICE_ID).await
@@ -94,8 +93,8 @@ impl SettingsAboutView {
         speech_preference: Option<OutputDevice>,
         cx: &mut Context<Self>,
     ) {
-        let data_dir = crate::ui_base::app_paths::app_paths().data_dir();
-        async_bridge::run_blocking(
+        let data_dir = forge_ui_base::app_paths().data_dir();
+        forge_ui_base::run_blocking(
             &self.rt_handle,
             move || HostFacts::collect(&data_dir, speech_preference),
             move |this, host, cx| this.finish_collection(window_facts, host, cx),

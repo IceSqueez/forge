@@ -13,7 +13,6 @@ use crate::data_flows::backup_passphrase_modal::{
     BackupPassphraseEvent, BackupPassphraseModal, PassphrasePurpose,
 };
 use crate::data_flows::backup_schedule::{KeyFailure, KeyWork, outdated_schedule_key, store_key};
-use crate::ui_base::async_bridge;
 
 pub(crate) struct ScheduleKeyRenewed(pub(crate) ScheduleKey);
 
@@ -79,7 +78,7 @@ impl ScheduleKeyRenewal {
     }
 
     fn look_for_outdated_key(&mut self, cx: &mut Context<Self>) {
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             outdated_schedule_key(Arc::clone(&self.settings)),
             |this, found, cx| match found {
@@ -181,7 +180,7 @@ impl ScheduleKeyRenewal {
         let settings = Arc::clone(&self.settings);
         let service = self.service.clone();
         let work = KeyWork::Renew { key, current };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let key = tokio::task::spawn_blocking(move || work.run())

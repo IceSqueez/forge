@@ -155,8 +155,7 @@ pub(crate) async fn run_update_check(
     flow: &Entity<UpdateFlow>,
     origin: DownloadOrigin,
 ) -> CheckResult {
-    let reply =
-        crate::ui_base::async_bridge::on_runtime(rt_handle, async move { probe(backend).await });
+    let reply = forge_ui_base::on_runtime(rt_handle, async move { probe(backend).await });
     let Ok(probe) = reply.await else {
         return CheckResult::Failed;
     };

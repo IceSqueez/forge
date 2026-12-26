@@ -11,8 +11,7 @@ use tokio::runtime::Handle;
 use crate::data_flows::scheduled_backup_notices::BackupFailureNoticePreference;
 use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::ui_base::async_bridge;
-use crate::ui_base::navigation::SettingsSection;
+use forge_ui_base::SettingsSection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NotificationToggle {
@@ -223,7 +222,7 @@ impl SettingsNotificationsView {
         self.writing.push(setting);
         let repo = Arc::clone(&self.settings);
         let declaration = setting.declaration();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { write_setting(repo.as_ref(), declaration, &value).await },
             move |this, result, cx| this.finish_write(setting, value, result, cx),

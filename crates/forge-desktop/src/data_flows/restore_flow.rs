@@ -15,7 +15,7 @@ use crate::data_flows::restore_close::RestoreClose;
 use crate::data_flows::restore_confirm::{ConfirmCard, ConfirmFacts};
 use crate::data_flows::restore_passphrase_modal::{RestorePassphraseEvent, RestorePassphraseModal};
 use crate::data_flows::restore_problem::RestoreProblem;
-use crate::ui_base::async_bridge::{self, DialogFilter};
+use forge_ui_base::DialogFilter;
 
 pub(crate) const LEGACY_ARCHIVE_DIALOG_EXTENSION: &str = "gz";
 
@@ -82,9 +82,9 @@ impl RestoreFlow {
             name: tr!("restore_dialog_filter"),
             extensions: vec![BUNDLE_EXTENSION, LEGACY_ARCHIVE_DIALOG_EXTENSION],
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
-            async_bridge::pick_file_in(Some(filter), backups_dir(&self.data_dir)),
+            forge_ui_base::pick_file_in(Some(filter), backups_dir(&self.data_dir)),
             |this, result, cx| this.picked(result, cx),
             cx,
         );
@@ -111,7 +111,7 @@ impl RestoreFlow {
     fn read(&mut self, bundle: PathBuf, cx: &mut Context<Self>) {
         self.step = RestoreStep::Reading;
         let path = bundle.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 read_bundle_summary(path)
@@ -173,7 +173,7 @@ impl RestoreFlow {
             passphrase,
             database_schema: Arc::clone(&self.database_schema),
         };
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 stage_full_restore(request)
@@ -230,7 +230,7 @@ impl RestoreFlow {
         step.problem = None;
         let staged = step.staged.clone();
         let data_dir = self.data_dir.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 record_pending_restore(&data_dir, &staged, activity)

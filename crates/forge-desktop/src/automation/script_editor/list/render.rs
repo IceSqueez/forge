@@ -1,7 +1,5 @@
 use super::super::GLYPH_ACTION;
 use super::{ScriptEntry, ScriptList, ScriptListEvent};
-use crate::shared::load_notice::{LoadNotice, NoticeWidth, load_notice};
-use crate::ui_base::navigable_list::{ListStep, NavigableList, navigable_list};
 use forge_components::RevealsFocusIn;
 use forge_components::design_rems;
 use forge_components::rems_from_design_px;
@@ -11,6 +9,8 @@ use forge_components::{
     menu_divider, menu_item, radius, scaled, spacing, status_dot, tr, with_alpha,
 };
 use forge_types::ScriptId;
+use forge_ui_base::{ListStep, NavigableList, navigable_list};
+use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};
 use gpui::Rems;
 use gpui::prelude::*;
 use gpui::{

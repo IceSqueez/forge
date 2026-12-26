@@ -5,7 +5,7 @@ use gpui::Context;
 use super::ban_group::UnbanState;
 use super::{BannedPanel, BannedPanelEvent, UNBAN_RELIST_SUPPRESSION};
 use crate::audience::chat::viewer_actions::ViewerAction;
-use crate::shared::repo_failure::RepoFailure;
+use forge_ui_base::RepoFailure;
 
 impl BannedPanel {
     pub(super) fn unban(
@@ -32,7 +32,7 @@ impl BannedPanel {
         let engine = self.action_engine.clone();
         let builtin_id = target.builtin_id();
         let label = target.label(&ViewerAction::Unban);
-        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
             crate::run_kit::quick_step::run_quick_step(
                 engine,
                 step,

@@ -1,8 +1,8 @@
 use forge_types::IntegrationId;
 
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-use crate::ui_base::navigation::Screen;
 use forge_integration_lifecycle::LifecycleState;
+use forge_ui_base::Screen;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DetailRoute {

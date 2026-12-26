@@ -1,9 +1,9 @@
 use super::{QueueListing, QueueRow, SERIAL_CONCURRENCY};
 use crate::run_kit::engine_failure::engine_failure;
-use crate::shared::repo_failure::RepoFailure;
 use forge_components::tr;
 use forge_engine::{QueueApplyError, QueueMode, QueueSchedulerHandle};
 use forge_storage::{ActionRepo, QueueRepo};
+use forge_ui_base::RepoFailure;
 use std::sync::Arc;
 
 pub(super) async fn load_queues(

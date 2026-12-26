@@ -22,9 +22,9 @@ use super::property_panel::{
 };
 use crate::form_kit::config_form::ConfigField;
 use crate::form_kit::option_labels::shared_option_label;
-use crate::shared::repo_failure::RepoFailure;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
-use crate::ui_base::async_bridge::{self, BridgeFlow};
+use forge_ui_base::BridgeFlow;
+use forge_ui_base::RepoFailure;
 
 const VALUE_GAP: Pixels = px(2.0);
 const NOTHING_SHOWN: &str = "-";
@@ -133,7 +133,7 @@ impl OverlayPropertyPanel {
         self.localize_platform_placeholder(cx);
         let bus = Arc::clone(&source.bus);
         self.latest._changes = Some(cx.spawn(async move |this, cx| {
-            async_bridge::drain_events(&bus, cx, |events, cx| {
+            forge_ui_base::drain_events(&bus, cx, |events, cx| {
                 let slots = changed_slots(events);
                 if slots.is_empty() {
                     return BridgeFlow::Continue;
@@ -179,9 +179,9 @@ impl OverlayPropertyPanel {
         let epoch = self.latest.read_epoch;
         let kind_id = self.base.kind_id().to_owned();
         let stored = self.pending_config(cx);
-        let language = crate::ui_base::presentation::active_names_language(cx);
+        let language = forge_ui_base::active_names_language(cx);
 
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 let value = source.values.latest(&binding.slot, binding.scope());
@@ -249,7 +249,7 @@ impl OverlayPropertyPanel {
             return;
         };
         self.latest.reset = ResetStage::Resetting;
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 source

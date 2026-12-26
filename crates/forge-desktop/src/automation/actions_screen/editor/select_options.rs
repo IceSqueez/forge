@@ -3,7 +3,6 @@ use crate::form_kit::config_form::dependent_options_key;
 use crate::form_kit::donation_provider_choices::donation_provider_options;
 use crate::form_kit::engine_voice_choices::engine_voice_options;
 use crate::form_kit::option_choices::ChoiceOption;
-use crate::ui_base::async_bridge;
 use forge_components::tr;
 use forge_host::integration_catalog::declaration_of;
 use forge_overlay::clip_reference;
@@ -302,7 +301,7 @@ impl ActionEditor {
             speak: self.deps.speak.clone(),
         };
         let ticket = self.choices.select_options_gen.next();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.deps.rt_handle,
             sources.fetch(),
             move |this, fetch, cx| {

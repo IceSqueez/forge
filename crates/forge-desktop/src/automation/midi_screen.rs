@@ -11,9 +11,6 @@ pub(crate) use self::mapping_store::MIDI_KNOWN_DEVICES;
 use crate::automation::midi_mapping_modal::MidiMappingModal;
 use crate::automation::midi_signal::MidiSignal;
 use crate::integration_presence::hub_crumb::hub_crumb;
-use crate::ui_base::async_bridge::{Loadable, SnapshotWriter};
-use crate::ui_base::navigable_list::ListCursor;
-use crate::ui_base::navigation::NavRequested;
 use forge_bus::EventBus;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
@@ -24,6 +21,9 @@ use forge_integration_lifecycle::IntegrationSlot;
 use forge_midi::{MidiClient, MidiMonitorEvent, SwitchableMidiSink};
 use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};
 use forge_types::{ActionId, TriggerInstanceId};
+use forge_ui_base::ListCursor;
+use forge_ui_base::NavRequested;
+use forge_ui_base::{Loadable, SnapshotWriter};
 use gpui::{
     Context, Entity, EventEmitter, Pixels, Point, Subscription, Task, Window, div, prelude::*, px,
 };

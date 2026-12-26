@@ -16,7 +16,6 @@ use super::footer::{FOOTER_FS, FOOTER_PAD_X, FOOTER_PAD_Y, FooterEvent, Soundboa
 use super::pad::LOOP_ICON;
 use super::pads::{PadsEvent, SoundClip, SoundboardPads};
 use crate::form_kit::clip_messages::{failure_message, refusal_message};
-use crate::ui_base::async_bridge;
 
 const ADOPT_SUMMARY_SEPARATOR: &str = " · ";
 
@@ -49,7 +48,7 @@ impl SoundboardPads {
     fn read_refusal(&mut self, clip_id: ClipId, cx: &mut Context<Self>) {
         self.refusal_reads.insert(clip_id);
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 let clip = library.get(clip_id).await?;
@@ -80,7 +79,7 @@ impl SoundboardPads {
     pub(super) fn refresh_availability(&self, clips: Vec<StoredClip>, cx: &mut Context<Self>) {
         let ticket = self.availability_gen.next();
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move { library.availability_of(&clips).await },
             move |this, states, cx| {
@@ -97,7 +96,7 @@ impl SoundboardPads {
     pub(super) fn reload_availability(&self, cx: &mut Context<Self>) {
         let ticket = self.availability_gen.next();
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 let clips = library.list().await?;
@@ -141,7 +140,7 @@ impl SoundboardFooter {
         cx.notify();
 
         let library = Arc::clone(&self.handles.library);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.handles.rt_handle,
             async move {
                 let clips: Vec<StoredClip> = library

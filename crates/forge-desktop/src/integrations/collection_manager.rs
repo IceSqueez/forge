@@ -20,11 +20,10 @@ use tokio::runtime::Handle;
 use crate::integrations::collection_form::{CollectionForm, CollectionFormEvent};
 use crate::integrations::collection_list::{CollectionList, CollectionListEvent, ListLoad};
 use crate::integrations::collection_text::collection_failure_message;
-use crate::shared::repo_failure::RepoFailure;
-use crate::shared::user_text::resolve_message;
-use crate::shared::user_text::user_text_string;
-use crate::ui_base::async_bridge;
 use forge_components::PushToast;
+use forge_ui_base::RepoFailure;
+use forge_ui_base::resolve_message;
+use forge_ui_base::user_text_string;
 
 const MANAGER_WIDTH: Rems = design_rems(560.0);
 const BODY_MAX_HEIGHT: Rems = design_rems(440.0);
@@ -104,7 +103,7 @@ impl CollectionManager {
         self.list.update(cx, |list, cx| list.begin_loading(cx));
         let capability = Arc::clone(&self.capability);
         let collection = self.metadata.id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { capability.list(&collection).await },
             move |this, result, cx| this.apply_listing(ticket, result, cx),
@@ -204,7 +203,7 @@ impl CollectionManager {
         let capability = Arc::clone(&self.capability);
         let collection = self.metadata.id.clone();
         let target = item.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 capability
@@ -280,7 +279,7 @@ impl CollectionManager {
         form.update(cx, |form, cx| form.set_submitting(true, cx));
         let capability = Arc::clone(&self.capability);
         let collection = self.metadata.id.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move {
                 match editing {
@@ -348,7 +347,7 @@ impl CollectionManager {
         let capability = Arc::clone(&self.capability);
         let collection = self.metadata.id.clone();
         let target = item.clone();
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &self.rt_handle,
             async move { capability.delete(&collection, &target).await },
             move |this, result, cx| this.apply_delete(&item, result, cx),

@@ -19,7 +19,7 @@ use super::log_export::body_export_text;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage};
 use crate::audience::chat_viewer_messages::{ViewerMessages, stored_author};
-use crate::shared::integration_names::platform_display_name;
+use forge_ui_base::platform_display_name;
 
 const HISTORY_PAGE_SIZE: usize = 100;
 const HISTORY_PREFETCH_ROWS: usize = 25;
@@ -186,7 +186,7 @@ impl ViewerHistory {
         cx: &mut Context<Self>,
     ) {
         let repo = Arc::clone(&self.repo);
-        let reply = crate::ui_base::async_bridge::on_runtime(&self.rt_handle, async move {
+        let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
             repo.author_page(&query, older_than, HISTORY_PAGE_SIZE)
                 .await
         });

@@ -1,11 +1,11 @@
 use super::state::BuiltinPorts;
 use super::{IntegrationDetail, VIEWER_DELTA_WINDOW_MINUTES};
-use crate::ui_base::window_presence::PresenceGate;
 use forge_events::ConnectionState;
 use forge_platform_core::{
     BuiltinHealth, CollectionRevisions, HealthDelta, HealthMetricId, HealthText, HealthValue,
     RevisionWait,
 };
+use forge_ui_base::PresenceGate;
 use futures_util::{Stream, StreamExt as _, stream};
 use gpui::{Context, Task};
 use std::sync::Arc;

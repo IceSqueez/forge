@@ -337,7 +337,7 @@ mod tests {
     use forge_storage::test_support::MemoryCredentials;
 
     use forge_events::Event;
-    use forge_events::{PlatformConnectionChanged, TypedEvent};
+    use forge_events::{FailedDelivery, PlatformConnectionChanged, TypedEvent};
 
     use time::OffsetDateTime;
 
@@ -409,14 +409,117 @@ mod tests {
         assert_eq!(platform().connection_state(), ConnectionState::Disconnected);
     }
 
+    fn send_message_step_of(p: &YouTubePlatform) -> crate::sub_actions::SendMessageRunner {
+        crate::sub_actions::SendMessageRunner::new(Arc::new(YouTubeSendChat::new(
+            p.api.clone(),
+            token_source(Arc::clone(&p.credentials_manager)).source(),
+            p.live_chat_id.clone(),
+        )))
+    }
+
+    async fn run_send_message_step(
+        p: &YouTubePlatform,
+    ) -> (forge_types::SubActionOutcome, Vec<Event>) {
+        use forge_registry::{RunContext, SubActionRunner};
+
+        let config = std::collections::BTreeMap::from([(
+            "message".to_owned(),
+            forge_types::Variant::String("hello".to_owned()),
+        )]);
+        let stack = forge_types::ArgStack::new();
+        let publisher = forge_events::test_support::CapturingPublisher::default();
+        let (telemetry, _) = send_message_step_of(p)
+            .execute(
+                &config,
+                &RunContext::leaf(&stack, 0, forge_types::EventId::new(), &publisher),
+            )
+            .await;
+        (telemetry.outcome, publisher.events())
+    }
+
+    fn step_send_result(events: &[Event]) -> Option<Result<Option<String>, FailedDelivery>> {
+        events.iter().find_map(|event| {
+            forge_events::ChatSent::from_event(event)
+                .map(|sent| Ok(sent.message_id))
+                .or_else(|| {
+                    forge_events::ChatSendFailed::from_event(event)
+                        .map(|failed| Err(failed.delivery))
+                })
+        })
+    }
+
     #[tokio::test]
-    async fn send_message_without_credentials_requires_reauth() {
+    async fn a_signed_out_send_requires_reauth_on_the_platform_and_the_step_alike() {
         let p = signed_out_platform();
-        let err = p.send_message("chan", "hello").await.unwrap_err();
+
+        let routed = p.send_message("chan", "hello").await.unwrap_err();
+        let (stepped, _) = run_send_message_step(&p).await;
+
         assert!(
-            matches!(&err, PlatformError::ReauthRequired { platform } if platform == "youtube"),
-            "expected ReauthRequired {{ platform: youtube }}, got {err:?}"
+            matches!(&routed, PlatformError::ReauthRequired { platform } if platform == "youtube"),
+            "{routed:?}"
         );
+        assert_eq!(
+            stepped,
+            forge_types::SubActionOutcome::Failed(
+                crate::vocabulary::messages::reauth_required().into()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_send_message_step_and_a_routed_send_classify_the_same_answer_alike() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let status = |code: reqwest::StatusCode| ResponseTemplate::new(code.as_u16());
+        let refusal = |reason: &str| {
+            status(reqwest::StatusCode::FORBIDDEN).set_body_json(serde_json::json!({
+                "error": { "errors": [{ "reason": reason }] }
+            }))
+        };
+        for (label, answer) in [
+            (
+                "sent with an id",
+                status(reqwest::StatusCode::OK).set_body_json(serde_json::json!({ "id": "yt-1" })),
+            ),
+            (
+                "sent without a body",
+                status(reqwest::StatusCode::NO_CONTENT),
+            ),
+            ("unauthorized", status(reqwest::StatusCode::UNAUTHORIZED)),
+            ("not found", status(reqwest::StatusCode::NOT_FOUND)),
+            ("quota refusal", refusal("quotaExceeded")),
+            ("missing scope", refusal("insufficientPermissions")),
+            (
+                "server error",
+                status(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/liveChat/messages"))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+            let p = platform_with(
+                MemoryCredentials::holding(
+                    crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
+                    &stored_credentials(),
+                ),
+                crate::endpoints_test_support::data_api_at(&server.uri()),
+            );
+            p.live_chat_id.set(Some("lc-test".to_owned()));
+
+            let routed = p
+                .send_message("chan", "hello")
+                .await
+                .map(|sent| sent.message_id)
+                .map_err(|error| error.failed_delivery());
+            let (_, events) = run_send_message_step(&p).await;
+
+            assert_eq!(Some(routed), step_send_result(&events), "{label}");
+        }
     }
 
     #[tokio::test]

@@ -83,17 +83,14 @@ mod tests {
     use forge_types::PlatformId;
     use forge_types::Variant;
 
-    use std::sync::Arc;
-
     use forge_speak_queue::SpeakEvent;
-    use forge_speech_dispatch::{SpeakDispatcher, SpeechOrigin, SpeechRequest};
+    use forge_speech_dispatch::{SpeechOrigin, SpeechRequest};
     use forge_speech_types::{AliasId, AliasState, EngineId, VoiceAlias, VoiceId};
     use forge_types::ArgStack;
 
     use super::{ViewerAction, ViewerTarget};
     use crate::chat_author::AuthorKey;
-    use crate::test_support::{spawn_speak_queue, within_hang_guard};
-    use forge_host::test_support::SpeakBridge;
+    use crate::test_support::{spawn_speak_queue, speak_dispatcher_over, within_hang_guard};
 
     const ONE_WEEK_SECONDS: i64 = 604_800;
     const TWO_WEEKS_SECONDS: i64 = 1_209_600;
@@ -435,7 +432,7 @@ mod tests {
                 rate_multiplier: None,
                 state: AliasState::Blocked,
             }]);
-            let bridge = SpeakBridge::new(Arc::new(speak));
+            let dispatcher = speak_dispatcher_over(speak);
             let args = [
                 ("user_platform", ingest_platform),
                 ("user_id", ingest_id),
@@ -446,16 +443,14 @@ mod tests {
                 stack.set(name.to_owned(), text(value))
             });
 
-            SpeakDispatcher::speak(
-                &bridge,
-                SpeechRequest::chosen_voice(
+            dispatcher
+                .speak(SpeechRequest::chosen_voice(
                     "hello chat".to_owned(),
                     None,
                     SpeechOrigin::from_args(&args, None),
-                ),
-            )
-            .await
-            .expect("dispatch");
+                ))
+                .await
+                .expect("dispatch");
 
             assert!(
                 matches!(

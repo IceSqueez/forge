@@ -5,9 +5,9 @@ pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
 pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
     NeutralOverlaySamples, NoOverlayPages, ReadFault, RecordingSink, SETTINGS_READ_FAILED,
-    SETTINGS_WRITE_FAILED, SettingWrite, StubOverlays, TestBackend, alive_tasks, overlay_named,
-    paused_runtime, pump, pump_until, runtime, stopped_handle, test_backend, within_hang_guard,
-    writes_to,
+    SETTINGS_WRITE_FAILED, SettingWrite, StubOverlays, TestBackend, alive_tasks,
+    audio_router_playing_on, overlay_named, paused_runtime, pump, pump_until, runtime,
+    stopped_handle, test_backend, within_hang_guard, writes_to,
 };
 pub(crate) use forge_ui_base::test_support::{
     FORMAT_ISOLATES, error_toasts, install_presentation, quiet_bus, settle_paused_runtime_work,

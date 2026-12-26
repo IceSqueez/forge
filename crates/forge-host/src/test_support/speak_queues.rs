@@ -28,6 +28,12 @@ fn neutral_queue_deps(
     }
 }
 
+pub fn speak_dispatcher_over(
+    handle: forge_speak_queue::SpeakQueueHandle,
+) -> Arc<dyn forge_speech_dispatch::SpeakDispatcher> {
+    Arc::new(crate::speak_bridge::SpeakBridge::new(Arc::new(handle)))
+}
+
 pub fn spawn_speak_queue(
     aliases: Vec<forge_speech_types::VoiceAlias>,
 ) -> (

@@ -127,18 +127,12 @@ mod tests {
 
     use async_trait::async_trait;
     use forge_audio::AudioRoute;
-    use forge_audio::CpalSinkFactory;
     use forge_bus::EventBus;
     use forge_overlay::kinds::alert::KIND_ID as ALERT_KIND;
     use forge_overlay::kinds::blank::KIND_ID as BLANK_KIND;
     use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
     use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers};
-    use forge_soundboard::NullAudioEventSink;
-    use forge_soundboard::{ClipLibrary, SoundboardSettingsHandle};
-    use forge_storage::MockSoundboardClipsRepo;
-    use forge_storage::{
-        MockMediaRepo, OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo, StorageError,
-    };
+    use forge_storage::{OverlayConfig, OverlayDefinition, OverlayId, OverlayRepo, StorageError};
     use forge_types::OverlayCredential;
     use tokio::sync::Notify;
     use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -146,7 +140,7 @@ mod tests {
     use super::*;
     use crate::audio_routing::routes::{AudioDomain, RouteFallback, set_destination, set_route};
     use crate::test_support::{
-        RecordingSink, TestBackend, overlay_named, stopped_server_handle,
+        RecordingSink, TestBackend, audio_router_playing_on, overlay_named, stopped_server_handle,
         test_backend_with_overlays, tone,
     };
     use forge_bus::NullEventLogRepo;
@@ -332,26 +326,12 @@ mod tests {
             });
 
             let local = RecordingSink::new();
-            let player = SoundboardPlayer::with_settings(
-                Arc::new(CpalSinkFactory),
-                Arc::new(NullAudioEventSink),
-                Arc::new(ClipLibrary::new(
-                    Arc::new(MockSoundboardClipsRepo::new()),
-                    Arc::new(MockMediaRepo::new()),
-                    Arc::new(forge_events::test_support::NullPublisher),
-                )),
-                SoundboardSettingsHandle::new(Default::default()),
-                Arc::new(forge_storage::test_support::MemorySettings::new()),
-            );
-            let router = Arc::new(AudioRouter::new(AudioRouterParts {
-                backend: Arc::clone(&backend) as Arc<dyn DataProvider>,
-                server: Some(server),
-                overlays: service.clone(),
-                speech_sink: Arc::new(RoutedSink::new(Arc::clone(&local) as Arc<dyn AudioSink>)),
-                speech_output: Arc::clone(&local) as Arc<dyn AudioSink>,
-                soundboard_player: Arc::new(player),
-                speak: None,
-            }));
+            let router = Arc::new(audio_router_playing_on(
+                Arc::clone(&backend) as Arc<dyn DataProvider>,
+                Some(server),
+                service.clone(),
+                Arc::clone(&local) as Arc<dyn AudioSink>,
+            ));
 
             let rig = Self {
                 backend,

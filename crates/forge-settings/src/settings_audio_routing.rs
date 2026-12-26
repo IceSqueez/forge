@@ -757,13 +757,12 @@ mod tests {
     use forge_storage::{Language, MockOverlayRepo, StorageError};
 
     use forge_host::SPEECH_ROUTE;
-    use forge_host::test_support::{AudioRouterParts, RoutedSink};
-    use forge_soundboard::SoundboardPlayer;
 
     use super::*;
     use crate::test_support::install_language;
     use crate::test_support::{
-        NoOverlayPages, NullEventLogRepo, RecordingSink, StubOverlays, overlay_named, test_backend,
+        NoOverlayPages, NullEventLogRepo, RecordingSink, StubOverlays, audio_router_playing_on,
+        overlay_named, test_backend,
     };
 
     const CHOSEN: &str = "stage-audio";
@@ -1047,27 +1046,12 @@ mod tests {
                 speaker: None,
                 latest: None,
             });
-        let local = RecordingSink::new();
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(forge_audio::CpalSinkFactory),
-            Arc::new(forge_soundboard::NullAudioEventSink),
-            Arc::new(forge_soundboard::ClipLibrary::new(
-                Arc::new(forge_storage::MockSoundboardClipsRepo::new()),
-                Arc::new(forge_storage::MockMediaRepo::new()),
-                Arc::new(forge_events::test_support::NullPublisher),
-            )),
-            forge_soundboard::SoundboardSettingsHandle::new(Default::default()),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-        let router = Arc::new(AudioRouter::new(AudioRouterParts {
-            backend: Arc::clone(&backend) as Arc<dyn forge_storage::DataProvider>,
-            server: None,
-            overlays: overlay_service.clone(),
-            speech_sink: Arc::new(RoutedSink::new(Arc::clone(&local) as Arc<dyn AudioSink>)),
-            speech_output: local,
-            soundboard_player: Arc::new(player),
-            speak: None,
-        }));
+        let router = Arc::new(audio_router_playing_on(
+            Arc::clone(&backend) as Arc<dyn forge_storage::DataProvider>,
+            None,
+            overlay_service.clone(),
+            RecordingSink::new() as Arc<dyn AudioSink>,
+        ));
         let handle = rt.handle().clone();
         cx.new(|cx| {
             SettingsAudioRoutingView::new(

@@ -22,7 +22,7 @@ mod fixtures {
     pub(crate) use forge_bus::NullEventLogRepo;
     pub(crate) use forge_host::test_support::{
         StubActions, alive_tasks, pump, pump_until, runtime, sandboxed_provider, spawn_speak_queue,
-        stub_action_engine, stub_catalog, within_hang_guard,
+        speak_dispatcher_over, stub_action_engine, stub_catalog, within_hang_guard,
     };
     pub(crate) use forge_integration_lifecycle::test_support::start_failure;
     pub(crate) use forge_integration_presence::test_support::switch_lifecycle;

@@ -4,6 +4,7 @@
     reason = "test fixtures fail loudly by design"
 )]
 
+mod audio_routing;
 mod booted;
 mod engines;
 mod idle_supervisor;
@@ -59,6 +60,7 @@ pub use crate::integrations::LiveConnection;
 pub use crate::pending_revocation::{ParkedRevoker, PendingRevocations};
 pub use crate::platform_credentials::PlatformCredentialManagers;
 pub use crate::speak_bridge::SpeakBridge;
+pub use audio_routing::audio_router_playing_on;
 pub use booted::{
     ALL_INTEGRATIONS, BootedHost, RecordingSinkFactory, boot_host, fake_identities, guarded,
     on_app_runtime, open_store, runs_here_in_isolation, seed_integrations_and_server_off,
@@ -79,7 +81,7 @@ pub use schedules::{
 };
 pub use speak_queues::{
     LiveAliases, live_alias, spawn_speak_queue, spawn_speak_queue_listing,
-    spawn_speak_queue_never_listing, spawn_speak_queue_with_registry,
+    spawn_speak_queue_never_listing, spawn_speak_queue_with_registry, speak_dispatcher_over,
 };
 
 const SNAPSHOT_SCHEMA_VERSION: u32 = 0;

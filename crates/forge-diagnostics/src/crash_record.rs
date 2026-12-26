@@ -364,8 +364,8 @@ mod tests {
     const CAPTURED_BACKTRACE: &str = "   0: std::backtrace_rs::backtrace::libunwind::trace
              at /rustc/abc/library/std/src/../../backtrace/src/backtrace/libunwind.rs:116:5
    1: std::backtrace::Backtrace::force_capture
-   2: forge::crash_hook::record_first_crash
-   3: forge::crash_hook::install::{{closure}}
+   2: forge_diagnostics::crash_hook::record_first_crash
+   3: forge_diagnostics::crash_hook::install::{{closure}}
    4: <alloc::boxed::Box<dyn core::ops::function::Fn<(&std::panic::PanicHookInfo,)>+Output = ()> as core::ops::function::Fn<Args>>::call
    5: std::panicking::rust_panic_with_hook
    6: std::panicking::begin_panic_handler::{{closure}}

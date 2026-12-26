@@ -16,7 +16,7 @@ pub const MONOBANK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration 
         icon: "coin",
         monogram: "M",
         tile_mark: TileMark::Monogram,
-        tile_tint: IntegrationTint::TextSecondary,
+        accent: IntegrationTint::TextSecondary,
         hero_tint: IntegrationTint::TextSecondary,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -29,5 +29,6 @@ pub const MONOBANK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration 
         label: "monobank",
         dot_tint: IntegrationTint::TextSecondary,
     }),
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };

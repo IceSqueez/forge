@@ -23,7 +23,8 @@ pub use hub_card::{
 pub use hub_crumb::{core_category, hub_crumb};
 pub use integration_catalog::{
     CoreFeature, IntegrationLook, activity_key, catalog_text, chat_platform_of, connection_roster,
-    connection_strip_mark, core_features, disclaimer_of, identity_of, look_of, tint_color,
+    connection_strip_mark, core_features, detail_notice_of, identity_of, look_of, notice_summary,
+    notice_text, tint_color,
 };
 pub use integration_disabled::{DisabledLaunch, IntegrationDisabledView, disclaimer_line};
 pub use integration_failed::{IntegrationFailedView, LiveDetailRequested};

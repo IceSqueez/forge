@@ -2,10 +2,11 @@ use crate::platform_visuals::platform_color;
 use forge_components::{ForgePalette, Icon, tr};
 use forge_host::{declaration_of, declarations};
 use forge_platform_core::{
-    CatalogLabel, ConnectionStripMark, IntegrationCategory, IntegrationDisclaimer,
-    IntegrationIdentity, IntegrationTint, TileMark,
+    CatalogLabel, ConnectionStripMark, IntegrationCategory, IntegrationIdentity, IntegrationNotice,
+    IntegrationTint, NoticeSurface, TileMark,
 };
-use forge_types::{IntegrationId, PlatformId};
+use forge_types::{IntegrationId, MessageCode, MessageRef, PlatformId};
+use forge_ui_base::resolve_message;
 use gpui::Rgba;
 
 use crate::hub_card::HubTileGlyph;
@@ -120,7 +121,7 @@ pub fn look_of(id: &IntegrationId, palette: &ForgePalette) -> IntegrationLook {
         Some(identity) => IntegrationLook {
             letter: (identity.tile_mark == TileMark::Monogram).then_some(identity.monogram),
             glyph: Icon::from_name(identity.icon),
-            tint: tint_color(identity.tile_tint, palette),
+            tint: tint_color(identity.accent, palette),
         },
         None => IntegrationLook {
             letter: None,
@@ -130,8 +131,30 @@ pub fn look_of(id: &IntegrationId, palette: &ForgePalette) -> IntegrationLook {
     }
 }
 
-pub fn disclaimer_of(id: &IntegrationId) -> Option<IntegrationDisclaimer> {
-    declaration_of(id)?.disclaimer
+pub fn detail_notice_of(id: &IntegrationId) -> Option<IntegrationNotice> {
+    declaration_of(id)?
+        .notices_on(NoticeSurface::Detail)
+        .next()
+        .cloned()
+}
+
+pub fn notice_text(notice: &IntegrationNotice) -> String {
+    notice
+        .body
+        .iter()
+        .map(|segment| message_text(segment.text()))
+        .collect()
+}
+
+pub fn notice_summary(notice: &IntegrationNotice) -> String {
+    notice
+        .summary
+        .as_ref()
+        .map_or_else(|| notice_text(notice), message_text)
+}
+
+fn message_text(code: &MessageCode) -> String {
+    resolve_message(&MessageRef::from(code.clone())).primary
 }
 
 pub fn chat_platform_of(id: &IntegrationId) -> Option<PlatformId> {

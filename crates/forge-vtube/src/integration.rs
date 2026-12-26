@@ -18,7 +18,7 @@ pub const VTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "mood-tongue",
         monogram: "V",
         tile_mark: TileMark::Glyph,
-        tile_tint: IntegrationTint::Warning,
+        accent: IntegrationTint::Warning,
         hero_tint: IntegrationTint::Warning,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -31,5 +31,6 @@ pub const VTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "VTube",
         dot_tint: IntegrationTint::Warning,
     }),
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };

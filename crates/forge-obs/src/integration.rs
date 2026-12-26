@@ -18,7 +18,7 @@ pub const OBS_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "broadcast",
         monogram: "O",
         tile_mark: TileMark::Glyph,
-        tile_tint: IntegrationTint::Success,
+        accent: IntegrationTint::Success,
         hero_tint: IntegrationTint::Success,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -31,5 +31,6 @@ pub const OBS_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "OBS",
         dot_tint: IntegrationTint::Success,
     }),
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };

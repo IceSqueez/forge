@@ -18,7 +18,7 @@ pub const DISCORD_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "brand-discord",
         monogram: "D",
         tile_mark: TileMark::Glyph,
-        tile_tint: IntegrationTint::ThemeBrand,
+        accent: IntegrationTint::ThemeBrand,
         hero_tint: IntegrationTint::ThemeBrand,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -31,5 +31,6 @@ pub const DISCORD_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "Discord",
         dot_tint: IntegrationTint::ThemeBrand,
     }),
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };

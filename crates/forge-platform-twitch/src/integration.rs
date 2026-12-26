@@ -17,7 +17,7 @@ pub const TWITCH_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "broadcast",
         monogram: "T",
         tile_mark: TileMark::Monogram,
-        tile_tint: IntegrationTint::PlatformBrand(PlatformId::Twitch),
+        accent: IntegrationTint::PlatformBrand(PlatformId::Twitch),
         hero_tint: IntegrationTint::ThemeBrand,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -30,7 +30,8 @@ pub const TWITCH_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "Twitch",
         dot_tint: IntegrationTint::PlatformBrand(PlatformId::Twitch),
     }),
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };
 
 pub const TWITCH_CHAT_LIMITS: ChatLimits = ChatLimits {

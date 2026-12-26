@@ -15,7 +15,7 @@ pub const MIDI_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "piano",
         monogram: "M",
         tile_mark: TileMark::Glyph,
-        tile_tint: IntegrationTint::Info,
+        accent: IntegrationTint::Info,
         hero_tint: IntegrationTint::AccentTeal,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -25,5 +25,6 @@ pub const MIDI_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         trigger_tint: IntegrationTint::Danger,
     },
     connection_strip: None,
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };

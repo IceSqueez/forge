@@ -287,8 +287,6 @@ integration_core_tts_description = Voices, aliases, speak queue
 integration_core_soundboard_description = Clips from pads, hotkeys, actions
 integration_core_overlays_description = Browser sources for alerts and widgets
 integration_core_server_description = Local API for overlays and tools
-integration_kick_disclaimer_short = Chat via unofficial WebSocket - may break
-integration_kick_disclaimer = Chat is read through Kick's unofficial WebSocket and may break without notice.
 integration_activity_discord = { $count ->
     [one] { $count } webhook ready
    *[other] { $count } webhooks ready

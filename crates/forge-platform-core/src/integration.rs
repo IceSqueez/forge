@@ -1,4 +1,6 @@
-use forge_types::{IntegrationId, PlatformId};
+use forge_types::{IntegrationId, MessageCode, PlatformId};
+
+use crate::integration_notice::{IntegrationNotice, NoticeSurface};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IntegrationCategory {
@@ -113,14 +115,14 @@ pub struct IntegrationIdentity {
     pub icon: &'static str,
     pub monogram: &'static str,
     pub tile_mark: TileMark,
-    pub tile_tint: IntegrationTint,
+    pub accent: IntegrationTint,
     pub hero_tint: IntegrationTint,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IntegrationDisclaimer {
-    pub short_key: &'static str,
-    pub full_key: &'static str,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInTexts {
+    pub description: MessageCode,
+    pub credentials_missing: MessageCode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,7 +170,8 @@ pub struct IntegrationDeclaration {
     pub identity: IntegrationIdentity,
     pub catalog_group: IntegrationCatalogGroup,
     pub connection_strip: Option<ConnectionStripMark>,
-    pub disclaimer: Option<IntegrationDisclaimer>,
+    pub sign_in_texts: Option<SignInTexts>,
+    pub notices: &'static [IntegrationNotice],
 }
 
 impl IntegrationDeclaration {
@@ -177,6 +180,12 @@ impl IntegrationDeclaration {
             SignInRoute::ChatPlatform(platform) => Some(platform),
             SignInRoute::CredentialForm | SignInRoute::NotNeeded => None,
         }
+    }
+
+    pub fn notices_on(&self, surface: NoticeSurface) -> impl Iterator<Item = &IntegrationNotice> {
+        self.notices
+            .iter()
+            .filter(move |notice| notice.applies_to(surface))
     }
 }
 

@@ -289,8 +289,6 @@ integration_core_tts_description = Голоси, псевдоніми, черг�
 integration_core_soundboard_description = Кліпи з падів, гарячих клавіш, дій
 integration_core_overlays_description = Браузерні джерела для сповіщень і віджетів
 integration_core_server_description = Локальний API для оверлеїв та інструментів
-integration_kick_disclaimer_short = Чат через неофіційний WebSocket - може зламатися
-integration_kick_disclaimer = Чат читається через неофіційний WebSocket Kick і може перестати працювати без попередження.
 integration_activity_discord = { $count ->
     [one] { $count } вебхук готовий
     [few] { $count } вебхуки готові

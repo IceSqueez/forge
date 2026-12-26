@@ -16,7 +16,7 @@ pub const YOUTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "broadcast",
         monogram: "Y",
         tile_mark: TileMark::Monogram,
-        tile_tint: IntegrationTint::PlatformBrand(PlatformId::YouTube),
+        accent: IntegrationTint::PlatformBrand(PlatformId::YouTube),
         hero_tint: IntegrationTint::Danger,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -29,7 +29,8 @@ pub const YOUTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "YouTube",
         dot_tint: IntegrationTint::PlatformBrand(PlatformId::YouTube),
     }),
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };
 
 const MAX_CHAT_MESSAGE_CHARS: usize = 200;

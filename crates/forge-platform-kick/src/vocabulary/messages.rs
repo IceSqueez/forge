@@ -10,6 +10,10 @@ pub const ENDPOINT_SUMMARY: MessageCode =
 const USER_ID_BADGE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "user_id_badge");
 pub const KICK_COMMUNITY_NOTE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "community_note");
+pub(crate) const UNOFFICIAL_CHAT_NOTICE_SUMMARY: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "unofficial_chat_notice_summary");
+pub(crate) const UNOFFICIAL_CHAT_NOTICE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "unofficial_chat_notice");
 pub const STORED_SIGN_IN_UNREADABLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "stored_sign_in_unreadable");
 
@@ -130,6 +134,8 @@ pub const KICK_MESSAGES: MessageCatalog = MessageCatalog {
         labels::UPDATE_REWARD,
         labels::UPDATE_TITLE,
         KICK_COMMUNITY_NOTE,
+        UNOFFICIAL_CHAT_NOTICE_SUMMARY,
+        UNOFFICIAL_CHAT_NOTICE,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),

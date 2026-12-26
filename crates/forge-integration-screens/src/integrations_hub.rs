@@ -40,7 +40,9 @@ use forge_host::{declaration_of, declarations};
 use forge_integration_lifecycle::{IntegrationSupervisor, LifecycleState};
 use forge_integration_presence::LiveDetailRequested;
 use forge_integration_presence::{CardStatus, IntegrationLifecycle, is_desired_on};
-use forge_integration_presence::{CoreFeature, core_features, disclaimer_of, look_of, tint_color};
+use forge_integration_presence::{
+    CoreFeature, core_features, detail_notice_of, look_of, tint_color,
+};
 use forge_ui_base::Generation;
 use forge_ui_base::NavRequested;
 use forge_ui_base::Screen;
@@ -433,10 +435,9 @@ impl IntegrationsHubView {
 
         let switch = Self::card_switch(&id, on, palette, cx);
 
-        let disclaimer = disclaimer_of(&id);
-        let note = self.card_note(&id, &status, disclaimer.as_ref(), palette, cx);
-        let footer_retry =
-            Self::footer_retry(&id, &status, disclaimer.is_some(), palette, density, cx);
+        let notice = detail_notice_of(&id);
+        let note = self.card_note(&id, &status, notice.as_ref(), palette, cx);
+        let footer_retry = Self::footer_retry(&id, &status, notice.is_some(), palette, density, cx);
 
         let mut card = hub_card(
             ElementId::Name(format!("hub-card-{id}").into()),

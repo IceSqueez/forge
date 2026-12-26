@@ -1,9 +1,11 @@
 use forge_platform_core::{
     BanListScope, CatalogLabel, ChatLimits, ConnectionAffordance, ConnectionStripMark,
-    IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationDisclaimer,
-    IntegrationIdentity, IntegrationTint, SignInRoute, TileMark,
+    IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationIdentity,
+    IntegrationNotice, IntegrationTint, NoticeSegment, NoticeSurface, SignInRoute, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
+
+use crate::vocabulary::messages::{UNOFFICIAL_CHAT_NOTICE, UNOFFICIAL_CHAT_NOTICE_SUMMARY};
 
 pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     id: IntegrationId::from_static(crate::vocabulary::INTEGRATION_ID),
@@ -16,7 +18,7 @@ pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "broadcast",
         monogram: "K",
         tile_mark: TileMark::Monogram,
-        tile_tint: IntegrationTint::PlatformBrand(PlatformId::Kick),
+        accent: IntegrationTint::PlatformBrand(PlatformId::Kick),
         hero_tint: IntegrationTint::Info,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -29,10 +31,13 @@ pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "Kick",
         dot_tint: IntegrationTint::PlatformBrand(PlatformId::Kick),
     }),
-    disclaimer: Some(IntegrationDisclaimer {
-        short_key: "integration_kick_disclaimer_short",
-        full_key: "integration_kick_disclaimer",
-    }),
+    sign_in_texts: None,
+    notices: &[IntegrationNotice {
+        surfaces: &[NoticeSurface::Detail],
+        headline: None,
+        summary: Some(UNOFFICIAL_CHAT_NOTICE_SUMMARY),
+        body: &[NoticeSegment::Text(UNOFFICIAL_CHAT_NOTICE)],
+    }],
 };
 
 const MAX_CHAT_MESSAGE_CHARS: usize = 500;

@@ -16,7 +16,7 @@ pub const DONATELLO_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration
         icon: "coin",
         monogram: "D",
         tile_mark: TileMark::Monogram,
-        tile_tint: IntegrationTint::AccentPinkLight,
+        accent: IntegrationTint::AccentPinkLight,
         hero_tint: IntegrationTint::AccentPinkLight,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -29,5 +29,6 @@ pub const DONATELLO_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration
         label: "Donatello",
         dot_tint: IntegrationTint::AccentPinkLight,
     }),
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };

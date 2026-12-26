@@ -1,11 +1,11 @@
 use super::IntegrationsHubView;
 use forge_components::{Density, ForgePalette, Icon, toggle, tr};
 use forge_integration_presence::CardStatus;
-use forge_integration_presence::activity_key;
 use forge_integration_presence::{
     CompactTone, HubNote, compact_button, hub_note, keeping_card_click,
 };
-use forge_platform_core::{IntegrationDeclaration, IntegrationDisclaimer};
+use forge_integration_presence::{activity_key, notice_summary, notice_text};
+use forge_platform_core::{IntegrationDeclaration, IntegrationNotice};
 use forge_types::IntegrationId;
 use forge_ui_base::Screen;
 use forge_ui_base::resolve_message;
@@ -33,11 +33,11 @@ impl IntegrationsHubView {
         &self,
         id: &IntegrationId,
         status: &CardStatus,
-        disclaimer: Option<&IntegrationDisclaimer>,
+        notice: Option<&IntegrationNotice>,
         palette: &ForgePalette,
         cx: &mut Context<Self>,
     ) -> Option<HubNote> {
-        match (status, disclaimer) {
+        match (status, notice) {
             (CardStatus::Failed(error), None) => Some(
                 hub_note(
                     Icon::AlertCircle,
@@ -53,13 +53,9 @@ impl IntegrationsHubView {
                 hub_note(Icon::AlertTriangle, palette.warning, text.primary.clone())
                     .tooltip(text.inline())
             }),
-            (_, Some(disclaimer)) => Some(
-                hub_note(
-                    Icon::AlertTriangle,
-                    palette.warning,
-                    tr!(disclaimer.short_key),
-                )
-                .tooltip(tr!(disclaimer.full_key)),
+            (_, Some(notice)) => Some(
+                hub_note(Icon::AlertTriangle, palette.warning, notice_summary(notice))
+                    .tooltip(notice_text(notice)),
             ),
             (CardStatus::Active, None) => self.activity.get(id).map(|count| {
                 hub_note(
@@ -78,12 +74,12 @@ impl IntegrationsHubView {
     pub(super) fn footer_retry(
         id: &IntegrationId,
         status: &CardStatus,
-        has_disclaimer: bool,
+        has_notice: bool,
         palette: &ForgePalette,
         density: Density,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        match (status, has_disclaimer) {
+        match (status, has_notice) {
             (CardStatus::Failed(error), true) => {
                 let remedy = StartRemedy::of(error);
                 let remedy_id = id.clone();

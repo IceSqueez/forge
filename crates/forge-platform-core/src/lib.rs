@@ -18,6 +18,7 @@ mod endpoints;
 mod error;
 mod follow_lookup;
 mod integration;
+mod integration_notice;
 mod live_viewers;
 mod option_source;
 mod quick_action_builders;
@@ -77,9 +78,10 @@ pub use error::{DeviceAuthEnd, PlatformError};
 pub use follow_lookup::{FollowLookup, FollowStatus};
 pub use integration::{
     BanListScope, CatalogLabel, ChatLimits, ConnectionAffordance, ConnectionStripMark,
-    IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationDisclaimer,
-    IntegrationIdentity, IntegrationTint, SignInRoute, TileMark,
+    IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationIdentity,
+    IntegrationTint, SignInRoute, SignInTexts, TileMark,
 };
+pub use integration_notice::{IntegrationNotice, NoticeSegment, NoticeSurface};
 pub use live_viewers::{LiveViewerSource, StreamOutputSignal, ViewerReport, ViewerReportStream};
 pub use option_source::{
     BuiltinOptionSource, OptionEntry, OptionHint, OptionListId, OptionListMetadata,

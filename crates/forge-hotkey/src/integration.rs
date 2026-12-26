@@ -17,7 +17,7 @@ pub const HOTKEY_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         icon: "keyboard",
         monogram: "H",
         tile_mark: TileMark::Glyph,
-        tile_tint: IntegrationTint::Success,
+        accent: IntegrationTint::Success,
         hero_tint: IntegrationTint::Info,
     },
     catalog_group: IntegrationCatalogGroup {
@@ -27,5 +27,6 @@ pub const HOTKEY_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         trigger_tint: IntegrationTint::Warning,
     },
     connection_strip: None,
-    disclaimer: None,
+    sign_in_texts: None,
+    notices: &[],
 };

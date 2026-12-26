@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::crash_hook::CRASH_HOOK_MODULE;
 use crate::system_info::IdentityScrubber;
 
 const CRASH_FILE_PREFIX: &str = "crash-";
@@ -14,9 +15,8 @@ const KEPT_HANDLED_CRASHES: usize = 20;
 const SUMMARY_MAX_CHARS: usize = 80;
 const DETAILS_MESSAGE_MAX_CHARS: usize = 1000;
 const UNKNOWN: &str = "unknown";
-const PANIC_MACHINERY_FRAMES: [&str; 8] = [
-    "forge::crash_hook::record_first_crash",
-    "forge::crash_hook::install",
+const PANIC_MACHINERY_FRAMES: [&str; 7] = [
+    CRASH_HOOK_MODULE,
     "<alloc::boxed::Box<dyn",
     "std::backtrace",
     "std::panicking::",

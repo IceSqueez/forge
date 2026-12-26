@@ -12,6 +12,8 @@ use time::format_description::well_known::Rfc3339;
 use crate::crash_record::{CrashRecord, crash_file_name, without_panic_machinery, write_crash};
 use crate::system_info::{BUILD_COMMIT, HostFacts, IdentityScrubber, SystemInfo, WindowFacts};
 
+pub(crate) const CRASH_HOOK_MODULE: &str = module_path!();
+
 #[cfg(debug_assertions)]
 const DEBUG_PANIC_ENV: &str = "FORGE_DEBUG_PANIC";
 #[cfg(debug_assertions)]

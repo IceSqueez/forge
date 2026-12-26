@@ -1,11 +1,11 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::common::stub_provider::StubProvider;
 use async_trait::async_trait;
-use common::stub_provider::StubProvider;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_engine::{
     CatchUpSettle, EngineError, QueueAdmission, QueueMode, ScheduleDue, ScheduleRequest,

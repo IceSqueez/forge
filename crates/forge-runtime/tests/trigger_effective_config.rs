@@ -1,5 +1,5 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
+use crate::common;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

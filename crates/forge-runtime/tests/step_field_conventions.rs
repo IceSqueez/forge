@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use forge_registry::{CodeKind, FormField};
 use forge_types::Variant;

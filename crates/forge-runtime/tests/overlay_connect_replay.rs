@@ -4,7 +4,7 @@
     clippy::panic,
     reason = "test fixtures"
 )]
-mod common;
+use crate::common;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

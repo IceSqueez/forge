@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use forge_test_support::FixedClock;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;

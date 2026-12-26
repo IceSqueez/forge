@@ -4,7 +4,7 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-mod common;
+use crate::common;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;

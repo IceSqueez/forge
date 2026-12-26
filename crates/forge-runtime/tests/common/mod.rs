@@ -1,5 +1,4 @@
 #![expect(clippy::panic, clippy::unwrap_used, reason = "test fixtures")]
-#![allow(dead_code)]
 
 pub(crate) mod stub_provider;
 

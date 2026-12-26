@@ -4,7 +4,7 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-mod common;
+use crate::common;
 use forge_test_support::FixedClock;
 use forge_test_support::{chain_step, if_cfg, inline, step};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

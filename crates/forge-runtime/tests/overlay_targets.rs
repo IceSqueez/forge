@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use std::sync::{Arc, Mutex};
 
 use forge_bus::{EventBus, NullEventLogRepo};

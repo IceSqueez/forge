@@ -104,44 +104,8 @@ impl StubProvider {
         Arc::get_mut(&mut self.queue_repo).expect("queue_repo already shared")
     }
 
-    pub(crate) fn history(&mut self) -> &mut MockHistoryRepo {
-        Arc::get_mut(&mut self.history_repo).expect("history_repo already shared")
-    }
-
-    pub(crate) fn event_log(&mut self) -> &mut MockEventLogRepo {
-        Arc::get_mut(&mut self.event_log_repo).expect("event_log_repo already shared")
-    }
-
-    pub(crate) fn soundboard(&mut self) -> &mut MockSoundboardClipsRepo {
-        Arc::get_mut(&mut self.soundboard_clips_repo).expect("soundboard_clips_repo already shared")
-    }
-
-    pub(crate) fn voice_alias(&mut self) -> &mut MockVoiceAliasRepo {
-        Arc::get_mut(&mut self.voice_alias_repo).expect("voice_alias_repo already shared")
-    }
-
-    pub(crate) fn viewer(&mut self) -> &mut MockViewerRepo {
-        Arc::get_mut(&mut self.viewer_repo).expect("viewer_repo already shared")
-    }
-
     pub(crate) fn overlay(&mut self) -> &mut MockOverlayRepo {
         Arc::get_mut(&mut self.overlay_repo).expect("overlay_repo already shared")
-    }
-
-    pub(crate) fn globals(&mut self) -> &mut MockGlobalsRepo {
-        Arc::get_mut(&mut self.globals_repo).expect("globals_repo already shared")
-    }
-
-    pub(crate) fn user_globals(&mut self) -> &mut MockUserGlobalsRepo {
-        Arc::get_mut(&mut self.user_globals_repo).expect("user_globals_repo already shared")
-    }
-
-    pub(crate) fn script(&mut self) -> &mut MockScriptRepo {
-        Arc::get_mut(&mut self.script_repo).expect("script_repo already shared")
-    }
-
-    pub(crate) fn credentials(&mut self) -> &mut MockCredentialsRepo {
-        Arc::get_mut(&mut self.credentials_repo).expect("credentials_repo already shared")
     }
 }
 

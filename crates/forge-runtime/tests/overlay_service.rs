@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
+use crate::common;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;

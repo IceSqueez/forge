@@ -1,6 +1,6 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
-use common::stub_provider::StubProvider;
+use crate::common;
+use crate::common::stub_provider::StubProvider;
 use forge_events::test_support::NullPublisher;
 use forge_test_support::{FixedClock, fixed_now};
 use std::collections::BTreeMap;

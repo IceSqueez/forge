@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use forge_events::{ConnectionState, Event, EventChannel, EventPublisher, EventSubscription};
 use forge_platform_core::{
-    ChatPlatform, ConnectionTransition, PlatformError, SentChat, ViewerReport,
+    ChatPlatform, ChatSendFailure, ConnectionTransition, PlatformError, SentChat, ViewerReport,
     connection_state_changed_event, reauth_required,
 };
 use forge_storage::BanLedgerRepo;
@@ -21,7 +21,7 @@ use crate::broadcast::lookup_wake::BroadcastLookupWake;
 use crate::chat::access_tokens::AccessTokens;
 use crate::chat::avatar_book::AvatarBook;
 use crate::chat::chat_poller::{ChatPollTimings, ChatPollerConfig, YouTubeChatPoller};
-use crate::chat::send_chat::{ChatSendError, YouTubeSendChat};
+use crate::chat::send_chat::YouTubeSendChat;
 use crate::chat::transport_mode::{ChatTransportMode, TransportModeSink};
 
 use crate::vocabulary::INTEGRATION_ID as PLATFORM_ID;
@@ -244,20 +244,10 @@ impl ChatPlatform for YouTubePlatform {
     }
 
     async fn send_message(&self, _channel: &str, text: &str) -> Result<SentChat, PlatformError> {
-        self.credentials_manager
-            .load()
-            .await?
-            .ok_or_else(|| PlatformError::ReauthRequired {
-                platform: PLATFORM_ID.to_owned(),
-            })?;
         self.sender
             .send(text)
             .await
-            .map(|message_id| SentChat {
-                sent_as: None,
-                message_id,
-            })
-            .map_err(ChatSendError::into_cause)
+            .map_err(ChatSendFailure::into_cause)
     }
 
     fn events(&self) -> EventSubscription {

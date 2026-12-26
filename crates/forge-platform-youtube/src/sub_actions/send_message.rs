@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{
-    ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, SenderRole, TypedEvent,
-};
+use forge_events::{EventSource, SenderRole};
+use forge_platform_core::ChatSendTranscript;
 use forge_registry::{
     ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
     TextEditor, TextField, TypedField,
@@ -73,38 +72,26 @@ impl SubActionRunner for SendMessageRunner {
             Err(problem) => return (timer.invalid_config(&problem), None),
         };
 
-        let channel = PlatformId::YouTube.as_str().to_owned();
-        let attempt = ChatSendAttempt {
-            channel: channel.clone(),
-            message: message.clone(),
-            sent_as: Some(SenderRole::Streamer),
-        }
-        .into_event(EventSource::YouTube, Some(ctx.parent_event_id));
-        let attempt_id = attempt.id;
-        ctx.publisher.publish(attempt);
+        let transcript = ChatSendTranscript::message(
+            EventSource::YouTube,
+            PlatformId::YouTube.as_str(),
+            message.as_str(),
+        );
+        let outcomes_caused_by = transcript
+            .attempt(Some(SenderRole::Streamer), ctx.parent_event_id)
+            .map_or(ctx.parent_event_id, |attempt| {
+                let attempt_id = attempt.id;
+                ctx.publisher.publish(attempt);
+                attempt_id
+            });
 
-        let outcome = match self.sender.send(&message).await {
-            Ok(message_id) => {
-                ChatSent {
-                    channel,
-                    message,
-                    reply_to_message_id: None,
-                    sent_as: None,
-                    message_id,
-                }
-                .publish(ctx.publisher, EventSource::YouTube, Some(attempt_id));
-                SubActionOutcome::Success
-            }
-            Err(failure) => {
-                ChatSendFailed {
-                    channel,
-                    error: failure.cause().to_string(),
-                    delivery: failure.delivery(),
-                }
-                .publish(ctx.publisher, EventSource::YouTube, Some(attempt_id));
-                SubActionOutcome::Failed(step_failure::failed(failure.cause()))
-            }
+        let sent = self.sender.send(&message).await;
+        let outcome = match &sent {
+            Ok(_) => SubActionOutcome::Success,
+            Err(failure) => SubActionOutcome::Failed(step_failure::failed(failure.cause())),
         };
+        ctx.publisher
+            .publish(transcript.outcome(&sent, outcomes_caused_by));
         (timer.finish(outcome), None)
     }
 }

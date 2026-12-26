@@ -446,6 +446,8 @@ mod tests {
             password_rejected(),
             connect_failed(),
             connect_failed_with("c"),
+            nothing_answered("c"),
+            connect_attempt_ended(),
             connection_lost(),
             unresponsive(),
             not_connected(),

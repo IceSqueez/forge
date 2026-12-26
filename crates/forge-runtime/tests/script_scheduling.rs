@@ -1,8 +1,8 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
 mod common;
 use common::stub_provider::StubProvider;
-use common::{FixedClock, base};
 use forge_events::test_support::NullPublisher;
+use forge_test_support::{FixedClock, fixed_now};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -88,7 +88,9 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
-        let (backend, media) = common::sqlite_backend().await;
+        let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+            .await
+            .into_parts();
         let backend = Arc::new(backend);
         forge_storage::write_setting(
             backend.settings_repo().as_ref(),
@@ -120,7 +122,8 @@ impl Harness {
     }
 
     async fn action_named(&self, name: &str) -> ActionId {
-        let action = common::sequential_action(ActionId::new(), name, self.queue_id, Vec::new());
+        let action =
+            forge_test_support::sequential_action(ActionId::new(), name, self.queue_id, Vec::new());
         self.backend.action_repo().save(&action).await.unwrap();
         action.id
     }
@@ -324,8 +327,8 @@ async fn a_delay_in_seconds_is_bounded_and_negative_delays_are_too_short() {
         (-1, too_short.clone()),
         (0, too_short.clone()),
         (59, too_short),
-        (60, Ok(base() + Duration::from_secs(60))),
-        (max, Ok(base() + MAX_SCHEDULE_DELAY)),
+        (60, Ok(fixed_now() + Duration::from_secs(60))),
+        (max, Ok(fixed_now() + MAX_SCHEDULE_DELAY)),
         (max + 1, too_long.clone()),
         (i64::MAX, too_long),
     ] {
@@ -342,7 +345,7 @@ async fn a_delay_in_seconds_is_bounded_and_negative_delays_are_too_short() {
 async fn a_due_time_is_read_from_rfc3339_text_unix_seconds_or_unix_text() {
     let harness = Harness::new().await;
     harness.action_named("Greet").await;
-    let due = base() + HOUR;
+    let due = fixed_now() + HOUR;
     let unix = due.unix_timestamp();
     let offset = time::UtcOffset::from_hms(3, 0, 0).unwrap();
 
@@ -391,7 +394,7 @@ async fn a_due_time_not_ahead_of_now_is_too_soon() {
     let harness = Harness::new().await;
     harness.action_named("Greet").await;
 
-    for due in [base() - HOUR, base()] {
+    for due in [fixed_now() - HOUR, fixed_now()] {
         let result = harness
             .schedule(request(
                 "Greet",

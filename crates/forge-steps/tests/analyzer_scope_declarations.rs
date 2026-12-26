@@ -1,5 +1,4 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
-mod common;
 use forge_events::Event;
 use forge_events::test_support::NullPublisher;
 use std::sync::Arc;
@@ -137,7 +136,8 @@ fn consuming(names: &[&str]) -> SubActionStep {
 }
 
 fn health_of(steps: Vec<SubActionStep>) -> Vec<StepHealth> {
-    let action = common::sequential_action(ActionId::new(), "scope", QueueId::new(), steps);
+    let action =
+        forge_test_support::sequential_action(ActionId::new(), "scope", QueueId::new(), steps);
     let seed = TriggerInstance {
         id: TriggerInstanceId::new(),
         kind_id: SEED_TRIGGER.to_owned(),

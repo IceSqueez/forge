@@ -355,7 +355,7 @@ fn collect_rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 fn action(name: &str, enabled: bool, sub_actions: Vec<SubActionStep>) -> Action {
     Action {
         enabled,
-        ..common::sequential_action(ActionId::new(), name, QueueId::new(), sub_actions)
+        ..forge_test_support::sequential_action(ActionId::new(), name, QueueId::new(), sub_actions)
     }
 }
 

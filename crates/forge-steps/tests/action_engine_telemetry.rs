@@ -343,7 +343,7 @@ impl SubActionRunner for FailRunner {
 }
 
 fn action_with(steps: Vec<&str>) -> Action {
-    common::sequential_action(
+    forge_test_support::sequential_action(
         ActionId::new(),
         "target",
         QueueId::new(),
@@ -790,7 +790,9 @@ struct ScriptHarness {
 
 impl ScriptHarness {
     async fn new(repo: &Arc<SpyActionRepo>) -> Self {
-        let (backend, media) = common::sqlite_backend().await;
+        let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+            .await
+            .into_parts();
         let backend = Arc::new(backend);
         forge_storage::write_setting(
             backend.settings_repo().as_ref(),

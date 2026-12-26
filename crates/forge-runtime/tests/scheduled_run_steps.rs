@@ -1,7 +1,7 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
 mod common;
-use common::{FixedClock, base};
 use forge_events::test_support::NullPublisher;
+use forge_test_support::{FixedClock, fixed_now};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,13 +61,13 @@ fn failure(outcome: &SubActionOutcome) -> Option<String> {
 }
 
 fn failed_on(outcome: &SubActionOutcome, key: &str) -> bool {
-    matches!(outcome, SubActionOutcome::Failed(reason) if common::rejected_field(reason) == Some(key))
+    matches!(outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some(key))
 }
 
 fn field_problem_code(outcome: &SubActionOutcome) -> Option<String> {
     match outcome {
         SubActionOutcome::Failed(reason) => {
-            common::nested_problem(reason).map(|problem| problem.code().to_string())
+            forge_test_support::nested_problem(reason).map(|problem| problem.code().to_string())
         }
         _ => None,
     }
@@ -94,7 +94,9 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
-        let (backend, media) = common::sqlite_backend().await;
+        let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+            .await
+            .into_parts();
         let dp: Arc<dyn DataProvider> = Arc::new(backend);
         let queue = Queue {
             id: QueueId::new(),
@@ -132,7 +134,12 @@ impl Harness {
     async fn action(&self, concurrent: bool, sub_actions: Vec<SubActionStep>) -> Action {
         let action = Action {
             concurrent,
-            ..common::sequential_action(ActionId::new(), "scheduling", self.queue_id, sub_actions)
+            ..forge_test_support::sequential_action(
+                ActionId::new(),
+                "scheduling",
+                self.queue_id,
+                sub_actions,
+            )
         };
         self.dp.action_repo().save(&action).await.unwrap();
         action
@@ -246,7 +253,7 @@ async fn schedule_step_places_the_run_after_the_delay_in_each_unit() {
         (2, "days", 2 * DAY),
     ] {
         let run = harness.schedule_target(target, &delay(amount, unit)).await;
-        assert_eq!(run.spec.due_at, base() + expected, "{amount} {unit}");
+        assert_eq!(run.spec.due_at, fixed_now() + expected, "{amount} {unit}");
     }
 }
 
@@ -286,7 +293,7 @@ async fn schedule_step_reports_the_due_time_and_id_of_the_placed_run() {
             produced.get("schedule.id").cloned()
         ),
         (
-            Some(Variant::Datetime(base() + 5 * MINUTE)),
+            Some(Variant::Datetime(fixed_now() + 5 * MINUTE)),
             Some(Variant::Int(pending[0].id.get()))
         )
     );
@@ -390,7 +397,7 @@ async fn schedule_step_form_bounds_match_what_the_scheduler_accepts_in_every_uni
 async fn schedule_step_resolves_the_due_time_from_each_accepted_input() {
     let harness = Harness::new().await;
     let target = harness.target().await;
-    let due = base() + HOUR;
+    let due = fixed_now() + HOUR;
     let unix = due.unix_timestamp();
 
     for (stack, value) in [
@@ -437,7 +444,7 @@ async fn schedule_step_refuses_a_due_time_that_is_not_ahead_of_now() {
     let target = harness.target().await;
     let too_soon = EngineError::DueTooSoon.to_string();
 
-    for due in [base() - DAY, base()] {
+    for due in [fixed_now() - DAY, fixed_now()] {
         let mut pairs = due_at(Variant::Datetime(due)).to_vec();
         pairs.push(("action_id", text(&target.to_string())));
         let (outcome, _) = harness.schedule(&ArgStack::new(), &pairs).await;

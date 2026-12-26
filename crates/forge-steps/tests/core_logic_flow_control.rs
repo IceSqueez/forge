@@ -1,11 +1,10 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 mod common;
-use common::chain::{
-    args_set, case, chain_step, if_cfg, inline, loop_cfg, run_top, step, switch_cfg,
-};
+use common::run_top;
 use common::runners::{CancelsItsRunRunner, always_failing_runner};
-use common::{code_of, detail_of, message_of};
 use forge_events::test_support::NullPublisher;
+use forge_test_support::{args_set, case, chain_step, if_cfg, inline, loop_cfg, step, switch_cfg};
+use forge_test_support::{code_of, detail_of, message_of};
 use std::sync::Arc;
 
 use forge_engine::{ChainEngine, ChainRun, ConditionGate, EngineTunables};
@@ -104,7 +103,7 @@ async fn if_branch_with_non_array_body_fails_the_step_without_taking_a_branch() 
     let run = run_top(&eng, vec![step("core.logic.if_then_else", cfg)]).await;
 
     assert!(
-        matches!(&run.signal, ChainSignal::Error(m) if common::rejected_field(m) == Some("then_chain")),
+        matches!(&run.signal, ChainSignal::Error(m) if forge_test_support::rejected_field(m) == Some("then_chain")),
         "{:?}",
         run.signal
     );

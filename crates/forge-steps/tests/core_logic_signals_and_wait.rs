@@ -1,4 +1,3 @@
-mod common;
 use forge_events::test_support::NullPublisher;
 use std::sync::Arc;
 
@@ -254,7 +253,7 @@ async fn stop_runner_with_an_unknown_mark_fails_without_signalling() {
         let (tel, _) = CoreLogicStopRunner.execute(&cfg, &ctx).await;
 
         assert!(
-            matches!(&tel.outcome, SubActionOutcome::Failed(message) if common::rejected_field(message) == Some("mark_as")),
+            matches!(&tel.outcome, SubActionOutcome::Failed(message) if forge_test_support::rejected_field(message) == Some("mark_as")),
             "{mark_as}: {:?}",
             tel.outcome
         );

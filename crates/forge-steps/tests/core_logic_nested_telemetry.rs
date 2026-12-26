@@ -1,8 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 mod common;
-use common::chain::{
-    args_set, case, chain_step, if_cfg, inline, loop_cfg, run_top, step, switch_cfg,
-};
+use common::run_top;
+use forge_test_support::{args_set, case, chain_step, if_cfg, inline, loop_cfg, step, switch_cfg};
 use std::sync::Arc;
 
 use async_trait::async_trait;

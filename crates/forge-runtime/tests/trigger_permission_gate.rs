@@ -134,7 +134,7 @@ fn instance(kind_id: &str, rung: PermissionRung, cooldown_secs: u32) -> TriggerI
 }
 
 fn log_action(id: ActionId, queue_id: QueueId) -> Action {
-    common::sequential_action(
+    forge_test_support::sequential_action(
         id,
         "gated-action",
         queue_id,
@@ -190,7 +190,9 @@ async fn harness_tuned(
     instances: &[(&TriggerInstance, ActionId)],
     tunables: EngineTunables,
 ) -> Harness {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     let backend = Arc::new(backend);
     let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
 

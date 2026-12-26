@@ -24,7 +24,9 @@ use tempfile::TempDir;
 use time::OffsetDateTime;
 
 async fn make_backend() -> (Arc<SqliteBackend>, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     (Arc::new(backend), media)
 }
 
@@ -38,7 +40,7 @@ fn make_queue(id: QueueId) -> Queue {
 }
 
 fn log_action(id: ActionId, queue_id: QueueId) -> Action {
-    common::sequential_action(
+    forge_test_support::sequential_action(
         id,
         "e2e-log-action",
         queue_id,
@@ -220,7 +222,7 @@ async fn sub_action_runner_sees_merged_default_and_override() {
     let a_id = ActionId::new();
     let captured: Arc<Mutex<Option<BTreeMap<String, Variant>>>> = Arc::new(Mutex::new(None));
 
-    let action = common::sequential_action(
+    let action = forge_test_support::sequential_action(
         a_id,
         "recording-action",
         q_id,

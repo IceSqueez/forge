@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 mod common;
-use common::{code_of, detail_of, failure_message};
 use forge_events::test_support::NullPublisher;
+use forge_test_support::{code_of, detail_of, failure_message};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +19,9 @@ const RESUME: &str = "core.queue.resume";
 const CLEAR: &str = "core.queue.clear";
 
 async fn make_dp() -> (Arc<dyn DataProvider>, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     (Arc::new(backend), media)
 }
 
@@ -120,7 +122,7 @@ async fn pause_runner_with_unparseable_queue_id_fails() {
 
     let outcome = run_outcome(runner, &cfg_queue("not-a-queue-id")).await;
     assert!(
-        matches!(&outcome, SubActionOutcome::Failed(m) if common::is_field_problem(m, "queue_id", "config.unknown_entry")),
+        matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, "queue_id", "config.unknown_entry")),
         "unparseable queue_id must fail, got {outcome:?}"
     );
 }

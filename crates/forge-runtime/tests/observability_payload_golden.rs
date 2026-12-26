@@ -134,7 +134,7 @@ fn text(value: &str) -> Variant {
 }
 
 fn golden_action(queue_id: QueueId) -> Action {
-    common::sequential_action(
+    forge_test_support::sequential_action(
         ACTION_ID.parse().unwrap(),
         "Golden run",
         queue_id,
@@ -190,7 +190,9 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     let dp: Arc<dyn DataProvider> = Arc::new(backend);
 
     let queue_id: QueueId = QUEUE_ID.parse().unwrap();

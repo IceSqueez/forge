@@ -103,7 +103,9 @@ impl LatestValueReader for NoLatestValues {
 }
 
 async fn every_runtime_step() -> (Arc<SubActionRegistry>, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     let dp: Arc<dyn DataProvider> = Arc::new(backend);
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),

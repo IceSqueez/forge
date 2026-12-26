@@ -1,5 +1,4 @@
 #![expect(clippy::panic, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
 use forge_events::test_support::NullPublisher;
 use std::cell::Cell;
 use std::io;
@@ -204,7 +203,7 @@ async fn every_file_step_refuses_an_empty_or_whitespace_path() {
         for step in ALL_STEPS {
             let msg = failure(&sandbox, step, path).await;
             assert!(
-                common::is_field_problem(&msg, "path", "config.required"),
+                forge_test_support::is_field_problem(&msg, "path", "config.required"),
                 "{step:?} {path:?}: {msg:?}"
             );
         }
@@ -684,7 +683,7 @@ async fn unrecognised_read_as_fails_without_producing_a_value() {
     let (outcome, value) =
         read_fixture(&sandbox, Some("something-else"), "out", "out", "x\ny").await;
     assert!(
-        matches!(&outcome, SubActionOutcome::Failed(m) if common::rejected_field(m) == Some("read_as")),
+        matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some("read_as")),
         "{outcome:?}"
     );
     assert_eq!(value, None);

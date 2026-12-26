@@ -4,9 +4,8 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-mod common;
-use common::repos::InMemoryActionRepo;
 use forge_storage::RunRefusal;
+use forge_storage::test_support::MemoryActions;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -203,7 +202,7 @@ struct Rig {
     slow_gate: watch::Sender<bool>,
     save_gate: watch::Sender<bool>,
     saved: mpsc::UnboundedReceiver<ExecutionContext>,
-    repo: Arc<InMemoryActionRepo>,
+    repo: Arc<MemoryActions>,
     until_cancelled_running: Arc<Notify>,
     cancel_registry: Arc<ActionCancelRegistry>,
 }
@@ -242,7 +241,7 @@ fn step(kind_id: &str, config: SubActionConfig) -> SubActionStep {
 }
 
 fn action(queue_id: QueueId, steps: Vec<SubActionStep>) -> Action {
-    common::sequential_action(ActionId::new(), "a", queue_id, steps)
+    forge_test_support::sequential_action(ActionId::new(), "a", queue_id, steps)
 }
 
 fn single(queue_id: QueueId, kind_id: &str) -> Action {
@@ -262,7 +261,7 @@ fn long_wait_then_instant(queue_id: QueueId) -> Action {
 }
 
 async fn rig(queues: Vec<Queue>, actions: &[&Action]) -> Rig {
-    let repo = Arc::new(InMemoryActionRepo::new());
+    let repo = Arc::new(MemoryActions::default());
     for action in actions {
         repo.save(action).await.unwrap();
     }

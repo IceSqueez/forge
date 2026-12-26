@@ -26,12 +26,14 @@ use tempfile::TempDir;
 use tokio::sync::{Notify, mpsc};
 
 async fn make_dp() -> (Arc<dyn DataProvider>, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     (Arc::new(backend), media)
 }
 
 fn action(id: ActionId, steps: Vec<SubActionStep>) -> Action {
-    common::sequential_action(id, "cancel-target", DEFAULT_QUEUE_ID, steps)
+    forge_test_support::sequential_action(id, "cancel-target", DEFAULT_QUEUE_ID, steps)
 }
 
 fn cancel_cfg(action_id: &str) -> SubActionConfig {

@@ -127,7 +127,7 @@ fn on(trigger_kind: &'static str, steps: Vec<SubActionStep>) -> Wiring {
 }
 
 fn action(steps: Vec<SubActionStep>) -> Action {
-    common::sequential_action(ActionId::new(), "Donation alert", QueueId::new(), steps)
+    forge_test_support::sequential_action(ActionId::new(), "Donation alert", QueueId::new(), steps)
 }
 
 fn trigger(kind_id: &str) -> TriggerInstance {

@@ -1,8 +1,7 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
-use common::repos::InMemoryActionRepo;
-use common::{code_of, failure_message, verbatim_arg};
 use forge_events::test_support::NullPublisher;
+use forge_storage::test_support::MemoryActions;
+use forge_test_support::{code_of, failure_message, verbatim_arg};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -109,7 +108,7 @@ impl ChainExecutor for MockChainExecutor {
 }
 
 fn target_with_steps(kinds: &[&str]) -> Action {
-    common::sequential_action(
+    forge_test_support::sequential_action(
         ActionId::new(),
         "target",
         QueueId::new(),
@@ -171,7 +170,7 @@ async fn run(
 
 #[tokio::test]
 async fn runs_the_target_actions_sub_actions_as_the_child_chain() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let target = target_with_steps(&["core.log.write", "twitch.chat.send_message"]);
     let id = target.id;
     repo.seed(target);
@@ -190,7 +189,7 @@ async fn runs_the_target_actions_sub_actions_as_the_child_chain() {
 
 #[tokio::test]
 async fn inherit_args_default_passes_the_parent_arg_stack_to_the_child() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let target = target_with_steps(&["core.log.write"]);
     let id = target.id;
     repo.seed(target);
@@ -209,7 +208,7 @@ async fn inherit_args_default_passes_the_parent_arg_stack_to_the_child() {
 
 #[tokio::test]
 async fn inherit_args_false_starts_the_child_with_a_fresh_stack() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let target = target_with_steps(&["core.log.write"]);
     let id = target.id;
     repo.seed(target);
@@ -239,7 +238,7 @@ enum Expect {
 
 #[tokio::test]
 async fn child_signal_maps_to_the_sub_action_outcome() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let target = target_with_steps(&["core.log.write"]);
     let id = target.id;
     repo.seed(target);
@@ -278,7 +277,7 @@ async fn child_signal_maps_to_the_sub_action_outcome() {
 
 #[tokio::test]
 async fn depth_exceeded_error_maps_to_failed_with_nesting_message() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let target = target_with_steps(&["core.log.write"]);
     let id = target.id;
     repo.seed(target);
@@ -295,7 +294,7 @@ async fn depth_exceeded_error_maps_to_failed_with_nesting_message() {
 
 #[tokio::test]
 async fn unknown_action_id_fails_without_running_a_child_chain() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let missing = ActionId::new();
 
     let runner = CoreActionRunRunner::new(repo);
@@ -323,7 +322,7 @@ async fn unknown_action_id_fails_without_running_a_child_chain() {
 
 #[tokio::test]
 async fn a_disabled_target_fails_naming_it_without_running_a_child_chain() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let mut target = target_with_steps(&["core.log.write"]);
     target.enabled = false;
     let id = target.id;
@@ -342,7 +341,7 @@ async fn a_disabled_target_fails_naming_it_without_running_a_child_chain() {
 #[tokio::test]
 async fn unparseable_action_id_fails_without_running_a_child_chain() {
     const SENTINEL: &str = "not-a-ulid-a-viewer-typed-this";
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
 
     let runner = CoreActionRunRunner::new(repo);
     let executor = MockChainExecutor::completing();
@@ -353,7 +352,7 @@ async fn unparseable_action_id_fails_without_running_a_child_chain() {
     };
     assert_eq!(
         msg,
-        common::plain_field_problem("core.action.run", "action_id", "config.unknown_entry"),
+        forge_registry::plain_field_problem("core.action.run", "action_id", "config.unknown_entry"),
         "the failure must name the field without echoing the value"
     );
     assert_eq!(executor.call_count(), 0);
@@ -361,7 +360,7 @@ async fn unparseable_action_id_fails_without_running_a_child_chain() {
 
 #[tokio::test]
 async fn repo_lookup_error_fails_without_running_a_child_chain() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::failing_get());
+    let repo = std::sync::Arc::new(MemoryActions::failing_get());
     let id = ActionId::new();
 
     let runner = CoreActionRunRunner::new(repo);
@@ -376,7 +375,7 @@ async fn repo_lookup_error_fails_without_running_a_child_chain() {
 
 #[test]
 fn validate_config_accepts_a_non_empty_action_id() {
-    let runner = CoreActionRunRunner::new(std::sync::Arc::new(InMemoryActionRepo::new()));
+    let runner = CoreActionRunRunner::new(std::sync::Arc::new(MemoryActions::default()));
     assert!(
         runner
             .validate_config(&cfg("01ARZ3NDEKTSV4RRFFQ69G5FAV"))
@@ -386,14 +385,14 @@ fn validate_config_accepts_a_non_empty_action_id() {
 
 #[test]
 fn validate_config_rejects_empty_or_missing_action_id() {
-    let runner = CoreActionRunRunner::new(std::sync::Arc::new(InMemoryActionRepo::new()));
+    let runner = CoreActionRunRunner::new(std::sync::Arc::new(MemoryActions::default()));
     assert!(runner.validate_config(&cfg("")).is_err());
     assert!(runner.validate_config(&SubActionConfig::new()).is_err());
 }
 
 #[tokio::test]
 async fn random_pick_target_runs_exactly_one_of_its_steps() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let mut target = target_with_steps(&["step.a", "step.b", "step.c"]);
     target.execution_mode = ExecutionMode::RandomPick;
     let id = target.id;
@@ -416,7 +415,7 @@ async fn random_pick_target_runs_exactly_one_of_its_steps() {
 
 #[tokio::test]
 async fn random_pick_target_without_steps_succeeds_as_a_no_op() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let mut target = target_with_steps(&[]);
     target.execution_mode = ExecutionMode::RandomPick;
     let id = target.id;
@@ -430,7 +429,7 @@ async fn random_pick_target_without_steps_succeeds_as_a_no_op() {
 
 #[tokio::test]
 async fn concurrent_target_runs_all_its_steps_as_one_child_chain_in_order() {
-    let repo = std::sync::Arc::new(InMemoryActionRepo::new());
+    let repo = std::sync::Arc::new(MemoryActions::default());
     let mut target = target_with_steps(&["step.a", "step.b", "step.c"]);
     target.concurrent = true;
     let id = target.id;

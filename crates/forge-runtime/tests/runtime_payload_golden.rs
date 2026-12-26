@@ -34,7 +34,9 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     let dp: Arc<dyn DataProvider> = Arc::new(backend);
     let queue = Queue {
         id: QUEUE_ID.parse().unwrap(),
@@ -44,7 +46,7 @@ async fn rig() -> Rig {
     };
     dp.queue_repo().save(&queue).await.unwrap();
     dp.action_repo()
-        .save(&common::sequential_action(
+        .save(&forge_test_support::sequential_action(
             ACTION_ID.parse().unwrap(),
             "Golden run",
             queue.id,

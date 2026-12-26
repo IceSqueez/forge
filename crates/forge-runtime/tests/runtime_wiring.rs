@@ -37,7 +37,9 @@ const QUEUES_READ: &str = "queues read";
 const CATALOG_BUILT: &str = "catalog built";
 
 async fn sqlite() -> (Arc<SqliteBackend>, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     forge_storage::write_setting(
         backend.settings_repo().as_ref(),
         &forge_script::settings::TIMEOUT_MS,
@@ -65,7 +67,7 @@ fn queue(name: &str) -> Queue {
 }
 
 fn action(queue_id: QueueId, sub_actions: Vec<SubActionStep>) -> Action {
-    common::sequential_action(ActionId::new(), "wired", queue_id, sub_actions)
+    forge_test_support::sequential_action(ActionId::new(), "wired", queue_id, sub_actions)
 }
 
 fn pause_step(queue_id: QueueId) -> SubActionStep {

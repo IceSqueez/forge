@@ -5,8 +5,8 @@
     reason = "test fixtures"
 )]
 mod common;
-use common::FixedClock;
-use common::chain::{chain_step, if_cfg, inline, step};
+use forge_test_support::FixedClock;
+use forge_test_support::{chain_step, if_cfg, inline, step};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -62,7 +62,9 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
-        let (backend, media) = common::sqlite_backend().await;
+        let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+            .await
+            .into_parts();
         let backend = Arc::new(backend);
         forge_storage::write_setting(
             backend.settings_repo().as_ref(),
@@ -109,8 +111,12 @@ impl Harness {
     }
 
     async fn action(&self, sub_actions: Vec<SubActionStep>) -> ActionId {
-        let action =
-            common::sequential_action(ActionId::new(), "Shoutout", self.queue_id, sub_actions);
+        let action = forge_test_support::sequential_action(
+            ActionId::new(),
+            "Shoutout",
+            self.queue_id,
+            sub_actions,
+        );
         self.backend.action_repo().save(&action).await.unwrap();
         action.id
     }

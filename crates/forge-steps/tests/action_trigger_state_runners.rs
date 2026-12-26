@@ -1,7 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
-use common::repos::InMemoryActionRepo;
 use forge_events::test_support::NullPublisher;
+use forge_storage::test_support::MemoryActions;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -232,7 +231,7 @@ impl TriggerInstanceRepo for MockTriggerInstanceRepo {
 fn make_action(enabled: bool) -> Action {
     Action {
         enabled,
-        ..common::sequential_action(ActionId::new(), "act", QueueId::new(), vec![])
+        ..forge_test_support::sequential_action(ActionId::new(), "act", QueueId::new(), vec![])
     }
 }
 
@@ -266,7 +265,7 @@ fn trigger_cfg(id: &str) -> SubActionConfig {
     c
 }
 
-fn as_action_repo(repo: &Arc<InMemoryActionRepo>) -> Arc<dyn ActionRepo> {
+fn as_action_repo(repo: &Arc<MemoryActions>) -> Arc<dyn ActionRepo> {
     repo.clone()
 }
 
@@ -282,13 +281,13 @@ async fn run(runner: &dyn SubActionRunner, config: &SubActionConfig) -> SubActio
 
 #[tokio::test]
 async fn action_enable_and_disable_force_the_persisted_flag() {
-    type Build = fn(Arc<InMemoryActionRepo>) -> Box<dyn SubActionRunner>;
+    type Build = fn(Arc<MemoryActions>) -> Box<dyn SubActionRunner>;
     let rows: [(Build, bool, bool); 2] = [
         (|r| Box::new(CoreActionStateRunner::enable(r)), false, true),
         (|r| Box::new(CoreActionStateRunner::disable(r)), true, false),
     ];
     for (build, start, expected) in rows {
-        let repo = Arc::new(InMemoryActionRepo::new());
+        let repo = Arc::new(MemoryActions::default());
         let action = make_action(start);
         let id = action.id;
         repo.seed(action);
@@ -308,7 +307,7 @@ async fn action_enable_and_disable_force_the_persisted_flag() {
 #[tokio::test]
 async fn action_toggle_flips_the_persisted_flag_in_both_directions() {
     for (start, flipped) in [(true, false), (false, true)] {
-        let repo = Arc::new(InMemoryActionRepo::new());
+        let repo = Arc::new(MemoryActions::default());
         let action = make_action(start);
         let id = action.id;
         repo.seed(action);
@@ -376,14 +375,14 @@ async fn trigger_toggle_flips_the_persisted_flag_in_both_directions() {
 
 #[tokio::test]
 async fn action_runners_fail_and_persist_nothing_for_unknown_id() {
-    type Build = fn(Arc<InMemoryActionRepo>) -> Box<dyn SubActionRunner>;
+    type Build = fn(Arc<MemoryActions>) -> Box<dyn SubActionRunner>;
     let builds: [Build; 3] = [
         |r| Box::new(CoreActionStateRunner::enable(r)),
         |r| Box::new(CoreActionStateRunner::disable(r)),
         |r| Box::new(CoreActionStateRunner::toggle(r)),
     ];
     for build in builds {
-        let repo = Arc::new(InMemoryActionRepo::new());
+        let repo = Arc::new(MemoryActions::default());
         let missing = ActionId::new();
 
         let runner = build(Arc::clone(&repo));
@@ -446,7 +445,7 @@ fn action_case(
     build: fn(Arc<dyn ActionRepo>) -> Box<dyn SubActionRunner>,
     id: &str,
 ) -> ParseFailureCase {
-    let repo = Arc::new(InMemoryActionRepo::new());
+    let repo = Arc::new(MemoryActions::default());
     let runner = build(as_action_repo(&repo));
     (runner, action_cfg(id), Box::new(move || repo.write_count()))
 }
@@ -509,7 +508,7 @@ async fn unparseable_id_fails_with_shape_only_text_and_persists_nothing() {
         };
         assert_eq!(
             msg,
-            common::plain_field_problem(kind, expected_field, "config.unknown_entry"),
+            forge_registry::plain_field_problem(kind, expected_field, "config.unknown_entry"),
             "{kind} must name the field without echoing the value"
         );
         assert_eq!(writes(), 0, "{kind} persisted after a parse failure");
@@ -518,7 +517,7 @@ async fn unparseable_id_fails_with_shape_only_text_and_persists_nothing() {
 
 #[tokio::test]
 async fn action_enable_reports_failed_when_save_errors() {
-    let repo = Arc::new(InMemoryActionRepo::failing());
+    let repo = Arc::new(MemoryActions::failing());
     let action = make_action(false);
     let id = action.id;
     repo.seed(action);

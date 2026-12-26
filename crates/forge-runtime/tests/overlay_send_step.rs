@@ -18,7 +18,9 @@ fn config(pairs: &[(&str, Variant)]) -> SubActionConfig {
 }
 
 async fn frozen_core_runtime() -> (FrozenRuntime, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     let bus = EventBus::new(Arc::new(NullEventLogRepo), EventBusConfig::default());
     let parts = common::wiring_parts(Arc::new(backend), bus).await;
     (common::frozen_runtime(parts).await, media)

@@ -247,7 +247,7 @@ fn send_step() -> SubActionStep {
 }
 
 fn feeding_action() -> (Action, Vec<TriggerInstance>) {
-    let action = common::sequential_action(
+    let action = forge_test_support::sequential_action(
         ActionId::new(),
         "announce the chat message",
         QueueId::new(),

@@ -207,7 +207,12 @@ impl Stored {
     }
 
     async fn seed_action(&self, steps: Vec<SubActionStep>) -> Action {
-        let action = common::sequential_action(ActionId::new(), "Greets", DEFAULT_QUEUE_ID, steps);
+        let action = forge_test_support::sequential_action(
+            ActionId::new(),
+            "Greets",
+            DEFAULT_QUEUE_ID,
+            steps,
+        );
         self.provider
             .action_repo()
             .save(&action)

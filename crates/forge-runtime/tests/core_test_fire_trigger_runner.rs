@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 mod common;
-use common::{code_of, failure_message, verbatim_arg};
 use forge_events::test_support::NullPublisher;
+use forge_test_support::{code_of, failure_message, verbatim_arg};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,7 +50,9 @@ fn blocking(id: QueueId) -> Queue {
 }
 
 async fn backend() -> (Arc<SqliteBackend>, TempDir) {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     (Arc::new(backend), media)
 }
 
@@ -86,7 +88,7 @@ fn action(id: ActionId, queue_id: QueueId, enabled: bool, set_global: &str) -> A
     config.insert("value".to_owned(), Variant::String("%out_key%".to_owned()));
     Action {
         enabled,
-        ..common::sequential_action(
+        ..forge_test_support::sequential_action(
             id,
             "bound",
             queue_id,
@@ -279,7 +281,7 @@ async fn firing_a_stream_event_trigger_marks_the_run_with_its_chat_event() {
     );
     harness
         .actions
-        .save(&common::sequential_action(
+        .save(&forge_test_support::sequential_action(
             bound,
             "bound",
             queue_id,
@@ -326,7 +328,7 @@ async fn invalid_override_outputs_fail_naming_the_field_and_dispatch_nothing() {
     for outputs in ["object{0}", "[1]", "null"] {
         let mut fired = fire_bound_action(Variant::String(outputs.to_owned())).await;
         assert!(
-            matches!(&fired.outcome, SubActionOutcome::Failed(message) if common::rejected_field(message) == Some("override_outputs")),
+            matches!(&fired.outcome, SubActionOutcome::Failed(message) if forge_test_support::rejected_field(message) == Some("override_outputs")),
             "{outputs}: {:?}",
             fired.outcome
         );
@@ -421,7 +423,7 @@ async fn unparseable_trigger_instance_id_fails() {
     };
     assert_eq!(
         msg,
-        common::plain_field_problem(
+        forge_registry::plain_field_problem(
             "core.test.fire_trigger",
             "trigger_instance_id",
             "config.unknown_entry"

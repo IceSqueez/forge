@@ -43,7 +43,9 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
-    let (backend, media) = common::sqlite_backend().await;
+    let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+        .await
+        .into_parts();
     let dp: Arc<dyn DataProvider> = Arc::new(backend);
 
     let mut registry = SubActionRegistry::new();
@@ -114,7 +116,8 @@ fn step(kind_id: &str, config: SubActionConfig) -> SubActionStep {
 }
 
 async fn saved_action(rig: &Rig, name: &str, steps: Vec<SubActionStep>) -> Action {
-    let action = common::sequential_action(ActionId::new(), name, DEFAULT_QUEUE_ID, steps);
+    let action =
+        forge_test_support::sequential_action(ActionId::new(), name, DEFAULT_QUEUE_ID, steps);
     rig.dp.action_repo().save(&action).await.unwrap();
     action
 }

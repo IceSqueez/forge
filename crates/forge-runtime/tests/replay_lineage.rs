@@ -1,6 +1,6 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
 mod common;
-use common::FixedClock;
+use forge_test_support::FixedClock;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,7 +42,9 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
-        let (backend, media) = common::sqlite_backend().await;
+        let (backend, media) = forge_storage_sqlite::test_support::sandboxed_backend()
+            .await
+            .into_parts();
         let backend = Arc::new(backend);
         forge_storage::write_setting(
             backend.settings_repo().as_ref(),
@@ -110,7 +112,12 @@ impl Harness {
             })
             .into_iter()
             .collect();
-        let action = common::sequential_action(ActionId::new(), name, self.queue_id, sub_actions);
+        let action = forge_test_support::sequential_action(
+            ActionId::new(),
+            name,
+            self.queue_id,
+            sub_actions,
+        );
         self.backend.action_repo().save(&action).await.unwrap();
         action.id
     }

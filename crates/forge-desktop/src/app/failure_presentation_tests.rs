@@ -27,7 +27,7 @@ use crate::data_flows::maintenance_failure::{transfer_failure, update_failure};
 use crate::integrations::discord_failure::discord_failure;
 use crate::run_kit::engine_failure::engine_failure;
 use crate::tools::overlays_screen::delivery_failure::{delivery_failure, overlay_failure};
-use crate::tools::server_failure::server_failure;
+use forge_server_console::server_failure;
 
 const STORAGE_FAILED_EN: &str = "forge could not read or write its data. Details are in the log.";
 

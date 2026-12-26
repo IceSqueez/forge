@@ -13,7 +13,7 @@ use gpui::{Entity, TestAppContext};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::app::i18n::install_language;
+use crate::test_support::install_language;
 use crate::test_support::{
     install_presentation, pump_until, runtime, stopped_server_hosting, test_backend,
 };
@@ -34,7 +34,7 @@ fn serverless_console(
 ) -> Entity<ServerConsoleView> {
     let (backend, _writes) = test_backend();
     cx.update(|cx| {
-        crate::tools::server_link_token::publish(forge_types::Secret::new(OVERLAY_TOKEN), cx)
+        crate::server_link_token::publish_link_token(forge_types::Secret::new(OVERLAY_TOKEN), cx)
     });
     cx.new(|cx| {
         ServerConsoleView::new(
@@ -297,7 +297,7 @@ fn the_browser_source_url_follows_a_regenerated_overlay_token(cx: &mut TestAppCo
     });
 
     cx.update(|cx| {
-        crate::tools::server_link_token::publish(forge_types::Secret::new(ROTATED_TOKEN), cx)
+        crate::server_link_token::publish_link_token(forge_types::Secret::new(ROTATED_TOKEN), cx)
     });
     cx.run_until_parked();
 
@@ -547,7 +547,7 @@ fn client_rows_sharing_a_remote_ip_still_get_distinct_element_keys() {
 
 #[test]
 fn client_row_clamps_a_negative_uptime_to_zero() {
-    crate::app::i18n::install_language(forge_storage::Language::En);
+    crate::test_support::install_language(forge_storage::Language::En);
     let row = client_row_from_snapshot(&snapshot_client("dash", 0.0, -42));
     assert_eq!(
         row.uptime_short

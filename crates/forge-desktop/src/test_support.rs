@@ -31,11 +31,11 @@ pub(crate) use forge_host::test_support::{
     default_twitch_bot, every_registry_entry, gated_running_schedule,
     gated_running_schedule_sharing, idle_supervisor, keyless_enabled_schedule,
     neutral_pipeline_config, overlay_definition, overlay_named, pump, pump_until, runtime,
-    sandboxed_provider, stopped_handle, stopped_server_handle, stopped_server_hosting,
-    stub_catalog, test_backend, test_backend_with_actions_and_triggers,
-    test_backend_with_gated_export, test_backend_with_late_export, test_backend_with_media,
-    test_backend_with_scripts, test_backend_with_scripts_and_actions,
-    test_backend_with_stalling_export, within_hang_guard, writes_to, yield_until,
+    sandboxed_provider, stopped_handle, stub_catalog, test_backend,
+    test_backend_with_actions_and_triggers, test_backend_with_gated_export,
+    test_backend_with_late_export, test_backend_with_media, test_backend_with_scripts,
+    test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
+    writes_to, yield_until,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
 pub(crate) use forge_integration_presence::test_support::{

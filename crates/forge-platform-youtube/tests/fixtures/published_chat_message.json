@@ -30,6 +30,7 @@
   "payload": {
     "_chat": {
       "author": "Глядач Ютубу",
+      "author_account": "other",
       "author_color": null,
       "badge_images": [],
       "badges": [

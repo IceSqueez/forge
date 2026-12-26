@@ -8,6 +8,7 @@ use crate::endpoints_test_support::ReplyGate;
 use crate::endpoints_test_support::{
     CapturingPublisher, StubReply, StubServer, data_api_with, used_today, wait_until,
 };
+use forge_events::{ChatReceiveHealthChanged, TypedEvent};
 
 const REQUEST_FAIL_KIND: &str = "request.fail";
 use crate::api::quota_state::QuotaState;
@@ -150,6 +151,17 @@ fn make_poller_with_ledger(
     (poller, rx)
 }
 
+async fn recv_skipping_receive_health(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Event>,
+) -> Option<Event> {
+    loop {
+        let event = rx.recv().await?;
+        if event.kind != ChatReceiveHealthChanged::KIND {
+            return Some(event);
+        }
+    }
+}
+
 async fn assert_leading_online(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Event>) {
     let online = tokio::time::timeout(Duration::from_secs(30), rx.recv())
         .await
@@ -236,7 +248,9 @@ async fn drain_events_over_broadcast_cycles(
 
     let mut events = Vec::new();
     while let Ok(e) = rx.try_recv() {
-        events.push(e);
+        if e.kind != ChatReceiveHealthChanged::KIND {
+            events.push(e);
+        }
     }
     events
 }
@@ -317,10 +331,13 @@ async fn a_bang_text_is_published_once_as_a_plain_chat_message() {
 
     let mut published = Vec::new();
     for _ in 0..2 {
-        let event = tokio::time::timeout(Duration::from_secs(30), rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
+        let event = tokio::time::timeout(
+            Duration::from_secs(30),
+            recv_skipping_receive_health(&mut rx),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         published.push((event.kind, event.payload["message_id"].clone()));
     }
     cancel.cancel();
@@ -584,7 +601,7 @@ async fn dedup_via_next_page_token() {
     let mut events = Vec::new();
     let timeout_result = tokio::time::timeout(Duration::from_secs(10), async {
         while events.len() < 3 {
-            if let Some(e) = rx.recv().await {
+            if let Some(e) = recv_skipping_receive_health(&mut rx).await {
                 events.push(e);
             } else {
                 break;
@@ -828,10 +845,13 @@ async fn first_event_from(server: &MockServer) -> Event {
     let handle = tokio::spawn(async move { poller.run_supervised(cancel_clone).await });
 
     assert_leading_online(&mut rx).await;
-    let event = tokio::time::timeout(Duration::from_secs(30), rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let event = tokio::time::timeout(
+        Duration::from_secs(30),
+        recv_skipping_receive_health(&mut rx),
+    )
+    .await
+    .unwrap()
+    .unwrap();
 
     cancel.cancel();
     handle.await.unwrap().unwrap();
@@ -1756,7 +1776,7 @@ impl BanLedgerRepo for ProbeBanLedger {
 }
 
 async fn next_event(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Event>) -> Event {
-    tokio::time::timeout(Duration::from_secs(30), rx.recv())
+    tokio::time::timeout(Duration::from_secs(30), recv_skipping_receive_health(rx))
         .await
         .unwrap()
         .unwrap()
@@ -1787,7 +1807,9 @@ async fn observed_ban_is_recorded_before_the_event_is_published() {
     tokio::time::timeout(Duration::from_secs(30), ledger.entered.notified())
         .await
         .expect("the observed ban must reach the ledger");
-    let published_while_recording = rx.try_recv().ok().map(|event| event.kind);
+    let published_while_recording = std::iter::from_fn(|| rx.try_recv().ok())
+        .map(|event| event.kind)
+        .find(|kind| kind != ChatReceiveHealthChanged::KIND);
     ledger.release.as_ref().unwrap().notify_one();
     assert_eq!(published_while_recording, None);
     let event = next_event(&mut rx).await;

@@ -14,7 +14,7 @@ mod set_locked;
 mod set_mute;
 mod set_visible;
 mod set_volume;
-mod step_failure;
+pub(crate) mod step_failure;
 mod stream_send_caption;
 mod studio_set_enabled;
 mod switch_current;

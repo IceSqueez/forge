@@ -12,6 +12,9 @@ const UNREACHABLE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "unrea
 const PASSWORD_REJECTED: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "password_rejected");
 const CONNECT_FAILED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "connect_failed");
+const NOTHING_ANSWERED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "nothing_answered");
+const CONNECT_ATTEMPT_ENDED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "connect_attempt_ended");
 const CONNECTION_LOST: MessageCode = MessageCode::from_static(INTEGRATION_ID, "connection_lost");
 const UNRESPONSIVE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "unresponsive");
 const NOT_CONNECTED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "not_connected");
@@ -172,6 +175,8 @@ pub const OBS_MESSAGES: MessageCatalog = MessageCatalog {
         UNREACHABLE,
         PASSWORD_REJECTED,
         CONNECT_FAILED,
+        NOTHING_ANSWERED,
+        CONNECT_ATTEMPT_ENDED,
         CONNECTION_LOST,
         UNRESPONSIVE,
         NOT_CONNECTED,
@@ -340,6 +345,14 @@ pub(crate) fn connect_failed() -> MessageRef {
 
 pub(crate) fn connect_failed_with(detail: &str) -> MessageRef {
     connect_failed().with_detail(UpstreamDetail::from_redacted(detail))
+}
+
+pub(crate) fn nothing_answered(detail: &str) -> MessageRef {
+    MessageRef::new(NOTHING_ANSWERED).with_detail(UpstreamDetail::from_redacted(detail))
+}
+
+pub(crate) fn connect_attempt_ended() -> MessageRef {
+    MessageRef::new(CONNECT_ATTEMPT_ENDED)
 }
 
 pub(crate) fn not_connected() -> MessageRef {

@@ -4,7 +4,21 @@ use std::io::ErrorKind;
 use forge_platform_core::CredentialState;
 use forge_types::MessageRef;
 
+use crate::ObsError;
+use crate::runners::step_failure;
 use crate::vocabulary::messages;
+
+impl ObsError {
+    pub fn connect_failure(&self) -> MessageRef {
+        match self {
+            Self::Connect(detail) => messages::nothing_answered(detail),
+            Self::Authentication => messages::password_rejected(),
+            Self::Timeout => messages::request_timed_out(),
+            Self::NotConnected => messages::connect_attempt_ended(),
+            other => step_failure::message(other),
+        }
+    }
+}
 
 pub(crate) fn credential_state_after(failure: Option<&MessageRef>) -> CredentialState {
     if failure == Some(&messages::password_rejected()) {

@@ -123,4 +123,37 @@ mod tests {
         ));
         assert_eq!(ok_outcome, SubActionOutcome::Success);
     }
+
+    #[test]
+    fn a_connect_failure_keeps_the_dial_text_it_was_raised_with() {
+        for dial_text in [
+            messages::connect_refused(),
+            messages::unreachable(),
+            messages::connection_lost(),
+        ] {
+            let error = VTubeError::Connect {
+                message: dial_text.clone(),
+                detail: "io error".to_owned(),
+            };
+
+            assert_eq!(error.user_message().code(), dial_text.code());
+        }
+    }
+
+    #[test]
+    fn a_connect_failure_keeps_the_transport_detail_but_never_prints_it() {
+        const TRANSPORT_DETAIL: &str = "tcp connect to 192.0.2.1:8001 failed";
+
+        let mapped = VTubeError::Connect {
+            message: messages::unreachable(),
+            detail: format!(" {TRANSPORT_DETAIL} "),
+        }
+        .user_message();
+
+        assert_eq!(
+            mapped.detail().map(|detail| detail.as_str()),
+            Some(TRANSPORT_DETAIL)
+        );
+        assert!(!format!("{mapped:?}").contains(TRANSPORT_DETAIL));
+    }
 }

@@ -274,3 +274,41 @@ async fn a_stalled_upgrade_ends_at_whichever_budget_is_shorter() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_probe_reports_why_the_dial_failed() {
+    let (refusing, refused_port) = bind_loopback().await;
+    drop(refusing);
+    let (stalling, stalled_port) = bind_loopback().await;
+
+    for (case, port, connect_timeout, expected) in [
+        (
+            "nothing listening",
+            refused_port,
+            HANG_GUARD,
+            "connect_refused",
+        ),
+        (
+            "upgrade never answered",
+            stalled_port,
+            SHORT_BUDGET,
+            "unreachable",
+        ),
+    ] {
+        let error = expect_error(
+            probe_connection(&VTubeConfig {
+                endpoint: format!("ws://127.0.0.1:{port}/"),
+                timing: VTubeTiming {
+                    connect_timeout,
+                    probe_timeout: BEYOND_ANY_GUARD,
+                    ..VTubeTiming::default()
+                },
+                ..VTubeConfig::default()
+            })
+            .await,
+        );
+
+        assert_eq!(error.user_message().code().name(), expected, "{case}");
+    }
+    drop(stalling);
+}

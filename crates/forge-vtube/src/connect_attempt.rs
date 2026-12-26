@@ -249,6 +249,33 @@ mod tests {
     }
 
     #[test]
+    fn only_a_settled_failure_reads_as_a_failure_text() {
+        for (phase, expected) in [
+            (
+                VTubeAttemptPhase::Failed(VTubeDisconnectReason::AuthDenied),
+                Some("access_denied"),
+            ),
+            (VTubeAttemptPhase::TimedOut, Some("attempt_timed_out")),
+            (
+                VTubeAttemptPhase::Failed(VTubeDisconnectReason::AwaitingApproval),
+                None,
+            ),
+            (VTubeAttemptPhase::Connecting, None),
+            (VTubeAttemptPhase::AwaitingApproval, None),
+            (VTubeAttemptPhase::Connected, None),
+        ] {
+            assert_eq!(
+                phase
+                    .failure_message()
+                    .as_ref()
+                    .map(|message| message.code().name()),
+                expected,
+                "{phase:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_connection_change_moves_the_attempt_to_the_phase_it_names() {
         for (is_connected, reason, expected) in [
             (true, None, VTubeAttemptPhase::Connected),

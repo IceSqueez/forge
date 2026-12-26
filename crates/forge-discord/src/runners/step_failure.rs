@@ -188,6 +188,13 @@ mod tests {
                 vec![],
             ),
             (
+                ValidationFault::WebhookNameTaken {
+                    name: "alerts".to_owned(),
+                },
+                "msg-discord-webhook_name_taken",
+                vec![("webhook", verbatim("alerts"))],
+            ),
+            (
                 ValidationFault::ContentTooLong {
                     length: 2001,
                     max: 2000,

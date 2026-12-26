@@ -68,6 +68,7 @@ mod tests {
     use forge_platform_core::CredentialState;
 
     use super::{connect_failure_message, credential_state_after};
+    use crate::ObsError;
     use crate::vocabulary::messages;
 
     #[test]
@@ -115,5 +116,42 @@ mod tests {
                 "{label}"
             );
         }
+    }
+
+    #[test]
+    fn each_connect_error_class_reads_as_its_own_connect_text() {
+        for (error, expected) in [
+            (
+                ObsError::Connect("refused".to_owned()),
+                "msg-obs-nothing_answered",
+            ),
+            (ObsError::Authentication, "msg-obs-password_rejected"),
+            (ObsError::Timeout, "msg-obs-request_timed_out"),
+            (ObsError::NotConnected, "msg-obs-connect_attempt_ended"),
+            (ObsError::NotStored, "msg-obs-not_connected"),
+            (
+                ObsError::Protocol("bad op code".to_owned()),
+                "msg-obs-protocol_error",
+            ),
+        ] {
+            assert_eq!(
+                error.connect_failure().code().ftl_key(),
+                expected,
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_connect_failure_keeps_the_transport_detail_but_never_prints_it() {
+        const TRANSPORT_DETAIL: &str = "tcp connect to 192.0.2.1:4455 failed";
+
+        let failure = ObsError::Connect(format!("  {TRANSPORT_DETAIL}\n")).connect_failure();
+
+        assert_eq!(
+            failure.detail().map(|detail| detail.as_str()),
+            Some(TRANSPORT_DETAIL)
+        );
+        assert!(!format!("{failure:?}").contains(TRANSPORT_DETAIL));
     }
 }

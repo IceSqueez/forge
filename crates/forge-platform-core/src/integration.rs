@@ -196,6 +196,73 @@ impl IntegrationDeclaration {
 mod tests {
     use super::*;
 
+    const fn notice_reading(
+        name: &'static str,
+        surfaces: &'static [NoticeSurface],
+    ) -> IntegrationNotice {
+        IntegrationNotice {
+            surfaces,
+            headline: Some(MessageCode::from_static("notice-test", name)),
+            summary: None,
+            body: &[],
+        }
+    }
+
+    const MIXED_SURFACE_NOTICES: &[IntegrationNotice] = &[
+        notice_reading("detail", &[NoticeSurface::Detail]),
+        notice_reading("both", &[NoticeSurface::SignIn, NoticeSurface::Detail]),
+        notice_reading("sign_in", &[NoticeSurface::SignIn]),
+    ];
+
+    fn declaring(notices: &'static [IntegrationNotice]) -> IntegrationDeclaration {
+        IntegrationDeclaration {
+            id: IntegrationId::from_static("notice-test"),
+            brand_name: "Notice Test",
+            category: IntegrationCategory::TOOLS,
+            description_key: "notice_test_description",
+            connection: ConnectionAffordance::Connectionless,
+            sign_in: SignInRoute::NotNeeded,
+            identity: IntegrationIdentity {
+                icon: "plug",
+                monogram: "N",
+                tile_mark: TileMark::Monogram,
+                accent: IntegrationTint::Info,
+                hero_tint: IntegrationTint::Info,
+            },
+            catalog_group: IntegrationCatalogGroup {
+                label: CatalogLabel::Brand("Notice Test"),
+                filter_label: CatalogLabel::Brand("Notice Test"),
+                step_tint: IntegrationTint::Info,
+                trigger_tint: IntegrationTint::Info,
+            },
+            connection_strip: None,
+            sign_in_texts: None,
+            notices,
+        }
+    }
+
+    fn shown_on(declaration: &IntegrationDeclaration, surface: NoticeSurface) -> Vec<String> {
+        declaration
+            .notices_on(surface)
+            .filter_map(|notice| notice.headline.as_ref())
+            .map(|headline| headline.name().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn notices_on_keeps_only_the_notices_declared_for_that_surface_in_declared_order() {
+        let declaration = declaring(MIXED_SURFACE_NOTICES);
+
+        assert_eq!(
+            shown_on(&declaration, NoticeSurface::Detail),
+            ["detail", "both"]
+        );
+        assert_eq!(
+            shown_on(&declaration, NoticeSurface::SignIn),
+            ["both", "sign_in"]
+        );
+    }
+
     #[test]
     fn every_displayed_category_resolves_back_from_its_own_key() {
         for category in IntegrationCategory::DISPLAY_ORDER {

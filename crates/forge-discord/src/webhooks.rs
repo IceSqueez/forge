@@ -364,6 +364,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn create_webhook_stores_a_new_name() {
+        let creds = Arc::new(MemoryCredentials::default());
+        let client = client_with(&creds);
+
+        client
+            .create_webhook("alerts", &secret_url())
+            .await
+            .unwrap();
+
+        assert_eq!(stored_url(&creds, "discord:alerts"), Some(secret_url()));
+    }
+
+    #[tokio::test]
+    async fn create_webhook_rejects_an_existing_name_and_keeps_its_endpoint() {
+        let creds = Arc::new(MemoryCredentials::default());
+        let client = client_with(&creds);
+        client.save_webhook("alerts", &secret_url()).await.unwrap();
+
+        let err = client
+            .create_webhook(" alerts ", "https://discord.com/api/webhooks/999/other")
+            .await
+            .unwrap_err();
+
+        assert!(matches!(
+            err,
+            DiscordError::Validation(ValidationFault::WebhookNameTaken { ref name })
+                if name == "alerts"
+        ));
+        assert_eq!(stored_url(&creds, "discord:alerts"), Some(secret_url()));
+    }
+
+    #[tokio::test]
+    async fn create_webhook_treats_a_name_differing_only_in_case_as_new() {
+        let creds = Arc::new(MemoryCredentials::default());
+        let client = client_with(&creds);
+        client.save_webhook("alerts", &secret_url()).await.unwrap();
+
+        client
+            .create_webhook("Alerts", &secret_url())
+            .await
+            .unwrap();
+
+        assert_eq!(client.webhook_names(), ["Alerts", "alerts"]);
+    }
+
+    #[tokio::test]
     async fn delete_webhook_removes_the_credential_and_the_cache_entry() {
         let creds = Arc::new(MemoryCredentials::default());
         let client = client_with(&creds);

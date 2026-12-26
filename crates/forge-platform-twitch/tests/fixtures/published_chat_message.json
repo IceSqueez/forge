@@ -74,6 +74,7 @@
   "payload": {
     "_chat": {
       "author": "Viewer32",
+      "author_account": "other",
       "author_color": "#00FF7F",
       "badge_images": [],
       "badges": [

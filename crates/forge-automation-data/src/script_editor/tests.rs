@@ -6,7 +6,7 @@ use super::document::input_parsing::{
 };
 use super::list::{PendingRename, RowMenu, ScriptList};
 use super::*;
-use crate::automation::script_lifecycle::delete_hint;
+use crate::script_lifecycle::delete_hint;
 use forge_components::ToastKind;
 use forge_storage::{ScriptRecord, ScriptReferences, ScriptRepo};
 use forge_types::{ActionId, ScriptContract, ScriptId, Variant, VariantKind};
@@ -38,7 +38,7 @@ fn console_lines(
 }
 
 fn parse(kind: VariantKind, raw: &str) -> Result<Variant, String> {
-    crate::app::i18n::install_language(forge_storage::Language::En);
+    crate::test_support::install_language(forge_storage::Language::En);
     parse_input_to_variant("amount", kind, raw).map_err(|e| e.user_message())
 }
 
@@ -199,8 +199,7 @@ mod unsaved_work {
     use gpui::{AnyWindowHandle, AppContext, TestAppContext};
 
     use super::*;
-    use crate::app::i18n::install_language;
-    use crate::app::navigation_guard::{LeaveTarget, NavigationGuard};
+    use crate::test_support::install_language;
     use crate::test_support::{
         NullEventLogRepo, pump, pump_until, runtime, test_backend_with_scripts,
         test_backend_with_scripts_and_actions,
@@ -208,6 +207,7 @@ mod unsaved_work {
     use forge_components::Presentation;
     use forge_ui_base::ScreenShortcuts;
     use forge_ui_base::UnsavedWorkHandle;
+    use forge_ui_base::{LeaveTarget, NavigationGuard};
 
     const SAVED_BODY: &str = "let greeting = \"hi\";";
     const EDITED_BODY: &str = "let greeting = \"hello\";";
@@ -647,7 +647,7 @@ mod lifecycle {
     use gpui::{AnyWindowHandle, AppContext, TestAppContext};
 
     use super::*;
-    use crate::app::i18n::install_language;
+    use crate::test_support::install_language;
     use crate::test_support::{
         MemoryScripts, NullEventLogRepo, runtime, test_backend_with_scripts,
     };
@@ -997,7 +997,7 @@ mod lifecycle {
 }
 
 fn rejection(kind: VariantKind, raw: &str, language: forge_storage::Language) -> String {
-    crate::app::i18n::install_language(language);
+    crate::test_support::install_language(language);
     without_isolates(
         &parse_input_to_variant("amount", kind, raw)
             .unwrap_err()
@@ -1061,7 +1061,7 @@ fn a_rejected_script_input_reads_in_the_active_language() {
 #[test]
 fn an_invalid_input_reason_is_shown_unchanged_in_either_language() {
     for language in [forge_storage::Language::En, forge_storage::Language::Uk] {
-        crate::app::i18n::install_language(language);
+        crate::test_support::install_language(language);
 
         let shown = ScriptInputRejection::new(
             "amount",

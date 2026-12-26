@@ -1,3 +1,5 @@
+mod runtime_settle;
+
 use std::sync::Arc;
 
 use forge_bus::{EventBus, EventBusConfig, NullEventLogRepo};
@@ -8,7 +10,11 @@ use gpui::{
     AnyWindowHandle, AppContext as _, Entity, EventEmitter, TestAppContext, VisualTestContext,
 };
 
-use crate::{NavRequested, REPO_MESSAGES, Screen, catalog_language, locale_fragment};
+use crate::{NavRequested, REPO_MESSAGES, RepoFailure, Screen, catalog_language, locale_fragment};
+
+pub use runtime_settle::{
+    settle_paused_runtime_work, settle_runtime_work, settle_until_tasks_drain_to,
+};
 
 pub const FORMAT_ISOLATES: [char; 2] = ['\u{2068}', '\u{2069}'];
 
@@ -69,6 +75,45 @@ pub fn settle_until(
         );
         forge_host::test_support::pump(rt);
     }
+}
+
+pub fn shown_in_english<F>(install_language: fn(Language), failure: F) -> String
+where
+    F: Into<RepoFailure> + std::fmt::Display,
+{
+    install_language(Language::En);
+    let diagnostic = failure.to_string();
+    let shown = failure.into().text();
+    assert!(
+        !shown.contains(&diagnostic),
+        "the diagnostic reached the user: {shown}"
+    );
+    shown
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "a missing undo toast fails the test loudly"
+)]
+pub fn press_undo(cx: &mut TestAppContext) {
+    let action = cx.update(|cx| {
+        let toasts = cx.global_mut::<Toasts>();
+        let id = toasts
+            .items()
+            .iter()
+            .find(|toast| toast.kind == ToastKind::Undo)
+            .map(|toast| toast.id)
+            .expect("an undo toast");
+        toasts
+            .take(id)
+            .and_then(|toast| toast.action)
+            .expect("an undo action")
+    });
+    let window = blank_window(cx);
+    cx.update(|cx| {
+        cx.update_window(window, |_, window, cx| (action.on_action)(window, cx))
+            .expect("the blank window is open");
+    });
 }
 
 pub fn error_toasts(cx: &gpui::App) -> usize {

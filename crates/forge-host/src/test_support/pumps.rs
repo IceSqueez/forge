@@ -17,6 +17,14 @@ pub fn runtime() -> tokio::runtime::Runtime {
         .expect("current-thread runtime")
 }
 
+pub fn worker_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("multi-thread runtime")
+}
+
 pub fn alive_tasks(rt: &tokio::runtime::Runtime) -> usize {
     rt.metrics().num_alive_tasks()
 }

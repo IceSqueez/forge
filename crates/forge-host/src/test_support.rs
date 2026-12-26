@@ -5,6 +5,7 @@
 )]
 
 mod booted;
+mod engines;
 mod idle_supervisor;
 mod logs;
 pub mod pack_fixture;
@@ -49,9 +50,10 @@ pub use booted::{
     ALL_INTEGRATIONS, BootedHost, RecordingSinkFactory, boot_host, fake_identities, guarded,
     on_app_runtime, open_store, runs_here_in_isolation, seed_integrations_and_server_off,
 };
+pub use engines::{held_queue_scheduler, stub_action_engine};
 pub use idle_supervisor::idle_supervisor;
 pub use logs::{console_line, signal_fields};
-pub use pumps::{alive_tasks, pump, pump_until, run_until_tasks_park, runtime};
+pub use pumps::{alive_tasks, pump, pump_until, run_until_tasks_park, runtime, worker_runtime};
 pub use schedules::{
     GatedSchedule, gated_running_schedule, gated_running_schedule_sharing, keyless_enabled_schedule,
 };

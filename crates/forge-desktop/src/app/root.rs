@@ -925,7 +925,9 @@ mod tests {
         id: QueueId,
         cx: &mut TestAppContext,
     ) -> Option<usize> {
-        health.read_with(cx, |health, _| health.depth(id).map(|depth| depth.pending))
+        health.read_with(cx, |health, _| {
+            forge_automation_data::test_support::queue_depth(health, id).map(|depth| depth.pending)
+        })
     }
 
     fn mirrored(cx: &mut TestAppContext) -> (Entity<PlatformConnectivity>, Entity<HomeStats>) {
@@ -996,7 +998,7 @@ mod tests {
         let id = QueueId::new();
         let scheduler = held_queue_scheduler(&rt, queue(id));
         hold_one_dispatch(&rt, &scheduler, id);
-        let health = cx.new(|_| QueueHealth::new());
+        let health = cx.new(|_| QueueHealth::default());
 
         start_queue_depth_bridge(&mut cx.to_async(), health.clone(), scheduler.watch_depths());
         cx.run_until_parked();

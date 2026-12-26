@@ -62,6 +62,15 @@ fn run_kit_locale_path(locale: &str) -> PathBuf {
         .join("run_kit.ftl")
 }
 
+fn automation_data_locale_path(locale: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("forge-automation-data")
+        .join("locales")
+        .join(locale)
+        .join("automation_data.ftl")
+}
+
 fn kit_locale_path(locale: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -77,14 +86,15 @@ fn load(locale: &str) -> String {
 
 fn load_app(locale: &str) -> String {
     format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         read_catalog(&app_locale_path(locale)),
         read_catalog(&ui_base_locale_path(locale)),
         read_catalog(&binding_capture_locale_path(locale)),
         read_catalog(&presence_locale_path(locale)),
         read_catalog(&form_kit_locale_path(locale)),
         read_catalog(&server_console_locale_path(locale)),
-        read_catalog(&run_kit_locale_path(locale))
+        read_catalog(&run_kit_locale_path(locale)),
+        read_catalog(&automation_data_locale_path(locale))
     )
 }
 
@@ -482,6 +492,7 @@ fn source_tr_calls() -> BTreeMap<String, BTreeSet<String>> {
         "forge-form-kit",
         "forge-server-console",
         "forge-run-kit",
+        "forge-automation-data",
         "forge-components",
     ] {
         for (key, args) in tr_calls(&crates.join(other).join("src")) {

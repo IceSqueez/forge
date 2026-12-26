@@ -1,5 +1,4 @@
 mod actions_screen;
-mod memory_scripts;
 pub(crate) mod pack_flow;
 mod setup_transfer;
 
@@ -8,19 +7,17 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use forge_bus::EventBus;
-use forge_engine::{ActionCancelRegistry, spawn_action_engine};
 use forge_overlay::SampleContext;
 use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers, OverlaySampleSource};
 use forge_registry::ActorRole;
 use forge_registry::{
     ActorBlock, ActorIdentity, ChatTriggerFamily, EventFilter, FormField, KindPlatformContract,
-    LoginSlot, SubActionRegistry, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor,
-    TriggerRegistry, TriggerVariables,
+    LoginSlot, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerRegistry,
+    TriggerVariables,
 };
 use forge_speech_types::PcmBuffer;
 use forge_storage::{DataProvider, OverlayId, StorageError};
-use forge_types::{Action, ActionId, EventId, PlatformId, TriggerConfig};
+use forge_types::{ActionId, EventId, PlatformId, TriggerConfig};
 
 pub(crate) use actions_screen::{ActionsRepos, actions_deps, actions_screen};
 pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
@@ -29,26 +26,34 @@ pub(crate) use forge_host::test_support::{
     GatedSchedule, ReadFault, RecordingSink, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED,
     SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend, alive_tasks,
     default_twitch_bot, every_registry_entry, gated_running_schedule,
-    gated_running_schedule_sharing, idle_supervisor, keyless_enabled_schedule,
-    neutral_pipeline_config, overlay_definition, overlay_named, pump, pump_until, runtime,
-    sandboxed_provider, stopped_handle, stub_catalog, test_backend,
-    test_backend_with_actions_and_triggers, test_backend_with_gated_export,
-    test_backend_with_late_export, test_backend_with_media, test_backend_with_scripts,
-    test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
-    writes_to, yield_until,
+    gated_running_schedule_sharing, held_queue_scheduler, idle_supervisor,
+    keyless_enabled_schedule, neutral_pipeline_config, overlay_definition, overlay_named, pump,
+    pump_until, runtime, sandboxed_provider, stopped_handle, stub_action_engine, stub_catalog,
+    test_backend, test_backend_with_actions_and_triggers, test_backend_with_gated_export,
+    test_backend_with_late_export, test_backend_with_media, test_backend_with_stalling_export,
+    within_hang_guard, worker_runtime, writes_to, yield_until,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
 pub(crate) use forge_integration_presence::test_support::{
     hub_crumb_targets, lifecycle_switch, switch_lifecycle,
 };
 pub(crate) use forge_registry::{owned_sub_actions, owned_triggers};
-pub(crate) use forge_storage::test_support::{link, seed_action, seed_trigger, stored_clip};
-pub(crate) use forge_test_support::toggled_step;
+pub(crate) use forge_storage::test_support::{
+    MemoryScripts, link, seed_action, seed_trigger, stored_clip,
+};
+pub(crate) use forge_test_support::{action_running, toggled_step};
 pub(crate) use forge_ui_base::test_support::{
     ClickArea, FORMAT_ISOLATES, blank_window, click_grid, click_selector, error_toasts,
-    install_presentation, nav_log, quiet_bus, settle_until,
+    install_presentation, nav_log, press_undo, quiet_bus, settle_paused_runtime_work,
+    settle_runtime_work, settle_until, settle_until_tasks_drain_to,
 };
-pub(crate) use memory_scripts::MemoryScripts;
+
+pub(crate) fn shown_in_english<F>(failure: F) -> String
+where
+    F: Into<forge_ui_base::RepoFailure> + std::fmt::Display,
+{
+    forge_ui_base::test_support::shown_in_english(crate::app::i18n::install_language, failure)
+}
 
 pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::RuntimeHandles {
     let backend = forge_host::test_support::open_store().await;
@@ -272,28 +277,6 @@ pub(crate) fn trigger_registry(stubs: Vec<StubTrigger>) -> TriggerRegistry {
     registry
 }
 
-pub(crate) fn shown_in_english<F>(failure: F) -> String
-where
-    F: Into<forge_ui_base::RepoFailure> + std::fmt::Display,
-{
-    crate::app::i18n::install_language(forge_storage::Language::En);
-    let diagnostic = failure.to_string();
-    let shown = failure.into().text();
-    assert!(
-        !shown.contains(&diagnostic),
-        "the diagnostic reached the user: {shown}"
-    );
-    shown
-}
-
-pub(crate) fn worker_runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .expect("multi-thread runtime")
-}
-
 pub(crate) fn paused_runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER)
@@ -315,83 +298,7 @@ pub(crate) fn wait_until_worker_drains_to(rt: &tokio::runtime::Runtime, backgrou
     }
 }
 
-const QUIET_ROUNDS_TO_SETTLE: usize = 2;
-const UNDRIVEN_FENCE_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 const ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER: usize = 1;
-
-pub(crate) fn settle_runtime_work(cx: &mut gpui::TestAppContext, rt: &tokio::runtime::Runtime) {
-    settle_until_runtime_quiet(cx, rt, forge_host::test_support::run_until_tasks_park);
-}
-
-pub(crate) fn settle_paused_runtime_work(
-    cx: &mut gpui::TestAppContext,
-    rt: &tokio::runtime::Runtime,
-) {
-    settle_until_runtime_quiet(cx, rt, pump);
-}
-
-fn settle_until_runtime_quiet(
-    cx: &mut gpui::TestAppContext,
-    rt: &tokio::runtime::Runtime,
-    run_tasks: fn(&tokio::runtime::Runtime),
-) {
-    let deadline = std::time::Instant::now() + PUMP_HANG_GUARD;
-    let mut quiet_rounds = 0;
-    let mut last_alive = usize::MAX;
-    while quiet_rounds < QUIET_ROUNDS_TO_SETTLE {
-        let stayed_idle = settle_one_runtime_round(cx, rt, run_tasks);
-        let alive = alive_tasks(rt);
-        quiet_rounds = if stayed_idle && alive == last_alive {
-            quiet_rounds + 1
-        } else {
-            0
-        };
-        last_alive = alive;
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the runtime never went quiet"
-        );
-    }
-}
-
-fn settle_one_runtime_round(
-    cx: &mut gpui::TestAppContext,
-    rt: &tokio::runtime::Runtime,
-    run_tasks: fn(&tokio::runtime::Runtime),
-) -> bool {
-    let gpui_was_idle = gpui_drained_without_work(cx);
-    run_tasks(rt);
-    let blocking_pool_was_idle = blocking_pool_drained_without_wakes(rt);
-    run_tasks(rt);
-    let gpui_stayed_idle = gpui_drained_without_work(cx);
-    gpui_was_idle && blocking_pool_was_idle && gpui_stayed_idle
-}
-
-fn gpui_drained_without_work(cx: &mut gpui::TestAppContext) -> bool {
-    let worked = cx.executor().tick();
-    cx.run_until_parked();
-    !worked
-}
-
-fn blocking_pool_drained_without_wakes(rt: &tokio::runtime::Runtime) -> bool {
-    let (reached, fenced) = std::sync::mpsc::channel();
-    let fence = rt.spawn_blocking(move || reached.send(()));
-    if fenced.recv_timeout(UNDRIVEN_FENCE_WAIT).is_ok() {
-        return rt.metrics().global_queue_depth() == 0;
-    }
-    let reached_fence = rt.block_on(within_hang_guard(fence)).expect("fence");
-    assert!(reached_fence.is_ok(), "the fence lost its waiter");
-    false
-}
-
-pub(crate) fn settle_until_tasks_drain_to(
-    cx: &mut gpui::TestAppContext,
-    rt: &tokio::runtime::Runtime,
-    background_tasks: usize,
-) {
-    settle_until(cx, rt, |_| alive_tasks(rt) <= background_tasks);
-    cx.run_until_parked();
-}
 
 pub(crate) struct StalledDownloader;
 
@@ -442,39 +349,6 @@ pub(crate) fn sandboxed_over(provider: Arc<dyn DataProvider>) -> Sandboxed<Arc<d
         provider,
         tempfile::tempdir().expect("a temporary media root"),
     )
-}
-
-pub(crate) fn stub_action_engine(bus: Arc<EventBus>) -> forge_engine::ActionEngineHandle {
-    spawn_action_engine(forge_engine::ActionEngineParts {
-        bus,
-        catalog: stub_catalog(),
-        actions: Arc::new(StubActions),
-        history: Arc::new(StubHistory),
-        sub_action_registry: Arc::new(SubActionRegistry::new()),
-        cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    })
-}
-
-pub(crate) fn held_queue_scheduler(
-    rt: &tokio::runtime::Runtime,
-    queue: forge_types::Queue,
-) -> forge_engine::QueueSchedulerHandle {
-    rt.block_on(async {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
-        let id = queue.id;
-        let scheduler = forge_engine::QueueScheduler::spawn(engine, bus, vec![queue]);
-        scheduler
-            .set_mode(id, forge_engine::QueueMode::HOLDING)
-            .await
-            .expect("the queue was registered at spawn");
-        scheduler
-    })
 }
 
 pub(crate) fn hold_one_dispatch(
@@ -664,46 +538,8 @@ impl forge_platform_core::BuiltinCollections for FakeCollections {
     }
 }
 
-pub(crate) fn action_running(name: &str, steps: Vec<forge_types::SubActionStep>) -> Action {
-    Action {
-        id: ActionId::new(),
-        name: name.to_owned(),
-        group: None,
-        queue_id: forge_types::QueueId::new(),
-        enabled: true,
-        concurrent: false,
-        bypass_pause: false,
-        execution_mode: forge_types::ExecutionMode::Sequential,
-        description: None,
-        sub_actions: steps,
-    }
-}
-
 pub(crate) fn trigger_of(kind_id: &str) -> forge_types::TriggerInstance {
     forge_types::TriggerInstance::new_user_defined(kind_id, kind_id, TriggerConfig::new())
-}
-
-pub(crate) fn press_undo(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
-
-    let action = cx.update(|cx| {
-        let toasts = cx.global_mut::<forge_components::Toasts>();
-        let id = toasts
-            .items()
-            .iter()
-            .find(|toast| toast.kind == forge_components::ToastKind::Undo)
-            .map(|toast| toast.id)
-            .expect("an undo toast");
-        toasts
-            .take(id)
-            .and_then(|toast| toast.action)
-            .expect("an undo action")
-    });
-    let window = blank_window(cx);
-    cx.update(|cx| {
-        cx.update_window(window, |_, window, cx| (action.on_action)(window, cx))
-            .unwrap();
-    });
 }
 
 const OUTSIDE_TOOLBAR_HEIGHT: f32 = 40.0;

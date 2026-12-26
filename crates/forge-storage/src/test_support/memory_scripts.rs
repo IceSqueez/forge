@@ -1,7 +1,9 @@
+#![expect(clippy::unwrap_used, reason = "test fixtures")]
+
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-use forge_storage::{
+use crate::{
     ExecutionStatus, ScriptRecord, ScriptReferences, ScriptRepo, ScriptTelemetry, StorageError,
 };
 use forge_types::ScriptId;
@@ -15,12 +17,12 @@ struct Shelves {
 }
 
 #[derive(Default)]
-pub(crate) struct MemoryScripts {
+pub struct MemoryScripts {
     shelves: Mutex<Shelves>,
 }
 
 impl MemoryScripts {
-    pub(crate) fn holding(records: impl IntoIterator<Item = ScriptRecord>) -> Self {
+    pub fn holding(records: impl IntoIterator<Item = ScriptRecord>) -> Self {
         let scripts = Self::default();
         {
             let mut shelves = scripts.shelves.lock().unwrap();
@@ -32,7 +34,7 @@ impl MemoryScripts {
     }
 
     #[must_use]
-    pub(crate) fn referenced_by(self, name: &str, references: ScriptReferences) -> Self {
+    pub fn referenced_by(self, name: &str, references: ScriptReferences) -> Self {
         self.shelves
             .lock()
             .unwrap()
@@ -41,14 +43,14 @@ impl MemoryScripts {
         self
     }
 
-    pub(crate) fn live_names(&self) -> Vec<String> {
+    pub fn live_names(&self) -> Vec<String> {
         let shelves = self.shelves.lock().unwrap();
         let mut names: Vec<_> = shelves.live.values().map(|s| s.name.clone()).collect();
         names.sort();
         names
     }
 
-    pub(crate) fn archived_ids(&self) -> Vec<ScriptId> {
+    pub fn archived_ids(&self) -> Vec<ScriptId> {
         self.shelves
             .lock()
             .unwrap()

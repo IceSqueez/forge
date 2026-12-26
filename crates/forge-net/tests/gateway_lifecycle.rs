@@ -1,15 +1,14 @@
 #![expect(clippy::panic, reason = "test fixtures assert directly")]
-mod gateway_support;
 
 use std::time::Duration;
 
+use crate::gateway_support::{
+    Harness, accept_request_head, platform, received, refused_base, silent_listener,
+};
 use forge_net::test_support::RecordingRateLimiter;
 use forge_net::{
     CallClass, FailureContext, GatewayFailure, GatewayProfile, GatewayRequest, GatewayTimings,
     Method, RateLimitOutcome, ThrottleHintFamily, TransportKind,
-};
-use gateway_support::{
-    Harness, accept_request_head, platform, received, refused_base, silent_listener,
 };
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::any;

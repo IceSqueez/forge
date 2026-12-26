@@ -3,22 +3,20 @@
     clippy::unwrap_used,
     reason = "test fixtures assert directly"
 )]
-mod gateway_grpc_support;
-mod gateway_support;
 
 use std::time::Duration;
 
+use crate::gateway_grpc_support::{
+    GRPC, GRPC_DETAILS, GRPC_MESSAGE, H2Server, Pairs, Seen, Step, details_bin, drain, end_of,
+    error_info, failure_of, grpc_head, head_with, kind_of, padded_details_bin, retry_info,
+    status_pairs, status_proto, trailers_only,
+};
+use crate::gateway_support::{Harness, PLATFORM_NO_HINT_WAIT, platform};
 use forge_net::{
     BodyExcerpt, GatewayFailure, GrpcItem, GrpcRequest, MAX_REMOTE_COOLDOWN, ThrottleScope,
     TransportKind,
 };
 use forge_types::Secret;
-use gateway_grpc_support::{
-    GRPC, GRPC_DETAILS, GRPC_MESSAGE, H2Server, Pairs, Seen, Step, details_bin, drain, end_of,
-    error_info, failure_of, grpc_head, head_with, kind_of, padded_details_bin, retry_info,
-    status_pairs, status_proto, trailers_only,
-};
-use gateway_support::{Harness, PLATFORM_NO_HINT_WAIT, platform};
 use tokio_util::sync::CancellationToken;
 
 const PATH: &str = "/forge.test.Feed/Stream";

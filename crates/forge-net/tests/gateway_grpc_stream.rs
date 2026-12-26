@@ -1,22 +1,19 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod gateway_grpc_support;
-mod gateway_streaming_support;
-mod gateway_support;
 
 use std::time::Duration;
 
+use crate::gateway_grpc_support::{
+    GRPC, H2Server, STATUS_OK, Step, drain, end_of, ending_with, failure_of, frame,
+    frame_with_flag, grpc_head, head_with, kind_of, ok_trailers, status_pairs, trailers_only,
+};
+use crate::gateway_streaming_support::{StubServer, UNLIMITED, sized_body, stream};
+use crate::gateway_support::{Harness, platform};
 use forge_net::test_support::RecordingRateLimiter;
 use forge_net::{
     ExpectedRefusal, GatewayFailure, GatewayRequest, GrpcItem, GrpcRequest, GrpcStream, Method,
     RateLimitOutcome, TransportKind,
 };
 use forge_types::Secret;
-use gateway_grpc_support::{
-    GRPC, H2Server, STATUS_OK, Step, drain, end_of, ending_with, failure_of, frame,
-    frame_with_flag, grpc_head, head_with, kind_of, ok_trailers, status_pairs, trailers_only,
-};
-use gateway_streaming_support::{StubServer, UNLIMITED, sized_body, stream};
-use gateway_support::{Harness, platform};
 use http::Version;
 use tokio_util::sync::CancellationToken;
 

@@ -1,9 +1,7 @@
-mod gateway_support;
-
+use crate::gateway_support::{Harness, platform};
 use forge_net::{CallClass, GatewayRequest};
 use forge_test_support::log_capture::{CapturedLine, LogRecording};
 use forge_types::Secret;
-use gateway_support::{Harness, platform};
 use tracing::Level;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};

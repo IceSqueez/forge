@@ -1,5 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod gateway_support;
 
 use std::time::Duration;
 
@@ -8,10 +7,10 @@ use forge_net::{
     HeaderLookup, MAX_REMOTE_COOLDOWN, ThrottleHintFamily, ThrottleScope,
 };
 
-use forge_types::Secret;
-use gateway_support::{
+use crate::gateway_support::{
     Harness, PLATFORM_NO_HINT_WAIT, chunked_ok, platform, platform_with, serve_raw_once,
 };
+use forge_types::Secret;
 use serde::Deserialize;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};

@@ -3,20 +3,20 @@
     clippy::panic,
     reason = "test fixtures assert directly"
 )]
-mod gateway_streaming_support;
-mod gateway_support;
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::gateway_streaming_support::{
+    Step, StubServer, UNLIMITED, sized_body, sized_head, stream,
+};
+use crate::gateway_support::{RecordingObserver, chunked_ok, platform, received, serve_raw_once};
 use forge_net::test_support::RecordingRateLimiter;
 use forge_net::{
     CallClass, FailureObserver, Gateway, GatewayFailure, GatewayProfile, GatewayRequest,
     GatewayTimings, HostRejection, InvalidRequest, Method, RedirectRefusal, ResolvedTarget,
     ThrottleHintFamily, TransportKind,
 };
-use gateway_streaming_support::{Step, StubServer, UNLIMITED, sized_body, sized_head, stream};
-use gateway_support::{RecordingObserver, chunked_ok, platform, received, serve_raw_once};
 use wiremock::matchers::{any, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

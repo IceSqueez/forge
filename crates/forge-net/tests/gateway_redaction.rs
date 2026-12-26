@@ -1,14 +1,12 @@
-mod gateway_support;
-
 use std::collections::BTreeSet;
 
+use crate::gateway_support::{Harness, platform, refused_base, serve_raw_once};
 use forge_net::test_support::RecordingRateLimiter;
 use forge_net::{
     CallClass, Credential, DecodeCategory, FormBody, GatewayFailure, GatewayProfile,
     GatewayRequest, Method, MultipartBody, RequestBody,
 };
 use forge_types::Secret;
-use gateway_support::{Harness, platform, refused_base, serve_raw_once};
 use serde::Deserialize;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;

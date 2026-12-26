@@ -1,8 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod gateway_support;
 
+use crate::gateway_support::{Harness, platform};
 use forge_net::{GatewayFailure, GatewayRequest};
-use gateway_support::{Harness, platform};
 use rustls::server::Acceptor;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;

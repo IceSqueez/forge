@@ -1,8 +1,6 @@
-mod gateway_support;
-
+use crate::gateway_support::{Harness, platform, refused_base};
 use forge_net::test_support::RecordingRateLimiter;
 use forge_net::{BodyExcerpt, ExpectedRefusal, GatewayFailure, GatewayRequest};
-use gateway_support::{Harness, platform, refused_base};
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

@@ -1,10 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod gateway_streaming_support;
-mod gateway_support;
 
+use crate::gateway_streaming_support::{Step, StubServer, sized_head, stream};
+use crate::gateway_support::{Harness, chunked_ok, platform, serve_raw_once};
 use forge_net::{CallClass, GatewayFailure, GatewayRequest};
-use gateway_streaming_support::{Step, StubServer, sized_head, stream};
-use gateway_support::{Harness, chunked_ok, platform, serve_raw_once};
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 

@@ -1,12 +1,11 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod gateway_support;
 
 use std::collections::BTreeMap;
 
 use forge_net::{FormBody, GatewayRequest, MultipartBody, RequestBody, RequestEncodeError};
 
+use crate::gateway_support::{Harness, platform, received};
 use forge_types::Secret;
-use gateway_support::{Harness, platform, received};
 use serde_json::json;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, ResponseTemplate};

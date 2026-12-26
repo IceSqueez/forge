@@ -1,10 +1,9 @@
 #![expect(clippy::panic, reason = "test fixtures assert directly")]
-mod gateway_support;
 
 use forge_net::{GatewayFailure, GatewayRequest, RequestBody, TransportKind};
 
+use crate::gateway_support::{Harness, platform, received};
 use forge_types::Secret;
-use gateway_support::{Harness, platform, received};
 use serde_json::json;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};

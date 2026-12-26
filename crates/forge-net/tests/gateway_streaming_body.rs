@@ -1,19 +1,16 @@
-mod gateway_streaming_support;
-mod gateway_support;
-
 use std::time::Duration;
 
+use crate::gateway_streaming_support::{
+    Gate, MemorySink, Pace, Step, StubServer, UNLIMITED, chunk_frame, chunked_end, chunked_head,
+    sized_body, sized_head, spawn_stream, stream, stream_into, stream_with, transport_kind,
+};
+use crate::gateway_support::{Harness, platform};
 use forge_net::test_support::RecordingRateLimiter;
 use forge_net::{
     BodyProgress, CallClass, GatewayFailure, GatewayProfile, GatewayRequest, GatewayTimings,
     HeaderLookup, RateLimitOutcome, TransportKind,
 };
 use forge_test_support::settle_until;
-use gateway_streaming_support::{
-    Gate, MemorySink, Pace, Step, StubServer, UNLIMITED, chunk_frame, chunked_end, chunked_head,
-    sized_body, sized_head, spawn_stream, stream, stream_into, stream_with, transport_kind,
-};
-use gateway_support::{Harness, platform};
 use tokio_util::sync::CancellationToken;
 
 const NEVER: Duration = Duration::from_secs(3600);

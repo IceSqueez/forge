@@ -60,6 +60,7 @@ test-support = [
 ]
 
 [dev-dependencies]
+forge-diagnostics = { path = "../forge-diagnostics", features = ["test-support"] }
 flate2 = { workspace = true }
 forge-bus = { path = "../forge-bus" }
 forge-events = { path = "../forge-events", features = ["test-support"] }

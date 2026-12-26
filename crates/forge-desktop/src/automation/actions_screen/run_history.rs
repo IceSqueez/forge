@@ -1,7 +1,5 @@
 use super::*;
-use crate::run_kit::run_history_modal::{
-    RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
-};
+use forge_run_kit::{RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration};
 use forge_ui_base::RepoFailure;
 
 const RUN_HISTORY_PAGE: u32 = 50;

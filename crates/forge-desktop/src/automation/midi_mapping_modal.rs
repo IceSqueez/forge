@@ -24,8 +24,8 @@ use gpui::{
 use crate::automation::midi_signal::{
     MIDI_CHANNELS, MidiSignal, kind_label, selector_key, shown_channel, stored_channel,
 };
-use crate::run_kit::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
 use forge_midi::vocabulary::event_kinds::SIGNAL_KINDS;
+use forge_run_kit::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
 
 const MODAL_W: Rems = design_rems(520.0);
 const BODY_PAD_H: Pixels = px(18.0);

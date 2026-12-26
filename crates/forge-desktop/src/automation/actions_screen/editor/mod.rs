@@ -85,7 +85,7 @@ impl StepChoices {
 
 #[derive(Default)]
 struct EditorModals {
-    test_run: Option<Entity<crate::run_kit::test_run::TestRunModal>>,
+    test_run: Option<Entity<forge_run_kit::TestRunModal>>,
     _test_run_sub: Option<Subscription>,
     sub_form: Option<Entity<sub_action_modal::EditSubActionForm>>,
     _sub_form_sub: Option<Subscription>,
@@ -209,7 +209,7 @@ impl ActionEditor {
 
     pub(in crate::automation::actions_screen) fn test_run_modal(
         &self,
-    ) -> Option<Entity<crate::run_kit::test_run::TestRunModal>> {
+    ) -> Option<Entity<forge_run_kit::TestRunModal>> {
         self.modals.test_run.clone()
     }
 

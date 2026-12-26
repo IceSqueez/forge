@@ -3,13 +3,11 @@ use crate::integrations::collection_manager::{CollectionManager, CollectionManag
 use crate::integrations::integration_quick_action_modal::{
     QuickActionModal, QuickActionModalEvent,
 };
-use crate::run_kit::run_history_modal::{
-    RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration,
-};
 use forge_components::focus_inside_modal;
 use forge_components::{ActivePresentation, InputEvent, PushToast, TextInput, ToastKind, tr};
 use forge_engine::{ActionEngineHandle, QuickActionOrigin};
 use forge_platform_core::{BuiltinCollections, CollectionId, QuickAction, QuickActions};
+use forge_run_kit::{RunHistoryDismissed, RunHistoryModal, RunHistoryOpenIntegration};
 use forge_types::SubActionStep;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::Screen;
@@ -28,7 +26,7 @@ pub(crate) fn enqueue_builtin_step<V: 'static>(
 ) {
     forge_ui_base::run_async(
         rt_handle,
-        crate::run_kit::quick_step::run_quick_step(engine, step, origin),
+        forge_run_kit::run_quick_step(engine, step, origin),
         settled,
         cx,
     );

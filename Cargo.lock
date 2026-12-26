@@ -2672,6 +2672,7 @@ dependencies = [
  "forge-platform-twitch",
  "forge-platform-youtube",
  "forge-registry",
+ "forge-run-kit",
  "forge-runtime",
  "forge-script",
  "forge-server",
@@ -3282,6 +3283,30 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "time",
+ "tokio",
+]
+
+[[package]]
+name = "forge-run-kit"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-bus",
+ "forge-components",
+ "forge-engine",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-net",
+ "forge-registry",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "serde_json",
+ "tempfile",
  "time",
  "tokio",
 ]

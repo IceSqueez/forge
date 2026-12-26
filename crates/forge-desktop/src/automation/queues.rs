@@ -8,7 +8,6 @@ pub(crate) use queue_card::running_pill;
 
 use crate::automation::queue_health::QueueHealth;
 use crate::automation::scheduled_runs_section::ScheduledRunsView;
-use crate::run_kit::engine_failure::engine_failure;
 use edit_modal::{EditQueueEvent, EditQueueModal, QueueDraft};
 use forge_components::design_rems;
 use forge_components::{
@@ -20,6 +19,7 @@ use forge_engine::{
     MembershipOutcome, QueueIntake, QueueMode, QueueProcessing, QueueSchedulerHandle, QueueService,
     RunningAction,
 };
+use forge_run_kit::engine_failure;
 use forge_storage::{ActionRepo, QueueRepo};
 use forge_types::{ActionId, DEFAULT_QUEUE_ID, Queue, QueueId};
 use forge_ui_base::Loadable;

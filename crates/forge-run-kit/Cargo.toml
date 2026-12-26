@@ -1,0 +1,53 @@
+[package]
+name = "forge-run-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = { workspace = true, optional = true }
+forge-bus = { path = "../forge-bus" }
+forge-components = { path = "../forge-components" }
+forge-engine = { path = "../forge-engine" }
+forge-events = { path = "../forge-events" }
+forge-form-kit = { path = "../forge-form-kit" }
+forge-host = { path = "../forge-host", optional = true }
+forge-registry = { path = "../forge-registry" }
+forge-storage = { path = "../forge-storage" }
+forge-test-support = { path = "../forge-test-support", optional = true }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+gpui = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true, optional = true }
+time = { workspace = true }
+tokio = { workspace = true }
+
+[features]
+test-support = [
+  "gpui/test-support",
+  "dep:async-trait",
+  "dep:forge-host",
+  "forge-host/test-support",
+  "forge-storage/test-support",
+  "dep:forge-test-support",
+  "forge-ui-base/test-support",
+  "dep:tempfile",
+]
+
+[dev-dependencies]
+async-trait = { workspace = true }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-net = { path = "../forge-net" }
+forge-registry = { path = "../forge-registry", features = ["test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-test-support = { path = "../forge-test-support" }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }

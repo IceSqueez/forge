@@ -8,12 +8,12 @@ use forge_registry::{SubActionRegistry, SynthesisSample, TriggerRegistry, synthe
 use forge_types::{ArgStack, SubActionStep};
 use gpui::SharedString;
 
-pub(crate) struct TestRunRegistries<'a> {
-    pub(crate) triggers: &'a TriggerRegistry,
-    pub(crate) sub_actions: &'a SubActionRegistry,
+pub struct TestRunRegistries<'a> {
+    pub triggers: &'a TriggerRegistry,
+    pub sub_actions: &'a SubActionRegistry,
 }
 
-pub(crate) fn default_test_trigger(detail: &ActionDetail) -> Option<usize> {
+pub fn default_test_trigger(detail: &ActionDetail) -> Option<usize> {
     detail
         .trigger_instances
         .iter()
@@ -22,7 +22,7 @@ pub(crate) fn default_test_trigger(detail: &ActionDetail) -> Option<usize> {
 }
 
 impl TestRunLaunch {
-    pub(crate) fn prepare(
+    pub fn prepare(
         detail: &ActionDetail,
         selected: Option<usize>,
         registries: TestRunRegistries<'_>,

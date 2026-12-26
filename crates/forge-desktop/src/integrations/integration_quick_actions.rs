@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use crate::integrations::collection_manager::CollectionManager;
 use crate::integrations::integration_quick_action_modal::QuickActionModal;
-use crate::run_kit::run_history_modal::RunHistoryModal;
+use forge_run_kit::RunHistoryModal;
 use forge_ui_base::Screen;
 use forge_ui_base::user_text_string;
 

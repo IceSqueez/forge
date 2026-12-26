@@ -20,8 +20,8 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use crate::run_kit::action_picker::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
 use forge_hotkey::HotkeyEdge;
+use forge_run_kit::{ActionPicker, ActionPickerCopy, ActionPickerEvent};
 
 const MODAL_W: Rems = design_rems(520.0);
 const BODY_PAD_H: Pixels = px(18.0);

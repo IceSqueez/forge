@@ -33,28 +33,28 @@ const ROW_CHECK: Rems = design_rems(12.0);
 const EMPTY_PAD_V: Pixels = px(20.0);
 
 #[derive(Debug)]
-pub(crate) struct ActionChoice {
-    pub(crate) id: ActionId,
-    pub(crate) name: String,
+pub struct ActionChoice {
+    pub id: ActionId,
+    pub name: String,
 }
 
-pub(crate) struct ActionPickerCopy {
-    pub(crate) id_prefix: &'static str,
-    pub(crate) section: String,
-    pub(crate) filter: String,
-    pub(crate) loading: String,
-    pub(crate) none: String,
-    pub(crate) no_match: String,
-    pub(crate) failed: fn(&str) -> String,
+pub struct ActionPickerCopy {
+    pub id_prefix: &'static str,
+    pub section: String,
+    pub filter: String,
+    pub loading: String,
+    pub none: String,
+    pub no_match: String,
+    pub failed: fn(&str) -> String,
 }
 
-pub(crate) enum ActionPickerEvent {
+pub enum ActionPickerEvent {
     SelectionChanged,
     Confirmed,
     Cancelled,
 }
 
-pub(crate) struct ActionPicker {
+pub struct ActionPicker {
     copy: ActionPickerCopy,
     pub(crate) filter: SearchState,
     pub(crate) actions: Loadable<Vec<ActionChoice>>,
@@ -67,7 +67,7 @@ pub(crate) struct ActionPicker {
 impl EventEmitter<ActionPickerEvent> for ActionPicker {}
 
 impl ActionPicker {
-    pub(crate) fn new(
+    pub fn new(
         copy: ActionPickerCopy,
         selected: Option<ActionId>,
         action_repo: Arc<dyn ActionRepo>,
@@ -107,11 +107,11 @@ impl ActionPicker {
         }
     }
 
-    pub(crate) fn selected(&self) -> Option<ActionId> {
+    pub fn selected(&self) -> Option<ActionId> {
         self.selected
     }
 
-    pub(crate) fn focus_filter(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn focus_filter(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter
             .field()
             .update(cx, |field, cx| field.focus(window, cx));

@@ -7,7 +7,7 @@ use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_types::ActionId;
 use gpui::{App, Context, Entity, FocusHandle, Subscription, Window, prelude::*};
 
-use crate::run_kit::test_run::{
+use forge_run_kit::{
     TestRunEvent, TestRunLaunch, TestRunModal, TestRunRegistries, default_test_trigger,
 };
 use forge_ui_base::Generation;

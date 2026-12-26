@@ -33,7 +33,7 @@ impl BannedPanel {
         let builtin_id = target.builtin_id();
         let label = target.label(&ViewerAction::Unban);
         let reply = forge_ui_base::on_runtime(&self.rt_handle, async move {
-            crate::run_kit::quick_step::run_quick_step(
+            forge_run_kit::run_quick_step(
                 engine,
                 step,
                 forge_engine::QuickActionOrigin { builtin_id, label },

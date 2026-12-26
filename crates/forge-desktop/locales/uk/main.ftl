@@ -981,29 +981,7 @@ action_stat_execution = ВИКОНАННЯ
 ## Редактор дій - історія запусків
 
 action_editor_run_history = Історія запусків...
-action_editor_run_history_title = Історія запусків
-action_editor_run_history_loading = Завантаження історії запусків...
-action_editor_run_history_failed = Не вдалося завантажити історію запусків: { $error }
-action_editor_run_history_empty_title = Запусків ще немає
-action_editor_run_history_empty_hint = Ця дія ще не виконувалася
-action_editor_run_history_duration_ms = { $count } мс
-action_editor_run_history_outcome_success = Успіх
 action_editor_run_history_outcome_failed = Помилка
-action_editor_run_history_outcome_cancelled = Скасовано
-action_editor_run_history_step_ok = ok
-action_editor_run_history_step_failed = помилка
-action_editor_run_history_integration_disabled = інтеграцію вимкнено · { $name }
-action_editor_run_history_open_integration = Відкрити { $name }
-action_editor_run_history_step_skipped = пропущено
-action_editor_run_history_step_nested = ↳
-action_editor_run_history_trigger_fallback = Тригер
-action_editor_run_history_scheduled_by = Заплановано дією { $name }
-action_editor_run_history_scheduled_by_removed = Заплановано видаленою дією
-action_editor_run_history_scheduled = Запланований запуск
-action_editor_run_history_test_run = Тестовий запуск - { $trigger }
-action_editor_run_history_replay = Повтор - { $trigger }
-action_editor_run_history_step_args_in = @in
-action_editor_run_history_step_produced = @out
 
 ## Редактор дій - меню кроку
 
@@ -1024,38 +1002,6 @@ actions_step_condition_hint = Залиште порожнім, щоб крок �
 ## Редактор дій - тестовий запуск
 
 action_editor_test_failed = Не вдалося запустити тестовий тригер: { $error }
-action_editor_test_run_title = Тестовий запуск · { $name }
-action_editor_test_run_subtitle_trigger = Змодельований тригер · { $name }
-action_editor_test_run_subtitle_none = Тригер не прив'язано
-action_editor_test_run_trigger_pick = Змоделювати як тригер
-action_editor_test_run_note_no_schema = Тригер не оголошує вихідних даних · запуск із порожніми значеннями
-action_editor_test_run_note_no_triggers = Тригер не прив'язано · запуск із порожніми значеннями
-action_editor_test_run_empty = Немає кроків для виконання.
-action_editor_test_run_default_error = Виконання кроку не вдалося
-action_editor_test_run_status_queued = у черзі
-action_editor_test_run_status_running = виконується...
-action_editor_test_run_status_failed = помилка
-action_editor_test_run_status_skipped = пропущено
-action_editor_test_run_status_ms = { $ms } мс
-action_editor_test_run_failed_banner = Збій на кроці { $step } · { $name }
-action_editor_test_run_completed = Виконано кроків: { $count } · помилок: { $errors }
-action_editor_test_run_notstarted = Дію не запущено · можливо, чергу призупинено
-action_editor_test_run_foot_simulating = Моделювання...
-action_editor_test_run_foot_finished = Запуск завершено
-action_editor_test_run_foot_halted = Зупинено через помилку
-action_editor_test_run_foot_notstarted = Не запущено
-action_editor_test_run_foot_stopped = Тест зупинено
-action_editor_test_run_busy_title = Тест ще виконується
-action_editor_test_run_busy_body = Зупиніть його зараз або залиште виконуватися у фоні - коли він завершиться, з'явиться сповіщення.
-action_editor_test_run_busy_stop = Зупинити тест
-action_editor_test_run_busy_keep = Продовжити у фоні
-action_editor_test_run_busy_esc_hint = щоб повернутися
-action_editor_test_run_toast_finished = Тест «{ $name }» завершено
-action_editor_test_run_toast_failed = Тест «{ $name }» завершився з помилкою: { $error }
-action_editor_test_run_toast_stopped = Тест «{ $name }» зупинено
-action_editor_test_run_toast_notstarted = Тест «{ $name }» не запустився
-action_editor_test_run_again = Запустити знову
-action_editor_test_run_close = Закрити
 
 ## Редактор дій - вибір підпункту / тригера
 

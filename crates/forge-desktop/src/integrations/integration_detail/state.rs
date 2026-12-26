@@ -2,7 +2,6 @@ use super::{ActiveConnect, DonationSettingsLink};
 use crate::integrations::integration_quick_actions::QuickActionSource;
 use crate::integrations::obs_settings_modal::ObsSettingsModal;
 use crate::integrations::twitch_bot_section::TwitchBotSection;
-use crate::run_kit::in_flight_steps::InFlightSteps;
 use forge_components::Confirm;
 use forge_engine::ActionEngineHandle;
 use forge_events::{ConnectionState, EventPublisher};
@@ -16,6 +15,7 @@ use forge_platform_core::{
     HeaderAction, HealthMetric, QuickActions,
 };
 use forge_registry::TriggerRegistry;
+use forge_run_kit::InFlightSteps;
 use forge_storage::{CredentialsRepo, HistoryRepo, SettingsRepo};
 use gpui::{Entity, Subscription, Task};
 use std::collections::VecDeque;

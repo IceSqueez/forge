@@ -64,6 +64,7 @@ forge-ui-base = { path = "../forge-ui-base" }
 forge-binding-capture = { path = "../forge-binding-capture" }
 forge-form-kit = { path = "../forge-form-kit" }
 forge-integration-presence = { path = "../forge-integration-presence" }
+forge-run-kit = { path = "../forge-run-kit" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }
@@ -96,6 +97,7 @@ forge-integration-lifecycle = { path = "../forge-integration-lifecycle", feature
 forge-binding-capture = { path = "../forge-binding-capture", features = ["test-support"] }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-form-kit = { path = "../forge-form-kit", features = ["test-support"] }
+forge-run-kit = { path = "../forge-run-kit", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

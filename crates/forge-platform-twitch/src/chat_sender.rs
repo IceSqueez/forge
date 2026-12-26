@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use forge_events::{ActingSender, SENT_AS_FIELD, SenderRole};
 use forge_events::{EventPublisher, EventSource, TypedEvent};
-use forge_platform_core::SenderPreference;
+use forge_platform_core::{SenderPreference, SentChat};
 use forge_types::SubActionOutcome;
 use tracing::warn;
 
@@ -14,19 +14,14 @@ use crate::bot_account::{BotIdentity, BotModerator, BotUnavailable, TwitchBotAcc
 use crate::cadence::CadenceLedger;
 use crate::chat::refusal_text;
 use crate::chat::{send_chat, send_chat_reply, send_whisper, send_whisper_to};
-use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
+use crate::helix::{HelixFailure, HelixMethod, HelixRequest, HelixTransport};
 use crate::step_failure;
+use crate::undelivered_chat::UndeliveredChat;
 use crate::vocabulary::{FallbackLevel, SenderFallback};
 use forge_types::MessageRef;
 
 const ANNOUNCEMENTS_PATH: &str = "/helix/chat/announcements";
 const SHOUTOUTS_PATH: &str = "/helix/chat/shoutouts";
-
-impl TwitchError {
-    fn token_rejected(&self) -> bool {
-        matches!(self, Self::ReauthRequired)
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) enum ChatDelivery<'a> {
@@ -107,6 +102,15 @@ pub(crate) struct DeliveredChat {
     pub(crate) message_id: Option<String>,
 }
 
+impl DeliveredChat {
+    pub(crate) fn into_sent_chat(self) -> SentChat {
+        SentChat {
+            sent_as: Some(self.sender),
+            message_id: self.message_id,
+        }
+    }
+}
+
 pub(crate) struct ChatSenders {
     transport: Arc<dyn HelixTransport>,
     identity: Arc<SelfIdentity>,
@@ -139,7 +143,7 @@ impl ChatSenders {
         delivery: ChatDelivery<'_>,
         preference: SenderPreference,
         events: &dyn EventPublisher,
-    ) -> Result<ActingSender, TwitchError> {
+    ) -> Result<ActingSender, UndeliveredChat> {
         self.deliver_tracked(delivery, preference, events)
             .await
             .map(|delivered| delivered.sender)
@@ -150,8 +154,11 @@ impl ChatSenders {
         delivery: ChatDelivery<'_>,
         preference: SenderPreference,
         events: &dyn EventPublisher,
-    ) -> Result<DeliveredChat, TwitchError> {
-        let broadcaster = self.identity.broadcaster()?;
+    ) -> Result<DeliveredChat, UndeliveredChat> {
+        let broadcaster = self
+            .identity
+            .broadcaster()
+            .map_err(UndeliveredChat::before_hand_off)?;
         let broadcaster_id = broadcaster.user_id().to_owned();
         let streamer = Actor {
             role: SenderRole::Streamer,
@@ -163,13 +170,16 @@ impl ChatSenders {
             SenderPreference::Streamer => self.post(&streamer, &broadcaster_id, delivery).await,
             SenderPreference::BotOnly => self.send_as_bot(&broadcaster_id, delivery).await,
             SenderPreference::Default => match self.send_as_bot(&broadcaster_id, delivery).await {
-                Err(TwitchError::BotNotConnected(reason)) => {
-                    if reason != BotUnavailable::NotConnected {
-                        announce_fallback(events, reason, &delivery);
+                Err(undelivered) => match &undelivered.error {
+                    TwitchError::BotNotConnected(reason) => {
+                        if *reason != BotUnavailable::NotConnected {
+                            announce_fallback(events, *reason, &delivery);
+                        }
+                        self.post(&streamer, &broadcaster_id, delivery).await
                     }
-                    self.post(&streamer, &broadcaster_id, delivery).await
-                }
-                other => other,
+                    _ => Err(undelivered),
+                },
+                delivered => delivered,
             },
         }
     }
@@ -178,34 +188,40 @@ impl ChatSenders {
         &self,
         broadcaster_id: &str,
         delivery: ChatDelivery<'_>,
-    ) -> Result<DeliveredChat, TwitchError> {
+    ) -> Result<DeliveredChat, UndeliveredChat> {
         let Some(bot_account) = &self.bot else {
-            return Err(TwitchError::BotNotConnected(BotUnavailable::NotConnected));
+            return Err(UndeliveredChat::before_hand_off(
+                TwitchError::BotNotConnected(BotUnavailable::NotConnected),
+            ));
         };
-        let bot = Actor::from_bot(
-            bot_account
-                .identity()
-                .await
-                .map_err(TwitchError::BotNotConnected)?,
-        );
+        let bot = Actor::from_bot(bot_account.identity().await.map_err(|reason| {
+            UndeliveredChat::before_hand_off(TwitchError::BotNotConnected(reason))
+        })?);
         if delivery.needs_moderator()
             && bot_account.moderator_status() == BotModerator::NotModerator
         {
-            return Err(TwitchError::BotNotModerator);
+            return Err(UndeliveredChat::before_hand_off(
+                TwitchError::BotNotModerator,
+            ));
         }
-        match self.post(&bot, broadcaster_id, delivery).await {
-            Err(TwitchError::PermissionDenied(reason)) if delivery.needs_moderator() => {
+        let undelivered = match self.post(&bot, broadcaster_id, delivery).await {
+            Err(undelivered) => undelivered,
+            delivered => return delivered,
+        };
+        match &undelivered.error {
+            TwitchError::PermissionDenied(_) if delivery.needs_moderator() => {
                 bot_account.refresh_moderator_status().await;
-                Err(TwitchError::PermissionDenied(reason))
+                Err(undelivered)
             }
-            Err(failure) if failure.token_rejected() => {
+            TwitchError::ReauthRequired => {
                 if delivery.is_whisper() && !bot_account.token_confirmed_invalid().await {
-                    return Err(TwitchError::BotPhoneUnverified);
+                    return Err(undelivered.relabel(|_| TwitchError::BotPhoneUnverified));
                 }
                 bot_account.mark_reauth_required();
-                Err(TwitchError::BotNotConnected(BotUnavailable::ReauthRequired))
+                Err(undelivered
+                    .relabel(|_| TwitchError::BotNotConnected(BotUnavailable::ReauthRequired)))
             }
-            other => other,
+            _ => Err(undelivered),
         }
     }
 }
@@ -216,7 +232,7 @@ impl ChatSenders {
         actor: &Actor,
         broadcaster_id: &str,
         delivery: ChatDelivery<'_>,
-    ) -> Result<DeliveredChat, TwitchError> {
+    ) -> Result<DeliveredChat, UndeliveredChat> {
         let transport = actor.transport.as_ref();
         let message_id = match delivery {
             ChatDelivery::Message { text } => Some(
@@ -248,7 +264,7 @@ impl ChatSenders {
                     .query("moderator_id", actor.user_id.as_str())
                     .body(serde_json::json!({ "message": text, "color": color }));
                 transport
-                    .execute(request)
+                    .dispatch(request)
                     .await
                     .map_err(moderation_failure)?;
                 reservation.commit();
@@ -263,7 +279,7 @@ impl ChatSenders {
                 let target_id = target
                     .user_id(transport)
                     .await
-                    .map_err(moderation_failure)?;
+                    .map_err(|error| UndeliveredChat::before_hand_off(moderation_refusal(error)))?;
                 let id_key = target_key(UserTarget::Id(&target_id));
                 reservation.extend(&[&id_key]).map_err(shoutout_cooldown)?;
                 let request = HelixRequest::new(HelixMethod::Post, SHOUTOUTS_PATH)
@@ -271,7 +287,7 @@ impl ChatSenders {
                     .query("to_broadcaster_id", target_id.as_str())
                     .query("moderator_id", actor.user_id.as_str());
                 transport
-                    .execute(request)
+                    .dispatch(request)
                     .await
                     .map_err(moderation_failure)?;
                 reservation.commit();
@@ -300,15 +316,18 @@ fn target_key(target: UserTarget<'_>) -> String {
     }
 }
 
-fn shoutout_cooldown(remaining: std::time::Duration) -> TwitchError {
-    TwitchError::ShoutoutCooldown {
+fn shoutout_cooldown(remaining: std::time::Duration) -> UndeliveredChat {
+    UndeliveredChat::before_hand_off(TwitchError::ShoutoutCooldown {
         retry_after: remaining.max(std::time::Duration::from_secs(1)),
-    }
+    })
 }
 
-fn moderation_failure(error: TwitchError) -> TwitchError {
+fn moderation_failure(failure: HelixFailure) -> UndeliveredChat {
+    UndeliveredChat::helix(failure).relabel(moderation_refusal)
+}
+
+fn moderation_refusal(error: TwitchError) -> TwitchError {
     match error {
-        TwitchError::ReauthRequired => TwitchError::ReauthRequired,
         TwitchError::RateLimited => TwitchError::ModerationThrottled,
         TwitchError::Http { status, body } if status == forge_net::status::FORBIDDEN => {
             TwitchError::PermissionDenied(format!("HTTP {status}: {}", refusal_text(&body)))
@@ -316,7 +335,7 @@ fn moderation_failure(error: TwitchError) -> TwitchError {
         TwitchError::Http { status, body } => {
             TwitchError::SendRefused(format!("HTTP {status}: {}", refusal_text(&body)))
         }
-        other => TwitchError::SendCredentials(other.to_string()),
+        other => other,
     }
 }
 
@@ -340,7 +359,7 @@ fn announce_fallback(
 
 pub(crate) type StepResult = (SubActionOutcome, BTreeMap<String, String>);
 
-pub(crate) fn step_result(result: Result<ActingSender, TwitchError>) -> StepResult {
+pub(crate) fn step_result(result: Result<ActingSender, UndeliveredChat>) -> StepResult {
     match result {
         Ok(acting) => {
             let produced = serde_json::to_string(&acting)
@@ -349,7 +368,7 @@ pub(crate) fn step_result(result: Result<ActingSender, TwitchError>) -> StepResu
             (SubActionOutcome::Success, produced)
         }
         Err(failure) => (
-            SubActionOutcome::Failed(step_failure::helix_message(&failure).into()),
+            SubActionOutcome::Failed(step_failure::helix_message(&failure.error).into()),
             BTreeMap::new(),
         ),
     }

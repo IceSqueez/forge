@@ -1,4 +1,3 @@
-use crate::chat::chat_failure;
 use crate::error::TwitchError;
 use std::sync::Arc;
 
@@ -7,7 +6,8 @@ use forge_events::{ActingSender, ConnectionState};
 use forge_events::{EventChannel, EventPublisher, EventSubscription};
 use forge_net::Gateway;
 use forge_platform_core::{
-    ChatPlatform, PlatformError, SenderPreference, SentChat, credential_storage_error,
+    ChatPlatform, ChatSendFailure, PlatformError, SenderPreference, SentChat,
+    credential_storage_error,
 };
 use forge_storage::CredentialsRepo;
 use tokio::sync::{Mutex, OnceCell, watch};
@@ -22,6 +22,7 @@ use crate::credentials_manager::TwitchCredentialsManager;
 use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
 use crate::lifecycle::TwitchLifecycle;
 use crate::subscriptions::SubscriptionTracker;
+use crate::undelivered_chat::UndeliveredChat;
 use crate::vocabulary::PLATFORM_ID;
 
 pub(crate) const EVENT_CHANNEL_CAPACITY: usize = forge_events::PLATFORM_EVENT_CHANNEL_CAPACITY;
@@ -134,12 +135,13 @@ impl TwitchPlatform {
         &self,
         delivery: ChatDelivery<'_>,
         preference: SenderPreference,
-    ) -> Result<DeliveredChat, PlatformError> {
+    ) -> Result<DeliveredChat, ChatSendFailure> {
         self.senders()
-            .await?
+            .await
+            .map_err(ChatSendFailure::before_hand_off)?
             .deliver_tracked(delivery, preference, self.events.as_ref())
             .await
-            .map_err(map_send_failure)
+            .map_err(UndeliveredChat::into_failure)
     }
 }
 
@@ -157,7 +159,9 @@ impl ChatPlatform for TwitchPlatform {
                 platform: PLATFORM_ID.to_owned(),
             })?;
 
-        let config = self.session_config().map_err(map_send_failure)?;
+        let config = self
+            .session_config()
+            .map_err(TwitchError::into_platform_error)?;
         let mut session = self.session.lock().await;
         if let Some(previous) = session.take() {
             previous.shutdown().await;
@@ -219,7 +223,8 @@ impl ChatPlatform for TwitchPlatform {
     ) -> Result<SentChat, PlatformError> {
         self.deliver(ChatDelivery::Message { text }, sender)
             .await
-            .map(sent_chat)
+            .map(DeliveredChat::into_sent_chat)
+            .map_err(ChatSendFailure::into_cause)
     }
 
     async fn send_reply_as(
@@ -237,7 +242,8 @@ impl ChatPlatform for TwitchPlatform {
             sender,
         )
         .await
-        .map(sent_chat)
+        .map(DeliveredChat::into_sent_chat)
+        .map_err(ChatSendFailure::into_cause)
     }
 
     async fn send_whisper_as(
@@ -255,60 +261,11 @@ impl ChatPlatform for TwitchPlatform {
         )
         .await
         .map(|delivered| Some(delivered.sender))
+        .map_err(ChatSendFailure::into_cause)
     }
 
     fn events(&self) -> EventSubscription {
         self.events.subscribe()
-    }
-}
-
-fn sent_chat(delivered: DeliveredChat) -> SentChat {
-    SentChat {
-        sent_as: Some(delivered.sender),
-        message_id: delivered.message_id,
-    }
-}
-
-fn map_send_failure(failure: TwitchError) -> PlatformError {
-    match chat_failure(failure) {
-        error @ TwitchError::BotNotConnected(_) => PlatformError::Auth {
-            reason: error.to_string(),
-        },
-        error @ (TwitchError::BotPhoneUnverified
-        | TwitchError::BotNotModerator
-        | TwitchError::PermissionDenied(_)
-        | TwitchError::ShoutoutCooldown { .. }
-        | TwitchError::ModerationThrottled
-        | TwitchError::WhisperRecipientEmpty
-        | TwitchError::WhisperMessageEmpty
-        | TwitchError::WhisperTooLong
-        | TwitchError::RecipientRejectsWhispers) => PlatformError::Refused {
-            reason: error.to_string(),
-        },
-        TwitchError::SendRefused(reason) | TwitchError::SendFailed(reason) => {
-            PlatformError::Refused { reason }
-        }
-        TwitchError::RateLimited => PlatformError::RateLimitExhausted,
-        TwitchError::ReauthRequired | TwitchError::NotSignedIn => PlatformError::ReauthRequired {
-            platform: PLATFORM_ID.to_owned(),
-        },
-        error @ TwitchError::MessageTooLong => PlatformError::Http {
-            status: forge_net::status::PAYLOAD_TOO_LARGE,
-            body: error.to_string(),
-        },
-        TwitchError::MessageDropped { code, message } => PlatformError::Refused {
-            reason: format!("{code}: {message}"),
-        },
-        TwitchError::MessageForbidden(reason) => PlatformError::Http {
-            status: forge_net::status::FORBIDDEN,
-            body: reason,
-        },
-        TwitchError::SendCredentials(reason) | TwitchError::SendUnconfirmed(reason) => {
-            PlatformError::Network { reason }
-        }
-        other => PlatformError::Network {
-            reason: other.to_string(),
-        },
     }
 }
 

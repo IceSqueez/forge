@@ -34,6 +34,7 @@ mod subscriptions;
 mod test_support;
 mod timestamp;
 mod triggers;
+mod undelivered_chat;
 mod viewer_avatars;
 mod viewer_step;
 pub mod vocabulary;
@@ -54,7 +55,9 @@ pub use config::{ChatSessionConfig, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW};
 pub use credentials::TWITCH_CREDENTIAL_ID;
 pub use credentials_manager::TwitchCredentialsManager;
 pub use error::TwitchError;
-pub use helix::{HelixHttpTransport, HelixRequest, HelixTokenSource, HelixTransport};
+pub use helix::{
+    HelixFailure, HelixHttpTransport, HelixRequest, HelixStage, HelixTokenSource, HelixTransport,
+};
 pub use helix_gateway::helix_gateway;
 pub use integration::{TWITCH_CHAT_LIMITS, TWITCH_INTEGRATION};
 pub use lifecycle::TwitchLifecycle;
@@ -65,6 +68,7 @@ pub use oauth_client::{
 pub use sub_actions::register_twitch_sub_actions;
 pub use subscriptions::{SubStatus, SubscriptionTracker};
 pub use triggers::register_twitch_triggers;
+pub use undelivered_chat::UndeliveredChat;
 pub use viewer_step::{TWITCH_TIMEOUT_RANGE, viewer_step};
 
 pub use assembly::TwitchSession;

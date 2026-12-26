@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{
-    ChatSendAttempt, ChatSendFailed, ChatSent, EventPublisher, EventSource, TypedEvent,
-};
-use forge_platform_core::SenderPreference;
+use forge_events::{EventPublisher, EventSource};
+use forge_platform_core::{ChatSendOutcome, ChatSendTranscript, SenderPreference};
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TextEditor, TextField, TypedField,
@@ -17,6 +15,7 @@ use crate::bot_account::TwitchBotAccount;
 use crate::chat::MAX_MESSAGE_LEN;
 use crate::chat_sender::{ChatDelivery, ChatSenders, StepResult, failed_step, step_result};
 use crate::helix::HelixTransport;
+use crate::step_failure;
 use crate::vocabulary::{config_keys, messages, sub_action_ids};
 
 const MESSAGE: TextField = TextField {
@@ -76,43 +75,38 @@ impl ReplyChatRunner {
         if message.chars().count() > MAX_MESSAGE_LEN {
             return failed_step(messages::message_too_long(MAX_MESSAGE_LEN));
         }
-        let channel = PlatformId::Twitch.as_str();
-        let attempt = ChatSendAttempt {
-            channel: channel.to_owned(),
-            message: message.to_owned(),
-            sent_as: sender.fixed_role(),
-        }
-        .into_event(EventSource::Twitch, Some(caused_by));
-        let attempt_id = attempt.id;
-        events.publish(attempt);
+        let transcript = ChatSendTranscript::reply(
+            EventSource::Twitch,
+            PlatformId::Twitch.as_str(),
+            message,
+            parent_message_id,
+        );
+        let outcomes_caused_by =
+            transcript
+                .attempt(sender.fixed_role(), caused_by)
+                .map_or(caused_by, |attempt| {
+                    let attempt_id = attempt.id;
+                    events.publish(attempt);
+                    attempt_id
+                });
 
         let delivery = ChatDelivery::Reply {
             text: message,
             parent_message_id,
         };
-        let delivered = match self.senders.deliver_tracked(delivery, sender, events).await {
-            Ok(delivered) => {
-                ChatSent {
-                    channel: channel.to_owned(),
-                    message: message.to_owned(),
-                    reply_to_message_id: Some(parent_message_id.to_owned()),
-                    sent_as: Some(delivered.sender.clone()),
-                    message_id: delivered.message_id,
+        let (outcome, step): (ChatSendOutcome, _) =
+            match self.senders.deliver_tracked(delivery, sender, events).await {
+                Ok(delivered) => {
+                    let step = step_result(Ok(delivered.sender.clone()));
+                    (Ok(delivered.into_sent_chat()), step)
                 }
-                .publish(events, EventSource::Twitch, Some(attempt_id));
-                Ok(delivered.sender)
-            }
-            Err(failure) => {
-                ChatSendFailed {
-                    channel: channel.to_owned(),
-                    error: failure.to_string(),
-                    delivery: failure.failed_delivery(),
+                Err(undelivered) => {
+                    let step = failed_step(step_failure::helix_message(&undelivered.error));
+                    (Err(undelivered.into_failure()), step)
                 }
-                .publish(events, EventSource::Twitch, Some(attempt_id));
-                Err(failure)
-            }
-        };
-        step_result(delivered)
+            };
+        events.publish(transcript.outcome(&outcome, outcomes_caused_by));
+        step
     }
 }
 

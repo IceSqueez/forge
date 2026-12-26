@@ -4,6 +4,7 @@ use super::send::refusal_text;
 
 use crate::account::user_target::UserTarget;
 use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
+use crate::undelivered_chat::UndeliveredChat;
 use forge_net::status::BAD_REQUEST;
 
 const WHISPERS_PATH: &str = "/helix/whispers";
@@ -30,7 +31,7 @@ pub(crate) async fn send_whisper(
     from_user_id: &str,
     to_user_login: &str,
     message: &str,
-) -> Result<(), TwitchError> {
+) -> Result<(), UndeliveredChat> {
     let recipient = (!to_user_login.is_empty()).then_some(UserTarget::Login(to_user_login));
     send_whisper_to(transport, from_user_id, recipient, message).await
 }
@@ -40,17 +41,26 @@ pub(crate) async fn send_whisper_to(
     from_user_id: &str,
     recipient: Option<UserTarget<'_>>,
     message: &str,
-) -> Result<(), TwitchError> {
+) -> Result<(), UndeliveredChat> {
     let Some(recipient) = recipient else {
-        return Err(TwitchError::WhisperRecipientEmpty);
+        return Err(UndeliveredChat::before_hand_off(
+            TwitchError::WhisperRecipientEmpty,
+        ));
     };
     if message.is_empty() {
-        return Err(TwitchError::WhisperMessageEmpty);
+        return Err(UndeliveredChat::before_hand_off(
+            TwitchError::WhisperMessageEmpty,
+        ));
     }
     if message.chars().count() > MAX_WHISPER_CHARS {
-        return Err(TwitchError::WhisperTooLong);
+        return Err(UndeliveredChat::before_hand_off(
+            TwitchError::WhisperTooLong,
+        ));
     }
-    let to_user_id = recipient.user_id(transport).await?;
+    let to_user_id = recipient
+        .user_id(transport)
+        .await
+        .map_err(UndeliveredChat::before_hand_off)?;
     let request = HelixRequest::new(HelixMethod::Post, WHISPERS_PATH)
         .query("from_user_id", from_user_id)
         .query("to_user_id", to_user_id)
@@ -61,9 +71,9 @@ pub(crate) async fn send_whisper_to(
             request.expect_status_with_excerpt(BAD_REQUEST, marker)
         });
     transport
-        .execute(request)
+        .dispatch(request)
         .await
-        .map_err(classify_rejection)?;
+        .map_err(|failure| UndeliveredChat::helix(failure).relabel(classify_rejection))?;
     Ok(())
 }
 

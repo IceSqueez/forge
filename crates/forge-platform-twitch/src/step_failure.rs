@@ -9,9 +9,7 @@ pub(crate) fn helix_message(error: &TwitchError) -> MessageRef {
     match error {
         TwitchError::RateLimited | TwitchError::ModerationThrottled => messages::rate_limited(),
         TwitchError::ReauthRequired => messages::reauth_required(),
-        TwitchError::Credentials(detail) | TwitchError::SendCredentials(detail) => {
-            messages::credentials_unavailable(detail)
-        }
+        TwitchError::Credentials(detail) => messages::credentials_unavailable(detail),
         TwitchError::Http { status, .. } => messages::request_refused(*status),
         TwitchError::Transport(detail)
         | TwitchError::SendFailed(detail)

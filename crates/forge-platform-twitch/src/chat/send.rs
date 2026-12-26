@@ -1,5 +1,7 @@
 use crate::error::TwitchError;
 use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
+use crate::undelivered_chat::UndeliveredChat;
+use forge_platform_core::SentFlag;
 use serde::Deserialize;
 use tracing::debug;
 
@@ -10,6 +12,9 @@ pub(crate) const MAX_MESSAGE_LEN: usize = 500;
 pub struct SentMessageId(pub String);
 
 const EMPTY_SEND_RESPONSE: &str = "empty send response";
+const SENT_FLAG_MISSING: &str = "send response carries no boolean is_sent";
+const UNKNOWN_DROP_CODE: &str = "unknown";
+const AUTOMOD_HELD_DROP_CODE: &str = "automod_held";
 
 pub(crate) fn chat_failure(error: TwitchError) -> TwitchError {
     match error {
@@ -51,9 +56,7 @@ struct SendChatResponse {
 #[derive(Debug, Deserialize)]
 struct SentData {
     message_id: String,
-    #[serde(default = "default_is_sent")]
-    is_sent: bool,
-    #[serde(default)]
+    is_sent: Option<serde_json::Value>,
     drop_reason: Option<DropReason>,
 }
 
@@ -63,18 +66,12 @@ struct DropReason {
     message: String,
 }
 
-const fn default_is_sent() -> bool {
-    true
-}
-
-const UNKNOWN_DROP_CODE: &str = "unknown";
-
 pub async fn send_chat(
     transport: &dyn HelixTransport,
     broadcaster_id: &str,
     sender_id: &str,
     message: &str,
-) -> Result<SentMessageId, TwitchError> {
+) -> Result<SentMessageId, UndeliveredChat> {
     post_chat_message(transport, broadcaster_id, sender_id, message, None).await
 }
 
@@ -84,7 +81,7 @@ pub(crate) async fn send_chat_reply(
     sender_id: &str,
     message: &str,
     reply_parent_message_id: &str,
-) -> Result<SentMessageId, TwitchError> {
+) -> Result<SentMessageId, UndeliveredChat> {
     post_chat_message(
         transport,
         broadcaster_id,
@@ -101,10 +98,12 @@ async fn post_chat_message(
     sender_id: &str,
     message: &str,
     reply_parent_message_id: Option<&str>,
-) -> Result<SentMessageId, TwitchError> {
+) -> Result<SentMessageId, UndeliveredChat> {
     let chars = message.chars().count();
     if chars > MAX_MESSAGE_LEN {
-        return Err(TwitchError::MessageTooLong);
+        return Err(UndeliveredChat::before_hand_off(
+            TwitchError::MessageTooLong,
+        ));
     }
 
     debug!(
@@ -122,31 +121,42 @@ async fn post_chat_message(
     }
 
     let response = transport
-        .execute(HelixRequest::new(HelixMethod::Post, SEND_CHAT_PATH).body(body))
+        .dispatch(HelixRequest::new(HelixMethod::Post, SEND_CHAT_PATH).body(body))
         .await
-        .map_err(chat_failure)?;
+        .map_err(|failure| UndeliveredChat::helix(failure).relabel(chat_failure))?;
 
-    let parsed: SendChatResponse = serde_json::from_value(response)
-        .map_err(|e| TwitchError::SendUnconfirmed(e.to_string()))?;
+    let parsed: SendChatResponse = serde_json::from_value(response).map_err(|error| {
+        UndeliveredChat::unconfirmed(TwitchError::SendUnconfirmed(error.to_string()))
+    })?;
 
-    let sent = parsed
-        .data
-        .into_iter()
-        .next()
-        .ok_or_else(|| TwitchError::SendUnconfirmed(EMPTY_SEND_RESPONSE.to_owned()))?;
+    let sent = parsed.data.into_iter().next().ok_or_else(|| {
+        UndeliveredChat::unconfirmed(TwitchError::SendUnconfirmed(EMPTY_SEND_RESPONSE.to_owned()))
+    })?;
 
-    if !sent.is_sent {
-        let drop_reason = sent.drop_reason.unwrap_or(DropReason {
-            code: UNKNOWN_DROP_CODE.to_owned(),
-            message: String::new(),
-        });
-        return Err(TwitchError::MessageDropped {
-            code: drop_reason.code,
-            message: drop_reason.message,
-        });
+    match SentFlag::read(sent.is_sent.as_ref()) {
+        SentFlag::Sent => Ok(SentMessageId(sent.message_id)),
+        SentFlag::NotSent => Err(dropped(sent.drop_reason)),
+        SentFlag::Unconfirmed => Err(UndeliveredChat::unconfirmed(TwitchError::SendUnconfirmed(
+            SENT_FLAG_MISSING.to_owned(),
+        ))),
     }
+}
 
-    Ok(SentMessageId(sent.message_id))
+fn dropped(drop_reason: Option<DropReason>) -> UndeliveredChat {
+    let drop_reason = drop_reason.unwrap_or(DropReason {
+        code: UNKNOWN_DROP_CODE.to_owned(),
+        message: String::new(),
+    });
+    let held_for_review = drop_reason.code == AUTOMOD_HELD_DROP_CODE;
+    let error = TwitchError::MessageDropped {
+        code: drop_reason.code,
+        message: drop_reason.message,
+    };
+    if held_for_review {
+        UndeliveredChat::unconfirmed(error)
+    } else {
+        UndeliveredChat::refused(error)
+    }
 }
 
 #[cfg(test)]

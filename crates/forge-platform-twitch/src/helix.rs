@@ -136,9 +136,64 @@ impl HelixTokenSource for FixedTokenSource {
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum HelixStage {
+    NotSent,
+    Refused,
+    Dispatched(Box<GatewayFailure>),
+    Unreadable,
+}
+
+#[derive(Debug)]
+pub struct HelixFailure {
+    stage: HelixStage,
+    error: TwitchError,
+}
+
+impl HelixFailure {
+    fn not_sent(error: TwitchError) -> Self {
+        Self::staged(HelixStage::NotSent, error)
+    }
+
+    fn refused(error: TwitchError) -> Self {
+        Self::staged(HelixStage::Refused, error)
+    }
+
+    fn dispatched(failure: GatewayFailure) -> Self {
+        let error = failure.clone().into();
+        Self::staged(HelixStage::Dispatched(Box::new(failure)), error)
+    }
+
+    fn unreadable(error: TwitchError) -> Self {
+        Self::staged(HelixStage::Unreadable, error)
+    }
+
+    pub fn staged(stage: HelixStage, error: TwitchError) -> Self {
+        Self { stage, error }
+    }
+
+    fn token_rejected(&self) -> bool {
+        matches!(&self.stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::Unauthorized { .. }))
+    }
+
+    pub(crate) fn into_parts(self) -> (HelixStage, TwitchError) {
+        (self.stage, self.error)
+    }
+
+    pub fn into_error(self) -> TwitchError {
+        self.error
+    }
+}
+
 #[async_trait]
 pub trait HelixTransport: Send + Sync {
-    async fn execute(&self, request: HelixRequest) -> Result<serde_json::Value, TwitchError>;
+    async fn dispatch(&self, request: HelixRequest) -> Result<serde_json::Value, HelixFailure>;
+
+    async fn execute(&self, request: HelixRequest) -> Result<serde_json::Value, TwitchError> {
+        self.dispatch(request)
+            .await
+            .map_err(HelixFailure::into_error)
+    }
 }
 
 pub struct HelixHttpTransport {
@@ -190,43 +245,53 @@ impl HelixHttpTransport {
         &self,
         request: &HelixRequest,
         token: &OAuthToken,
-    ) -> Result<serde_json::Value, TwitchError> {
-        let response = match self.gateway.send(self.outbound(request, token)?).await {
+    ) -> Result<serde_json::Value, HelixFailure> {
+        let outbound = self
+            .outbound(request, token)
+            .map_err(HelixFailure::not_sent)?;
+        let response = match self.gateway.send(outbound).await {
             Ok(response) => response,
             Err(failure @ GatewayFailure::Unauthorized { .. }) => {
                 debug!(path = request.path, "helix rejected the token");
-                return Err(failure.into());
+                return Err(HelixFailure::dispatched(failure));
             }
             Err(failure) => {
                 warn!(path = request.path, error = %failure, "helix request failed");
-                return Err(failure.into());
+                return Err(HelixFailure::dispatched(failure));
             }
         };
         debug!(method = ?request.method, path = request.path, status = response.status(), "helix response");
         if response.body().is_empty() {
             return Ok(serde_json::Value::Null);
         }
-        response
-            .json()
-            .map_err(|error| TwitchError::UndecodableResponse(error.to_string()))
+        response.json().map_err(|error| {
+            HelixFailure::unreadable(TwitchError::UndecodableResponse(error.to_string()))
+        })
     }
 }
 
 #[async_trait]
 impl HelixTransport for HelixHttpTransport {
-    async fn execute(&self, request: HelixRequest) -> Result<serde_json::Value, TwitchError> {
-        let token = self.tokens.access_token().await?;
+    async fn dispatch(&self, request: HelixRequest) -> Result<serde_json::Value, HelixFailure> {
+        let token = self
+            .tokens
+            .access_token()
+            .await
+            .map_err(HelixFailure::not_sent)?;
         match self.attempt(&request, &token).await {
-            Err(TwitchError::ReauthRequired) => match &self.refresher {
+            Err(failure) if failure.token_rejected() => match &self.refresher {
                 Some(refresher) => {
                     debug!(
                         path = request.path,
                         "helix rejected the token; refreshing once and retrying"
                     );
-                    let fresh = refresher.refresh(&token).await?;
+                    let fresh = refresher
+                        .refresh(&token)
+                        .await
+                        .map_err(HelixFailure::refused)?;
                     self.attempt(&request, &fresh).await
                 }
-                None => Err(TwitchError::ReauthRequired),
+                None => Err(failure),
             },
             other => other,
         }

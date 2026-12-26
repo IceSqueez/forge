@@ -1,10 +1,10 @@
-use forge_events::FailedDelivery;
 use forge_platform_core::PlatformError;
 use forge_storage::StorageError;
 use thiserror::Error;
 
 use crate::bot_account::BotUnavailable;
 use crate::chat::{MAX_MESSAGE_LEN, MAX_WHISPER_CHARS};
+use crate::vocabulary::PLATFORM_ID;
 
 #[derive(Debug, Error)]
 pub enum TwitchError {
@@ -59,8 +59,6 @@ pub enum TwitchError {
     ShoutoutCooldown { retry_after: std::time::Duration },
     #[error("Twitch rate limit or cooldown reached; try again later")]
     ModerationThrottled,
-    #[error("{0}")]
-    SendCredentials(String),
     #[error("no twitch credentials stored")]
     NotSignedIn,
 
@@ -112,64 +110,34 @@ pub enum TwitchError {
 }
 
 impl TwitchError {
-    pub(crate) fn failed_delivery(&self) -> FailedDelivery {
+    pub(crate) fn into_platform_error(self) -> PlatformError {
         match self {
-            Self::SendUnconfirmed(_) | Self::Transport(_) | Self::UndecodableResponse(_) => {
-                FailedDelivery::Unconfirmed
+            Self::Platform(platform) => platform,
+            Self::ReauthRequired | Self::NotSignedIn => PlatformError::ReauthRequired {
+                platform: PLATFORM_ID.to_owned(),
+            },
+            Self::RateLimited => PlatformError::RateLimitExhausted,
+            Self::Http { status, body } => PlatformError::Http { status, body },
+            Self::MessageForbidden(body) => PlatformError::Http {
+                status: forge_net::status::FORBIDDEN,
+                body,
+            },
+            Self::Transport(reason) => PlatformError::Network { reason },
+            Self::UndecodableResponse(reason) | Self::SendUnconfirmed(reason) => {
+                PlatformError::MalformedResponse { reason }
             }
-            Self::Platform(platform) => platform.failed_delivery(),
-            _ => FailedDelivery::NotDelivered,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_twitch_send_failure_is_unconfirmed_only_when_the_reply_left_its_fate_open() {
-        let detail = || "x".to_owned();
-        for (error, delivery) in [
-            (
-                TwitchError::SendUnconfirmed(detail()),
-                FailedDelivery::Unconfirmed,
-            ),
-            (
-                TwitchError::Transport(detail()),
-                FailedDelivery::Unconfirmed,
-            ),
-            (
-                TwitchError::UndecodableResponse(detail()),
-                FailedDelivery::Unconfirmed,
-            ),
-            (
-                TwitchError::Platform(PlatformError::Network { reason: detail() }),
-                FailedDelivery::Unconfirmed,
-            ),
-            (
-                TwitchError::Platform(PlatformError::QuotaExhausted),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                TwitchError::SendFailed(detail()),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                TwitchError::MessageForbidden(detail()),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                TwitchError::MessageDropped {
-                    code: detail(),
-                    message: detail(),
-                },
-                FailedDelivery::NotDelivered,
-            ),
-            (TwitchError::RateLimited, FailedDelivery::NotDelivered),
-            (TwitchError::ReauthRequired, FailedDelivery::NotDelivered),
-        ] {
-            assert_eq!(error.failed_delivery(), delivery, "{error:?}");
+            error @ (Self::Credentials(_) | Self::BotNotConnected(_)) => PlatformError::Auth {
+                reason: error.to_string(),
+            },
+            Self::MessageDropped { code, message } => PlatformError::Refused {
+                reason: format!("{code}: {message}"),
+            },
+            Self::SendRefused(reason) | Self::SendFailed(reason) => {
+                PlatformError::Refused { reason }
+            }
+            other => PlatformError::Refused {
+                reason: other.to_string(),
+            },
         }
     }
 }

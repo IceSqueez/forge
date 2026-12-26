@@ -576,7 +576,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_import_result_lands_with_its_toast_and_cleanup_after_home_is_dropped(
+    fn an_import_result_lands_with_its_toast_and_cleanup_after_its_transfer_port_is_dropped(
         cx: &mut TestAppContext,
     ) {
         let rig = rig_with(cx, true);

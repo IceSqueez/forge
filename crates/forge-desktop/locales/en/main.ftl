@@ -3055,7 +3055,6 @@ hotkeys_toggle_failed = Could not change the hotkey engine state
 hotkeys_toggle_binding_failed = Could not change the binding state
 hotkeys_toast_error = Hotkey operation failed: { $message }
 hotkeys_toast_enable_partial = { $count } combinations could not be re-registered with the system
-hotkeys_toast_bare_key_global = { $combo } without a modifier is captured system-wide: while forge runs, other apps no longer receive this key
 
 ## Hotkeys - stats
 
@@ -3103,19 +3102,12 @@ hotkeys_confirm_delete_body_pair = Both the press and the release half of this c
 hotkeys_confirm_delete_press_half = Only the press half is removed; the release half keeps the combination registered.
 hotkeys_confirm_delete_release_half = Only the release half is removed, so the hold will start but never stop.
 
-hotkeys_conflict_title = Combination already bound
-hotkeys_conflict_body = is already bound to { $holder }. Replace the existing binding or cancel?
-hotkeys_conflict_holder_unassigned = an unassigned binding
-hotkeys_conflict_holder_clip = Soundboard: { $name }
-hotkeys_conflict_replace = Replace
-
 ## Hotkeys - modal
 
 hotkeys_modal_title_add = Bind hotkey
 hotkeys_modal_title_edit = Edit hotkey
 hotkeys_app_modal_subtitle = In-app shortcut
 hotkeys_modal_subtitle_captured = Captured combination
-hotkeys_modal_section_combo = Combination
 hotkeys_modal_section_action = Action
 hotkeys_modal_section_edge = Fires on
 hotkeys_modal_edge_press = On press
@@ -3123,7 +3115,6 @@ hotkeys_modal_edge_release = On release
 hotkeys_modal_edge_locked_press = The press half of this combination is already bound.
 hotkeys_modal_edge_locked_release = The release half of this combination is already bound.
 hotkeys_modal_edge_queue_hint = Put the two halves on different queues - a slow press action blocks the release on a shared serial queue.
-hotkeys_modal_recapture = Re-capture
 hotkeys_modal_filter_actions = Filter actions...
 hotkeys_modal_actions_loading = Loading actions...
 hotkeys_modal_actions_empty = No actions match the filter

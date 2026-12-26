@@ -19,12 +19,10 @@ use gpui::{
 use time::OffsetDateTime;
 
 use crate::automation::hotkey_failure::hotkey_failure;
-use crate::binding_capture::combo_capture::ComboCapture;
-use crate::binding_capture::combo_conflict::{ClipKey, clip_keys, combo_holder};
-use crate::binding_capture::shortcut_overrides::{
-    ShortcutOverrides, load_overrides, save_overrides,
-};
 use crate::integration_presence::hub_crumb::hub_crumb;
+use forge_binding_capture::ComboCapture;
+use forge_binding_capture::{ClipKey, clip_keys, combo_holder};
+use forge_binding_capture::{ShortcutOverrides, load_overrides, save_overrides};
 use forge_components::PushToast;
 use forge_host::integrations::BuiltinObject;
 use forge_hotkey::HotkeyReconciler;

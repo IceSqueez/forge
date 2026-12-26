@@ -243,7 +243,7 @@ pub(super) fn apply_persisted_shortcuts(
     cx.spawn(async move |cx| {
         let repo = backend.settings_repo();
         let reply = forge_ui_base::on_runtime(&rt_handle, async move {
-crate::binding_capture::shortcut_overrides::load_overrides(repo).await
+forge_binding_capture::load_overrides(repo).await
         });
         let overrides = match reply.await {
             Ok(Ok(overrides)) => overrides,

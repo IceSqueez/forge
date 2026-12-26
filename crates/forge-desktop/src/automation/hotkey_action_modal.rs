@@ -5,8 +5,8 @@ use forge_components::focus_inside_modal;
 use forge_components::spacing;
 use std::sync::Arc;
 
-use crate::binding_capture::chord_capture::{ChordCapture, chord_capture_field};
-use crate::binding_capture::keycaps::section_caption;
+use forge_binding_capture::section_caption;
+use forge_binding_capture::{ChordCapture, chord_capture_field};
 
 use forge_components::OverflowRevealingFocus;
 use forge_components::{

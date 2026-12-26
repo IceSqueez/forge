@@ -12,8 +12,8 @@ use super::SoundboardView;
 use super::keys::unregistered_combo;
 use crate::audio::clip_editor::{ClipDraft, ClipEditor, ClipEditorEvent, ClipEditorLaunch};
 use crate::audio::clip_key_state::canonical_combo;
-use crate::binding_capture::combo_conflict::release_holder;
 use crate::form_kit::clip_messages::failure_message;
+use forge_binding_capture::release_holder;
 use forge_components::PushToast;
 
 const ADD_ICON: gpui::Rems = design_rems(13.0);

@@ -8,7 +8,7 @@ use forge_components::{
 use gpui::Rems;
 use gpui::{AnyElement, ClickEvent, Context, EventEmitter, Pixels, Window, div, prelude::*, px};
 
-use crate::binding_capture::chord_capture::{ChordCapture, chord_capture_field};
+use forge_binding_capture::{ChordCapture, chord_capture_field};
 use forge_ui_base::{ShortcutEntry, chord_caps};
 
 const MODAL_W: Rems = design_rems(440.0);

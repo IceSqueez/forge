@@ -50,6 +50,7 @@ members = [
   "crates/forge-diagnostics",
   "crates/forge-components",
   "crates/forge-ui-base",
+  "crates/forge-binding-capture",
   "crates/forge-desktop",
   "crates/forge-test-support",
   "crates/forge-conformance",

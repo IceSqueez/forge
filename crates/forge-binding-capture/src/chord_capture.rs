@@ -5,7 +5,7 @@ use forge_components::{
 };
 use gpui::{App, ClickEvent, Pixels, Rems, Window, div, prelude::*, px};
 
-use crate::binding_capture::keycaps::{keycaps, section_caption};
+use crate::keycaps::{keycaps, section_caption};
 
 const RECAPTURE_HEIGHT: Rems = design_rems(32.0);
 const DISPLAY_PAD_V: Pixels = px(7.0);
@@ -15,13 +15,13 @@ const DISPLAY_GAP: Pixels = px(7.0);
 const LISTEN_GLYPH: Rems = design_rems(12.0);
 const DISPLAY_FS: Rems = FONT_XS;
 
-pub(crate) struct ChordCapture<'a> {
-    pub(crate) capturing: bool,
-    pub(crate) caps: Option<&'a str>,
-    pub(crate) recapture_id: &'static str,
+pub struct ChordCapture<'a> {
+    pub capturing: bool,
+    pub caps: Option<&'a str>,
+    pub recapture_id: &'static str,
 }
 
-pub(crate) fn chord_capture_field(
+pub fn chord_capture_field(
     capture: ChordCapture<'_>,
     on_recapture: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     palette: &ForgePalette,

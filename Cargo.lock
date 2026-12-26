@@ -2551,6 +2551,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-binding-capture"
+version = "0.7.9"
+dependencies = [
+ "forge-components",
+ "forge-host",
+ "forge-hotkey",
+ "forge-storage",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "forge-bus"
 version = "0.7.9"
 dependencies = [
@@ -2631,6 +2647,7 @@ dependencies = [
  "forge-audience-state",
  "forge-audio",
  "forge-awake",
+ "forge-binding-capture",
  "forge-bus",
  "forge-components",
  "forge-diagnostics",

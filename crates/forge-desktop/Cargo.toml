@@ -60,6 +60,7 @@ forge-tts-pipeline = { path = "../forge-tts-pipeline" }
 forge-tts-sapi = { path = "../forge-tts-sapi" }
 forge-types = { path = "../forge-types" }
 forge-ui-base = { path = "../forge-ui-base" }
+forge-binding-capture = { path = "../forge-binding-capture" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }

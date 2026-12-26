@@ -4,7 +4,6 @@ mod app;
 mod audience;
 mod audio;
 mod automation;
-mod binding_capture;
 mod data_flows;
 mod form_kit;
 mod integration_presence;

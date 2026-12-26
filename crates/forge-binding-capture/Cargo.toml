@@ -1,0 +1,27 @@
+[package]
+name = "forge-binding-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge-components = { path = "../forge-components" }
+forge-hotkey = { path = "../forge-hotkey" }
+forge-storage = { path = "../forge-storage" }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+gpui = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+time = { workspace = true }

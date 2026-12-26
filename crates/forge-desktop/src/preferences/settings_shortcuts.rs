@@ -15,10 +15,8 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::binding_capture::shortcut_overrides::{
-    ChordVerdict, ShortcutOverrides, load_overrides, save_overrides,
-};
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
+use forge_binding_capture::{ChordVerdict, ShortcutOverrides, load_overrides, save_overrides};
 use forge_hotkey::{load_hold_ceiling, save_hold_ceiling};
 use forge_ui_base::RepoFailure;
 use forge_ui_base::SettingsSection;

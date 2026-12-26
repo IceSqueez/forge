@@ -13,7 +13,7 @@ const KEYCAP_PAD_V: Pixels = px(3.0);
 const KEYCAP_PAD_H: Pixels = px(8.0);
 const KEYCAP_MIN_W: Rems = design_rems(24.0);
 
-pub(crate) fn keycaps(
+pub fn keycaps(
     combo: &str,
     palette: &ForgePalette,
     density: Density,
@@ -44,7 +44,7 @@ pub(crate) fn keycaps(
     row
 }
 
-pub(crate) fn section_caption(label: &str, palette: &ForgePalette, cx: &App) -> impl IntoElement {
+pub fn section_caption(label: &str, palette: &ForgePalette, cx: &App) -> impl IntoElement {
     div()
         .w_full()
         .mb(SECTION_LABEL_MB)

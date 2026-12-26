@@ -3143,7 +3143,6 @@ hotkeys_toggle_failed = Не вдалося змінити стан рушія �
 hotkeys_toggle_binding_failed = Не вдалося змінити стан прив'язки
 hotkeys_toast_error = Операція з гарячою клавішею не вдалася: { $message }
 hotkeys_toast_enable_partial = { $count } комбінацій не вдалося перереєструвати в системі
-hotkeys_toast_bare_key_global = { $combo } без модифікатора перехоплюється в усій системі: поки forge працює, інші програми не отримують цю клавішу
 
 ## Hotkeys - stats
 
@@ -3191,19 +3190,12 @@ hotkeys_confirm_delete_body_pair = Буде видалено обидві пол
 hotkeys_confirm_delete_press_half = Буде видалено лише половину натискання; половина відпускання лишить комбінацію зареєстрованою.
 hotkeys_confirm_delete_release_half = Буде видалено лише половину відпускання, тож утримання починатиметься, але не спинятиметься.
 
-hotkeys_conflict_title = Комбінацію вже прив'язано
-hotkeys_conflict_body = вже прив'язана до { $holder }. Замінити наявну прив'язку чи скасувати?
-hotkeys_conflict_holder_unassigned = непризначеної прив'язки
-hotkeys_conflict_holder_clip = Звукова панель: { $name }
-hotkeys_conflict_replace = Замінити
-
 ## Hotkeys - modal
 
 hotkeys_modal_title_add = Прив'язати гарячу клавішу
 hotkeys_modal_title_edit = Редагувати гарячу клавішу
 hotkeys_app_modal_subtitle = Скорочення в застосунку
 hotkeys_modal_subtitle_captured = Захоплена комбінація
-hotkeys_modal_section_combo = Комбінація
 hotkeys_modal_section_action = Дія
 hotkeys_modal_section_edge = Спрацьовує на
 hotkeys_modal_edge_press = Натискання
@@ -3211,7 +3203,6 @@ hotkeys_modal_edge_release = Відпускання
 hotkeys_modal_edge_locked_press = Половину натискання для цієї комбінації вже прив'язано.
 hotkeys_modal_edge_locked_release = Половину відпускання для цієї комбінації вже прив'язано.
 hotkeys_modal_edge_queue_hint = Розведи половини по різних чергах - повільна дія натискання блокує відпускання в спільній послідовній черзі.
-hotkeys_modal_recapture = Захопити знову
 hotkeys_modal_filter_actions = Фільтр дій...
 hotkeys_modal_actions_loading = Завантаження дій...
 hotkeys_modal_actions_empty = Жодна дія не відповідає фільтру

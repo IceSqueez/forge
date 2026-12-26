@@ -5,6 +5,8 @@ pub(crate) mod boot_restore;
 pub(crate) mod boot_signal;
 mod chrome;
 #[cfg(test)]
+mod combo_release_tests;
+#[cfg(test)]
 mod failure_presentation_tests;
 pub(crate) mod first_run;
 mod footer;

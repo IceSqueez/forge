@@ -7,9 +7,7 @@ use gpui::{AnyElement, Context};
 use super::HotkeysScreenView;
 use super::capture::Capture;
 use crate::automation::hotkey_failure::hotkey_failure;
-use crate::binding_capture::combo_conflict::{
-    ComboHolder, ConflictChoices, conflict_prompt, release_holder,
-};
+use forge_binding_capture::{ComboHolder, ConflictChoices, conflict_prompt, release_holder};
 use forge_ui_base::chord_caps;
 
 pub(super) struct ConflictPrompt {

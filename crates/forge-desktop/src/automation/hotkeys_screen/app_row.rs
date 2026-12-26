@@ -14,7 +14,7 @@ use super::row_style::{
     ACCENT_DOT, ARROW_GLYPH, KEYCAPS_MIN_W, ROW_GAP, ROW_PAD_H, ROW_PAD_V, SCOPE_BADGE_FS,
     TARGET_FS,
 };
-use crate::binding_capture::keycaps::keycaps;
+use forge_binding_capture::keycaps;
 use forge_ui_base::{ShortcutEntry, chord_caps};
 
 const UNBOUND_FS: Rems = FONT_LABEL;

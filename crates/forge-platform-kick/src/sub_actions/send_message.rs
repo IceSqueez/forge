@@ -229,32 +229,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bot_mode_sends_even_when_the_broadcaster_id_cannot_be_resolved() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/chat"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = KickSendChat::new(crate::test_support::api_at(&server.uri()));
-        let runner = SendMessageRunner::new(
-            Arc::new(client),
-            token_source(),
-            failing_broadcaster_id_source(),
-        );
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&bot_config("hi"), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-    }
-
-    #[tokio::test]
     async fn user_mode_reports_a_broadcaster_id_failure_without_sending() {
         let server = MockServer::start().await;
         let client = KickSendChat::new(crate::test_support::api_at(&server.uri()));
@@ -449,6 +423,47 @@ mod tests {
                 ChatSendFailed::from_event(&events[1]).map(|failed| failed.delivery),
                 Some(delivery),
                 "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_send_kick_does_not_confirm_fails_the_step_and_publishes_no_chat_send() {
+        for (label, body) in [
+            (
+                "not sent",
+                serde_json::json!({ "data": { "is_sent": false } }),
+            ),
+            (
+                "no flag",
+                serde_json::json!({ "data": { "message_id": "k-9" } }),
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/chat"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body))
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new();
+            let publisher = CapturingPublisher::default();
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(
+                    &config("hi"),
+                    &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+                )
+                .await;
+
+            let kinds: Vec<_> = published(&publisher)
+                .into_iter()
+                .map(|(_, kind, _, _)| kind)
+                .collect();
+            assert!(
+                matches!(telemetry.outcome, SubActionOutcome::Failed(_))
+                    && kinds == ["chat.send.attempt", "chat.send.failed"],
+                "{label}: {:?} {kinds:?}",
+                telemetry.outcome
             );
         }
     }

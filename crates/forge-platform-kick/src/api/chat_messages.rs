@@ -120,6 +120,7 @@ fn not_sent_reason(detail: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_events::FailedDelivery;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -227,6 +228,139 @@ mod tests {
             .await;
 
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    const BROADCASTER: ChatAuthor = ChatAuthor::Broadcaster { user_id: 42 };
+
+    async fn send_answered_with(answer: ResponseTemplate) -> ChatSendOutcome {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/chat"))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+        sender_on(&server)
+            .send("hi", "tok", BROADCASTER, None)
+            .await
+    }
+
+    fn delivery(outcome: &ChatSendOutcome) -> Option<FailedDelivery> {
+        outcome.as_ref().err().map(ChatSendFailure::delivery)
+    }
+
+    #[tokio::test]
+    async fn an_explicit_sent_flag_delivers_with_the_answered_message_id() {
+        let outcome = send_answered_with(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                serde_json::json!({ "data": { "is_sent": true, "message_id": "k-1" } }),
+            ),
+        )
+        .await;
+
+        assert_eq!(
+            outcome.ok().map(|sent| sent.message_id),
+            Some(Some("k-1".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_false_sent_flag_is_not_delivered_with_the_fixed_reason_and_envelope_detail() {
+        for (message, expected_reason) in [
+            (
+                serde_json::json!("Slow mode is on"),
+                "send-chat answered is_sent false: Slow mode is on",
+            ),
+            (serde_json::json!("   "), "send-chat answered is_sent false"),
+            (serde_json::Value::Null, "send-chat answered is_sent false"),
+        ] {
+            let outcome = send_answered_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
+                    "data": { "is_sent": false, "message_id": "k-2" },
+                    "message": message,
+                })),
+            )
+            .await;
+
+            let failure = outcome.expect_err("an is_sent false answer must not deliver");
+            assert!(
+                failure.delivery() == FailedDelivery::NotDelivered
+                    && matches!(failure.cause(), PlatformError::Refused { reason } if reason == expected_reason),
+                "{message}: {failure:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_without_a_boolean_sent_flag_is_unconfirmed() {
+        let ok = || ResponseTemplate::new(reqwest::StatusCode::OK);
+        for (label, answer) in [
+            ("no data", ok().set_body_json(serde_json::json!({}))),
+            (
+                "no flag",
+                ok().set_body_json(serde_json::json!({ "data": { "message_id": "k-3" } })),
+            ),
+            (
+                "null flag",
+                ok().set_body_json(serde_json::json!({ "data": { "is_sent": null } })),
+            ),
+            (
+                "string flag",
+                ok().set_body_json(serde_json::json!({ "data": { "is_sent": "true" } })),
+            ),
+            (
+                "numeric flag",
+                ok().set_body_json(serde_json::json!({ "data": { "is_sent": 1 } })),
+            ),
+            ("unreadable body", ok().set_body_string("<html>ok</html>")),
+            (
+                "no content",
+                ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT),
+            ),
+        ] {
+            let outcome = send_answered_with(answer).await;
+
+            assert_eq!(
+                delivery(&outcome),
+                Some(FailedDelivery::Unconfirmed),
+                "{label}: {outcome:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusing_status_is_not_delivered_and_a_server_error_is_unconfirmed() {
+        for (status, expected) in [
+            (reqwest::StatusCode::FORBIDDEN, FailedDelivery::NotDelivered),
+            (
+                reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+                FailedDelivery::Unconfirmed,
+            ),
+        ] {
+            let outcome = send_answered_with(
+                ResponseTemplate::new(status)
+                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+            )
+            .await;
+
+            assert_eq!(delivery(&outcome), Some(expected), "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_transport_failure_after_hand_off_is_unconfirmed() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+
+        let outcome = KickSendChat::new(crate::test_support::api_at(&base))
+            .send("hi", "tok", BROADCASTER, None)
+            .await;
+
+        assert_eq!(
+            delivery(&outcome),
+            Some(FailedDelivery::Unconfirmed),
+            "{outcome:?}"
+        );
     }
 
     #[tokio::test]

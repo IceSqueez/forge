@@ -394,6 +394,97 @@ pub(crate) mod tests {
         assert_eq!(sent, (expected.clone(), expected));
     }
 
+    async fn step_delivery(server: &wiremock::MockServer) -> Option<forge_events::FailedDelivery> {
+        use forge_registry::{RunContext, SubActionRunner};
+
+        let runner = crate::sub_actions::SendMessageRunner::new(
+            Arc::new(KickSendChat::new(crate::test_support::api_at(
+                &server.uri(),
+            ))),
+            crate::test_support::token_source(),
+            crate::test_support::broadcaster_id_source(42),
+        );
+        let config = std::collections::BTreeMap::from([(
+            "message".to_owned(),
+            forge_types::Variant::String("hello".to_owned()),
+        )]);
+        let stack = forge_types::ArgStack::new();
+        let publisher = crate::test_support::CapturingPublisher::default();
+
+        runner
+            .execute(
+                &config,
+                &RunContext::leaf(&stack, 0, forge_types::EventId::new(), &publisher),
+            )
+            .await;
+
+        let events = publisher.events();
+        assert!(
+            events
+                .iter()
+                .any(|event| event.kind == forge_events::ChatSent::KIND
+                    || event.kind == forge_events::ChatSendFailed::KIND),
+            "the step published no send outcome"
+        );
+        events
+            .iter()
+            .find_map(forge_events::ChatSendFailed::from_event)
+            .map(|failed| failed.delivery)
+    }
+
+    #[tokio::test]
+    async fn the_send_message_step_and_a_routed_send_classify_the_same_answer_alike() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let ok = || ResponseTemplate::new(reqwest::StatusCode::OK);
+        for (label, answer) in [
+            (
+                "sent",
+                ok().set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+            ),
+            (
+                "not sent",
+                ok().set_body_json(serde_json::json!({ "data": { "is_sent": false } })),
+            ),
+            (
+                "no flag",
+                ok().set_body_json(serde_json::json!({ "data": {} })),
+            ),
+            (
+                "unauthorized",
+                ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED),
+            ),
+            (
+                "forbidden",
+                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN),
+            ),
+            (
+                "server error",
+                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+            let p = platform(
+                repo_with_valid_creds(),
+                crate::test_support::api_at(&server.uri()),
+            );
+
+            let routed = p
+                .send_message("chan", "hello")
+                .await
+                .err()
+                .map(|error| error.failed_delivery());
+            let stepped = step_delivery(&server).await;
+
+            assert_eq!(routed, stepped, "{label}");
+        }
+    }
+
     const BANNED_STEP_DEADLINE: StdDuration = StdDuration::from_secs(30);
 
     #[derive(Default)]

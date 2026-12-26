@@ -2351,7 +2351,7 @@ async fn a_throttle_seen_by_another_client_pauses_the_broadcast_lookup() {
     let throttled = sender
         .send("hi")
         .await
-        .map_err(crate::ChatSendError::into_cause);
+        .map_err(forge_platform_core::ChatSendFailure::into_cause);
     let charged_by_send = used_today(&quota).await;
 
     let lookup = poller

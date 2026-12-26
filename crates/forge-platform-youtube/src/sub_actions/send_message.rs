@@ -99,6 +99,7 @@ impl SubActionRunner for SendMessageRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use forge_events::{ChatSendFailed, ChatSent, TypedEvent};
     use std::sync::Arc;
 
     use forge_types::EventId;

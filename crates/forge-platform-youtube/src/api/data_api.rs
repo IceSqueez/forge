@@ -944,7 +944,8 @@ mod tests {
             ("moderator add", moderator),
             (
                 "chat send",
-                send.map(drop).map_err(crate::ChatSendError::into_cause),
+                send.map(drop)
+                    .map_err(forge_platform_core::ChatSendFailure::into_cause),
             ),
         ]
     }
@@ -961,7 +962,7 @@ mod tests {
             .send
             .send("hi")
             .await
-            .map_err(crate::ChatSendError::into_cause);
+            .map_err(forge_platform_core::ChatSendFailure::into_cause);
         let charged_by_throttled_call = used_today(&quota).await;
 
         let outcomes = every_client_outcome(&clients, image.path().to_str().unwrap()).await;

@@ -164,6 +164,7 @@ mod tests {
     use super::*;
     use crate::api::quota_state::SharedQuota;
     use crate::endpoints_test_support::{data_api_charging, unreachable_data_api, used_today};
+    use forge_events::FailedDelivery;
     use forge_platform_core::PlatformError;
     use futures::future::BoxFuture;
     use reqwest::StatusCode;

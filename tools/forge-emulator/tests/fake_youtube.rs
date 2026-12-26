@@ -397,13 +397,10 @@ async fn forge_send_into_an_ended_chat_is_refused_as_live_chat_ended() {
         live_chat,
     );
 
-    let refused = sender
-        .send("too late")
-        .await
-        .map_err(forge_platform_core::ChatSendFailure::into_cause);
+    let refused = sender.send("too late").await;
 
     assert!(
-        matches!(&refused, Err(PlatformError::Http { status: http_status::FORBIDDEN, body }) if body.contains("liveChatEnded")),
+        matches!(refused.as_ref().map_err(forge_platform_core::ChatSendFailure::cause), Err(PlatformError::Http { status: http_status::FORBIDDEN, body }) if body.contains("liveChatEnded")),
         "{refused:?}"
     );
 }

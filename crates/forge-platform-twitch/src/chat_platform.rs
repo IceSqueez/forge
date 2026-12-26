@@ -356,7 +356,7 @@ mod tests {
         let err = platform.send_whisper("", "psst").await.unwrap_err();
 
         assert!(
-            matches!(&err, PlatformError::Refused { reason } if reason.contains("recipient")),
+            matches!(err.cause(), PlatformError::Refused { reason } if reason.contains("recipient")),
             "got {err:?}"
         );
         assert_eq!(transport.call_count(), 0);

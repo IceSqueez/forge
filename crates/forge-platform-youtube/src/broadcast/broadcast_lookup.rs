@@ -369,10 +369,10 @@ mod tests {
             chat_handle(lookup_on(&server, &quota)),
         );
 
-        let error = sender.send("hello").await.unwrap_err().into_cause();
+        let error = sender.send("hello").await.unwrap_err();
 
         assert!(
-            matches!(error, PlatformError::Unsupported { .. }),
+            matches!(error.cause(), PlatformError::Unsupported { .. }),
             "{error:?}"
         );
     }

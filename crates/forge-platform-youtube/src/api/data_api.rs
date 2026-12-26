@@ -922,10 +922,29 @@ mod tests {
         }
     }
 
+    #[derive(Debug)]
+    enum ClientFailure {
+        Call(PlatformError),
+        Send(forge_platform_core::ChatSendFailure),
+    }
+
+    impl ClientFailure {
+        fn cause(&self) -> &PlatformError {
+            match self {
+                Self::Call(cause) => cause,
+                Self::Send(failure) => failure.cause(),
+            }
+        }
+    }
+
+    fn call(result: Result<(), PlatformError>) -> Result<(), ClientFailure> {
+        result.map_err(ClientFailure::Call)
+    }
+
     async fn every_client_outcome(
         clients: &Clients,
         image: &str,
-    ) -> Vec<(&'static str, Result<(), PlatformError>)> {
+    ) -> Vec<(&'static str, Result<(), ClientFailure>)> {
         let (stats, ad_break, thumbnail, lookup, metadata, moderator, send) = tokio::join!(
             clients.stats.fetch(),
             clients.ad_break.insert_cuepoint(30),
@@ -936,17 +955,13 @@ mod tests {
             clients.send.send("hi"),
         );
         vec![
-            ("stream stats", stats.map(drop)),
-            ("ad break", ad_break),
-            ("thumbnail upload", thumbnail),
-            ("channel lookup", lookup.map(drop)),
-            ("metadata update", metadata),
-            ("moderator add", moderator),
-            (
-                "chat send",
-                send.map(drop)
-                    .map_err(forge_platform_core::ChatSendFailure::into_cause),
-            ),
+            ("stream stats", call(stats.map(drop))),
+            ("ad break", call(ad_break)),
+            ("thumbnail upload", call(thumbnail)),
+            ("channel lookup", call(lookup.map(drop))),
+            ("metadata update", call(metadata)),
+            ("moderator add", call(moderator)),
+            ("chat send", send.map(drop).map_err(ClientFailure::Send)),
         ]
     }
 
@@ -958,23 +973,27 @@ mod tests {
         let api = data_api_charging(&server.uri(), quota.clone());
         let clients = clients(&api, &token_source());
         let image = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
-        let first = clients
-            .send
-            .send("hi")
-            .await
-            .map_err(forge_platform_core::ChatSendFailure::into_cause);
+        let first = clients.send.send("hi").await;
         let charged_by_throttled_call = used_today(&quota).await;
 
         let outcomes = every_client_outcome(&clients, image.path().to_str().unwrap()).await;
         let follow = clients.follow.status_of(VIEWER).await;
 
         assert!(
-            matches!(first, Err(PlatformError::RateLimited { .. })),
+            matches!(
+                first
+                    .as_ref()
+                    .map_err(forge_platform_core::ChatSendFailure::cause),
+                Err(PlatformError::RateLimited { .. })
+            ),
             "{first:?}"
         );
         for (label, outcome) in outcomes {
             assert!(
-                matches!(outcome, Err(PlatformError::RateLimitExhausted)),
+                matches!(
+                    outcome.as_ref().map_err(ClientFailure::cause),
+                    Err(PlatformError::RateLimitExhausted)
+                ),
                 "{label}: {outcome:?}"
             );
         }
@@ -1001,7 +1020,10 @@ mod tests {
 
         for (label, outcome) in outcomes {
             assert!(
-                matches!(outcome, Err(PlatformError::ReauthRequired { .. })),
+                matches!(
+                    outcome.as_ref().map_err(ClientFailure::cause),
+                    Err(PlatformError::ReauthRequired { .. })
+                ),
                 "{label}: {outcome:?}"
             );
         }

@@ -1,4 +1,5 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
+use std::borrow::Borrow;
 use std::ffi::OsString;
 use std::sync::Arc;
 
@@ -7,7 +8,8 @@ use forge_events::{ConnectionState, EventPublisher};
 use forge_net::RateLimiter;
 use forge_net::test_support::RecordingRateLimiter;
 use forge_platform_core::{
-    ChatPlatform, EndpointSurface, PlatformEndpoints, PlatformError, SenderPreference,
+    ChatPlatform, ChatSendFailure, EndpointSurface, PlatformEndpoints, PlatformError,
+    SenderPreference,
 };
 use forge_platform_kick::{
     ChannelInfoFetcher, KickCredentialsManager, KickOAuthClient, KickPlatform, KickSendChat,
@@ -152,13 +154,13 @@ async fn every_signed_out_platform() -> [Subject; 3] {
     ]
 }
 
-fn assert_asks_for_sign_in<T: std::fmt::Debug>(
+fn assert_asks_for_sign_in<T: std::fmt::Debug, E: Borrow<PlatformError> + std::fmt::Debug>(
     subject: &Subject,
     call: &str,
-    answer: Result<T, PlatformError>,
+    answer: Result<T, E>,
 ) {
     assert!(
-        matches!(&answer, Err(PlatformError::ReauthRequired { platform }) if platform == subject.id),
+        matches!(answer.as_ref().map_err(Borrow::borrow), Err(PlatformError::ReauthRequired { platform }) if platform == subject.id),
         "{} {call}: {answer:?}",
         subject.id
     );
@@ -215,26 +217,38 @@ async fn sending_without_credentials_asks_for_sign_in() {
         assert_asks_for_sign_in(
             &subject,
             "send_message",
-            platform.send_message(CHANNEL, TEXT).await,
+            platform
+                .send_message(CHANNEL, TEXT)
+                .await
+                .as_ref()
+                .map_err(ChatSendFailure::cause),
         );
         assert_asks_for_sign_in(
             &subject,
             "send_reply",
-            platform.send_reply(CHANNEL, PARENT_MESSAGE, TEXT).await,
+            platform
+                .send_reply(CHANNEL, PARENT_MESSAGE, TEXT)
+                .await
+                .as_ref()
+                .map_err(ChatSendFailure::cause),
         );
         assert_asks_for_sign_in(
             &subject,
             "send_message_as",
             platform
                 .send_message_as(CHANNEL, TEXT, SenderPreference::Default)
-                .await,
+                .await
+                .as_ref()
+                .map_err(ChatSendFailure::cause),
         );
         assert_asks_for_sign_in(
             &subject,
             "send_reply_as",
             platform
                 .send_reply_as(CHANNEL, PARENT_MESSAGE, TEXT, SenderPreference::Default)
-                .await,
+                .await
+                .as_ref()
+                .map_err(ChatSendFailure::cause),
         );
     }
 }

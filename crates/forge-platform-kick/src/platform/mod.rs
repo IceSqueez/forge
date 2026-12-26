@@ -319,7 +319,7 @@ pub(crate) mod tests {
         );
         let err = p.send_message("chan", "hello").await.unwrap_err();
         assert!(
-            matches!(&err, PlatformError::ReauthRequired { platform } if platform == "kick"),
+            matches!(err.cause(), PlatformError::ReauthRequired { platform } if platform == "kick"),
             "expected ReauthRequired {{ platform: kick }}, got {err:?}"
         );
     }
@@ -334,7 +334,7 @@ pub(crate) mod tests {
             ),
         );
         let err = p.send_message("chan", "hello").await.unwrap_err();
-        assert!(matches!(err, PlatformError::RateLimitExhausted));
+        assert!(matches!(err.cause(), PlatformError::RateLimitExhausted));
     }
 
     #[tokio::test]
@@ -387,7 +387,7 @@ pub(crate) mod tests {
             p.send_reply("chan", "parent-7", "hello").await.unwrap(),
         );
 
-        let expected = SentChat {
+        let expected = forge_platform_core::SentChat {
             sent_as: None,
             message_id: Some("k-77".to_owned()),
         };
@@ -478,7 +478,7 @@ pub(crate) mod tests {
                 .send_message("chan", "hello")
                 .await
                 .err()
-                .map(|error| error.failed_delivery());
+                .map(|error| error.delivery());
             let stepped = step_delivery(&server).await;
 
             assert_eq!(routed, stepped, "{label}");

@@ -2348,10 +2348,7 @@ async fn a_throttle_seen_by_another_client_pauses_the_broadcast_lookup() {
             ..crate::endpoints_test_support::chat_poller_config()
         },
     );
-    let throttled = sender
-        .send("hi")
-        .await
-        .map_err(forge_platform_core::ChatSendFailure::into_cause);
+    let throttled = sender.send("hi").await;
     let charged_by_send = used_today(&quota).await;
 
     let lookup = poller
@@ -2359,7 +2356,12 @@ async fn a_throttle_seen_by_another_client_pauses_the_broadcast_lookup() {
         .await;
 
     assert!(
-        matches!(throttled, Err(PlatformError::RateLimited { .. })),
+        matches!(
+            throttled
+                .as_ref()
+                .map_err(forge_platform_core::ChatSendFailure::cause),
+            Err(PlatformError::RateLimited { .. })
+        ),
         "{throttled:?}"
     );
     assert!(

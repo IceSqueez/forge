@@ -531,9 +531,14 @@ async fn token_retired_by_a_refresh_is_unauthorized() {
             },
             None,
         )
-        .await
-        .map_err(ChatSendFailure::into_cause);
-    assert!(matches!(sent, Err(PlatformError::Auth { .. })), "{sent:?}");
+        .await;
+    assert!(
+        matches!(
+            sent.as_ref().map_err(ChatSendFailure::cause),
+            Err(PlatformError::Auth { .. })
+        ),
+        "{sent:?}"
+    );
 }
 
 #[tokio::test]

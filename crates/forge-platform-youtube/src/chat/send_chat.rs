@@ -202,7 +202,7 @@ mod tests {
     async fn send_and_create_poll_are_unsupported_without_a_live_chat() {
         let sender = YouTubeSendChat::new(unreachable_data_api(), token_source(), live_chat(None));
 
-        let send = sender.send("hello").await.unwrap_err().into_cause();
+        let send = sender.send("hello").await.unwrap_err();
         let poll = sender
             .create_poll("Q?", &["A".to_owned(), "B".to_owned()])
             .await
@@ -210,7 +210,7 @@ mod tests {
 
         assert!(
             matches!(
-                (&send, &poll),
+                (send.cause(), &poll),
                 (
                     PlatformError::Unsupported { .. },
                     PlatformError::Unsupported { .. }
@@ -307,7 +307,8 @@ mod tests {
             live_chat_looked_up_on(&server),
         );
 
-        let cause = sender.send("hello").await.unwrap_err().into_cause();
+        let failure = sender.send("hello").await.unwrap_err();
+        let cause = failure.cause();
 
         assert!(
             matches!(cause, PlatformError::ReauthRequired { .. }),
@@ -453,10 +454,12 @@ mod tests {
         let err = sender_on(&server, &SharedQuota::default())
             .send("hi")
             .await
-            .unwrap_err()
-            .into_cause();
+            .unwrap_err();
 
-        assert!(matches!(err, PlatformError::QuotaExhausted), "{err}");
+        assert!(
+            matches!(err.cause(), PlatformError::QuotaExhausted),
+            "{err}"
+        );
     }
 
     #[tokio::test]
@@ -471,11 +474,10 @@ mod tests {
         let err = sender_on(&server, &SharedQuota::default())
             .send("hi")
             .await
-            .unwrap_err()
-            .into_cause();
+            .unwrap_err();
 
         assert!(
-            matches!(&err, PlatformError::Auth { reason } if reason == MISSING_SCOPE),
+            matches!(err.cause(), PlatformError::Auth { reason } if reason == MISSING_SCOPE),
             "{err}"
         );
     }

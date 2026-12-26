@@ -250,7 +250,7 @@ mod tests {
         async fn disconnect(&self) -> Result<(), PlatformError> {
             Ok(())
         }
-        async fn send_message(&self, channel: &str, text: &str) -> Result<SentChat, PlatformError> {
+        async fn send_message(&self, channel: &str, text: &str) -> ChatSendOutcome {
             self.sent
                 .lock()
                 .unwrap()
@@ -281,7 +281,7 @@ mod tests {
         let err = platform.send_whisper("viewer", "secret").await.unwrap_err();
 
         assert!(
-            matches!(&err, PlatformError::Unsupported { feature } if feature == "chat.whisper"),
+            matches!(err.cause(), PlatformError::Unsupported { feature } if feature == "chat.whisper"),
             "got {err:?}"
         );
         assert!(platform.sent().is_empty(), "whisper leaked to public chat");
@@ -319,7 +319,7 @@ mod tests {
                 .unwrap_err();
 
             assert!(
-                matches!(&err, PlatformError::Unsupported { feature } if feature == "chat.whisper"),
+                matches!(err.cause(), PlatformError::Unsupported { feature } if feature == "chat.whisper"),
                 "{sender:?} got {err:?}"
             );
         }

@@ -453,7 +453,7 @@ mod tests {
         let (stepped, _) = run_send_message_step(&p).await;
 
         assert!(
-            matches!(&routed, PlatformError::ReauthRequired { platform } if platform == "youtube"),
+            matches!(routed.cause(), PlatformError::ReauthRequired { platform } if platform == "youtube"),
             "{routed:?}"
         );
         assert_eq!(
@@ -512,7 +512,7 @@ mod tests {
                 .send_message("chan", "hello")
                 .await
                 .map(|sent| sent.message_id)
-                .map_err(|error| error.failed_delivery());
+                .map_err(|error| error.delivery());
             let (_, events) = run_send_message_step(&p).await;
 
             assert_eq!(Some(routed), step_send_result(&events), "{label}");

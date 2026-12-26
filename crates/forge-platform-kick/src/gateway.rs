@@ -185,7 +185,26 @@ mod tests {
     const TOKEN: &str = "kick-secret-token-9f3a";
     const BROADCASTER_AUTHOR: ChatAuthor = ChatAuthor::Broadcaster { user_id: 42 };
 
-    type Outcome = Result<(), PlatformError>;
+    #[derive(Debug)]
+    enum CallFailure {
+        Call(PlatformError),
+        Send(ChatSendFailure),
+    }
+
+    impl CallFailure {
+        fn cause(&self) -> &PlatformError {
+            match self {
+                Self::Call(cause) => cause,
+                Self::Send(failure) => failure.cause(),
+            }
+        }
+    }
+
+    type Outcome = Result<(), CallFailure>;
+
+    fn call(result: Result<(), PlatformError>) -> Outcome {
+        result.map_err(CallFailure::Call)
+    }
 
     const BAN_SUBJECT: BanSubject = BanSubject {
         target_user_id: 99,
@@ -220,7 +239,8 @@ mod tests {
                     self.send
                         .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
                         .await
-                        .map_err(ChatSendFailure::into_cause)
+                        .map(drop)
+                        .map_err(CallFailure::Send)
                 },
                 self.send.delete("msg-1", TOKEN),
                 self.categories.search(TOKEN, "q"),
@@ -233,15 +253,15 @@ mod tests {
                 self.rewards.list_pending_redemptions(TOKEN),
             );
             vec![
-                ("send", send.map(drop)),
-                ("delete chat", delete),
-                ("categories", categories.map(drop)),
-                ("channel update", update),
-                ("channel get", get.map(drop)),
-                ("ban", ban),
-                ("unban", unban),
-                ("reward create", reward.map(drop)),
-                ("pending redemptions", pending.map(drop)),
+                ("send", send),
+                ("delete chat", call(delete)),
+                ("categories", call(categories.map(drop))),
+                ("channel update", call(update)),
+                ("channel get", call(get.map(drop))),
+                ("ban", call(ban)),
+                ("unban", call(unban)),
+                ("reward create", call(reward.map(drop))),
+                ("pending redemptions", call(pending.map(drop))),
             ]
         }
     }
@@ -407,7 +427,7 @@ mod tests {
 
             for (label, outcome) in clients.every_call().await {
                 let err = outcome.unwrap_err();
-                assert!(check(&err), "{label} on {what}: {err:?}");
+                assert!(check(err.cause()), "{label} on {what}: {err:?}");
             }
         }
     }
@@ -419,7 +439,10 @@ mod tests {
 
         for (label, outcome) in clients.every_call().await {
             assert!(
-                matches!(outcome, Err(PlatformError::Auth { .. })),
+                matches!(
+                    outcome.as_ref().map_err(CallFailure::cause),
+                    Err(PlatformError::Auth { .. })
+                ),
                 "{label}: {outcome:?}"
             );
         }
@@ -443,14 +466,15 @@ mod tests {
         ];
 
         for (label, outcome) in clients.every_call().await {
-            let err = outcome.unwrap_err();
+            let failure = outcome.unwrap_err();
+            let err = failure.cause();
             match scope_hints.iter().find(|(hinted, _)| *hinted == label) {
                 Some((_, hint)) => assert!(
-                    matches!(&err, PlatformError::Auth { reason } if reason.contains(hint)),
+                    matches!(err, PlatformError::Auth { reason } if reason.contains(hint)),
                     "{label}: {err:?}"
                 ),
                 None => assert!(
-                    matches!(&err, PlatformError::Http { status: 403, body } if body == "nope"),
+                    matches!(err, PlatformError::Http { status: 403, body } if body == "nope"),
                     "{label}: {err:?}"
                 ),
             }
@@ -464,7 +488,10 @@ mod tests {
 
         for (label, outcome) in clients.every_call().await {
             assert!(
-                matches!(outcome, Err(PlatformError::RateLimitExhausted)),
+                matches!(
+                    outcome.as_ref().map_err(CallFailure::cause),
+                    Err(PlatformError::RateLimitExhausted)
+                ),
                 "{label}: {outcome:?}"
             );
         }
@@ -494,7 +521,10 @@ mod tests {
         assert!(first_round.iter().all(|(_, outcome)| outcome.is_ok()));
         for (label, outcome) in second_round {
             assert!(
-                matches!(outcome, Err(PlatformError::RateLimitExhausted)),
+                matches!(
+                    outcome.as_ref().map_err(CallFailure::cause),
+                    Err(PlatformError::RateLimitExhausted)
+                ),
                 "{label}: {outcome:?}"
             );
         }
@@ -520,21 +550,23 @@ mod tests {
         let throttled = clients
             .send
             .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
-            .await
-            .map_err(ChatSendFailure::into_cause);
+            .await;
 
         let after = clients.every_call().await;
 
         assert!(
             matches!(
-                throttled,
-                Err(PlatformError::RateLimited { retry_after }) if retry_after == Duration::from_secs(3600)
+                throttled.as_ref().map_err(ChatSendFailure::cause),
+                Err(PlatformError::RateLimited { retry_after }) if *retry_after == Duration::from_secs(3600)
             ),
             "{throttled:?}"
         );
         for (label, outcome) in after {
             assert!(
-                matches!(outcome, Err(PlatformError::RateLimitExhausted)),
+                matches!(
+                    outcome.as_ref().map_err(CallFailure::cause),
+                    Err(PlatformError::RateLimitExhausted)
+                ),
                 "{label}: {outcome:?}"
             );
         }
@@ -724,7 +756,8 @@ mod tests {
             ));
 
             for (label, outcome) in clients.every_call().await {
-                let err = outcome.unwrap_err();
+                let failure = outcome.unwrap_err();
+                let err = failure.cause();
                 assert!(
                     !format!("{err} {err:?}").contains(TOKEN),
                     "{label} on {status} leaked the token: {err:?}"
@@ -745,7 +778,8 @@ mod tests {
         let clients = Clients::over(&api_at("http://127.0.0.1:0"));
 
         for (label, outcome) in clients.every_call().await {
-            let err = outcome.unwrap_err();
+            let failure = outcome.unwrap_err();
+            let err = failure.cause();
             let rendered = format!("{err} {err:?}");
             assert!(
                 matches!(err, PlatformError::Network { .. }) && !rendered.contains(TOKEN),

@@ -281,8 +281,11 @@ pub fn spawn_chat_send_router(
 mod tests {
     use std::time::Duration;
 
-    use forge_events::{ConnectionState, EventChannel, EventSubscription, SenderRole};
-    use forge_platform_core::PlatformError;
+    use forge_events::{
+        ActingSender, ChatSendAttempt, ChatSent, ConnectionState, CorrelatedChatSendAttempt,
+        EventChannel, EventSubscription, SenderRole, WhisperSent,
+    };
+    use forge_platform_core::{ChatSendFailure, ChatSendOutcome, PlatformError, SentChat};
     use serde_json::json;
     use tokio::sync::Semaphore;
 
@@ -333,7 +336,10 @@ mod tests {
             }
         }
 
-        async fn record(&self, call: PlatformCall) -> Result<Option<ActingSender>, PlatformError> {
+        async fn record(
+            &self,
+            call: PlatformCall,
+        ) -> Result<Option<ActingSender>, ChatSendFailure> {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the test may have stopped listening"
@@ -343,9 +349,9 @@ mod tests {
                 gate.acquire().await.unwrap().forget();
             }
             match self.spec.failure {
-                Some(reason) => Err(PlatformError::Network {
+                Some(reason) => Err(ChatSendFailure::unconfirmed(PlatformError::Network {
                     reason: reason.to_owned(),
-                }),
+                })),
                 None => Ok(self.spec.acting.clone()),
             }
         }
@@ -362,11 +368,7 @@ mod tests {
         async fn disconnect(&self) -> Result<(), PlatformError> {
             Ok(())
         }
-        async fn send_message(
-            &self,
-            _channel: &str,
-            _text: &str,
-        ) -> Result<SentChat, PlatformError> {
+        async fn send_message(&self, _channel: &str, _text: &str) -> ChatSendOutcome {
             self.record(PlatformCall::Unrouted)
                 .await
                 .map(|_| SentChat::default())
@@ -376,7 +378,7 @@ mod tests {
             channel: &str,
             text: &str,
             sender: SenderPreference,
-        ) -> Result<SentChat, PlatformError> {
+        ) -> ChatSendOutcome {
             self.record(PlatformCall::Message {
                 channel: channel.to_owned(),
                 text: text.to_owned(),
@@ -391,7 +393,7 @@ mod tests {
             reply_parent_message_id: &str,
             text: &str,
             sender: SenderPreference,
-        ) -> Result<SentChat, PlatformError> {
+        ) -> ChatSendOutcome {
             self.record(PlatformCall::Reply {
                 channel: channel.to_owned(),
                 parent: reply_parent_message_id.to_owned(),
@@ -406,13 +408,17 @@ mod tests {
             recipient_login: &str,
             text: &str,
             sender: SenderPreference,
-        ) -> Result<Option<ActingSender>, PlatformError> {
+        ) -> ChatSendOutcome {
             self.record(PlatformCall::Whisper {
                 recipient: recipient_login.to_owned(),
                 text: text.to_owned(),
                 sender,
             })
             .await
+            .map(|sent_as| SentChat {
+                sent_as,
+                message_id: None,
+            })
         }
         fn events(&self) -> EventSubscription {
             EventChannel::new(1).subscribe()
@@ -780,7 +786,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lagged_bus_reader_publishes_one_uncaused_failure_naming_the_lag_and_keeps_serving() {
+    async fn lagged_bus_reader_reports_the_lag_as_event_loss_and_keeps_serving() {
         const OBSERVER_CAPACITY: usize = 64;
         const FLOOD: usize = OBSERVER_CAPACITY * 2;
         let config = BusTunables {
@@ -811,16 +817,16 @@ mod tests {
             plain("twitch", "after-lag")
         );
 
-        let failures: Vec<_> = drain_of_kind(&mut observer, ChatSendFailed::KIND)
-            .iter()
-            .map(|event| {
-                (
-                    event.caused_by,
-                    ChatSendFailed::from_event(event).is_some_and(|f| f.error.contains("lagging")),
-                )
-            })
-            .collect();
-        assert_eq!(failures, vec![(None, true)]);
+        assert!(drain_of_kind(&mut observer, ChatSendFailed::KIND).is_empty());
+        let router_loss = bus
+            .loss_report()
+            .into_iter()
+            .find(|row| row.consumer == CHAT_SEND_ROUTER)
+            .map(|row| row.loss.skipped);
+        assert!(
+            router_loss.is_some_and(|skipped| skipped > 0),
+            "{router_loss:?}"
+        );
     }
 
     #[tokio::test]

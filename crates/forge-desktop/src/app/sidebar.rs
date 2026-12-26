@@ -722,7 +722,7 @@ mod tests {
     use gpui::TestAppContext;
 
     use super::*;
-    use forge_host::integration_catalog::declaration_of;
+    use forge_host::declaration_of;
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 
     enum Row {

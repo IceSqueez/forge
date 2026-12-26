@@ -30,7 +30,7 @@ fn own_catalogs(lang: Language) -> Vec<&'static str> {
 }
 
 pub(crate) fn install_language(lang: Language) {
-    forge_ui_base::install_integration_declarations(forge_host::integration_catalog::declarations());
+    forge_ui_base::install_integration_declarations(forge_host::declarations());
     forge_components::install_thread_language(
         forge_ui_base::catalog_language(lang),
         &own_catalogs(lang),

@@ -256,7 +256,7 @@ mod tests {
         NullEventLogRepo, pump_until, runtime, sandboxed_provider, settle_runtime_work,
         settle_until, switch_lifecycle,
     };
-    use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
+    use forge_host::{BuiltinObject, BuiltinRegistry};
     use forge_integration_presence::IntegrationLifecycle;
 
     const VIEWER_ID: &str = "42";

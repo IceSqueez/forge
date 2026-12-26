@@ -483,7 +483,7 @@ mod tests {
     };
 
     use super::*;
-    use forge_host::integrations::BuiltinObject;
+    use forge_host::BuiltinObject;
 
     const SECRET: &str = "nova_the_broadcaster";
 

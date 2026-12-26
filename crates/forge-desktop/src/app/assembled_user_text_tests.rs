@@ -23,7 +23,7 @@ fn formats(date_format: DateFormatChoice, clock: ClockStyle) -> DisplayFormats {
 }
 
 fn install(language: Language) {
-    install_integration_declarations(forge_host::integration_catalog::declarations());
+    install_integration_declarations(forge_host::declarations());
     let mut sources = app_catalogs(language);
     sources.push(match language {
         Language::En => PROBE_EN,

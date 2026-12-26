@@ -5,7 +5,7 @@ use crate::chat_row::ChatBody;
 use forge_bus::EventBus;
 use forge_components::{FORGE_DEFAULT, InputEvent};
 use forge_engine::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
-use forge_host::integration_catalog::reply_step;
+use forge_host::reply_step;
 use forge_platform_core::ViewerStep;
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,

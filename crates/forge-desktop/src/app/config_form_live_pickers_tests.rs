@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use forge_host::integrations::{BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
+use forge_host::{BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
 use forge_obs::SwitchableObsSink;
 use forge_storage::CredentialsRepo;
 use forge_storage::test_support::MemoryCredentials;

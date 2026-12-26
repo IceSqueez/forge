@@ -220,7 +220,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::{alive_tasks, runtime, test_backend};
-    use forge_host::integrations::BuiltinRegistry;
+    use forge_host::BuiltinRegistry;
 
     fn about_in_window<'a>(
         rt: &tokio::runtime::Runtime,

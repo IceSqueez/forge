@@ -2,11 +2,10 @@ use super::*;
 use crate::integration_quick_actions::reachable_quick_actions;
 use forge_bus::EventBus;
 use forge_events::EventPublisher;
-use forge_host::integration_sign_out::{
-    IntegrationSignOut, SignOutRoute, SignOutRoutes, SlotRebuild,
-};
-use forge_host::integrations::{ObsInstallSeed, VTubeInstallSeed};
-use forge_host::platform_credentials::PlatformCredentialManagers;
+use forge_host::IntegrationSignOut;
+use forge_host::test_support::PlatformCredentialManagers;
+use forge_host::test_support::{SignOutRoute, SignOutRoutes, SlotRebuild};
+use forge_host::{ObsInstallSeed, VTubeInstallSeed};
 use forge_platform_core::CollectionId;
 use forge_platform_core::QuickAction;
 use forge_platform_core::{
@@ -1008,7 +1007,7 @@ mod sign_out {
     use crate::test_support::{click_selector, error_toasts, open_under_root, pump, runtime};
     use forge_components::ToastKind;
     use forge_components::Toasts;
-    use forge_host::integration_catalog::declarations;
+    use forge_host::declarations;
     use forge_platform_core::{ControlFailure, ControlOutcome, CredentialState};
     use std::time::Duration;
 
@@ -1407,7 +1406,7 @@ mod sign_out {
     }
 
     #[async_trait]
-    impl forge_host::integration_sign_out::PlatformDataErasure for ErasedPlatforms {
+    impl forge_host::test_support::PlatformDataErasure for ErasedPlatforms {
         async fn erase(&self, platform: PlatformId, _: time::OffsetDateTime) {
             self.0.lock().unwrap().push(platform);
         }
@@ -1416,14 +1415,14 @@ mod sign_out {
     struct NothingBuffered;
 
     #[async_trait]
-    impl forge_host::integration_sign_out::PublishedEventsPersistence for NothingBuffered {
+    impl forge_host::test_support::PublishedEventsPersistence for NothingBuffered {
         async fn persist_published(&self) {}
     }
 
     struct NoStoredRows;
 
     #[async_trait]
-    impl forge_host::integration_sign_out::StoredPlatformData for NoStoredRows {
+    impl forge_host::test_support::StoredPlatformData for NoStoredRows {
         async fn erase(
             &self,
             _: PlatformId,
@@ -1436,7 +1435,7 @@ mod sign_out {
     struct LockedStoredRows;
 
     #[async_trait]
-    impl forge_host::integration_sign_out::StoredPlatformData for LockedStoredRows {
+    impl forge_host::test_support::StoredPlatformData for LockedStoredRows {
         async fn erase(
             &self,
             _: PlatformId,
@@ -1466,7 +1465,7 @@ mod sign_out {
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
         actions: &Arc<ShiftingActions>,
-        stored: Arc<dyn forge_host::integration_sign_out::StoredPlatformData>,
+        stored: Arc<dyn forge_host::test_support::StoredPlatformData>,
     ) -> ErasingDetail {
         cx.update(|cx| cx.set_global(Toasts::new()));
         let credentials = ScriptedCredentials::new(false, None);
@@ -1477,9 +1476,9 @@ mod sign_out {
             PlatformCredentialManagers::default(),
             Arc::new(NoSlots),
         )
-        .erasing(forge_host::integration_sign_out::SignOutErasure {
+        .erasing(forge_host::test_support::SignOutErasure {
             intents: Arc::new(forge_storage::test_support::MemorySettings::new()),
-            revocations: forge_host::pending_revocation::PendingRevocations::new(
+            revocations: forge_host::test_support::PendingRevocations::new(
                 Arc::clone(&repo),
                 std::collections::HashMap::new(),
             ),
@@ -1907,7 +1906,7 @@ mod sign_out {
                 >],
             settings.settings_repo(),
             forge_integration_lifecycle::IntegrationGate::new(),
-            Arc::new(forge_host::integrations::BuiltinRegistry::default()),
+            Arc::new(forge_host::BuiltinRegistry::default()),
             forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
         );
         let slot = supervisor.slot(&IntegrationId::new("kick")).unwrap();
@@ -1979,7 +1978,7 @@ mod detail_lifetime {
 
     use crate::test_support::{runtime, test_backend};
     use forge_components::Presentation;
-    use forge_host::integrations::BuiltinObject;
+    use forge_host::BuiltinObject;
 
     use std::sync::Arc;
     use std::time::Duration;

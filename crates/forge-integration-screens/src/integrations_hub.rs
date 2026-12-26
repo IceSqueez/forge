@@ -780,7 +780,7 @@ mod tests {
         toggled_step, trigger_of,
     };
     use forge_components::Toasts;
-    use forge_host::integrations::LiveConnection;
+    use forge_host::test_support::LiveConnection;
     use forge_integration_lifecycle::LifecycleStates;
     use forge_types::MessageCode;
 

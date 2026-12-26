@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use forge_events::{ActionDone, Delivery, Event, EventSource, EventSubscription, TypedEvent};
-use forge_host::host_handles::Host;
-use forge_host::integration_catalog::declarations;
-use forge_host::platform_identities::PlatformIdentities;
+use forge_host::Host;
+use forge_host::PlatformIdentities;
+use forge_host::declarations;
 use forge_host::test_support::{
     ALL_INTEGRATIONS, RecordingSinkFactory, boot_host, fake_identities, guarded, on_app_runtime,
     open_store, runs_here_in_isolation, seed_integrations_and_server_off, tone,

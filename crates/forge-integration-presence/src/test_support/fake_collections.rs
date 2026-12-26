@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
+use forge_host::{BuiltinObject, BuiltinRegistry};
 use forge_platform_core::{
     BuiltinCollections, CollectionFailure, CollectionId, CollectionItem, CollectionItemAccess,
     CollectionItemId, CollectionMetadata, CollectionOutcome, CollectionRevisionSignal,

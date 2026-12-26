@@ -825,7 +825,7 @@ mod tests {
                 super::SettingsDiagnosticsView::new(
                     forge_diagnostics::LogTail::default(),
                     backend.clone() as std::sync::Arc<dyn forge_storage::DataProvider>,
-                    forge_host::integrations::BuiltinRegistry::default(),
+                    forge_host::BuiltinRegistry::default(),
                     rt.handle().clone(),
                     false,
                     cx,
@@ -954,7 +954,7 @@ mod tests {
     fn the_boot_problems_card_appears_only_after_a_start_that_recorded_one(
         cx: &mut gpui::TestAppContext,
     ) {
-        use forge_host::boot_warnings::{BootWarning, BootWarnings};
+        use forge_host::{BootWarning, BootWarnings};
 
         let rig = mount_with_stored(LogLevel::Warn, cx);
         let card_shown = |rig: &LevelRig, cx: &mut gpui::TestAppContext| {

@@ -482,7 +482,7 @@ mod tests {
     use time::OffsetDateTime;
 
     use forge_bus::EventBus;
-    use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
+    use forge_host::{BuiltinObject, BuiltinRegistry};
     use forge_integration_lifecycle::LifecycleState;
     use forge_platform_core::{BanListOutcome, BanListSource, BanPageToken, ViewerRestriction};
 

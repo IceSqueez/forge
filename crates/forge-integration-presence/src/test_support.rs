@@ -89,7 +89,7 @@ mod fixtures {
     }
 
     pub(crate) fn declared(id: &'static str) -> forge_platform_core::IntegrationDeclaration {
-        forge_host::integration_catalog::declaration_of(&IntegrationId::from_static(id))
+        forge_host::declaration_of(&IntegrationId::from_static(id))
             .expect("the host declares every built-in integration")
     }
 }

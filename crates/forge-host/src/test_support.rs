@@ -49,6 +49,16 @@ use crate::integration_factories::{wire_discord, wire_midi, wire_obs, wire_vtube
 use crate::integrations::{creds_of, publisher, register_platform_triggers};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+pub use crate::audio_routing::{AudioRouterParts, RoutedSink};
+pub use crate::integration_catalog::event_relay_consumer;
+pub use crate::integration_sign_out::{
+    PlatformDataErasure, PublishedEventsPersistence, SignOutErasure, SignOutRoute, SignOutRoutes,
+    SlotRebuild, StoredPlatformData,
+};
+pub use crate::integrations::LiveConnection;
+pub use crate::pending_revocation::{ParkedRevoker, PendingRevocations};
+pub use crate::platform_credentials::PlatformCredentialManagers;
+pub use crate::speak_bridge::SpeakBridge;
 pub use booted::{
     ALL_INTEGRATIONS, BootedHost, RecordingSinkFactory, boot_host, fake_identities, guarded,
     on_app_runtime, open_store, runs_here_in_isolation, seed_integrations_and_server_off,

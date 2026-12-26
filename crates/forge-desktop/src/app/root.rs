@@ -979,7 +979,7 @@ mod tests {
         });
 
         platforms.update(cx, |connectivity, cx| {
-            connectivity.seed_from_builtins(&forge_host::integrations::BuiltinRegistry::default());
+            connectivity.seed_from_builtins(&forge_host::BuiltinRegistry::default());
             cx.notify();
         });
         cx.run_until_parked();

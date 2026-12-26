@@ -756,7 +756,8 @@ mod tests {
     use forge_storage::settings::core_settings::AUDIO_OVERLAY_ID;
     use forge_storage::{Language, MockOverlayRepo, StorageError};
 
-    use forge_host::audio_routing::{AudioRouterParts, RoutedSink, SPEECH_ROUTE};
+    use forge_host::SPEECH_ROUTE;
+    use forge_host::test_support::{AudioRouterParts, RoutedSink};
     use forge_soundboard::SoundboardPlayer;
 
     use super::*;

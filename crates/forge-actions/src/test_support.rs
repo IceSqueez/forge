@@ -52,7 +52,7 @@ fn own_catalogs(lang: Language) -> Vec<&'static str> {
     .chain(
         PRODUCER_CATALOGS
             .iter()
-            .chain(forge_host::integration_catalog::INTEGRATION_MESSAGE_CATALOGS)
+            .chain(forge_host::INTEGRATION_MESSAGE_CATALOGS)
             .map(|catalog| match lang {
                 Language::En => catalog.en_ftl,
                 Language::Uk => catalog.uk_ftl,
@@ -62,7 +62,7 @@ fn own_catalogs(lang: Language) -> Vec<&'static str> {
 }
 
 pub(crate) fn install_language(lang: Language) {
-    forge_ui_base::install_integration_declarations(forge_host::integration_catalog::declarations());
+    forge_ui_base::install_integration_declarations(forge_host::declarations());
     forge_components::install_thread_language(
         forge_ui_base::catalog_language(lang),
         &own_catalogs(lang),

@@ -16,7 +16,7 @@ use crate::test_support::{
 };
 use crate::triggers_screen::TriggersRegistryView;
 use forge_components::Presentation;
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_ui_base::ScreenShortcuts;
 
 pub(in crate::triggers_screen) const KIND: &str = "midi.input.note_on";

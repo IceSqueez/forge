@@ -147,7 +147,7 @@ mod tests {
 
     use forge_audience_state::{CHAT_HISTORY, FOLLOW_KNOWLEDGE};
     use forge_bus::{EVENT_TRAIL, UNNAMED_OBSERVER};
-    use forge_host::integration_catalog::event_relay_consumer;
+    use forge_host::test_support::event_relay_consumer;
     use forge_overlay_delivery::{LATEST_OVERLAYS, LATEST_VALUES};
 
     use super::{EventLoss, UI_CHAT_DISPLAY, UI_CHAT_FEED, UI_EVENTS, breakdown, consumer_label};

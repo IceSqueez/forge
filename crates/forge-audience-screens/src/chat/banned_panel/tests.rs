@@ -37,7 +37,7 @@ use crate::test_support::{
     runtime, switch_lifecycle,
 };
 use crate::test_support::{install_language, message_in};
-use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
+use forge_host::{BuiltinObject, BuiltinRegistry};
 use forge_integration_lifecycle::LifecycleState;
 use forge_integration_presence::IntegrationLifecycle;
 use forge_integration_presence::disclaimer_line;

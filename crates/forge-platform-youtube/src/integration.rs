@@ -3,9 +3,16 @@ use std::time::Duration;
 use forge_platform_core::{
     BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
-    IntegrationIdentity, IntegrationTint, SignInRoute, TileMark,
+    IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeSegment, NoticeSurface,
+    SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
+
+use crate::account::policy_links::{FORGE_PRIVACY_POLICY_URL, YOUTUBE_TERMS_OF_SERVICE_URL};
+use crate::vocabulary::messages::{
+    CONSENT_JOINER, CONSENT_PREFIX, CONSENT_PRIVACY_LINK, CONSENT_SUFFIX, CONSENT_TERMS_LINK,
+    SIGN_IN_CREDENTIALS_MISSING, SIGN_IN_DESCRIPTION,
+};
 
 pub const YOUTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     id: IntegrationId::from_static(crate::vocabulary::INTEGRATION_ID),
@@ -31,8 +38,28 @@ pub const YOUTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "YouTube",
         dot_tint: IntegrationTint::PlatformBrand(PlatformId::YouTube),
     }),
-    sign_in_texts: None,
-    notices: &[],
+    sign_in_texts: Some(SignInTexts {
+        description: SIGN_IN_DESCRIPTION,
+        credentials_missing: SIGN_IN_CREDENTIALS_MISSING,
+    }),
+    notices: &[IntegrationNotice {
+        surfaces: &[NoticeSurface::SignIn],
+        headline: None,
+        summary: None,
+        body: &[
+            NoticeSegment::Text(CONSENT_PREFIX),
+            NoticeSegment::Link {
+                label: CONSENT_TERMS_LINK,
+                url: YOUTUBE_TERMS_OF_SERVICE_URL,
+            },
+            NoticeSegment::Text(CONSENT_JOINER),
+            NoticeSegment::Link {
+                label: CONSENT_PRIVACY_LINK,
+                url: FORGE_PRIVACY_POLICY_URL,
+            },
+            NoticeSegment::Text(CONSENT_SUFFIX),
+        ],
+    }],
 };
 
 const MAX_CHAT_MESSAGE_CHARS: usize = 200;

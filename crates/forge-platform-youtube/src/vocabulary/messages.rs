@@ -10,6 +10,20 @@ pub const ENDPOINT_SUMMARY: MessageCode =
 const CHANNEL_ID_BADGE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "channel_id_badge");
 pub const STORED_SIGN_IN_UNREADABLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "stored_sign_in_unreadable");
+pub(crate) const SIGN_IN_DESCRIPTION: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "sign_in_description");
+pub(crate) const SIGN_IN_CREDENTIALS_MISSING: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "sign_in_credentials_missing");
+pub(crate) const CONSENT_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "consent_prefix");
+pub(crate) const CONSENT_TERMS_LINK: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "consent_terms_link");
+pub(crate) const CONSENT_JOINER: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "consent_joiner");
+pub(crate) const CONSENT_PRIVACY_LINK: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "consent_privacy_link");
+pub(crate) const CONSENT_SUFFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "consent_suffix");
 
 pub const HEALTH_LIVE_CHAT: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_live_chat");
@@ -59,6 +73,13 @@ pub const YOUTUBE_MESSAGES: MessageCatalog = MessageCatalog {
         HEALTH_CHAT_TRANSPORT_STREAMING,
         HEALTH_CHAT_TRANSPORT_POLLING,
         STORED_SIGN_IN_UNREADABLE,
+        SIGN_IN_DESCRIPTION,
+        SIGN_IN_CREDENTIALS_MISSING,
+        CONSENT_PREFIX,
+        CONSENT_TERMS_LINK,
+        CONSENT_JOINER,
+        CONSENT_PRIVACY_LINK,
+        CONSENT_SUFFIX,
         RATE_LIMITED,
         RATE_BUDGET_EXHAUSTED,
         QUOTA_EXHAUSTED,

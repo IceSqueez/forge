@@ -3,6 +3,8 @@ mod ban_list;
 mod builtin;
 mod chat;
 mod chat_emote_book;
+mod chat_send_outcome;
+mod chat_send_transcript;
 mod collections;
 mod connection_announcer;
 mod credential_errors;
@@ -48,6 +50,8 @@ pub use chat::{
     connection_state_changed_event,
 };
 pub use chat_emote_book::ChatEmoteBook;
+pub use chat_send_outcome::{ChatSendFailure, ChatSendOutcome, SentFlag};
+pub use chat_send_transcript::ChatSendTranscript;
 pub use collections::{
     BuiltinCollections, CollectionFailure, CollectionField, CollectionId, CollectionItem,
     CollectionItemAccess, CollectionItemId, CollectionMetadata, CollectionOutcome,

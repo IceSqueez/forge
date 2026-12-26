@@ -1384,4 +1384,77 @@ mod tests {
         );
         assert_eq!(rig.streamer.call_count(), 0);
     }
+
+    async fn moderator_server(
+        route: &'static str,
+        answer: ResponseTemplate,
+    ) -> wiremock::MockServer {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::path(route))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    async fn streamer_delivery_on(
+        server: &wiremock::MockServer,
+        delivery: ChatDelivery<'_>,
+    ) -> Result<ActingSender, forge_events::FailedDelivery> {
+        let (transport, bus) = crate::test_support::observed_helix_at(&server.uri());
+        streamer_senders(transport)
+            .deliver(delivery, SenderPreference::Streamer, bus.as_ref())
+            .await
+            .map_err(|undelivered| undelivered.into_failure().delivery())
+    }
+
+    #[tokio::test]
+    async fn moderator_actions_are_classed_by_the_answer_to_their_bodyless_request() {
+        use forge_events::FailedDelivery;
+        use reqwest::StatusCode;
+
+        for delivery in [ANNOUNCE, SHOUTOUT] {
+            for (status, expected) in [
+                (StatusCode::NO_CONTENT, Ok(as_streamer())),
+                (StatusCode::FORBIDDEN, Err(FailedDelivery::NotDelivered)),
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Err(FailedDelivery::Unconfirmed),
+                ),
+            ] {
+                let server =
+                    moderator_server(path_of(&delivery), ResponseTemplate::new(status)).await;
+
+                let delivered = streamer_delivery_on(&server, delivery).await;
+
+                assert_eq!(delivered, expected, "{} {status}", delivery.operation());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_shoutout_whose_target_lookup_fails_is_not_delivered_and_posts_no_shoutout() {
+        let server = moderator_server(
+            "/helix/users",
+            ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE),
+        )
+        .await;
+        let by_login = ChatDelivery::Shoutout {
+            target: UserTarget::Login("viewer"),
+        };
+
+        let delivered = streamer_delivery_on(&server, by_login).await;
+
+        let shoutouts = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.path() == SHOUTOUT_PATH)
+            .count();
+        assert_eq!(
+            (delivered, shoutouts),
+            (Err(forge_events::FailedDelivery::NotDelivered), 0)
+        );
+    }
 }

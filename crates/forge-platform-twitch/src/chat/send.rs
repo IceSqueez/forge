@@ -162,7 +162,13 @@ fn dropped(drop_reason: Option<DropReason>) -> UndeliveredChat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::MockTransport;
+    use crate::test_support::{MockTransport, observed_helix_at};
+    use forge_events::FailedDelivery;
+    use forge_platform_core::PlatformError;
+    use reqwest::StatusCode;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn sent_fixture() -> serde_json::Value {
         serde_json::json!({"data": [
@@ -212,23 +218,6 @@ mod tests {
         );
         assert_eq!(reply_body["reply_parent_message_id"], "parent-7");
         assert_eq!(reply_body["message"], "hello");
-    }
-
-    #[tokio::test]
-    async fn send_chat_treats_is_sent_true_as_delivered() {
-        for payload in [
-            serde_json::json!({"data": [{"message_id": "abc-123", "is_sent": true, "drop_reason": null}]}),
-        ] {
-            let transport = MockTransport::returning(Ok(payload.clone()));
-
-            let result = send_chat(&transport, "100", "100", "hi").await;
-
-            assert_eq!(
-                result.unwrap(),
-                SentMessageId("abc-123".to_owned()),
-                "payload {payload} must count as delivered"
-            );
-        }
     }
 
     #[tokio::test]
@@ -334,28 +323,125 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn an_empty_data_array_is_an_unconfirmed_send_not_a_delivered_one() {
-        let transport = MockTransport::returning(Ok(serde_json::json!({"data": []})));
-
-        let err = send_chat(&transport, "100", "100", "hi")
+    async fn delivery_of_a_send_answered_with(
+        answer: ResponseTemplate,
+    ) -> Result<SentMessageId, FailedDelivery> {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(SEND_CHAT_PATH))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+        let (transport, _bus) = observed_helix_at(&server.uri());
+        send_chat(transport.as_ref(), "100", "200", "hello")
             .await
-            .unwrap_err()
-            .error;
-
-        assert!(matches!(err, TwitchError::SendUnconfirmed(msg) if msg == EMPTY_SEND_RESPONSE));
+            .map_err(|undelivered| undelivered.into_failure().delivery())
     }
 
     #[tokio::test]
-    async fn a_malformed_success_payload_is_an_unconfirmed_send() {
-        let transport = MockTransport::returning(Ok(serde_json::json!({"unexpected": true})));
+    async fn each_send_answer_is_classed_by_the_evidence_it_carries() {
+        let entry = |fields: serde_json::Value| {
+            ResponseTemplate::new(StatusCode::OK).set_body_json(json!({ "data": [fields] }))
+        };
+        let dropped = |code: &str| {
+            entry(json!({
+                "message_id": "",
+                "is_sent": false,
+                "drop_reason": { "code": code, "message": "dropped" }
+            }))
+        };
+        let refusal = |status: StatusCode| {
+            ResponseTemplate::new(status).set_body_json(json!({ "message": "refused" }))
+        };
+        let cases = [
+            (
+                "sent",
+                entry(json!({ "message_id": "m-1", "is_sent": true })),
+                Ok(SentMessageId("m-1".to_owned())),
+            ),
+            (
+                "dropped",
+                dropped("msg_duplicate"),
+                Err(FailedDelivery::NotDelivered),
+            ),
+            (
+                "held for review",
+                dropped(AUTOMOD_HELD_DROP_CODE),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+            (
+                "flag absent",
+                entry(json!({ "message_id": "m-1" })),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+            (
+                "flag null",
+                entry(json!({ "message_id": "m-1", "is_sent": null })),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+            (
+                "flag not a boolean",
+                entry(json!({ "message_id": "m-1", "is_sent": "true" })),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+            (
+                "no entry",
+                ResponseTemplate::new(StatusCode::OK).set_body_json(json!({ "data": [] })),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+            (
+                "unreadable body",
+                ResponseTemplate::new(StatusCode::OK).set_body_string("not-json"),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+            (
+                "empty body",
+                ResponseTemplate::new(StatusCode::OK),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+            (
+                "bad request",
+                refusal(StatusCode::BAD_REQUEST),
+                Err(FailedDelivery::NotDelivered),
+            ),
+            (
+                "forbidden",
+                refusal(StatusCode::FORBIDDEN),
+                Err(FailedDelivery::NotDelivered),
+            ),
+            (
+                "server error",
+                refusal(StatusCode::SERVICE_UNAVAILABLE),
+                Err(FailedDelivery::Unconfirmed),
+            ),
+        ];
 
-        let err = send_chat(&transport, "100", "100", "hi")
+        for (label, answer, expected) in cases {
+            assert_eq!(
+                delivery_of_a_send_answered_with(answer).await,
+                expected,
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_send_lost_in_transport_is_unconfirmed_and_never_a_credentials_failure() {
+        let (transport, _bus) = observed_helix_at("http://127.0.0.1:1");
+
+        let failure = send_chat(transport.as_ref(), "100", "200", "hello")
             .await
             .unwrap_err()
-            .error;
+            .into_failure();
 
-        assert!(matches!(err, TwitchError::SendUnconfirmed(_)));
+        assert!(
+            failure.delivery() == FailedDelivery::Unconfirmed
+                && !matches!(
+                    failure.cause(),
+                    PlatformError::Auth { .. } | PlatformError::ReauthRequired { .. }
+                ),
+            "{failure:?}"
+        );
     }
 
     fn send_debug_line(message: &str) -> forge_test_support::log_capture::CapturedLine {

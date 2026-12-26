@@ -60,3 +60,46 @@ impl UndeliveredChat {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_events::FailedDelivery;
+
+    use super::*;
+
+    fn delivery_after(stage: HelixStage) -> FailedDelivery {
+        UndeliveredChat::helix(HelixFailure::staged(
+            stage,
+            TwitchError::Transport("reset".to_owned()),
+        ))
+        .into_failure()
+        .delivery()
+    }
+
+    #[test]
+    fn a_helix_failure_is_classed_by_how_far_the_request_got() {
+        let cases = [
+            (HelixStage::NotSent, FailedDelivery::NotDelivered),
+            (HelixStage::Refused, FailedDelivery::NotDelivered),
+            (
+                HelixStage::Dispatched(Box::new(GatewayFailure::Cancelled)),
+                FailedDelivery::Unconfirmed,
+            ),
+            (HelixStage::Unreadable, FailedDelivery::Unconfirmed),
+        ];
+
+        for (stage, expected) in cases {
+            let label = format!("{stage:?}");
+            assert_eq!(delivery_after(stage), expected, "{label}");
+        }
+    }
+
+    #[test]
+    fn relabelling_the_cause_keeps_the_delivery_class() {
+        let relabelled = UndeliveredChat::unconfirmed(TwitchError::Transport("reset".to_owned()))
+            .relabel(|_| TwitchError::NotConnected)
+            .into_failure();
+
+        assert_eq!(relabelled.delivery(), FailedDelivery::Unconfirmed);
+    }
+}

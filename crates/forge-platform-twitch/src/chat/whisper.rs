@@ -81,6 +81,7 @@ pub(crate) async fn send_whisper_to(
 mod tests {
     use super::*;
     use crate::test_support::{MockTransport, REQUEST_FAIL_KIND, observed_helix_at, users_fixture};
+    use forge_events::FailedDelivery;
     use reqwest::StatusCode;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -181,16 +182,106 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unknown_recipient_fails_before_posting_a_whisper() {
+    async fn unknown_recipient_fails_as_not_delivered_before_posting_a_whisper() {
         let transport = MockTransport::returning(Ok(serde_json::json!({ "data": [] })));
 
-        let err = send_whisper(&transport, "100", "ghost", "hello")
+        let failure = send_whisper(&transport, "100", "ghost", "hello")
             .await
             .unwrap_err()
-            .error;
+            .into_failure();
 
-        assert!(matches!(err, _), "got {err:?}");
+        assert_eq!(failure.delivery(), FailedDelivery::NotDelivered);
         assert_eq!(transport.call_count(), 1, "only the lookup may run");
+    }
+
+    async fn whisper_server(lookup: ResponseTemplate, whisper: ResponseTemplate) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/helix/users"))
+            .respond_with(lookup)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(WHISPERS_PATH))
+            .respond_with(whisper)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn recipient_found() -> ResponseTemplate {
+        ResponseTemplate::new(StatusCode::OK)
+            .set_body_json(serde_json::json!({ "data": [{ "id": "555", "login": "viewer" }] }))
+    }
+
+    async fn whisper_posts(server: &MockServer) -> usize {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.path() == WHISPERS_PATH)
+            .count()
+    }
+
+    #[tokio::test]
+    async fn a_bodyless_whisper_acceptance_is_delivered() {
+        let server = whisper_server(
+            recipient_found(),
+            ResponseTemplate::new(StatusCode::NO_CONTENT),
+        )
+        .await;
+        let (transport, _bus) = observed_helix_at(&server.uri());
+
+        let result = send_whisper(transport.as_ref(), "100", "viewer", "psst").await;
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_recipient_lookup_is_not_delivered_and_posts_no_whisper() {
+        let server = whisper_server(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE),
+            ResponseTemplate::new(StatusCode::NO_CONTENT),
+        )
+        .await;
+        let (transport, _bus) = observed_helix_at(&server.uri());
+
+        let failure = send_whisper(transport.as_ref(), "100", "viewer", "psst")
+            .await
+            .unwrap_err()
+            .into_failure();
+
+        assert_eq!(
+            (failure.delivery(), whisper_posts(&server).await),
+            (FailedDelivery::NotDelivered, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_whisper_failing_after_it_was_posted_is_unconfirmed_and_never_a_credentials_failure()
+    {
+        let server = whisper_server(
+            recipient_found(),
+            ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR),
+        )
+        .await;
+        let (transport, _bus) = observed_helix_at(&server.uri());
+
+        let failure = send_whisper(transport.as_ref(), "100", "viewer", "psst")
+            .await
+            .unwrap_err()
+            .into_failure();
+
+        assert!(
+            failure.delivery() == FailedDelivery::Unconfirmed
+                && !matches!(
+                    failure.cause(),
+                    forge_platform_core::PlatformError::Auth { .. }
+                        | forge_platform_core::PlatformError::ReauthRequired { .. }
+                ),
+            "{failure:?}"
+        );
     }
 
     #[tokio::test]

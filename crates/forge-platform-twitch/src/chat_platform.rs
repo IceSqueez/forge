@@ -279,6 +279,10 @@ mod tests {
     };
 
     fn platform_over(transport: &Arc<MockTransport>) -> TwitchPlatform {
+        platform_on(Arc::clone(transport) as Arc<dyn HelixTransport>)
+    }
+
+    fn platform_on(transport: Arc<dyn HelixTransport>) -> TwitchPlatform {
         let creds: Arc<dyn CredentialsRepo> = Arc::new(MockCreds::with_identity());
         let platform = TwitchPlatform::new(
             ClientSettings {
@@ -295,11 +299,7 @@ mod tests {
             crate::test_support::unreachable_helix_gateway(),
             TwitchLifecycle::new(),
         );
-        platform
-            .transport
-            .set(Arc::clone(transport) as Arc<dyn HelixTransport>)
-            .ok()
-            .unwrap();
+        platform.transport.set(transport).ok().unwrap();
         platform
     }
 
@@ -450,6 +450,109 @@ mod tests {
             let label = failure.to_string();
             let mapped = failure.into_platform_error();
             assert!(expected(&mapped), "{label} mapped to {mapped:?}");
+        }
+    }
+
+    async fn reply_step_delivery(
+        transport: Arc<dyn HelixTransport>,
+    ) -> Option<forge_events::FailedDelivery> {
+        use forge_events::TypedEvent;
+        use forge_registry::{RunContext, SubActionRunner};
+
+        let runner = crate::sub_actions::ReplyChatRunner::new(
+            transport,
+            crate::test_support::self_identity(),
+        );
+        let config = std::collections::BTreeMap::from([
+            (
+                "message".to_owned(),
+                forge_types::Variant::String("hello".to_owned()),
+            ),
+            (
+                "parent_message_id".to_owned(),
+                forge_types::Variant::String("parent-7".to_owned()),
+            ),
+        ]);
+        let stack = forge_types::ArgStack::new();
+        let publisher = forge_events::test_support::CapturingPublisher::default();
+
+        runner
+            .execute(
+                &config,
+                &RunContext::leaf(&stack, 0, forge_types::EventId::new(), &publisher),
+            )
+            .await;
+
+        let events = publisher.events();
+        assert!(
+            events
+                .iter()
+                .any(|event| event.kind == forge_events::ChatSent::KIND
+                    || event.kind == forge_events::ChatSendFailed::KIND),
+            "the reply step published no send outcome"
+        );
+        events
+            .iter()
+            .find_map(forge_events::ChatSendFailed::from_event)
+            .map(|failed| failed.delivery)
+    }
+
+    #[tokio::test]
+    async fn the_reply_step_and_a_routed_reply_classify_the_same_answer_alike() {
+        use reqwest::StatusCode;
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let entry = |fields: serde_json::Value| {
+            ResponseTemplate::new(StatusCode::OK)
+                .set_body_json(serde_json::json!({ "data": [fields] }))
+        };
+        let dropped = |code: &str| {
+            entry(serde_json::json!({
+                "message_id": "",
+                "is_sent": false,
+                "drop_reason": { "code": code, "message": "dropped" }
+            }))
+        };
+        for (label, answer) in [
+            (
+                "sent",
+                entry(serde_json::json!({ "message_id": "m-1", "is_sent": true })),
+            ),
+            ("dropped", dropped("msg_duplicate")),
+            ("held for review", dropped("automod_held")),
+            ("no flag", entry(serde_json::json!({ "message_id": "m-1" }))),
+            (
+                "bad request",
+                ResponseTemplate::new(StatusCode::BAD_REQUEST),
+            ),
+            (
+                "server error",
+                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE),
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+            let (transport, _bus) = crate::test_support::observed_helix_at(&server.uri());
+            let transport = transport as Arc<dyn HelixTransport>;
+
+            let routed = platform_on(Arc::clone(&transport))
+                .deliver(
+                    ChatDelivery::Reply {
+                        text: "hello",
+                        parent_message_id: "parent-7",
+                    },
+                    SenderPreference::Default,
+                )
+                .await
+                .err()
+                .map(|failure| failure.delivery());
+            let stepped = reply_step_delivery(transport).await;
+
+            assert_eq!(routed, stepped, "{label}");
         }
     }
 }

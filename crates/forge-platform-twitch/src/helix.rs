@@ -350,6 +350,15 @@ mod tests {
         }
     }
 
+    struct FailingRefresher;
+
+    #[async_trait]
+    impl HelixTokenRefresher for FailingRefresher {
+        async fn refresh(&self, _failed_token: &OAuthToken) -> Result<OAuthToken, TwitchError> {
+            Err(TwitchError::ReauthRequired)
+        }
+    }
+
     fn request_fails(bus: &RecordingBus) -> Vec<Event> {
         bus.of_kind("request.fail")
     }
@@ -800,5 +809,87 @@ mod tests {
         assert!(matches!(err, TwitchError::Transport(_)));
         assert!(!display.contains("127.0.0.1"), "{display}");
         assert!(!display.contains(SENTINEL), "{display}");
+    }
+
+    type StageExpectation = fn(&HelixStage) -> bool;
+
+    #[tokio::test]
+    async fn dispatch_stages_each_failure_by_how_far_the_request_got() {
+        let malformed = server_answering(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not-json"),
+        )
+        .await;
+        let unavailable = server_answering(ResponseTemplate::new(
+            reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        ))
+        .await;
+        let unauthorized =
+            server_answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
+        let granting = || Arc::new(RecordingRateLimiter::granting());
+        let cases: [(&str, HelixHttpTransport, StageExpectation); 7] = [
+            (
+                "no token",
+                harness_with(&unavailable.uri(), granting(), Arc::new(FailingTokenSource))
+                    .transport,
+                |stage| matches!(stage, HelixStage::NotSent),
+            ),
+            (
+                "local budget spent",
+                harness_with(
+                    &unavailable.uri(),
+                    Arc::new(RecordingRateLimiter::exhausted()),
+                    Arc::new(StaticTokenSource),
+                )
+                .transport,
+                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::BudgetExhausted { .. })),
+            ),
+            (
+                "unreadable body",
+                harness(&malformed.uri()).transport,
+                |stage| matches!(stage, HelixStage::Unreadable),
+            ),
+            (
+                "server error",
+                harness(&unavailable.uri()).transport,
+                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::ServerError { .. })),
+            ),
+            (
+                "connection refused",
+                harness("http://127.0.0.1:1").transport,
+                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::Transport(_))),
+            ),
+            (
+                "token rejected, refresh failed",
+                harness(&unauthorized.uri())
+                    .transport
+                    .with_refresher(Arc::new(FailingRefresher)),
+                |stage| matches!(stage, HelixStage::Refused),
+            ),
+            (
+                "token rejected again after refresh",
+                harness(&unauthorized.uri())
+                    .transport
+                    .with_refresher(Arc::new(CountingRefresher::default())),
+                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::Unauthorized { .. })),
+            ),
+        ];
+
+        for (label, transport, is_expected) in cases {
+            let (stage, _) = transport.dispatch(users()).await.unwrap_err().into_parts();
+            assert!(is_expected(&stage), "{label}: {stage:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_refresh_never_retries_the_request() {
+        let server =
+            server_answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
+        let transport = harness(&server.uri())
+            .transport
+            .with_refresher(Arc::new(FailingRefresher));
+
+        transport.dispatch(users()).await.unwrap_err();
+
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 }

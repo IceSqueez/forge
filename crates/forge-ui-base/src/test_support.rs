@@ -87,6 +87,28 @@ pub fn click_selector(vcx: &mut VisualTestContext, selector: &'static str) {
     vcx.simulate_click(bounds.center(), gpui::Modifiers::none());
 }
 
+pub struct ClickArea {
+    pub x: std::ops::Range<f32>,
+    pub y: std::ops::Range<f32>,
+    pub step_x: f32,
+    pub step_y: f32,
+}
+
+pub fn click_grid(vcx: &mut gpui::VisualTestContext, area: ClickArea) {
+    let mut y = area.y.start + area.step_y / 2.0;
+    while y < area.y.end {
+        let mut x = area.x.start + area.step_x / 2.0;
+        while x < area.x.end {
+            vcx.simulate_click(
+                gpui::point(gpui::px(x), gpui::px(y)),
+                gpui::Modifiers::none(),
+            );
+            x += area.step_x;
+        }
+        y += area.step_y;
+    }
+}
+
 pub struct NavLog {
     screens: Vec<Screen>,
     _sub: gpui::Subscription,

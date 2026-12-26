@@ -220,8 +220,8 @@ mod tests {
     use forge_types::TriggerInstance;
 
     use super::*;
-    use crate::run_kit::test_run::{WatchedRig, toasts};
     use crate::test_support::{StubActions, StubHistory, action_running, trigger_of};
+    use forge_run_kit::test_support::{WatchedRig, toasts};
 
     fn ids(count: usize) -> Vec<ActionId> {
         (0..count).map(|_| ActionId::new()).collect()
@@ -267,6 +267,7 @@ mod tests {
     }
 
     fn host_over(cx: &mut gpui::TestAppContext, rig: &WatchedRig) -> Entity<LinkedRunHost> {
+        crate::app::i18n::install_language(forge_storage::Language::En);
         cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
         let handles = LinkedRunLaunch {
             actions: Arc::new(ActionsService::new(

@@ -45,8 +45,8 @@ pub(crate) use forge_registry::{owned_sub_actions, owned_triggers};
 pub(crate) use forge_storage::test_support::{link, seed_action, seed_trigger, stored_clip};
 pub(crate) use forge_test_support::toggled_step;
 pub(crate) use forge_ui_base::test_support::{
-    FORMAT_ISOLATES, blank_window, click_selector, error_toasts, install_presentation, nav_log,
-    quiet_bus, settle_until,
+    ClickArea, FORMAT_ISOLATES, blank_window, click_grid, click_selector, error_toasts,
+    install_presentation, nav_log, quiet_bus, settle_until,
 };
 pub(crate) use memory_scripts::MemoryScripts;
 
@@ -797,28 +797,6 @@ pub(crate) fn click_until(
         y += area.step_y;
     }
     false
-}
-
-pub(crate) struct ClickArea {
-    pub(crate) x: std::ops::Range<f32>,
-    pub(crate) y: std::ops::Range<f32>,
-    pub(crate) step_x: f32,
-    pub(crate) step_y: f32,
-}
-
-pub(crate) fn click_grid(vcx: &mut gpui::VisualTestContext, area: ClickArea) {
-    let mut y = area.y.start + area.step_y / 2.0;
-    while y < area.y.end {
-        let mut x = area.x.start + area.step_x / 2.0;
-        while x < area.x.end {
-            vcx.simulate_click(
-                gpui::point(gpui::px(x), gpui::px(y)),
-                gpui::Modifiers::none(),
-            );
-            x += area.step_x;
-        }
-        y += area.step_y;
-    }
 }
 
 pub(crate) type LiveAliases = forge_speak_queue::SpeakQueueHandle;

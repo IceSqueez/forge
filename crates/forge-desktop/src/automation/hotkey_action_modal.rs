@@ -391,6 +391,9 @@ mod tests {
         action_running, install_presentation, open_under_root, pump, runtime, settle_focus,
         shown_in_english,
     };
+    use forge_run_kit::test_support::{
+        matched_action_ids, picker_actions, picker_filter, select_action,
+    };
     use forge_ui_base::Loadable;
 
     fn outage() -> StorageError {
@@ -463,8 +466,7 @@ mod tests {
     fn selected_name(vcx: &mut VisualTestContext, modal: &Entity<HotkeyActionModal>) -> String {
         modal.read_with(vcx, |modal, cx| {
             let picker = modal.picker.read(cx);
-            picker
-                .actions
+            picker_actions(picker)
                 .loaded()
                 .and_then(|actions| {
                     actions
@@ -507,10 +509,7 @@ mod tests {
         vcx.simulate_input("a b");
 
         let typed = modal.read_with(vcx, |modal, cx| {
-            modal
-                .picker
-                .read(cx)
-                .filter
+            picker_filter(modal.picker.read(cx))
                 .field()
                 .read(cx)
                 .content()
@@ -524,13 +523,13 @@ mod tests {
         let rt = runtime();
         let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
         let first = modal.read_with(vcx, |modal, cx| {
-            modal.picker.read(cx).matched_action_ids()[0]
+            matched_action_ids(modal.picker.read(cx))[0]
         });
 
         modal.update(vcx, |modal, cx| {
             modal
                 .picker
-                .update(cx, |picker, cx| picker.select_action(first, cx))
+                .update(cx, |picker, cx| select_action(picker, first, cx))
         });
         vcx.simulate_keystrokes("down enter");
 
@@ -543,12 +542,12 @@ mod tests {
         let modal = opened(cx, &rt, || Ok(Vec::new()));
 
         let before = modal.read_with(cx, |modal, cx| {
-            matches!(modal.picker.read(cx).actions, Loadable::Loading)
+            matches!(picker_actions(modal.picker.read(cx)), Loadable::Loading)
         });
         settled(cx, &rt);
         let after = modal.read_with(
             cx,
-            |modal, cx| matches!(&modal.picker.read(cx).actions, Loadable::Loaded(listed) if listed.is_empty()),
+            |modal, cx| matches!(&picker_actions(modal.picker.read(cx)), Loadable::Loaded(listed) if listed.is_empty()),
         );
 
         assert_eq!((before, after), (true, true));
@@ -565,10 +564,7 @@ mod tests {
         settled(cx, &rt);
 
         let names: Vec<String> = modal.read_with(cx, |modal, cx| {
-            modal
-                .picker
-                .read(cx)
-                .actions
+            picker_actions(modal.picker.read(cx))
                 .loaded()
                 .expect("the list loaded")
                 .iter()
@@ -585,7 +581,9 @@ mod tests {
         let modal = opened(cx, &rt, || Err(outage()));
         settled(cx, &rt);
 
-        let failure = modal.read_with(cx, |modal, cx| modal.picker.read(cx).actions.failure());
+        let failure = modal.read_with(cx, |modal, cx| {
+            picker_actions(modal.picker.read(cx)).failure()
+        });
 
         assert_eq!(failure, Some(shown_in_english(outage())));
     }

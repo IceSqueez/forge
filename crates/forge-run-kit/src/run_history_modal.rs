@@ -858,3 +858,161 @@ fn resolved_message_block(
         None => block,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use forge_types::{ActionId, EventId};
+    use gpui::{Entity, Subscription, TestAppContext, size};
+    use time::OffsetDateTime;
+
+    use super::*;
+    use crate::test_support::install_language;
+    use forge_ui_base::test_support::{
+        ClickArea, FORMAT_ISOLATES, click_grid, install_presentation,
+    };
+
+    fn run(outcomes: Vec<SubActionOutcome>) -> ExecutionContext {
+        ExecutionContext {
+            action_id: ActionId::new(),
+            data_origin: Default::default(),
+            metadata: ExecutionMetadata::Trigger {
+                event_id: EventId::new(),
+                trigger_kind: None,
+            },
+            arg_stack_snapshot: BTreeMap::new(),
+            started_at: OffsetDateTime::UNIX_EPOCH,
+            completed_at: None,
+            telemetry: outcomes
+                .into_iter()
+                .enumerate()
+                .map(|(index, outcome)| SubActionTelemetry {
+                    position: forge_types::StepPosition::TopLevel(index),
+                    kind: "stub.step".to_owned(),
+                    started_at: OffsetDateTime::UNIX_EPOCH,
+                    duration_ms: 0,
+                    outcome,
+                    args_in: BTreeMap::new(),
+                    produced: BTreeMap::new(),
+                })
+                .collect(),
+            outcome: ExecutionOutcome::Success,
+        }
+    }
+
+    #[test]
+    fn a_run_names_the_first_integration_that_was_switched_off() {
+        let ctx = run(vec![
+            SubActionOutcome::Success,
+            SubActionOutcome::IntegrationDisabled(IntegrationId::new("obs")),
+            SubActionOutcome::IntegrationDisabled(IntegrationId::new("twitch")),
+        ]);
+
+        assert_eq!(
+            disabled_integration_of(&ctx),
+            Some(&IntegrationId::new("obs"))
+        );
+    }
+
+    #[test]
+    fn a_run_no_switched_off_integration_touched_names_none() {
+        for (outcomes, case) in [
+            (
+                vec![
+                    SubActionOutcome::Success,
+                    SubActionOutcome::Failed(
+                        forge_types::VerbatimText::new("integration disabled: obs").into(),
+                    ),
+                    SubActionOutcome::Skipped(
+                        forge_types::VerbatimText::new("condition false").into(),
+                    ),
+                ],
+                "failed, skipped and successful steps",
+            ),
+            (Vec::new(), "a run with no step telemetry"),
+        ] {
+            assert_eq!(disabled_integration_of(&run(outcomes)), None, "{case}");
+        }
+    }
+
+    struct Opened {
+        targets: Vec<IntegrationId>,
+        _sub: Subscription,
+    }
+
+    const WINDOW_W: f32 = 1200.0;
+    const WINDOW_H: f32 = 800.0;
+    const DETAIL_BAND: std::ops::Range<f32> = 120.0..260.0;
+    const SCAN_STEP_X: f32 = 12.0;
+    const SCAN_STEP_Y: f32 = 6.0;
+
+    #[gpui::test]
+    fn clicking_the_switched_off_integration_asks_to_open_that_integration(
+        cx: &mut TestAppContext,
+    ) {
+        install_presentation(cx);
+        let (modal, vcx) = cx.add_window_view(|_, _| {
+            RunHistoryModal::new("Scene", Arc::new(TriggerRegistry::new()))
+        });
+        let opened: Entity<Opened> = vcx.update(|_, cx| {
+            cx.new(|cx| Opened {
+                targets: Vec::new(),
+                _sub: cx.subscribe(
+                    &modal,
+                    |opened: &mut Opened, _, event: &RunHistoryOpenIntegration, _| {
+                        opened.targets.push(event.0.clone());
+                    },
+                ),
+            })
+        });
+        modal.update(vcx, |modal, cx| {
+            modal.set_runs(
+                vec![run(vec![SubActionOutcome::IntegrationDisabled(
+                    IntegrationId::new("obs"),
+                )])],
+                cx,
+            )
+        });
+        vcx.simulate_resize(size(px(WINDOW_W), px(WINDOW_H)));
+        vcx.run_until_parked();
+
+        click_grid(
+            vcx,
+            ClickArea {
+                x: 0.0..WINDOW_W,
+                y: DETAIL_BAND,
+                step_x: SCAN_STEP_X,
+                step_y: SCAN_STEP_Y,
+            },
+        );
+
+        let targets = opened.read_with(vcx, |opened, _| opened.targets.clone());
+        assert!(
+            !targets.is_empty(),
+            "no click reached the switched-off badge"
+        );
+        assert!(
+            targets.iter().all(|id| *id == IntegrationId::new("obs")),
+            "{targets:?}"
+        );
+    }
+
+    #[test]
+    fn a_scheduled_run_names_the_action_that_scheduled_it_or_says_it_is_gone() {
+        install_language(forge_storage::Language::En);
+        let source = ActionId::new();
+        let modal = RunHistoryModal::new("Scene", Arc::new(TriggerRegistry::new()))
+            .with_action_names(HashMap::from([(source, SharedString::from("Raid alert"))]));
+        for (scheduled_by, expected) in [
+            (Some(source), "Scheduled by Raid alert"),
+            (Some(ActionId::new()), "Scheduled by a deleted action"),
+            (None, "Scheduled run"),
+        ] {
+            let label: String = modal
+                .scheduled_by_label(scheduled_by)
+                .replace(FORMAT_ISOLATES, "");
+            assert_eq!(label, expected, "{scheduled_by:?}");
+        }
+    }
+}

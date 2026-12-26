@@ -1153,3 +1153,475 @@ mod watched_rig;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use watched_rig::{WatchedRig, press_run_again, toasts};
+
+#[cfg(test)]
+mod tests {
+    use forge_types::{IntegrationId, UserText, integration_disabled_message};
+    use gpui::Entity;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::watched_rig::{WatchedRig, engine_over, toasts};
+    use super::*;
+    use crate::test_support::install_language;
+    use forge_host::test_support::{runtime, sandboxed_provider};
+    use forge_registry::owned_sub_actions;
+    use forge_storage::test_support::seed_action;
+    use forge_test_support::toggled_step;
+
+    const OBS_SCENE: &str = "obs.scene.set";
+
+    const RUN_SETTLE: Duration = Duration::from_secs(30);
+
+    type CloseCase = (
+        &'static str,
+        fn() -> RunControl,
+        TestRunPhase,
+        (bool, usize),
+    );
+
+    fn run_ended(modal: &TestRunModal, _: &App) -> bool {
+        matches!(modal.run, RunControl::Ended | RunControl::Refused)
+    }
+
+    fn closes_of(
+        cx: &mut gpui::TestAppContext,
+        modal: &Entity<TestRunModal>,
+    ) -> Rc<RefCell<usize>> {
+        let closes = Rc::new(RefCell::new(0));
+        let counted = Rc::clone(&closes);
+        cx.update(|cx| {
+            cx.subscribe(modal, move |_, event: &TestRunEvent, _| {
+                if matches!(event, TestRunEvent::Closed(_)) {
+                    *counted.borrow_mut() += 1;
+                }
+            })
+            .detach();
+        });
+        closes
+    }
+
+    fn failures_of(
+        cx: &mut gpui::TestAppContext,
+        modal: &Entity<TestRunModal>,
+    ) -> Rc<RefCell<usize>> {
+        let failures = Rc::new(RefCell::new(0));
+        let counted = Rc::clone(&failures);
+        cx.update(|cx| {
+            cx.subscribe(modal, move |_, event: &TestRunEvent, _| {
+                if matches!(event, TestRunEvent::Failed(_)) {
+                    *counted.borrow_mut() += 1;
+                }
+            })
+            .detach();
+        });
+        failures
+    }
+
+    fn phase_name(phase: &TestRunPhase) -> &'static str {
+        match phase {
+            TestRunPhase::Awaiting => "awaiting",
+            TestRunPhase::Running => "running",
+            TestRunPhase::Done { .. } => "done",
+            TestRunPhase::Halted { .. } => "halted",
+            TestRunPhase::NotStarted => "not started",
+            TestRunPhase::Stopped => "stopped",
+        }
+    }
+
+    async fn action_done(mut sub: forge_events::EventSubscription) {
+        while let Ok(event) = sub.recv().await {
+            if event.kind == "action.done" {
+                return;
+            }
+        }
+    }
+
+    impl WatchedRig {
+        fn launch(&self) -> TestRunLaunch {
+            launch(self.action.id, self.action.queue_id)
+        }
+
+        fn modal(&self, cx: &mut gpui::TestAppContext) -> Entity<TestRunModal> {
+            let launch = self.launch();
+            cx.update(|cx| {
+                cx.new(|cx| {
+                    TestRunModal::new(
+                        launch,
+                        Arc::clone(&self.bus),
+                        self.scheduler.clone(),
+                        self.rt.handle().clone(),
+                        cx,
+                    )
+                })
+            })
+        }
+    }
+
+    fn launch(action_id: ActionId, queue_id: QueueId) -> TestRunLaunch {
+        TestRunLaunch {
+            action_id,
+            action_name: "Scene".into(),
+            queue_id,
+            admission: QueueAdmission::default(),
+            rows: vec![TestRunRow {
+                index: 0,
+                name: OBS_SCENE.into(),
+                icon: Icon::Bolt,
+                color: gpui::rgba(0),
+                status: RowStatus::Queued,
+            }],
+            triggers: Vec::new(),
+            selected_trigger: None,
+            trigger_kind: None,
+            initial_args: ArgStack::new(),
+            note: Some(TestRunNote::NoTriggers),
+        }
+    }
+
+    #[gpui::test]
+    fn a_run_refused_at_once_by_a_switched_off_integration_halts_with_the_reason(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rt = runtime();
+        let obs = IntegrationId::new("obs");
+        let (_provider, engine, action_id) = rt.block_on(async {
+            let provider = sandboxed_provider().await;
+            let action_id =
+                seed_action(&provider, "Scene", vec![toggled_step(OBS_SCENE, true)]).await;
+            let (engine, handle) =
+                engine_over(&provider, owned_sub_actions(&[(OBS_SCENE, "obs")])).await;
+            handle.integration_gate().disable(obs.clone());
+            (provider, engine, action_id)
+        });
+        let finished = engine.bus.subscribe();
+
+        let modal = cx.update(|cx| {
+            cx.new(|cx| {
+                TestRunModal::new(
+                    launch(action_id, engine.queue_id),
+                    Arc::clone(&engine.bus),
+                    engine.scheduler.clone(),
+                    rt.handle().clone(),
+                    cx,
+                )
+            })
+        });
+        rt.block_on(async { tokio::time::timeout(RUN_SETTLE, action_done(finished)).await })
+            .expect("the engine finishes the refused run");
+        cx.run_until_parked();
+
+        let (halted_at, reason) = modal.read_with(cx, |modal, _| {
+            let halted_at = match modal.phase {
+                TestRunPhase::Halted { step } => Some(step),
+                _ => None,
+            };
+            let reason = match &modal.rows[0].status {
+                RowStatus::Failed { message } => Some(message.to_string()),
+                _ => None,
+            };
+            (halted_at, reason)
+        });
+        assert_eq!(
+            (halted_at, reason),
+            (
+                Some(0),
+                Some(
+                    forge_ui_base::resolve_user_text(&UserText::from(
+                        integration_disabled_message(&obs)
+                    ))
+                    .inline()
+                )
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn closing_asks_first_while_the_run_is_open_and_closes_at_once_once_it_settled(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let cases: [CloseCase; 6] = [
+            (
+                "dispatching",
+                || RunControl::Dispatching,
+                TestRunPhase::Awaiting,
+                (true, 0),
+            ),
+            (
+                "dispatched and running",
+                || RunControl::Dispatching,
+                TestRunPhase::Running,
+                (true, 0),
+            ),
+            (
+                "ended",
+                || RunControl::Ended,
+                TestRunPhase::Running,
+                (false, 1),
+            ),
+            (
+                "refused",
+                || RunControl::Refused,
+                TestRunPhase::Awaiting,
+                (false, 1),
+            ),
+            (
+                "done",
+                || RunControl::Dispatching,
+                TestRunPhase::Done { errors: 0 },
+                (false, 1),
+            ),
+            (
+                "halted",
+                || RunControl::Dispatching,
+                TestRunPhase::Halted { step: 0 },
+                (false, 1),
+            ),
+        ];
+        for (case, run, phase, expected) in cases {
+            let modal = rig.modal(cx);
+            let closes = closes_of(cx, &modal);
+            modal.update(cx, |modal, cx| {
+                modal.run = run();
+                modal.phase = phase;
+                modal.request_close(cx);
+            });
+
+            let prompt = modal.read_with(cx, |modal, _| modal.close_prompt);
+            assert_eq!((prompt, *closes.borrow()), expected, "{case}");
+        }
+    }
+
+    #[gpui::test]
+    fn returning_to_the_test_run_hides_the_prompt_and_keeps_the_run_showing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let modal = rig.modal(cx);
+        let closes = closes_of(cx, &modal);
+        modal.update(cx, |modal, cx| {
+            modal.phase = TestRunPhase::Running;
+            modal.request_close(cx);
+            modal.return_to_test_run(cx);
+        });
+
+        let state = modal.read_with(cx, |modal, _| {
+            (modal.close_prompt, phase_name(&modal.phase))
+        });
+        assert_eq!((state, *closes.borrow()), ((false, "running"), 0));
+    }
+
+    #[gpui::test]
+    fn stopping_a_live_test_cancels_its_waiting_step_without_a_finish_or_a_toast(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let mut events = rig.bus.subscribe();
+        let modal = rig.modal(cx);
+        rig.settle_until_step_runs(cx, &modal);
+
+        modal.update(cx, |modal, cx| modal.stop_test(cx));
+        rig.settle_until(cx, |cx| modal.read_with(cx, run_ended));
+
+        let mut finished = 0;
+        while let Ok(Some(event)) = events.try_recv() {
+            if event.kind == "action.done" {
+                finished += 1;
+            }
+        }
+        assert_eq!((finished, toasts(cx)), (0, Vec::new()));
+    }
+
+    #[gpui::test]
+    fn stop_pressed_before_the_dispatch_answers_cancels_the_run_once_it_is_known(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let modal = rig.modal(cx);
+        let dispatching =
+            modal.read_with(cx, |modal, _| matches!(modal.run, RunControl::Dispatching));
+
+        modal.update(cx, |modal, cx| modal.stop_test(cx));
+        rig.settle_until(cx, |cx| modal.read_with(cx, run_ended));
+
+        let ended = modal.read_with(cx, |modal, _| matches!(modal.run, RunControl::Ended));
+        assert_eq!((dispatching, ended), (true, true));
+    }
+
+    #[gpui::test]
+    fn a_test_kept_running_after_close_reports_its_finish_in_one_toast(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let modal = rig.modal(cx);
+        rig.settle_until_step_runs(cx, &modal);
+
+        modal.update(cx, |modal, cx| modal.keep_running(cx));
+        rig.open_gate();
+        rig.settle_until(cx, |cx| modal.read_with(cx, run_ended));
+
+        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|(kind, _)| kind).collect();
+        assert_eq!(kinds, vec![ToastKind::Success]);
+    }
+
+    #[gpui::test]
+    fn a_dispatch_failing_after_the_modal_closed_raises_an_error_toast_instead_of_the_modal_error(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let stopped = rig.rt.block_on(rig.scheduler.stopped(RUN_SETTLE));
+        assert_eq!(stopped, forge_net::TaskShutdown::Drained);
+        let modal = rig.modal(cx);
+        let failures = failures_of(cx, &modal);
+
+        modal.update(cx, |modal, cx| modal.keep_running(cx));
+        rig.settle_until(cx, |cx| modal.read_with(cx, run_ended));
+
+        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|(kind, _)| kind).collect();
+        assert_eq!((kinds, *failures.borrow()), (vec![ToastKind::Error], 0));
+    }
+
+    #[gpui::test]
+    fn a_run_ending_under_a_visible_modal_marks_an_early_end_but_keeps_a_finished_result(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let cases = [
+            (
+                "never started",
+                TestRunPhase::Awaiting,
+                RunEnd::NotStarted,
+                "not started",
+            ),
+            (
+                "cancelled while running",
+                TestRunPhase::Running,
+                RunEnd::Finished(ExecutionOutcome::Cancelled),
+                "stopped",
+            ),
+            (
+                "succeeded while running",
+                TestRunPhase::Running,
+                RunEnd::Finished(ExecutionOutcome::Success),
+                "running",
+            ),
+            (
+                "cancelled after the last step",
+                TestRunPhase::Done { errors: 0 },
+                RunEnd::Finished(ExecutionOutcome::Cancelled),
+                "done",
+            ),
+            (
+                "never started after a halt",
+                TestRunPhase::Halted { step: 0 },
+                RunEnd::NotStarted,
+                "halted",
+            ),
+        ];
+        for (case, before, end, expected) in cases {
+            let modal = rig.modal(cx);
+            modal.update(cx, |modal, cx| {
+                modal.phase = before;
+                modal.on_run_end(end, cx);
+            });
+
+            let phase = modal.read_with(cx, |modal, _| phase_name(&modal.phase));
+            assert_eq!(phase, expected, "{case}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_run_ending_under_a_visible_modal_hides_the_close_prompt(cx: &mut gpui::TestAppContext) {
+        let rig = WatchedRig::new(cx);
+        let modal = rig.modal(cx);
+        modal.update(cx, |modal, cx| {
+            modal.phase = TestRunPhase::Running;
+            modal.request_close(cx);
+        });
+        let asked = modal.read_with(cx, |modal, _| modal.close_prompt);
+
+        modal.update(cx, |modal, cx| {
+            modal.on_run_end(RunEnd::Finished(ExecutionOutcome::Success), cx)
+        });
+
+        let prompt = modal.read_with(cx, |modal, _| modal.close_prompt);
+        assert_eq!((asked, prompt), (true, false));
+    }
+
+    #[gpui::test]
+    fn a_skip_of_the_dispatched_run_marks_it_not_started_and_a_foreign_skip_does_not(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = WatchedRig::new(cx);
+        let mut seen = Vec::new();
+        for (case, foreign) in [("ours", false), ("another action", true)] {
+            let modal = rig.modal(cx);
+            let settled = modal.update(cx, |modal, cx| {
+                modal.phase = TestRunPhase::Awaiting;
+                let skipped = ActionSkipped {
+                    action_id: if foreign {
+                        ActionId::new()
+                    } else {
+                        modal.action_id
+                    },
+                    reason: "queue busy".to_owned(),
+                    queue_id: rig.action.queue_id,
+                }
+                .into_event(forge_events::EventSource::Core, Some(modal.dispatched));
+                modal.on_test_event(&skipped, cx)
+            });
+            let phase = modal.read_with(cx, |modal, _| phase_name(&modal.phase));
+            seen.push((case, settled, phase));
+        }
+
+        assert_eq!(
+            seen,
+            [
+                ("ours", true, "not started"),
+                ("another action", false, "awaiting")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_background_report_names_the_action_and_matches_its_kind_to_how_the_run_ended() {
+        install_language(forge_storage::Language::En);
+        let cases = [
+            (
+                "finished",
+                RunEnd::Finished(ExecutionOutcome::Success),
+                ToastKind::Success,
+                None,
+            ),
+            (
+                "failed",
+                RunEnd::Finished(ExecutionOutcome::Failed(UserText::from(
+                    forge_types::VerbatimText::new("scene missing"),
+                ))),
+                ToastKind::Error,
+                Some("scene missing"),
+            ),
+            (
+                "stopped",
+                RunEnd::Finished(ExecutionOutcome::Cancelled),
+                ToastKind::Info,
+                None,
+            ),
+            ("not started", RunEnd::NotStarted, ToastKind::Warn, None),
+        ];
+        let mut texts = Vec::new();
+        for (case, end, kind, reason) in cases {
+            let (reported, text) = background_report("Hydrate", &end);
+            assert_eq!(reported, kind, "{case}");
+            assert!(text.contains("Hydrate"), "{case}: {text}");
+            if let Some(reason) = reason {
+                assert!(text.contains(reason), "{case}: {text}");
+            }
+            texts.push(text);
+        }
+        texts.sort();
+        texts.dedup();
+        assert_eq!(texts.len(), 4, "every ending reads differently: {texts:?}");
+    }
+}

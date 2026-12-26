@@ -81,6 +81,7 @@ mod tests {
     use crate::automation::actions_screen::editor::integration_gating::tests::{Rig, detail, obs};
     use crate::test_support::{nav_log, toggled_step};
     use forge_integration_lifecycle::LifecycleState;
+    use forge_run_kit::test_support::open_integration;
 
     #[gpui::test]
     fn opening_an_integration_from_run_history_closes_the_modal_and_navigates_there(
@@ -98,7 +99,7 @@ mod tests {
         });
         let modal = modal.expect("the history modal opens for the selected action");
 
-        modal.update(cx, |modal, cx| modal.open_integration(obs(), cx));
+        modal.update(cx, |modal, cx| open_integration(modal, obs(), cx));
 
         let still_open = rig
             .host

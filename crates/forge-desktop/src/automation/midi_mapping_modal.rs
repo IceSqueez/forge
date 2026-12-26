@@ -732,6 +732,7 @@ mod tests {
     use crate::test_support::{
         action_running, install_presentation, pump, runtime, shown_in_english,
     };
+    use forge_run_kit::test_support::picker_actions;
     use forge_ui_base::Loadable;
 
     #[test]
@@ -801,12 +802,12 @@ mod tests {
         let modal = opened(cx, &rt, || Ok(Vec::new()));
 
         let before = modal.read_with(cx, |modal, cx| {
-            matches!(modal.picker.read(cx).actions, Loadable::Loading)
+            matches!(picker_actions(modal.picker.read(cx)), Loadable::Loading)
         });
         settled(cx, &rt);
         let after = modal.read_with(
             cx,
-            |modal, cx| matches!(&modal.picker.read(cx).actions, Loadable::Loaded(listed) if listed.is_empty()),
+            |modal, cx| matches!(&picker_actions(modal.picker.read(cx)), Loadable::Loaded(listed) if listed.is_empty()),
         );
 
         assert_eq!((before, after), (true, true));
@@ -823,10 +824,7 @@ mod tests {
         settled(cx, &rt);
 
         let names: Vec<String> = modal.read_with(cx, |modal, cx| {
-            modal
-                .picker
-                .read(cx)
-                .actions
+            picker_actions(modal.picker.read(cx))
                 .loaded()
                 .expect("the list loaded")
                 .iter()
@@ -843,7 +841,9 @@ mod tests {
         let modal = opened(cx, &rt, || Err(outage()));
         settled(cx, &rt);
 
-        let failure = modal.read_with(cx, |modal, cx| modal.picker.read(cx).actions.failure());
+        let failure = modal.read_with(cx, |modal, cx| {
+            picker_actions(modal.picker.read(cx)).failure()
+        });
 
         assert_eq!(failure, Some(shown_in_english(outage())));
     }

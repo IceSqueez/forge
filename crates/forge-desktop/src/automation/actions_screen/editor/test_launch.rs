@@ -89,10 +89,11 @@ mod tests {
     };
 
     use super::*;
-    use crate::run_kit::test_run::{WatchedRig, press_run_again, toasts};
     use crate::test_support::{ActionsRepos, StubActions, actions_deps, test_backend};
+    use forge_run_kit::test_support::{WatchedRig, press_run_again, toasts};
 
     fn editor_over(cx: &mut gpui::TestAppContext, rig: &WatchedRig) -> Entity<ActionEditor> {
+        crate::app::i18n::install_language(forge_storage::Language::En);
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         });

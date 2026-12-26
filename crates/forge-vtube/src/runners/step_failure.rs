@@ -17,6 +17,7 @@ mod tests {
     use forge_types::{MessageArg, UserText};
 
     use super::*;
+    use crate::vocabulary::messages;
 
     fn json_error() -> serde_json::Error {
         serde_json::from_str::<serde_json::Value>("{").unwrap_err()
@@ -28,7 +29,10 @@ mod tests {
         let json_text = json.to_string();
         let cases: Vec<(VTubeError, &str, Option<String>)> = vec![
             (
-                VTubeError::Connect("refused by peer".to_owned()),
+                VTubeError::Connect {
+                    message: messages::connect_failed(),
+                    detail: "refused by peer".to_owned(),
+                },
                 "msg-vtube-connect_failed",
                 Some("refused by peer".to_owned()),
             ),
@@ -66,7 +70,7 @@ mod tests {
         ];
 
         for (error, expected_key, expected_detail) in cases {
-            let mapped = message(&error);
+            let mapped = error.user_message();
 
             assert_eq!(mapped.code().ftl_key(), expected_key, "{error}");
             assert_eq!(
@@ -79,10 +83,11 @@ mod tests {
 
     #[test]
     fn a_rejected_request_carries_its_error_id_as_an_argument_and_not_in_the_detail() {
-        let mapped = message(&VTubeError::Rejected {
+        let mapped = VTubeError::Rejected {
             error_id: 50,
             message: "Hotkey not found".to_owned(),
-        });
+        }
+        .user_message();
 
         assert_eq!(mapped.arg("error_id"), Some(&MessageArg::Int(50)));
         assert_eq!(mapped.args().count(), 1);
@@ -99,7 +104,7 @@ mod tests {
             VTubeError::NotConnected,
             VTubeError::Timeout,
         ] {
-            let mapped = message(&error);
+            let mapped = error.user_message();
 
             assert!(mapped.detail().is_none(), "{error}");
             assert_eq!(mapped.args().count(), 0, "{error}");

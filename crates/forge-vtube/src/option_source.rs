@@ -381,7 +381,10 @@ mod tests {
         let cases = [
             (VTubeError::NotConnected, CollectionFailure::NotConnected),
             (
-                VTubeError::Connect("connection refused".to_owned()),
+                VTubeError::Connect {
+                    message: crate::vocabulary::messages::connect_refused(),
+                    detail: "connection refused".to_owned(),
+                },
                 CollectionFailure::NotConnected,
             ),
             (VTubeError::ApiDisabled, CollectionFailure::NotConnected),

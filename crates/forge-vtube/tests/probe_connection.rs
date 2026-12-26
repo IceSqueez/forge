@@ -204,7 +204,7 @@ async fn a_port_that_drops_every_connection_reports_the_connect_failure_rather_t
     server.abort();
 
     assert!(
-        matches!(error, VTubeError::Connect(_)),
+        matches!(error, VTubeError::Connect { .. }),
         "expected a connect failure, got {error:?}"
     );
 }
@@ -263,7 +263,7 @@ async fn a_stalled_upgrade_ends_at_whichever_budget_is_shorter() {
 
         drop(listener);
         assert_eq!(
-            matches!(&error, VTubeError::Connect(detail) if *detail == VTubeError::Timeout.to_string()),
+            matches!(&error, VTubeError::Connect { detail, .. } if *detail == VTubeError::Timeout.to_string()),
             connect_ran_out,
             "{case}: {error:?}"
         );

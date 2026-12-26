@@ -96,6 +96,10 @@ deny = [
     "forge-storage-sqlite",
     "forge-transfer",
   ] },
+  { crate = "forge-steps", reason = "the step library is assembled by the runtime and the host, never named by UI crates", wrappers = [
+    "forge-host",
+    "forge-runtime",
+  ] },
   { crate = "forge-runtime", reason = "the assembly crate is named only by the host and the binary", wrappers = [
     "forge-desktop",
     "forge-host",

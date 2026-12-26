@@ -1,5 +1,5 @@
 use super::ScriptList;
-use crate::automation::script_lifecycle::{delete_hint, rename_hint};
+use crate::script_lifecycle::{delete_hint, rename_hint};
 use forge_components::{ConfirmTone, ForgePalette, confirm_modal, overlay, tr};
 use gpui::prelude::*;
 use gpui::{AnyElement, ClickEvent, Context};

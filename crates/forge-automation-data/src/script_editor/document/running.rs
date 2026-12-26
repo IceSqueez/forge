@@ -1,7 +1,7 @@
 use super::super::console::{LogTag, push_line};
 use super::ScriptDocument;
 use super::run_modal::{RunDraft, RunModal, RunModalEvent};
-use crate::automation::script_failure::script_failure;
+use crate::script_failure::script_failure;
 use forge_components::tr;
 use forge_engine::SchedulingContext;
 use forge_events::EventPublisher;

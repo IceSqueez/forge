@@ -1769,172 +1769,6 @@ soundboard_adopt_nothing = Nothing changed
 soundboard_output_ready = Output device ready
 soundboard_output_missing = Output device missing
 
-## Queues - page header
-
-queues_breadcrumb_automation = Automation
-queues_breadcrumb_queues = Queues
-queues_pause_all_btn = Pause all
-queues_new_queue_btn = New queue
-queues_subtitle = Manage action queues, their concurrency, and pause state
-queues_stat_queues = queues
-queues_stat_running = running
-queues_stat_paused = paused
-queues_empty = No queues configured.
-queues_loading = Loading queues...
-queues_search_placeholder = Search queues...
-queues_no_filter_match = No queues match the active filter.
-queues_filter_all = All
-queues_filter_running = Running
-queues_filter_paused = Paused
-queues_filter_parallel = Parallel
-queues_filter_sequential = Sequential
-queues_configure_btn = Configure
-queues_drain_btn = Drain
-queues_pause_btn = Pause
-queues_hold_btn = Hold
-queues_free_btn = Free
-
-## Queues - mode controls
-
-queues_mode_pause_tooltip = Stop processing and skip every new action
-queues_mode_drain_tooltip = Keep processing the backlog, skip every new action
-queues_mode_hold_tooltip = Stop processing but keep queueing new actions
-queues_mode_active_tooltip = Back to running
-queues_free_tooltip = Drop everything waiting - the action in flight still finishes and the mode stays as it is
-queues_free_feedback = { $count ->
-    [0] Nothing was waiting in “{ $name }”.
-    [one] Dropped { $count } waiting action in “{ $name }”.
-   *[other] Dropped { $count } waiting actions in “{ $name }”.
-}
-queues_free_failed = Could not free the queue: { $error }
-queues_free_confirm_title = Drop waiting actions
-queues_free_confirm_body = Everything waiting in this queue is dropped. The action in flight still finishes. This cannot be undone.
-queues_mode_change_failed = Could not change the queue mode: { $error }
-queues_pause_all_failed = Could not pause every queue: { $error }
-queues_delete_failed = Could not delete the queue: { $error }
-queues_load_failed = Could not load the queues: { $error }
-queues_mode_running_caption = Running - processing actions as they arrive
-queues_mode_drain_caption = Draining - finishing the backlog, new actions are skipped
-queues_mode_hold_caption = Held - processing stopped, new actions still queue up
-queues_mode_pause_caption = Paused - processing stopped, new actions are skipped
-queues_strip_counts = { $pending } waiting · { $in_flight } in flight
-queues_overflow_badge = { $count } skipped over the { $cap } cap
-
-## Queues - card menu
-
-queues_menu_configure = Configure...
-queues_menu_pause = Pause
-queues_menu_resume = Resume
-queues_menu_free = Free queue
-queues_menu_delete = Delete...
-queues_delete_confirm_title = Delete queue
-queues_delete_confirm_body = Actions in this queue move to { $default }. This cannot be undone.
-
-## Queues - new queue modal
-
-queues_create_title = New queue
-queues_create_name_label = Name
-queues_create_name_placeholder = Queue name (required)
-queues_create_desc_label = Description
-queues_create_desc_placeholder = What this queue is for
-queues_create_desc_optional = (optional)
-queues_concurrency_label = Concurrency
-queues_concurrency_serial = Sequential - only one action at a time
-queues_concurrency_parallel = Parallel - up to { $count } actions concurrently
-queues_create_btn = Create queue
-queues_create_cancel = Cancel
-queues_edit_btn = Save changes
-queues_edit_title = Configure { $name }
-queues_create_subtitle = How actions run in this queue
-queues_create_kbd_hint = Esc to cancel
-
-## Queues - card metrics
-
-queues_metric_concurrency = CONCURRENCY
-queues_metric_pending = PENDING
-queues_metric_actions = ACTIONS
-queues_metric_assigned = assigned
-queues_metric_serial = sequential
-queues_metric_parallel = parallel
-queues_metric_in_flight = in flight
-queues_metric_idle = idle
-queues_metric_held = held
-
-## Queues - running panel
-
-queues_running_now_header = RUNNING NOW
-queues_no_actions_running = No actions running
-queues_running_count = { $count } actions running
-queues_running_for = running { $elapsed }
-queues_elapsed_ms = { $ms }ms
-
-## Queues - status badge
-
-queues_status_paused = PAUSED
-queues_status_running = RUNNING
-queues_status_draining = DRAINING
-queues_status_held = HELD
-
-## Queues - live-membership divergence
-
-queues_not_live_badge = NOT LIVE · APPLY
-queues_not_live_tooltip = The scheduler is not running this queue's latest settings. Click to apply them now.
-queues_apply_live_done = Queue settings applied live.
-queues_apply_live_failed = Could not apply the queue live ({ $error }). Restart forge to pick up the change.
-queues_apply_live_missing = the queue no longer exists
-queues_apply_live_not_found = the scheduler does not know this queue
-
-## Queues - overflow pill
-
-queues_overflow_more = +{ $count } more
-
-## Queues - scheduled runs
-
-queues_scheduled_title = Scheduled
-queues_scheduled_blurb = Action runs planned for later by a Schedule Action step or a script
-queues_scheduled_count = { $count } pending
-queues_scheduled_loading = Loading scheduled runs...
-queues_scheduled_empty = Nothing scheduled - add a Schedule Action step to an action to plan a run
-queues_scheduled_load_failed = Could not load scheduled runs: { $error }
-queues_scheduled_due_now = due now
-queues_scheduled_due_in = in { $span }
-queues_scheduled_waiting_for_queue = waiting for its queue
-queues_scheduled_from = from
-queues_scheduled_from_removed = from a deleted action
-queues_scheduled_from_unknown = scheduled outside an action run
-queues_scheduled_run_now = Run now
-queues_scheduled_cancel = Cancel
-queues_scheduled_run_now_started = Started “{ $name }” now.
-queues_scheduled_run_now_refused = “{ $name }” did not start: { $reason }
-queues_scheduled_run_now_failed = Could not run it now: { $error }
-queues_scheduled_cancel_failed = Could not cancel the scheduled run: { $error }
-queues_save_failed = Could not save the queue: { $error }
-queues_scheduled_not_pending = This run already started or was cancelled.
-queues_scheduled_recent = RECENT ({ $count })
-queues_scheduled_outcome_ran = STARTED
-queues_scheduled_outcome_cancelled = CANCELLED
-queues_scheduled_outcome_skipped = SKIPPED
-queues_scheduled_outcome_failed = FAILED
-queues_scheduled_reason_missed = Missed - forge was not running at the due time
-queues_scheduled_reason_missed_by = Missed by { $span } - forge was not running at the due time
-queues_scheduled_reason_superseded = Replaced by a newer run with the same key
-queues_scheduled_reason_cancelled = Cancelled before it was due
-queues_scheduled_reason_action_removed = The action was deleted
-queues_scheduled_reason_action_disabled = The action was disabled
-queues_scheduled_reason_action_not_found = The action no longer exists
-queues_scheduled_reason_actions_unavailable = Actions could not be read
-queues_scheduled_reason_queues_closed = Queues were shutting down
-queues_scheduled_reason_unreadable = The stored run could not be read
-queues_scheduled_reason_queue_paused = Its queue was paused
-queues_scheduled_reason_queue_draining = Its queue was draining
-queues_scheduled_reason_queue_overflow = Its queue was full
-queues_scheduled_reason_queue_deleted = Its queue was deleted
-queues_scheduled_reason_engine_stopped = forge stopped before it ran
-queues_scheduled_reason_queue_not_found = Its queue no longer exists
-scheduled_span_minutes = { $minutes } min
-scheduled_span_hours = { $hours } h { $minutes } min
-scheduled_span_days = { $days } d { $hours } h
-
 ## Queues - built-in queue descriptions
 
 ## TTS dashboard - engine card sublabels / priority badge
@@ -2207,137 +2041,19 @@ event_feed_outcome_no_match = no match
 event_feed_outcome_sent = sent
 event_feed_duration_ms = { $ms }ms
 
-## Globals - page header / filters
-
-globals_breadcrumb_automation = Automation
-globals_breadcrumb_globals = Globals
-globals_filter_all = All
-globals_filter_persisted = Persisted
-globals_filter_session = Session
-globals_search_placeholder = Search variables...
-globals_loading = Loading...
-globals_deleted_toast = Deleted '{ $name }'
-globals_stat_total = total
-globals_stat_persisted = persisted
-globals_stat_in_memory = in-memory
-globals_empty_caption = No variables match this filter.
-globals_empty_none = No variables yet. Use New variable to create the first one.
-globals_col_modified = LAST MODIFIED
-globals_col_reads_writes = READS · WRITES
-globals_col_persist = PERSIST
-globals_col_actions = ACTIONS
-globals_rename_taken = Name '{ $name }' is already taken
-globals_menu_rename = Rename
-globals_menu_persist = Persist
-globals_menu_session_only = Session only
-globals_toast_error = Globals: { $message }
-globals_export_done = Globals exported to { $path }
-globals_export_failed = Globals export failed: { $error }
-
-## Globals - variant editor modal
-
-globals_editor_title_create = New variable
-globals_editor_title_edit = Edit variable
-globals_editor_section_name = NAME
-globals_editor_section_type = TYPE
-globals_editor_type_locked_hint = Type is fixed after creation and can't be changed here
-globals_editor_section_persistence = PERSISTENCE
-globals_editor_section_value = VALUE
-globals_editor_persist_label = Save across restarts
-globals_editor_persist_desc = Persisted globals survive app close; session-only reset on launch
-globals_editor_cancel = Cancel
-globals_editor_save = Save
-globals_editor_saving = Saving...
-globals_editor_name_placeholder = my_variable
-globals_error_invalid_int = Invalid integer
-globals_error_invalid_float = Invalid float
-globals_error_invalid_datetime = Invalid ISO 8601 datetime (e.g. 2026-05-18T14:23:00Z)
-globals_error_invalid_json_array = Invalid JSON array
-globals_error_invalid_json_object = Invalid JSON object
-globals_error_name_required = Name is required
-globals_error_name_too_long = Name must be { $limit } characters or fewer
-globals_error_name_taken = A global with this name already exists
-globals_delete_confirm_title = Delete global variable
-globals_delete_confirm_body = This permanently removes the variable and its value.
-
-## Globals - value inspector modal
-
-globals_inspect_subtitle_items = { $kind } · { $count } items · read-only
-globals_inspect_subtitle_keys = { $kind } · { $count } keys · read-only
-globals_inspect_snapshot = Live value snapshot · updates on next read
-globals_inspect_close = Close
-globals_inspect_edit = Edit value
-
 ## Script Editor - page / toolbar
 
 script_editor_breadcrumb_automation = Automation
-script_editor_edited_prefix = edited
-script_editor_run = Test run
-script_editor_save = Save
-script_editor_format = Format
-script_editor_api_docs = API docs
-script_editor_debug = Debug
-script_editor_output_header = Output
-script_editor_api_reference = API reference
-script_editor_search_placeholder = Search scripts...
-script_editor_new_script = New script
-script_editor_no_scripts = No scripts yet
-script_editor_group_action = Action scripts
-script_editor_group_standalone = Standalone
-script_editor_manual_run = manual run
-script_editor_rename_action = Rename
-script_editor_enable_action = Enable
-script_editor_disable_action = Disable
-script_editor_delete_action = Delete
-script_editor_running = Running...
-script_editor_run_modal_cancel = Cancel
-script_editor_save_blocked = Save blocked - fix syntax errors first
-script_console_run_stats = executed in { $duration } ms · { $errors } errors
-script_console_load_failed = Could not load scripts: { $error }
-script_console_open_failed = Could not open script: { $error }
-script_console_create_failed = Could not create script: { $error }
-script_console_update_failed = Could not update script: { $error }
-script_console_missing = The script no longer exists
-script_console_saved = Script saved
-script_console_reload_failed = Hot reload failed: { $error }
-script_console_syntax_error = Syntax error: { $error }
-script_console_save_failed = Save failed: { $error }
-script_console_running = Running { $name }
-script_console_running_with_inputs = Running { $name } with inputs
-script_console_returned = Returned: { $value }
-script_console_no_value = (no value)
-script_console_run_failed = Run error: { $error }
-script_console_name_taken = Name "{ $name }" is already taken
-script_input_invalid = `{ $name }`: { $reason }
-script_input_must_be_shape = `{ $name }` must be { $shape }, e.g. `{ $example }`
-script_input_shape_array = a JSON array
-script_input_shape_object = a JSON object
-script_input_must_be_integer = `{ $name }` must be an integer
-script_input_must_be_float = `{ $name }` must be a number
-script_input_must_be_bool = `{ $name }` must be `true` or `false`
-script_input_must_be_datetime = `{ $name }` must be an RFC3339 timestamp, e.g. `{ $example }`
 sub_action_condition_prefix = if
 script_editor_discard_title = Discard unsaved changes?
 script_editor_discard_body = This script has unsaved edits. Continue and lose them, or stay to keep editing.
 script_editor_discard_confirm = Discard
 script_editor_discard_cancel = Keep editing
 script_editor_discard_esc_hint = to keep editing
-script_editor_sandbox_label = Sandbox:
-script_editor_timeout_ms = Timeout: { $ms } ms
-script_editor_sandbox_enabled = enabled
-script_editor_problems_tab = Problems
-script_editor_console_cleared = Console cleared.
-script_editor_no_problems = No problems.
-script_editor_inert_annotation = This annotation no longer declares anything - inputs are edited in the SIGNATURE panel.
 
 ## Script Editor - run modal
 
 script_editor_health = { $ok }/{ $total } healthy
-script_editor_type_check_passed = Type-check passed
-script_editor_type_check_failed = Type-check failed
-script_editor_run_modal_title = Run { $name }
-script_editor_run_input_placeholder = Enter { $label } value...
-script_editor_run_input_placeholder_example = Enter { $label } value, e.g. { $example }
 
 ## Action telemetry - stat column headers
 
@@ -2476,11 +2192,6 @@ widget_confirm_type_prefix = Type
 widget_confirm_type_suffix = to confirm:
 widget_confirm_esc_to_cancel = to cancel
 
-## Widget - destructive confirm modal
-
-widget_confirm_delete_title = Delete { $kind }?
-widget_confirm_delete_kind_script = script
-
 ## Widget - date time picker
 
 ## Widget - save indicator
@@ -2566,70 +2277,6 @@ settings_voice_gate_state_active = Speech detected - queue held
 settings_voice_gate_state_unavailable = Microphone unavailable: { $error }
 settings_voice_gate_retry = Retry
 settings_voice_gate_persist_error = Failed to save voice gate settings: { $error }
-
-## Script editor - API docs panel
-
-script_editor_api_no_matches = No matches
-script_editor_api_search_placeholder = Search modules...
-
-## Script editor - details panel
-
-script_editor_details_heading = DETAILS
-script_editor_signature_heading = SIGNATURE
-script_editor_details_type = Type
-script_editor_details_linked = Linked to
-script_editor_type_action = Action scripts
-script_editor_type_standalone = Standalone
-script_editor_open_action = Open action
-script_editor_details_lines = Lines
-script_editor_details_edited = Edited
-script_editor_details_returns = returns
-script_editor_signature_add_input = Add input
-script_editor_signature_no_inputs = No inputs declared
-script_editor_signature_no_return = not declared
-script_editor_input_name_empty = An input name cannot be empty
-script_editor_input_name_invalid = "{ $name }" is not a valid identifier
-script_editor_input_name_reserved = "{ $name }" is reserved by the engine
-script_editor_input_name_duplicate = "{ $name }" is already declared
-script_editor_run_stats_heading = RUN STATS
-script_editor_stat_runs = RUNS
-script_editor_stat_avg = AVG
-script_editor_stat_runs_value = { $n } today
-script_editor_stat_avg_value = { $n } ms
-script_editor_delete_checking = Checking which actions use this script...
-script_editor_delete_unused = No action uses this script. It moves to the archive, and you can undo right after deleting.
-script_editor_delete_used_by = { $count ->
-    [one] Used by { $count } action: { $names }.
-   *[other] Used by { $count } actions: { $names }.
-}
-script_editor_delete_maybe_used_by = { $count ->
-    [one] { $count } action may pick it through a variable: { $names }.
-   *[other] { $count } actions may pick it through a variable: { $names }.
-}
-script_editor_delete_archive_note = Their steps fail until the script is restored. You can undo right after deleting.
-script_editor_deleted_toast = Deleted '{ $name }'
-script_editor_delete_failed = Could not delete the script: { $error }
-script_editor_telemetry_failed = Could not load the script run statistics: { $error }
-script_editor_restore_failed = Could not restore the script: { $error }
-script_editor_rename_title = Rename script?
-script_editor_rename_updates_none = No action names this script directly.
-script_editor_rename_updates = { $count ->
-    [one] { $count } action will be updated to the new name: { $names }.
-   *[other] { $count } actions will be updated to the new name: { $names }.
-}
-script_editor_rename_templated = { $count ->
-    [one] Check { $count } action by hand - it picks the script through a variable and will not be updated: { $names }.
-   *[other] Check { $count } actions by hand - they pick the script through a variable and will not be updated: { $names }.
-}
-script_editor_renamed_toast = { $count ->
-    [one] Renamed to '{ $name }' - { $count } action updated
-   *[other] Renamed to '{ $name }' - { $count } actions updated
-}
-script_editor_rename_check_toast = { $count ->
-    [one] Check { $count } action that picks the script through a variable: { $names }
-   *[other] Check { $count } actions that pick the script through a variable: { $names }
-}
-script_editor_rename_failed = Could not rename the script: { $error }
 
 ## Widget - layout chrome
 
@@ -3629,7 +3276,6 @@ viewer_step_reply = Reply to { $name }
 ## Shared load notice
 
 triggers_loading = Loading triggers...
-script_editor_loading = Loading scripts...
 discord_bindings_loading = Loading webhooks...
 settings_storage_limits_loading = Loading storage limits...
 settings_diagnostics_level_loading = Loading the log level...

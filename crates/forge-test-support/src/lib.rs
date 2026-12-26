@@ -22,8 +22,8 @@ pub use local_path::local_path;
 pub use quiescence::{Quiescence, run_with_quiescence};
 pub use settle::{HANG_GUARD, settle_until};
 pub use step_fixtures::{
-    args_set, case, chain_step, if_cfg, inline, loop_cfg, sequential_action, step, switch_cfg,
-    toggled_step,
+    action_running, args_set, case, chain_step, if_cfg, inline, loop_cfg, sequential_action, step,
+    switch_cfg, toggled_step,
 };
 pub use step_outcome::{
     code_of, detail_of, failure_message, is_field_problem, message_of, nested_problem,

@@ -1,5 +1,5 @@
 use super::{ACTION_HOVER_ALPHA, GlobalsView, ROW_DOT, RowMenu, VALUE_ICON};
-use crate::automation::globals::Global;
+use crate::globals::Global;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, ColumnWidth, DataRow, Density, FONT_SECTION_LABEL, FONT_XS, ForgePalette,

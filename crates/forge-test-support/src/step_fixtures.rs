@@ -22,6 +22,10 @@ pub fn sequential_action(
     }
 }
 
+pub fn action_running(name: &str, steps: Vec<SubActionStep>) -> Action {
+    sequential_action(ActionId::new(), name, QueueId::new(), steps)
+}
+
 pub fn step(kind: &str, config: SubActionConfig) -> SubActionStep {
     SubActionStep {
         kind_id: kind.to_owned(),

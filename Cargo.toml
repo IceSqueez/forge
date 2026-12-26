@@ -55,6 +55,7 @@ members = [
   "crates/forge-integration-presence",
   "crates/forge-server-console",
   "crates/forge-run-kit",
+  "crates/forge-automation-data",
   "crates/forge-desktop",
   "crates/forge-test-support",
   "crates/forge-conformance",

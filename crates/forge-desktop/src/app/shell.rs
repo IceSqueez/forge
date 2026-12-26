@@ -20,16 +20,13 @@ use forge_ui_base::forward_root_focus_to_list;
 
 use crate::app::chrome::Chrome;
 use crate::app::first_run;
-use crate::app::navigation_guard::{
-    LeaveDialogHandlers, LeaveTarget, NavigationGuard, leave_dialog,
-};
+use crate::app::leave_dialog::{LeaveDialogHandlers, leave_dialog};
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
 use crate::app::topics::Topics;
 use crate::audience::home_stats_refresh::refresh_dashboard_stats;
 use crate::automation::hotkeys_screen::HotkeysScreenView;
 use crate::automation::midi_screen::MidiScreenView;
-use crate::automation::scheduled_runs_section::ScheduledRunsView;
 use crate::data_flows::restore_close::{RestoreClose, RestoreCloseEvent, RestoreRoute};
 use crate::data_flows::schedule_key_renewal::schedule_key_renewal_view;
 use crate::data_flows::transfer_flows::{TransferFlows, TransferImported, TransferRoute};
@@ -44,6 +41,7 @@ use crate::integrations::obs_connect::ObsConnectView;
 use crate::integrations::obs_credentials_form::ObsConnected;
 use crate::integrations::vtube_connect::VTubeConnectView;
 use crate::integrations::vtube_connect_form::VTubeConnected;
+use forge_automation_data::ScheduledRunsView;
 use forge_components::{ActivePresentation, Presentation};
 use forge_host::integrations::SeededClient;
 use forge_hotkey::HotkeyReconciler;
@@ -58,6 +56,7 @@ use forge_ui_base::{
     ResetZoom, RunFocused, SHELL_CONTEXT, SaveFocused, ToggleEventFeed, ToggleLiveChat, ZoomIn,
     ZoomOut,
 };
+use forge_ui_base::{LeaveTarget, NavigationGuard};
 use forge_ui_base::{NavRequested, Navigator, Screen};
 use forge_ui_base::{ScreenShortcuts, ScreenShortcutsHandle, ToggleReturn, toggle_destination};
 use forge_ui_base::{TransferPort, TransferRequest};

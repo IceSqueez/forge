@@ -1,5 +1,5 @@
 use super::GlobalsView;
-use crate::automation::globals::GlobalsFilter;
+use crate::globals::GlobalsFilter;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, ChipGlyph, Density, ForgePalette, Icon, KeyActivated, Radius, Spacing,

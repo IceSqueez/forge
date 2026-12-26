@@ -1,4 +1,4 @@
-use crate::automation::globals::{Global, Globals};
+use crate::globals::{Global, Globals};
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, CodeEditor, Density, FONT_XS, FONT_XXS,
     ForgePalette, Icon, InputEvent, Language, ModalSize, NAME_FIELD_LIMIT, Radius, Spacing,

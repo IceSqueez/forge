@@ -6,7 +6,7 @@ mod tests;
 
 use self::document::{ScriptDocument, ScriptDocumentEvent};
 use self::list::{ScriptList, ScriptListEvent};
-use crate::automation::script_lifecycle::ScriptLifecycle;
+use crate::script_lifecycle::ScriptLifecycle;
 use forge_bus::EventBus;
 use forge_components::design_rems;
 use forge_components::{
@@ -55,7 +55,7 @@ enum PendingNav {
     NewScript,
 }
 
-pub(crate) struct ScriptEditorView {
+pub struct ScriptEditorView {
     list: Entity<ScriptList>,
     document: Entity<ScriptDocument>,
     pending_nav: Option<PendingNav>,
@@ -109,7 +109,7 @@ impl ScreenShortcuts for ScriptEditorView {
 }
 
 impl ScriptEditorView {
-    pub(crate) fn new(
+    pub fn new(
         backend: Arc<dyn DataProvider>,
         script_catalog: Arc<ScriptCatalog>,
         bus: Arc<EventBus>,

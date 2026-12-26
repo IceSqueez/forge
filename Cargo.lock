@@ -2535,6 +2535,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-automation-data"
+version = "0.7.9"
+dependencies = [
+ "forge-bus",
+ "forge-components",
+ "forge-engine",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-integration-presence",
+ "forge-run-kit",
+ "forge-script",
+ "forge-steps",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "forge-awake"
 version = "0.7.9"
 dependencies = [
@@ -2645,6 +2670,7 @@ dependencies = [
  "fluent-langneg",
  "forge-audience-state",
  "forge-audio",
+ "forge-automation-data",
  "forge-awake",
  "forge-binding-capture",
  "forge-bus",

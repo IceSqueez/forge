@@ -20,8 +20,8 @@ use gpui::{
 };
 use time::OffsetDateTime;
 
-use crate::automation::queues::running_pill;
-use crate::automation::scheduled_run_labels::{
+use crate::queues::running_pill;
+use crate::scheduled_run_labels::{
     Countdown, OutcomeTone, Span, countdown, countdown_label, outcome_badge_key, outcome_tone,
     reason_label,
 };
@@ -72,7 +72,7 @@ struct ScheduledSnapshot {
     recent: Vec<ScheduledRow>,
 }
 
-pub(crate) struct ScheduledRunsView {
+pub struct ScheduledRunsView {
     repo: Arc<dyn ScheduledRunRepo>,
     action_repo: Arc<dyn ActionRepo>,
     runs: ScheduledRunsHandle,
@@ -91,7 +91,7 @@ pub(crate) struct ScheduledRunsView {
 impl EventEmitter<NavRequested> for ScheduledRunsView {}
 
 impl ScheduledRunsView {
-    pub(crate) fn new(
+    pub fn new(
         repo: Arc<dyn ScheduledRunRepo>,
         changes: CatalogChanges,
         catalog_changes: CatalogChanges,

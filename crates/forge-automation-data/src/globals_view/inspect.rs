@@ -1,5 +1,5 @@
 use super::GlobalsView;
-use crate::automation::globals::Global;
+use crate::globals::Global;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ConfirmTone, Density, FONT_XS, ForgePalette, Icon, Language,

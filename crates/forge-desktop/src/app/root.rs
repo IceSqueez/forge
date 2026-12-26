@@ -33,8 +33,6 @@ use crate::audience::event_loss::{EventLoss, UI_EVENTS};
 use crate::audience::home_stats::HomeStats;
 use crate::audio::local_tts_engines::discover_local_tts_engines;
 use crate::audio::speak_state::SpeakState;
-use crate::automation::globals::Globals;
-use crate::automation::queue_health::QueueHealth;
 use crate::data_flows::problem_report::ProblemReport;
 use crate::data_flows::update_flow::{GithubArtifactDownloader, UpdateFlow};
 use crate::data_flows::window_facts::read_window_facts;
@@ -43,6 +41,8 @@ use crate::integrations::twitch_bot_presence::{
     TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
 };
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
+use forge_automation_data::Globals;
+use forge_automation_data::QueueHealth;
 use forge_components::PushToast;
 use forge_components::{ActivePresentation, Presentation};
 use forge_diagnostics::LogTail;
@@ -154,7 +154,7 @@ impl BootEntities {
         let platforms = cx.new(|_| PlatformConnectivity::new());
         mirror_connections_into_home(&platforms, home_stats.clone(), cx);
         let speak = cx.new(|_| SpeakState::new());
-        let queue_health = cx.new(|_| QueueHealth::new());
+        let queue_health = cx.new(|_| QueueHealth::default());
         let event_loss = cx.new(|_| EventLoss::new());
         let awake = cx.new(|_| AwakeState::default());
         let twitch_bot = cx.new(|_| TwitchBotPresence::new());

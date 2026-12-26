@@ -1,6 +1,6 @@
 use super::super::console::{LogTag, push_line};
 use super::{ScriptDocument, ScriptDocumentEvent};
-use crate::automation::script_failure::script_catalog_failure;
+use crate::script_failure::script_catalog_failure;
 use forge_components::tr;
 use forge_script::{format_script, validate_syntax};
 use forge_storage::{ScriptRecord, ScriptRepo};

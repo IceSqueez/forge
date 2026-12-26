@@ -12,6 +12,7 @@ mod load_notice;
 mod locale_fragment;
 mod navigable_list;
 mod navigation;
+mod navigation_guard;
 mod presentation;
 mod repo_failure;
 mod screen_shortcuts;
@@ -62,6 +63,7 @@ pub use navigable_list::{
 pub use navigation::{
     NavRequested, Navigator, Screen, ScreenArgError, SettingsSection, TtsSection,
 };
+pub use navigation_guard::{LeaveTarget, NavigationGuard};
 pub use presentation::{
     ANONYMOUS_DONOR_KEY, LanguageSinks, LocaleState, active_names_language, apply_display_formats,
     apply_language, catalog_language, date_names_language, install_presentation, seed_presentation,

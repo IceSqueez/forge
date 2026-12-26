@@ -693,8 +693,7 @@ async fn shutdown_closes_open_sockets_and_stops_accepting() {
     let fake = start().await;
     let (mut socket, session_id) = connect_to(fake.eventsub_ws_url()).await;
     subscribe(&fake, CHAT, &session_id).await;
-    let socket_url = fake.eventsub_ws_url().to_owned();
-    let api_url = format!("{}/helix/streams", fake.api_base_url());
+    let mut state_held_by_serving_tasks = fake.tap_requests();
 
     timeout(DEADLINE, fake.shutdown())
         .await
@@ -710,8 +709,11 @@ async fn shutdown_closes_open_sockets_and_stops_accepting() {
     })
     .await;
     assert!(ended.is_ok(), "open socket survived shutdown");
-    assert!(tokio_tungstenite::connect_async(socket_url).await.is_err());
-    assert!(reqwest::get(api_url).await.is_err());
+    let released = timeout(DEADLINE, state_held_by_serving_tasks.recv()).await;
+    assert!(
+        matches!(released, Ok(None)),
+        "a serving task outlived shutdown"
+    );
 }
 
 async fn post_whisper(fake: &FakeTwitch, from: &str, to: &str, body: &Value) -> u16 {

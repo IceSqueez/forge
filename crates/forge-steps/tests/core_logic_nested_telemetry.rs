@@ -1,6 +1,5 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
-use common::run_top;
+use crate::common::run_top;
 use forge_test_support::{args_set, case, chain_step, if_cfg, inline, loop_cfg, step, switch_cfg};
 use std::sync::Arc;
 

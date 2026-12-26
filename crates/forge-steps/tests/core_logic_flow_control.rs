@@ -1,7 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-mod common;
-use common::run_top;
-use common::runners::{CancelsItsRunRunner, always_failing_runner};
+use crate::common::run_top;
+use crate::common::runners::{CancelsItsRunRunner, always_failing_runner};
 use forge_events::test_support::NullPublisher;
 use forge_test_support::{args_set, case, chain_step, if_cfg, inline, loop_cfg, step, switch_cfg};
 use forge_test_support::{code_of, detail_of, message_of};

@@ -4,8 +4,7 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-mod common;
-use common::runners::FixedOutcomeRunner;
+use crate::common::runners::FixedOutcomeRunner;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -1,8 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
+use crate::common::runners::GateRunner;
 use forge_events::test_support::CapturingPublisher;
 use forge_storage::DataProvider;
-mod common;
-use common::runners::GateRunner;
 
 use std::collections::HashMap;
 use std::sync::Arc;

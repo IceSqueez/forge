@@ -32,7 +32,7 @@ macro_rules! zone_test {
     ($name:ident, $zone:literal, $body:block) => {
         #[tokio::test]
         async fn $name() {
-            if in_child_zone(stringify!($name), $zone) $body
+            if in_child_zone(concat!("time_step_patterns::", stringify!($name)), $zone) $body
         }
     };
 }

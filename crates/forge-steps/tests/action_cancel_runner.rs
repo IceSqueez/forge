@@ -1,6 +1,5 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod common;
-use common::runners::{CancelsItsRunRunner, GateRunner};
+use crate::common::runners::{CancelsItsRunRunner, GateRunner};
 use forge_events::test_support::NullPublisher;
 
 use std::sync::Arc;

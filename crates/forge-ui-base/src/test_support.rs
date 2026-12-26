@@ -156,6 +156,30 @@ pub fn click_grid(vcx: &mut gpui::VisualTestContext, area: ClickArea) {
     }
 }
 
+pub fn click_until(
+    vcx: &mut gpui::VisualTestContext,
+    area: &ClickArea,
+    mut done: impl FnMut(&mut gpui::VisualTestContext) -> bool,
+) -> bool {
+    let mut y = area.y.start + area.step_y / 2.0;
+    while y < area.y.end {
+        let mut x = area.x.start + area.step_x / 2.0;
+        while x < area.x.end {
+            vcx.simulate_click(
+                gpui::point(gpui::px(x), gpui::px(y)),
+                gpui::Modifiers::none(),
+            );
+            settle_focus(vcx);
+            if done(vcx) {
+                return true;
+            }
+            x += area.step_x;
+        }
+        y += area.step_y;
+    }
+    false
+}
+
 pub struct NavLog {
     screens: Vec<Screen>,
     _sub: gpui::Subscription,

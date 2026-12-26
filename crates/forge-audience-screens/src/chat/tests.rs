@@ -1,11 +1,12 @@
 use forge_types::IntegrationId;
 use std::sync::{Arc, Mutex};
 
-use crate::audience::chat_row::ChatBody;
+use crate::chat_row::ChatBody;
 use forge_bus::EventBus;
 use forge_components::{FORGE_DEFAULT, InputEvent};
 use forge_engine::{ActionCancelRegistry, ActionEngineHandle, spawn_action_engine};
-use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
+use forge_host::integration_catalog::reply_step;
+use forge_platform_core::ViewerStep;
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRegistry, SubActionRunner,
@@ -17,7 +18,7 @@ use forge_storage::MockViewerRepo;
 use forge_storage::MockVoiceAliasRepo;
 use forge_types::EventId;
 use forge_types::PlatformId;
-use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
+use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 use gpui::{App, AppContext as _, Context, Entity, TestAppContext, VisualTestContext};
 use time::OffsetDateTime;
 
@@ -25,10 +26,10 @@ use super::timeline::ChatTimeline;
 use super::viewer_actions::ViewerTarget;
 use super::viewer_count::{StaleViewer, note_refreshed, read_viewers};
 use super::{ChatServices, ChatView, PlatformFilter};
-use crate::app::i18n::install_language;
-use crate::audience::chat_author::AuthorKey;
-use crate::audience::chat_feed::{ChatFeed, ChatMessage};
-use crate::audience::home_stats::HomeStats;
+use crate::chat_author::AuthorKey;
+use crate::chat_feed::{ChatFeed, ChatMessage};
+use crate::home_stats::HomeStats;
+use crate::test_support::install_language;
 use crate::test_support::{
     NullEventLogRepo, StubActions, install_presentation, pump, pump_until, runtime,
     switch_lifecycle,
@@ -58,8 +59,8 @@ fn stored_viewer(platform: PlatformId, viewer_id: &str, last_seen_at: i64) -> Vi
 
 fn line_by(key: &AuthorKey, unix: i64) -> ChatMessage {
     let (author_id, username) = match &key.handle {
-        crate::audience::chat_author::AuthorHandle::ViewerId(id) => (Some(id.clone()), id.clone()),
-        crate::audience::chat_author::AuthorHandle::Name(name) => (None, name.clone()),
+        crate::chat_author::AuthorHandle::ViewerId(id) => (Some(id.clone()), id.clone()),
+        crate::chat_author::AuthorHandle::Name(name) => (None, name.clone()),
     };
     ChatMessage {
         platform: key.platform,
@@ -258,7 +259,7 @@ pub(super) fn new_view(
     voice_aliases: MockVoiceAliasRepo,
     cx: &mut Context<ChatView>,
 ) -> ChatView {
-    let home_stats = cx.new(|_| HomeStats::new());
+    let home_stats = cx.new(|_| HomeStats::default());
     let mut viewers = MockViewerRepo::new();
     viewers.expect_get().returning(|_, _| Ok(None));
     let engine = crate::test_support::stub_action_engine(EventBus::new(
@@ -284,7 +285,7 @@ pub(super) fn new_view(
 
 fn capped_feed(cx: &mut App) -> Entity<ChatFeed> {
     cx.new(|_| {
-        let mut feed = ChatFeed::new();
+        let mut feed = ChatFeed::default();
         feed.set_capacity(CAP);
         feed
     })
@@ -591,15 +592,15 @@ fn switching_off_another_platform_keeps_the_active_filter(cx: &mut TestAppContex
 }
 
 fn drawer_avatar_color(username: &str) -> gpui::Rgba {
-    let activity = crate::audience::chat_feed::AuthorActivity {
+    let activity = crate::chat_feed::AuthorActivity {
         name: username.to_owned().into(),
         message_count: 1,
         last_seq: 0,
         role: None,
         last_received_at: OffsetDateTime::from_unix_timestamp(0).unwrap(),
     };
-    crate::audience::chat_drawer::summary_from_activity(
-        &crate::audience::chat_author::AuthorKey::by_name(PlatformId::Twitch, username),
+    crate::chat_drawer::summary_from_activity(
+        &crate::chat_author::AuthorKey::by_name(PlatformId::Twitch, username),
         &activity,
         1,
         &FORGE_DEFAULT,
@@ -876,6 +877,14 @@ fn the_keyboard_opens_the_user_menu_on_the_drawer_cursor_and_replies_from_it(
 
 type SentConfigs = Arc<Mutex<Vec<SubActionConfig>>>;
 
+fn twitch_reply(parent_message_id: &str, message: &str) -> ViewerStep {
+    reply_step(PlatformId::Twitch, parent_message_id, message).expect("Twitch replies to messages")
+}
+
+fn twitch_reply_kind() -> &'static str {
+    twitch_reply("", "").kind_id
+}
+
 struct RecordingReply {
     sent: SentConfigs,
 }
@@ -885,7 +894,7 @@ impl StepCatalogEntry for RecordingReply {
         SubActionCategory::Util
     }
     fn label(&self) -> &str {
-        sub_action_ids::CHAT_REPLY
+        twitch_reply_kind()
     }
     fn summary(&self) -> &str {
         ""
@@ -901,7 +910,7 @@ impl StepCatalogEntry for RecordingReply {
 #[async_trait::async_trait]
 impl SubActionRunner for RecordingReply {
     fn id(&self) -> &str {
-        sub_action_ids::CHAT_REPLY
+        twitch_reply_kind()
     }
     fn default_config(&self) -> SubActionConfig {
         SubActionConfig::new()
@@ -922,7 +931,7 @@ impl SubActionRunner for RecordingReply {
             .expect("the sent list is not poisoned")
             .push(config.clone());
         (
-            StepTimer::start(ctx, sub_action_ids::CHAT_REPLY).finish(SubActionOutcome::Success),
+            StepTimer::start(ctx, twitch_reply_kind()).finish(SubActionOutcome::Success),
             None,
         )
     }
@@ -987,13 +996,7 @@ fn a_submitted_reply_runs_the_reply_step_with_the_typed_text_and_its_parent(
         vcx.update(|_, cx| !cx.global::<Toasts>().items().is_empty())
     });
 
-    let expected: SubActionConfig = [
-        (config_keys::MESSAGE, "hello there"),
-        (config_keys::PARENT_MESSAGE_ID, "parent-7"),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_owned(), Variant::String(value.to_owned())))
-    .collect();
+    let expected = twitch_reply("parent-7", "hello there").config;
     assert_eq!(
         *sent.lock().expect("the sent list is not poisoned"),
         vec![expected]

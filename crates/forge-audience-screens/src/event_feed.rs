@@ -988,3 +988,574 @@ fn sent_tag(sent_as: Option<&ActingSender>) -> gpui::SharedString {
         None => tr!("event_feed_outcome_sent").into(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use forge_components::{Density, ThemeId, tr_lookup};
+    use forge_events::Event;
+    use forge_storage::{EventLogRepo, Language, StorageError};
+    use gpui::TestAppContext;
+    use tokio::sync::Notify;
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{pump, runtime};
+    use forge_components::Presentation;
+    use forge_components::Toasts;
+    use forge_types::DataOrigin;
+
+    const REPLAY_KEYS: [&str; 4] = [
+        "event_feed_replay_success",
+        "event_feed_replay_not_found",
+        "event_feed_replay_failed",
+        "event_feed_replay_badge",
+    ];
+
+    struct GatedEventLog {
+        asked: Mutex<Vec<EventId>>,
+        gate: Notify,
+    }
+
+    impl GatedEventLog {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                asked: Mutex::new(Vec::new()),
+                gate: Notify::new(),
+            })
+        }
+
+        fn asked(&self) -> Vec<String> {
+            self.asked
+                .lock()
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl EventLogRepo for GatedEventLog {
+        async fn insert_batch(
+            &self,
+            _events: &[std::sync::Arc<Event>],
+        ) -> Result<(), StorageError> {
+            Ok(())
+        }
+
+        async fn get(&self, id: EventId) -> Result<Option<Event>, StorageError> {
+            self.asked.lock().unwrap().push(id);
+            self.gate.notified().await;
+            Ok(None)
+        }
+        async fn recent_since(
+            &self,
+            _: usize,
+            _: Option<EventId>,
+        ) -> Result<Vec<Event>, StorageError> {
+            Ok(Vec::new())
+        }
+
+        async fn events_of_kinds_since(
+            &self,
+            _: &[String],
+            _: time::OffsetDateTime,
+        ) -> Result<Vec<Event>, StorageError> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn item(id: &str) -> EventItem {
+        EventItem {
+            id: id.to_owned().into(),
+            timestamp: time::OffsetDateTime::UNIX_EPOCH,
+            source: EventSource::Core,
+            kind: "core.test".into(),
+            summary: "".into(),
+            caused_by: None,
+            sub_action_count: None,
+            total_ms: None,
+            is_error: false,
+            severity: EventSeverity::Neutral,
+            replay: false,
+            user_login: "".into(),
+            user_platform: "".into(),
+            payload: serde_json::Value::Null,
+            feed_kind: None,
+            categories: Vec::new(),
+            obs_owned: false,
+            data_origin: DataOrigin::Local,
+        }
+    }
+
+    struct Mounted {
+        view: Entity<EventFeedView>,
+        repo: Arc<GatedEventLog>,
+        rt: tokio::runtime::Runtime,
+    }
+
+    fn mount(cx: &mut TestAppContext, ids: &[&str]) -> Mounted {
+        install_language(Language::En);
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            cx.set_global(Toasts::new());
+        });
+        let rt = runtime();
+        let repo = GatedEventLog::new();
+        let bus = {
+            let repo = Arc::clone(&repo);
+            rt.block_on(async move { EventBus::new(repo, forge_bus::EventBusConfig::default()) })
+        };
+        let log = cx.new(|_| {
+            let mut log = EventLog::default();
+            for id in ids {
+                log.push(item(id));
+            }
+            log
+        });
+        let handle = rt.handle().clone();
+        let view = cx.new(|cx| EventFeedView::new(log.clone(), handle, bus, cx));
+        cx.run_until_parked();
+        Mounted { view, repo, rt }
+    }
+
+    fn press_replay(m: &Mounted, cx: &mut TestAppContext) {
+        m.view.update(cx, |view, cx| view.replay(cx));
+        pump(&m.rt);
+        cx.run_until_parked();
+    }
+
+    fn release_and_settle(m: &Mounted, cx: &mut TestAppContext) {
+        m.repo.gate.notify_one();
+        pump(&m.rt);
+        cx.run_until_parked();
+    }
+
+    fn replaying(m: &Mounted, cx: &mut TestAppContext) -> bool {
+        m.view.read_with(cx, |view, _| view.replaying)
+    }
+
+    fn toast_messages(cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|t| t.message.to_string())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn parse_event_id_accepts_only_a_canonical_event_id() {
+        let id = EventId::new();
+        assert_eq!(parse_event_id(&id.to_string()), Some(id));
+        for bad in ["", " ", "not-an-event-id", "01ARZ3NDEKTSV4RRFFQ69G5FA"] {
+            assert!(parse_event_id(bad).is_none(), "accepted {bad:?}");
+        }
+    }
+
+    #[test]
+    fn replay_failure_message_distinguishes_a_missing_event_from_a_storage_error() {
+        install_language(Language::En);
+        let missing = replay_failure_message(&BusError::EventNotFound(EventId::new()));
+        let storage = replay_failure_message(&BusError::Storage(StorageError::Connection {
+            reason: "disk gone".to_owned(),
+        }));
+
+        assert_eq!(missing, tr_lookup("event_feed_replay_not_found", None));
+        assert_ne!(missing, storage);
+        assert!(!storage.contains("disk gone"), "{storage}");
+    }
+
+    #[test]
+    fn replay_messages_exist_in_every_language() {
+        for lang in [Language::En, Language::Uk] {
+            install_language(lang);
+            for key in REPLAY_KEYS {
+                assert_ne!(tr_lookup(key, None), key, "{lang:?} lacks {key}");
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn replay_without_a_selection_acts_on_the_newest_displayed_event(cx: &mut TestAppContext) {
+        let (old, new) = (EventId::new().to_string(), EventId::new().to_string());
+        let m = mount(cx, &[&old, &new]);
+
+        press_replay(&m, cx);
+
+        assert_eq!(m.repo.asked(), vec![new]);
+    }
+
+    #[gpui::test]
+    fn replay_acts_on_the_selected_event_when_one_is_selected(cx: &mut TestAppContext) {
+        let (old, new) = (EventId::new().to_string(), EventId::new().to_string());
+        let m = mount(cx, &[&old, &new]);
+        m.view
+            .update(cx, |view, _| view.selected = Some(old.clone().into()));
+
+        press_replay(&m, cx);
+
+        assert_eq!(m.repo.asked(), vec![old]);
+    }
+
+    #[gpui::test]
+    fn replay_is_inert_while_one_is_in_flight(cx: &mut TestAppContext) {
+        let m = mount(cx, &[&EventId::new().to_string()]);
+
+        press_replay(&m, cx);
+        press_replay(&m, cx);
+
+        assert!(replaying(&m, cx));
+        assert_eq!(m.repo.asked().len(), 1);
+    }
+
+    #[gpui::test]
+    fn replay_flag_clears_after_the_callback_and_allows_another_replay(cx: &mut TestAppContext) {
+        let m = mount(cx, &[&EventId::new().to_string()]);
+
+        press_replay(&m, cx);
+        release_and_settle(&m, cx);
+
+        assert!(!replaying(&m, cx));
+        assert_eq!(
+            toast_messages(cx),
+            vec![tr_lookup("event_feed_replay_not_found", None)]
+        );
+
+        press_replay(&m, cx);
+        assert_eq!(m.repo.asked().len(), 2);
+    }
+
+    #[gpui::test]
+    fn replay_of_an_unparsable_event_id_toasts_without_touching_the_bus(cx: &mut TestAppContext) {
+        let m = mount(cx, &["not-an-event-id"]);
+
+        press_replay(&m, cx);
+
+        assert!(m.repo.asked().is_empty());
+        assert!(!replaying(&m, cx));
+        assert_eq!(
+            toast_messages(cx),
+            vec![tr_lookup("event_feed_replay_not_found", None)]
+        );
+    }
+
+    #[gpui::test]
+    fn replay_with_an_empty_log_does_nothing(cx: &mut TestAppContext) {
+        let m = mount(cx, &[]);
+
+        press_replay(&m, cx);
+
+        assert!(m.repo.asked().is_empty());
+        assert!(!replaying(&m, cx));
+        assert!(toast_messages(cx).is_empty());
+    }
+
+    fn decoded_item(source: EventSource, kind: &str, payload: serde_json::Value) -> EventItem {
+        let event = Event::new(source, kind, payload);
+        EventLog::item_from_event(&event, crate::event_categories::EventClasses::default())
+    }
+
+    #[test]
+    fn a_positive_event_colors_as_success_and_the_same_kind_without_it_does_not() {
+        let p = forge_components::FORGE_DEFAULT;
+        let scene = |severity| {
+            let mut event =
+                Event::new(EventSource::Obs, "obs.scene.changed", serde_json::json!({}));
+            event.severity = severity;
+            EventLog::item_from_event(&event, crate::event_categories::EventClasses::default())
+        };
+
+        assert_eq!(
+            (
+                type_color(&scene(EventSeverity::Positive), &p),
+                type_color(&scene(EventSeverity::Neutral), &p),
+            ),
+            (p.success, p.text_secondary)
+        );
+    }
+
+    #[test]
+    fn a_failed_row_colors_its_kind_as_danger_whatever_the_event() {
+        let p = forge_components::FORGE_DEFAULT;
+        let mut scene = decoded_item(EventSource::Obs, "obs.scene.changed", serde_json::json!({}));
+        scene.is_error = true;
+
+        assert_eq!(type_color(&scene, &p), p.danger);
+    }
+
+    fn send_outcome(kind: &str, payload: serde_json::Value) -> Option<gpui::SharedString> {
+        install_language(Language::En);
+        let item = decoded_item(EventSource::Twitch, kind, payload);
+        EventFeedView::outcome_tag(&item, &EventCausation::default())
+    }
+
+    #[test]
+    fn sent_outcomes_name_the_acting_account_when_the_platform_reported_one() {
+        for kind in ["chat.send", "chat.whisper.sent"] {
+            let tag = send_outcome(
+                kind,
+                serde_json::json!({
+                    "channel": "twitch",
+                    "message": "hi",
+                    "whisper_to_login": "viewer",
+                    "sent_as": { "role": "bot", "login": "forgebot" },
+                }),
+            );
+
+            let plain = tag.map(|tag| tag.replace(crate::test_support::FORMAT_ISOLATES, ""));
+            assert!(
+                plain.as_ref().is_some_and(|tag| tag.contains("@forgebot")),
+                "{kind}: {plain:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sent_outcomes_without_an_acting_account_read_plain_sent() {
+        for (kind, payload) in [
+            (
+                "chat.send",
+                serde_json::json!({ "channel": "twitch", "message": "hi" }),
+            ),
+            (
+                "chat.whisper.sent",
+                serde_json::json!({ "channel": "twitch", "whisper_to_login": "viewer" }),
+            ),
+        ] {
+            assert_eq!(
+                send_outcome(kind, payload.clone()),
+                Some("sent".into()),
+                "{kind} {payload}"
+            );
+        }
+    }
+
+    fn logged(id: &str) -> EventItem {
+        item(id)
+    }
+
+    fn ring_capacity() -> usize {
+        let mut log = EventLog::default();
+        while log.first_seq() == 0 {
+            log.push(logged("filler"));
+        }
+        log.items().len()
+    }
+
+    fn failed(id: &str) -> EventItem {
+        let mut item = item(id);
+        item.is_error = true;
+        item
+    }
+
+    fn log_of(ids: impl IntoIterator<Item = String>) -> EventLog {
+        let mut log = EventLog::default();
+        for id in ids {
+            log.push(logged(&id));
+        }
+        log
+    }
+
+    fn numbered(range: std::ops::Range<usize>) -> impl Iterator<Item = String> {
+        range.map(|n| n.to_string())
+    }
+
+    fn listed(visible: &VecDeque<ListedEvent>) -> Vec<(u64, String)> {
+        visible
+            .iter()
+            .map(|listed| (listed.seq, listed.item.id.to_string()))
+            .collect()
+    }
+
+    fn pairs(entries: &[(u64, &str)]) -> Vec<(u64, String)> {
+        entries
+            .iter()
+            .map(|(seq, id)| (*seq, (*id).to_owned()))
+            .collect()
+    }
+
+    fn extend_all(visible: &mut VecDeque<ListedEvent>, synced_end: u64, log: &EventLog) -> u64 {
+        extend_projection(visible, synced_end, log, EventFilter::All, "")
+    }
+
+    #[test]
+    fn a_sync_appends_only_what_arrived_since_the_last_one() {
+        let mut log = log_of(numbered(0..2));
+        let mut visible = VecDeque::new();
+        let synced = extend_all(&mut visible, 0, &log);
+
+        log.push(logged("2"));
+        let synced = extend_all(&mut visible, synced, &log);
+
+        assert_eq!(
+            (synced, listed(&visible)),
+            (3, pairs(&[(0, "0"), (1, "1"), (2, "2")]))
+        );
+    }
+
+    #[test]
+    fn a_sync_with_nothing_new_changes_nothing() {
+        let log = log_of(numbered(0..2));
+        let mut visible = VecDeque::new();
+        let synced = extend_all(&mut visible, 0, &log);
+
+        let again = extend_all(&mut visible, synced, &log);
+
+        assert_eq!((again, visible.len()), (synced, 2));
+    }
+
+    #[test]
+    fn rows_the_ring_evicted_leave_the_list_from_the_front() {
+        let capacity = ring_capacity();
+        let mut log = log_of(numbered(0..capacity));
+        let mut visible = VecDeque::new();
+        let synced = extend_all(&mut visible, 0, &log);
+
+        log.push(logged("newest"));
+        extend_all(&mut visible, synced, &log);
+
+        assert_eq!(
+            (
+                visible.len(),
+                visible.front().map(|listed| listed.seq),
+                visible.back().map(|listed| listed.item.id.to_string()),
+            ),
+            (capacity, Some(1), Some("newest".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_burst_longer_than_the_ring_between_syncs_lists_the_whole_ring_once() {
+        let capacity = ring_capacity();
+        let mut log = log_of(numbered(0..2));
+        let mut visible = VecDeque::new();
+        let synced = extend_all(&mut visible, 0, &log);
+
+        for id in numbered(2..capacity + 10) {
+            log.push(logged(&id));
+        }
+        let synced = extend_all(&mut visible, synced, &log);
+
+        let expected: Vec<u64> = (log.first_seq()..log.end_seq()).collect();
+        assert_eq!(
+            (
+                visible.iter().map(|listed| listed.seq).collect::<Vec<_>>(),
+                synced,
+            ),
+            (expected, (capacity + 10) as u64)
+        );
+    }
+
+    #[test]
+    fn a_window_ending_exactly_at_the_oldest_row_skips_nothing() {
+        let capacity = ring_capacity();
+        let mut log = log_of(numbered(0..capacity));
+        let mut visible = VecDeque::new();
+        let synced = extend_all(&mut visible, 0, &log);
+
+        for id in numbered(capacity..2 * capacity) {
+            log.push(logged(&id));
+        }
+        assert_eq!(synced, log.first_seq());
+        extend_all(&mut visible, synced, &log);
+
+        assert_eq!(
+            (
+                visible.len(),
+                visible.front().map(|listed| listed.seq),
+                visible.back().map(|listed| listed.seq),
+            ),
+            (capacity, Some(synced), Some(log.end_seq() - 1))
+        );
+    }
+
+    #[test]
+    fn a_cleared_log_empties_the_list_and_later_rows_append_after_the_cleared_range() {
+        let mut log = log_of(numbered(0..3));
+        let mut visible = VecDeque::new();
+        let synced = extend_all(&mut visible, 0, &log);
+
+        log.clear();
+        let synced = extend_all(&mut visible, synced, &log);
+        let emptied = visible.is_empty();
+        log.push(logged("after"));
+        extend_all(&mut visible, synced, &log);
+
+        assert_eq!((emptied, listed(&visible)), (true, pairs(&[(3, "after")])));
+    }
+
+    #[test]
+    fn rows_the_filter_rejects_are_skipped_yet_never_rescanned() {
+        let mut log = EventLog::default();
+        log.push(logged("plain"));
+        log.push(failed("broken"));
+        let mut visible = VecDeque::new();
+        let synced = extend_projection(&mut visible, 0, &log, EventFilter::Errors, "");
+
+        log.push(logged("plain-2"));
+        log.push(failed("broken-2"));
+        let synced = extend_projection(&mut visible, synced, &log, EventFilter::Errors, "");
+
+        assert_eq!(
+            (synced, listed(&visible)),
+            (4, pairs(&[(1, "broken"), (3, "broken-2")]))
+        );
+    }
+
+    #[test]
+    fn a_new_row_must_also_match_the_search_query_to_be_listed() {
+        let mut log = EventLog::default();
+        let mut greeting = logged("wanted");
+        greeting.summary = "Hello there".into();
+        let mut other = logged("other");
+        other.summary = "bye".into();
+        log.push(greeting);
+        log.push(other);
+        let mut visible = VecDeque::new();
+
+        extend_projection(&mut visible, 0, &log, EventFilter::All, "hello");
+
+        assert_eq!(listed(&visible), pairs(&[(0, "wanted")]));
+    }
+
+    fn shown_ids(view: &Entity<EventFeedView>, cx: &mut TestAppContext) -> Vec<String> {
+        view.read_with(cx, |view, _| {
+            view.visible
+                .iter()
+                .map(|listed| listed.item.id.to_string())
+                .collect()
+        })
+    }
+
+    #[gpui::test]
+    fn changing_the_filter_relists_the_rows_it_hid_before(cx: &mut TestAppContext) {
+        let mounted = mount(cx, &["plain"]);
+        let log = mounted.view.read_with(cx, |view, _| view.log.clone());
+        log.update(cx, |log, cx| {
+            log.push(failed("broken"));
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        mounted
+            .view
+            .update(cx, |view, cx| view.set_filter(EventFilter::Errors, cx));
+        let errors_only = shown_ids(&mounted.view, cx);
+        mounted
+            .view
+            .update(cx, |view, cx| view.set_filter(EventFilter::All, cx));
+        let everything = shown_ids(&mounted.view, cx);
+
+        assert_eq!(
+            (errors_only, everything),
+            (
+                vec!["broken".to_owned()],
+                vec!["plain".to_owned(), "broken".to_owned()]
+            )
+        );
+    }
+}

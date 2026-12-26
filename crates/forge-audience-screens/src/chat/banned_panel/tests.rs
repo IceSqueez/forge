@@ -28,15 +28,15 @@ use super::{
     BAN_RELIST_DEBOUNCE, BanGroup, BanRow, BannedPanel, BannedPanelEvent, GroupStatus, ListResult,
     UNBAN_RELIST_SUPPRESSION, UnbanState, list_pages,
 };
-use crate::app::i18n::{install_language, message_in};
-use crate::audience::chat::restrictions::{ListingTicket, ViewerRestrictions};
-use crate::audience::chat::tests::chat_states;
-use crate::audience::chat_author::AuthorKey;
-use crate::audience::chat_feed::ChatFeed;
+use crate::chat::restrictions::{ListingTicket, ViewerRestrictions};
+use crate::chat::tests::chat_states;
+use crate::chat_author::AuthorKey;
+use crate::chat_feed::ChatFeed;
 use crate::test_support::{
     ClickArea, NullEventLogRepo, StubActions, click_outside_the_list, click_until, open_under_root,
     runtime, switch_lifecycle,
 };
+use crate::test_support::{install_language, message_in};
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
 use forge_integration_lifecycle::LifecycleState;
 use forge_integration_presence::IntegrationLifecycle;
@@ -1809,7 +1809,7 @@ impl Ticketed {
         twitch: &Arc<FakeBans>,
     ) -> Self {
         let _enter = rt.enter();
-        let feed = cx.new(|_| ChatFeed::new());
+        let feed = cx.new(|_| ChatFeed::default());
         let clock: Arc<dyn forge_types::WallClock> = Arc::new(FixedClock(
             time::OffsetDateTime::from_unix_timestamp(1_800_000_000).expect("valid instant"),
         ));

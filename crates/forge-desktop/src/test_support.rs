@@ -3,25 +3,22 @@ mod setup_transfer;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use forge_registry::TriggerRegistry;
 use forge_storage::DataProvider;
 use forge_types::{ActionId, EventId};
 
-pub(crate) use forge_audio_screens::test_support::alias_shape;
 pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
 pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
     NeutralOverlaySamples, NoOverlayPages, ReadFault, RecordingSink, SETTINGS_READ_FAILED,
     SETTINGS_WRITE_FAILED, SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend,
     alive_tasks, default_twitch_bot, held_queue_scheduler, idle_supervisor, overlay_definition,
-    overlay_named, paused_runtime, pump, pump_until, runtime, sandboxed_provider,
-    spawn_speak_queue, stopped_handle, stub_action_engine, stub_catalog, test_backend,
-    test_backend_with_actions_and_triggers, wait_until_worker_drains_to, within_hang_guard,
-    worker_runtime, writes_to,
+    overlay_named, paused_runtime, pump, pump_until, runtime, sandboxed_provider, stopped_handle,
+    stub_action_engine, test_backend, test_backend_with_actions_and_triggers,
+    wait_until_worker_drains_to, within_hang_guard, worker_runtime, writes_to,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
 pub(crate) use forge_integration_presence::test_support::{
-    FakeCollections, hub_crumb_targets, owned_reward, switch_lifecycle,
+    FakeCollections, hub_crumb_targets, owned_reward,
 };
 pub(crate) use forge_registry::{
     Declares, StubTrigger, owned_sub_actions, owned_triggers, trigger_registry,
@@ -31,9 +28,9 @@ pub(crate) use forge_storage::test_support::{
 };
 pub(crate) use forge_test_support::{action_running, toggled_step};
 pub(crate) use forge_ui_base::test_support::{
-    ClickArea, FORMAT_ISOLATES, click_grid, click_outside_the_list, click_selector, error_toasts,
-    install_presentation, nav_log, open_under_root, quiet_bus, settle_focus,
-    settle_paused_runtime_work, settle_runtime_work, settle_until, settle_until_tasks_drain_to,
+    ClickArea, FORMAT_ISOLATES, click_grid, click_selector, error_toasts, install_presentation,
+    nav_log, open_under_root, quiet_bus, settle_paused_runtime_work, settle_runtime_work,
+    settle_until, settle_until_tasks_drain_to,
 };
 
 pub(crate) fn shown_in_english<F>(failure: F) -> String
@@ -72,14 +69,6 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
 
 pub(crate) const STORAGE_KEY: [u8; 32] = [0x11; 32];
 
-pub(crate) fn platform_event_catalog() -> crate::audience::event_categories::EventCategories {
-    let mut registry = TriggerRegistry::new();
-    forge_platform_twitch::register_twitch_triggers(&mut registry).unwrap();
-    forge_platform_kick::register_kick_triggers(&mut registry).unwrap();
-    forge_platform_youtube::register_youtube_triggers(&mut registry).unwrap();
-    crate::audience::event_categories::EventCategories::from_registry(&registry)
-}
-
 pub(crate) use forge_storage_sqlite::test_support::{Sandboxed, sandboxed_backend_at};
 
 pub(crate) fn sandboxed_over(provider: Arc<dyn DataProvider>) -> Sandboxed<Arc<dyn DataProvider>> {
@@ -106,30 +95,6 @@ pub(crate) fn hold_one_dispatch(
         })
         .expect("the scheduler is running");
     pump(rt);
-}
-
-pub(crate) fn click_until(
-    vcx: &mut gpui::VisualTestContext,
-    area: &ClickArea,
-    mut done: impl FnMut(&mut gpui::VisualTestContext) -> bool,
-) -> bool {
-    let mut y = area.y.start + area.step_y / 2.0;
-    while y < area.y.end {
-        let mut x = area.x.start + area.step_x / 2.0;
-        while x < area.x.end {
-            vcx.simulate_click(
-                gpui::point(gpui::px(x), gpui::px(y)),
-                gpui::Modifiers::none(),
-            );
-            settle_focus(vcx);
-            if done(vcx) {
-                return true;
-            }
-            x += area.step_x;
-        }
-        y += area.step_y;
-    }
-    false
 }
 
 #[gpui::test]

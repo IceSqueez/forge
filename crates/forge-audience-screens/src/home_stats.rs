@@ -340,3 +340,457 @@ impl HomeStats {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_events::TypedEvent;
+
+    use super::*;
+
+    fn stats_with(connections: Vec<(IntegrationId, bool)>) -> HomeStats {
+        HomeStats {
+            connections,
+            ..HomeStats::default()
+        }
+    }
+
+    #[test]
+    fn the_tally_counts_only_enabled_integrations() {
+        let stats = stats_with(vec![
+            (PlatformId::Twitch.integration_id(), true),
+            (PlatformId::Kick.integration_id(), false),
+            (IntegrationId::from_static("obs"), true),
+            (IntegrationId::from_static("vtube"), false),
+        ]);
+
+        let tally = stats.enabled_connections(|integ| *integ != IntegrationId::from_static("obs"));
+
+        assert_eq!(
+            tally,
+            ConnectionsTally {
+                connections: vec![
+                    (PlatformId::Twitch.integration_id(), true),
+                    (PlatformId::Kick.integration_id(), false),
+                    (IntegrationId::from_static("vtube"), false),
+                ],
+                connected: 1,
+                total: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn set_connections_reports_a_change_only_when_the_slice_differs() {
+        let mut stats = stats_with(vec![
+            (PlatformId::Twitch.integration_id(), false),
+            (IntegrationId::from_static("obs"), false),
+        ]);
+        let live = [
+            (PlatformId::Twitch.integration_id(), false),
+            (IntegrationId::from_static("obs"), true),
+        ];
+
+        let unchanged = stats.set_connections(&[
+            (PlatformId::Twitch.integration_id(), false),
+            (IntegrationId::from_static("obs"), false),
+        ]);
+        let changed = stats.set_connections(&live);
+        let repeated = stats.set_connections(&live);
+
+        assert_eq!((unchanged, changed, repeated), (false, true, false));
+    }
+
+    #[test]
+    fn set_connections_feeds_the_enabled_tally() {
+        let mut stats = stats_with(vec![
+            (PlatformId::Twitch.integration_id(), false),
+            (IntegrationId::from_static("obs"), false),
+        ]);
+
+        stats.set_connections(&[
+            (PlatformId::Twitch.integration_id(), true),
+            (IntegrationId::from_static("obs"), false),
+        ]);
+
+        let tally = stats.enabled_connections(|_| true);
+        assert_eq!((tally.connected, tally.total), (1, 2));
+    }
+
+    #[test]
+    fn the_tally_warns_only_while_an_enabled_integration_is_down() {
+        for (connections, warn, case) in [
+            (
+                vec![
+                    (PlatformId::Twitch.integration_id(), true),
+                    (IntegrationId::from_static("obs"), false),
+                ],
+                true,
+                "one enabled integration down",
+            ),
+            (
+                vec![
+                    (PlatformId::Twitch.integration_id(), true),
+                    (IntegrationId::from_static("obs"), true),
+                ],
+                false,
+                "every enabled integration connected",
+            ),
+            (Vec::new(), false, "nothing enabled"),
+        ] {
+            let tally = stats_with(connections).enabled_connections(|_| true);
+
+            assert_eq!(tally.warn(), warn, "{case}");
+        }
+    }
+
+    const NOW: i64 = 1_000;
+    const WINDOW: usize = THROUGHPUT_WINDOW_SECS as usize;
+
+    fn window_of(seconds: &[i64]) -> ThroughputWindow {
+        let mut window = ThroughputWindow::default();
+        for second in seconds {
+            window.record(*second);
+        }
+        window
+    }
+
+    fn live(dropped_frames: u64, total_frames: u64) -> StreamHealthReading {
+        StreamHealthReading {
+            stream_active: true,
+            stream_duration: None,
+            bitrate_kbps: None,
+            dropped_frames,
+            total_frames,
+            fps: 0.0,
+            cpu_percent: 0.0,
+        }
+    }
+
+    #[test]
+    fn out_of_order_events_land_in_the_second_they_happened() {
+        let window = window_of(&[NOW - 2, NOW, NOW - 1, NOW - 1, NOW - 2, NOW - 2]);
+
+        assert_eq!(window.samples(NOW)[WINDOW - 3..], [3.0, 2.0, 1.0]);
+    }
+
+    #[test]
+    fn the_window_keeps_fifty_nine_seconds_behind_the_newest_event_and_prunes_older() {
+        let at_the_edge = window_of(&[NOW - 59, NOW]);
+        let past_the_edge = window_of(&[NOW - 60, NOW]);
+        let arriving_too_late = window_of(&[NOW, NOW - 60]);
+
+        assert_eq!(at_the_edge.seconds.front().copied(), Some((NOW - 59, 1)));
+        assert_eq!(past_the_edge.seconds.front().copied(), Some((NOW, 1)));
+        assert_eq!(arriving_too_late.seconds.len(), 1);
+    }
+
+    #[test]
+    fn samples_cover_sixty_seconds_ending_at_now() {
+        let samples = window_of(&[NOW - 59, NOW]).samples(NOW);
+
+        assert_eq!(samples.len(), WINDOW);
+        assert_eq!(
+            (samples[0], samples[WINDOW - 1], samples.iter().sum::<f32>()),
+            (1.0, 1.0, 2.0)
+        );
+    }
+
+    #[test]
+    fn samples_leave_out_seconds_outside_the_sixty_ending_at_now() {
+        let too_old = window_of(&[NOW - 60, NOW - 1]).samples(NOW);
+        let still_ahead = window_of(&[NOW, NOW + 1]).samples(NOW);
+
+        assert_eq!(too_old.iter().sum::<f32>(), 1.0);
+        assert_eq!(still_ahead.iter().sum::<f32>(), 1.0);
+    }
+
+    #[test]
+    fn an_empty_window_still_yields_sixty_zero_samples() {
+        assert_eq!(ThroughputWindow::default().samples(NOW), vec![0.0; WINDOW]);
+    }
+
+    #[test]
+    fn a_live_stream_reports_every_reading_with_its_units() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let stats = StreamHealthReading {
+            stream_active: true,
+            stream_duration: Some(std::time::Duration::from_secs(3_725)),
+            bitrate_kbps: Some(600),
+            dropped_frames: 5,
+            total_frames: 1_000,
+            fps: 59.94,
+            cpu_percent: 12.5,
+        };
+
+        let mut health = ObsHealth::from_stats(stats, vec![1.0]);
+        health.live_for = health
+            .live_for
+            .map(|live_for| live_for.replace(crate::test_support::FORMAT_ISOLATES, ""));
+
+        assert_eq!(
+            health,
+            ObsHealth {
+                live_for: Some("LIVE 1h 2m".to_owned()),
+                bitrate: "600".to_owned(),
+                bitrate_known: true,
+                dropped: "5".to_owned(),
+                dropped_pct: Some("0.50%".to_owned()),
+                dropped_ok: true,
+                fps: "59.9".to_owned(),
+                cpu: "12.5".to_owned(),
+                throughput: vec![1.0],
+            }
+        );
+    }
+
+    #[test]
+    fn a_stream_that_is_not_live_hides_its_stream_readings_and_keeps_the_app_ones() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let stats = StreamHealthReading {
+            stream_active: false,
+            stream_duration: None,
+            bitrate_kbps: None,
+            dropped_frames: 90,
+            total_frames: 100,
+            fps: 30.0,
+            cpu_percent: 2.0,
+        };
+
+        assert_eq!(
+            ObsHealth::from_stats(stats, Vec::new()),
+            ObsHealth {
+                live_for: None,
+                bitrate: "-".to_owned(),
+                bitrate_known: false,
+                dropped: "-".to_owned(),
+                dropped_pct: None,
+                dropped_ok: true,
+                fps: "30.0".to_owned(),
+                cpu: "2.0".to_owned(),
+                throughput: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_dropped_share_stops_being_healthy_at_one_percent() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        for (dropped, healthy) in [(99, true), (100, false), (101, false)] {
+            let health = ObsHealth::from_stats(live(dropped, 10_000), Vec::new());
+
+            assert_eq!(health.dropped_ok, healthy, "{dropped} of 10000");
+        }
+    }
+
+    #[test]
+    fn a_live_stream_with_no_frames_yet_has_no_dropped_share() {
+        crate::test_support::install_language(forge_storage::Language::En);
+
+        let health = ObsHealth::from_stats(live(0, 0), Vec::new());
+
+        assert_eq!((health.dropped_pct, health.dropped_ok), (None, true));
+    }
+
+    #[test]
+    fn losing_the_stats_clears_the_health_card() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let mut stats = HomeStats::default();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        stats.set_obs_stats(Some(live(0, 0)), now);
+        assert!(stats.obs_health.is_some());
+
+        stats.set_obs_stats(None, now);
+
+        assert_eq!(stats.obs_health, None);
+    }
+
+    #[test]
+    fn the_health_card_carries_the_recent_throughput() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let mut stats = HomeStats::default();
+        let now = OffsetDateTime::UNIX_EPOCH + time::Duration::seconds(NOW);
+        stats.throughput.record(NOW);
+
+        stats.set_obs_stats(Some(live(0, 0)), now);
+
+        let throughput = stats.obs_health.map(|health| health.throughput);
+        assert_eq!(
+            throughput.and_then(|samples| samples.last().copied()),
+            Some(1.0)
+        );
+    }
+
+    fn notable(name: &str) -> Event {
+        Event::new(EventSource::Twitch, name, serde_json::json!({}))
+    }
+
+    fn names(stats: &HomeStats, limit: usize) -> Vec<String> {
+        stats
+            .recent(limit)
+            .into_iter()
+            .map(|event| event.name.to_string())
+            .collect()
+    }
+
+    fn dashboard(actions_count: usize) -> DashboardStats {
+        DashboardStats {
+            actions_count,
+            commands_count: 2,
+            triggers_fired: 3,
+            globals_count: 4,
+        }
+    }
+
+    fn action_done() -> forge_events::ActionDone {
+        forge_events::ActionDone {
+            action_id: forge_types::ActionId::new(),
+            action_name: "Shoutout".to_owned(),
+            outcome: forge_events::RunOutcome::Success,
+            total_ms: 12,
+            manual_test: false,
+            reason: None,
+            reason_text: None,
+        }
+    }
+
+    #[test]
+    fn run_bookkeeping_never_reaches_the_feed_and_run_results_do() {
+        use forge_events::{ActionStarted, GlobalSet, ScriptStarted, SubActionRun, TimerTick};
+
+        let mut stats = HomeStats::default();
+        let bookkeeping = [
+            ActionStarted {
+                action_id: forge_types::ActionId::new(),
+                action_name: "Shoutout".to_owned(),
+                sub_action_count: 1,
+            }
+            .into_event(EventSource::Core, None),
+            SubActionRun {
+                step_index: 0,
+                kind: "chat.send".to_owned(),
+            }
+            .into_event(EventSource::Core, None),
+            ScriptStarted {
+                script_id: None,
+                script_name: Some("greet".to_owned()),
+                is_inline: true,
+            }
+            .into_event(EventSource::Rhai, None),
+            Event::new(EventSource::Core, GlobalSet::KIND, serde_json::json!({})),
+        ];
+        let results = [
+            action_done().into_event(EventSource::Core, None),
+            TimerTick {
+                instance_id: forge_types::TriggerInstanceId::new(),
+                interval_minutes: 5,
+                message_count: 0,
+            }
+            .into_event(EventSource::Timer, None),
+            notable("shown"),
+        ];
+
+        let recorded: Vec<bool> = bookkeeping
+            .iter()
+            .chain(&results)
+            .map(|event| stats.record_event(event))
+            .collect();
+
+        assert_eq!(
+            recorded,
+            [false, false, false, false, true, true, true],
+            "{:?}",
+            names(&stats, RECENT_CAP)
+        );
+    }
+
+    #[test]
+    fn only_a_readable_finished_action_counts_a_fired_trigger() {
+        let mut stats = HomeStats::default();
+        stats.set_stats(dashboard(1));
+
+        stats.record_event(&action_done().into_event(EventSource::Core, None));
+        stats.record_event(&Event::new(
+            EventSource::Core,
+            forge_events::ActionDone::KIND,
+            serde_json::json!({}),
+        ));
+
+        assert_eq!(stats.triggers_fired, Some(4));
+    }
+
+    #[test]
+    fn the_feed_is_newest_first_and_the_event_past_the_cap_evicts_the_oldest() {
+        let mut stats = HomeStats::default();
+        for i in 0..=RECENT_CAP {
+            stats.record_event(&notable(&format!("event-{i}")));
+        }
+
+        let feed = names(&stats, RECENT_CAP + 1);
+
+        assert_eq!(feed.len(), RECENT_CAP);
+        assert_eq!(feed.first().unwrap(), &format!("event-{RECENT_CAP}"));
+        assert_eq!(feed.last().unwrap(), "event-1");
+        assert_eq!(names(&stats, 1), [format!("event-{RECENT_CAP}")]);
+    }
+
+    #[test]
+    fn forgetting_a_platform_drops_its_and_unattributed_recent_events_only() {
+        let mut stats = HomeStats::default();
+        for event in [
+            notable("twitch"),
+            Event::new(EventSource::Kick, "kick", serde_json::json!({})),
+            Event::new(EventSource::Core, "local", serde_json::json!({})),
+            Event::child_of(
+                EventSource::Core,
+                "unattributed",
+                serde_json::json!({}),
+                forge_types::EventId::new(),
+            ),
+        ] {
+            stats.record_event(&event);
+        }
+
+        let changed = stats.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, names(&stats, RECENT_CAP)),
+            (true, vec!["local".to_owned(), "kick".to_owned()])
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_with_no_recent_event_reports_no_change() {
+        let mut stats = HomeStats::default();
+        stats.record_event(&Event::new(
+            EventSource::Core,
+            "local",
+            serde_json::json!({}),
+        ));
+
+        assert!(!stats.forget_platform(PlatformId::Twitch));
+    }
+
+    #[test]
+    fn set_stats_reports_a_change_only_when_a_value_differs() {
+        let mut stats = HomeStats::default();
+
+        assert!(stats.set_stats(dashboard(1)), "first reading");
+        assert!(!stats.set_stats(dashboard(1)), "same reading");
+        assert!(stats.set_stats(dashboard(2)), "new reading");
+    }
+
+    #[test]
+    fn set_live_viewers_reports_a_change_only_when_the_count_differs() {
+        let mut stats = HomeStats::default();
+
+        for (count, changed, case) in [
+            (LiveViewerCount::Empty, false, "still unknown"),
+            (LiveViewerCount::Reporting(5), true, "first count"),
+            (LiveViewerCount::Reporting(5), false, "same count"),
+            (LiveViewerCount::Reporting(6), true, "new count"),
+            (LiveViewerCount::Empty, true, "reporting ended"),
+        ] {
+            assert_eq!(stats.set_live_viewers(count), changed, "{case}");
+        }
+    }
+}

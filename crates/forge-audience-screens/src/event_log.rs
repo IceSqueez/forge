@@ -327,3 +327,568 @@ impl EventLog {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_events::{
+        ActingSender, ActionDone, ActionStarted, ChatSendFailed, ChatSent, CommandMatched,
+        QuickActionDone, RunOutcome, ScriptLogLevel, ScriptLogged, SenderRole, SubActionDone,
+        SubActionRun, TimerTick, TypedEvent,
+    };
+    use forge_host::test_support::twitch_sender_fallback_warning;
+    use forge_storage::Language;
+    use forge_types::{ActionId, EventId, TriggerInstanceId};
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::platform_event_catalog;
+
+    const TWITCH_CHAT: &str =
+        include_str!("../../forge-platform-twitch/tests/fixtures/published_chat_message.json");
+    const YOUTUBE_CHAT: &str =
+        include_str!("../../forge-platform-youtube/tests/fixtures/published_chat_message.json");
+    const KICK_CHAT: &str =
+        include_str!("../../forge-platform-kick/tests/fixtures/published_chat_message.json");
+
+    fn published_event(fixture: &str) -> Event {
+        let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        Event::new(
+            serde_json::from_value(fixture["source"].clone()).unwrap(),
+            fixture["kind"].as_str().unwrap(),
+            fixture["payload"].clone(),
+        )
+    }
+
+    fn item(event: &Event) -> EventItem {
+        EventLog::item_from_event(event, platform_event_catalog().of(event))
+    }
+
+    fn summary(event: &Event) -> String {
+        let role = platform_event_catalog().role_of(event);
+        EventLog::summarize(event, FeedKind::of(event, role).as_ref())
+    }
+
+    fn action_done(outcome: RunOutcome) -> Event {
+        ActionDone {
+            action_id: ActionId::new(),
+            action_name: "Shoutout".to_owned(),
+            outcome,
+            total_ms: 40,
+            manual_test: false,
+            reason: None,
+            reason_text: None,
+        }
+        .into_event(EventSource::Core, None)
+    }
+
+    fn sub_action_done(outcome: RunOutcome) -> Event {
+        SubActionDone {
+            step_index: 0,
+            kind: "chat.send".to_owned(),
+            outcome,
+            duration_ms: 2,
+            message: None,
+            message_text: None,
+            integration: None,
+        }
+        .into_event(EventSource::Core, None)
+    }
+
+    fn quick_action_done(outcome: RunOutcome) -> Event {
+        QuickActionDone {
+            kind: "obs.scene".to_owned(),
+            outcome,
+            label: "Go live".to_owned(),
+            builtin_id: "obs".to_owned(),
+        }
+        .into_event(EventSource::Obs, None)
+    }
+
+    fn script_log(level: ScriptLogLevel) -> Event {
+        ScriptLogged {
+            level,
+            message: "tick".to_owned(),
+            script_id: None,
+        }
+        .into_event(EventSource::Rhai, None)
+    }
+
+    #[test]
+    fn chat_summary_shows_author_and_text_of_each_platforms_published_message() {
+        for (fixture, expected) in [
+            (TWITCH_CHAT, "Viewer32: Hi chat @streamer Kappa"),
+            (YOUTUBE_CHAT, "Глядач Ютубу: привіт з ютубу"),
+            (KICK_CHAT, "kick-viewer: gg kick chat"),
+        ] {
+            let event = published_event(fixture);
+            assert_eq!(summary(&event), expected, "kind={}", event.kind);
+        }
+    }
+
+    #[test]
+    fn chat_summary_is_empty_when_the_chat_envelope_is_missing_or_unreadable() {
+        for envelope in [None, Some(serde_json::json!("not an envelope"))] {
+            let mut event = published_event(TWITCH_CHAT);
+            let payload = event.payload.as_object_mut().unwrap();
+            payload.remove(ChatPayload::KEY);
+            if let Some(envelope) = &envelope {
+                payload.insert(ChatPayload::KEY.to_owned(), envelope.clone());
+            }
+            assert_eq!(summary(&event), "", "envelope={envelope:?}");
+        }
+    }
+
+    #[test]
+    fn timer_summary_reads_the_tick_interval_in_minutes() {
+        install_language(Language::En);
+        let tick = TimerTick {
+            instance_id: TriggerInstanceId::new(),
+            interval_minutes: 15,
+            message_count: 3,
+        }
+        .into_event(EventSource::Timer, None);
+
+        let text = summary(&tick).replace(crate::test_support::FORMAT_ISOLATES, "");
+
+        assert_eq!(text, "every 15 min");
+    }
+
+    #[test]
+    fn action_done_summary_is_the_wire_outcome_word() {
+        for (outcome, expected) in [
+            (RunOutcome::Success, "success"),
+            (RunOutcome::Failed, "failed"),
+            (RunOutcome::Skipped, "skipped"),
+        ] {
+            assert_eq!(summary(&action_done(outcome)), expected);
+        }
+    }
+
+    #[test]
+    fn acting_user_is_the_chat_author_on_the_platform_that_published_the_message() {
+        for (fixture, author, platform) in [
+            (TWITCH_CHAT, "Viewer32", "twitch"),
+            (YOUTUBE_CHAT, "Глядач Ютубу", "youtube"),
+            (KICK_CHAT, "kick-viewer", "kick"),
+        ] {
+            let event = published_event(fixture);
+            let item = item(&event);
+            assert_eq!(
+                (item.user_login.as_ref(), item.user_platform.as_ref()),
+                (author, platform),
+                "kind={}",
+                event.kind
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_is_marked_replay_exactly_when_its_event_is() {
+        for replay in [false, true] {
+            let mut event = published_event(TWITCH_CHAT);
+            event.replay = replay;
+
+            assert_eq!(item(&event).replay, replay);
+        }
+    }
+
+    #[test]
+    fn exported_items_keep_the_event_instant_as_iso_utc() {
+        let mut event = published_event(TWITCH_CHAT);
+        event.timestamp = time::OffsetDateTime::from_unix_timestamp(1_773_617_400).unwrap()
+            + time::Duration::milliseconds(90);
+
+        let exported = serde_json::to_value(item(&event)).unwrap();
+
+        assert_eq!(exported["timestamp"], "2026-03-15T23:30:00.09Z");
+    }
+
+    #[test]
+    fn failed_run_outcomes_and_error_level_script_logs_render_as_failures() {
+        for (name, event, failure) in [
+            ("action failed", action_done(RunOutcome::Failed), true),
+            ("action success", action_done(RunOutcome::Success), false),
+            ("step failed", sub_action_done(RunOutcome::Failed), true),
+            ("step skipped", sub_action_done(RunOutcome::Skipped), false),
+            ("quick failed", quick_action_done(RunOutcome::Failed), true),
+            (
+                "quick success",
+                quick_action_done(RunOutcome::Success),
+                false,
+            ),
+            ("script error", script_log(ScriptLogLevel::Error), true),
+            ("script warn", script_log(ScriptLogLevel::Warn), false),
+        ] {
+            assert_eq!(item(&event).is_error, failure, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_row_is_an_error_or_a_warning_exactly_as_its_event_severity_says() {
+        for (severity, error, warning) in [
+            (EventSeverity::Failure, true, false),
+            (EventSeverity::Warning, false, true),
+            (EventSeverity::Positive, false, false),
+            (EventSeverity::Neutral, false, false),
+        ] {
+            let mut event = Event::new(EventSource::Core, "core.anything", serde_json::json!({}));
+            event.severity = severity;
+            let row = item(&event);
+
+            assert_eq!(
+                (row.is_error, row.is_warning()),
+                (error, warning),
+                "{severity:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_kind_naming_a_failure_is_not_an_error_without_a_typed_failure() {
+        let event = Event::new(
+            EventSource::Kick,
+            "kick.subscription.renewal_failed",
+            serde_json::json!({}),
+        );
+
+        assert!(!item(&event).is_error);
+    }
+
+    #[test]
+    fn a_sender_fallback_row_is_a_warning_unless_it_is_also_an_error() {
+        let fallback = twitch_sender_fallback_warning("chat.send", "bot is not connected");
+        let mut failed = item(&fallback);
+        failed.is_error = true;
+
+        assert_eq!(
+            (item(&fallback).is_warning(), failed.is_warning()),
+            (true, false)
+        );
+    }
+
+    fn twitch(kind: &str) -> Event {
+        Event::new(EventSource::Twitch, kind, serde_json::json!({}))
+    }
+
+    fn mixed_feed() -> Vec<(&'static str, Event)> {
+        vec![
+            ("sub", twitch("twitch.channel.subscribe")),
+            ("follow", twitch("twitch.channel.follow")),
+            ("cheer", twitch("twitch.channel.cheer")),
+            ("raid", twitch("twitch.channel.raid")),
+            ("chat", published_event(KICK_CHAT)),
+            (
+                "sent",
+                ChatSent {
+                    channel: "twitch".to_owned(),
+                    message: "hi".to_owned(),
+                    reply_to_message_id: None,
+                    sent_as: Some(ActingSender {
+                        role: SenderRole::Bot,
+                        login: "forgebot".to_owned(),
+                    }),
+                    message_id: None,
+                }
+                .into_event(EventSource::Twitch, None),
+            ),
+            (
+                "send_failed",
+                ChatSendFailed {
+                    channel: "kick".to_owned(),
+                    error: "rate limited".to_owned(),
+                    delivery: forge_events::FailedDelivery::NotDelivered,
+                }
+                .into_event(EventSource::Kick, None),
+            ),
+            (
+                "step",
+                SubActionRun {
+                    step_index: 0,
+                    kind: "subscription.check".to_owned(),
+                }
+                .into_event(EventSource::Core, None),
+            ),
+            ("action_failed", action_done(RunOutcome::Failed)),
+            ("script_error", script_log(ScriptLogLevel::Error)),
+            ("action_ok", action_done(RunOutcome::Success)),
+        ]
+    }
+
+    #[test]
+    fn each_feed_filter_keeps_only_its_kind_of_items_from_a_mixed_log() {
+        let mut log = EventLog::default();
+        log.set_categories(platform_event_catalog());
+        let feed = mixed_feed();
+        for (_, event) in &feed {
+            log.record(event);
+        }
+        let names_matching = |filter: EventFilter| -> Vec<&str> {
+            log.items()
+                .iter()
+                .zip(&feed)
+                .filter(|(item, _)| item.matches(filter))
+                .map(|(_, (name, _))| *name)
+                .collect()
+        };
+
+        for (filter, expected) in [
+            (EventFilter::Subs, vec!["sub", "follow"]),
+            (EventFilter::Bits, vec!["cheer", "raid"]),
+            (EventFilter::Chat, vec!["chat", "sent", "send_failed"]),
+            (
+                EventFilter::Errors,
+                vec!["send_failed", "action_failed", "script_error"],
+            ),
+            (
+                EventFilter::All,
+                feed.iter().map(|(name, _)| *name).collect(),
+            ),
+        ] {
+            assert_eq!(names_matching(filter), expected, "{filter:?}");
+        }
+    }
+
+    #[test]
+    fn a_twitch_chat_message_without_a_cheer_is_not_listed_under_bits() {
+        let mut log = EventLog::default();
+        log.set_categories(platform_event_catalog());
+        log.record(&published_event(TWITCH_CHAT));
+
+        assert!(!log.items()[0].matches(EventFilter::Bits));
+    }
+
+    fn chat_message() -> Event {
+        Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null)
+    }
+
+    fn noise() -> Event {
+        Event::new(EventSource::Core, "core.noise", serde_json::Value::Null)
+    }
+
+    fn action_started_by(cause: &Event) -> Event {
+        ActionStarted {
+            action_id: ActionId::new(),
+            action_name: "Shoutout".to_owned(),
+            sub_action_count: 1,
+        }
+        .into_event(EventSource::Core, Some(cause.id))
+    }
+
+    fn command_matched_by(cause: &Event) -> Event {
+        CommandMatched {
+            command: "!so".to_owned(),
+            kind_id: "twitch.chat".to_owned(),
+        }
+        .into_event(EventSource::Core, Some(cause.id))
+    }
+
+    fn logged(log: &mut EventLog, event: &Event) {
+        log.record(event);
+    }
+
+    fn logged_noise(log: &mut EventLog, count: usize) {
+        for _ in 0..count {
+            logged(log, &noise());
+        }
+    }
+
+    fn item_id(event: &Event) -> SharedString {
+        item(event).id
+    }
+
+    #[test]
+    fn the_ring_keeps_exactly_its_capacity_and_evicts_only_past_it() {
+        let mut log = EventLog::default();
+
+        logged_noise(&mut log, RING_CAP);
+        let full = (log.first_seq(), log.end_seq(), log.items().len());
+        logged_noise(&mut log, 1);
+        let over = (log.first_seq(), log.end_seq(), log.items().len());
+
+        assert_eq!(
+            (full, over),
+            (
+                (0, RING_CAP as u64, RING_CAP),
+                (1, RING_CAP as u64 + 1, RING_CAP)
+            )
+        );
+    }
+
+    #[test]
+    fn an_evicted_action_stops_counting_toward_its_cause_one_at_a_time() {
+        let mut log = EventLog::default();
+        let cause = chat_message();
+        let id = item_id(&cause);
+        logged(&mut log, &cause);
+        logged(&mut log, &action_started_by(&cause));
+        logged(&mut log, &action_started_by(&cause));
+        let live = log.causation().downstream_of(&id);
+
+        logged_noise(&mut log, RING_CAP - 1);
+        let first_evicted = log.causation().downstream_of(&id);
+        logged_noise(&mut log, 1);
+        let second_evicted = log.causation().downstream_of(&id);
+
+        assert_eq!((live, first_evicted, second_evicted), (2, 1, 0));
+    }
+
+    #[test]
+    fn a_cause_stays_matched_until_its_last_command_match_is_evicted() {
+        let mut log = EventLog::default();
+        let cause = chat_message();
+        let id = item_id(&cause);
+        logged(&mut log, &cause);
+        logged(&mut log, &command_matched_by(&cause));
+        logged(&mut log, &command_matched_by(&cause));
+
+        logged_noise(&mut log, RING_CAP - 1);
+        let one_left = log.causation().is_matched(&id);
+        logged_noise(&mut log, 1);
+        let none_left = log.causation().is_matched(&id);
+
+        assert_eq!((one_left, none_left), (true, false));
+    }
+
+    #[test]
+    fn clearing_forgets_the_causation_and_never_reuses_a_sequence_number() {
+        let mut log = EventLog::default();
+        let cause = chat_message();
+        let id = item_id(&cause);
+        logged(&mut log, &cause);
+        logged(&mut log, &action_started_by(&cause));
+        logged(&mut log, &command_matched_by(&cause));
+        let end_before_clear = log.end_seq();
+
+        log.clear();
+
+        assert_eq!(
+            (
+                log.causation().downstream_of(&id),
+                log.causation().is_matched(&id),
+                log.first_seq(),
+                log.end_seq(),
+            ),
+            (0, false, end_before_clear, end_before_clear)
+        );
+    }
+
+    fn from(platform: PlatformId, mut event: Event) -> Event {
+        event.data_origin = DataOrigin::Platform(platform);
+        event
+    }
+
+    fn logged_kinds(log: &EventLog) -> Vec<String> {
+        log.items()
+            .iter()
+            .map(|item| item.kind.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn forgetting_a_platform_drops_its_and_unattributed_items_and_keeps_local_and_other_platforms()
+    {
+        let mut log = EventLog::default();
+        for event in [
+            Event::new(EventSource::Twitch, "twitch.chat", serde_json::Value::Null),
+            Event::new(EventSource::Kick, "kick.chat", serde_json::Value::Null),
+            Event::new(EventSource::Core, "core.local", serde_json::Value::Null),
+            Event::child_of(
+                EventSource::Core,
+                "core.unattributed",
+                serde_json::Value::Null,
+                EventId::new(),
+            ),
+        ] {
+            logged(&mut log, &event);
+        }
+
+        let changed = log.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, logged_kinds(&log)),
+            (true, vec!["kick.chat".to_owned(), "core.local".to_owned()])
+        );
+    }
+
+    #[test]
+    fn survivors_of_a_platform_erasure_are_renumbered_after_the_old_end() {
+        let mut log = EventLog::default();
+        logged(&mut log, &chat_message());
+        logged(&mut log, &noise());
+        logged(&mut log, &noise());
+        let end_before = log.end_seq();
+
+        log.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (log.first_seq(), log.end_seq()),
+            (end_before, end_before + 2)
+        );
+    }
+
+    #[test]
+    fn a_platform_erasure_recounts_the_causation_of_the_surviving_items() {
+        let mut log = EventLog::default();
+        let erased_cause = chat_message();
+        let kept_cause = Event::new(EventSource::Kick, "kick.chat", serde_json::Value::Null);
+        logged(&mut log, &erased_cause);
+        logged(
+            &mut log,
+            &from(PlatformId::Twitch, action_started_by(&erased_cause)),
+        );
+        logged(&mut log, &kept_cause);
+        logged(
+            &mut log,
+            &from(PlatformId::Kick, action_started_by(&kept_cause)),
+        );
+        logged(
+            &mut log,
+            &from(PlatformId::Kick, command_matched_by(&kept_cause)),
+        );
+
+        log.forget_platform(PlatformId::Twitch);
+
+        let causation = log.causation();
+        assert_eq!(
+            (
+                causation.downstream_of(&item_id(&erased_cause)),
+                causation.downstream_of(&item_id(&kept_cause)),
+                causation.is_matched(&item_id(&kept_cause)),
+            ),
+            (0, 1, true)
+        );
+    }
+
+    #[test]
+    fn forgetting_a_platform_with_no_matching_item_changes_nothing() {
+        let mut log = EventLog::default();
+        logged(
+            &mut log,
+            &Event::new(EventSource::Kick, "kick.chat", serde_json::Value::Null),
+        );
+        logged(&mut log, &noise());
+
+        let changed = log.forget_platform(PlatformId::Twitch);
+
+        assert_eq!(
+            (changed, log.first_seq(), log.end_seq(), log.items().len()),
+            (false, 0, 2, 2)
+        );
+    }
+
+    #[test]
+    fn an_action_arriving_while_paused_is_neither_listed_nor_counted() {
+        let mut log = EventLog::default();
+        let cause = chat_message();
+        let id = item_id(&cause);
+        logged(&mut log, &cause);
+
+        log.toggle_paused();
+        logged(&mut log, &action_started_by(&cause));
+
+        assert_eq!(
+            (log.causation().downstream_of(&id), log.items().len()),
+            (0, 1)
+        );
+    }
+}

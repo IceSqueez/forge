@@ -929,7 +929,7 @@ mod tests {
 
     fn mirrored(cx: &mut TestAppContext) -> (Entity<PlatformConnectivity>, Entity<HomeStats>) {
         let platforms = cx.new(|_| PlatformConnectivity::new());
-        let home = cx.new(|_| HomeStats::new());
+        let home = cx.new(|_| HomeStats::default());
         cx.update(|cx| mirror_connections_into_home(&platforms, home.clone(), cx));
         (platforms, home)
     }
@@ -938,7 +938,9 @@ mod tests {
         home: &Entity<HomeStats>,
         cx: &mut TestAppContext,
     ) -> Vec<(IntegrationId, bool)> {
-        home.read_with(cx, |home, _| home.enabled_connections(|_| true).connections)
+        home.read_with(cx, |home, _| {
+            forge_audience_screens::test_support::home_connections(home)
+        })
     }
 
     #[gpui::test]
@@ -976,15 +978,18 @@ mod tests {
             cx.notify();
         });
         cx.run_until_parked();
-        let before_seed =
-            home.read_with(cx, |home, _| home.enabled_connections(|_| true).connected);
+        let before_seed = home.read_with(cx, |home, _| {
+            forge_audience_screens::test_support::home_connected_count(home)
+        });
 
         platforms.update(cx, |connectivity, cx| {
             connectivity.seed_from_builtins(&forge_host::integrations::BuiltinRegistry::default());
             cx.notify();
         });
         cx.run_until_parked();
-        let after_seed = home.read_with(cx, |home, _| home.enabled_connections(|_| true).connected);
+        let after_seed = home.read_with(cx, |home, _| {
+            forge_audience_screens::test_support::home_connected_count(home)
+        });
 
         assert_eq!((before_seed, after_seed), (1, 0));
     }

@@ -63,3 +63,212 @@ fn restriction_signal(event: &Event, catalog: &EventCategories) -> Option<Restri
         restriction,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_events::{Event, EventSource};
+    use forge_host::test_support::{twitch_permanent_ban, twitch_unban as twitch_unban_event};
+    use forge_platform_core::{BanDuration, RestrictionChange, RestrictionTerm, UnbanAbility};
+    use forge_types::{DataOrigin, PlatformId};
+    use serde_json::json;
+    use time::OffsetDateTime;
+
+    use super::{RestrictionSignal, restriction_platform, restriction_signals};
+
+    use crate::chat::restrictions::book::Restriction;
+    use crate::test_support::platform_event_catalog;
+
+    const KICK_MODERATION_BANNED: &str = "kick.moderation.banned";
+    const KICK_CHAT_MESSAGE_DELETED: &str = "kick.chat.message.deleted";
+    const YOUTUBE_CHANNEL_USER_BANNED: &str = "youtube.channel.user_banned";
+
+    fn with_change(mut event: Event, viewer_id: &str, term: RestrictionTerm) -> Event {
+        RestrictionChange {
+            viewer_id: viewer_id.to_owned(),
+            term,
+        }
+        .attach(&mut event.payload);
+        event
+    }
+
+    fn twitch_ban_event() -> Event {
+        twitch_permanent_ban("42")
+    }
+
+    fn twitch_ban(viewer_id: &str, term: RestrictionTerm) -> Event {
+        with_change(twitch_ban_event(), viewer_id, term)
+    }
+
+    fn twitch_unban(viewer_id: &str) -> Event {
+        with_change(
+            twitch_unban_event(viewer_id),
+            viewer_id,
+            RestrictionTerm::Lifted,
+        )
+    }
+
+    fn platform_ban(source: EventSource, kind: &str, viewer_id: &str) -> Event {
+        with_change(
+            Event::new(source, kind, json!({})),
+            viewer_id,
+            RestrictionTerm::Unknown,
+        )
+    }
+
+    fn set(platform: PlatformId, viewer_id: &str, restriction: Restriction) -> RestrictionSignal {
+        RestrictionSignal::Set {
+            platform,
+            viewer_id: viewer_id.to_owned(),
+            restriction,
+        }
+    }
+
+    fn restricted(duration: BanDuration) -> Restriction {
+        Restriction::Restricted {
+            duration,
+            unban: UnbanAbility::Allowed,
+        }
+    }
+
+    fn reread(platform: PlatformId, viewer_id: &str) -> RestrictionSignal {
+        RestrictionSignal::Reread {
+            platform,
+            viewer_id: viewer_id.to_owned(),
+        }
+    }
+
+    fn instant(unix: i64) -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(unix).expect("valid instant")
+    }
+
+    #[test]
+    fn each_restriction_term_maps_to_the_restriction_it_announces() {
+        let ends_at = instant(1_800_000_600);
+        for (event, expected) in [
+            (
+                twitch_ban("42", RestrictionTerm::Permanent),
+                set(PlatformId::Twitch, "42", restricted(BanDuration::Permanent)),
+            ),
+            (
+                twitch_ban("42", RestrictionTerm::Until { ends_at }),
+                set(
+                    PlatformId::Twitch,
+                    "42",
+                    restricted(BanDuration::Until(ends_at)),
+                ),
+            ),
+            (
+                twitch_ban("42", RestrictionTerm::Unknown),
+                reread(PlatformId::Twitch, "42"),
+            ),
+            (
+                twitch_unban("42"),
+                set(PlatformId::Twitch, "42", Restriction::Clear),
+            ),
+        ] {
+            assert_eq!(
+                restriction_signals(std::slice::from_ref(&event), &platform_event_catalog()),
+                [expected],
+                "{}",
+                event.payload
+            );
+        }
+    }
+
+    #[test]
+    fn kick_and_youtube_ban_events_reread_the_removed_viewer() {
+        for (source, kind, platform) in [
+            (EventSource::Kick, KICK_MODERATION_BANNED, PlatformId::Kick),
+            (
+                EventSource::YouTube,
+                YOUTUBE_CHANNEL_USER_BANNED,
+                PlatformId::YouTube,
+            ),
+        ] {
+            assert_eq!(
+                restriction_signals(
+                    &[platform_ban(source, kind, "42")],
+                    &platform_event_catalog()
+                ),
+                [reread(platform, "42")],
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ban_event_without_a_readable_restriction_yields_no_signal() {
+        for event in [
+            twitch_ban_event(),
+            twitch_ban("", RestrictionTerm::Permanent),
+            Event::new(
+                EventSource::Kick,
+                KICK_MODERATION_BANNED,
+                json!({"user_id": "42"}),
+            ),
+        ] {
+            assert_eq!(
+                restriction_signals(std::slice::from_ref(&event), &platform_event_catalog()),
+                [],
+                "{}",
+                event.payload
+            );
+        }
+    }
+
+    #[test]
+    fn a_restriction_on_an_event_that_is_not_a_ban_change_yields_no_signal() {
+        let event = platform_ban(EventSource::Kick, KICK_CHAT_MESSAGE_DELETED, "42");
+
+        assert_eq!(restriction_signals(&[event], &platform_event_catalog()), []);
+    }
+
+    #[test]
+    fn a_ban_kind_published_by_another_source_names_no_platform() {
+        let event = platform_ban(EventSource::Twitch, KICK_MODERATION_BANNED, "42");
+
+        assert_eq!(
+            restriction_platform(&event, &platform_event_catalog()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_ban_change_names_its_platform_only_when_the_data_came_from_that_platform() {
+        let catalog = platform_event_catalog();
+        let origin_platform = |origin: DataOrigin| {
+            let mut event = twitch_ban("42", RestrictionTerm::Permanent);
+            event.data_origin = origin;
+            restriction_platform(&event, &catalog)
+        };
+
+        assert_eq!(
+            [
+                DataOrigin::Platform(PlatformId::Kick),
+                DataOrigin::Local,
+                DataOrigin::Unattributed,
+            ]
+            .map(origin_platform),
+            [Some(PlatformId::Kick), None, None]
+        );
+    }
+
+    #[test]
+    fn a_batch_maps_its_ban_changes_in_order_and_skips_everything_else() {
+        let batch = [
+            twitch_ban("1", RestrictionTerm::Permanent),
+            platform_ban(EventSource::Kick, KICK_CHAT_MESSAGE_DELETED, "9"),
+            twitch_unban("1"),
+            platform_ban(EventSource::Kick, KICK_MODERATION_BANNED, "2"),
+        ];
+
+        assert_eq!(
+            restriction_signals(&batch, &platform_event_catalog()),
+            [
+                set(PlatformId::Twitch, "1", restricted(BanDuration::Permanent)),
+                set(PlatformId::Twitch, "1", Restriction::Clear),
+                reread(PlatformId::Kick, "2"),
+            ]
+        );
+    }
+}

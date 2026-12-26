@@ -217,3 +217,280 @@ fn download_action(version: &str, rt_handle: Handle) -> ToastAction {
         },
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use forge_components::ToastKind;
+    use forge_storage::Language;
+    use forge_update::{ApplyFailure, DatabaseRestore, RollbackReason, UpdateReport};
+
+    use super::{ReportOffer, report_notice, rolled_back_version};
+    use crate::test_support::install_language;
+
+    const FAILED: &str = "0.7.1";
+    const RESTORED: &str = "0.7.0";
+    const LOCALES: [Language; 2] = [Language::En, Language::Uk];
+
+    fn rollback_reasons() -> [RollbackReason; 3] {
+        [
+            RollbackReason::Crashed { exit_code: Some(9) },
+            RollbackReason::NoHealthSignal,
+            RollbackReason::LaunchFailed {
+                detail: "exec format error".to_owned(),
+            },
+        ]
+    }
+
+    fn database_outcomes() -> [DatabaseRestore; 3] {
+        [
+            DatabaseRestore::Unchanged,
+            DatabaseRestore::Restored,
+            DatabaseRestore::Failed {
+                detail: "disk full".to_owned(),
+            },
+        ]
+    }
+
+    fn apply_failures() -> [ApplyFailure; 6] {
+        [
+            ApplyFailure::ParentStillRunning,
+            ApplyFailure::InstallerFailed { exit_code: Some(1) },
+            ApplyFailure::InstallerTimedOut,
+            ApplyFailure::MalformedPayload,
+            ApplyFailure::FileOperation {
+                detail: "access denied".to_owned(),
+            },
+            ApplyFailure::Interrupted,
+        ]
+    }
+
+    fn updated() -> UpdateReport {
+        UpdateReport::Updated {
+            previous_version: RESTORED.to_owned(),
+            version: FAILED.to_owned(),
+        }
+    }
+
+    fn rolled_back(reason: RollbackReason, database: DatabaseRestore) -> UpdateReport {
+        UpdateReport::RolledBack {
+            failed_version: FAILED.to_owned(),
+            restored_version: RESTORED.to_owned(),
+            reason,
+            database,
+            installer_still_lists_failed: false,
+        }
+    }
+
+    fn rollback_failed(reason: RollbackReason) -> UpdateReport {
+        UpdateReport::RollbackFailed {
+            failed_version: FAILED.to_owned(),
+            reason,
+            detail: "rename failed".to_owned(),
+        }
+    }
+
+    fn not_applied(reason: ApplyFailure) -> UpdateReport {
+        UpdateReport::NotApplied {
+            version: FAILED.to_owned(),
+            reason,
+        }
+    }
+
+    fn every_rolled_back() -> Vec<UpdateReport> {
+        rollback_reasons()
+            .into_iter()
+            .flat_map(|reason| {
+                database_outcomes()
+                    .into_iter()
+                    .map(move |database| rolled_back(reason.clone(), database))
+            })
+            .collect()
+    }
+
+    fn every_rollback_failed() -> Vec<UpdateReport> {
+        rollback_reasons()
+            .into_iter()
+            .map(rollback_failed)
+            .collect()
+    }
+
+    fn every_not_applied() -> Vec<UpdateReport> {
+        apply_failures().into_iter().map(not_applied).collect()
+    }
+
+    fn every_report() -> Vec<UpdateReport> {
+        let mut reports = vec![updated()];
+        reports.extend(every_rolled_back());
+        reports.extend(every_rollback_failed());
+        reports.extend(every_not_applied());
+        reports
+    }
+
+    fn versions_named_by(report: &UpdateReport) -> Vec<&str> {
+        match report {
+            UpdateReport::Updated { .. } | UpdateReport::NotApplied { .. } => vec![FAILED],
+            UpdateReport::RolledBack { .. } => vec![FAILED, RESTORED],
+            UpdateReport::RollbackFailed { .. } => vec![FAILED],
+        }
+    }
+
+    fn distinct_messages(reports: &[UpdateReport]) -> usize {
+        reports
+            .iter()
+            .map(|report| report_notice(report).message)
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+
+    #[test]
+    fn severity_is_info_for_success_warn_for_a_kept_old_version_and_error_when_undo_failed() {
+        for (reports, expected) in [
+            (vec![updated()], ToastKind::Info),
+            (every_rolled_back(), ToastKind::Warn),
+            (every_not_applied(), ToastKind::Warn),
+            (every_rollback_failed(), ToastKind::Error),
+        ] {
+            for report in reports {
+                assert_eq!(report_notice(&report).kind, expected, "for {report:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_failed_new_version_is_offered_for_download() {
+        let download = || ReportOffer::Download {
+            version: FAILED.to_owned(),
+        };
+        for (reports, expected) in [
+            (vec![updated()], ReportOffer::Nothing),
+            (every_not_applied(), ReportOffer::Nothing),
+            (every_rolled_back(), download()),
+            (every_rollback_failed(), download()),
+        ] {
+            for report in reports {
+                assert_eq!(report_notice(&report).offer, expected, "for {report:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rolled_back_version_names_the_failed_version_only_when_the_new_version_was_undone() {
+        for (reports, expected) in [
+            (vec![updated()], None),
+            (every_not_applied(), None),
+            (every_rolled_back(), Some(FAILED)),
+            (every_rollback_failed(), Some(FAILED)),
+        ] {
+            for report in reports {
+                assert_eq!(rolled_back_version(&report), expected, "for {report:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_message_resolves_its_versions_and_reason_in_both_locales() {
+        for lang in LOCALES {
+            install_language(lang);
+            for report in every_report() {
+                let message = report_notice(&report).message;
+                for leak in ["{$", "update_report_", "update_reason_"] {
+                    assert!(
+                        !message.contains(leak),
+                        "{lang:?} {report:?} rendered unresolved text: {message:?}"
+                    );
+                }
+                for version in versions_named_by(&report) {
+                    assert!(
+                        message.contains(version),
+                        "{lang:?} {report:?} omits {version}: {message:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_rollback_message_tells_apart_untouched_restored_and_unrestored_data() {
+        for lang in LOCALES {
+            install_language(lang);
+            for reason in rollback_reasons() {
+                let reports: Vec<UpdateReport> = database_outcomes()
+                    .into_iter()
+                    .map(|database| rolled_back(reason.clone(), database))
+                    .collect();
+                assert_eq!(
+                    distinct_messages(&reports),
+                    reports.len(),
+                    "{lang:?} {reason:?}: two data outcomes read the same"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_rollback_flagged_by_the_installer_warns_that_windows_still_lists_the_failed_version()
+    {
+        for (lang, phrase) in [
+            (Language::En, "under Installed apps until the next update"),
+            (
+                Language::Uk,
+                "у встановлених програмах до наступного оновлення",
+            ),
+        ] {
+            install_language(lang);
+            for report in every_rolled_back() {
+                let UpdateReport::RolledBack {
+                    failed_version,
+                    restored_version,
+                    reason,
+                    database,
+                    ..
+                } = report.clone()
+                else {
+                    panic!("every_rolled_back built {report:?}");
+                };
+                let flagged = UpdateReport::RolledBack {
+                    failed_version,
+                    restored_version,
+                    reason,
+                    database,
+                    installer_still_lists_failed: true,
+                };
+
+                let plain = report_notice(&report).message;
+                let warned = report_notice(&flagged).message;
+
+                assert!(!plain.contains(phrase), "{lang:?}: {plain:?}");
+                assert!(warned.starts_with(&plain), "{lang:?}: {warned:?}");
+                assert!(warned.contains(phrase), "{lang:?}: {warned:?}");
+                assert!(warned.contains(FAILED), "{lang:?}: {warned:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_failure_reason_reads_differently_in_both_locales() {
+        for lang in LOCALES {
+            install_language(lang);
+            for (label, reports) in [
+                (
+                    "rolled back",
+                    rollback_reasons()
+                        .into_iter()
+                        .map(|reason| rolled_back(reason, DatabaseRestore::Unchanged))
+                        .collect::<Vec<_>>(),
+                ),
+                ("rollback failed", every_rollback_failed()),
+                ("not applied", every_not_applied()),
+            ] {
+                assert_eq!(
+                    distinct_messages(&reports),
+                    reports.len(),
+                    "{lang:?} {label}: two reasons read the same"
+                );
+            }
+        }
+    }
+}

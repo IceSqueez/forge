@@ -466,3 +466,458 @@ fn stamp_time(at: OffsetDateTime) -> String {
         at.second(),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use forge_events::ConnectionState;
+    use forge_platform_core::{
+        BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, DetailSection, HeaderAction,
+        HealthMetric, HealthMetricId, HealthStream, QuickAction, QuickActions,
+    };
+    use forge_types::{
+        ActionId, EventId, ExecutionContext, ExecutionMetadata, ExecutionOutcome, IntegrationId,
+        MessageCode, SubActionOutcome, SubActionTelemetry, UserText, Variant, VerbatimText,
+    };
+
+    use super::*;
+    use forge_host::integrations::BuiltinObject;
+
+    const SECRET: &str = "nova_the_broadcaster";
+
+    fn line(level: &str, target: &str, message: &str) -> String {
+        format!("2026-09-06T20:55:20.123456Z {level} {target}: {message}")
+    }
+
+    #[test]
+    fn target_of_reads_the_third_field_so_a_message_quoting_a_target_is_not_one() {
+        for (input, expected) in [
+            (
+                line(" INFO", SCRIPT_LOG_TARGET, "message=\"hi\""),
+                Some(SCRIPT_LOG_TARGET),
+            ),
+            (
+                line(" INFO", "forge_desktop", "saw forge::action: in the text"),
+                Some("forge_desktop"),
+            ),
+            (
+                line(" WARN", "no_colon_here", "x").replace("no_colon_here:", "no_colon_here"),
+                None,
+            ),
+            ("two fields".to_owned(), None),
+            (String::new(), None),
+        ] {
+            assert_eq!(
+                forge_diagnostics::log_line_target(&input),
+                expected,
+                "line {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn split_script_lines_moves_only_script_target_lines_out_of_the_corpus() {
+        let corpus = [
+            line(" INFO", "forge_desktop", "boot"),
+            line(" INFO", SCRIPT_LOG_TARGET, "message=\"from my action\""),
+            line("TRACE", COMMAND_LINE_TARGET, "line=\"!so someone\""),
+            line(" WARN", SCRIPT_LOG_TARGET, "message=\"second\""),
+        ]
+        .join("\n");
+
+        let (script, rest) = split_script_lines(&corpus);
+
+        assert_eq!(script.lines().count(), 2);
+        assert!(
+            script
+                .lines()
+                .all(|l| forge_diagnostics::log_line_target(l) == Some(SCRIPT_LOG_TARGET))
+        );
+        assert_eq!(rest.lines().count(), 2);
+        assert!(
+            !rest.contains("from my action") && !rest.contains("second"),
+            "a script line stayed behind in the corpus:\n{rest}",
+        );
+    }
+
+    #[test]
+    fn keep_newest_lines_leaves_text_that_already_fits_untouched() {
+        let text = "one\ntwo\n".to_owned();
+
+        for budget in [text.len(), text.len() + 1, usize::MAX] {
+            assert_eq!(
+                keep_newest_lines(text.clone(), budget),
+                (text.clone(), 0),
+                "budget {budget}",
+            );
+        }
+    }
+
+    #[test]
+    fn keep_newest_lines_cuts_on_line_boundaries_and_reports_dropped_bytes() {
+        for (label, text, budget, newest, dropped) in [
+            (
+                "keep_newest_lines_drops_whole_leading_lines_and_reports_their_bytes",
+                "oldest\nmiddle\nnewest\n",
+                8,
+                "newest\n",
+                "oldest\nmiddle\n",
+            ),
+            (
+                "keep_newest_lines_does_not_cut_inside_a_multibyte_character",
+                "a\nПривіт\nz\n",
+                12,
+                "z\n",
+                "a\nПривіт\n",
+            ),
+        ] {
+            let text = text.to_owned();
+
+            let (kept, elided) = keep_newest_lines(text, budget);
+
+            assert_eq!(kept, newest, "{label}");
+            assert_eq!(elided, dropped.len() as u64, "{label}");
+        }
+    }
+
+    #[test]
+    fn health_shape_lets_no_metric_text_through() {
+        for (value, expected) in [
+            (
+                HealthValue::Status {
+                    label: forge_types::VerbatimText::new(SECRET).into(),
+                    active: true,
+                    detail: Some(forge_types::VerbatimText::new(SECRET).into()),
+                },
+                "status(active=true)",
+            ),
+            (
+                HealthValue::Text {
+                    primary: forge_types::VerbatimText::new(SECRET).into(),
+                    secondary: Some(forge_types::VerbatimText::new(SECRET).into()),
+                },
+                "text",
+            ),
+            (
+                HealthValue::Pair {
+                    left: forge_types::VerbatimText::new(SECRET).into(),
+                    right: forge_types::VerbatimText::new(SECRET).into(),
+                },
+                "pair",
+            ),
+            (
+                HealthValue::Ratio {
+                    used: 3,
+                    total: 800,
+                    reset_hint: Some(forge_types::VerbatimText::new(SECRET).into()),
+                },
+                "ratio(3/800)",
+            ),
+        ] {
+            assert_eq!(health_shape(&value), expected);
+        }
+    }
+
+    struct ProbeBuiltin {
+        id: IntegrationId,
+    }
+
+    impl ProbeBuiltin {
+        fn object(id: &str) -> BuiltinObject {
+            let probe = Arc::new(Self {
+                id: IntegrationId::new(id),
+            });
+            BuiltinObject {
+                status: probe.clone(),
+                health: probe.clone(),
+                content: probe.clone(),
+                quick: probe,
+                control: None,
+                collections: None,
+                option_source: None,
+                current_values: None,
+                follow: None,
+                ban_list: None,
+            }
+        }
+    }
+
+    impl BuiltinStatus for ProbeBuiltin {
+        fn id(&self) -> &IntegrationId {
+            &self.id
+        }
+        fn credential_state(&self) -> forge_platform_core::CredentialState {
+            forge_platform_core::CredentialState::Valid
+        }
+        fn display_name(&self) -> &str {
+            SECRET
+        }
+        fn version(&self) -> Option<String> {
+            Some("5.6.1".to_owned())
+        }
+        fn connection(&self) -> ConnectionState {
+            ConnectionState::Connected
+        }
+        fn uptime(&self) -> Option<Duration> {
+            Some(Duration::from_secs(90))
+        }
+        fn endpoint(&self) -> Option<forge_types::UserText> {
+            Some(forge_types::VerbatimText::new(SECRET).into())
+        }
+        fn capability_flags(&self) -> CapabilityFlags {
+            CapabilityFlags {
+                limited: false,
+                label: Some(forge_types::VerbatimText::new(SECRET).into()),
+            }
+        }
+        fn header_actions(&self) -> Vec<HeaderAction> {
+            Vec::new()
+        }
+        fn hero_name(&self) -> Option<String> {
+            Some(SECRET.to_owned())
+        }
+
+        fn status_revisions(&self) -> Option<forge_platform_core::CollectionRevisions> {
+            None
+        }
+    }
+
+    const STUB_METRIC_IDS: [HealthMetricId; 4] = [
+        HealthMetricId::new(MessageCode::from_static("stub", "metric0")),
+        HealthMetricId::new(MessageCode::from_static("stub", "metric1")),
+        HealthMetricId::new(MessageCode::from_static("stub", "metric2")),
+        HealthMetricId::new(MessageCode::from_static("stub", "metric3")),
+    ];
+
+    impl BuiltinHealth for ProbeBuiltin {
+        fn metrics(&self) -> [HealthMetric; 4] {
+            std::array::from_fn(|i| HealthMetric {
+                id: STUB_METRIC_IDS[i].clone(),
+                value: HealthValue::Text {
+                    primary: forge_types::VerbatimText::new(SECRET).into(),
+                    secondary: None,
+                },
+            })
+        }
+        fn stream(&self) -> HealthStream {
+            Box::pin(futures_util::stream::empty())
+        }
+    }
+
+    impl BuiltinContent for ProbeBuiltin {
+        fn sections(&self) -> Vec<DetailSection> {
+            Vec::new()
+        }
+
+        fn content_revisions(&self) -> Option<forge_platform_core::CollectionRevisions> {
+            None
+        }
+    }
+
+    impl QuickActions for ProbeBuiltin {
+        fn actions(&self) -> Vec<QuickAction> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn integration_facts_expose_an_endpoint_as_presence_and_never_its_value() {
+        let registry = BuiltinRegistry::default();
+        registry.install(ProbeBuiltin::object("probe"));
+
+        let facts = integration_facts(&registry);
+
+        let fact = facts.first().expect("one installed builtin");
+        assert!(fact.endpoint_present, "presence itself is disclosed");
+        assert_eq!(fact.id, "probe");
+        assert_eq!(fact.connection, "connected");
+        assert_eq!(fact.uptime_secs, Some(90));
+        for (label, shape) in &fact.health {
+            assert!(
+                !label.contains(SECRET) && !shape.contains(SECRET),
+                "health metric {label}={shape} leaked the probe value",
+            );
+        }
+    }
+
+    #[test]
+    fn integration_facts_key_health_by_the_stable_metric_id() {
+        let registry = BuiltinRegistry::default();
+        registry.install(ProbeBuiltin::object("probe"));
+
+        let keys: Vec<String> = integration_facts(&registry)
+            .remove(0)
+            .health
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+
+        assert_eq!(
+            keys,
+            [
+                "stub.metric0",
+                "stub.metric1",
+                "stub.metric2",
+                "stub.metric3"
+            ]
+        );
+    }
+
+    #[test]
+    fn integration_facts_are_ordered_by_id_so_two_bundles_diff_cleanly() {
+        let registry = BuiltinRegistry::default();
+        for id in ["vtube", "discord", "obs"] {
+            registry.install(ProbeBuiltin::object(id));
+        }
+
+        let ids: Vec<String> = integration_facts(&registry)
+            .into_iter()
+            .map(|fact| fact.id)
+            .collect();
+
+        assert_eq!(ids, vec!["discord", "obs", "vtube"]);
+    }
+
+    fn input_over(log_dir: &std::path::Path, runs: Vec<DisclosedRun>) -> BundleInput {
+        BundleInput {
+            log_dir: log_dir.to_owned(),
+            level: LogLevel::Info,
+            env_overridden: false,
+            integrations: Vec::new(),
+            config: BTreeMap::new(),
+            runs,
+        }
+    }
+
+    fn write_log(dir: &std::path::Path, body: &str) {
+        std::fs::write(dir.join("forge.log"), body).expect("a log file");
+    }
+
+    fn step_carrying(index: usize, outcome: SubActionOutcome) -> SubActionTelemetry {
+        SubActionTelemetry {
+            position: forge_types::StepPosition::TopLevel(index),
+            kind: "core.log".to_owned(),
+            started_at: OffsetDateTime::UNIX_EPOCH,
+            duration_ms: 5,
+            outcome,
+            args_in: BTreeMap::from([("message".to_owned(), SECRET.to_owned())]),
+            produced: BTreeMap::from([("spoken".to_owned(), SECRET.to_owned())]),
+        }
+    }
+
+    fn secret_text() -> UserText {
+        UserText::Verbatim(VerbatimText::new(SECRET))
+    }
+
+    fn run_full_of_the_secret(
+        metadata: ExecutionMetadata,
+        outcome: ExecutionOutcome,
+    ) -> DisclosedRun {
+        DisclosedRun::from(&ExecutionContext {
+            action_id: ActionId::new(),
+            data_origin: Default::default(),
+            metadata,
+            arg_stack_snapshot: BTreeMap::from([(
+                "user".to_owned(),
+                Variant::String(SECRET.to_owned()),
+            )]),
+            started_at: OffsetDateTime::UNIX_EPOCH,
+            completed_at: None,
+            telemetry: vec![
+                step_carrying(0, SubActionOutcome::Failed(secret_text())),
+                step_carrying(1, SubActionOutcome::Skipped(secret_text())),
+            ],
+            outcome,
+        })
+    }
+
+    #[test]
+    fn no_run_history_value_reaches_the_bundle_text() {
+        let dir = tempfile::tempdir().expect("a log dir");
+        let runs = vec![
+            run_full_of_the_secret(
+                ExecutionMetadata::QuickAction {
+                    builtin_id: "obs".to_owned(),
+                    label: SECRET.to_owned(),
+                },
+                ExecutionOutcome::Failed(secret_text()),
+            ),
+            run_full_of_the_secret(
+                ExecutionMetadata::Trigger {
+                    event_id: EventId::new(),
+                    trigger_kind: None,
+                },
+                ExecutionOutcome::Cancelled,
+            ),
+        ];
+
+        let bundle = assemble(&input_over(dir.path(), runs)).expect("a bundle");
+
+        assert!(!bundle.text.contains(SECRET));
+        assert!(bundle.text.contains("run action="));
+        assert!(bundle.text.contains("len="));
+    }
+
+    #[test]
+    fn an_oversized_log_stays_inside_the_total_budget_and_counts_as_elided() {
+        let dir = tempfile::tempdir().expect("a log dir");
+        let row = line(" INFO", "forge_desktop", &"x".repeat(200));
+        let rows = (TOTAL_BUDGET / row.len()) + 2_000;
+        write_log(dir.path(), &format!("{row}\n").repeat(rows));
+
+        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
+
+        assert!(bundle.text.len() <= TOTAL_BUDGET, "{}", bundle.text.len());
+        assert!(bundle.elided_bytes > 0);
+    }
+
+    #[test]
+    fn a_log_that_fits_elides_nothing() {
+        let dir = tempfile::tempdir().expect("a log dir");
+        write_log(dir.path(), &line(" INFO", "forge_desktop", "hello"));
+
+        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
+
+        assert_eq!(bundle.elided_bytes, 0);
+    }
+
+    #[test]
+    fn script_lines_past_their_budget_are_elided_and_added_to_the_corpus_elision() {
+        let dir = tempfile::tempdir().expect("a log dir");
+        let row = line(" INFO", SCRIPT_LOG_TARGET, &"x".repeat(200));
+        let rows = SCRIPT_SECTION_BUDGET / row.len() + 100;
+        write_log(dir.path(), &format!("{row}\n").repeat(rows));
+
+        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
+
+        assert_eq!(bundle.script_lines, rows);
+        assert!(bundle.elided_bytes > 0);
+        assert!(bundle.text.matches(row.as_str()).count() < rows);
+    }
+
+    #[test]
+    fn script_lines_land_only_in_their_own_section_and_the_sections_keep_their_order() {
+        let dir = tempfile::tempdir().expect("a log dir");
+        let script = line(" INFO", SCRIPT_LOG_TARGET, "from a script");
+        let command = line(" INFO", COMMAND_LINE_TARGET, "ran a command");
+        let plain = line(" INFO", "forge_desktop", "from forge");
+        write_log(dir.path(), &format!("{script}\n{command}\n{plain}\n"));
+
+        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
+        let at = |needle: &str| bundle.text.find(needle).expect(needle);
+
+        assert_eq!(bundle.text.matches("from a script").count(), 1);
+        assert_eq!((bundle.script_lines, bundle.command_lines), (1, 1));
+        assert!(
+            at("-- integrations") < at("-- configuration")
+                && at("-- configuration") < at("-- run history")
+                && at("-- run history") < at("-- user script log")
+                && at("-- user script log") < at("from a script")
+                && at("from a script") < at("from forge"),
+            "{}",
+            bundle.text
+        );
+    }
+}

@@ -156,7 +156,7 @@ mod tests {
 
     use super::{StatusTone, UpdateCheckStatus};
     use crate::app::i18n::install_language;
-    use crate::data_flows::update_check::{CheckResult, UpdatePlan};
+    use forge_maintenance::{CheckResult, UpdatePlan};
 
     fn at(hour: u8, minute: u8, second: u8) -> OffsetDateTime {
         OffsetDateTime::UNIX_EPOCH

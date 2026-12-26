@@ -98,3 +98,84 @@ fn raise_leftover_toast(backend: Arc<dyn DataProvider>, rt_handle: Handle, cx: &
         STICKY_TOAST,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{pump, runtime, test_backend, writes_to};
+
+    const INSTALL_DIR: &str = "C:\\Program Files\\forge";
+    const NOTICED_KEY: &str = "updates.leftover_install_noticed";
+
+    #[test]
+    fn leftover_notice_is_raised_only_for_an_unnoticed_leftover_install() {
+        for (leftover, noticed, expected) in [
+            (None, false, None),
+            (None, true, None),
+            (Some(PathBuf::from(INSTALL_DIR)), true, None),
+            (
+                Some(PathBuf::from(INSTALL_DIR)),
+                false,
+                Some(LeftoverNotice {
+                    install_dir: PathBuf::from(INSTALL_DIR),
+                }),
+            ),
+        ] {
+            assert_eq!(
+                leftover_notice(leftover.clone(), noticed),
+                expected,
+                "{leftover:?} noticed={noticed}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn raising_the_notice_records_nothing_until_the_user_acts(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        let rt = runtime();
+        let (backend, mut writes) = test_backend();
+        let provider = Arc::clone(&backend) as Arc<dyn DataProvider>;
+
+        cx.update(|cx| raise_leftover_toast(provider, rt.handle().clone(), cx));
+        pump(&rt);
+        cx.run_until_parked();
+
+        let shown = cx.update(|cx| cx.global::<forge_components::Toasts>().items().len());
+        assert_eq!(
+            (shown, writes_to(&mut writes, NOTICED_KEY)),
+            (1, Vec::<String>::new())
+        );
+    }
+
+    #[test]
+    fn remembering_the_notice_silences_it_on_the_next_launch() {
+        let rt = runtime();
+        let (backend, _writes) = test_backend();
+
+        rt.block_on(remember_leftover_noticed(backend.settings_repo().as_ref()));
+
+        let noticed = rt.block_on(read_setting_or_default(
+            backend.settings_repo().as_ref(),
+            &LEFTOVER_INSTALL_NOTICED,
+        ));
+        assert_eq!(
+            leftover_notice(Some(PathBuf::from(INSTALL_DIR)), noticed),
+            None
+        );
+    }
+
+    #[test]
+    fn a_notice_that_could_not_be_remembered_keeps_showing_on_the_next_launch() {
+        let rt = runtime();
+        let (backend, _writes) = test_backend();
+        backend.fail_writes(NOTICED_KEY);
+
+        rt.block_on(remember_leftover_noticed(backend.settings_repo().as_ref()));
+
+        let noticed = rt.block_on(read_setting_or_default(
+            backend.settings_repo().as_ref(),
+            &LEFTOVER_INSTALL_NOTICED,
+        ));
+        assert!(leftover_notice(Some(PathBuf::from(INSTALL_DIR)), noticed).is_some());
+    }
+}

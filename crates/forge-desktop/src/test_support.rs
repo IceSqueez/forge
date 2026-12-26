@@ -1,36 +1,31 @@
 mod actions_screen;
-pub(crate) mod pack_flow;
 mod setup_transfer;
 
 use forge_events::Event;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use forge_overlay::SampleContext;
-use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers, OverlaySampleSource};
 use forge_registry::ActorRole;
 use forge_registry::{
     ActorBlock, ActorIdentity, ChatTriggerFamily, EventFilter, FormField, KindPlatformContract,
     LoginSlot, TriggerCatalogEntry, TriggerCategory, TriggerKindDescriptor, TriggerRegistry,
     TriggerVariables,
 };
-use forge_speech_types::PcmBuffer;
-use forge_storage::{DataProvider, OverlayId, StorageError};
+use forge_storage::DataProvider;
 use forge_types::{ActionId, EventId, PlatformId, TriggerConfig};
 
 pub(crate) use actions_screen::{ActionsRepos, actions_deps, actions_screen};
 pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
 pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
-    GatedSchedule, ReadFault, RecordingSink, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED,
-    SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend, alive_tasks,
-    default_twitch_bot, every_registry_entry, gated_running_schedule,
-    gated_running_schedule_sharing, held_queue_scheduler, idle_supervisor,
-    keyless_enabled_schedule, neutral_pipeline_config, overlay_definition, overlay_named, pump,
-    pump_until, runtime, sandboxed_provider, stopped_handle, stub_action_engine, stub_catalog,
-    test_backend, test_backend_with_actions_and_triggers, test_backend_with_gated_export,
-    test_backend_with_late_export, test_backend_with_media, test_backend_with_stalling_export,
+    LiveAliases, NeutralOverlaySamples, NoOverlayPages, ReadFault, RecordingSink,
+    SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED, SettingWrite, StubActions, StubHistory,
+    StubOverlays, TestBackend, alive_tasks, default_twitch_bot, every_registry_entry,
+    held_queue_scheduler, idle_supervisor, live_alias, overlay_definition, overlay_named,
+    paused_runtime, pump, pump_until, runtime, sandboxed_provider, spawn_speak_queue,
+    spawn_speak_queue_listing, spawn_speak_queue_never_listing, spawn_speak_queue_with_registry,
+    stopped_handle, stub_action_engine, stub_catalog, test_backend,
+    test_backend_with_actions_and_triggers, test_backend_with_media, wait_until_worker_drains_to,
     within_hang_guard, worker_runtime, writes_to, yield_until,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
@@ -43,9 +38,10 @@ pub(crate) use forge_storage::test_support::{
 };
 pub(crate) use forge_test_support::{action_running, toggled_step};
 pub(crate) use forge_ui_base::test_support::{
-    ClickArea, FORMAT_ISOLATES, blank_window, click_grid, click_selector, error_toasts,
-    install_presentation, nav_log, press_undo, quiet_bus, settle_paused_runtime_work,
-    settle_runtime_work, settle_until, settle_until_tasks_drain_to,
+    ClickArea, FORMAT_ISOLATES, blank_window, click_grid, click_outside_the_list, click_selector,
+    error_toasts, install_presentation, nav_log, open_under_root, press_undo, quiet_bus,
+    settle_focus, settle_paused_runtime_work, settle_runtime_work, settle_until,
+    settle_until_tasks_drain_to,
 };
 
 pub(crate) fn shown_in_english<F>(failure: F) -> String
@@ -83,9 +79,6 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
 }
 
 pub(crate) const STORAGE_KEY: [u8; 32] = [0x11; 32];
-
-const PUMP_HANG_GUARD: std::time::Duration = forge_test_support::HANG_GUARD;
-const WORKER_DRAIN_POLL: std::time::Duration = std::time::Duration::from_millis(1);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Declares {
@@ -275,71 +268,6 @@ pub(crate) fn trigger_registry(stubs: Vec<StubTrigger>) -> TriggerRegistry {
             .expect("every stub carries its own id");
     }
     registry
-}
-
-pub(crate) fn paused_runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .max_blocking_threads(ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER)
-        .enable_all()
-        .start_paused(true)
-        .build()
-        .expect("paused current-thread runtime")
-}
-
-pub(crate) fn wait_until_worker_drains_to(rt: &tokio::runtime::Runtime, background_tasks: usize) {
-    let deadline = std::time::Instant::now() + PUMP_HANG_GUARD;
-    while alive_tasks(rt) > background_tasks {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the worker runtime still runs {} tasks, {background_tasks} expected",
-            alive_tasks(rt)
-        );
-        std::thread::sleep(WORKER_DRAIN_POLL);
-    }
-}
-
-const ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER: usize = 1;
-
-pub(crate) struct StalledDownloader;
-
-#[async_trait::async_trait]
-impl crate::data_flows::update_flow::ArtifactDownloader for StalledDownloader {
-    async fn download(
-        &self,
-        _artifact: &forge_update::Artifact,
-        _staging_dir: &std::path::Path,
-        _progress: &forge_update::ProgressSender,
-        _cancel: &forge_update::CancelSignal,
-    ) -> Result<forge_update::StagedArtifact, forge_update::UpdateError> {
-        std::future::pending().await
-    }
-}
-
-pub(crate) struct NeutralOverlaySamples;
-
-#[async_trait::async_trait]
-impl OverlaySampleSource for NeutralOverlaySamples {
-    async fn sample(&self, _: &OverlayId) -> SampleContext {
-        SampleContext::neutral()
-    }
-}
-
-pub(crate) struct NoOverlayPages;
-
-#[async_trait::async_trait]
-impl OverlayFrameSink for NoOverlayPages {
-    async fn deliver_content(
-        &self,
-        _: &OverlayId,
-        _: serde_json::Value,
-        _: Option<u64>,
-    ) -> OverlayReceivers {
-        OverlayReceivers::default()
-    }
-
-    async fn deliver_reload(&self, _: &OverlayId) {}
-
-    async fn revoke(&self, _: &OverlayId) {}
 }
 
 pub(crate) use forge_storage_sqlite::test_support::{Sandboxed, sandboxed_backend_at};
@@ -542,75 +470,6 @@ pub(crate) fn trigger_of(kind_id: &str) -> forge_types::TriggerInstance {
     forge_types::TriggerInstance::new_user_defined(kind_id, kind_id, TriggerConfig::new())
 }
 
-const OUTSIDE_TOOLBAR_HEIGHT: f32 = 40.0;
-const FOCUS_HOPS_AFTER_A_CLICK: usize = 3;
-
-pub(crate) struct ScreenUnderRoot<V> {
-    root: gpui::FocusHandle,
-    screen: gpui::Entity<V>,
-    _forward: gpui::Subscription,
-}
-
-impl<V: gpui::Render> gpui::Render for ScreenUnderRoot<V> {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        _cx: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        use gpui::{InteractiveElement, ParentElement, Styled, div, px};
-        div()
-            .track_focus(&self.root)
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(div().flex_none().w_full().h(px(OUTSIDE_TOOLBAR_HEIGHT)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .child(self.screen.clone()),
-            )
-    }
-}
-
-pub(crate) fn open_under_root<V: gpui::Render>(
-    cx: &mut gpui::TestAppContext,
-    screen: impl FnOnce(&mut gpui::App) -> gpui::Entity<V>,
-) -> (gpui::Entity<V>, &mut gpui::VisualTestContext) {
-    cx.update(forge_ui_base::register_key_bindings);
-    let (root, vcx) = cx.add_window_view(|window, cx| {
-        let root = cx.focus_handle();
-        let forward = forge_ui_base::forward_root_focus_to_list(&root, window, cx);
-        ScreenUnderRoot {
-            root,
-            screen: screen(cx),
-            _forward: forward,
-        }
-    });
-    vcx.update(|window, _| window.activate_window());
-    settle_focus(vcx);
-    let screen = root.read_with(vcx, |root, _| root.screen.clone());
-    (screen, vcx)
-}
-
-pub(crate) fn settle_focus(vcx: &mut gpui::VisualTestContext) {
-    for _ in 0..FOCUS_HOPS_AFTER_A_CLICK {
-        vcx.run_until_parked();
-        vcx.update(|_, _| {});
-    }
-    vcx.run_until_parked();
-}
-
-pub(crate) fn click_outside_the_list(vcx: &mut gpui::VisualTestContext) {
-    vcx.simulate_click(
-        gpui::point(gpui::px(1.0), gpui::px(OUTSIDE_TOOLBAR_HEIGHT / 2.0)),
-        gpui::Modifiers::none(),
-    );
-    settle_focus(vcx);
-}
-
 pub(crate) fn click_until(
     vcx: &mut gpui::VisualTestContext,
     area: &ClickArea,
@@ -633,136 +492,6 @@ pub(crate) fn click_until(
         y += area.step_y;
     }
     false
-}
-
-pub(crate) type LiveAliases = forge_speak_queue::SpeakQueueHandle;
-
-fn neutral_queue_deps(
-    registry: forge_tts_core::TtsRegistry,
-    aliases: Vec<forge_speech_types::VoiceAlias>,
-) -> forge_speak_queue::QueueDeps {
-    let resolver = forge_speak_queue::VoiceAliasResolver::new(
-        aliases,
-        forge_speech_types::AssignmentStrategy::DeterministicByName,
-        forge_speech_types::IgnoreProfile::default(),
-        forge_speech_types::SynthesisDefaults::default(),
-    );
-    forge_speak_queue::QueueDeps {
-        registry,
-        resolver,
-        pipeline: forge_speak_queue::PipelineConfigHandle::new(neutral_pipeline_config()),
-        audio_sink: Arc::new(forge_audio::NullSink),
-        event_bus: Arc::new(forge_events::test_support::NullPublisher),
-        disabled_engines: std::collections::HashSet::new(),
-        engine_gains: HashMap::new(),
-    }
-}
-
-pub(crate) fn spawn_speak_queue(
-    aliases: Vec<forge_speech_types::VoiceAlias>,
-) -> (
-    forge_speak_queue::SpeakQueueHandle,
-    forge_speak_queue::SpeakEventStream,
-    LiveAliases,
-) {
-    let deps = neutral_queue_deps(forge_tts_core::TtsRegistry::new(), aliases);
-    let (handle, stream) =
-        forge_speak_queue::spawn(forge_speak_queue::QueueConfig::default(), deps);
-    (handle.clone(), stream, handle)
-}
-
-pub(crate) fn spawn_speak_queue_never_listing(
-    engines: impl IntoIterator<Item = forge_speech_types::EngineId>,
-) -> forge_speak_queue::SpeakQueueHandle {
-    let mut deps = neutral_queue_deps(forge_tts_core::TtsRegistry::new(), Vec::new());
-    deps.disabled_engines = engines.into_iter().collect();
-    let (handle, _events) =
-        forge_speak_queue::spawn(forge_speak_queue::QueueConfig::default(), deps);
-    handle
-}
-
-pub(crate) fn spawn_speak_queue_with_registry(
-    registry: forge_tts_core::TtsRegistry,
-) -> forge_speak_queue::SpeakQueueHandle {
-    let deps = neutral_queue_deps(registry, Vec::new());
-    let (handle, _events) =
-        forge_speak_queue::spawn(forge_speak_queue::QueueConfig::default(), deps);
-    handle
-}
-
-struct ListedVoices {
-    id: forge_speech_types::EngineId,
-    voices: Vec<forge_speech_types::TtsVoice>,
-}
-
-#[async_trait::async_trait]
-impl forge_tts_core::TtsEngine for ListedVoices {
-    fn engine_id(&self) -> &forge_speech_types::EngineId {
-        &self.id
-    }
-
-    async fn list_voices(
-        &self,
-    ) -> Result<Vec<forge_speech_types::TtsVoice>, forge_tts_core::TtsError> {
-        Ok(self.voices.clone())
-    }
-
-    async fn synthesize(
-        &self,
-        _request: forge_tts_core::SynthesisRequest,
-    ) -> Result<PcmBuffer, forge_tts_core::TtsError> {
-        Ok(PcmBuffer::new(vec![0i16; 8], 22_050, 1))
-    }
-}
-
-struct ListedVoicesFactory(
-    forge_speech_types::EngineId,
-    Vec<forge_speech_types::TtsVoice>,
-);
-
-impl forge_tts_core::TtsEngineFactory for ListedVoicesFactory {
-    fn engine_id(&self) -> forge_speech_types::EngineId {
-        self.0.clone()
-    }
-
-    fn class(&self) -> forge_tts_core::EngineClass {
-        forge_tts_core::EngineClass::Local
-    }
-
-    fn create(&self) -> Result<Box<dyn forge_tts_core::TtsEngine>, forge_tts_core::TtsError> {
-        Ok(Box::new(ListedVoices {
-            id: self.0.clone(),
-            voices: self.1.clone(),
-        }))
-    }
-}
-
-pub(crate) fn spawn_speak_queue_listing(
-    rt: &tokio::runtime::Runtime,
-    engine: &forge_speech_types::EngineId,
-    voices: Vec<forge_speech_types::TtsVoice>,
-) -> forge_speak_queue::SpeakQueueHandle {
-    let expected = voices.len();
-    let mut registry = forge_tts_core::TtsRegistry::new();
-    registry.register(Arc::new(ListedVoicesFactory(engine.clone(), voices)));
-    let deps = neutral_queue_deps(registry, Vec::new());
-    let (handle, _events) = rt.block_on(async {
-        forge_speak_queue::spawn(forge_speak_queue::QueueConfig::default(), deps)
-    });
-    pump_until(rt, || handle.available_voices().len() == expected);
-    handle
-}
-
-pub(crate) fn live_alias(
-    resolver: &LiveAliases,
-    viewer_id: &str,
-) -> Option<forge_speech_types::VoiceAlias> {
-    resolver
-        .resolver_snapshot()
-        .aliases()
-        .iter()
-        .find(|alias| alias.alias_key == viewer_id)
-        .cloned()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -788,69 +517,6 @@ pub(crate) fn alias_shape(alias: &forge_speech_types::VoiceAlias) -> AliasShape 
         rate_multiplier: alias.rate_multiplier,
         state: alias.state.clone(),
     }
-}
-
-struct CurrentSchemaDatabase;
-
-impl forge_storage::DatabaseFileSchema for CurrentSchemaDatabase {
-    fn applied_schema_version(&self, _: &std::path::Path) -> Result<Option<u32>, StorageError> {
-        Ok(None)
-    }
-
-    fn inspect(
-        &self,
-        _: &std::path::Path,
-    ) -> Result<Option<forge_storage::StoredDatabase>, StorageError> {
-        Ok(Some(forge_storage::StoredDatabase {
-            schema: forge_storage::StoredSchema::Current {
-                version: forge_storage::EXPECTED_SCHEMA_VERSION,
-            },
-            holds_credentials: false,
-        }))
-    }
-}
-
-fn legacy_backup_bundle(dir: &std::path::Path) -> std::path::PathBuf {
-    use std::io::Write;
-
-    let database = b"restored database";
-    let mut builder = tar::Builder::new(Vec::new());
-    let mut header = tar::Header::new_gnu();
-    header.set_entry_type(tar::EntryType::Regular);
-    header.set_size(database.len() as u64);
-    header.set_mode(0o600);
-    builder
-        .append_data(
-            &mut header,
-            format!(
-                "{}/{}",
-                forge_transfer::ARCHIVE_ROOT,
-                forge_storage::DATABASE_FILE_NAME
-            ),
-            &database[..],
-        )
-        .unwrap();
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&builder.into_inner().unwrap()).unwrap();
-    let bundle = dir.join("legacy.tar.gz");
-    std::fs::write(&bundle, gz.finish().unwrap()).unwrap();
-    bundle
-}
-
-pub(crate) fn staged_restore_in(
-    rt: &tokio::runtime::Runtime,
-    data_dir: &std::path::Path,
-) -> forge_transfer::StagedRestore {
-    let bundles = tempfile::TempDir::new().unwrap();
-    rt.block_on(forge_transfer::stage_full_restore(
-        forge_transfer::StageRequest {
-            bundle: legacy_backup_bundle(bundles.path()),
-            data_dir: data_dir.to_path_buf(),
-            passphrase: None,
-            database_schema: Arc::new(CurrentSchemaDatabase),
-        },
-    ))
-    .unwrap()
 }
 
 #[gpui::test]

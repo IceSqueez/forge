@@ -280,3 +280,276 @@ async fn signed_offer(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use forge_update::{
+        Artifact, ArtifactKind, GithubRepo, InstallKind, InstallLayout, ManualReason, Platform,
+        PublishedRelease, Sha256Digest, UpdatableInstall, UpdateOffer,
+    };
+
+    use super::{
+        CURRENT_VERSION, FoundUpdate, REPO_URL, UpdatePlan, display_version, parse_version,
+        plan_update, update_candidate,
+    };
+
+    #[test]
+    fn the_manifest_version_and_repository_both_feed_the_check() {
+        assert!(
+            parse_version(CURRENT_VERSION).is_some(),
+            "unparseable {CURRENT_VERSION:?}",
+        );
+        assert!(
+            GithubRepo::parse(REPO_URL)
+                .and_then(|repo| repo.release_page_url(CURRENT_VERSION))
+                .is_some(),
+            "no release page url from {REPO_URL:?}",
+        );
+    }
+
+    #[test]
+    fn plan_update_stays_silent_for_a_release_that_is_not_newer_or_was_already_reported() {
+        for (label, current, latest, installable, rolled_back, reported) in [
+            ("same version", "0.5.4", "0.5.4", true, None, None),
+            ("older release", "0.5.4", "0.5.2", true, None, None),
+            ("unparseable current", "nightly", "0.5.4", true, None, None),
+            ("unparseable latest", "0.5.2", "latest", true, None, None),
+            (
+                "reported the latest",
+                "0.5.2",
+                "v0.5.4",
+                true,
+                None,
+                Some("0.5.4"),
+            ),
+            (
+                "reported a newer one",
+                "0.5.2",
+                "0.5.4",
+                true,
+                None,
+                Some("v0.6.0"),
+            ),
+            (
+                "reported the latest while not installable",
+                "0.5.2",
+                "0.5.4",
+                false,
+                None,
+                Some("0.5.4"),
+            ),
+            (
+                "reported the latest that also rolled back",
+                "0.5.2",
+                "0.5.4",
+                true,
+                Some("0.5.4"),
+                Some("0.5.4"),
+            ),
+        ] {
+            assert_eq!(
+                plan_update(current, latest, installable, rolled_back, reported),
+                None,
+                "{label}",
+            );
+        }
+    }
+
+    #[test]
+    fn plan_update_downloads_only_an_installable_release_that_has_not_rolled_back() {
+        for (label, installable, rolled_back, reported, expected) in [
+            ("installable", true, None, None, UpdatePlan::Download),
+            ("not installable", false, None, None, UpdatePlan::Offer),
+            (
+                "rolled back the latest",
+                true,
+                Some("0.5.4"),
+                None,
+                UpdatePlan::Offer,
+            ),
+            (
+                "rolled back the latest under a v tag",
+                true,
+                Some("v0.5.4"),
+                None,
+                UpdatePlan::Offer,
+            ),
+            (
+                "rolled back a newer one",
+                true,
+                Some("0.6.0"),
+                None,
+                UpdatePlan::Offer,
+            ),
+            (
+                "rolled back an older one",
+                true,
+                Some("0.5.3"),
+                None,
+                UpdatePlan::Download,
+            ),
+            (
+                "unparseable rolled back version",
+                true,
+                Some("broken"),
+                None,
+                UpdatePlan::Download,
+            ),
+            (
+                "rolled back an older one while not installable",
+                false,
+                Some("0.5.3"),
+                None,
+                UpdatePlan::Offer,
+            ),
+            (
+                "reported an older one",
+                true,
+                None,
+                Some("0.5.3"),
+                UpdatePlan::Download,
+            ),
+            (
+                "reported an older one while not installable",
+                false,
+                None,
+                Some("0.5.3"),
+                UpdatePlan::Offer,
+            ),
+        ] {
+            assert_eq!(
+                plan_update("0.5.2", "0.5.4", installable, rolled_back, reported),
+                Some(expected),
+                "{label}",
+            );
+        }
+    }
+
+    const OFFER_PAGE: &str = "https://example.invalid/releases/v0.9.0";
+
+    fn artifact(platform: Platform, kind: ArtifactKind) -> Artifact {
+        let kind = kind.id();
+        Artifact {
+            platform: platform.id().to_owned(),
+            kind: kind.to_owned(),
+            name: format!("forge-{}-{kind}", platform.id()),
+            url: format!("https://example.invalid/{}-{kind}", platform.id()),
+            sha256: Sha256Digest::of(kind.as_bytes()),
+            size: 100,
+        }
+    }
+
+    fn signed(artifacts: Vec<Artifact>) -> FoundUpdate {
+        FoundUpdate::Signed(UpdateOffer {
+            version: parse_version("0.9.0").expect("version"),
+            published_at: "2026-10-15T00:00:00Z".to_owned(),
+            release_page: OFFER_PAGE.to_owned(),
+            artifacts,
+        })
+    }
+
+    fn appimage_install() -> InstallKind {
+        InstallKind::Updatable(UpdatableInstall {
+            layout: InstallLayout::LinuxAppImage,
+            target: PathBuf::from("/opt/forge/forge.AppImage"),
+        })
+    }
+
+    fn linux_offer() -> Vec<Artifact> {
+        vec![
+            artifact(Platform::WindowsX64, ArtifactKind::Msi),
+            artifact(Platform::LinuxX64, ArtifactKind::AppImage),
+            artifact(Platform::MacosUniversal, ArtifactKind::AppBundleArchive),
+        ]
+    }
+
+    #[test]
+    fn a_signed_offer_for_an_updatable_install_targets_the_matching_artifact() {
+        let candidate = update_candidate(
+            signed(linux_offer()),
+            &appimage_install(),
+            Some(Platform::LinuxX64),
+        );
+
+        let target = candidate.install.map(|target| target.artifact);
+        assert_eq!(
+            target,
+            Some(artifact(Platform::LinuxX64, ArtifactKind::AppImage))
+        );
+    }
+
+    #[test]
+    fn every_other_combination_falls_back_to_a_download_link() {
+        let unsigned = FoundUpdate::Unsigned(PublishedRelease {
+            tag: "v0.9.0".to_owned(),
+            page_url: OFFER_PAGE.to_owned(),
+        });
+        for (label, found, install, platform) in [
+            (
+                "unsigned release",
+                unsigned,
+                appimage_install(),
+                Some(Platform::LinuxX64),
+            ),
+            (
+                "manual-only install",
+                signed(linux_offer()),
+                InstallKind::ManualOnly(ManualReason::LinuxPackageManaged),
+                Some(Platform::LinuxX64),
+            ),
+            (
+                "unknown platform",
+                signed(linux_offer()),
+                appimage_install(),
+                None,
+            ),
+            (
+                "no artifact for this platform",
+                signed(vec![artifact(Platform::WindowsX64, ArtifactKind::AppImage)]),
+                appimage_install(),
+                Some(Platform::LinuxX64),
+            ),
+            (
+                "no artifact of this install kind",
+                signed(vec![artifact(Platform::LinuxX64, ArtifactKind::Msi)]),
+                appimage_install(),
+                Some(Platform::LinuxX64),
+            ),
+            (
+                "empty manifest",
+                signed(Vec::new()),
+                appimage_install(),
+                Some(Platform::LinuxX64),
+            ),
+        ] {
+            let candidate = update_candidate(found, &install, platform);
+            assert_eq!(candidate.install, None, "{label}");
+            assert_eq!(candidate.release_page, OFFER_PAGE, "{label}");
+        }
+    }
+
+    #[test]
+    fn display_version_drops_the_tag_prefix_and_surrounding_space() {
+        for raw in ["v0.9.0", " 0.9.0 ", "0.9.0", " v0.9.0\n"] {
+            assert_eq!(display_version(raw), "0.9.0", "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn signed_and_unsigned_offers_of_one_release_show_the_same_version() {
+        let unsigned = FoundUpdate::Unsigned(PublishedRelease {
+            tag: "v0.9.0".to_owned(),
+            page_url: OFFER_PAGE.to_owned(),
+        });
+        let signed = signed(linux_offer());
+
+        assert_eq!(unsigned.version(), signed.version());
+        let install = appimage_install();
+        assert_eq!(
+            update_candidate(unsigned, &install, None).version,
+            update_candidate(signed, &install, None).version,
+        );
+    }
+}

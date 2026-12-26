@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "test fixtures fail loudly by design")]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -6,46 +8,49 @@ use forge_engine::QueueScheduler;
 use forge_engine::ScriptCatalog;
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_overlay_delivery::OverlayServiceHandle;
-use forge_paths::{CREDENTIALS_KEY_FILE_NAME, MEDIA_DIR_NAME, OVERLAYS_DIR_NAME};
 use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_storage::settings::core_settings::SERVER_OVERLAY_ROOT;
 use forge_storage::{
-    DATABASE_FILE_NAME, DataProvider, OverlayConfig, OverlayDefinition, OverlayId, write_setting,
+    DataProvider, OverlayConfig, OverlayDefinition, OverlayId, SettingsCatalog, write_setting,
 };
-use forge_storage_sqlite::{OpenConfig, SqliteBackend};
 use forge_transfer::{
     PackExportRequest, PackImportPlan, PackMetadata, StagedPack, plan_pack_import,
     resolve_pack_closure, stage_pack, write_pack,
 };
 use forge_types::{Action, ActionId, Queue, QueueId};
-use tempfile::TempDir;
 use ulid::Ulid;
 
-use super::{NullEventLogRepo, STORAGE_KEY};
-use crate::data_flows::pack_services::PackServices;
+use forge_bus::NullEventLogRepo;
+use forge_host::test_support::pack_fixture::Store;
+use forge_host::test_support::{
+    NeutralOverlaySamples, NoOverlayPages, sqlite_database_schema, stub_action_engine,
+};
+use forge_test_support::action_running;
 
-pub(crate) const PACK_NAME: &str = "Alerts pack";
-pub(crate) const PACKED_OVERLAY_NAME: &str = "Packed chat";
+use crate::PackServices;
 
-pub(crate) struct PackWorld {
-    pub(crate) services: PackServices,
-    dir: TempDir,
+pub const PACK_NAME: &str = "Alerts pack";
+pub const PACKED_OVERLAY_NAME: &str = "Packed chat";
+
+pub struct PackWorld {
+    pub services: PackServices,
+    store: Store,
 }
 
 impl PackWorld {
-    pub(crate) fn data_dir(&self) -> PathBuf {
-        self.dir.path().to_path_buf()
+    pub fn data_dir(&self) -> PathBuf {
+        self.store.data_dir().to_path_buf()
     }
 
-    pub(crate) fn overlay_root(&self) -> PathBuf {
-        self.dir.path().join(OVERLAYS_DIR_NAME)
+    pub fn overlay_root(&self) -> PathBuf {
+        self.store.overlay_root()
     }
 
-    pub(crate) fn provider(&self) -> &Arc<dyn DataProvider> {
+    pub fn provider(&self) -> &Arc<dyn DataProvider> {
         &self.services.backend
     }
 
-    pub(crate) fn with_runtime(&self, rt: &tokio::runtime::Runtime) -> PackServices {
+    pub fn with_runtime(&self, rt: &tokio::runtime::Runtime) -> PackServices {
         PackServices {
             rt_handle: rt.handle().clone(),
             ..self.services.clone()
@@ -53,20 +58,11 @@ impl PackWorld {
     }
 }
 
-pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
+pub fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
     rt.block_on(async {
-        let dir = tempfile::tempdir().unwrap();
-        let url = format!("sqlite://{}", dir.path().join(DATABASE_FILE_NAME).display());
-        let backend = SqliteBackend::open(OpenConfig::fixed_key(
-            &url,
-            STORAGE_KEY,
-            dir.path().join(MEDIA_DIR_NAME),
-        ))
-        .await
-        .unwrap();
-        std::fs::write(dir.path().join(CREDENTIALS_KEY_FILE_NAME), STORAGE_KEY).unwrap();
-        let provider: Arc<dyn DataProvider> = Arc::new(backend);
-        let overlay_root = dir.path().join(OVERLAYS_DIR_NAME);
+        let store = Store::open().await;
+        let provider = Arc::clone(&store.provider);
+        let overlay_root = store.overlay_root();
         write_setting(
             provider.settings_repo().as_ref(),
             &SERVER_OVERLAY_ROOT,
@@ -89,35 +85,33 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
             settings: provider.settings_repo(),
             kinds: Arc::clone(&kinds),
             bus: Arc::clone(&bus),
-            frames: Arc::new(crate::test_support::NoOverlayPages),
+            frames: Arc::new(NoOverlayPages),
             media: None,
             speaker: None,
             latest: None,
         });
-        let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
+        let engine = stub_action_engine(Arc::clone(&bus));
         let scheduler = QueueScheduler::spawn(engine, bus, Vec::new());
         PackWorld {
             services: PackServices {
                 backend: provider,
-                settings_catalog: Arc::new(
-                    crate::app::settings_catalog::registered_settings_catalog(),
-                ),
+                settings_catalog: Arc::new(SettingsCatalog::core()),
                 sub_actions: Arc::new(SubActionRegistry::new()),
                 triggers: Arc::new(TriggerRegistry::new()),
                 overlay_kinds: kinds,
                 overlays,
-                overlay_samples: Arc::new(crate::test_support::NeutralOverlaySamples),
+                overlay_samples: Arc::new(NeutralOverlaySamples),
                 scheduler,
                 scripts: Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
-                database_schema: Arc::new(forge_storage_sqlite::SqliteDatabaseFileSchema),
+                database_schema: sqlite_database_schema(),
                 rt_handle: rt.handle().clone(),
             },
-            dir,
+            store,
         }
     })
 }
 
-pub(crate) fn queue_named(name: &str) -> Queue {
+pub fn queue_named(name: &str) -> Queue {
     Queue {
         id: QueueId::new(),
         name: name.to_owned(),
@@ -126,7 +120,7 @@ pub(crate) fn queue_named(name: &str) -> Queue {
     }
 }
 
-pub(crate) fn seed_queued_action(
+pub fn seed_queued_action(
     rt: &tokio::runtime::Runtime,
     world: &PackWorld,
     action_name: &str,
@@ -134,7 +128,7 @@ pub(crate) fn seed_queued_action(
 ) -> ActionId {
     let action = Action {
         queue_id: queue.id,
-        ..super::action_running(action_name, Vec::new())
+        ..action_running(action_name, Vec::new())
     };
     rt.block_on(async {
         world.provider().queue_repo().save(queue).await.unwrap();
@@ -143,15 +137,11 @@ pub(crate) fn seed_queued_action(
     action.id
 }
 
-pub(crate) fn export_pack(
-    rt: &tokio::runtime::Runtime,
-    world: &PackWorld,
-    roots: &[ActionId],
-) -> PathBuf {
+pub fn export_pack(rt: &tokio::runtime::Runtime, world: &PackWorld, roots: &[ActionId]) -> PathBuf {
     export_pack_carrying(rt, world, roots, &[])
 }
 
-pub(crate) fn seed_overlay(
+pub fn seed_overlay(
     rt: &tokio::runtime::Runtime,
     world: &PackWorld,
     kind_id: &str,
@@ -175,7 +165,7 @@ pub(crate) fn seed_overlay(
     })
 }
 
-pub(crate) fn export_pack_carrying(
+pub fn export_pack_carrying(
     rt: &tokio::runtime::Runtime,
     world: &PackWorld,
     roots: &[ActionId],
@@ -205,7 +195,7 @@ pub(crate) fn export_pack_carrying(
     })
 }
 
-pub(crate) fn stage_into(
+pub fn stage_into(
     rt: &tokio::runtime::Runtime,
     world: &PackWorld,
     bundle: &Path,

@@ -52,3 +52,27 @@ pub fn pump_until(rt: &tokio::runtime::Runtime, mut reached: impl FnMut() -> boo
         pump(rt);
     }
 }
+
+pub fn paused_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER)
+        .enable_all()
+        .start_paused(true)
+        .build()
+        .expect("paused current-thread runtime")
+}
+
+pub fn wait_until_worker_drains_to(rt: &tokio::runtime::Runtime, background_tasks: usize) {
+    let deadline = std::time::Instant::now() + super::PUMP_HANG_GUARD;
+    while alive_tasks(rt) > background_tasks {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the worker runtime still runs {} tasks, {background_tasks} expected",
+            alive_tasks(rt)
+        );
+        std::thread::sleep(WORKER_DRAIN_POLL);
+    }
+}
+
+const ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER: usize = 1;
+const WORKER_DRAIN_POLL: std::time::Duration = std::time::Duration::from_millis(1);

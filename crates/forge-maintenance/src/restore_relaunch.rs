@@ -116,3 +116,86 @@ fn is_running(pid: Pid) -> bool {
         .process(pid)
         .is_some_and(|process| process.status() != ProcessStatus::Zombie)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use sysinfo::Pid;
+
+    use super::{PREVIOUS_INSTANCE_FLAG, exits_within, is_running, previous_instance};
+
+    fn previous(args: &[&str]) -> Option<u32> {
+        previous_instance(args.iter().map(|arg| (*arg).to_owned()))
+    }
+
+    #[test]
+    fn the_previous_instance_is_read_from_the_value_after_the_flag() {
+        for (args, expected) in [
+            (vec![PREVIOUS_INSTANCE_FLAG, "4242"], Some(4242)),
+            (
+                vec!["--screen", "home", PREVIOUS_INSTANCE_FLAG, "17"],
+                Some(17),
+            ),
+            (
+                vec![PREVIOUS_INSTANCE_FLAG, "17", "--screen", "home"],
+                Some(17),
+            ),
+            (vec![PREVIOUS_INSTANCE_FLAG, "4294967295"], Some(u32::MAX)),
+        ] {
+            assert_eq!(previous(&args), expected, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_missing_or_unusable_pid_yields_no_previous_instance() {
+        for args in [
+            vec![],
+            vec!["--screen", "home"],
+            vec![PREVIOUS_INSTANCE_FLAG],
+            vec![PREVIOUS_INSTANCE_FLAG, "forge"],
+            vec![PREVIOUS_INSTANCE_FLAG, ""],
+            vec![PREVIOUS_INSTANCE_FLAG, "-1"],
+            vec![PREVIOUS_INSTANCE_FLAG, "4294967296"],
+            vec!["4242"],
+        ] {
+            assert_eq!(previous(&args), None, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn the_wait_ends_as_soon_as_the_probe_reports_the_exit_and_stops_at_the_budget() {
+        for (running_checks, waits, exited, waited) in [
+            (0, 3, true, 0),
+            (1, 3, true, 1),
+            (3, 3, true, 3),
+            (4, 3, false, 3),
+            (u32::MAX, 3, false, 3),
+            (u32::MAX, 0, false, 0),
+            (0, 0, true, 0),
+        ] {
+            let checks = Cell::new(0);
+            let waited_for = Cell::new(0);
+
+            let outcome = exits_within(
+                waits,
+                || {
+                    checks.set(checks.get() + 1);
+                    checks.get() <= running_checks
+                },
+                || waited_for.set(waited_for.get() + 1),
+            );
+
+            assert_eq!(
+                (outcome, waited_for.get()),
+                (exited, waited),
+                "running for {running_checks} checks with {waits} waits"
+            );
+        }
+    }
+
+    #[test]
+    fn this_process_counts_as_running() {
+        assert!(is_running(Pid::from_u32(std::process::id())));
+    }
+}

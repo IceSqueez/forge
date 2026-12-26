@@ -629,7 +629,7 @@ mod tests {
         StartupRequest, await_previous_then_claim, claim_instance, parse_startup_request,
     };
     use crate::app::instance_raise;
-    use crate::data_flows::restore_relaunch::PREVIOUS_INSTANCE_FLAG;
+    use forge_maintenance::PREVIOUS_INSTANCE_FLAG;
     use forge_ui_base::Screen;
     use forge_ui_base::{LockOutcome, acquire_instance_lock};
 

@@ -261,8 +261,8 @@ mod tests {
             core_settings::AUDIO_VOICE_GATE_INPUT_DEVICE_ID.name(),
             forge_soundboard::settings::OUTPUT_DEVICE.name(),
             crate::automation::midi_screen::MIDI_KNOWN_DEVICES.name(),
-            crate::data_flows::update_report::ROLLED_BACK_VERSION.name(),
-            crate::data_flows::update_leftover::LEFTOVER_INSTALL_NOTICED.name(),
+            forge_maintenance::ROLLED_BACK_VERSION.name(),
+            forge_maintenance::LEFTOVER_INSTALL_NOTICED.name(),
             core_settings::CREDENTIALS_KEY_LOSS.name(),
             forge_ui_base::STAY_AWAKE.name(),
             crate::app::first_run::FIRST_RUN_COMPLETED.name(),
@@ -294,15 +294,15 @@ mod tests {
                 .unwrap();
         }
         let backend = sandboxed.map(|backend| Arc::new(backend) as Arc<dyn DataProvider>);
-        crate::data_flows::diagnostic_bundle::gather_input(
+        forge_maintenance::gather_bundle_input(
             Arc::clone(&backend),
             Vec::new(),
             forge_types::LogLevel::Info,
             false,
         )
         .await
+        .map(|input| forge_maintenance::test_support::bundle_config(&input).clone())
         .unwrap()
-        .config
     }
 
     fn declared_classes(spec: &SettingSpec) -> Option<forge_storage::RowClasses> {

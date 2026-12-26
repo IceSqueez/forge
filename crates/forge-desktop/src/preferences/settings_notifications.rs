@@ -300,10 +300,10 @@ impl Render for SettingsNotificationsView {
 
 #[cfg(test)]
 mod tests {
-    use crate::data_flows::scheduled_backup_notices::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
     use forge_components::{Density, Presentation, ThemeId, Toasts};
     use forge_integration_lifecycle::spawn_notification_policy;
     use forge_integration_lifecycle::{ACTION_FAILURE_OS_NOTICE, CONNECTION_LOSS_SOUND};
+    use forge_maintenance::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
     use forge_storage::Language;
     use forge_storage::test_support::MemorySettings;
     use gpui::{AppContext, Entity, TestAppContext};

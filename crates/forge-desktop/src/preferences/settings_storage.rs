@@ -769,14 +769,12 @@ mod tests {
         Limit, PerViewerChoice, SettingsStorageView, parse_history_retention_days, parse_limit,
         parse_per_viewer_limit, parse_retention_days, per_viewer_choice,
     };
-    use crate::data_flows::backup_schedule::tests::{
-        ScheduleRig, key_for, schedule_rig, unattended_seeds,
-    };
-    use crate::data_flows::transfer_flows::{TransferFlows, TransferRoute};
     use crate::test_support::{
         SettingWrite, TestBackend, install_presentation, pump, quiet_bus, runtime, settle_until,
         test_backend, within_hang_guard,
     };
+    use forge_maintenance::test_support::{ScheduleRig, key_for, schedule_rig, unattended_seeds};
+    use forge_maintenance::{TransferFlows, TransferRoute};
 
     #[test]
     fn per_viewer_choice_is_unlimited_for_zero_a_preset_on_match_and_custom_when_chosen() {
@@ -1223,6 +1221,7 @@ mod tests {
         cx: &mut TestAppContext,
         schedule: &ScheduleRig,
     ) -> (Entity<SettingsStorageView>, Entity<TransferFlows>) {
+        crate::app::i18n::install_language(forge_storage::Language::En);
         let services = schedule.world.services.clone();
         let data_dir = schedule.world.data_dir();
         let flows = cx.update(|cx| {

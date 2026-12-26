@@ -554,3 +554,1482 @@ impl BackupScheduleView {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Arc;
+
+    use forge_components::{DateShape, Toasts, fmt_display, fmt_display_relative, tr};
+    use forge_storage::settings::core_settings::{
+        BACKUP_SCHEDULE_DESTINATION, BACKUP_SCHEDULE_ENABLED, BACKUP_SCHEDULE_INCLUDE_MEDIA,
+        BACKUP_SCHEDULE_INCLUDE_VOICES, BACKUP_SCHEDULE_INTERVAL_MINUTES,
+        BACKUP_SCHEDULE_KEEP_NEWEST, BACKUP_SCHEDULE_KEY,
+    };
+    use forge_storage::test_support::StoredSettingRow;
+    use forge_storage::{
+        DataProvider, Language, Setting, SettingCodec, SettingPortability, StorageError,
+        load_setting_rows, read_stored_setting,
+    };
+    use forge_transfer::{
+        BackupCategory, FailureCategory, FailureStreak, Passphrase, ScheduleKey, ScheduleState,
+        ScheduledBackupHandle, ScheduledBackupParts, ScheduledBackupStatus, SystemBackupClock,
+        TransferError, TransferExclusivity, change_schedule_passphrase, spawn_scheduled_backups,
+    };
+    use gpui::{AppContext as _, Entity, TestAppContext};
+    use tempfile::TempDir;
+    use time::OffsetDateTime;
+    use time::format_description::well_known::Rfc3339;
+
+    pub(crate) use super::rig::{ScheduleRig, ScheduleSeed, just_now, key_for, unattended_seeds};
+    use super::{
+        BackupScheduleView, KeyFailure, KeyWork, OPTIONAL_CATEGORIES, ScheduleNumber,
+        ScheduleSettings, ScheduleSnapshot, StatusLine, failure_reason, load_schedule,
+        outdated_schedule_key,
+    };
+    use crate::backup_passphrase_modal::PassphrasePurpose;
+    use crate::schedule_key_renewal::{
+        ScheduleKeyRenewal, ScheduleKeyRenewed, install_schedule_key_renewal, schedule_key_renewal,
+    };
+    use crate::test_support::install_language;
+    use crate::test_support::{install_presentation, settle_until};
+    use crate::test_support::{pump, runtime};
+
+    pub(crate) fn schedule_rig(cx: &mut TestAppContext, seeds: &[ScheduleSeed]) -> ScheduleRig {
+        install_language(Language::En);
+        super::rig::schedule_rig(cx, seeds)
+    }
+
+    const OLD_PASSPHRASE: &str = "the old schedule passphrase";
+    const NEW_PASSPHRASE: &str = "a brand new schedule passphrase";
+
+    const CLASSIC_KEY_JSON: &str = include_str!(
+        "../../forge-transfer/tests/fixtures/classic_scheduled_backup/schedule_key.json"
+    );
+    pub(crate) const CLASSIC_PASSPHRASE: &str = "correct horse battery staple";
+    const RENEW_BUTTON: &str = "backup-schedule-renew-key";
+    const CHANGE_BUTTON: &str = "backup-schedule-change-passphrase";
+
+    pub(crate) fn classic_key() -> ScheduleKey {
+        ScheduleKey::decode(CLASSIC_KEY_JSON).unwrap()
+    }
+
+    impl ScheduleRig {
+        pub(crate) fn stored<C: SettingCodec>(&self, setting: &Setting<C>) -> Option<C::Value> {
+            self.rt
+                .block_on(read_stored_setting(
+                    self.world.provider().settings_repo().as_ref(),
+                    setting,
+                ))
+                .unwrap()
+        }
+
+        fn stored_portability(&self, key: &str) -> Option<SettingPortability> {
+            self.rt
+                .block_on(load_setting_rows(
+                    self.world.provider().settings_repo().as_ref(),
+                ))
+                .unwrap()
+                .into_iter()
+                .find(|row| row.key() == key)
+                .map(|row| row.classes().portability)
+        }
+
+        pub(crate) fn stored_key(&self) -> Option<ScheduleKey> {
+            self.stored(&BACKUP_SCHEDULE_KEY)
+                .flatten()
+                .map(|stored| ScheduleKey::decode(&stored).unwrap())
+        }
+
+        fn prompt_purpose(&self, cx: &mut TestAppContext) -> Option<PassphrasePurpose> {
+            self.view
+                .read_with(cx, |view, _| view.prompt.as_ref().map(|p| p.purpose))
+        }
+
+        pub(crate) fn install_renewal(
+            &self,
+            cx: &mut TestAppContext,
+        ) -> Entity<ScheduleKeyRenewal> {
+            let settings = self.world.provider().settings_repo();
+            let handle = self.rt.handle().clone();
+            let service = self._service.clone();
+            cx.update(|cx| {
+                install_schedule_key_renewal(settings, handle, service, cx);
+                schedule_key_renewal(cx).unwrap()
+            })
+        }
+
+        fn view_after_renewal_install(
+            &self,
+            cx: &mut TestAppContext,
+        ) -> Entity<BackupScheduleView> {
+            let provider = Arc::clone(self.world.provider());
+            let handle = self.rt.handle().clone();
+            let service = self._service.clone();
+            let data_dir = self.world.data_dir();
+            let view = cx.update(|cx| {
+                cx.new(|cx| {
+                    BackupScheduleView::new(
+                        provider,
+                        handle,
+                        service,
+                        TransferExclusivity::new(),
+                        data_dir,
+                        cx,
+                    )
+                })
+            });
+            settle_until(cx, &self.rt, |cx| {
+                view.read_with(cx, |view, _| view.settings.loaded().is_some())
+            });
+            view
+        }
+
+        fn view_key(&self, cx: &mut TestAppContext) -> Option<ScheduleKey> {
+            self.view.read_with(cx, |view, _| {
+                view.settings
+                    .loaded()
+                    .and_then(|settings| settings.key.clone())
+            })
+        }
+
+        fn view_enabled(&self, cx: &mut TestAppContext) -> bool {
+            self.view.read_with(cx, |view, _| {
+                view.settings
+                    .loaded()
+                    .is_some_and(|settings| settings.enabled)
+            })
+        }
+
+        fn view_included(&self, cx: &mut TestAppContext) -> Vec<BackupCategory> {
+            self.view.read_with(cx, |view, _| {
+                view.settings.loaded().unwrap().included.clone()
+            })
+        }
+
+        fn answer_prompt(
+            &self,
+            cx: &mut TestAppContext,
+            current: Option<&str>,
+            passphrase: &str,
+            confirmation: &str,
+        ) {
+            let modal = self
+                .view
+                .read_with(cx, |view, _| view.prompt.as_ref().unwrap().modal.clone());
+            modal.update(cx, |modal, cx| {
+                modal.fill(current, passphrase, confirmation, cx);
+                modal.submit(cx);
+            });
+        }
+
+        fn settle_until_prompt_closes(&self, cx: &mut TestAppContext) {
+            settle_until(cx, &self.rt, |cx| {
+                self.view.read_with(cx, |view, _| view.prompt.is_none())
+            });
+        }
+    }
+
+    fn opens_with(wrapped: &str, passphrase: &str) -> Result<(), TransferError> {
+        change_schedule_passphrase(
+            wrapped,
+            &Passphrase::new(passphrase.to_owned()),
+            &Passphrase::new(NEW_PASSPHRASE.to_owned()),
+        )
+        .map(|_| ())
+    }
+
+    fn unmarked(text: String) -> String {
+        text.replace(crate::test_support::FORMAT_ISOLATES, "")
+    }
+
+    #[test]
+    fn number_input_accepts_exactly_the_settings_bounds() {
+        for number in ScheduleNumber::ALL {
+            let (min, max) = (*number.range().start(), *number.range().end());
+            let mut cases = vec![
+                (min.to_string(), Some(min)),
+                (max.to_string(), Some(max)),
+                (format!(" {max} "), Some(max)),
+                ((max + 1).to_string(), None),
+                ("abc".to_owned(), None),
+                (String::new(), None),
+                ("1.5".to_owned(), None),
+                ("-1".to_owned(), None),
+            ];
+            if min > 0 {
+                cases.push(((min - 1).to_string(), None));
+            }
+            for (typed, expected) in cases {
+                assert_eq!(number.parse(&typed), expected, "{number:?} typed {typed:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn stored_number_defaults_when_absent_clamps_when_out_of_range_and_rejects_non_numbers() {
+        let rt = crate::test_support::runtime();
+        for number in ScheduleNumber::ALL {
+            let (min, max) = (*number.range().start(), *number.range().end());
+            let mut cases = vec![
+                (None, Some(number.default_value())),
+                (Some((max + 1).to_string()), Some(max)),
+                (Some(format!(" {max} ")), Some(max)),
+                (Some(min.to_string()), Some(min)),
+                (Some("abc".to_owned()), None),
+                (Some("1.5".to_owned()), None),
+                (Some("-1".to_owned()), None),
+                (Some(u64::MAX.to_string()), None),
+            ];
+            if min > 0 {
+                cases.push((Some((min - 1).to_string()), Some(min)));
+            }
+            for (stored, expected) in cases {
+                let (backend, _writes) = crate::test_support::test_backend();
+                if let Some(raw) = &stored {
+                    backend.seed_raw(number.declaration(), raw);
+                }
+                let loaded = rt
+                    .block_on(read_stored_setting(
+                        backend.settings_repo().as_ref(),
+                        number.declaration(),
+                    ))
+                    .ok()
+                    .map(|value| value.unwrap_or_else(|| number.default_value()));
+                assert_eq!(loaded, expected, "{number:?} stored {stored:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_blank_stored_number_is_a_load_failure_not_the_default() {
+        let rt = crate::test_support::runtime();
+        for number in ScheduleNumber::ALL {
+            for blank in ["", "   "] {
+                let (backend, _writes) = crate::test_support::test_backend();
+                backend.seed_raw(number.declaration(), blank);
+
+                let loaded = rt.block_on(load_schedule(backend.settings_repo()));
+
+                assert!(
+                    matches!(
+                        loaded,
+                        Err(StorageError::UndecodableSetting { ref key }) if key == number.storage_key()
+                    ),
+                    "{number:?} blank {blank:?} loaded as a value"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn status_line_lets_off_and_paused_win_over_a_failure_streak() {
+        let at = just_now();
+        let streak = FailureStreak {
+            category: FailureCategory::DiskFull,
+            since: at,
+            attempts: 2,
+        };
+        let status = |state, failure| ScheduledBackupStatus {
+            state,
+            last_success_at: Some(at),
+            failure,
+            next_due: Some(at),
+            prune_failures: 0,
+            storage_used: None,
+        };
+        for (state, failure, expected) in [
+            (
+                ScheduleState::Disabled,
+                Some(streak),
+                StatusLine::Off {
+                    last_success_at: Some(at),
+                },
+            ),
+            (ScheduleState::Suspended, Some(streak), StatusLine::Paused),
+            (ScheduleState::Running, Some(streak), StatusLine::Running),
+            (
+                ScheduleState::Idle,
+                Some(streak),
+                StatusLine::Failing {
+                    category: FailureCategory::DiskFull,
+                    since: at,
+                    attempts: 2,
+                },
+            ),
+            (
+                ScheduleState::Idle,
+                None,
+                StatusLine::Scheduled {
+                    last_success_at: Some(at),
+                    next_due: Some(at),
+                },
+            ),
+        ] {
+            assert_eq!(
+                StatusLine::of(&status(state, failure)),
+                expected,
+                "{state:?} {failure:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn status_text_shows_never_relative_last_next_and_failure_reason_in_each_locale() {
+        let last = OffsetDateTime::now_utc() - time::Duration::hours(2);
+        let next = OffsetDateTime::now_utc() + time::Duration::hours(1);
+        for lang in [Language::En, Language::Uk] {
+            install_language(lang);
+            let never = unmarked(tr!("fmt_relative_never"));
+            let relative = unmarked(fmt_display_relative(Some(last)));
+            let next_stamp = fmt_display(DateShape::DateTime, next);
+            let since_stamp = fmt_display(DateShape::DateTime, last);
+            let reason = failure_reason(FailureCategory::DiskFull);
+            let text = |line: StatusLine| unmarked(line.text());
+
+            let off = text(StatusLine::Off {
+                last_success_at: None,
+            });
+            let scheduled = text(StatusLine::Scheduled {
+                last_success_at: Some(last),
+                next_due: Some(next),
+            });
+            let last_only = text(StatusLine::Scheduled {
+                last_success_at: Some(last),
+                next_due: None,
+            });
+            let failing_once = text(StatusLine::Failing {
+                category: FailureCategory::DiskFull,
+                since: last,
+                attempts: 1,
+            });
+            let failing_thrice = text(StatusLine::Failing {
+                category: FailureCategory::DiskFull,
+                since: last,
+                attempts: 3,
+            });
+
+            assert!(off.contains(&never), "{lang:?} off: {off}");
+            assert!(
+                scheduled.contains(&relative) && scheduled.contains(&next_stamp),
+                "{lang:?} scheduled: {scheduled}"
+            );
+            assert!(
+                last_only.contains(&relative) && !last_only.contains(&next_stamp),
+                "{lang:?} last only: {last_only}"
+            );
+            assert!(
+                failing_once.contains(&since_stamp)
+                    && failing_once.contains(&reason)
+                    && failing_once != failing_thrice,
+                "{lang:?} failing once: {failing_once}"
+            );
+            assert!(
+                failing_thrice.contains(&reason) && failing_thrice.contains('3'),
+                "{lang:?} failing thrice: {failing_thrice}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_failure_category_has_its_own_translated_reason_in_each_locale() {
+        let categories = [
+            FailureCategory::DestinationMissing,
+            FailureCategory::DestinationNotWritable,
+            FailureCategory::DiskFull,
+            FailureCategory::DestinationInsideBackupScope,
+            FailureCategory::KeyMissing,
+            FailureCategory::KeyUnreadable,
+            FailureCategory::KeyOutdated,
+            FailureCategory::SnapshotFailed,
+            FailureCategory::StateNotSaved,
+            FailureCategory::Interrupted,
+        ];
+        for lang in [Language::En, Language::Uk] {
+            install_language(lang);
+            let reasons: std::collections::BTreeSet<String> =
+                categories.iter().map(|c| failure_reason(*c)).collect();
+
+            assert!(
+                reasons.len() == categories.len()
+                    && reasons.iter().all(|r| !r.starts_with("backup_schedule_")),
+                "{lang:?}: {reasons:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn number_hints_and_range_errors_carry_the_bounds_in_each_locale() {
+        for lang in [Language::En, Language::Uk] {
+            install_language(lang);
+            for number in ScheduleNumber::ALL {
+                let (min, max) = (*number.range().start(), *number.range().end());
+                for text in [unmarked(number.hint()), unmarked(number.range_error())] {
+                    assert!(
+                        text.contains(&min.to_string()) && text.contains(&max.to_string()),
+                        "{lang:?} {number:?}: {text}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn unattended_backup_needs_a_key_an_enabled_schedule_and_no_pending_restore(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = schedule_rig(cx, &[]);
+        let key = ScheduleKey {
+            recipient: "recipient".to_owned(),
+            wrapped_identity: "wrapped".to_owned(),
+        };
+        for (has_key, enabled, state, expected) in [
+            (true, true, ScheduleState::Idle, true),
+            (true, true, ScheduleState::Running, true),
+            (true, true, ScheduleState::Suspended, false),
+            (false, true, ScheduleState::Idle, false),
+            (true, false, ScheduleState::Disabled, false),
+        ] {
+            let unattended = rig.view.update(cx, |view, cx| {
+                view.apply_snapshot(
+                    ScheduleSnapshot {
+                        settings: ScheduleSettings {
+                            enabled,
+                            key: has_key.then(|| key.clone()),
+                            included: OPTIONAL_CATEGORIES.to_vec(),
+                            destination: None,
+                        },
+                        numbers: Vec::new(),
+                    },
+                    cx,
+                );
+                let mut status = view.status.clone();
+                status.state = state;
+                view.apply_status(status, cx);
+                view.backs_up_unattended()
+            });
+
+            assert_eq!(
+                unattended, expected,
+                "key={has_key} enabled={enabled} {state:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn turning_on_without_a_key_asks_for_a_passphrase_and_leaves_the_schedule_off(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = schedule_rig(cx, &[]);
+
+        rig.view.update(cx, |view, cx| view.toggle_enabled(cx));
+        cx.run_until_parked();
+
+        let enabled = rig.view_enabled(cx);
+        assert_eq!(
+            (
+                rig.prompt_purpose(cx),
+                enabled,
+                rig.stored(&BACKUP_SCHEDULE_ENABLED)
+            ),
+            (Some(PassphrasePurpose::ScheduleSetup), false, None)
+        );
+    }
+
+    #[gpui::test]
+    fn setup_with_a_short_or_mismatched_passphrase_stores_no_key(cx: &mut TestAppContext) {
+        let short: String = "s".repeat(forge_transfer::MIN_PASSPHRASE_CHARS - 1);
+        for (passphrase, confirmation) in [
+            (short.as_str(), short.as_str()),
+            (NEW_PASSPHRASE, OLD_PASSPHRASE),
+        ] {
+            let rig = schedule_rig(cx, &[]);
+            rig.view.update(cx, |view, cx| view.toggle_enabled(cx));
+            cx.run_until_parked();
+
+            rig.answer_prompt(cx, None, passphrase, confirmation);
+            pump(&rig.rt);
+            cx.run_until_parked();
+
+            assert_eq!(
+                (rig.prompt_purpose(cx), rig.view_key(cx), rig.stored_key()),
+                (Some(PassphrasePurpose::ScheduleSetup), None, None),
+                "{passphrase:?} / {confirmation:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn confirmed_setup_stores_the_key_pair_machine_locally_and_turns_the_schedule_on(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = schedule_rig(cx, &[]);
+        rig.view.update(cx, |view, cx| view.toggle_enabled(cx));
+        cx.run_until_parked();
+
+        rig.answer_prompt(cx, None, NEW_PASSPHRASE, NEW_PASSPHRASE);
+        rig.settle_until_prompt_closes(cx);
+
+        let key = rig.view_key(cx).expect("a schedule key");
+        let enabled = rig.view_enabled(cx);
+        assert_eq!(
+            (
+                rig.stored_key(),
+                rig.stored(&BACKUP_SCHEDULE_ENABLED),
+                enabled,
+                rig.stored_portability(BACKUP_SCHEDULE_KEY.name()),
+            ),
+            (
+                Some(key),
+                Some(true),
+                true,
+                Some(SettingPortability::MachineLocal),
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn the_stored_wrapped_identity_opens_only_with_the_setup_passphrase(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &[]);
+        rig.view.update(cx, |view, cx| view.toggle_enabled(cx));
+        cx.run_until_parked();
+
+        rig.answer_prompt(cx, None, NEW_PASSPHRASE, NEW_PASSPHRASE);
+        rig.settle_until_prompt_closes(cx);
+
+        let wrapped = rig
+            .stored_key()
+            .expect("a stored schedule key")
+            .wrapped_identity;
+        assert!(
+            opens_with(&wrapped, NEW_PASSPHRASE).is_ok()
+                && matches!(
+                    opens_with(&wrapped, OLD_PASSPHRASE),
+                    Err(TransferError::WrongPassphrase)
+                )
+        );
+    }
+
+    #[gpui::test]
+    fn turning_the_schedule_off_keeps_its_key(cx: &mut TestAppContext) {
+        let key = key_for(OLD_PASSPHRASE);
+        let rig = schedule_rig(cx, &unattended_seeds(&key));
+
+        rig.view.update(cx, |view, cx| view.toggle_enabled(cx));
+        settle_until(cx, &rig.rt, |_| {
+            rig.stored(&BACKUP_SCHEDULE_ENABLED) == Some(false)
+        });
+
+        assert_eq!(
+            (rig.view_key(cx), rig.stored_key()),
+            (Some(key.clone()), Some(key))
+        );
+    }
+
+    #[gpui::test]
+    fn turning_back_on_with_a_stored_key_skips_the_passphrase_prompt(cx: &mut TestAppContext) {
+        let key = key_for(OLD_PASSPHRASE);
+        let mut seeds = unattended_seeds(&key);
+        seeds[0] = ScheduleSeed::Enabled(false);
+        let rig = schedule_rig(cx, &seeds);
+
+        rig.view.update(cx, |view, cx| view.toggle_enabled(cx));
+        settle_until(cx, &rig.rt, |_| {
+            rig.stored(&BACKUP_SCHEDULE_ENABLED) == Some(true)
+        });
+
+        assert_eq!(rig.prompt_purpose(cx), None);
+    }
+
+    #[gpui::test]
+    fn an_unreadable_stored_key_asks_for_a_new_passphrase_when_turned_on(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &[ScheduleSeed::Key("{\"recipient\":".to_owned())]);
+
+        rig.view.update(cx, |view, cx| view.toggle_enabled(cx));
+        cx.run_until_parked();
+
+        assert_eq!(
+            rig.prompt_purpose(cx),
+            Some(PassphrasePurpose::ScheduleSetup)
+        );
+    }
+
+    #[gpui::test]
+    fn a_wrong_current_passphrase_is_rejected_inline_and_keeps_the_old_key(
+        cx: &mut TestAppContext,
+    ) {
+        let key = key_for(OLD_PASSPHRASE);
+        let rig = schedule_rig(cx, &unattended_seeds(&key));
+        rig.view.update(cx, |view, cx| view.change_passphrase(cx));
+        cx.run_until_parked();
+
+        rig.answer_prompt(
+            cx,
+            Some("not the old passphrase"),
+            NEW_PASSPHRASE,
+            NEW_PASSPHRASE,
+        );
+        settle_until(cx, &rig.rt, |cx| {
+            rig.view.read_with(cx, |view, cx| {
+                view.prompt
+                    .as_ref()
+                    .is_some_and(|p| p.modal.read(cx).shown_current_error().is_some())
+            })
+        });
+
+        assert_eq!(
+            (
+                rig.prompt_purpose(cx),
+                rig.stored_key().map(|stored| stored.recipient)
+            ),
+            (Some(PassphrasePurpose::ScheduleChange), Some(key.recipient))
+        );
+    }
+
+    #[gpui::test]
+    fn a_confirmed_change_replaces_the_key_with_one_that_opens_only_with_the_new_passphrase(
+        cx: &mut TestAppContext,
+    ) {
+        let key = key_for(OLD_PASSPHRASE);
+        let rig = schedule_rig(cx, &unattended_seeds(&key));
+        rig.view.update(cx, |view, cx| view.change_passphrase(cx));
+        cx.run_until_parked();
+
+        rig.answer_prompt(cx, Some(OLD_PASSPHRASE), NEW_PASSPHRASE, NEW_PASSPHRASE);
+        rig.settle_until_prompt_closes(cx);
+
+        let ScheduleKey {
+            recipient,
+            wrapped_identity: wrapped,
+        } = rig.stored_key().unwrap();
+        assert!(
+            recipient != key.recipient
+                && rig.view_key(cx).map(|k| k.recipient) == Some(recipient)
+                && opens_with(&wrapped, NEW_PASSPHRASE).is_ok()
+                && matches!(
+                    opens_with(&wrapped, OLD_PASSPHRASE),
+                    Err(TransferError::WrongPassphrase)
+                )
+        );
+    }
+
+    #[gpui::test]
+    fn an_out_of_range_number_is_flagged_and_never_saved(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &[]);
+        let _runtime = rig.rt.enter();
+        let below = (MIN_INTERVAL - 1).to_string();
+
+        let flagged = rig.view.update(cx, |view, cx| {
+            let mut flagged = Vec::new();
+            for typed in [below.as_str(), "abc", ""] {
+                view.commit_number(ScheduleNumber::Interval, typed, cx);
+                let field = view
+                    .numbers
+                    .iter()
+                    .find(|f| f.number == ScheduleNumber::Interval)
+                    .unwrap();
+                flagged.push((field.invalid, field.value));
+            }
+            view.commit_number(ScheduleNumber::KeepNewest, "30", cx);
+            flagged
+        });
+        settle_until(cx, &rig.rt, |_| {
+            rig.stored(&BACKUP_SCHEDULE_KEEP_NEWEST) == Some(30)
+        });
+
+        let default = ScheduleNumber::Interval.default_value();
+        assert_eq!(
+            (flagged, rig.stored(&BACKUP_SCHEDULE_INTERVAL_MINUTES)),
+            (vec![(true, default); 3], None)
+        );
+    }
+
+    const MIN_INTERVAL: u32 = forge_storage::settings::MIN_BACKUP_SCHEDULE_INTERVAL_MINUTES;
+
+    #[gpui::test]
+    fn each_number_saves_its_boundary_values(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &[]);
+        let _runtime = rig.rt.enter();
+
+        let accepted = rig.view.update(cx, |view, cx| {
+            let mut accepted = Vec::new();
+            for number in ScheduleNumber::ALL {
+                for bound in [*number.range().start(), *number.range().end()] {
+                    view.commit_number(number, &bound.to_string(), cx);
+                    let field = view.numbers.iter().find(|f| f.number == number).unwrap();
+                    accepted.push((field.invalid, field.value == bound));
+                }
+            }
+            accepted
+        });
+        settle_until(cx, &rig.rt, |_| {
+            ScheduleNumber::ALL
+                .iter()
+                .all(|number| rig.stored(number.declaration()) == Some(*number.range().end()))
+        });
+
+        assert_eq!(accepted, vec![(false, true); ScheduleNumber::ALL.len() * 2]);
+    }
+
+    #[gpui::test]
+    fn saving_a_new_interval_moves_the_shown_next_due_time(cx: &mut TestAppContext) {
+        let key = key_for(OLD_PASSPHRASE);
+        let seeds = unattended_seeds(&key);
+        let stored_last = seeds
+            .iter()
+            .find_map(|seed| match seed {
+                ScheduleSeed::LastSuccessAt(at) => Some(at.as_str()),
+                _ => None,
+            })
+            .unwrap();
+        let last = OffsetDateTime::parse(stored_last, &Rfc3339).unwrap();
+        let rig = schedule_rig(cx, &seeds);
+        let _runtime = rig.rt.enter();
+
+        rig.view.update(cx, |view, cx| {
+            view.commit_number(ScheduleNumber::Interval, "30", cx)
+        });
+        settle_until(cx, &rig.rt, |cx| {
+            rig.view.read_with(cx, |view, _| {
+                view.status.next_due == Some(last + time::Duration::minutes(30))
+            })
+        });
+    }
+
+    #[gpui::test]
+    fn an_unchecked_category_persists_and_is_left_out_on_reload(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &[]);
+
+        rig.view.update(cx, |view, cx| {
+            view.toggle_category(BackupCategory::Media, cx)
+        });
+        settle_until(cx, &rig.rt, |_| {
+            rig.stored(&BACKUP_SCHEDULE_INCLUDE_MEDIA) == Some(false)
+        });
+        let reloaded = rig
+            .rt
+            .block_on(load_schedule(rig.world.provider().settings_repo()))
+            .unwrap()
+            .settings
+            .included;
+
+        assert_eq!(
+            reloaded,
+            vec![
+                BackupCategory::Voices,
+                BackupCategory::Overlays,
+                BackupCategory::Assets
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn rechecking_a_category_includes_it_again(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &[]);
+
+        rig.view.update(cx, |view, cx| {
+            view.toggle_category(BackupCategory::Voices, cx);
+            view.toggle_category(BackupCategory::Voices, cx);
+        });
+        settle_until(cx, &rig.rt, |_| {
+            rig.stored(&BACKUP_SCHEDULE_INCLUDE_VOICES) == Some(true)
+        });
+
+        let included = rig.view_included(cx);
+        assert!(included.contains(&BackupCategory::Voices));
+    }
+
+    #[gpui::test]
+    fn the_database_category_cannot_be_unchecked(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &[]);
+
+        rig.view.update(cx, |view, cx| {
+            view.toggle_category(BackupCategory::Database, cx)
+        });
+        cx.run_until_parked();
+
+        let included = rig.view_included(cx);
+        assert_eq!(included, OPTIONAL_CATEGORIES.to_vec());
+    }
+
+    fn measured(destination_outside_data_dir: u64) -> forge_transfer::StorageUsed {
+        forge_transfer::StorageUsed {
+            database: 1,
+            media: 2,
+            voices: 3,
+            overlays: 4,
+            assets: 5,
+            logs: 6,
+            backups: 7,
+            destination_outside_data_dir,
+        }
+    }
+
+    #[test]
+    fn storage_parts_list_the_data_folder_parts_in_order_with_their_own_sizes() {
+        let parts = super::storage_parts(&measured(0));
+
+        assert_eq!(
+            parts,
+            vec![
+                (super::StoragePart::Database, 1),
+                (super::StoragePart::Media, 2),
+                (super::StoragePart::Voices, 3),
+                (super::StoragePart::Overlays, 4),
+                (super::StoragePart::Assets, 5),
+                (super::StoragePart::Logs, 6),
+                (super::StoragePart::Backups, 7),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_outside_destination_part_appears_only_when_it_holds_bytes() {
+        let shown: Vec<Option<(super::StoragePart, u64)>> = [0, 1, u64::MAX]
+            .into_iter()
+            .map(|outside| {
+                super::storage_parts(&measured(outside))
+                    .into_iter()
+                    .find(|(part, _)| *part == super::StoragePart::Destination)
+            })
+            .collect();
+
+        assert_eq!(
+            shown,
+            vec![
+                None,
+                Some((super::StoragePart::Destination, 1)),
+                Some((super::StoragePart::Destination, u64::MAX)),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_data_folder_still_lists_every_part_at_zero() {
+        let parts = super::storage_parts(&forge_transfer::StorageUsed::default());
+
+        assert_eq!(
+            (parts.len(), parts.iter().all(|(_, bytes)| *bytes == 0)),
+            (7, true)
+        );
+    }
+
+    fn status_at(
+        state: ScheduleState,
+        last_success_at: Option<OffsetDateTime>,
+    ) -> ScheduledBackupStatus {
+        ScheduledBackupStatus {
+            state,
+            last_success_at,
+            failure: None,
+            next_due: None,
+            prune_failures: 0,
+            storage_used: None,
+        }
+    }
+
+    #[test]
+    fn manual_run_watch_follows_the_clicked_run_from_pickup_to_its_outcome() {
+        use super::{ManualRunProgress as Progress, ManualRunWatch};
+        let clicked = just_now();
+        let later = Some(clicked + time::Duration::seconds(1));
+        let earlier = Some(clicked - time::Duration::seconds(1));
+        let base = Some(clicked);
+        let cases: [(&str, Option<OffsetDateTime>, Vec<_>, Vec<_>); 6] = [
+            (
+                "first ever backup succeeds",
+                None,
+                vec![(ScheduleState::Running, None), (ScheduleState::Idle, later)],
+                vec![Progress::Pending, Progress::Succeeded],
+            ),
+            (
+                "run starts then fails",
+                base,
+                vec![(ScheduleState::Running, base), (ScheduleState::Idle, base)],
+                vec![Progress::Pending, Progress::Ended],
+            ),
+            (
+                "not picked up yet",
+                base,
+                vec![(ScheduleState::Idle, base), (ScheduleState::Idle, base)],
+                vec![Progress::Pending, Progress::Pending],
+            ),
+            (
+                "success lands before Running was ever seen",
+                base,
+                vec![(ScheduleState::Idle, later)],
+                vec![Progress::Succeeded],
+            ),
+            (
+                "an older stamp after the run is no success",
+                base,
+                vec![
+                    (ScheduleState::Running, base),
+                    (ScheduleState::Idle, earlier),
+                ],
+                vec![Progress::Pending, Progress::Ended],
+            ),
+            (
+                "run ends suspended without a success",
+                base,
+                vec![
+                    (ScheduleState::Running, base),
+                    (ScheduleState::Suspended, base),
+                ],
+                vec![Progress::Pending, Progress::Ended],
+            ),
+        ];
+        for (label, baseline, steps, expected) in cases {
+            let mut watch = ManualRunWatch::since(baseline);
+
+            let observed: Vec<Progress> = steps
+                .into_iter()
+                .map(|(state, last)| watch.observe(&status_at(state, last)))
+                .collect();
+
+            assert_eq!(observed, expected, "{label}");
+        }
+    }
+
+    fn success_toasts(cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .filter(|toast| toast.kind == forge_components::ToastKind::Success)
+                .map(|toast| unmarked(toast.message.to_string()))
+                .collect()
+        })
+    }
+
+    #[gpui::test]
+    fn a_clicked_backup_now_toasts_once_its_run_saves_a_backup(cx: &mut TestAppContext) {
+        let rig = schedule_rig(cx, &unattended_seeds(&key_for(OLD_PASSPHRASE)));
+        settle_until(cx, &rig.rt, |cx| {
+            rig.view
+                .read_with(cx, |view, _| view.status.last_success_at.is_some())
+        });
+
+        rig.view.update(cx, |view, cx| view.run_now(cx));
+        settle_until(cx, &rig.rt, |cx| !success_toasts(cx).is_empty());
+
+        assert_eq!(
+            (success_toasts(cx), rig.scheduled_bundles().len()),
+            (vec![tr!("backup_schedule_run_done")], 1)
+        );
+    }
+
+    #[gpui::test]
+    fn an_automatic_run_saves_a_backup_without_a_success_toast(cx: &mut TestAppContext) {
+        let overdue = just_now() - time::Duration::days(2);
+        let mut seeds = unattended_seeds(&key_for(OLD_PASSPHRASE));
+        seeds[2] = ScheduleSeed::LastSuccessAt(overdue.format(&Rfc3339).unwrap());
+        let rig = schedule_rig(cx, &seeds);
+
+        settle_until(cx, &rig.rt, |cx| {
+            rig.view.read_with(cx, |view, _| {
+                view.status.last_success_at > Some(overdue) && !view.is_running()
+            })
+        });
+
+        assert_eq!(
+            (success_toasts(cx), rig.scheduled_bundles().len()),
+            (Vec::<String>::new(), 1)
+        );
+    }
+
+    type Edit = fn(&mut BackupScheduleView, &mut gpui::Context<BackupScheduleView>);
+
+    const STORED_DESTINATION: &str = "/stored/backups";
+    const STORED_INTERVAL: &str = "120";
+    const CHOSEN_DESTINATION: &str = "/chosen/backups";
+
+    struct FakeSchedule {
+        rt: tokio::runtime::Runtime,
+        backend: Arc<crate::test_support::TestBackend>,
+        writes: std::cell::RefCell<
+            tokio::sync::mpsc::UnboundedReceiver<crate::test_support::SettingWrite>,
+        >,
+        service: ScheduledBackupHandle,
+        _service_rt: tokio::runtime::Runtime,
+        data_dir: TempDir,
+    }
+
+    impl FakeSchedule {
+        fn new(cx: &mut TestAppContext, key: &ScheduleKey) -> Self {
+            install_language(Language::En);
+            install_presentation(cx);
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let rt = crate::test_support::paused_runtime();
+            let service_rt = runtime();
+            let (backend, writes) = crate::test_support::test_backend();
+            backend.seed(&BACKUP_SCHEDULE_ENABLED, &true);
+            backend.seed(&BACKUP_SCHEDULE_KEY, &Some(key.encode().unwrap()));
+            backend.seed_raw(&BACKUP_SCHEDULE_INTERVAL_MINUTES, STORED_INTERVAL);
+            backend.seed(&BACKUP_SCHEDULE_INCLUDE_MEDIA, &false);
+            backend.seed(
+                &BACKUP_SCHEDULE_DESTINATION,
+                &Some(STORED_DESTINATION.to_owned()),
+            );
+            let (service_backend, _) = crate::test_support::test_backend();
+            let data_dir = tempfile::tempdir().unwrap();
+            let service = {
+                let _entered = service_rt.enter();
+                spawn_scheduled_backups(ScheduledBackupParts {
+                    provider: service_backend,
+                    data_dir: data_dir.path().to_path_buf(),
+                    exclusivity: TransferExclusivity::new(),
+                    clock: Arc::new(SystemBackupClock),
+                })
+            };
+            Self {
+                rt,
+                backend,
+                writes: std::cell::RefCell::new(writes),
+                service,
+                _service_rt: service_rt,
+                data_dir,
+            }
+        }
+
+        fn open(&self, cx: &mut TestAppContext) -> Entity<BackupScheduleView> {
+            let backend = Arc::clone(&self.backend) as Arc<dyn DataProvider>;
+            let handle = self.rt.handle().clone();
+            let service = self.service.clone();
+            let data_dir = self.data_dir.path().to_path_buf();
+            let view = cx.update(|cx| {
+                cx.new(|cx| {
+                    BackupScheduleView::new(
+                        backend,
+                        handle,
+                        service,
+                        TransferExclusivity::new(),
+                        data_dir,
+                        cx,
+                    )
+                })
+            });
+            self.settle(cx);
+            view
+        }
+
+        fn settle(&self, cx: &mut TestAppContext) {
+            crate::test_support::settle_paused_runtime_work(cx, &self.rt);
+        }
+
+        fn past_the_save_debounce(&self, cx: &mut TestAppContext) {
+            self.settle(cx);
+            self.rt
+                .block_on(tokio::time::advance(super::SLIDER_PERSIST_DEBOUNCE * 2));
+            self.settle(cx);
+        }
+
+        fn stored(&self) -> Vec<StoredSettingRow> {
+            self.backend.all_rows()
+        }
+
+        fn untouched_since(&self, before: &[StoredSettingRow]) -> bool {
+            let mut writes = self.writes.borrow_mut();
+            let mut written = Vec::new();
+            while let Ok(write) = writes.try_recv() {
+                written.push(write);
+            }
+            written.is_empty() && self.stored() == before
+        }
+    }
+
+    fn edit_paths() -> [(&'static str, Edit); 11] {
+        [
+            ("type an interval", |v, cx| {
+                v.commit_number(ScheduleNumber::Interval, "30", cx)
+            }),
+            ("type a newest-kept count", |v, cx| {
+                v.commit_number(ScheduleNumber::KeepNewest, "30", cx)
+            }),
+            ("type a daily-kept count", |v, cx| {
+                v.commit_number(ScheduleNumber::KeepDailyDays, "30", cx)
+            }),
+            ("flip the schedule switch", |v, cx| v.toggle_enabled(cx)),
+            ("flip media", |v, cx| {
+                v.toggle_category(BackupCategory::Media, cx)
+            }),
+            ("flip voices", |v, cx| {
+                v.toggle_category(BackupCategory::Voices, cx)
+            }),
+            ("flip overlays", |v, cx| {
+                v.toggle_category(BackupCategory::Overlays, cx)
+            }),
+            ("flip assets", |v, cx| {
+                v.toggle_category(BackupCategory::Assets, cx)
+            }),
+            ("choose a folder", |v, cx| {
+                v.folder_chosen(Some(std::path::PathBuf::from(CHOSEN_DESTINATION)), cx)
+            }),
+            ("reset the folder", |v, cx| v.reset_folder(cx)),
+            ("change the passphrase", |v, cx| v.change_passphrase(cx)),
+        ]
+    }
+
+    fn view_failure(view: &Entity<BackupScheduleView>, cx: &mut TestAppContext) -> Option<String> {
+        view.read_with(cx, |view, _| view.settings.failure())
+    }
+
+    fn view_prompt(
+        view: &Entity<BackupScheduleView>,
+        cx: &mut TestAppContext,
+    ) -> Option<PassphrasePurpose> {
+        view.read_with(cx, |view, _| view.prompt.as_ref().map(|p| p.purpose))
+    }
+
+    #[gpui::test]
+    fn no_edit_after_a_failed_load_writes_over_the_stored_schedule(cx: &mut TestAppContext) {
+        let key = key_for(OLD_PASSPHRASE);
+        let reason = crate::test_support::shown_in_english(forge_ui_base::RepoFailure::operation(
+            crate::test_support::SETTINGS_READ_FAILED,
+        ));
+        type Corrupt = fn(&crate::test_support::TestBackend);
+        let faults: [(&str, &str, Option<Corrupt>); 4] = [
+            (
+                "unreachable store",
+                BACKUP_SCHEDULE_INTERVAL_MINUTES.name(),
+                None,
+            ),
+            (
+                "undecodable number",
+                BACKUP_SCHEDULE_INTERVAL_MINUTES.name(),
+                Some(|backend| backend.seed_raw(&BACKUP_SCHEDULE_INTERVAL_MINUTES, "abc")),
+            ),
+            (
+                "undecodable flag",
+                BACKUP_SCHEDULE_INCLUDE_MEDIA.name(),
+                Some(|backend| backend.seed_raw(&BACKUP_SCHEDULE_INCLUDE_MEDIA, "maybe")),
+            ),
+            (
+                "blank flag",
+                BACKUP_SCHEDULE_ENABLED.name(),
+                Some(|backend| backend.seed_raw(&BACKUP_SCHEDULE_ENABLED, "")),
+            ),
+        ];
+        for (fault, faulty_key, corrupt) in faults {
+            for (case, edit) in edit_paths() {
+                let schedule = FakeSchedule::new(cx, &key);
+                match corrupt {
+                    Some(corrupt) => corrupt(&schedule.backend),
+                    None => schedule
+                        .backend
+                        .fault_reads(faulty_key, crate::test_support::ReadFault::Fails),
+                }
+                let before = schedule.stored();
+                let view = schedule.open(cx);
+
+                view.update(cx, edit);
+                schedule.past_the_save_debounce(cx);
+
+                assert_eq!(
+                    (
+                        schedule.untouched_since(&before),
+                        view_failure(&view, cx),
+                        view_prompt(&view, cx),
+                    ),
+                    (true, Some(reason.clone()), None),
+                    "{fault}: {case}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn no_edit_while_the_load_is_pending_writes_and_the_load_still_lands_intact(
+        cx: &mut TestAppContext,
+    ) {
+        let key = key_for(OLD_PASSPHRASE);
+        for (case, edit) in edit_paths() {
+            let schedule = FakeSchedule::new(cx, &key);
+            let gate = Arc::new(tokio::sync::Notify::new());
+            schedule.backend.fault_reads(
+                BACKUP_SCHEDULE_DESTINATION.name(),
+                crate::test_support::ReadFault::Held(Arc::clone(&gate)),
+            );
+            let before = schedule.stored();
+            let view = schedule.open(cx);
+
+            view.update(cx, edit);
+            schedule.past_the_save_debounce(cx);
+            let untouched_while_pending = schedule.untouched_since(&before);
+            schedule
+                .backend
+                .heal_reads(BACKUP_SCHEDULE_DESTINATION.name());
+            gate.notify_one();
+            schedule.settle(cx);
+
+            let landed = view.read_with(cx, |view, _| {
+                view.settings.loaded().map(|settings| {
+                    (
+                        settings.enabled,
+                        settings.included.contains(&BackupCategory::Media),
+                        settings.destination.clone(),
+                    )
+                })
+            });
+            assert_eq!(
+                (untouched_while_pending, landed),
+                (
+                    true,
+                    Some((true, false, Some(STORED_DESTINATION.to_owned())))
+                ),
+                "{case}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn retry_after_a_failed_load_restores_the_schedule_and_edits_persist(cx: &mut TestAppContext) {
+        let schedule = FakeSchedule::new(cx, &key_for(OLD_PASSPHRASE));
+        let _runtime = schedule.rt.enter();
+        schedule.backend.fault_reads(
+            BACKUP_SCHEDULE_INTERVAL_MINUTES.name(),
+            crate::test_support::ReadFault::Fails,
+        );
+        let view = schedule.open(cx);
+        schedule
+            .backend
+            .heal_reads(BACKUP_SCHEDULE_INTERVAL_MINUTES.name());
+
+        view.update(cx, |view, cx| view.load(cx));
+        schedule.settle(cx);
+        view.update(cx, |view, cx| {
+            view.toggle_category(BackupCategory::Media, cx);
+            view.commit_number(ScheduleNumber::KeepNewest, "30", cx);
+        });
+        schedule.past_the_save_debounce(cx);
+
+        let read = |key: &str| schedule.backend.row(key).map(|row| row.value);
+        assert_eq!(
+            (
+                read(BACKUP_SCHEDULE_INCLUDE_MEDIA.name()),
+                read(BACKUP_SCHEDULE_KEEP_NEWEST.name()),
+                read(BACKUP_SCHEDULE_INTERVAL_MINUTES.name()),
+                read(BACKUP_SCHEDULE_DESTINATION.name()),
+            ),
+            (
+                Some("true".to_owned()),
+                Some("30".to_owned()),
+                Some(STORED_INTERVAL.to_owned()),
+                Some(STORED_DESTINATION.to_owned()),
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_save_reports_the_error_and_reloads_the_stored_schedule(cx: &mut TestAppContext) {
+        let key = key_for(OLD_PASSPHRASE);
+        let cases: [(&str, &str, Edit); 3] = [
+            (
+                "flip media",
+                BACKUP_SCHEDULE_INCLUDE_MEDIA.name(),
+                |v, cx| v.toggle_category(BackupCategory::Media, cx),
+            ),
+            (
+                "flip the schedule switch",
+                BACKUP_SCHEDULE_ENABLED.name(),
+                |v, cx| v.toggle_enabled(cx),
+            ),
+            (
+                "choose a folder",
+                BACKUP_SCHEDULE_DESTINATION.name(),
+                |v, cx| v.folder_chosen(Some(std::path::PathBuf::from(CHOSEN_DESTINATION)), cx),
+            ),
+        ];
+        for (case, failing_key, edit) in cases {
+            let schedule = FakeSchedule::new(cx, &key);
+            schedule.backend.fail_writes(failing_key);
+            let view = schedule.open(cx);
+
+            view.update(cx, edit);
+            schedule.settle(cx);
+
+            let shown = view.read_with(cx, |view, _| {
+                view.settings.loaded().map(|settings| {
+                    (
+                        settings.enabled,
+                        settings.included.contains(&BackupCategory::Media),
+                        settings.destination.clone(),
+                    )
+                })
+            });
+            assert_eq!(
+                (cx.update(|cx| crate::test_support::error_toasts(cx)), shown),
+                (1, Some((true, false, Some(STORED_DESTINATION.to_owned())))),
+                "{case}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn a_failed_number_save_reports_the_error_and_reloads_the_stored_number(
+        cx: &mut TestAppContext,
+    ) {
+        let schedule = FakeSchedule::new(cx, &key_for(OLD_PASSPHRASE));
+        let _runtime = schedule.rt.enter();
+        schedule
+            .backend
+            .fail_writes(BACKUP_SCHEDULE_INTERVAL_MINUTES.name());
+        let view = schedule.open(cx);
+
+        view.update(cx, |view, cx| {
+            view.commit_number(ScheduleNumber::Interval, "90", cx)
+        });
+        schedule.past_the_save_debounce(cx);
+
+        let shown = view.read_with(cx, |view, cx| {
+            view.numbers
+                .iter()
+                .find(|field| field.number == ScheduleNumber::Interval)
+                .map(|field| (field.value, field.input.read(cx).content().to_owned()))
+        });
+        assert_eq!(
+            (cx.update(|cx| crate::test_support::error_toasts(cx)), shown),
+            (
+                1,
+                Some((
+                    STORED_INTERVAL.parse::<u32>().unwrap(),
+                    STORED_INTERVAL.to_owned()
+                ))
+            )
+        );
+    }
+
+    fn warn_toasts(cx: &mut TestAppContext) -> usize {
+        cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .filter(|toast| toast.kind == forge_components::ToastKind::Warn)
+                .count()
+        })
+    }
+
+    #[test]
+    fn the_stored_schedule_key_is_reported_only_when_it_is_outdated() {
+        let rt = runtime();
+        let pq = key_for(CLASSIC_PASSPHRASE);
+        let cases: [(&str, Option<String>, Option<ScheduleKey>); 4] = [
+            (
+                "classic",
+                Some(classic_key().encode().unwrap()),
+                Some(classic_key()),
+            ),
+            ("post-quantum", Some(pq.encode().unwrap()), None),
+            ("undecodable", Some("{\"recipient\":".to_owned()), None),
+            ("missing", None, None),
+        ];
+
+        for (label, stored, expected) in cases {
+            let (backend, _writes) = crate::test_support::test_backend();
+            backend.seed(&BACKUP_SCHEDULE_KEY, &stored);
+            let found = rt
+                .block_on(outdated_schedule_key(backend.settings_repo()))
+                .unwrap();
+            assert_eq!(found, expected, "{label}");
+        }
+    }
+
+    #[test]
+    fn renewing_with_the_wrong_passphrase_is_reported_as_a_wrong_current_one() {
+        let work = KeyWork::Renew {
+            key: classic_key(),
+            current: Passphrase::new("incorrect donkey battery clip".to_owned()),
+        };
+
+        assert!(matches!(work.run(), Err(KeyFailure::WrongCurrent)));
+    }
+
+    fn classic_view_with_renewal(
+        cx: &mut TestAppContext,
+    ) -> (
+        ScheduleRig,
+        Entity<ScheduleKeyRenewal>,
+        Entity<BackupScheduleView>,
+    ) {
+        let rig = schedule_rig(cx, &[ScheduleSeed::Key(classic_key().encode().unwrap())]);
+        let renewal = rig.install_renewal(cx);
+        let view = rig.view_after_renewal_install(cx);
+        (rig, renewal, view)
+    }
+
+    #[gpui::test]
+    fn an_outdated_key_shows_the_renew_button_in_place_of_the_change_button(
+        cx: &mut TestAppContext,
+    ) {
+        let (_rig, _renewal, view) = classic_view_with_renewal(cx);
+        let (screen, vcx) = crate::test_support::open_under_root(cx, |_| view.clone());
+
+        let shown = (
+            screen.read_with(vcx, |view, _| view.key_outdated()),
+            vcx.debug_bounds(RENEW_BUTTON).is_some(),
+            vcx.debug_bounds(CHANGE_BUTTON).is_some(),
+        );
+
+        assert_eq!(shown, (true, true, false));
+    }
+
+    #[gpui::test]
+    fn a_renewed_key_announced_by_the_renewal_replaces_the_shown_key_and_restores_the_change_button(
+        cx: &mut TestAppContext,
+    ) {
+        let (_rig, renewal, view) = classic_view_with_renewal(cx);
+        let renewed = key_for(CLASSIC_PASSPHRASE);
+        let (screen, vcx) = crate::test_support::open_under_root(cx, |_| view.clone());
+
+        renewal.update(vcx, |_, cx| cx.emit(ScheduleKeyRenewed(renewed.clone())));
+        vcx.run_until_parked();
+
+        let shown = (
+            screen.read_with(vcx, |view, _| {
+                (
+                    view.key_outdated(),
+                    view.settings.loaded().and_then(|s| s.key.clone()),
+                )
+            }),
+            vcx.debug_bounds(RENEW_BUTTON).is_some(),
+            vcx.debug_bounds(CHANGE_BUTTON).is_some(),
+        );
+        assert_eq!(shown, ((false, Some(renewed)), false, true));
+    }
+
+    #[gpui::test]
+    fn the_renew_button_opens_the_renewal_dialog(cx: &mut TestAppContext) {
+        let (_rig, renewal, view) = classic_view_with_renewal(cx);
+        renewal.update(cx, |renewal, cx| {
+            renewal.outdated_key_found(Some(classic_key()), cx)
+        });
+        let (_screen, vcx) = crate::test_support::open_under_root(cx, |_| view.clone());
+
+        crate::test_support::click_selector(vcx, RENEW_BUTTON);
+        vcx.run_until_parked();
+
+        assert!(renewal.read_with(vcx, |renewal, _| renewal.dialog().is_some()));
+    }
+
+    #[gpui::test]
+    fn a_successful_passphrase_change_while_the_key_is_outdated_clears_the_renewal_notice(
+        cx: &mut TestAppContext,
+    ) {
+        let (rig, renewal, view) = classic_view_with_renewal(cx);
+        renewal.update(cx, |renewal, cx| {
+            renewal.outdated_key_found(Some(classic_key()), cx)
+        });
+        let noticed = warn_toasts(cx);
+        view.update(cx, |view, cx| view.change_passphrase(cx));
+        cx.run_until_parked();
+        let modal = view.read_with(cx, |view, _| view.prompt.as_ref().unwrap().modal.clone());
+        modal.update(cx, |modal, cx| {
+            modal.fill(Some(CLASSIC_PASSPHRASE), NEW_PASSPHRASE, NEW_PASSPHRASE, cx);
+            modal.submit(cx);
+        });
+        settle_until(cx, &rig.rt, |cx| {
+            view.read_with(cx, |view, _| view.prompt.is_none())
+        });
+
+        assert_eq!((noticed, warn_toasts(cx)), (1, 0));
+    }
+}

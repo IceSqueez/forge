@@ -1,4 +1,5 @@
 mod runtime_settle;
+mod screen_under_root;
 
 use std::sync::Arc;
 
@@ -15,6 +16,7 @@ use crate::{NavRequested, REPO_MESSAGES, RepoFailure, Screen, catalog_language, 
 pub use runtime_settle::{
     settle_paused_runtime_work, settle_runtime_work, settle_until_tasks_drain_to,
 };
+pub use screen_under_root::{click_outside_the_list, open_under_root, settle_focus};
 
 pub const FORMAT_ISOLATES: [char; 2] = ['\u{2068}', '\u{2069}'];
 

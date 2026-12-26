@@ -177,3 +177,274 @@ fn dismiss_toast(id: u64, cx: &mut App) {
         cx.global_mut::<Toasts>().dismiss(id);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Mutex;
+
+    use forge_components::{ToastKind, Toasts};
+    use forge_registry::{DesktopNotice, RegistryError};
+    use forge_storage::Language;
+    use forge_transfer::{
+        FailureCategory, ScheduleState, ScheduledBackupStatus, ScheduledBackupStatusFeed,
+    };
+    use gpui::TestAppContext;
+    use time::Duration;
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{pump, runtime, settle_until};
+
+    fn streak(since_offset_mins: i64, attempts: u32) -> FailureStreak {
+        FailureStreak {
+            category: FailureCategory::KeyMissing,
+            since: OffsetDateTime::UNIX_EPOCH + Duration::minutes(since_offset_mins),
+            attempts,
+        }
+    }
+
+    fn status(failure: Option<FailureStreak>) -> ScheduledBackupStatus {
+        ScheduledBackupStatus {
+            state: ScheduleState::Idle,
+            last_success_at: None,
+            failure,
+            next_due: None,
+            prune_failures: 0,
+            storage_used: None,
+        }
+    }
+
+    #[test]
+    fn a_streak_is_announced_once_however_many_attempts_and_republishes_follow() {
+        let mut watch = FailureStreakWatch::default();
+        let first = streak(0, 1);
+
+        let changes: Vec<StreakChange> = [None, Some(first), Some(first), Some(streak(0, 2))]
+            .into_iter()
+            .chain([Some(streak(0, 3))])
+            .map(|failure| watch.observe(failure))
+            .collect();
+
+        assert_eq!(
+            changes,
+            vec![
+                StreakChange::Unchanged,
+                StreakChange::Started(first),
+                StreakChange::Unchanged,
+                StreakChange::Unchanged,
+                StreakChange::Unchanged,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_streak_first_seen_past_its_first_attempt_is_still_announced_once() {
+        let mut watch = FailureStreakWatch::default();
+        let joined_late = streak(0, 3);
+
+        let changes: Vec<StreakChange> = [Some(joined_late), Some(streak(0, 4))]
+            .into_iter()
+            .map(|failure| watch.observe(failure))
+            .collect();
+
+        assert_eq!(
+            changes,
+            vec![StreakChange::Started(joined_late), StreakChange::Unchanged]
+        );
+    }
+
+    #[test]
+    fn a_cleared_streak_ends_once_and_the_next_streak_is_announced_again() {
+        let mut watch = FailureStreakWatch::default();
+        let next = streak(90, 1);
+
+        let changes: Vec<StreakChange> = [Some(streak(0, 1)), Some(streak(0, 2)), None, None]
+            .into_iter()
+            .chain([Some(next)])
+            .map(|failure| watch.observe(failure))
+            .collect();
+
+        assert_eq!(
+            changes,
+            vec![
+                StreakChange::Started(streak(0, 1)),
+                StreakChange::Unchanged,
+                StreakChange::Ended,
+                StreakChange::Unchanged,
+                StreakChange::Started(next),
+            ]
+        );
+    }
+
+    #[derive(Default)]
+    struct RecordingPort {
+        shown: Mutex<Vec<String>>,
+    }
+
+    impl RecordingPort {
+        fn titles(&self) -> Vec<String> {
+            self.shown.lock().unwrap().clone()
+        }
+    }
+
+    impl NotifyPort for RecordingPort {
+        fn show(&self, notice: DesktopNotice) -> Result<(), RegistryError> {
+            self.shown.lock().unwrap().push(notice.title);
+            Ok(())
+        }
+    }
+
+    struct Drain {
+        rt: tokio::runtime::Runtime,
+        tx: ScheduledBackupStatusFeed,
+        port: Arc<RecordingPort>,
+        opened: Rc<RefCell<Vec<Screen>>>,
+    }
+
+    type ShownToast = (ToastKind, Option<String>);
+
+    fn drain(cx: &mut TestAppContext, os_notice: bool) -> Drain {
+        install_language(Language::En);
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            cx.set_global(Toasts::new());
+            cx.set_global(BackupFailureNoticePreference(os_notice));
+        });
+        let rt = runtime();
+        let (tx, rx) = ScheduledBackupStatusFeed::new(status(None));
+        let port = Arc::new(RecordingPort::default());
+        let notify = Arc::clone(&port) as Arc<dyn NotifyPort>;
+        let handle = rt.handle().clone();
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let recorded = Rc::clone(&opened);
+        let navigator = Navigator::new(move |screen, _| recorded.borrow_mut().push(screen));
+        cx.update(|cx| {
+            cx.spawn(async move |cx| drain_failures(rx, notify, handle, navigator, cx).await)
+                .detach();
+        });
+        pump(&rt);
+        cx.run_until_parked();
+        Drain {
+            rt,
+            tx,
+            port,
+            opened,
+        }
+    }
+
+    fn toasts(cx: &mut TestAppContext) -> Vec<ShownToast> {
+        cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|toast| {
+                    (
+                        toast.kind,
+                        toast.action.as_ref().map(|action| action.label.to_string()),
+                    )
+                })
+                .collect()
+        })
+    }
+
+    fn publish(
+        cx: &mut TestAppContext,
+        rig: &Drain,
+        failure: Option<FailureStreak>,
+        settled: (usize, usize),
+    ) {
+        rig.tx.publish(status(failure));
+        let port = Arc::clone(&rig.port);
+        pump(&rig.rt);
+        settle_until(cx, &rig.rt, move |cx| {
+            (port.titles().len(), toasts(cx).len()) == settled
+        });
+        pump(&rig.rt);
+        cx.run_until_parked();
+    }
+
+    fn open_settings_error() -> ShownToast {
+        (
+            ToastKind::Error,
+            Some(tr!("system_notice_backup_failed_open")),
+        )
+    }
+
+    #[gpui::test]
+    fn a_streak_of_many_attempts_raises_one_sticky_error_toast_and_one_os_notice(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = drain(cx, true);
+
+        for attempts in 1..=3 {
+            publish(cx, &rig, Some(streak(0, attempts)), (1, 1));
+        }
+
+        assert_eq!(
+            (toasts(cx), rig.port.titles()),
+            (
+                vec![open_settings_error()],
+                vec![tr!("system_notice_backup_failed_title")]
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn the_end_of_a_streak_dismisses_its_toast(cx: &mut TestAppContext) {
+        let rig = drain(cx, true);
+        publish(cx, &rig, Some(streak(0, 1)), (1, 1));
+
+        publish(cx, &rig, None, (1, 0));
+
+        assert_eq!(toasts(cx), Vec::new());
+    }
+
+    #[gpui::test]
+    fn a_new_streak_after_a_success_raises_a_fresh_toast_and_os_notice(cx: &mut TestAppContext) {
+        let rig = drain(cx, true);
+        publish(cx, &rig, Some(streak(0, 1)), (1, 1));
+        publish(cx, &rig, None, (1, 0));
+
+        publish(cx, &rig, Some(streak(90, 1)), (2, 1));
+
+        assert_eq!(
+            (toasts(cx), rig.port.titles().len()),
+            (vec![open_settings_error()], 2)
+        );
+    }
+
+    #[gpui::test]
+    fn with_the_os_notice_toggle_off_a_streak_raises_the_toast_but_no_os_notice(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = drain(cx, false);
+
+        publish(cx, &rig, Some(streak(0, 1)), (0, 1));
+
+        assert_eq!(
+            (toasts(cx), rig.port.titles()),
+            (vec![open_settings_error()], Vec::<String>::new())
+        );
+    }
+
+    #[gpui::test]
+    fn the_failure_toast_open_action_opens_the_storage_settings_pane(cx: &mut TestAppContext) {
+        let rig = drain(cx, false);
+        publish(cx, &rig, Some(streak(0, 1)), (0, 1));
+        let toast = cx.update(|cx| {
+            let id = cx.global::<Toasts>().items()[0].id;
+            cx.global_mut::<Toasts>().take(id)
+        });
+        let action = toast.and_then(|toast| toast.action).unwrap();
+
+        cx.add_empty_window()
+            .update(|window, cx| (action.on_action)(window, cx));
+
+        assert_eq!(
+            *rig.opened.borrow(),
+            vec![Screen::Settings(Some(SettingsSection::Storage))]
+        );
+    }
+}

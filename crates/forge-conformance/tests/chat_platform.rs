@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::sync::Arc;
 
 use forge_events::test_support::NullPublisher;
-use forge_events::{ConnectionState, EventPublisher};
+use forge_events::{ConnectionState, EventPublisher, FailedDelivery};
 use forge_net::RateLimiter;
 use forge_net::test_support::RecordingRateLimiter;
 use forge_platform_core::{
@@ -33,6 +33,7 @@ const UNREACHABLE_SOCKET: &str = "ws://127.0.0.1:0";
 const CHANNEL: &str = "channel";
 const TEXT: &str = "hello";
 const PARENT_MESSAGE: &str = "parent";
+const RECIPIENT: &str = "viewer";
 const CLIENT_ID: &str = "client";
 
 struct Subject {
@@ -250,5 +251,46 @@ async fn sending_without_credentials_asks_for_sign_in() {
                 .as_ref()
                 .map_err(ChatSendFailure::cause),
         );
+    }
+}
+
+#[tokio::test]
+async fn every_signed_out_send_is_classed_as_not_delivered() {
+    for subject in every_signed_out_platform().await {
+        let platform = &subject.platform;
+        let answers = [
+            ("send_message", platform.send_message(CHANNEL, TEXT).await),
+            (
+                "send_reply",
+                platform.send_reply(CHANNEL, PARENT_MESSAGE, TEXT).await,
+            ),
+            ("send_whisper", platform.send_whisper(RECIPIENT, TEXT).await),
+            (
+                "send_message_as",
+                platform
+                    .send_message_as(CHANNEL, TEXT, SenderPreference::Default)
+                    .await,
+            ),
+            (
+                "send_reply_as",
+                platform
+                    .send_reply_as(CHANNEL, PARENT_MESSAGE, TEXT, SenderPreference::Default)
+                    .await,
+            ),
+            (
+                "send_whisper_as",
+                platform
+                    .send_whisper_as(RECIPIENT, TEXT, SenderPreference::Default)
+                    .await,
+            ),
+        ];
+        for (call, answer) in answers {
+            assert_eq!(
+                answer.as_ref().map_err(ChatSendFailure::delivery).err(),
+                Some(FailedDelivery::NotDelivered),
+                "{} {call}: {answer:?}",
+                subject.id
+            );
+        }
     }
 }

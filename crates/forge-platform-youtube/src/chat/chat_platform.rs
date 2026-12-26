@@ -475,22 +475,49 @@ mod tests {
                 "error": { "errors": [{ "reason": reason }] }
             }))
         };
-        for (label, answer) in [
+        let not_delivered = Err(FailedDelivery::NotDelivered);
+        let unconfirmed = Err(FailedDelivery::Unconfirmed);
+        for (label, answer, expected) in [
             (
                 "sent with an id",
                 status(reqwest::StatusCode::OK).set_body_json(serde_json::json!({ "id": "yt-1" })),
+                Ok(Some("yt-1".to_owned())),
             ),
             (
                 "sent without a body",
                 status(reqwest::StatusCode::NO_CONTENT),
+                Ok(None),
             ),
-            ("unauthorized", status(reqwest::StatusCode::UNAUTHORIZED)),
-            ("not found", status(reqwest::StatusCode::NOT_FOUND)),
-            ("quota refusal", refusal("quotaExceeded")),
-            ("missing scope", refusal("insufficientPermissions")),
+            (
+                "unauthorized",
+                status(reqwest::StatusCode::UNAUTHORIZED),
+                not_delivered.clone(),
+            ),
+            (
+                "not found",
+                status(reqwest::StatusCode::NOT_FOUND),
+                not_delivered.clone(),
+            ),
+            (
+                "quota refusal",
+                refusal("quotaExceeded"),
+                not_delivered.clone(),
+            ),
+            (
+                "missing scope",
+                refusal("insufficientPermissions"),
+                not_delivered.clone(),
+            ),
             (
                 "server error",
                 status(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+                unconfirmed.clone(),
+            ),
+            (
+                "unavailable with a retry hint",
+                status(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+                    .insert_header(reqwest::header::RETRY_AFTER.as_str(), "30"),
+                unconfirmed.clone(),
             ),
         ] {
             let server = MockServer::start().await;
@@ -499,23 +526,30 @@ mod tests {
                 .respond_with(answer)
                 .mount(&server)
                 .await;
-            let p = platform_with(
-                MemoryCredentials::holding(
-                    crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
-                    &stored_credentials(),
-                ),
-                crate::endpoints_test_support::data_api_at(&server.uri()),
-            );
-            p.live_chat_id.set(Some("lc-test".to_owned()));
+            let fresh_platform = || {
+                let p = platform_with(
+                    MemoryCredentials::holding(
+                        crate::account::credentials::YOUTUBE_CREDENTIAL_ID,
+                        &stored_credentials(),
+                    ),
+                    crate::endpoints_test_support::data_api_at(&server.uri()),
+                );
+                p.live_chat_id.set(Some("lc-test".to_owned()));
+                p
+            };
 
-            let routed = p
+            let routed = fresh_platform()
                 .send_message("chan", "hello")
                 .await
                 .map(|sent| sent.message_id)
                 .map_err(|error| error.delivery());
-            let (_, events) = run_send_message_step(&p).await;
+            let (_, events) = run_send_message_step(&fresh_platform()).await;
 
-            assert_eq!(Some(routed), step_send_result(&events), "{label}");
+            assert_eq!(
+                (Some(routed), step_send_result(&events)),
+                (Some(expected.clone()), Some(expected)),
+                "{label}"
+            );
         }
     }
 

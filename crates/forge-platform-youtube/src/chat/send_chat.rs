@@ -331,43 +331,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_send_the_api_answered_takes_the_delivery_class_of_its_failure() {
-        for (response, delivery) in [
-            (
-                ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-                FailedDelivery::Unconfirmed,
-            ),
-            (
-                google_refusal("quotaExceeded"),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                ResponseTemplate::new(StatusCode::UNAUTHORIZED.as_u16()),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16())
-                    .insert_header(reqwest::header::RETRY_AFTER.as_str(), "30"),
-                FailedDelivery::Unconfirmed,
-            ),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/liveChat/messages"))
-                .respond_with(response)
-                .mount(&server)
-                .await;
-
-            let error = sender_on(&server, &SharedQuota::default())
-                .send("hi")
-                .await
-                .unwrap_err();
-
-            assert_eq!(error.delivery(), delivery, "{error}");
-        }
-    }
-
-    #[tokio::test]
     async fn send_posts_a_text_message_to_the_live_chat_and_charges_the_insert_cost() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))

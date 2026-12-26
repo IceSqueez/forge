@@ -284,6 +284,7 @@ mod tests {
             matches!(err.cause(), PlatformError::Unsupported { feature } if feature == "chat.whisper"),
             "got {err:?}"
         );
+        assert_eq!(err.delivery(), forge_events::FailedDelivery::NotDelivered);
         assert!(platform.sent().is_empty(), "whisper leaked to public chat");
     }
 

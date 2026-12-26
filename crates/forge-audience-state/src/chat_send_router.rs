@@ -318,7 +318,7 @@ mod tests {
     #[derive(Default)]
     struct MockSpec {
         gate: Option<Arc<Semaphore>>,
-        failure: Option<&'static str>,
+        failure: Option<fn() -> ChatSendFailure>,
         acting: Option<ActingSender>,
         message_id: Option<&'static str>,
     }
@@ -349,9 +349,7 @@ mod tests {
                 gate.acquire().await.unwrap().forget();
             }
             match self.spec.failure {
-                Some(reason) => Err(ChatSendFailure::unconfirmed(PlatformError::Network {
-                    reason: reason.to_owned(),
-                })),
+                Some(failure) => Err(failure()),
                 None => Ok(self.spec.acting.clone()),
             }
         }
@@ -476,6 +474,16 @@ mod tests {
         .await
         .unwrap_or_else(|_| panic!("no {kind} event was published"));
         seen
+    }
+
+    fn duplicate_unconfirmed() -> ChatSendFailure {
+        ChatSendFailure::unconfirmed(PlatformError::Network {
+            reason: "msg_duplicate: identical message".to_owned(),
+        })
+    }
+
+    fn delivery_of(event: &Event) -> Option<FailedDelivery> {
+        ChatSendFailed::from_event(event).map(|failed| failed.delivery)
     }
 
     fn plain(channel: &str, text: &str) -> PlatformCall {
@@ -703,7 +711,7 @@ mod tests {
         let bus = bus();
         let mut observer = bus.subscribe();
         let (twitch, _rx) = mock(MockSpec {
-            failure: Some("msg_duplicate: identical message"),
+            failure: Some(duplicate_unconfirmed),
             ..MockSpec::default()
         });
         let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
@@ -724,6 +732,48 @@ mod tests {
                 })
             )
         );
+    }
+
+    #[tokio::test]
+    async fn a_platform_failure_reaches_the_bus_with_the_class_the_platform_gave_it() {
+        let crossed: [(fn() -> ChatSendFailure, FailedDelivery); 2] = [
+            (
+                || {
+                    ChatSendFailure::refused(PlatformError::Network {
+                        reason: "refused despite a network-shaped cause".to_owned(),
+                    })
+                },
+                FailedDelivery::NotDelivered,
+            ),
+            (
+                || {
+                    ChatSendFailure::unconfirmed(PlatformError::Refused {
+                        reason: "unconfirmed despite a refusal-shaped cause".to_owned(),
+                    })
+                },
+                FailedDelivery::Unconfirmed,
+            ),
+        ];
+        for (failure, expected) in crossed {
+            for request in [
+                json!({ "message": "m" }),
+                json!({ "message": "m", "reply_to_message_id": "msg-1" }),
+                json!({ "message": "m", "whisper_to_login": "viewer" }),
+            ] {
+                let bus = bus();
+                let mut observer = bus.subscribe();
+                let (twitch, _rx) = mock(MockSpec {
+                    failure: Some(failure),
+                    ..MockSpec::default()
+                });
+                let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+                bus.publish(rhai(request.clone()));
+
+                let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
+                assert_eq!(delivery_of(&failed), Some(expected), "{request}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -779,8 +829,8 @@ mod tests {
 
         let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
         assert_eq!(
-            failed.caused_by,
-            Some(overflow_id),
+            (failed.caused_by, delivery_of(&failed)),
+            (Some(overflow_id), Some(FailedDelivery::NotDelivered)),
             "the reader must keep accepting while a send blocks, rejecting only past capacity"
         );
     }
@@ -866,7 +916,11 @@ mod tests {
     async fn failed_whisper_is_never_retried_as_a_public_message() {
         let bus = bus();
         let (twitch, mut twitch_rx) = mock(MockSpec {
-            failure: Some("missing whisper scope"),
+            failure: Some(|| {
+                ChatSendFailure::refused(PlatformError::Refused {
+                    reason: "missing whisper scope".to_owned(),
+                })
+            }),
             ..MockSpec::default()
         });
         let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
@@ -909,12 +963,15 @@ mod tests {
         assert_eq!(
             (
                 failed.caused_by,
-                ChatSendFailed::from_event(&failed).map(|f| f.error),
+                ChatSendFailed::from_event(&failed).map(|f| (f.error, f.delivery)),
                 next_call(&mut kick_rx).await,
             ),
             (
                 Some(req_id),
-                Some(whispers_unsupported_reason("kick")),
+                Some((
+                    whispers_unsupported_reason("kick"),
+                    FailedDelivery::NotDelivered
+                )),
                 plain("kick", "sentinel"),
             )
         );
@@ -1102,12 +1159,15 @@ mod tests {
         assert_eq!(
             (
                 failed.caused_by,
-                ChatSendFailed::from_event(&failed).map(|f| f.error),
+                ChatSendFailed::from_event(&failed).map(|f| (f.error, f.delivery)),
                 next_call(&mut twitch_rx).await,
             ),
             (
                 Some(req_id),
-                Some("Bot".parse::<SenderPreference>().unwrap_err().to_string(),),
+                Some((
+                    "Bot".parse::<SenderPreference>().unwrap_err().to_string(),
+                    FailedDelivery::NotDelivered
+                )),
                 plain("twitch", "sentinel"),
             )
         );
@@ -1215,7 +1275,7 @@ mod tests {
         let bus = bus();
         let mut observer = bus.subscribe();
         let (twitch, _rx) = mock(MockSpec {
-            failure: Some("msg_duplicate: identical message"),
+            failure: Some(duplicate_unconfirmed),
             ..MockSpec::default()
         });
         let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
@@ -1250,8 +1310,10 @@ mod tests {
         let refusals: Vec<bool> = drain_of_kind(&mut observer, ChatSendFailed::KIND)
             .iter()
             .map(|event| {
-                ChatSendFailed::from_event(event)
-                    .is_some_and(|failed| failed.error == BLANK_WHISPER_RECIPIENT)
+                ChatSendFailed::from_event(event).is_some_and(|failed| {
+                    failed.error == BLANK_WHISPER_RECIPIENT
+                        && failed.delivery == FailedDelivery::NotDelivered
+                })
             })
             .collect();
         assert_eq!(refusals, vec![true, true]);

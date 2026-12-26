@@ -30,6 +30,86 @@ allow-wildcard-paths = true
 highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
+deny = [
+  { crate = "gpui", reason = "only the component kit, the UI crates and the binary render with gpui", wrappers = [
+    "forge-components",
+    "forge-desktop",
+    "gpui_platform",
+    "gpui_platform_apple",
+    "gpui_platform_ios",
+    "gpui_platform_linux",
+    "gpui_platform_macos",
+    "gpui_platform_web",
+    "gpui_platform_windows",
+    "gpui_renderer_d3d11",
+    "gpui_renderer_wgpu",
+  ] },
+  { crate = "gpui_platform", reason = "only the binary starts the window platform", wrappers = [
+    "forge-desktop",
+  ] },
+  { crate = "forge-components", reason = "only UI crates and the binary name the component kit", wrappers = [
+    "forge-desktop",
+  ] },
+  { crate = "forge-storage-sqlite", reason = "UI crates below the binary reach storage through the storage contract and the host", wrappers = [
+    "forge-audience-state",
+    "forge-bus",
+    "forge-conformance",
+    "forge-desktop",
+    "forge-engine",
+    "forge-host",
+    "forge-hotkey",
+    "forge-platform-youtube",
+    "forge-runtime",
+    "forge-script",
+    "forge-soundboard",
+    "forge-steps",
+    "forge-storage-sqlite",
+    "forge-transfer",
+  ] },
+  { crate = "forge-runtime", reason = "the assembly crate is named only by the host and the binary", wrappers = [
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-platform-twitch", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+    "forge-platform-twitch",
+  ] },
+  { crate = "forge-platform-youtube", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-platform-kick", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-obs", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-vtube", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-discord", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-donatello", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-monobank", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+  ] },
+]
 
 [sources]
 unknown-registry = "deny"

@@ -13,8 +13,10 @@ use forge_components::{
 static PROCESS_STATE: Mutex<()> = Mutex::new(());
 
 const KIT_KEY: &str = "widget_save_saving";
-const DESKTOP_EN: &str = include_str!("../../forge-desktop/locales/en/main.ftl");
-const DESKTOP_UK: &str = include_str!("../../forge-desktop/locales/uk/main.ftl");
+const INTEGRATION_SCREENS_EN: &str =
+    include_str!("../../forge-integration-screens/locales/en/integration_screens.ftl");
+const INTEGRATION_SCREENS_UK: &str =
+    include_str!("../../forge-integration-screens/locales/uk/integration_screens.ftl");
 
 type Localized = (String, String);
 type Runner = fn(fn() -> Localized) -> Localized;
@@ -148,8 +150,8 @@ fn discord_test_post_body_resolves_on_a_tokio_worker_instead_of_the_raw_key() {
     let _guard = serialized();
     let mut resolved = Vec::new();
     for (language, app_source) in [
-        (CatalogLanguage::En, DESKTOP_EN),
-        (CatalogLanguage::Uk, DESKTOP_UK),
+        (CatalogLanguage::En, INTEGRATION_SCREENS_EN),
+        (CatalogLanguage::Uk, INTEGRATION_SCREENS_UK),
     ] {
         install_process_language(language, &[app_source]);
         resolved.push(on_tokio_worker(|| tr!("discord_test_content")));

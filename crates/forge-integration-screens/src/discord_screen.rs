@@ -584,3 +584,326 @@ impl Render for DiscordScreenView {
             .children(prompt)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::CredentialsRepo;
+    use gpui::TestAppContext;
+
+    use forge_storage::credentials::MockCredentialsRepo;
+    use forge_storage::{CredentialId, Language};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{
+        StubActions, alive_tasks, error_toasts, hub_crumb_targets, install_presentation,
+        pump_until, quiet_bus, runtime, test_backend, wait_until_worker_drains_to, worker_runtime,
+    };
+    use forge_ui_base::Screen;
+
+    #[gpui::test]
+    fn the_crumb_leads_back_to_the_discord_category_on_the_hub(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let bus = quiet_bus(&rt);
+        let (backend, _writes) = test_backend();
+        let client = {
+            let _entered = rt.enter();
+            DiscordClient::new(
+                forge_platform_core::PlatformEndpoints::default()
+                    .base_url(forge_discord::endpoint_surfaces::DISCORD_API),
+                Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>,
+                backend.credentials_repo(),
+            )
+            .expect("the discord gateway builds")
+        };
+        let handle = rt.handle().clone();
+
+        let category = forge_discord::DISCORD_INTEGRATION.category;
+        let targets = hub_crumb_targets(cx, Some(category), |_, cx| {
+            DiscordScreenView::new(client, None, Arc::new(StubActions), bus, handle, cx)
+        });
+
+        assert_eq!(targets, vec![Screen::Integrations(Some(category))]);
+    }
+
+    const POSTED_REPLY: &str = r#"{"id":"1"}"#;
+
+    fn header_end(buf: &[u8]) -> Option<usize> {
+        buf.windows(4).position(|w| w == b"\r\n\r\n")
+    }
+
+    fn content_length(head: &[u8]) -> usize {
+        String::from_utf8_lossy(head)
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse().ok())
+                    .flatten()
+            })
+            .unwrap_or_default()
+    }
+
+    async fn first_posted_body(listener: TcpListener) -> Option<serde_json::Value> {
+        let (mut socket, _) = listener.accept().await.ok()?;
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let body = loop {
+            let read = socket.read(&mut chunk).await.ok()?;
+            if read == 0 {
+                return None;
+            }
+            buf.extend_from_slice(&chunk[..read]);
+            if let Some(end) = header_end(&buf) {
+                let start = end + 4;
+                let len = content_length(&buf[..end]);
+                if buf.len() >= start + len {
+                    break buf[start..start + len].to_vec();
+                }
+            }
+        };
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{POSTED_REPLY}",
+            POSTED_REPLY.len()
+        );
+        socket.write_all(reply.as_bytes()).await.ok()?;
+        serde_json::from_slice(&body).ok()
+    }
+
+    fn webhook_pointing_at(url: String) -> MockCredentialsRepo {
+        let mut creds = MockCredentialsRepo::new();
+        creds
+            .expect_list_ids()
+            .returning(|| Ok(vec![CredentialId::new("discord:alerts")]));
+        creds
+            .expect_load()
+            .returning(move |_| Ok(Some(serde_json::json!({ "url": url }).to_string())));
+        creds.expect_store().returning(|_, _| Ok(()));
+        creds
+    }
+
+    #[gpui::test]
+    fn testing_a_saved_webhook_posts_the_message_in_the_ui_language_from_a_worker_thread(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = worker_runtime();
+        let bus = quiet_bus(&rt);
+        let listener = rt
+            .block_on(TcpListener::bind("127.0.0.1:0"))
+            .expect("a loopback listener binds");
+        let addr = listener
+            .local_addr()
+            .expect("a bound listener has an address");
+        let background_tasks = alive_tasks(&rt);
+        let creds = webhook_pointing_at("https://discord.com/api/webhooks/1/token".to_owned());
+        let client = {
+            let _entered = rt.enter();
+            DiscordClient::new(
+                &format!("http://{addr}/api"),
+                Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>,
+                Arc::new(creds) as Arc<dyn CredentialsRepo>,
+            )
+            .expect("the discord gateway builds")
+        };
+        let posted = rt.spawn(first_posted_body(listener));
+        install_language(Language::Uk);
+        install_presentation(cx);
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        let handle = rt.handle().clone();
+        let view = cx.update(|cx| {
+            cx.new(|cx| {
+                DiscordScreenView::new(client, None, Arc::new(StubActions), bus, handle, cx)
+            })
+        });
+
+        view.update(cx, |view, cx| view.test_webhook("alerts".to_owned(), cx));
+        let body = rt.block_on(posted).ok().flatten();
+        wait_until_worker_drains_to(&rt, background_tasks);
+        cx.run_until_parked();
+
+        assert_eq!(
+            body.map(|body| body["content"].clone()),
+            Some(serde_json::json!("Тестове повідомлення з forge."))
+        );
+    }
+
+    const VALID_WEBHOOK_URL: &str = "https://discord.com/api/webhooks/1/token";
+    const STORE_REFUSED: &str = "the credential store is read-only";
+
+    struct Counted {
+        stores: Arc<std::sync::atomic::AtomicUsize>,
+        lookups: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    fn counted_creds(store_fails: bool) -> (MockCredentialsRepo, Counted) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let stores = Arc::new(AtomicUsize::new(0));
+        let lookups = Arc::new(AtomicUsize::new(0));
+        let (stored, looked_up) = (Arc::clone(&stores), Arc::clone(&lookups));
+        let mut creds = MockCredentialsRepo::new();
+        creds.expect_list_ids().returning(|| Ok(Vec::new()));
+        creds.expect_load().returning(move |_| {
+            looked_up.fetch_add(1, Ordering::SeqCst);
+            Ok(None)
+        });
+        creds.expect_store().returning(move |_, _| {
+            stored.fetch_add(1, Ordering::SeqCst);
+            if store_fails {
+                Err(forge_storage::StorageError::Connection {
+                    reason: STORE_REFUSED.to_owned(),
+                })
+            } else {
+                Ok(())
+            }
+        });
+        (creds, Counted { stores, lookups })
+    }
+
+    fn view_over(
+        creds: MockCredentialsRepo,
+        rt: &tokio::runtime::Runtime,
+        cx: &mut TestAppContext,
+    ) -> Entity<DiscordScreenView> {
+        install_language(Language::En);
+        install_presentation(cx);
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        let bus = quiet_bus(rt);
+        let client = {
+            let _entered = rt.enter();
+            DiscordClient::new(
+                "http://127.0.0.1:1/api",
+                Arc::clone(&bus) as Arc<dyn forge_events::EventPublisher>,
+                Arc::new(creds) as Arc<dyn CredentialsRepo>,
+            )
+            .expect("the discord gateway builds")
+        };
+        let handle = rt.handle().clone();
+        let view = cx.update(|cx| {
+            cx.new(|cx| {
+                DiscordScreenView::new(client, None, Arc::new(StubActions), bus, handle, cx)
+            })
+        });
+        settle_discord(&view, rt, cx);
+        view
+    }
+
+    fn settle_discord(
+        view: &Entity<DiscordScreenView>,
+        rt: &tokio::runtime::Runtime,
+        cx: &mut TestAppContext,
+    ) {
+        pump_until(rt, || {
+            cx.run_until_parked();
+            view.read_with(cx, |view, _| {
+                !view.data.saving && view.data.testing_rows.is_empty()
+            })
+        });
+    }
+
+    fn draft() -> WebhookDraft {
+        WebhookDraft {
+            original_name: None,
+            name: "alerts".to_owned(),
+            url: VALID_WEBHOOK_URL.to_owned(),
+        }
+    }
+
+    fn modal_open(view: &Entity<DiscordScreenView>, cx: &mut TestAppContext) -> bool {
+        view.read_with(cx, |view, _| view.modal.is_some())
+    }
+
+    #[gpui::test]
+    fn a_saved_webhook_closes_the_modal_only_once_the_write_landed(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (creds, _counted) = counted_creds(false);
+        let view = view_over(creds, &rt, cx);
+        view.update(cx, |view, cx| {
+            view.open_add_modal(cx);
+            view.save_webhook(&draft(), cx);
+        });
+        let open_while_writing = modal_open(&view, cx);
+
+        settle_discord(&view, &rt, cx);
+
+        assert_eq!((open_while_writing, modal_open(&view, cx)), (true, false));
+    }
+
+    #[gpui::test]
+    fn a_refused_write_keeps_the_modal_open_and_reports_the_failure(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (creds, _counted) = counted_creds(true);
+        let view = view_over(creds, &rt, cx);
+        view.update(cx, |view, cx| {
+            view.open_add_modal(cx);
+            view.save_webhook(&draft(), cx);
+        });
+
+        settle_discord(&view, &rt, cx);
+
+        assert_eq!(
+            (modal_open(&view, cx), cx.update(|cx| error_toasts(cx))),
+            (true, 1)
+        );
+    }
+
+    #[gpui::test]
+    fn a_second_save_while_one_runs_writes_nothing_more(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (creds, counted) = counted_creds(false);
+        let view = view_over(creds, &rt, cx);
+
+        view.update(cx, |view, cx| {
+            view.save_webhook(&draft(), cx);
+            view.save_webhook(&draft(), cx);
+        });
+        settle_discord(&view, &rt, cx);
+
+        assert_eq!(counted.stores.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn a_second_row_test_while_one_runs_sends_nothing_more(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (creds, counted) = counted_creds(false);
+        let view = view_over(creds, &rt, cx);
+
+        view.update(cx, |view, cx| {
+            view.test_webhook("alerts".to_owned(), cx);
+            view.test_webhook("alerts".to_owned(), cx);
+        });
+        settle_discord(&view, &rt, cx);
+
+        assert_eq!(counted.lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn a_settled_row_test_can_be_sent_again(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (creds, counted) = counted_creds(false);
+        let view = view_over(creds, &rt, cx);
+
+        for _ in 0..2 {
+            view.update(cx, |view, cx| view.test_webhook("alerts".to_owned(), cx));
+            settle_discord(&view, &rt, cx);
+        }
+
+        assert_eq!(counted.lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[gpui::test]
+    fn a_test_on_one_row_leaves_another_row_free(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (creds, counted) = counted_creds(false);
+        let view = view_over(creds, &rt, cx);
+
+        view.update(cx, |view, cx| {
+            view.test_webhook("alerts".to_owned(), cx);
+            view.test_webhook("raids".to_owned(), cx);
+        });
+        settle_discord(&view, &rt, cx);
+
+        assert_eq!(counted.lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+}

@@ -760,3 +760,572 @@ impl Render for IntegrationsHubView {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use forge_storage::{MockActionRepo, MockTriggerInstanceRepo, integration_enabled_key};
+    use gpui::TestAppContext;
+    use std::sync::Mutex;
+    use tempfile::TempDir;
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    use super::*;
+    use crate::test_support::{
+        ClickArea, SettingWrite, action_running, alive_tasks, click_grid, error_toasts,
+        idle_supervisor, install_presentation, link, nav_log, owned_sub_actions, owned_triggers,
+        pump, pump_until, runtime, sandboxed_provider, seed_action, seed_trigger, settle_until,
+        settle_until_tasks_drain_to, test_backend, test_backend_with_actions_and_triggers,
+        toggled_step, trigger_of,
+    };
+    use forge_components::Toasts;
+    use forge_host::integrations::LiveConnection;
+    use forge_integration_lifecycle::LifecycleStates;
+    use forge_types::MessageCode;
+
+    const OBS_SCENE: &str = "obs.scene.set";
+    const TWITCH_CHAT: &str = "twitch.chat";
+
+    fn twitch() -> IntegrationId {
+        IntegrationId::new("twitch")
+    }
+
+    fn obs() -> IntegrationId {
+        IntegrationId::new("obs")
+    }
+
+    fn kick() -> IntegrationId {
+        IntegrationId::new("kick")
+    }
+
+    struct Hub {
+        view: Entity<IntegrationsHubView>,
+        writes: UnboundedReceiver<SettingWrite>,
+        _storage: (Arc<dyn DataProvider>, TempDir),
+    }
+
+    impl Hub {
+        fn drain_writes(&mut self, rt: &tokio::runtime::Runtime) -> Vec<SettingWrite> {
+            pump(rt);
+            std::iter::from_fn(|| self.writes.try_recv().ok()).collect()
+        }
+
+        fn pending(&self, cx: &mut TestAppContext) -> Option<IntegrationId> {
+            self.view
+                .read_with(cx, |view, _| view.pending_disable.clone())
+        }
+    }
+
+    fn enabled_write(id: &IntegrationId, enabled: bool) -> SettingWrite {
+        (integration_enabled_key(id), enabled.to_string())
+    }
+
+    fn mount(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime) -> Hub {
+        mount_as(cx, rt, false)
+    }
+
+    fn mount_as(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime, welcome: bool) -> Hub {
+        let mut hub = open_uncounted(cx, rt, welcome);
+        settle_until(cx, rt, |cx| {
+            hub.view
+                .read_with(cx, |view, _| view.references_of(&obs()).total() > 0)
+        });
+        hub.drain_writes(rt);
+        hub
+    }
+
+    fn open_uncounted(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime, welcome: bool) -> Hub {
+        let storage = rt.block_on(async {
+            let storage = sandboxed_provider().await;
+            let scene = seed_action(&storage, "Scene", vec![toggled_step(OBS_SCENE, true)]).await;
+            let chat = seed_trigger(&storage, TWITCH_CHAT).await;
+            link(&storage, scene, chat).await;
+            storage.into_parts()
+        });
+        open_over(cx, rt, welcome, storage)
+    }
+
+    fn open_over(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        welcome: bool,
+        storage: (Arc<dyn DataProvider>, TempDir),
+    ) -> Hub {
+        let (settings, writes) = test_backend();
+        let supervisor = idle_supervisor(rt, settings.settings_repo(), &[twitch(), obs(), kick()]);
+        let launch = HubLaunch {
+            supervisor,
+            builtins: BuiltinRegistry::default(),
+            backend: Arc::clone(&storage.0),
+            sub_actions: Arc::new(owned_sub_actions(&[(OBS_SCENE, "obs")])),
+            triggers: Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
+            rt_handle: rt.handle().clone(),
+            obs_install_seed: ObsInstallSeed::new(
+                forge_obs::SwitchableObsSink::new(),
+                Default::default(),
+            ),
+            vtube_install_seed: VTubeInstallSeed::new(
+                forge_vtube::SwitchableVTubeSink::new(),
+                Default::default(),
+            ),
+        };
+        let view = cx.update(|cx| {
+            let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
+            let connectivity = cx.new(|_| PlatformConnectivity::default());
+            cx.new(|cx| {
+                let hub = IntegrationsHubView::new(None, lifecycle, connectivity, launch, cx);
+                if welcome { hub.welcome() } else { hub }
+            })
+        });
+        Hub {
+            view,
+            writes,
+            _storage: storage,
+        }
+    }
+
+    #[gpui::test]
+    fn disabling_an_integration_something_references_waits_for_confirmation(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let mut hub = mount(cx, &rt);
+
+        for (id, case) in [
+            (twitch(), "referenced only by a wired trigger"),
+            (obs(), "referenced only by an action step"),
+        ] {
+            hub.view
+                .update(cx, |view, cx| view.request_enabled(id.clone(), false, cx));
+
+            assert_eq!(hub.pending(cx), Some(id), "{case}");
+            assert_eq!(hub.drain_writes(&rt), Vec::new(), "{case}");
+            hub.view.update(cx, |view, cx| view.cancel_disable(cx));
+        }
+    }
+
+    #[gpui::test]
+    fn disabling_an_unreferenced_integration_applies_at_once(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let mut hub = mount(cx, &rt);
+
+        hub.view
+            .update(cx, |view, cx| view.request_enabled(kick(), false, cx));
+
+        assert_eq!(hub.pending(cx), None);
+        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&kick(), false)]);
+    }
+
+    #[gpui::test]
+    fn disabling_before_the_references_are_counted_waits_for_confirmation(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let mut hub = open_uncounted(cx, &rt, false);
+
+        hub.view
+            .update(cx, |view, cx| view.request_enabled(kick(), false, cx));
+
+        assert_eq!(
+            (hub.pending(cx), hub.drain_writes(&rt)),
+            (Some(kick()), Vec::new())
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_count_leaves_disabling_behind_the_confirmation(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let hub = open_uncounted(cx, &rt, false);
+
+        hub.view.update(cx, |view, cx| {
+            view.apply_refresh(None, HashMap::new());
+            view.request_enabled(kick(), false, cx);
+        });
+
+        assert_eq!(hub.pending(cx), Some(kick()));
+    }
+
+    #[gpui::test]
+    fn a_refresh_overtaken_by_a_newer_one_leaves_the_counts_alone(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let actions = Arc::new(Mutex::new(vec![action_running(
+            "Scene",
+            vec![toggled_step(OBS_SCENE, true)],
+        )]));
+        let chat = trigger_of(TWITCH_CHAT);
+        let mut action_repo = MockActionRepo::new();
+        let listed = Arc::clone(&actions);
+        action_repo
+            .expect_list()
+            .returning(move || Ok(listed.lock().unwrap().clone()));
+        let mut trigger_repo = MockTriggerInstanceRepo::new();
+        let chat_id = chat.id;
+        trigger_repo
+            .expect_list_all()
+            .returning(move || Ok(vec![chat.clone()]));
+        trigger_repo
+            .expect_actions_by_instance()
+            .returning(move || Ok(HashMap::from([(chat_id, Vec::new())])));
+        let backend: Arc<dyn DataProvider> =
+            test_backend_with_actions_and_triggers(Arc::new(action_repo), Arc::new(trigger_repo));
+        let storage = (
+            backend,
+            tempfile::tempdir().expect("a temporary media root"),
+        );
+        let mut hub = open_over(cx, &rt, false, storage);
+        settle_until(cx, &rt, |cx| {
+            hub.view
+                .read_with(cx, |view, _| view.references_of(&obs()).total() > 0)
+        });
+        hub.drain_writes(&rt);
+        let counted = hub
+            .view
+            .read_with(cx, |view, _| view.references_of(&obs()).total());
+        actions.lock().unwrap().push(action_running(
+            "Second scene",
+            vec![toggled_step(OBS_SCENE, true)],
+        ));
+        let background_tasks = alive_tasks(&rt);
+
+        hub.view.update(cx, |view, cx| {
+            view.refresh(cx);
+            view.refresh_gen.next();
+        });
+        settle_until_tasks_drain_to(cx, &rt, background_tasks);
+
+        assert_eq!(
+            hub.view
+                .read_with(cx, |view, _| view.references_of(&obs()).total()),
+            counted
+        );
+    }
+
+    #[gpui::test]
+    fn confirming_the_prompt_disables_the_integration_and_closes_it(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let mut hub = mount(cx, &rt);
+        hub.view
+            .update(cx, |view, cx| view.request_enabled(twitch(), false, cx));
+
+        hub.view.update(cx, |view, cx| view.confirm_disable(cx));
+
+        assert_eq!(hub.pending(cx), None);
+        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&twitch(), false)]);
+    }
+
+    #[gpui::test]
+    fn cancelling_the_prompt_keeps_the_integration_enabled(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let mut hub = mount(cx, &rt);
+        hub.view
+            .update(cx, |view, cx| view.request_enabled(twitch(), false, cx));
+
+        hub.view.update(cx, |view, cx| view.cancel_disable(cx));
+
+        assert_eq!(hub.pending(cx), None);
+        assert_eq!(hub.drain_writes(&rt), Vec::new());
+    }
+
+    #[gpui::test]
+    fn confirming_with_no_prompt_open_disables_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let mut hub = mount(cx, &rt);
+
+        hub.view.update(cx, |view, cx| view.confirm_disable(cx));
+
+        assert_eq!(hub.drain_writes(&rt), Vec::new());
+    }
+
+    #[gpui::test]
+    fn enabling_a_referenced_integration_never_asks(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let mut hub = mount(cx, &rt);
+
+        hub.view
+            .update(cx, |view, cx| view.request_enabled(obs(), true, cx));
+
+        assert_eq!(hub.pending(cx), None);
+        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&obs(), true)]);
+    }
+
+    #[gpui::test]
+    fn the_welcome_hub_disables_a_referenced_integration_without_asking(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let mut hub = mount_as(cx, &rt, true);
+
+        hub.view
+            .update(cx, |view, cx| view.request_enabled(obs(), false, cx));
+
+        assert_eq!(hub.pending(cx), None);
+        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&obs(), false)]);
+    }
+
+    #[test]
+    fn connect_follow_up_depends_on_the_direction_and_the_failure() {
+        let cases = [
+            (true, Ok(()), ConnectFollowUp::Done),
+            (
+                true,
+                Err(ControlFailure::NotConnected),
+                ConnectFollowUp::OpenSignIn,
+            ),
+            (
+                true,
+                Err(ControlFailure::Unauthorized),
+                ConnectFollowUp::Report,
+            ),
+            (
+                true,
+                Err(ControlFailure::Transport),
+                ConnectFollowUp::Report,
+            ),
+            (
+                true,
+                Err(ControlFailure::Unsupported),
+                ConnectFollowUp::Report,
+            ),
+            (false, Ok(()), ConnectFollowUp::Done),
+            (
+                false,
+                Err(ControlFailure::NotConnected),
+                ConnectFollowUp::Done,
+            ),
+            (
+                false,
+                Err(ControlFailure::Unauthorized),
+                ConnectFollowUp::Report,
+            ),
+            (
+                false,
+                Err(ControlFailure::Transport),
+                ConnectFollowUp::Report,
+            ),
+            (
+                false,
+                Err(ControlFailure::Unsupported),
+                ConnectFollowUp::Report,
+            ),
+        ];
+
+        for (connect, outcome, expected) in cases {
+            assert_eq!(
+                ConnectFollowUp::resolve(connect, &outcome),
+                expected,
+                "connect={connect} outcome={outcome:?}"
+            );
+        }
+    }
+
+    struct Applied {
+        screens: Vec<Screen>,
+        error_toasts: usize,
+    }
+
+    fn apply(
+        cx: &mut TestAppContext,
+        hub: &Hub,
+        connect: bool,
+        outcome: ControlOutcome,
+    ) -> Applied {
+        cx.update(|cx| cx.set_global(Toasts::new()));
+        let log = cx.update(|cx| nav_log(&hub.view, cx));
+        hub.view.update(cx, |view, cx| {
+            view.apply_connect_outcome(kick(), connect, outcome, cx)
+        });
+        Applied {
+            screens: log.read_with(cx, |log, _| log.screens()),
+            error_toasts: cx.update(|cx| error_toasts(cx)),
+        }
+    }
+
+    #[gpui::test]
+    fn a_connect_refused_for_want_of_sign_in_opens_the_integration_page(cx: &mut TestAppContext) {
+        let rt = runtime();
+        for welcome in [false, true] {
+            let hub = mount_as(cx, &rt, welcome);
+
+            let applied = apply(cx, &hub, true, Err(ControlFailure::NotConnected));
+
+            assert_eq!(
+                applied.screens,
+                vec![Screen::BuiltinDetail(kick())],
+                "welcome={welcome}"
+            );
+            assert_eq!(applied.error_toasts, 0, "welcome={welcome}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_failed_connection_change_raises_an_error_toast_and_stays_put(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let hub = mount(cx, &rt);
+
+        for (connect, failure) in [
+            (true, ControlFailure::Transport),
+            (true, ControlFailure::Unauthorized),
+            (false, ControlFailure::Transport),
+        ] {
+            let applied = apply(cx, &hub, connect, Err(failure.clone()));
+
+            assert_eq!(applied.error_toasts, 1, "connect={connect} {failure:?}");
+            assert_eq!(applied.screens, Vec::new(), "connect={connect} {failure:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_settled_connection_change_neither_navigates_nor_toasts(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let hub = mount(cx, &rt);
+
+        for (connect, outcome) in [
+            (true, Ok(())),
+            (false, Ok(())),
+            (false, Err(ControlFailure::NotConnected)),
+        ] {
+            let applied = apply(cx, &hub, connect, outcome.clone());
+
+            assert_eq!(applied.error_toasts, 0, "connect={connect} {outcome:?}");
+            assert_eq!(applied.screens, Vec::new(), "connect={connect} {outcome:?}");
+        }
+    }
+
+    const CARD_WINDOW_W: f32 = 1200.0;
+    const CARD_WINDOW_H: f32 = 600.0;
+    const CARD_FOOTER_BAND: std::ops::Range<f32> = 150.0..400.0;
+    const CARD_SCAN_STEP_X: f32 = 16.0;
+    const CARD_SCAN_STEP_Y: f32 = 6.0;
+
+    #[gpui::test]
+    fn a_failed_card_offers_retry_with_and_without_a_disclaimer(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let storage = rt.block_on(sandboxed_provider());
+        let (settings, mut writes) = test_backend();
+        let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[twitch(), kick()]);
+        pump(&rt);
+        while writes.try_recv().is_ok() {}
+        let launch = HubLaunch {
+            supervisor,
+            builtins: BuiltinRegistry::default(),
+            backend: Arc::clone(&storage),
+            sub_actions: Arc::new(owned_sub_actions(&[])),
+            triggers: Arc::new(owned_triggers(&[])),
+            rt_handle: rt.handle().clone(),
+            obs_install_seed: ObsInstallSeed::new(
+                forge_obs::SwitchableObsSink::new(),
+                Default::default(),
+            ),
+            vtube_install_seed: VTubeInstallSeed::new(
+                forge_vtube::SwitchableVTubeSink::new(),
+                Default::default(),
+            ),
+        };
+        let focus = declaration_of(&kick()).map(|declaration| declaration.category);
+        assert_eq!(
+            focus,
+            declaration_of(&twitch()).map(|declaration| declaration.category),
+            "both cards must share the focused section"
+        );
+        install_presentation(cx);
+        let failed = LifecycleStates::from([
+            (
+                twitch(),
+                LifecycleState::Failed(crate::test_support::start_failure("boom")),
+            ),
+            (
+                kick(),
+                LifecycleState::Failed(crate::test_support::start_failure("boom")),
+            ),
+        ]);
+        let (_view, vcx) = cx.add_window_view(|_, cx| {
+            let lifecycle = cx.new(|_| IntegrationLifecycle::new(failed));
+            let connectivity = cx.new(|_| PlatformConnectivity::default());
+            IntegrationsHubView::new(focus, lifecycle, connectivity, launch, cx)
+        });
+        vcx.simulate_resize(gpui::size(px(CARD_WINDOW_W), px(CARD_WINDOW_H)));
+        vcx.run_until_parked();
+
+        click_grid(
+            vcx,
+            ClickArea {
+                x: 0.0..CARD_WINDOW_W,
+                y: CARD_FOOTER_BAND,
+                step_x: CARD_SCAN_STEP_X,
+                step_y: CARD_SCAN_STEP_Y,
+            },
+        );
+        let mut retried: HashSet<IntegrationId> = HashSet::new();
+        pump_until(&rt, || {
+            retried.extend(
+                std::iter::from_fn(|| writes.try_recv().ok())
+                    .filter(|(_, value)| value == "true")
+                    .filter_map(|(key, _)| {
+                        [twitch(), kick()]
+                            .into_iter()
+                            .find(|id| key == integration_enabled_key(id))
+                    }),
+            );
+            retried.len() == 2
+        });
+
+        assert_eq!(retried, HashSet::from([twitch(), kick()]));
+    }
+
+    struct RefusedObs;
+
+    #[async_trait::async_trait]
+    impl LiveConnection for RefusedObs {
+        fn connect_failure(&self) -> Option<MessageRef> {
+            Some(MessageRef::new(MessageCode::from_static(
+                "obs",
+                "connect_refused",
+            )))
+        }
+
+        async fn disconnect(&self) -> ControlOutcome {
+            Ok(())
+        }
+    }
+
+    fn refused_obs_seed() -> ObsInstallSeed {
+        let seed = ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), Default::default());
+        seed.install_connection(Arc::new(RefusedObs));
+        seed
+    }
+
+    #[gpui::test]
+    fn the_hub_reads_each_integrations_connect_failure_from_its_own_seed(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let storage = rt.block_on(sandboxed_provider());
+        let (settings, _writes) = test_backend();
+        let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[twitch(), obs()]);
+        let launch = HubLaunch {
+            supervisor,
+            builtins: BuiltinRegistry::default(),
+            backend: Arc::clone(&storage),
+            sub_actions: Arc::new(owned_sub_actions(&[])),
+            triggers: Arc::new(owned_triggers(&[])),
+            rt_handle: rt.handle().clone(),
+            obs_install_seed: refused_obs_seed(),
+            vtube_install_seed: VTubeInstallSeed::new(
+                forge_vtube::SwitchableVTubeSink::new(),
+                Default::default(),
+            ),
+        };
+        let view = cx.update(|cx| {
+            let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
+            let connectivity = cx.new(|_| PlatformConnectivity::default());
+            cx.new(|cx| IntegrationsHubView::new(None, lifecycle, connectivity, launch, cx))
+        });
+
+        let codes: Vec<Option<String>> = [obs(), IntegrationId::new("vtube"), twitch()]
+            .iter()
+            .map(|id| {
+                view.read_with(cx, |view, _| {
+                    view.connect_failure_of(id)
+                        .map(|failure| failure.code().name().to_owned())
+                })
+            })
+            .collect();
+
+        assert_eq!(codes, vec![Some("connect_refused".to_owned()), None, None]);
+    }
+}

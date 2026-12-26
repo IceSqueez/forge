@@ -580,3 +580,54 @@ pub(crate) fn form_buttons<V: 'static>(
         .child(submit)
         .into_any_element()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{endpoint_host_is_valid, read_endpoint};
+
+    #[test]
+    fn read_endpoint_fills_blank_fields_and_refuses_ports_outside_the_u16_range() {
+        const DEFAULT_PORT: u16 = 4455;
+        for (host, port, expected_host, expected_port) in [
+            ("", "", "fallback.lan", Some(DEFAULT_PORT)),
+            ("   ", "  ", "fallback.lan", Some(DEFAULT_PORT)),
+            (" studio.lan ", " 8001 ", "studio.lan", Some(8001)),
+            ("studio.lan", "1", "studio.lan", Some(1)),
+            ("studio.lan", "65535", "studio.lan", Some(u16::MAX)),
+            ("studio.lan", "0", "studio.lan", None),
+            ("studio.lan", "65536", "studio.lan", None),
+            ("studio.lan", "-1", "studio.lan", None),
+            ("studio.lan", "80a", "studio.lan", None),
+        ] {
+            assert_eq!(
+                read_endpoint(host, port, "fallback.lan", DEFAULT_PORT),
+                (expected_host.to_owned(), expected_port),
+                "{host:?} {port:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn endpoint_host_accepts_names_and_addresses_and_refuses_urls_and_stray_characters() {
+        for (host, valid) in [
+            ("localhost", true),
+            ("studio.lan", true),
+            ("192.0.2.10", true),
+            ("[::1]", true),
+            ("[fe80::1%eth0]", true),
+            ("", false),
+            ("::1", false),
+            ("host:8001", false),
+            ("ws://host", false),
+            ("host/path", false),
+            ("host\\path", false),
+            ("host?query", false),
+            ("host#frag", false),
+            ("user@host", false),
+            ("my host", false),
+            ("host\t", false),
+        ] {
+            assert_eq!(endpoint_host_is_valid(host), valid, "{host:?}");
+        }
+    }
+}

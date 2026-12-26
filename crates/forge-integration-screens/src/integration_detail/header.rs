@@ -251,3 +251,46 @@ impl IntegrationDetail {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_hero_keeps_its_letter_and_tint() {
+        let palette = forge_components::FORGE_DEFAULT;
+        for (id, letter, tint) in [
+            ("twitch", "T", palette.theme_brand),
+            ("youtube", "Y", palette.danger),
+            ("kick", "K", palette.info),
+            ("donatello", "D", palette.accent_pink_light),
+            ("monobank", "M", palette.text_secondary),
+            ("obs", "O", palette.success),
+            ("vtube", "V", palette.warning),
+            ("discord", "D", palette.theme_brand),
+            ("midi", "M", palette.accent_teal),
+            ("hotkey", "H", palette.info),
+        ] {
+            assert_eq!(
+                hero_identity(&IntegrationId::new(id), "ignored", &palette),
+                (letter.to_owned(), tint),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_undeclared_hero_falls_back_to_the_display_initial() {
+        let palette = forge_components::FORGE_DEFAULT;
+        let unknown = IntegrationId::new("trovo");
+
+        assert_eq!(
+            hero_identity(&unknown, "trovo", &palette),
+            ("T".to_owned(), palette.brand)
+        );
+        assert_eq!(
+            hero_identity(&unknown, "", &palette),
+            ("?".to_owned(), palette.brand)
+        );
+    }
+}

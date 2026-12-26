@@ -733,7 +733,7 @@ mod tests {
 
     fn entries(cx: &mut TestAppContext, states: LifecycleStates) -> Vec<NavEntry> {
         let nav = cx.update(|cx| {
-            let connectivity = cx.new(|_| PlatformConnectivity::new());
+            let connectivity = cx.new(|_| PlatformConnectivity::default());
             let lifecycle = cx.new(|_| IntegrationLifecycle::new(states));
             cx.new(|cx| SidebarNav::new(Screen::Home, connectivity, lifecycle, cx))
         });

@@ -928,7 +928,7 @@ mod tests {
     }
 
     fn mirrored(cx: &mut TestAppContext) -> (Entity<PlatformConnectivity>, Entity<HomeStats>) {
-        let platforms = cx.new(|_| PlatformConnectivity::new());
+        let platforms = cx.new(|_| PlatformConnectivity::default());
         let home = cx.new(|_| HomeStats::default());
         cx.update(|cx| mirror_connections_into_home(&platforms, home.clone(), cx));
         (platforms, home)

@@ -44,3 +44,49 @@ impl From<&VTubeError> for VTubeDisconnect {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_vtube_disconnect_reason_maps_to_its_own_disconnect() {
+        for (reason, expected) in [
+            (
+                VTubeDisconnectReason::AwaitingApproval,
+                VTubeDisconnect::AwaitingApproval,
+            ),
+            (
+                VTubeDisconnectReason::ConnectFailed,
+                VTubeDisconnect::Unreachable,
+            ),
+            (
+                VTubeDisconnectReason::AuthRequired,
+                VTubeDisconnect::TokenRejected,
+            ),
+            (VTubeDisconnectReason::AuthDenied, VTubeDisconnect::Denied),
+            (
+                VTubeDisconnectReason::AuthTimeout,
+                VTubeDisconnect::TimedOut,
+            ),
+            (
+                VTubeDisconnectReason::AuthFailed,
+                VTubeDisconnect::AuthFailed,
+            ),
+            (
+                VTubeDisconnectReason::SubscribeFailed,
+                VTubeDisconnect::SubscribeFailed,
+            ),
+            (
+                VTubeDisconnectReason::SocketClosed,
+                VTubeDisconnect::SocketClosed,
+            ),
+            (
+                VTubeDisconnectReason::Unresponsive,
+                VTubeDisconnect::Unresponsive,
+            ),
+        ] {
+            assert_eq!(VTubeDisconnect::from(reason), expected, "{reason:?}");
+        }
+    }
+}

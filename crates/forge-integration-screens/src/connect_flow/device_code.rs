@@ -491,3 +491,373 @@ impl ConnectFlow {
         self.leave(cx);
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_storage::test_support::MemoryCredentials;
+
+    #[test]
+    fn each_ended_device_flow_maps_to_its_own_wait_failure() {
+        assert!(matches!(
+            wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled)),
+            TwitchWaitError::Cancelled
+        ));
+        assert!(matches!(
+            wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied)),
+            TwitchWaitError::Denied
+        ));
+        assert!(matches!(
+            wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired)),
+            TwitchWaitError::Expired
+        ));
+        assert!(matches!(
+            wait_failure(PlatformError::Auth {
+                reason: "refused".into(),
+            }),
+            TwitchWaitError::Other(_)
+        ));
+    }
+
+    #[test]
+    fn only_an_https_link_with_a_destination_counts_as_a_secure_web_link() {
+        for (uri, secure) in [
+            ("https://www.twitch.tv/activate", true),
+            ("HTTPS://www.twitch.tv/activate", true),
+            ("HtTpS://x", true),
+            ("http://www.twitch.tv/activate", false),
+            ("javascript:alert(1)", false),
+            ("file:///etc/passwd", false),
+            ("", false),
+            ("https://", false),
+            ("https:/", false),
+            (" https://www.twitch.tv/activate", false),
+            ("https:/\u{e9}x", false),
+        ] {
+            assert_eq!(is_secure_web_link(uri), secure, "{uri:?}");
+        }
+    }
+
+    use crate::connect_flow::{ConnectFlowLaunch, ConnectSignIn};
+
+    use forge_types::PlatformId;
+    use gpui::Entity;
+
+    struct Mounted {
+        flow: Entity<ConnectFlow>,
+        _runtime: tokio::runtime::Runtime,
+    }
+
+    fn mounted_flow(cx: &mut gpui::TestAppContext) -> Mounted {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let launch = ConnectFlowLaunch {
+            platform: PlatformId::Twitch,
+            display_name: "Twitch".to_owned(),
+            rt_handle: runtime.handle().clone(),
+            credentials: Arc::new(MemoryCredentials::default()),
+            slot: None,
+            sign_in: ConnectSignIn::DeviceCode(None),
+        };
+        let flow = {
+            let _runtime_context = runtime.enter();
+            cx.new(|_| ConnectFlow::idle(launch))
+        };
+        Mounted {
+            flow,
+            _runtime: runtime,
+        }
+    }
+
+    fn device_state(
+        flow: &Entity<ConnectFlow>,
+        cx: &mut gpui::TestAppContext,
+    ) -> (TwitchDevicePhase, Option<String>, bool) {
+        flow.read_with(cx, |this, _| {
+            let dev = this.device().unwrap();
+            (dev.phase, dev.error.clone(), dev.code.is_some())
+        })
+    }
+
+    fn device_code() -> DeviceCodeInfo {
+        DeviceCodeInfo {
+            user_code: "ABCD-EFGH".to_owned(),
+            verification_uri: "https://example.invalid/activate".to_owned(),
+            expires_at: std::time::SystemTime::UNIX_EPOCH,
+            poll_cadence: PollCadence::fixed(Duration::from_secs(5)),
+        }
+    }
+
+    fn no_flow() -> TwitchFlowHandle {
+        Arc::new(tokio::sync::Mutex::new(None))
+    }
+
+    fn newer_attempt_after_cancelling_one(
+        flow: &Entity<ConnectFlow>,
+        cx: &mut gpui::TestAppContext,
+    ) -> CancellationToken {
+        flow.update(cx, |this, _| {
+            let stale = CancellationToken::new();
+            stale.cancel();
+            this.set_device(Some(TwitchDeviceState::starting()));
+            stale
+        })
+    }
+
+    const CLIENT_ID_CUT_INSIDE_A_CHARACTER: &str = "aбвгдежзик";
+
+    fn twitch_sign_in() -> forge_platform_twitch::TwitchSignIn {
+        let publisher: Arc<dyn forge_events::EventPublisher> =
+            Arc::new(forge_events::test_support::NullPublisher);
+        forge_platform_twitch::TwitchAssembly::new(
+            &mut forge_registry::SubActionRegistry::new(),
+            Arc::new(MemoryCredentials::default()),
+            &publisher,
+            &forge_platform_core::PlatformEndpoints::default(),
+            CLIENT_ID_CUT_INSIDE_A_CHARACTER.to_owned(),
+        )
+        .unwrap()
+        .sign_in()
+    }
+
+    fn rerun_with_the_client_id_in_the_environment(test_name: &str) {
+        let test_path = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, path)| path);
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{test_path}::{test_name}")])
+            .env(
+                forge_platform_twitch::TWITCH_CLIENT_ID_ENV,
+                CLIENT_ID_CUT_INSIDE_A_CHARACTER,
+            )
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr),
+        );
+    }
+
+    #[gpui::test]
+    fn a_client_id_with_a_character_across_the_prefix_cut_logs_whole_characters(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let environment = std::env::var(forge_platform_twitch::TWITCH_CLIENT_ID_ENV);
+        if environment.as_deref() != Ok(CLIENT_ID_CUT_INSIDE_A_CHARACTER) {
+            rerun_with_the_client_id_in_the_environment(
+                "a_client_id_with_a_character_across_the_prefix_cut_logs_whole_characters",
+            );
+            return;
+        }
+        let mounted = mounted_flow(cx);
+        let sign_in = {
+            let _runtime_context = mounted._runtime.enter();
+            twitch_sign_in()
+        };
+        mounted.flow.update(cx, |this, _| {
+            if let Some(flow) = this.device_flow_mut() {
+                flow.sign_in = Some(sign_in);
+            }
+        });
+
+        let ((), lines) = forge_test_support::log_capture::capture(tracing::Level::INFO, || {
+            mounted
+                .flow
+                .update(cx, |this, cx| this.begin_twitch_device(cx));
+        });
+
+        let logged = lines
+            .iter()
+            .find(|line| line.message() == "starting twitch device flow")
+            .and_then(|line| line.field("id_prefix"));
+        assert_eq!(logged, Some("aбвгде"));
+    }
+
+    #[gpui::test]
+    fn a_device_code_arriving_for_a_cancelled_attempt_leaves_the_newer_one_alone(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for late in [Ok(device_code()), Err(DesktopError::TaskStopped)] {
+            let mounted = mounted_flow(cx);
+            let stale = newer_attempt_after_cancelling_one(&mounted.flow, cx);
+
+            mounted.flow.update(cx, |this, cx| {
+                this.on_twitch_device_start(no_flow(), stale, late, cx);
+            });
+
+            assert_eq!(
+                device_state(&mounted.flow, cx),
+                (TwitchDevicePhase::Starting, None, false)
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn a_raised_poll_interval_reaches_the_live_attempt_only(cx: &mut gpui::TestAppContext) {
+        const GRANTED: Duration = Duration::from_secs(5);
+        const RAISED: Duration = Duration::from_secs(10);
+        let mounted = mounted_flow(cx);
+        let stale = CancellationToken::new();
+        stale.cancel();
+
+        let (ignored, shown) = mounted.flow.update(cx, |this, cx| {
+            let mut device = TwitchDeviceState::starting();
+            device.code = Some(DeviceCodeData {
+                user_code: "ABCD-EFGH".to_owned(),
+                verification_uri: "https://example.invalid/activate".to_owned(),
+                expires_at: std::time::SystemTime::UNIX_EPOCH,
+                poll_interval: GRANTED,
+            });
+            let live = device.cancel.clone();
+            this.set_device(Some(device));
+            let interval = |this: &ConnectFlow| {
+                this.device()
+                    .and_then(|device| device.code.as_ref())
+                    .map(|code| code.poll_interval)
+            };
+
+            this.apply_poll_interval(&stale, RAISED, cx);
+            let ignored = interval(this);
+            this.apply_poll_interval(&live, RAISED, cx);
+            (ignored, interval(this))
+        });
+
+        assert_eq!(ignored, Some(GRANTED));
+        assert_eq!(shown, Some(RAISED));
+    }
+
+    #[gpui::test]
+    fn a_device_code_failure_for_the_live_attempt_shows_on_the_screen(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mounted = mounted_flow(cx);
+        let live = CancellationToken::new();
+        mounted.flow.update(cx, |this, cx| {
+            this.set_device(Some(TwitchDeviceState::starting()));
+            this.on_twitch_device_start(no_flow(), live, Err(DesktopError::TaskStopped), cx);
+        });
+
+        assert_eq!(
+            device_state(&mounted.flow, cx),
+            (
+                TwitchDevicePhase::Failed,
+                Some(DesktopError::TaskStopped.user_message()),
+                false
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn a_sign_in_result_for_a_cancelled_attempt_is_dropped(cx: &mut gpui::TestAppContext) {
+        let mounted = mounted_flow(cx);
+        let stale = newer_attempt_after_cancelling_one(&mounted.flow, cx);
+
+        mounted.flow.update(cx, |this, cx| {
+            this.on_twitch_wait(&stale, Err(TwitchWaitError::Denied), cx);
+        });
+
+        assert_eq!(
+            device_state(&mounted.flow, cx),
+            (TwitchDevicePhase::Starting, None, false)
+        );
+    }
+
+    #[gpui::test]
+    fn a_denied_sign_in_for_the_live_attempt_shows_as_denied(cx: &mut gpui::TestAppContext) {
+        let mounted = mounted_flow(cx);
+        let live = CancellationToken::new();
+
+        let phase = mounted.flow.update(cx, |this, cx| {
+            this.set_device(Some(TwitchDeviceState::starting()));
+            this.on_twitch_wait(&live, Err(TwitchWaitError::Denied), cx);
+            this.device().unwrap().phase
+        });
+
+        assert_eq!(phase, TwitchDevicePhase::Denied);
+    }
+
+    #[gpui::test]
+    fn authorized_sign_in_without_an_install_seed_fails_with_credentials_missing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let Mounted { flow, _runtime } = mounted_flow(cx);
+        let _runtime_context = _runtime.enter();
+        let outcome = TwitchAuthOutcome {
+            user_info: UserInfo {
+                id: "1234".to_owned(),
+                login: "streamer".to_owned(),
+            },
+        };
+
+        let (phase, error) = flow.update(cx, |this, cx| {
+            this.set_device(Some(TwitchDeviceState::starting()));
+            this.install_twitch_outcome(outcome, cx);
+            let dev = this.device().unwrap();
+            (dev.phase, dev.error.clone())
+        });
+
+        assert_eq!(
+            (phase, error),
+            (
+                TwitchDevicePhase::Failed,
+                Some(credentials_missing(PlatformId::Twitch))
+            ),
+            "a sign-in with no install seed must fail visibly instead of building a bundle"
+        );
+    }
+
+    fn device_code_at(verification_uri: &str) -> DeviceCodeInfo {
+        DeviceCodeInfo {
+            verification_uri: verification_uri.to_owned(),
+            ..device_code()
+        }
+    }
+
+    #[gpui::test]
+    fn a_non_https_verification_link_fails_the_attempt_without_keeping_the_code(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        for unsafe_link in [
+            "http://www.twitch.tv/activate",
+            "javascript:alert(1)",
+            "https://",
+        ] {
+            let mounted = mounted_flow(cx);
+            let live = CancellationToken::new();
+
+            mounted.flow.update(cx, |this, cx| {
+                this.set_device(Some(TwitchDeviceState::starting()));
+                this.on_twitch_device_start(no_flow(), live, Ok(device_code_at(unsafe_link)), cx);
+            });
+
+            assert_eq!(
+                device_state(&mounted.flow, cx),
+                (
+                    TwitchDevicePhase::Failed,
+                    Some(tr!("twitch_device_unsafe_link")),
+                    false
+                ),
+                "{unsafe_link:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn an_https_verification_link_starts_waiting_for_the_sign_in(cx: &mut gpui::TestAppContext) {
+        let mounted = mounted_flow(cx);
+        let live = CancellationToken::new();
+
+        mounted.flow.update(cx, |this, cx| {
+            this.set_device(Some(TwitchDeviceState::starting()));
+            this.on_twitch_device_start(no_flow(), live, Ok(device_code()), cx);
+        });
+
+        assert_eq!(
+            device_state(&mounted.flow, cx),
+            (TwitchDevicePhase::Waiting, None, true)
+        );
+    }
+}

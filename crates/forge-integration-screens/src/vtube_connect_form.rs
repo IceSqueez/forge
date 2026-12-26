@@ -508,3 +508,194 @@ async fn load_prefill(
         flags: ConnectFlags::load(&*settings, &FLAGS).await,
     }
 }
+
+#[cfg(test)]
+mod tests {
+
+    use forge_events::TypedEvent;
+    use forge_vtube::VTubeError;
+    use forge_vtube::vocabulary::{VTubeConnectionChanged, VTubeDisconnectReason};
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    use crate::test_support::{install_presentation, pump, pump_until, runtime, test_backend};
+    use forge_events::test_support::CapturingPublisher;
+
+    fn saw_client_stop(bus: &CapturingPublisher) -> bool {
+        bus.events().iter().any(|event| {
+            VTubeConnectionChanged::from_event(event)
+                .is_some_and(|changed| !changed.is_connected && changed.reason.is_none())
+        })
+    }
+
+    struct Mounted {
+        form: Entity<VTubeConnectForm>,
+        bus: Arc<CapturingPublisher>,
+        rt: tokio::runtime::Runtime,
+        _silent_vts: std::net::TcpListener,
+    }
+
+    fn mounted_form(cx: &mut TestAppContext) -> Mounted {
+        install_presentation(cx);
+        let rt = runtime();
+        let silent_vts = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = silent_vts.local_addr().unwrap().port();
+        let (backend, _writes) = test_backend();
+        let bus = Arc::new(CapturingPublisher::default());
+        let form = cx.new(|cx| {
+            VTubeConnectForm::new(
+                rt.handle().clone(),
+                backend.credentials_repo(),
+                backend.settings_repo(),
+                Arc::clone(&bus) as Arc<dyn EventPublisher>,
+                VTubeInstallSeed::new(forge_vtube::SwitchableVTubeSink::new(), Default::default()),
+                cx,
+            )
+        });
+        pump(&rt);
+        cx.run_until_parked();
+        form.update(cx, |form, cx| {
+            form.port
+                .update(cx, |input, cx| input.set_content(port.to_string(), cx));
+        });
+        Mounted {
+            form,
+            bus,
+            rt,
+            _silent_vts: silent_vts,
+        }
+    }
+
+    fn running_attempt(mounted: &Mounted, cx: &mut TestAppContext) {
+        mounted.form.update(cx, |form, cx| form.on_submit(cx));
+        assert!(mounted.form.read_with(cx, |form, _| form.attempt.is_some()));
+        pump(&mounted.rt);
+    }
+
+    #[gpui::test]
+    fn cancel_returns_the_form_to_idle_and_stops_the_attempt(cx: &mut TestAppContext) {
+        let mounted = mounted_form(cx);
+        running_attempt(&mounted, cx);
+        assert!(!saw_client_stop(&mounted.bus));
+
+        mounted.form.update(cx, |form, cx| form.on_submit(cx));
+        cx.run_until_parked();
+
+        mounted.form.read_with(cx, |form, _| {
+            assert!(form.attempt.is_none());
+            assert!(matches!(form.status, Status::Idle));
+        });
+        pump_until(&mounted.rt, || saw_client_stop(&mounted.bus));
+    }
+
+    #[gpui::test]
+    fn closing_the_form_stops_the_running_attempt(cx: &mut TestAppContext) {
+        let mounted = mounted_form(cx);
+        running_attempt(&mounted, cx);
+        assert!(!saw_client_stop(&mounted.bus));
+        let Mounted {
+            form,
+            bus,
+            rt,
+            _silent_vts,
+        } = mounted;
+
+        drop(form);
+        cx.update(|_| {});
+        cx.run_until_parked();
+
+        pump_until(&rt, || saw_client_stop(&bus));
+    }
+
+    #[gpui::test]
+    fn a_host_that_is_not_a_host_is_refused_before_any_attempt(cx: &mut TestAppContext) {
+        crate::test_support::install_language(forge_storage::Language::En);
+        for host in ["ws://localhost", "local host", "::1", "user@host"] {
+            let mounted = mounted_form(cx);
+            mounted.form.update(cx, |form, cx| {
+                form.host
+                    .update(cx, |input, cx| input.set_content(host, cx));
+            });
+
+            mounted.form.update(cx, |form, cx| form.on_submit(cx));
+
+            mounted.form.read_with(cx, |form, _| {
+                let refused = matches!(
+                    &form.status,
+                    Status::Attempt(AttemptStatus::Failure { detail, .. })
+                        if *detail == tr!("vtube_connect_error_invalid_host")
+                );
+                assert!(form.attempt.is_none() && refused, "{host:?}");
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_bracketed_ipv6_host_passes_the_host_check(cx: &mut TestAppContext) {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let mounted = mounted_form(cx);
+        mounted.form.update(cx, |form, cx| {
+            form.host
+                .update(cx, |input, cx| input.set_content("[::1]", cx));
+        });
+
+        let values = mounted.form.update(cx, |form, cx| form.read_form(cx));
+
+        assert_eq!(values.map(|values| values.host), Some("[::1]".to_owned()));
+    }
+
+    #[gpui::test]
+    fn submitting_while_a_test_runs_starts_no_attempt(cx: &mut TestAppContext) {
+        let mounted = mounted_form(cx);
+        mounted.form.update(cx, |form, cx| form.on_test(cx));
+
+        mounted.form.update(cx, |form, cx| form.on_submit(cx));
+
+        mounted.form.read_with(cx, |form, _| {
+            assert!(form.testing);
+            assert!(form.attempt.is_none());
+        });
+    }
+
+    #[test]
+    fn every_failure_the_connect_screen_reports_gets_its_own_translated_message() {
+        const REASONS: [VTubeDisconnectReason; 8] = [
+            VTubeDisconnectReason::ConnectFailed,
+            VTubeDisconnectReason::AuthRequired,
+            VTubeDisconnectReason::AuthDenied,
+            VTubeDisconnectReason::AuthTimeout,
+            VTubeDisconnectReason::AuthFailed,
+            VTubeDisconnectReason::SubscribeFailed,
+            VTubeDisconnectReason::SocketClosed,
+            VTubeDisconnectReason::Unresponsive,
+        ];
+        let failures: Vec<VTubeDisconnect> = REASONS
+            .into_iter()
+            .map(VTubeDisconnect::from)
+            .chain([VTubeDisconnect::NoAnswer])
+            .collect();
+        for lang in [forge_storage::Language::En, forge_storage::Language::Uk] {
+            crate::test_support::install_language(lang);
+            let unknown = failure_detail(VTubeDisconnect::Unknown);
+            let details: Vec<String> = failures.iter().copied().map(failure_detail).collect();
+
+            for (failure, detail) in failures.iter().zip(&details) {
+                assert!(
+                    *detail != unknown && !detail.starts_with("vtube_connect_error_"),
+                    "{lang:?} {failure:?} falls back to {detail:?}"
+                );
+            }
+            let distinct: std::collections::HashSet<&String> = details.iter().collect();
+            assert_eq!(distinct.len(), failures.len(), "{lang:?} {details:?}");
+        }
+    }
+
+    #[test]
+    fn a_test_that_times_out_reports_no_answer() {
+        assert_eq!(
+            VTubeDisconnect::from(&VTubeError::Timeout),
+            VTubeDisconnect::NoAnswer
+        );
+    }
+}

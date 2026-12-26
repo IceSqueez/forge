@@ -1,5 +1,5 @@
 use super::*;
-use crate::integrations::integration_quick_actions::reachable_quick_actions;
+use crate::integration_quick_actions::reachable_quick_actions;
 use forge_bus::EventBus;
 use forge_events::EventPublisher;
 use forge_host::integration_sign_out::{
@@ -193,9 +193,9 @@ mod quick_action_bridge {
 
     use super::action;
     use super::*;
-    use crate::integrations::twitch_bot_presence::TwitchBotPresence;
-    use crate::integrations::twitch_bot_section::StreamerSignInRequested;
     use crate::test_support::{NullEventLogRepo, StubHistory, runtime, test_backend};
+    use crate::twitch_bot_presence::TwitchBotPresence;
+    use crate::twitch_bot_section::StreamerSignInRequested;
     use forge_components::Presentation;
     use forge_platform_core::HealthDelta;
     use forge_platform_core::HealthMetricId;
@@ -961,7 +961,7 @@ mod quick_action_bridge {
             backend.credentials_repo(),
             bus as Arc<dyn EventPublisher>,
         );
-        let presence = cx.new(|_| TwitchBotPresence::new());
+        let presence = cx.new(|_| TwitchBotPresence::default());
         view.update(cx, |detail, cx| detail.attach_twitch_bot(bot, presence, cx));
         let section = view.read_with(cx, |detail, _| detail.sign_in.twitch_bot.clone());
         let connect_flow = |cx: &mut TestAppContext| {
@@ -1211,7 +1211,7 @@ mod sign_out {
 
     #[gpui::test]
     fn a_connection_that_will_not_close_warns_and_still_signs_out(cx: &mut TestAppContext) {
-        crate::app::i18n::install_language(forge_storage::Language::En);
+        crate::test_support::install_language(forge_storage::Language::En);
         let rt = runtime();
         let _enter = rt.enter();
         for id in ["obs", "vtube"] {
@@ -1499,7 +1499,7 @@ mod sign_out {
 
     #[gpui::test]
     fn the_disconnect_hint_names_what_happens_to_each_integrations_data(cx: &mut TestAppContext) {
-        crate::app::i18n::install_language(forge_storage::Language::En);
+        crate::test_support::install_language(forge_storage::Language::En);
         let rt = runtime();
         let _enter = rt.enter();
         for (id, hint) in [
@@ -1567,7 +1567,7 @@ mod sign_out {
     fn a_sign_out_whose_stored_data_erasure_is_pending_warns_and_still_signs_out(
         cx: &mut TestAppContext,
     ) {
-        crate::app::i18n::install_language(forge_storage::Language::En);
+        crate::test_support::install_language(forge_storage::Language::En);
         let rt = runtime();
         let _enter = rt.enter();
         let detail = erasing_detail_over(
@@ -1651,8 +1651,7 @@ mod sign_out {
                 forge_bus::EventBusConfig::default(),
             ) as Arc<dyn EventPublisher>,
         );
-        let presence =
-            cx.new(|_| crate::integrations::twitch_bot_presence::TwitchBotPresence::new());
+        let presence = cx.new(|_| crate::twitch_bot_presence::TwitchBotPresence::default());
         detail
             .view
             .update(cx, |this, cx| this.attach_twitch_bot(bot, presence, cx));
@@ -1662,7 +1661,7 @@ mod sign_out {
             .unwrap();
 
         section.update(cx, |_, cx| {
-            cx.emit(crate::integrations::twitch_bot_section::StreamerSignInRequested)
+            cx.emit(crate::twitch_bot_section::StreamerSignInRequested)
         });
         settle(cx, &rt);
 

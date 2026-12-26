@@ -14,7 +14,6 @@ path = "src/main.rs"
 
 [dependencies]
 thiserror.workspace = true
-forge-speech-types = { path = "../forge-speech-types" }
 forge-audio = { path = "../forge-audio" }
 forge-awake = { path = "../forge-awake" }
 forge-components = { path = "../forge-components" }
@@ -25,7 +24,6 @@ forge-events = { path = "../forge-events" }
 forge-host = { path = "../forge-host" }
 forge-hotkey = { path = "../forge-hotkey" }
 forge-midi = { path = "../forge-midi" }
-forge-net = { path = "../forge-net" }
 forge-obs = { path = "../forge-obs" }
 forge-overlay = { path = "../forge-overlay" }
 forge-platform-core = { path = "../forge-platform-core" }
@@ -38,7 +36,6 @@ forge-audience-state = { path = "../forge-audience-state" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-engine = { path = "../forge-engine" }
 forge-runtime = { path = "../forge-runtime" }
-forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }
 forge-server-console = { path = "../forge-server-console" }
@@ -52,7 +49,6 @@ forge-transfer = { path = "../forge-transfer" }
 forge-tts-espeak = { path = "../forge-tts-espeak" }
 forge-tts-avspeech = { path = "../forge-tts-avspeech" }
 forge-tts-piper = { path = "../forge-tts-piper" }
-forge-tts-pipeline = { path = "../forge-tts-pipeline" }
 forge-tts-sapi = { path = "../forge-tts-sapi" }
 forge-types = { path = "../forge-types" }
 forge-ui-base = { path = "../forge-ui-base" }
@@ -68,6 +64,7 @@ forge-actions = { path = "../forge-actions" }
 forge-audience-screens = { path = "../forge-audience-screens" }
 forge-overlay-designer = { path = "../forge-overlay-designer" }
 forge-integration-screens = { path = "../forge-integration-screens" }
+forge-settings = { path = "../forge-settings" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }
@@ -75,7 +72,6 @@ futures-util = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 sys-locale = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
@@ -86,6 +82,10 @@ log = { workspace = true }
 unic-langid = { workspace = true }
 
 [dev-dependencies]
+serde_json = { workspace = true }
+forge-tts-pipeline = { path = "../forge-tts-pipeline" }
+forge-overlay-delivery = { path = "../forge-overlay-delivery" }
+forge-speech-types = { path = "../forge-speech-types" }
 forge-monobank = { path = "../forge-monobank" }
 ulid = { workspace = true }
 forge-types = { path = "../forge-types", features = ["test-support"] }

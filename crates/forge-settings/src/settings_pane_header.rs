@@ -8,7 +8,7 @@ use gpui::{
 
 use forge_ui_base::SettingsSection;
 
-use crate::preferences::settings::{section_icon, section_label};
+use crate::settings::{section_icon, section_label};
 
 const ICON_SIZE: Rems = design_rems(20.0);
 const SUBTITLE_FONT: Rems = FONT_ROW;

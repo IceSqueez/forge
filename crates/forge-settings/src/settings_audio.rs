@@ -13,14 +13,14 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Window, div, prelude::*, px,
 };
 
-use crate::preferences::device_choice::{
+use crate::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
 };
-use crate::preferences::settings::SettingsAudioLaunch;
-use crate::preferences::settings_audio_routing::SettingsAudioRoutingView;
-use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::preferences::settings_voice_gate::SettingsVoiceGateView;
+use crate::settings::SettingsAudioLaunch;
+use crate::settings_audio_routing::SettingsAudioRoutingView;
+use crate::settings_pane_header::SettingsPaneHeader;
+use crate::settings_voice_gate::SettingsVoiceGateView;
 use forge_audio_screens::audio_failure;
 use forge_ui_base::Loadable;
 use forge_ui_base::RepoFailure;
@@ -437,35 +437,4 @@ pub(crate) fn test_tone() -> PcmBuffer {
 
 async fn play_test_tone(sink: Arc<DeviceSink>) -> Result<(), RepoFailure> {
     sink.play(test_tone()).await.map_err(audio_failure)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_audio::DeviceId;
-
-    fn row(id: &str, is_default: bool) -> DeviceInfo {
-        DeviceInfo {
-            id: DeviceId::new(id.to_owned()),
-            name: format!("Device {id}"),
-            is_default,
-        }
-    }
-
-    #[test]
-    fn the_selected_row_is_the_wanted_device_then_the_default_then_the_first() {
-        let devices = [row("a", false), row("b", true), row("c", false)];
-        let no_default = [row("a", false), row("c", false)];
-        let cases: [(&[DeviceInfo], Option<&str>, usize); 5] = [
-            (&devices, Some("c"), 2),
-            (&devices, Some("unplugged"), 1),
-            (&devices, None, 1),
-            (&no_default, None, 0),
-            (&[], Some("a"), 0),
-        ];
-
-        for (rows, wanted, expected) in cases {
-            assert_eq!(resolve_selected_idx(rows, wanted), expected, "{wanted:?}");
-        }
-    }
 }

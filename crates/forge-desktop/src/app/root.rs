@@ -495,11 +495,7 @@ async fn start_boot_services(
     }
     let warnings_navigator = navigator.clone();
     cx.update(|cx| {
-        crate::preferences::boot_warnings::raise_boot_warnings(
-            &boot_warnings,
-            warnings_navigator,
-            cx,
-        );
+        forge_settings::raise_boot_warnings(&boot_warnings, warnings_navigator, cx);
     });
     seed_chat_history(
         cx,

@@ -10,7 +10,6 @@ use gpui::{AppContext, Context};
 
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::topics::Topics;
-use crate::preferences::settings::SettingsView;
 use forge_actions::ScreenActionsView;
 use forge_audience_screens::EventCategories;
 use forge_audience_screens::EventFeedView;
@@ -28,6 +27,7 @@ use forge_hotkey::HotkeySyncedTriggerRepo;
 use forge_integration_screens::IntegrationsHubView;
 use forge_overlay_designer::{OverlaysLaunch, OverlaysView};
 use forge_server_console::ServerConsoleView;
+use forge_settings::SettingsView;
 use forge_triggers::TriggersRegistryView;
 
 impl AppShell {

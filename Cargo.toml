@@ -63,6 +63,7 @@ members = [
   "crates/forge-audience-screens",
   "crates/forge-overlay-designer",
   "crates/forge-integration-screens",
+  "crates/forge-settings",
   "crates/forge-desktop",
   "crates/forge-test-support",
   "crates/forge-conformance",

@@ -2,7 +2,7 @@ mod launch;
 mod panes;
 
 use forge_components::design_rems;
-pub(crate) use launch::{SettingsAudioLaunch, SettingsLaunch, SettingsServices};
+pub use launch::{SettingsAudioLaunch, SettingsLaunch, SettingsServices};
 
 use forge_components::FONT_MICRO;
 use forge_components::FONT_ROW;
@@ -30,17 +30,17 @@ use gpui::{
     Subscription, Window, div, prelude::*, px,
 };
 
-use crate::preferences::settings_about::SettingsAboutView;
-use crate::preferences::settings_audio::SettingsAudioView;
-use crate::preferences::settings_diagnostics::SettingsDiagnosticsView;
-use crate::preferences::settings_notifications::SettingsNotificationsView;
-use crate::preferences::settings_pane_header::SettingsPaneHeader;
-use crate::preferences::settings_region::SettingsRegionView;
-use crate::preferences::settings_scripting::SettingsScriptingView;
-use crate::preferences::settings_shortcuts::SettingsShortcutsView;
-use crate::preferences::settings_storage::SettingsStorageView;
-use crate::preferences::settings_update_status::{UpdateCheckStatus, update_status};
-use crate::preferences::settings_websocket::SettingsWebSocketView;
+use crate::settings_about::SettingsAboutView;
+use crate::settings_audio::SettingsAudioView;
+use crate::settings_diagnostics::SettingsDiagnosticsView;
+use crate::settings_notifications::SettingsNotificationsView;
+use crate::settings_pane_header::SettingsPaneHeader;
+use crate::settings_region::SettingsRegionView;
+use crate::settings_scripting::SettingsScriptingView;
+use crate::settings_shortcuts::SettingsShortcutsView;
+use crate::settings_storage::SettingsStorageView;
+use crate::settings_update_status::{UpdateCheckStatus, update_status};
+use crate::settings_websocket::SettingsWebSocketView;
 use forge_components::{ActivePresentation, Presentation};
 use forge_maintenance::BackupScheduleView;
 use forge_maintenance::ProblemReport;
@@ -54,15 +54,15 @@ use forge_ui_base::{APPLIES_LIVE, INTEGRATED_TITLEBAR, TitlebarChoice, apply_tit
 use forge_ui_base::{ErrorSink, KeyedSnapshotWriters, WriteOutcome};
 use forge_ui_base::{LanguageSinks, LocaleState, apply_language};
 
-pub(crate) const DENSITY: Setting<OptionalText> =
+pub const DENSITY: Setting<OptionalText> =
     Setting::new("density", OptionalText, Portable, Verbatim);
 
 const FONT_FIELD_PAD_V: Pixels = px(7.0);
 
 const RELEASES_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 
-pub(crate) const NAV_WIDTH: Pixels = px(210.0);
-pub(crate) const PANE_MIN_WIDTH: Pixels = px(360.0);
+pub const NAV_WIDTH: Pixels = px(210.0);
+pub const PANE_MIN_WIDTH: Pixels = px(360.0);
 const NAV_RAIL_BELOW: Pixels = px(720.0);
 
 fn settings_nav_uses_rail(viewport_design_width: Pixels) -> bool {
@@ -174,7 +174,7 @@ fn density_meta(density: Density) -> (String, String) {
     }
 }
 
-pub(crate) struct SettingsView {
+pub struct SettingsView {
     section: SettingsSection,
     services: SettingsServices,
     awake: Entity<AwakeState>,
@@ -294,7 +294,7 @@ impl SettingsView {
         })
     }
 
-    pub(crate) fn new(
+    pub fn new(
         launch: SettingsLaunch,
         awake: Entity<AwakeState>,
         update_flow: Entity<UpdateFlow>,
@@ -833,32 +833,5 @@ fn choice_row(
         let hover = palette.elevated;
         row.border_color(gpui::transparent_black())
             .hover(move |style| style.bg(hover))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_ui_base::Screen;
-
-    #[test]
-    fn every_settings_nav_entry_opens_from_its_route_key() {
-        for section in NAV_GROUPS.iter().flat_map(|(_, sections)| sections.iter()) {
-            assert_eq!(
-                Screen::parse_cli(&format!("settings:{}", section.key())),
-                Ok(Screen::Settings(Some(*section))),
-                "{section:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_settings_sidebar_lists_every_section_in_route_order() {
-        let sidebar: Vec<SettingsSection> = NAV_GROUPS
-            .iter()
-            .flat_map(|(_, sections)| sections.iter().copied())
-            .collect();
-
-        assert_eq!(sidebar, SettingsSection::ALL.to_vec());
     }
 }

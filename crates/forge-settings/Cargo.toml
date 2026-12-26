@@ -1,0 +1,56 @@
+[package]
+name = "forge-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge-audience-state = { path = "../forge-audience-state" }
+forge-audio = { path = "../forge-audio" }
+forge-audio-screens = { path = "../forge-audio-screens" }
+forge-binding-capture = { path = "../forge-binding-capture" }
+forge-bus = { path = "../forge-bus" }
+forge-components = { path = "../forge-components" }
+forge-diagnostics = { path = "../forge-diagnostics" }
+forge-engine = { path = "../forge-engine" }
+forge-host = { path = "../forge-host" }
+forge-hotkey = { path = "../forge-hotkey" }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
+forge-maintenance = { path = "../forge-maintenance" }
+forge-overlay-delivery = { path = "../forge-overlay-delivery" }
+forge-overlay-designer = { path = "../forge-overlay-designer" }
+forge-script = { path = "../forge-script" }
+forge-server = { path = "../forge-server" }
+forge-server-console = { path = "../forge-server-console" }
+forge-speech-types = { path = "../forge-speech-types" }
+forge-storage = { path = "../forge-storage" }
+forge-transfer = { path = "../forge-transfer" }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+forge-update = { path = "../forge-update" }
+gpui = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+forge-binding-capture = { path = "../forge-binding-capture", features = ["test-support"] }
+forge-diagnostics = { path = "../forge-diagnostics", features = ["test-support"] }
+forge-events = { path = "../forge-events", features = ["test-support"] }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-maintenance = { path = "../forge-maintenance", features = ["test-support"] }
+forge-net = { path = "../forge-net" }
+forge-overlay = { path = "../forge-overlay" }
+forge-soundboard = { path = "../forge-soundboard" }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

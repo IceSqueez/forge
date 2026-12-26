@@ -2,7 +2,6 @@ use forge_storage::{SettingSpec, SettingsCatalog};
 
 use crate::app::first_run::FIRST_RUN_COMPLETED;
 use crate::app::window_placement::WINDOW_PLACEMENT;
-use crate::preferences::settings::DENSITY;
 use forge_binding_capture::KEYBOARD_SHORTCUTS;
 use forge_donatello::DONATELLO_POLL_INTERVAL_SECS;
 use forge_host::audio_routes::{CLIPS_ROUTE, SPEECH_ROUTE};
@@ -10,6 +9,7 @@ use forge_maintenance::LEFTOVER_INSTALL_NOTICED;
 use forge_maintenance::ROLLED_BACK_VERSION;
 use forge_maintenance::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
+use forge_settings::DENSITY;
 use forge_triggers::MIDI_KNOWN_DEVICES;
 use forge_ui_base::INTEGRATED_TITLEBAR;
 use forge_ui_base::INTERFACE_ZOOM;

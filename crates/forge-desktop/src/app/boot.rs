@@ -21,10 +21,10 @@ use forge_types::Shared;
 
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::window_placement::{WINDOW_PLACEMENT, WindowPlacement};
-use crate::preferences::settings::DENSITY;
 use forge_diagnostics::LogTail;
 use forge_overlay_designer::OverlayBuildFailure;
 use forge_server_console::server_failure;
+use forge_settings::DENSITY;
 use forge_ui_base::INTERFACE_ZOOM;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::StayAwakeSetting;

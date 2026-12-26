@@ -1,7 +1,6 @@
 #![cfg_attr(target_os = "macos", allow(linker_messages))]
 
 mod app;
-mod preferences;
 #[cfg(test)]
 mod test_support;
 
@@ -19,9 +18,9 @@ use gpui::{
 use crate::app::root::{BootInputs, RestoreWaitView, RootView, run_boot};
 use crate::app::shutdown::{RUNTIME_SHUTDOWN_BUDGET, RuntimeSlot, silence_logging};
 use crate::app::sidebar::SIDEBAR_MAX;
-use crate::preferences::settings::{NAV_WIDTH, PANE_MIN_WIDTH};
 use forge_components::{AccentColor, Density, FontFamilies, Presentation, ThemeId};
 use forge_diagnostics::LogTail;
+use forge_settings::{NAV_WIDTH, PANE_MIN_WIDTH};
 use forge_ui_base::Screen;
 use forge_ui_base::TITLEBAR_HEIGHT;
 use forge_ui_base::register_key_bindings;

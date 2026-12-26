@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use crate::app::runtime_handles::RuntimeHandles;
-use crate::preferences::settings::{SettingsAudioLaunch, SettingsLaunch, SettingsServices};
 use forge_maintenance::PackServices;
 use forge_maintenance::SetupLiveHandles;
+use forge_settings::{SettingsAudioLaunch, SettingsLaunch, SettingsServices};
 
 pub(super) fn pack_services(handles: &RuntimeHandles) -> PackServices {
     PackServices {

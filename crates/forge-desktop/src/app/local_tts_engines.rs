@@ -7,7 +7,7 @@ use forge_tts_espeak::EspeakEngineFactory;
 use forge_tts_piper::{PiperEngine, PiperEngineFactory};
 use forge_tts_sapi::SapiEngineFactory;
 
-use forge_host::speak_boot::{LocalTtsEngine, TtsEngineAdmission};
+use forge_host::{LocalTtsEngine, TtsEngineAdmission};
 
 const PIPER_SYNTHESIS_TIMEOUT: Duration = Duration::from_secs(30);
 

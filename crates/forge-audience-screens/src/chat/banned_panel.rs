@@ -21,7 +21,7 @@ use super::platform_gate::platform_is_running;
 use super::restrictions::{ListingTicket, ViewerRestrictions};
 use crate::event_categories::EventCategories;
 use crate::platform_erasure::erased_platform;
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_integration_presence::IntegrationLifecycle;
 use forge_ui_base::EventBatch;
 use forge_ui_base::{ListCursor, navigable_list};

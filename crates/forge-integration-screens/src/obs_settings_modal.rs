@@ -14,7 +14,7 @@ use gpui::{
 };
 
 use crate::obs_credentials_form::{ObsConnected, ObsCredentialsForm, ObsSubmit};
-use forge_host::integrations::ObsInstallSeed;
+use forge_host::ObsInstallSeed;
 
 const MODAL_WIDTH: Rems = design_rems(460.0);
 const FOOTER_GAP: Pixels = px(12.0);

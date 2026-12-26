@@ -27,7 +27,7 @@ use crate::app::topics::Topics;
 use forge_audience_screens::refresh_dashboard_stats;
 use forge_automation_data::ScheduledRunsView;
 use forge_components::{ActivePresentation, Presentation};
-use forge_host::integrations::SeededClient;
+use forge_host::SeededClient;
 use forge_hotkey::HotkeyReconciler;
 use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 use forge_integration_presence::IntegrationLifecycle;

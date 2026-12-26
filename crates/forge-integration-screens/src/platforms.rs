@@ -5,7 +5,7 @@ use forge_platform_core::{BuiltinStatus, RevisionWait};
 use forge_types::IntegrationId;
 use gpui::{App, Entity};
 
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_integration_presence::connection_roster;
 
 pub struct PlatformConnectivity {

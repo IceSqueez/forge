@@ -3,7 +3,7 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, InputEvent,
     KeyActivated, Radius, Spacing, TextInput, ToastKind, radius, spacing, tr,
 };
-use forge_host::integration_catalog::{chat_limits, reply_step};
+use forge_host::{chat_limits, reply_step};
 use forge_types::SubActionStep;
 use gpui::{ClickEvent, Context, Entity, FontWeight, Window, div, prelude::*};
 

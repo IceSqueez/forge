@@ -2,7 +2,7 @@ use forge_audience_state::{CHAT_HISTORY, FOLLOW_KNOWLEDGE, VIEWER_TRACKER};
 use forge_bus::{ConsumerLoss, DeliveryTier, EVENT_LOG, EVENT_TRAIL, LossCount, UNNAMED_OBSERVER};
 use forge_components::tr;
 use forge_engine::{RUN_HISTORY, TRIGGER_EVALUATOR};
-use forge_host::integration_catalog::event_relay_platform;
+use forge_host::event_relay_platform;
 use forge_overlay_delivery::{LATEST_OVERLAYS, LATEST_VALUES};
 use forge_ui_base::platform_display_name;
 

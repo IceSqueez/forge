@@ -10,8 +10,8 @@ use super::INFINITY_GLYPH;
 use super::viewer_drawer::ViewerDrawer;
 use crate::chat_author::{AuthorHandle, AuthorKey};
 use crate::chat_drawer::{DASH, displayed_viewer};
-use forge_host::integration_catalog::chat_limits;
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
+use forge_host::chat_limits;
 
 struct FollowRequest {
     builtin: IntegrationId,

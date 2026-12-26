@@ -2,7 +2,7 @@ use forge_components::STICKY_TOAST;
 use std::collections::BTreeSet;
 
 use forge_components::{PushToast, ToastKind, duplicate_message_ids, tr};
-use forge_host::integration_catalog::INTEGRATION_MESSAGE_CATALOGS;
+use forge_host::INTEGRATION_MESSAGE_CATALOGS;
 use forge_integration_lifecycle::LIFECYCLE_MESSAGES;
 use forge_registry::{CONDITION_MESSAGES, CONFIG_MESSAGES};
 use forge_runtime::CORE_MESSAGE_CATALOGS;

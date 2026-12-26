@@ -16,7 +16,7 @@ use crate::connect_scaffold::{
     FIELD_BLOCK_GAP, FormButtons, StripLook, endpoint_input, endpoint_row, field_label, flag_rows,
     form_buttons, input_box, persist_flag, read_endpoint,
 };
-use forge_host::integrations::ObsInstallSeed;
+use forge_host::ObsInstallSeed;
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
 use forge_ui_base::RepoFailure;
 

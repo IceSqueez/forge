@@ -1,7 +1,7 @@
 use super::{Capture, MidiScreenView};
 use crate::midi_signal::{MidiSignal, note_name};
 use forge_bus::EventBus;
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
 use forge_integration_lifecycle::{IntegrationSlot, LifecycleState};
 use forge_midi::vocabulary::event_kinds as midi_kinds;
 use forge_midi::{MidiClient, MidiMonitorEvent, MidiSignalKind};

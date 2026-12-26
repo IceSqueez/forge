@@ -15,7 +15,7 @@ use forge_form_kit::{StoredFavorites, TRIGGER_FAVORITES};
 use forge_form_kit::{TriggerPlatform, platform_dot_color, platform_kind_line};
 use forge_form_kit::{condition_display, cooldown_applies, timer_field_hints};
 use forge_form_kit::{cooldown_suffix, permission_rung_label, permission_suffix};
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_integration_presence::{IntegrationSwitch, SwitchWatch};
 use forge_registry::TriggerRegistry;
 use forge_storage::{ActionRepo, SettingsRepo, TriggerInstanceRepo};

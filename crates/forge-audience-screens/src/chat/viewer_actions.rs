@@ -1,5 +1,5 @@
 use forge_components::tr;
-use forge_host::integration_catalog::viewer_step;
+use forge_host::viewer_step;
 pub(crate) use forge_platform_core::ViewerAction;
 use forge_platform_core::ViewerRef;
 use forge_speak_queue::AliasKey;

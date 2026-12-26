@@ -15,7 +15,7 @@ use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, grow_cell, header_status, page_frame, scaled, tr,
 };
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSlot;
 use forge_integration_presence::hub_crumb;
 use forge_midi::{MidiClient, MidiMonitorEvent, SwitchableMidiSink};

@@ -1,4 +1,4 @@
-use forge_host::boot_signal::BOOT_TARGET;
+use forge_host::BOOT_TARGET;
 use forge_platform_core::PlatformError;
 
 use crate::app::boot::BootFailure;

@@ -23,7 +23,7 @@ use gpui::{
 use tokio_util::sync::CancellationToken;
 
 use super::{ConnectFlow, FlowState, credentials_missing, status_dot};
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
 use forge_integration_lifecycle::IntegrationStartError;
 use forge_ui_base::DesktopError;
 use forge_ui_base::start_failure_text;

@@ -1,7 +1,7 @@
 use forge_components::STICKY_TOAST;
 
 use forge_components::{PushToast, ToastAction, ToastKind, tr};
-use forge_host::boot_warnings::{BootWarning, BootWarnings};
+use forge_host::{BootWarning, BootWarnings};
 use gpui::App;
 
 use forge_ui_base::{Navigator, Screen, SettingsSection};

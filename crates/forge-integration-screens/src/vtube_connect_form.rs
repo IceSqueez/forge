@@ -23,7 +23,7 @@ use crate::connect_scaffold::{
     strip_frame, strip_icon,
 };
 use crate::vtube_disconnect::VTubeDisconnect;
-use forge_host::integrations::VTubeInstallSeed;
+use forge_host::VTubeInstallSeed;
 use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 
 const DEFAULT_HOST: &str = "localhost";

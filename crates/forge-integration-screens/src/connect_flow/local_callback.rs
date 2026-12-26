@@ -22,8 +22,8 @@ use gpui::{
 use tokio_util::sync::CancellationToken;
 
 use super::{ConnectFlow, FlowState, credentials_missing, status_dot};
-use forge_host::integration_catalog::loopback_authorize_endpoint;
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
+use forge_host::loopback_authorize_endpoint;
 use forge_integration_lifecycle::IntegrationStartError;
 use forge_platform_core::{LoopbackAttempt, LoopbackSignIn};
 use forge_ui_base::resolve_message;

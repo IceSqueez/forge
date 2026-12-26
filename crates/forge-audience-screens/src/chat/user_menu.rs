@@ -5,7 +5,7 @@ use super::{ChatView, UserMenuTarget};
 use forge_components::{
     ForgePalette, Icon, MenuEntry, MenuItem, context_menu, menu_divider, menu_header, menu_item, tr,
 };
-use forge_host::integration_catalog::chat_limits;
+use forge_host::chat_limits;
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Pixels, Point, SharedString, Window,
     prelude::*,

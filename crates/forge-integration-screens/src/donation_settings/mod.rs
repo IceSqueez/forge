@@ -6,7 +6,7 @@ use forge_platform_core::{AccountTarget, SavedAccount, TokenCheck};
 use forge_storage::{CredentialsRepo, SettingsRepo, has_credentials_for};
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
 
-use forge_host::donation_services::DonationService;
+use forge_host::DonationService;
 use forge_ui_base::{ErrorSink, SnapshotWriter, WriteOutcome};
 
 mod problem;

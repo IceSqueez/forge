@@ -5,9 +5,9 @@ use crate::twitch_bot_section::TwitchBotSection;
 use forge_components::Confirm;
 use forge_engine::ActionEngineHandle;
 use forge_events::{ConnectionState, EventPublisher};
-use forge_host::integration_sign_out::IntegrationSignOut;
-use forge_host::integrations::BuiltinObject;
-use forge_host::integrations::ObsInstallSeed;
+use forge_host::BuiltinObject;
+use forge_host::IntegrationSignOut;
+use forge_host::ObsInstallSeed;
 use forge_integration_lifecycle::IntegrationSlot;
 use forge_platform_core::{
     BuiltinCollections, BuiltinContent, BuiltinControl, BuiltinCurrentValues, BuiltinHealth,

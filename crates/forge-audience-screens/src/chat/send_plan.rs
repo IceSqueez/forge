@@ -4,7 +4,7 @@ use forge_events::{
     ChatSendFailed, ChatSendRequest, ChatSent, Delivery, Event, EventSource, EventSubscription,
     TypedEvent,
 };
-use forge_host::integration_catalog::chat_limits;
+use forge_host::chat_limits;
 use forge_platform_core::SenderPreference;
 use forge_types::{EventId, PlatformId};
 

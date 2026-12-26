@@ -4,7 +4,7 @@ use forge_events::{
     GlobalSet, GlobalToggled, ScriptFailed, ScriptHttpCall, ScriptLogged, ScriptReloaded,
     ScriptStarted, SubActionDone, SubActionRun, TimerTick, TypedEvent, WhisperSent,
 };
-use forge_host::integration_catalog::is_sender_fallback;
+use forge_host::is_sender_fallback;
 use forge_registry::EventRole;
 
 const GLOBAL_CHANGE_KINDS: [&str; 7] = [

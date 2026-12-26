@@ -28,8 +28,8 @@ use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Density, ForgePalette, page_frame, scaled,
 };
 use forge_events::ConnectionState;
-use forge_host::integration_catalog::declaration_of;
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
+use forge_host::declaration_of;
 use forge_integration_presence::LimitationBanners;
 use forge_integration_presence::chat_platform_of;
 use forge_integration_presence::hub_crumb;

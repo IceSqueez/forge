@@ -140,7 +140,7 @@ pub(crate) fn install_process_language(lang: Language) {
 
 #[cfg(test)]
 pub(crate) fn install_language(lang: Language) {
-    forge_ui_base::install_integration_declarations(forge_host::integration_catalog::declarations());
+    forge_ui_base::install_integration_declarations(forge_host::declarations());
     forge_components::install_thread_language(catalog_language(lang), &app_catalogs(lang));
 }
 

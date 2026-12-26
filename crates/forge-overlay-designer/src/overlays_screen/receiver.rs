@@ -4,7 +4,7 @@ use forge_storage::OverlayId;
 use gpui::Context;
 
 use super::{OverlayProblem, OverlaysView};
-use forge_host::audio_routing::{assign_receiver, current_receiver};
+use forge_host::{assign_receiver, current_receiver};
 use forge_ui_base::RepoFailure;
 
 impl OverlaysView {

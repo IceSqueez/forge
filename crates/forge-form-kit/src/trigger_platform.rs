@@ -1,5 +1,5 @@
 use forge_components::{ForgePalette, tr};
-use forge_host::integration_catalog::{declaration_of, declarations};
+use forge_host::{declaration_of, declarations};
 use forge_platform_core::IntegrationDeclaration;
 use forge_registry::TriggerRegistry;
 use forge_types::IntegrationId;

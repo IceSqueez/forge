@@ -35,8 +35,8 @@ use gpui::{
 use crate::integration_disable_modal::{DisablePrompt, render_disable_modal};
 use crate::platforms::PlatformConnectivity;
 use forge_components::PushToast;
-use forge_host::integration_catalog::{declaration_of, declarations};
-use forge_host::integrations::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
+use forge_host::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
+use forge_host::{declaration_of, declarations};
 use forge_integration_lifecycle::{IntegrationSupervisor, LifecycleState};
 use forge_integration_presence::LiveDetailRequested;
 use forge_integration_presence::{CardStatus, IntegrationLifecycle, is_desired_on};

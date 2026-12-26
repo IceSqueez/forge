@@ -13,7 +13,7 @@ use forge_storage::CredentialsRepo;
 use forge_types::PlatformId;
 use gpui::{AnyElement, App, Context, EventEmitter, Rgba, Window, div, prelude::*};
 
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSlot;
 use forge_ui_base::ErrorSink;
 

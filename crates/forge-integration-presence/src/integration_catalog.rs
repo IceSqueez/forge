@@ -1,6 +1,6 @@
 use crate::platform_visuals::platform_color;
 use forge_components::{ForgePalette, Icon, tr};
-use forge_host::integration_catalog::{declaration_of, declarations};
+use forge_host::{declaration_of, declarations};
 use forge_platform_core::{
     CatalogLabel, ConnectionStripMark, IntegrationCategory, IntegrationDisclaimer,
     IntegrationIdentity, IntegrationTint, TileMark,

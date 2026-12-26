@@ -513,7 +513,7 @@ fn prepare_application(cx: &mut App) {
 }
 
 fn main() {
-    forge_ui_base::install_integration_declarations(forge_host::integration_catalog::declarations());
+    forge_ui_base::install_integration_declarations(forge_host::declarations());
     let deferred_update_error = match forge_maintenance::decide_start(
         std::env::args_os().skip(1),
         app::boot::database_file_schema(),
@@ -537,16 +537,15 @@ fn main() {
         tracing::warn!(error = %error, "pending update could not be resumed at start");
     }
 
-    let endpoints = match forge_platform_core::PlatformEndpoints::from_env(
-        &forge_host::integration_catalog::endpoint_surfaces(),
-    ) {
-        Ok(endpoints) => endpoints,
-        Err(err) => {
-            app::boot_signal::endpoint_override_refused(&err);
-            drop(log_guard);
-            std::process::exit(EXIT_STARTUP_FAILURE);
-        }
-    };
+    let endpoints =
+        match forge_platform_core::PlatformEndpoints::from_env(&forge_host::endpoint_surfaces()) {
+            Ok(endpoints) => endpoints,
+            Err(err) => {
+                app::boot_signal::endpoint_override_refused(&err);
+                drop(log_guard);
+                std::process::exit(EXIT_STARTUP_FAILURE);
+            }
+        };
 
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,

@@ -1,7 +1,7 @@
 use forge_components::{
     ActivePresentation, DateShape, Spacing, fmt_display, spacing, tr, warning_banner,
 };
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_platform_core::{BuiltinStatus, RevisionWait};
 use forge_types::PlatformId;
 use gpui::{Context, Task, Window, div, prelude::*};

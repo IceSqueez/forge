@@ -33,7 +33,7 @@ use forge_diagnostics::{
     CRASH_REPORT_FILE_NAME, ISSUE_URL_MAX_BYTES, IssueForm, SYSTEM_INFO_FILE_NAME,
 };
 use forge_diagnostics::{HostFacts, InfoField, SystemInfo, WindowFacts};
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::{detached, open_path};
 

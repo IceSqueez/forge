@@ -35,14 +35,6 @@ pub fn declarations() -> [IntegrationDeclaration; 10] {
     ]
 }
 
-pub const fn chat_declaration(platform: PlatformId) -> IntegrationDeclaration {
-    match platform {
-        PlatformId::Twitch => forge_platform_twitch::TWITCH_INTEGRATION,
-        PlatformId::YouTube => forge_platform_youtube::YOUTUBE_INTEGRATION,
-        PlatformId::Kick => forge_platform_kick::KICK_INTEGRATION,
-    }
-}
-
 pub const fn chat_limits(platform: PlatformId) -> ChatLimits {
     match platform {
         PlatformId::Twitch => forge_platform_twitch::TWITCH_CHAT_LIMITS,

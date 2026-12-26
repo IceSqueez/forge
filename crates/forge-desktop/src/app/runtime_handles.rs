@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use forge_bus::DateNamesHandle;
-use forge_host::host_handles::{
+use forge_host::OrderedStop;
+use forge_host::{
     AudioHandles, AutomationHandles, CoreHandles, IntegrationHandles, OverlayHandles, SpeechHandles,
 };
-use forge_host::stop::OrderedStop;
 use forge_storage::{CredentialsKeyLoss, DataProvider, Language, SettingsCatalog};
 
 use forge_diagnostics::LogTail;
@@ -20,7 +20,7 @@ pub(crate) struct RuntimeHandles {
     pub(crate) date_names: DateNamesHandle,
     pub(crate) credentials_key_loss: Option<CredentialsKeyLoss>,
     pub(crate) overlay_build_failure: Option<forge_overlay_designer::OverlayBuildFailure>,
-    pub(crate) boot_warnings: forge_host::boot_warnings::BootWarnings,
+    pub(crate) boot_warnings: forge_host::BootWarnings,
     pub(crate) server_unavailable: Option<forge_ui_base::RepoFailure>,
     pub(crate) stay_awake: forge_ui_base::StayAwakeSetting,
     pub(crate) first_run: crate::app::first_run::FirstRun,

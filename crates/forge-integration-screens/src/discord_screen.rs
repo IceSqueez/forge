@@ -35,7 +35,7 @@ use crate::discord_webhook_modal::{
 use crate::discord_webhooks::{WebhookRow, distinct_linked_actions, load_webhooks, name_is_taken};
 use forge_components::PushToast;
 use forge_components::{grow_cell, stat_card};
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
 use forge_integration_lifecycle::IntegrationSlot;
 use forge_integration_presence::hub_crumb;
 use forge_ui_base::NavRequested;

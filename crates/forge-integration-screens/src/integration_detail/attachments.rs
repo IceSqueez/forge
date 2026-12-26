@@ -3,7 +3,7 @@ use crate::donation_settings::{DonationSettingsLaunch, DonationSettingsView};
 use crate::integration_extensions::{DetailExtension, has_extension};
 use crate::twitch_bot_presence::TwitchBotPresence;
 use crate::twitch_bot_section::{StreamerSignInRequested, TwitchBotSection};
-use forge_host::donation_services::DonationService;
+use forge_host::DonationService;
 use forge_platform_twitch::TwitchBotAccount;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;

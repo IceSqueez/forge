@@ -39,8 +39,8 @@ use forge_components::PushToast;
 use forge_components::{ActivePresentation, Presentation};
 use forge_diagnostics::LogTail;
 use forge_diagnostics::WindowFacts;
-use forge_host::boot_warnings::BootWarnings;
-use forge_host::platform_identities::PlatformIdentities;
+use forge_host::BootWarnings;
+use forge_host::PlatformIdentities;
 use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
 use forge_integration_screens::PlatformConnectivity;
@@ -539,14 +539,14 @@ fn start_boot_notices(handles: &Arc<RuntimeHandles>, navigator: Navigator, cx: &
     forge_ui_base::start_system_notices(
         cx,
         &handles.core.notification_policy,
-        Arc::new(forge_host::os_adapters::SystemNotifyPort),
+        Arc::new(forge_host::SystemNotifyPort),
         handles.rt_handle.clone(),
     );
     forge_maintenance::start_scheduled_backup_notices(
         cx,
         &handles.core.scheduled_backups,
         handles.backend.settings_repo(),
-        Arc::new(forge_host::os_adapters::SystemNotifyPort),
+        Arc::new(forge_host::SystemNotifyPort),
         handles.rt_handle.clone(),
         navigator,
     );

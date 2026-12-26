@@ -9,7 +9,7 @@ use super::banned_panel::{BannedPanel, BannedPanelEvent};
 use super::restrictions::{IssuedRestriction, RestrictionLift, ViewerRestrictions};
 use super::viewer_actions::ViewerTarget;
 use crate::event_categories::EventCategories;
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum ChatTab {

@@ -8,7 +8,7 @@ use forge_components::{
 use forge_form_kit::build_kind_groups;
 use forge_form_kit::{StoredFavorites, bind_picker, follow_picker_event};
 use forge_form_kit::{TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed};
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_types::TriggerInstanceId;
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, SharedString, Subscription, Window, prelude::*,

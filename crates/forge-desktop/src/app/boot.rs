@@ -5,11 +5,11 @@ use std::time::Duration;
 use forge_audio::AudioSinkFactory;
 use forge_bus::DateNamesHandle;
 use forge_components::{AccentColor, Density, DisplayFormatChoices, InterfaceZoom, ThemeId};
-use forge_host::host::{HostInputs, build_host};
-use forge_host::host_handles::{BootOutcomes, Host};
-use forge_host::platform_identities::PlatformIdentities;
-use forge_host::server_boot::ServerUnavailable;
-use forge_host::speak_boot::LocalTtsEngine;
+use forge_host::LocalTtsEngine;
+use forge_host::PlatformIdentities;
+use forge_host::ServerUnavailable;
+use forge_host::{BootOutcomes, Host};
+use forge_host::{HostInputs, build_host};
 use forge_platform_core::PlatformEndpoints;
 use forge_storage::settings::core_settings::{ACCENT, FONT_BODY, FONT_MONO, LANGUAGE, THEME};
 use forge_storage::{
@@ -330,7 +330,7 @@ pub(crate) async fn run_pre_boot(backend: &Arc<dyn DataProvider>) -> PreBoot {
     let startup_display_formats =
         crate::app::i18n::resolve_startup_display_formats(settings_repo.as_ref(), startup_language)
             .await;
-    if let Err(e) = forge_host::os_adapters::SystemNotifyPort::adopt_app_identity() {
+    if let Err(e) = forge_host::SystemNotifyPort::adopt_app_identity() {
         tracing::warn!(error = %e, "desktop notifications keep the default app identity");
     }
     let date_names = DateNamesHandle::new(forge_ui_base::date_names_language(startup_language));

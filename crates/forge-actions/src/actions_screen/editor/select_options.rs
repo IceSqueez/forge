@@ -4,7 +4,7 @@ use forge_form_kit::ChoiceOption;
 use forge_form_kit::dependent_options_key;
 use forge_form_kit::donation_provider_options;
 use forge_form_kit::engine_voice_options;
-use forge_host::integration_catalog::declaration_of;
+use forge_host::declaration_of;
 use forge_overlay::clip_reference;
 use forge_registry::CHAT_TARGET_OPTIONS_KEY;
 use forge_registry::DONATION_PROVIDER_OPTIONS_KEY;

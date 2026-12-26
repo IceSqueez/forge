@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use forge_components::{ActivePresentation, Presentation};
-use forge_host::integration_catalog::declarations;
+use forge_host::declarations;
 use forge_integration_presence::{CardStatus, IntegrationLifecycle};
 use forge_integration_presence::{core_features, look_of};
 use forge_integration_screens::PlatformConnectivity;

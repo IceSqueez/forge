@@ -16,7 +16,7 @@ use forge_ui_base::RepoFailure;
 use time::OffsetDateTime;
 
 use crate::log_archive_failure;
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 
 pub(crate) const RUN_HISTORY_LIMIT: u32 = 25;
 

@@ -1,4 +1,4 @@
-use forge_host::integration_catalog::chat_limits;
+use forge_host::chat_limits;
 use forge_platform_core::BanListScope;
 use forge_platform_core::{
     BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPageToken, UnbanAbility,

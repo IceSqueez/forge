@@ -41,7 +41,7 @@ use forge_components::drive_overlay_focus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, ForgePalette, Spacing, TextInput, page_frame, spacing, tr,
 };
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_integration_presence::IntegrationLifecycle;
 use forge_integration_presence::LimitationBanners;
 use forge_storage::ViewerRepo;

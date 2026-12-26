@@ -2,7 +2,7 @@ use forge_components::tr;
 use gpui::{App, Context, Task};
 
 use forge_form_kit::{ChoiceOptions, resolve_options, watch_option_changes};
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_ui_base::Generation;
 
 pub(super) struct ChoiceFeed {

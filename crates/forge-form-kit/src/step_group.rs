@@ -1,5 +1,5 @@
 use forge_components::{ForgePalette, tr};
-use forge_host::integration_catalog::declaration_of;
+use forge_host::declaration_of;
 use forge_platform_core::IntegrationDeclaration;
 use forge_registry::{SubActionCategory, SubActionRegistry, SubActionRunner};
 use gpui::Rgba;

@@ -6,7 +6,7 @@ use forge_components::{
 };
 use forge_form_kit::StepGroup;
 use forge_form_kit::{ChoiceOption, ChoiceOptions};
-use forge_host::integrations::BuiltinRegistry;
+use forge_host::BuiltinRegistry;
 use forge_types::SubActionStep;
 use gpui::{AnyElement, App, Context, Task, div};
 

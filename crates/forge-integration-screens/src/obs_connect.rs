@@ -7,7 +7,7 @@ use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, prelude::*}
 
 use crate::connect_scaffold::{ConnectPage, GuideStep, fragment, mono_fragment};
 use crate::obs_credentials_form::{DEFAULT_PORT, ObsConnected, ObsCredentialsForm, ObsSubmit};
-use forge_host::integrations::ObsInstallSeed;
+use forge_host::ObsInstallSeed;
 use forge_ui_base::NavRequested;
 
 pub struct ObsConnectView {

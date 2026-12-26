@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::pin::pin;
 use std::sync::Arc;
 
-use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
+use forge_host::{BuiltinObject, BuiltinRegistry};
 use forge_platform_core::{
     BuiltinCollections, BuiltinOptionSource, CollectionId, CollectionItem, CollectionItemAccess,
     CollectionRevisions, OptionListId, RevisionWait,

@@ -5,7 +5,7 @@ use forge_components::{
     spacing, tr, with_alpha,
 };
 use forge_events::ConnectionState;
-use forge_host::integration_catalog::declaration_of;
+use forge_host::declaration_of;
 use forge_integration_presence::chat_platform_of;
 use forge_platform_core::{CredentialState, HeaderAction, SignInRoute};
 use forge_storage::PLATFORM_DATA_RETENTION_DAYS;

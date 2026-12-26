@@ -8,8 +8,8 @@ use forge_types::IntegrationId;
 use gpui::{App, Context, Entity, IntoElement, Subscription};
 
 use crate::integration_lifecycle::IntegrationLifecycle;
-use forge_host::integration_catalog::declarations;
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
+use forge_host::declarations;
 use forge_integration_lifecycle::IntegrationSupervisor;
 use forge_ui_base::integration_name;
 

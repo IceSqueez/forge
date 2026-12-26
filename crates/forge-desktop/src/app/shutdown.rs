@@ -5,8 +5,7 @@ use std::time::Duration;
 use gpui::{App, Global};
 use tokio::runtime::Runtime;
 
-const _: () =
-    assert!(forge_host::stop::GRACEFUL_BUDGET.as_millis() < gpui::SHUTDOWN_TIMEOUT.as_millis());
+const _: () = assert!(forge_host::GRACEFUL_BUDGET.as_millis() < gpui::SHUTDOWN_TIMEOUT.as_millis());
 
 pub(crate) const RUNTIME_SHUTDOWN_BUDGET: Duration = Duration::from_secs(1);
 

@@ -171,7 +171,7 @@ impl ScreenActionsView {
     #[must_use]
     pub fn with_builtins(
         self,
-        builtins: forge_host::integrations::BuiltinRegistry,
+        builtins: forge_host::BuiltinRegistry,
         cx: &mut Context<Self>,
     ) -> Self {
         self.editor

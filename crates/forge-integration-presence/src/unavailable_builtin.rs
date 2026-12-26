@@ -8,8 +8,8 @@ use forge_platform_core::{
 };
 use forge_types::{IntegrationId, MessageCode, UserText, VerbatimText};
 
-use forge_host::integration_catalog::declaration_of;
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
+use forge_host::declaration_of;
 
 const MISSING_VALUE: &str = "-";
 

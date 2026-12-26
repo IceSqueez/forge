@@ -29,13 +29,13 @@ use crate::integration_catalog::{disclaimer_of, look_of};
 use crate::integration_lifecycle::{CardStatus, IntegrationLifecycle};
 use crate::integration_references::load_references;
 use forge_components::grow_cell;
-use forge_host::integration_catalog::declaration_of;
+use forge_host::declaration_of;
 use forge_ui_base::NavRequested;
 use forge_ui_base::Screen;
 
 use crate::hub_crumb::hub_crumb;
 use forge_components::{PushToast, ToastKind};
-use forge_host::integrations::BuiltinObject;
+use forge_host::BuiltinObject;
 use forge_integration_lifecycle::{IntegrationSlot, IntegrationStartError, LifecycleState};
 use forge_ui_base::integration_name;
 

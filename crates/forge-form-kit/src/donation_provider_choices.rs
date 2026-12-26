@@ -1,4 +1,4 @@
-use forge_host::integration_catalog::declarations;
+use forge_host::declarations;
 use forge_platform_core::IntegrationCategory;
 
 use crate::option_choices::ChoiceOption;

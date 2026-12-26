@@ -1628,6 +1628,13 @@ async fn undecodable_body_reports_a_malformed_response_stripped_of_the_request_u
 }
 
 fn fixture_line(edit: impl FnOnce(&mut serde_json::Value)) -> Event {
+    fixture_line_on_channel("UCtest", edit)
+}
+
+fn fixture_line_on_channel(
+    own_channel_id: &str,
+    edit: impl FnOnce(&mut serde_json::Value),
+) -> Event {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/published_chat_message.json"
     ))
@@ -1640,7 +1647,7 @@ fn fixture_line(edit: impl FnOnce(&mut serde_json::Value)) -> Event {
         tx,
         crate::chat::ban_ledger_test_support::MemoryBanLedger::shared(),
         ChatPollerConfig {
-            channel_id: "UCtest".to_owned(),
+            channel_id: own_channel_id.to_owned(),
             live_chat_id: LiveChatIdHandle::new(),
             active_broadcast_id: ActiveBroadcastIdHandle::new(),
             timings: ChatPollTimings::DEFAULT,
@@ -1651,6 +1658,143 @@ fn fixture_line(edit: impl FnOnce(&mut serde_json::Value)) -> Event {
     poller
         .build_event(&raw, &mut DedupSet::bounded(DEDUP_WINDOW_SIZE))
         .unwrap()
+}
+
+fn author_account_of(event: &Event) -> AuthorAccount {
+    serde_json::from_value::<ChatPayload>(event.payload[ChatPayload::KEY].clone())
+        .unwrap()
+        .author_account
+}
+
+#[test]
+fn a_chat_line_is_classed_by_its_author_channel_id() {
+    let cases = [
+        (
+            "own channel",
+            "UCtest",
+            json!("UCtest"),
+            AuthorAccount::Streamer,
+        ),
+        (
+            "another channel",
+            "UCtest",
+            json!("UCviewer"),
+            AuthorAccount::Other,
+        ),
+        (
+            "author id missing",
+            "UCtest",
+            json!(null),
+            AuthorAccount::Streamer,
+        ),
+        (
+            "author id blank",
+            "UCtest",
+            json!(""),
+            AuthorAccount::Streamer,
+        ),
+        (
+            "own id not stored",
+            "",
+            json!("UCviewer"),
+            AuthorAccount::Streamer,
+        ),
+    ];
+
+    for (case, own_channel_id, author_channel_id, expected) in cases {
+        let ev = fixture_line_on_channel(own_channel_id, |raw| {
+            raw["authorDetails"]["channelId"] = author_channel_id.clone();
+        });
+
+        assert_eq!(author_account_of(&ev), expected, "{case}");
+    }
+}
+
+#[test]
+fn every_chat_line_type_carries_the_author_class() {
+    let support = json!({ "amountMicros": "5000000", "currency": "USD" });
+    let typed_snippets = [
+        json!({ "type": "superChatEvent", "superChatDetails": support }),
+        json!({ "type": "superStickerEvent", "superStickerDetails": support }),
+        json!({ "type": "newSponsorEvent", "newSponsorDetails": { "memberLevelName": "Gold" } }),
+        json!({
+            "type": "memberMilestoneChatEvent",
+            "memberMilestoneChatDetails": { "memberMonth": 3, "memberLevelName": "Gold" }
+        }),
+        json!({
+            "type": "membershipGiftingEvent",
+            "membershipGiftingDetails": {
+                "giftMembershipsCount": 2,
+                "giftMembershipsLevelName": "Gold"
+            }
+        }),
+        json!({
+            "type": "giftMembershipReceivedEvent",
+            "giftMembershipReceivedDetails": { "memberLevelName": "Gold" }
+        }),
+    ];
+
+    for snippet in typed_snippets {
+        let kind = snippet["type"].clone();
+        let ev = fixture_line(|raw| raw["snippet"] = snippet);
+
+        assert_eq!(author_account_of(&ev), AuthorAccount::Other, "{kind}");
+    }
+}
+
+#[tokio::test]
+async fn a_polled_chat_reports_healthy_before_its_line_and_unhealthy_once_when_stopped() {
+    let server = MockServer::start().await;
+    mount_broadcast_mock(&server, broadcast_response("chat-health")).await;
+    mount_chat_mock(
+        &server,
+        chat_response(json!([text_item("msg-h", "hi", "StreamFan")]), 1),
+    )
+    .await;
+    let (poller, mut rx) = make_poller_with_receiver(&server);
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    let handle = tokio::spawn(async move { poller.run_supervised(stop).await });
+    assert_leading_online(&mut rx).await;
+    let polled_again = tokio::time::timeout(Duration::from_secs(30), async {
+        while chat_polls(&server).await < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        polled_again.is_ok(),
+        "the chat must be polled for several pages"
+    );
+
+    cancel.cancel();
+    handle.await.unwrap().unwrap();
+    let seen: Vec<Option<ChatReceiveHealth>> = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|event| {
+            ChatReceiveHealthChanged::from_event(&event)
+                .map(|fact| Some(fact.health))
+                .or_else(|| (event.kind == "youtube.chat.message").then_some(None))
+        })
+        .collect();
+
+    assert_eq!(
+        seen,
+        [
+            Some(ChatReceiveHealth::Healthy),
+            None,
+            Some(ChatReceiveHealth::Unhealthy)
+        ]
+    );
+}
+
+async fn chat_polls(server: &MockServer) -> usize {
+    server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|request| request.url.path() == "/liveChat/messages")
+        .count()
 }
 
 #[test]

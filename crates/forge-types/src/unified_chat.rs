@@ -522,6 +522,71 @@ mod tests {
     }
 
     #[test]
+    fn a_streamer_line_that_is_not_mirrored_puts_neither_fact_on_the_wire() {
+        let wire = serde_json::to_value(minimal_payload("own")).unwrap();
+
+        assert_eq!(
+            (wire.get("author_account"), wire.get("mirrored")),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn a_payload_without_the_author_facts_reads_as_an_unmirrored_streamer_line() {
+        let mut wire = serde_json::to_value(minimal_payload("older")).unwrap();
+        let fields = wire.as_object_mut().unwrap();
+        fields.remove("author_account");
+        fields.remove("mirrored");
+
+        let back: ChatPayload = serde_json::from_value(wire).unwrap();
+
+        assert_eq!(
+            (back.author_account, back.mirrored),
+            (AuthorAccount::Streamer, false)
+        );
+    }
+
+    #[test]
+    fn every_non_default_author_fact_survives_the_wire() {
+        for (author_account, mirrored, wire_name) in [
+            (AuthorAccount::ConnectedBot, false, "connected_bot"),
+            (AuthorAccount::PossiblyBot, false, "possibly_bot"),
+            (AuthorAccount::Other, false, "other"),
+            (AuthorAccount::Other, true, "other"),
+        ] {
+            let payload = ChatPayload {
+                author_account,
+                mirrored,
+                ..minimal_payload("fact")
+            };
+
+            let wire = serde_json::to_value(&payload).unwrap();
+            let back: ChatPayload = serde_json::from_value(wire.clone()).unwrap();
+
+            assert_eq!(
+                (wire["author_account"].as_str(), back),
+                (Some(wire_name), payload),
+                "{author_account:?} mirrored={mirrored}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mirrored_streamer_line_carries_only_the_mirrored_fact() {
+        let payload = ChatPayload {
+            mirrored: true,
+            ..minimal_payload("shared")
+        };
+
+        let wire = serde_json::to_value(&payload).unwrap();
+
+        assert_eq!(
+            (wire.get("author_account"), wire.get("mirrored")),
+            (None, Some(&serde_json::Value::Bool(true)))
+        );
+    }
+
+    #[test]
     fn parse_color_accepts_valid_and_rejects_invalid_inputs() {
         for valid in ["#FF00AA", "FF00AA", "#ff00aa"] {
             assert_eq!(

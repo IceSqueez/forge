@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use super::*;
 
 mod prime_pairing;
+mod receive_health;
 mod typed_payloads;
 
 fn make_session(bus: &Arc<EventChannel>) -> ChatSession {
@@ -193,6 +194,118 @@ async fn chat_message_is_flagged_as_the_connected_bot_only_for_the_bots_chatter_
             expected,
             "chatter {chatter_id:?}"
         );
+    }
+}
+
+fn next_chat_payload(sub: &mut EventSubscription) -> ChatPayload {
+    serde_json::from_value(next_published(sub).payload[ChatPayload::KEY].clone())
+        .expect("a chat line must carry its chat payload")
+}
+
+#[tokio::test]
+async fn a_chat_line_is_classed_by_the_chatter_account_id() {
+    use crate::test_support::bot_account::{BOT_USER_ID, BotHarness};
+
+    let harness = BotHarness::connected().await;
+    for (chatter_id, expected) in [
+        ("bcast", AuthorAccount::Streamer),
+        ("", AuthorAccount::Streamer),
+        (BOT_USER_ID, AuthorAccount::ConnectedBot),
+        ("67890", AuthorAccount::Other),
+    ] {
+        let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+        let session = make_session(&bus).with_bot(Some(Arc::clone(&harness.bot)));
+        let mut sub = bus.subscribe();
+
+        session.publish_chat_message(&serde_json::json!({
+            "broadcaster_user_login": "streamer_channel",
+            "broadcaster_user_id": "bcast",
+            "chatter_user_id": chatter_id,
+            "chatter_user_login": "someone",
+            "message": {"text": "hi"},
+        }));
+        let chat = next_chat_payload(&mut sub);
+
+        assert_eq!(chat.author_account, expected, "chatter {chatter_id:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_chatter_without_a_connected_bot_is_another_account() {
+    let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+    let session = make_session(&bus);
+    let mut sub = bus.subscribe();
+
+    session.publish_chat_message(&serde_json::json!({
+        "broadcaster_user_login": "streamer_channel",
+        "chatter_user_id": crate::test_support::bot_account::BOT_USER_ID,
+        "chatter_user_login": "helper_bot",
+        "message": {"text": "hi"},
+    }));
+    let chat = next_chat_payload(&mut sub);
+
+    assert_eq!(chat.author_account, AuthorAccount::Other);
+}
+
+#[tokio::test]
+async fn a_bot_signed_in_as_the_broadcaster_still_classes_its_lines_as_the_streamer() {
+    use crate::test_support::bot_account::{BOT_USER_ID, BotHarness};
+
+    let harness = BotHarness::connected().await;
+    let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+    let (session, _state, _shutdown) = session_with_config(
+        &bus,
+        Arc::new(MockCreds::with_identity()),
+        ChatSessionConfig {
+            broadcaster: crate::account::broadcaster::BroadcasterIdentity::new(
+                BOT_USER_ID,
+                "streamer",
+            )
+            .unwrap(),
+            ..session_config(crate::test_support::unreachable_twitch_endpoints())
+        },
+    );
+    let session = session.with_bot(Some(Arc::clone(&harness.bot)));
+    let mut sub = bus.subscribe();
+
+    session.publish_chat_message(&serde_json::json!({
+        "broadcaster_user_login": "streamer_channel",
+        "chatter_user_id": BOT_USER_ID,
+        "chatter_user_login": "streamer",
+        "message": {"text": "hi"},
+    }));
+    let chat = next_chat_payload(&mut sub);
+
+    assert_eq!(chat.author_account, AuthorAccount::Streamer);
+}
+
+#[tokio::test]
+async fn a_chat_line_is_mirrored_only_when_its_source_channel_is_set_and_differs() {
+    let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+    let session = make_session(&bus);
+    let mut sub = bus.subscribe();
+
+    for (case, source, expected) in [
+        ("another channel", Some("200"), true),
+        ("own channel", Some("100"), false),
+        ("empty source", Some(""), false),
+        ("no source", None, false),
+    ] {
+        let mut event_data = serde_json::json!({
+            "broadcaster_user_login": "host",
+            "broadcaster_user_id": "100",
+            "chatter_user_id": "42",
+            "chatter_user_login": "guest_viewer",
+            "message": {"text": "hello"},
+        });
+        if let Some(source) = source {
+            event_data["source_broadcaster_user_id"] = serde_json::json!(source);
+        }
+
+        session.publish_chat_message(&event_data);
+        let chat = next_chat_payload(&mut sub);
+
+        assert_eq!(chat.mirrored, expected, "{case}");
     }
 }
 

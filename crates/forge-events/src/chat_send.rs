@@ -151,6 +151,33 @@ mod tests {
     }
 
     #[test]
+    fn an_automation_attempt_leaves_its_origin_off_the_wire_and_reads_back_as_automation() {
+        let wire = serde_json::to_value(attempt()).unwrap();
+        let back: ChatSendAttempt = serde_json::from_value(wire.clone()).unwrap();
+
+        assert_eq!(
+            (wire.get("origin"), back.origin),
+            (None, SendOrigin::Automation)
+        );
+    }
+
+    #[test]
+    fn an_operator_attempt_names_its_origin_on_the_wire_and_reads_back_unchanged() {
+        let operator = ChatSendAttempt {
+            origin: SendOrigin::Operator,
+            ..attempt()
+        };
+
+        let wire = serde_json::to_value(&operator).unwrap();
+        let back: ChatSendAttempt = serde_json::from_value(wire.clone()).unwrap();
+
+        assert_eq!(
+            (wire["origin"].as_str(), back),
+            (Some("operator"), operator)
+        );
+    }
+
+    #[test]
     fn a_correlated_attempt_reads_as_a_plain_attempt_and_a_plain_one_as_uncorrelated() {
         let request = EventId::new();
         let correlated = CorrelatedChatSendAttempt {

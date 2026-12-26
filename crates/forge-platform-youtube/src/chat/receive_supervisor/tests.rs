@@ -20,6 +20,7 @@ use crate::endpoints_test_support::unreachable_data_api;
 use crate::vocabulary::event_kinds;
 
 mod live;
+mod receive_health;
 
 const CHAT: &str = "lc-1";
 const OTHER_CHAT: &str = "lc-2";

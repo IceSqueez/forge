@@ -1,6 +1,6 @@
 use super::*;
-use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::{ActivePresentation, scaled};
+use forge_form_kit::ChoiceOption;
 
 impl EditSubActionForm {
     pub(super) fn unit_amount_control(

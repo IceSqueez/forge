@@ -1,7 +1,5 @@
 use super::trigger_fill::{TriggerFillDeps, TriggerFillEvent, TriggerFillModal};
 use super::*;
-use crate::form_kit::picker_favorites::{bind_picker, follow_picker_event};
-use crate::form_kit::trigger_platform::{platform_dot_color, platform_kind_line};
 use forge_components::GridScope;
 use forge_components::focus_inside_modal;
 use forge_components::{
@@ -9,6 +7,8 @@ use forge_components::{
     GridPickerEvent, GridPickerGroup, GridPickerItem, GridPickerItemState, GridPickerSubtitle,
     Icon, overlay, tr,
 };
+use forge_form_kit::{bind_picker, follow_picker_event};
+use forge_form_kit::{platform_dot_color, platform_kind_line};
 use forge_registry::TriggerRegistry;
 use forge_types::{TriggerInstance, TriggerInstanceId};
 use forge_ui_base::RepoFailure;
@@ -34,8 +34,7 @@ fn build_recent_group(
         picks.insert(id.clone(), instance.id);
         let glyph = Icon::from_name(descriptor.map(|kind| kind.icon_name()).unwrap_or("bolt"));
         let kind_label = platform_kind_line(&instance.kind_id, registry);
-        let condition =
-            crate::form_kit::trigger_condition::condition_display(descriptor, &instance.overrides);
+        let condition = forge_form_kit::condition_display(descriptor, &instance.overrides);
         let desc = if condition.is_empty() {
             kind_label
         } else {
@@ -50,8 +49,7 @@ fn build_recent_group(
             id,
             glyph: GlyphArt::Icon(glyph),
             tint: platform_dot_color(&instance.kind_id, registry, palette),
-            name: crate::form_kit::kind_copy::trigger_instance_name(&instance.name, descriptor)
-                .into(),
+            name: forge_form_kit::trigger_instance_name(&instance.name, descriptor).into(),
             desc: desc.into(),
             state,
             keywords: descriptor
@@ -124,10 +122,8 @@ impl ActionEditor {
             .as_ref()
             .map(|d| d.action.name.clone())
             .unwrap_or_else(|| tr!("action_editor_this_action"));
-        let (mut kind_groups, picks_kind) = crate::form_kit::trigger_kind_groups::build_kind_groups(
-            &self.deps.trigger_registry,
-            &palette,
-        );
+        let (mut kind_groups, picks_kind) =
+            forge_form_kit::build_kind_groups(&self.deps.trigger_registry, &palette);
         let (recent_group, picks_instance) =
             build_recent_group(&instances, &self.deps.trigger_registry, &palette);
         let mut groups = Vec::with_capacity(kind_groups.len() + 1);

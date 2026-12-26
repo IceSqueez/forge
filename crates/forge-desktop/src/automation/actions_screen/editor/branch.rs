@@ -1,10 +1,10 @@
 use super::*;
-use crate::form_kit::config_field_label::{field_label, form_field_label};
 use forge_components::BORDER_THIN;
 use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, InputEvent, KeyActivated, Spacing,
     TextInput, icon, spacing, tr,
 };
+use forge_form_kit::{field_label, form_field_label};
 use forge_registry::FormField;
 use forge_steps::{DEFAULT_CHAIN_KEY, ELSE_CHAIN_KEY, LOOP_BODY_KEY, THEN_CHAIN_KEY};
 use forge_types::SubActionStep;
@@ -249,7 +249,7 @@ impl ActionEditor {
                     self.deps
                         .sub_action_registry
                         .get(&s.kind_id)
-                        .map(crate::form_kit::kind_copy::step_name)
+                        .map(forge_form_kit::step_name)
                 })
                 .unwrap_or_else(|| tr!("action_editor_kind_sub_action"));
             let branch_label = match frame.case_index {

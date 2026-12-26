@@ -38,19 +38,16 @@ fn trigger_card_condition(
     instance: &TriggerInstance,
     descriptor: Option<&dyn TriggerKindDescriptor>,
 ) -> String {
-    let mut condition =
-        crate::form_kit::trigger_condition::condition_display(descriptor, &instance.overrides);
-    if crate::form_kit::trigger_condition::cooldown_applies(descriptor) {
-        condition.push_str(&crate::form_kit::trigger_gate_copy::cooldown_suffix(
+    let mut condition = forge_form_kit::condition_display(descriptor, &instance.overrides);
+    if forge_form_kit::cooldown_applies(descriptor) {
+        condition.push_str(&forge_form_kit::cooldown_suffix(
             instance.cooldown_secs,
             instance.cooldown_global,
         ));
     }
     if let Some(permission) = descriptor
         .and_then(TriggerKindDescriptor::chat_trigger_family)
-        .and_then(|_| {
-            crate::form_kit::trigger_gate_copy::permission_suffix(instance.permission_rung)
-        })
+        .and_then(|_| forge_form_kit::permission_suffix(instance.permission_rung))
     {
         condition.push_str(&permission);
     }
@@ -70,7 +67,7 @@ fn trigger_card_title(
         palette.text_faint
     };
     let kind_label = descriptor
-        .map(crate::form_kit::kind_copy::trigger_name)
+        .map(forge_form_kit::trigger_name)
         .unwrap_or_else(|| instance.kind_id.clone());
     div()
         .min_w_0()
@@ -84,7 +81,7 @@ fn trigger_card_title(
                 .text_size(FONT_XS)
                 .flex_none()
                 .text_color(name_color)
-                .child(crate::form_kit::kind_copy::trigger_instance_name(
+                .child(forge_form_kit::trigger_instance_name(
                     &instance.name,
                     descriptor,
                 )),

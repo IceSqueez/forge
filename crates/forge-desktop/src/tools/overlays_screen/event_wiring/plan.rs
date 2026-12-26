@@ -11,9 +11,9 @@ use forge_storage::OverlayDefinition;
 use forge_types::{ActionId, Queue, QueueId, Variant};
 use gpui::SharedString;
 
-use crate::form_kit::config_field_label::{field_label, field_placeholder};
-use crate::form_kit::trigger_kind_groups::build_kind_groups;
-use crate::form_kit::trigger_platform::platform_kind_line;
+use forge_form_kit::build_kind_groups;
+use forge_form_kit::platform_kind_line;
+use forge_form_kit::{field_label, field_placeholder};
 
 const SUGGESTED_SCOPE: &str = "suggested";
 
@@ -58,10 +58,9 @@ pub(super) fn feed_rows(feeds: Vec<OverlayFeed>, registry: &TriggerRegistry) -> 
                 .triggers
                 .iter()
                 .map(|instance| {
-                    registry.get(&instance.kind_id).map_or_else(
-                        || instance.kind_id.clone(),
-                        crate::form_kit::kind_copy::trigger_name,
-                    )
+                    registry
+                        .get(&instance.kind_id)
+                        .map_or_else(|| instance.kind_id.clone(), forge_form_kit::trigger_name)
                 })
                 .collect(),
         })
@@ -185,10 +184,7 @@ pub(super) fn draft_wiring(plan: OverlayWiringPlan, registry: &TriggerRegistry) 
         },
     };
     let trigger_name = |instance: &forge_types::TriggerInstance| {
-        crate::form_kit::kind_copy::trigger_instance_name(
-            &instance.name,
-            registry.get(&instance.kind_id),
-        )
+        forge_form_kit::trigger_instance_name(&instance.name, registry.get(&instance.kind_id))
     };
     let trigger = match plan.trigger() {
         PlannedTrigger::Create(instance) => TriggerRecord::Create(trigger_name(instance)),

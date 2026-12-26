@@ -14,7 +14,7 @@ use gpui::{
     Window, div, prelude::*, px, relative,
 };
 
-use crate::form_kit::kind_copy::listed_step_name;
+use forge_form_kit::listed_step_name;
 use forge_ui_base::integration_name;
 
 const PREVIEW_H: Rems = design_rems(440.0);

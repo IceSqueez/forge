@@ -1,9 +1,7 @@
 use super::*;
-use crate::form_kit::option_choices::ChoiceOptions;
-use crate::form_kit::trigger_fill_form::{
-    TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed,
-};
 use forge_components::tr;
+use forge_form_kit::ChoiceOptions;
+use forge_form_kit::{TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed};
 use forge_ui_base::RepoFailure;
 use gpui::{App, Context, Entity, WeakEntity, Window, div};
 use std::rc::Rc;

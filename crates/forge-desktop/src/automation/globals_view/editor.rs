@@ -1,11 +1,11 @@
 use crate::automation::globals::{Global, Globals};
-use crate::form_kit::variant_kind_color::variant_kind_color;
 use forge_components::{
     ActivePresentation, BORDER_THIN, ChipGlyph, CodeEditor, Density, FONT_XS, FONT_XXS,
     ForgePalette, Icon, InputEvent, Language, ModalSize, NAME_FIELD_LIMIT, Radius, Spacing,
     TINT_BORDER_ALPHA, TINT_FILL_ALPHA, TextInput, chip, icon, modal, overlay, primary_button,
     radius, secondary_button, spacing, toggle, tr, with_alpha,
 };
+use forge_form_kit::variant_kind_color;
 use forge_types::{Variant, VariantKind};
 use gpui::Div;
 use gpui::prelude::*;

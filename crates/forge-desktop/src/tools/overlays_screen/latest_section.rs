@@ -20,9 +20,9 @@ use super::OverlaysView;
 use super::property_panel::{
     FIELD_GAP, NOTICE_LINE_H, NOTICE_PAD, NOTICE_RADIUS, OverlayPropertyPanel, SECTION_GAP,
 };
-use crate::form_kit::config_form::ConfigField;
-use crate::form_kit::option_labels::shared_option_label;
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
+use forge_form_kit::ConfigField;
+use forge_form_kit::shared_option_label;
 use forge_ui_base::BridgeFlow;
 use forge_ui_base::RepoFailure;
 

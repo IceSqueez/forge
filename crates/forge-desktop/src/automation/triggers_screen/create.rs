@@ -1,15 +1,13 @@
 use super::choice_feed::{ChoiceFeed, ChoiceHost, start_option_choices};
 use super::{TriggerInstanceRow, TriggerScreenDeps, on_repo_error, save_then_list};
-use crate::form_kit::picker_favorites::{StoredFavorites, bind_picker, follow_picker_event};
-use crate::form_kit::trigger_fill_form::{
-    TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed,
-};
-use crate::form_kit::trigger_kind_groups::build_kind_groups;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GridPicker, GridPickerArt, GridPickerConfig, GridPickerEvent,
     GridPickerSubtitle, Icon, overlay, tr,
 };
+use forge_form_kit::build_kind_groups;
+use forge_form_kit::{StoredFavorites, bind_picker, follow_picker_event};
+use forge_form_kit::{TriggerFillForm, TriggerFillFormEvent, TriggerFillIds, TriggerFillSeed};
 use forge_host::integrations::BuiltinRegistry;
 use forge_types::TriggerInstanceId;
 use gpui::{

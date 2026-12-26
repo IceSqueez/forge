@@ -1,13 +1,13 @@
 use super::*;
 use crate::automation::actions_screen::sub_action_modal::{SubFormLaunch, SubFormTarget};
-use crate::form_kit::picker_favorites::{bind_picker, follow_picker_event};
-use crate::form_kit::step_group::StepGroup;
 use forge_components::focus_inside_modal;
 use forge_components::{
     ActivePresentation, ForgePalette, GlyphArt, GridPicker, GridPickerArt, GridPickerConfig,
     GridPickerEvent, GridPickerGroup, GridPickerItem, GridPickerItemState, GridPickerSubtitle,
     GridScope, Icon, tr,
 };
+use forge_form_kit::StepGroup;
+use forge_form_kit::{bind_picker, follow_picker_event};
 use forge_registry::{FormSchemaSource, SubActionRegistry, SubActionRunner};
 use gpui::{Context, Entity, SharedString, Window};
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ fn build_step_groups(
             let group = StepGroup::of(registry, runner);
             (
                 group.scope(),
-                crate::form_kit::kind_copy::step_name(runner),
+                forge_form_kit::step_name(runner),
                 group,
                 runner,
             )
@@ -49,7 +49,7 @@ fn build_step_groups(
             glyph: GlyphArt::Icon(Icon::from_name(runner.icon_name())),
             tint: color,
             name: name.into(),
-            desc: crate::form_kit::kind_copy::step_summary(runner).into(),
+            desc: forge_form_kit::step_summary(runner).into(),
             state: GridPickerItemState::Normal,
             keywords: runner.search_text().to_owned().into(),
             matches: None,

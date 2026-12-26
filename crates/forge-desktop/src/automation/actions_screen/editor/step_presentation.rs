@@ -1,8 +1,8 @@
 use super::step_settings_detail::declared_settings_detail;
 use super::*;
-use crate::form_kit::option_choices::ChoiceOption;
-use crate::form_kit::variant_kind_color::variant_kind_color;
 use forge_components::{ActivePresentation, FONT_XS, ForgePalette, tr};
+use forge_form_kit::ChoiceOption;
+use forge_form_kit::variant_kind_color;
 use forge_registry::{StepCardDetail, SubActionRunner};
 use forge_types::{SubActionStep, VariantKind};
 use forge_ui_base::resolve_message;

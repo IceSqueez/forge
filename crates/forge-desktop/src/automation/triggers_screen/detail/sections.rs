@@ -1,7 +1,5 @@
 use super::super::permission_help::{gated_platforms, rung_meanings};
 use super::*;
-use crate::form_kit::config_field_label::row_label;
-use crate::form_kit::config_form::{config_label_cell, render_config_control};
 use forge_components::FONT_META;
 use forge_components::FONT_XS;
 use forge_components::design_rems;
@@ -9,6 +7,8 @@ use forge_components::{
     ActivePresentation, Density, FONT_XXS, Icon, KeyActivated, Radius, Spacing, icon, radius,
     row_card, scaled, segment, segmented, spacing, toggle, tr,
 };
+use forge_form_kit::row_label;
+use forge_form_kit::{config_label_cell, render_config_control};
 use gpui::{AnyElement, App, ClickEvent, Rems, SharedString};
 use std::collections::HashSet;
 

@@ -361,7 +361,7 @@ impl EventWiringView {
             .get(forge_overlay::OVERLAY_SEND_KIND_ID)
             .map_or_else(
                 || forge_overlay::OVERLAY_SEND_KIND_ID.to_owned(),
-                crate::form_kit::kind_copy::step_name,
+                forge_form_kit::step_name,
             );
         tr!(
             "overlays_wire_record_step_value",

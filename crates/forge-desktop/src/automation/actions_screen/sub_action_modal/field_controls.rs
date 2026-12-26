@@ -1,10 +1,10 @@
 use super::variable_insert::InsertTarget;
 use super::*;
-use crate::form_kit::config_form::{ConfigField, InputFlavor, toggle_bool_field};
 use forge_components::{
     ActivePresentation, FONT_XS, FONT_XXS, Spacing, field_label, ghost_button_with_icon, spacing,
     toggle,
 };
+use forge_form_kit::{ConfigField, InputFlavor, toggle_bool_field};
 use gpui::App;
 
 impl EditSubActionForm {

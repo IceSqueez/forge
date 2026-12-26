@@ -358,7 +358,7 @@ impl TriggerList {
             .map(|d| Icon::from_name(d.icon_name()))
             .unwrap_or(Icon::Bolt);
         let kind_label = descriptor
-            .map(crate::form_kit::kind_copy::trigger_name)
+            .map(forge_form_kit::trigger_name)
             .unwrap_or_else(|| instance.kind_id.clone());
 
         let mut kind = div()

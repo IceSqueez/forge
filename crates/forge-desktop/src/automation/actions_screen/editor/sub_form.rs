@@ -3,7 +3,7 @@ use crate::automation::actions_screen::step_validation::{StepRejection, step_rej
 use crate::automation::actions_screen::sub_action_modal::{
     EditSubActionForm, SubFormCommit, SubFormEvent, SubFormLaunch, SubFormTarget,
 };
-use crate::form_kit::option_choices::integration_option_keys;
+use forge_form_kit::integration_option_keys;
 use forge_registry::{FormField, FormSchemaSource, SubActionRunner};
 use forge_types::{SubActionConfig, SubActionStep};
 use gpui::{Context, Entity};
@@ -13,7 +13,7 @@ impl ActionEditor {
         self.deps
             .sub_action_registry
             .get(kind_id)
-            .map(crate::form_kit::kind_copy::step_name)
+            .map(forge_form_kit::step_name)
             .unwrap_or_else(|| kind_id.to_owned())
     }
 

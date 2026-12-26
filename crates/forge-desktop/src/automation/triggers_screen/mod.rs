@@ -1,11 +1,3 @@
-use crate::form_kit::config_form::{CollectionChoices, ConfigField};
-use crate::form_kit::picker_favorites::{StoredFavorites, TRIGGER_FAVORITES};
-use crate::form_kit::trigger_condition::{condition_display, cooldown_applies, timer_field_hints};
-use crate::form_kit::trigger_config_check::refuse_invalid_config;
-use crate::form_kit::trigger_gate_copy::{
-    cooldown_suffix, permission_rung_label, permission_suffix,
-};
-use crate::form_kit::trigger_platform::{TriggerPlatform, platform_dot_color, platform_kind_line};
 use forge_components::FONT_BADGE;
 use forge_components::FONT_META;
 use forge_components::FONT_SM;
@@ -17,6 +9,12 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Confirm, ForgePalette, Icon, InlineEdit,
     SearchState, TextInput, ToastKind, page_frame, primary_button_with_icon, tr,
 };
+use forge_form_kit::refuse_invalid_config;
+use forge_form_kit::{CollectionChoices, ConfigField};
+use forge_form_kit::{StoredFavorites, TRIGGER_FAVORITES};
+use forge_form_kit::{TriggerPlatform, platform_dot_color, platform_kind_line};
+use forge_form_kit::{condition_display, cooldown_applies, timer_field_hints};
+use forge_form_kit::{cooldown_suffix, permission_rung_label, permission_suffix};
 use forge_host::integrations::BuiltinRegistry;
 use forge_integration_presence::{IntegrationSwitch, SwitchWatch};
 use forge_registry::TriggerRegistry;

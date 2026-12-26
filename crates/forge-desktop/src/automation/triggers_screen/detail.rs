@@ -1,14 +1,14 @@
 use super::*;
-use crate::form_kit::config_field_label::config_field_labels;
-use crate::form_kit::config_form::INTEGER_PLACEHOLDER;
-use crate::form_kit::config_form::{
+use forge_components::FONT_LABEL;
+use forge_components::{InputEvent, Picker, PickerEvent, TextInput, tr};
+use forge_form_kit::INTEGER_PLACEHOLDER;
+use forge_form_kit::config_field_labels;
+use forge_form_kit::{
     ChoiceDropdown, ChoiceSupport, CollectionChoices, ConfigFieldHandlers, FieldCapabilities,
     FoldContext, collect_field_values, fold_config_field, set_picked_value, set_slide_field,
     sparse_overrides, toggle_bool_field,
 };
-use crate::form_kit::trigger_form_shape::{trigger_form_defaults, trigger_form_specs};
-use forge_components::FONT_LABEL;
-use forge_components::{InputEvent, Picker, PickerEvent, TextInput, tr};
+use forge_form_kit::{trigger_form_defaults, trigger_form_specs};
 use forge_registry::effective_config;
 use forge_ui_base::WriteOutcome;
 use gpui::{App, Rems, SharedString};

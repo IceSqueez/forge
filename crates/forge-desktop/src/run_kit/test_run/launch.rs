@@ -1,9 +1,9 @@
 use super::modal::{RowStatus, TestRunLaunch, TestRunNote, TestRunRow, TestTriggerChoice};
-use crate::form_kit::kind_copy;
-use crate::form_kit::step_glyph::{UNKNOWN_STEP_ICON, step_glyph};
-use crate::form_kit::step_group::StepGroup;
+
 use forge_components::{ForgePalette, tr};
 use forge_engine::{ActionDetail, QueueAdmission};
+use forge_form_kit::StepGroup;
+use forge_form_kit::{UNKNOWN_STEP_ICON, step_glyph};
 use forge_registry::{SubActionRegistry, SynthesisSample, TriggerRegistry, synthesize_args};
 use forge_types::{ArgStack, SubActionStep};
 use gpui::SharedString;
@@ -44,10 +44,10 @@ impl TestRunLaunch {
             .map(|inst| {
                 let descriptor = registries.triggers.get(&inst.kind_id);
                 let kind_label = descriptor
-                    .map(kind_copy::trigger_name)
+                    .map(forge_form_kit::trigger_name)
                     .unwrap_or_else(|| inst.kind_id.clone());
                 TestTriggerChoice {
-                    name: kind_copy::trigger_instance_name(&inst.name, descriptor).into(),
+                    name: forge_form_kit::trigger_instance_name(&inst.name, descriptor).into(),
                     kind_label: kind_label.into(),
                 }
             })
@@ -95,7 +95,7 @@ fn test_run_row(
 ) -> TestRunRow {
     let runner = sub_actions.get(&step.kind_id);
     let kind_name = runner
-        .map(kind_copy::step_name)
+        .map(forge_form_kit::step_name)
         .unwrap_or_else(|| tr!("action_editor_kind_sub_action"));
     let name = row_name(step.label.as_deref(), kind_name);
     let (icon, color) = step_glyph(

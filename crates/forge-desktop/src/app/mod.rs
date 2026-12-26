@@ -7,6 +7,8 @@ mod chrome;
 #[cfg(test)]
 mod combo_release_tests;
 #[cfg(test)]
+mod config_form_live_pickers_tests;
+#[cfg(test)]
 mod failure_presentation_tests;
 pub(crate) mod first_run;
 mod footer;
@@ -23,4 +25,6 @@ pub(crate) mod shutdown;
 pub(crate) mod sidebar;
 pub(crate) mod titlebar;
 mod topics;
+#[cfg(test)]
+mod trigger_roster_tests;
 pub(crate) mod window_placement;

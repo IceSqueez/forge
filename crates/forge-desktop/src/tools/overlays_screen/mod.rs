@@ -62,8 +62,8 @@ use gpui::{
     px,
 };
 
-use crate::form_kit::picker_favorites::StoredFavorites;
 use forge_components::PushToast;
+use forge_form_kit::StoredFavorites;
 use forge_host::audio_router::AudioRouter;
 use forge_integration_presence::{core_category, hub_crumb};
 use forge_ui_base::ListCursor;
@@ -71,13 +71,13 @@ use forge_ui_base::NavRequested;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::Screen;
 
-use crate::form_kit::icon_choice::ICON_FAVORITES;
-use crate::form_kit::icon_picker_host::IconPickerHost;
 use catalog::MediaCatalog;
 use code_pane::{CodeServices, OverlayCodeEditor};
 use delete_prompt::PendingDelete;
 use editor_state::EditorState;
 use event_wiring::{EventWiringView, LinkedRunHost, LinkedRunLaunch, WiringLaunch};
+use forge_form_kit::ICON_FAVORITES;
+use forge_form_kit::IconPickerHost;
 use form_link::OpenForm;
 use kind_visuals::{KindVisuals, kind_visuals};
 use latest_section::LatestSource;

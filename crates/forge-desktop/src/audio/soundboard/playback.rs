@@ -12,7 +12,7 @@ use gpui::{AnyElement, ClickEvent, Context, div, prelude::*, px};
 
 use super::pads::{PlaybackProgress, SoundboardPads};
 use crate::audio::clip_playback::PadPlayClaims;
-use crate::form_kit::clip_messages::failure_message;
+use forge_form_kit::failure_message;
 use forge_ui_base::PresenceGate;
 
 const STOP_ALL_ICON_GAP: gpui::Pixels = px(5.0);

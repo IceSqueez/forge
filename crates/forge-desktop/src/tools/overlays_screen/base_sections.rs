@@ -1,4 +1,3 @@
-use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::Density;
 use forge_components::Spacing;
 use forge_components::design_rems;
@@ -8,6 +7,7 @@ use forge_components::{
     PickerItem, PickerLabels, field_label, ghost_button_with_icon, icon, scaled, section_label,
     toggle, tr,
 };
+use forge_form_kit::ChoiceOption;
 use forge_overlay::config::{
     BACKGROUND_COLOR, BACKGROUND_OPACITY, BORDER_COLOR, CARD_MAX_HEIGHT, CARD_MAX_WIDTH,
     CARD_MIN_HEIGHT, CARD_MIN_WIDTH, COMMAND_PREFIX, DESIGN_HEIGHT, DESIGN_WIDTH, DURATION,
@@ -30,10 +30,8 @@ use super::property_panel::{
     SECTION_TOP_GAP,
 };
 use super::sizing_section::with_source_box;
-use crate::form_kit::config_form::{
-    ChoiceDropdown, ConfigField, ConfigFieldHandlers, render_config_control,
-};
 use crate::tools::overlays_screen::delivery_failure::delivery_failure;
+use forge_form_kit::{ChoiceDropdown, ConfigField, ConfigFieldHandlers, render_config_control};
 use forge_ui_base::RepoFailure;
 
 const LOOK_FIELD_KEY: &str = "look";

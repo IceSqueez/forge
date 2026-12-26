@@ -1,12 +1,12 @@
 use super::ScriptDocument;
 use super::contract_editing::KindTarget;
 use super::details_pane::details_heading;
-use crate::form_kit::variant_kind_color::variant_kind_color;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, MenuItem,
     Radius, Spacing, context_menu, icon, menu_divider, menu_item, radius, spacing, tr, with_alpha,
 };
+use forge_form_kit::variant_kind_color;
 use forge_types::{ScriptInput, VariantKind};
 use gpui::Rems;
 use gpui::prelude::*;

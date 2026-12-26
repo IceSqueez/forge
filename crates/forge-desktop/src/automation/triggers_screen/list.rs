@@ -300,7 +300,7 @@ impl TriggerList {
         self.deps
             .registry
             .get(kind_id)
-            .map(crate::form_kit::kind_copy::trigger_name)
+            .map(forge_form_kit::trigger_name)
             .unwrap_or_else(|| kind_id.to_owned())
     }
 

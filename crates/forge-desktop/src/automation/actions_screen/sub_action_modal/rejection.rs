@@ -1,7 +1,7 @@
 use super::*;
 use crate::automation::actions_screen::step_validation::StepRejection;
-use crate::form_kit::config_form::ConfigField;
 use forge_components::{ActivePresentation, FONT_XXS, Spacing, spacing};
+use forge_form_kit::ConfigField;
 use gpui::App;
 
 impl EditSubActionForm {

@@ -1,11 +1,11 @@
 use super::*;
-use crate::form_kit::option_choices::{ChoiceOption, ChoiceOptions};
-use crate::form_kit::step_group::StepGroup;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, Density, FONT_SM, FONT_XS, ForgePalette, Icon, Spacing, icon, scaled,
     spacing, tr,
 };
+use forge_form_kit::StepGroup;
+use forge_form_kit::{ChoiceOption, ChoiceOptions};
 use forge_host::integrations::BuiltinRegistry;
 use forge_types::SubActionStep;
 use gpui::{AnyElement, App, Context, Task, div};

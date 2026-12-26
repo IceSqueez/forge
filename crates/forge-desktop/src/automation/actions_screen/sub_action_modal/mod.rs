@@ -1,12 +1,12 @@
 use super::step_validation::StepRejection;
 use super::*;
-use crate::form_kit::config_form::{ConfigField, dependent_options, field_entries};
-use crate::form_kit::option_choices::ChoiceOption;
-use crate::form_kit::step_group::StepGroup;
 use build::{FieldBuildContext, build_step_meta_inputs, push_form_fields};
 use datetime_picker::DateTimePickerForm;
 use field::select_entries;
 use forge_components::drive_overlay_focus;
+use forge_form_kit::ChoiceOption;
+use forge_form_kit::StepGroup;
+use forge_form_kit::{ConfigField, dependent_options, field_entries};
 use forge_registry::{FormField, FormRefinement, FormSchemaSource, refined_fields};
 use forge_types::{SubActionConfig, Variant};
 use gpui::{FocusHandle, Subscription};
@@ -216,7 +216,7 @@ impl EditSubActionForm {
             {
                 let sibling = values
                     .get(&dependency.depends_on)
-                    .map(crate::form_kit::config_text::editable_line)
+                    .map(forge_form_kit::editable_line)
                     .unwrap_or_default();
                 *opts = dependent_options(options, &dependency.options_prefix, &sibling);
             }

@@ -1,4 +1,3 @@
-use crate::form_kit::template_segments::parse_variable_segments;
 use forge_components::BORDER_THIN;
 use forge_components::Language;
 use forge_components::OverflowRevealingFocus;
@@ -9,6 +8,7 @@ use forge_components::{
     integration_disabled_reason, modal, overlay, radius, scaled, spacing, status_dot,
     tooltip_builder, tr,
 };
+use forge_form_kit::parse_variable_segments;
 use forge_registry::TriggerRegistry;
 use forge_types::{
     ActionId, ExecutionContext, ExecutionMetadata, ExecutionOutcome, IntegrationId, RehearsalKind,
@@ -192,7 +192,7 @@ impl RunHistoryModal {
         let descriptor = trigger_kind.and_then(|kind| self.trigger_registry.get(kind));
         let glyph = Icon::from_name(descriptor.map(|kind| kind.icon_name()).unwrap_or("bolt"));
         let name = descriptor
-            .map(crate::form_kit::kind_copy::trigger_name)
+            .map(forge_form_kit::trigger_name)
             .unwrap_or_else(|| tr!("action_editor_run_history_trigger_fallback"));
         (glyph, name)
     }

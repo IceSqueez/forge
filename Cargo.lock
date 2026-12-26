@@ -2655,6 +2655,7 @@ dependencies = [
  "forge-durable",
  "forge-engine",
  "forge-events",
+ "forge-form-kit",
  "forge-host",
  "forge-hotkey",
  "forge-integration-lifecycle",
@@ -2844,6 +2845,34 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "forge-form-kit"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-components",
+ "forge-engine",
+ "forge-events",
+ "forge-host",
+ "forge-integration-presence",
+ "forge-overlay",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-soundboard",
+ "forge-speech-types",
+ "forge-storage",
+ "forge-test-support",
+ "forge-tts-core",
+ "forge-types",
+ "forge-ui-base",
+ "futures-util",
+ "gpui",
+ "serde_json",
  "time",
  "tokio",
  "tracing",

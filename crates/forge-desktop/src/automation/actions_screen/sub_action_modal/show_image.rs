@@ -1,8 +1,8 @@
 use super::*;
-use crate::form_kit::config_form::set_picked_value;
-use crate::form_kit::icon_choice::IconPickResult;
-use crate::form_kit::icon_choice::{IconImage, icon_field_row};
 use forge_components::{ActivePresentation, FONT_XXS, Spacing, spacing};
+use forge_form_kit::IconPickResult;
+use forge_form_kit::set_picked_value;
+use forge_form_kit::{IconImage, icon_field_row};
 use forge_overlay::SHOW_IMAGE;
 use forge_overlay::config::IMAGE;
 

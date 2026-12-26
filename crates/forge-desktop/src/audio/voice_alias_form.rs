@@ -15,8 +15,8 @@ use gpui::{
 use std::sync::Arc;
 
 use crate::audio::tts_engine_roster::RosterEngine;
-use crate::form_kit::engine_voice_choices::{alias_voice_choices, alias_voice_field};
-use crate::form_kit::option_choices::ChoiceOption;
+use forge_form_kit::ChoiceOption;
+use forge_form_kit::{alias_voice_choices, alias_voice_field};
 
 const MODAL_W: gpui::Rems = design_rems(440.0);
 

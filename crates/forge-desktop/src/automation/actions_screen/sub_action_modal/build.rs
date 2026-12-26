@@ -1,10 +1,8 @@
 use super::*;
-use crate::form_kit::config_field_label::config_field_labels;
-use crate::form_kit::config_form::{
-    ConfigField, FieldCapabilities, FoldContext, fold_config_field,
-};
-use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::{ActivePresentation, FONT_SM, InputEvent};
+use forge_form_kit::ChoiceOption;
+use forge_form_kit::config_field_labels;
+use forge_form_kit::{ConfigField, FieldCapabilities, FoldContext, fold_config_field};
 use forge_registry::FormField;
 use forge_types::SubActionConfig;
 

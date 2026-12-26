@@ -1,6 +1,5 @@
 use super::{ACTION_HOVER_ALPHA, GlobalsView, ROW_DOT, RowMenu, VALUE_ICON};
 use crate::automation::globals::Global;
-use crate::form_kit::variant_kind_color::variant_kind_color;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, ColumnWidth, DataRow, Density, FONT_SECTION_LABEL, FONT_XS, ForgePalette,
@@ -8,6 +7,7 @@ use forge_components::{
     icon, menu_divider, menu_item, radius, scaled, spacing, status_dot, toggle, tr, virtual_table,
     with_alpha,
 };
+use forge_form_kit::variant_kind_color;
 use forge_types::{Variant, VariantKind};
 use forge_ui_base::navigable_list;
 use forge_ui_base::{LoadNotice, NoticeWidth, load_notice};

@@ -51,6 +51,7 @@ members = [
   "crates/forge-components",
   "crates/forge-ui-base",
   "crates/forge-binding-capture",
+  "crates/forge-form-kit",
   "crates/forge-integration-presence",
   "crates/forge-desktop",
   "crates/forge-test-support",

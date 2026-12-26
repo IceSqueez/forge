@@ -1,14 +1,14 @@
 use super::rejection::rejection_note;
 use super::*;
 use crate::automation::actions_screen::files_root_note::files_root_note;
-use crate::form_kit::step_glyph::step_glyph;
-use crate::form_kit::step_group::StepGroup;
 use forge_components::BORDER_THIN;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, FONT_XS, FONT_XXS, Spacing, modal, primary_button, scaled,
     secondary_button, spacing, toggle,
 };
+use forge_form_kit::StepGroup;
+use forge_form_kit::step_glyph;
 use gpui::{App, FontWeight};
 
 const TITLE_GAP: Pixels = px(2.0);

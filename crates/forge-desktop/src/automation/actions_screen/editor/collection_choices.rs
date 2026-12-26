@@ -1,9 +1,7 @@
 use gpui::{App, Context};
 
 use super::{ActionEditor, AddTriggerStage};
-use crate::form_kit::option_choices::{
-    ChoiceOptions, distinct_keys, resolve_options, watch_option_changes,
-};
+use forge_form_kit::{ChoiceOptions, distinct_keys, resolve_options, watch_option_changes};
 
 impl ActionEditor {
     fn option_keys(&self, cx: &App) -> Vec<String> {

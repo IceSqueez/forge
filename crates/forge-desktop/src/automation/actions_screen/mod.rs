@@ -1,4 +1,3 @@
-use crate::form_kit::picker_favorites::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
 use crate::run_kit::run_history_modal::RunHistoryModal;
 use forge_components::PushToast;
 use forge_components::Radius;
@@ -11,6 +10,7 @@ use forge_components::{
     icon, overlay, page_frame, primary_button_with_icon, tr,
 };
 use forge_engine::ActionDetail;
+use forge_form_kit::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
 use forge_integration_presence::SwitchWatch;
 use forge_overlay::OverlayKindRegistry;
 use forge_registry::{SubActionRegistry, TriggerCategory, TriggerRegistry};

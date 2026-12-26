@@ -22,12 +22,12 @@ use gpui::{
 };
 use tokio::runtime::Handle;
 
-use crate::form_kit::option_list_text::{option_failure_message, option_hint_text};
 use crate::integrations::integration_quick_actions::accent_color;
 use crate::integrations::quick_action_controls::{
     ChoiceControl, ChoiceState, FieldControl, OptionListSupport, QuickField, QuickFieldControls,
     QuickFieldHandlers, QuickFieldIds, QuickFieldSeed,
 };
+use forge_form_kit::{option_failure_message, option_hint_text};
 use forge_ui_base::Generation;
 use forge_ui_base::user_text_string;
 

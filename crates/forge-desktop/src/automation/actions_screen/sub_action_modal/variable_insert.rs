@@ -1,10 +1,10 @@
 use super::*;
-use crate::form_kit::config_form::{ConfigField, InputFlavor};
-use crate::form_kit::variable_groups::variable_groups;
 use forge_components::{
     CodeEditor, VariableEntry, VariableGroup, VariablePicker, VariablePickerEvent,
     VariablePickerLabels, dropdown, ghost_button_with_icon,
 };
+use forge_form_kit::variable_groups;
+use forge_form_kit::{ConfigField, InputFlavor};
 use forge_registry::ScopedVariable;
 use time::OffsetDateTime;
 

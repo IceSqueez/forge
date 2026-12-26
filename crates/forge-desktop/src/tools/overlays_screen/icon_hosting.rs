@@ -9,8 +9,8 @@ use gpui::{App, Context, Entity, Rgba};
 
 use super::OverlaysView;
 use super::property_panel::{IconPickRequested, OverlayPropertyPanel};
-use crate::form_kit::icon_choice::{IconChoice, IconPickResult, icon_art, icon_choice};
-use crate::form_kit::icon_picker_host::{IconHostEvent, IconPickerHost};
+use forge_form_kit::{IconChoice, IconPickResult, icon_art, icon_choice};
+use forge_form_kit::{IconHostEvent, IconPickerHost};
 
 impl OverlaysView {
     fn icon_accent(&self, palette: &ForgePalette) -> Rgba {

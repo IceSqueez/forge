@@ -1,9 +1,9 @@
 use super::*;
-use crate::form_kit::config_form::dependent_options_key;
-use crate::form_kit::donation_provider_choices::donation_provider_options;
-use crate::form_kit::engine_voice_choices::engine_voice_options;
-use crate::form_kit::option_choices::ChoiceOption;
 use forge_components::tr;
+use forge_form_kit::ChoiceOption;
+use forge_form_kit::dependent_options_key;
+use forge_form_kit::donation_provider_options;
+use forge_form_kit::engine_voice_options;
 use forge_host::integration_catalog::declaration_of;
 use forge_overlay::clip_reference;
 use forge_registry::CHAT_TARGET_OPTIONS_KEY;

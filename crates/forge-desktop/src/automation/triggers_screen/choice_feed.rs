@@ -1,7 +1,7 @@
 use forge_components::tr;
 use gpui::{App, Context, Task};
 
-use crate::form_kit::option_choices::{ChoiceOptions, resolve_options, watch_option_changes};
+use forge_form_kit::{ChoiceOptions, resolve_options, watch_option_changes};
 use forge_host::integrations::BuiltinRegistry;
 use forge_ui_base::Generation;
 

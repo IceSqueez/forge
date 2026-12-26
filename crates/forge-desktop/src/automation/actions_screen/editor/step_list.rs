@@ -1,13 +1,13 @@
 use super::cards::{add_row_button, empty_placeholder_card};
 use super::step_presentation::variable_text;
 use super::*;
-use crate::form_kit::config_problem_text::config_problem_text;
-use crate::form_kit::step_glyph::{UNKNOWN_STEP_ICON, step_glyph};
 use forge_components::ROW_OFF_OPACITY;
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, Radius, Spacing,
     health_tile, icon, radius, row_card, scaled, spacing, tooltip_lines_builder, tr,
 };
+use forge_form_kit::config_problem_text;
+use forge_form_kit::{UNKNOWN_STEP_ICON, step_glyph};
 use forge_integration_presence::ClosedGate;
 use forge_registry::{Finding, FormField, HealthSeverity, StepHealth, UndecodableStep};
 use forge_types::SubActionStep;
@@ -369,7 +369,7 @@ impl ActionEditor {
         let runner = self.deps.sub_action_registry.get(&step.kind_id);
         let detail_opt = step_card_detail(runner, step, &self.choices.select_options);
         let title = runner
-            .map(crate::form_kit::kind_copy::step_name)
+            .map(forge_form_kit::step_name)
             .unwrap_or_else(|| tr!("action_editor_kind_sub_action"));
         let (glyph, glyph_color) = step_glyph(
             &step.kind_id,
@@ -378,7 +378,7 @@ impl ActionEditor {
             palette,
         );
         let detail_str = detail_opt
-            .or_else(|| runner.map(crate::form_kit::kind_copy::step_summary))
+            .or_else(|| runner.map(forge_form_kit::step_summary))
             .unwrap_or_else(|| step.kind_id.clone());
 
         let left_col = step_number_column(i, is_last, palette, cx);

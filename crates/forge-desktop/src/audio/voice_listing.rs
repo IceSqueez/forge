@@ -6,7 +6,7 @@ use forge_components::{contains_folded, tr, tr_find, ui_names_language};
 use forge_speech_types::{LanguageCode, TtsVoice, VoiceGender};
 use forge_types::NamesLanguage;
 
-use crate::form_kit::alphabet_order::alphabet_key;
+use forge_form_kit::alphabet_key;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum GenderFilter {

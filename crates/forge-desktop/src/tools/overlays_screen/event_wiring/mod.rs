@@ -27,10 +27,8 @@ use gpui::{
     App, Context, Entity, EventEmitter, SharedString, Subscription, Window, div, prelude::*,
 };
 
-use crate::form_kit::picker_favorites::{
-    StoredFavorites, TRIGGER_FAVORITES, bind_picker, follow_picker_event,
-};
 use forge_components::PushToast;
+use forge_form_kit::{StoredFavorites, TRIGGER_FAVORITES, bind_picker, follow_picker_event};
 use forge_ui_base::Generation;
 use forge_ui_base::NavRequested;
 use forge_ui_base::RepoFailure;
@@ -355,8 +353,7 @@ impl EventWiringView {
             return;
         };
         let trigger = self.handles.triggers.get(&kind_id);
-        let label =
-            trigger.map_or_else(|| kind_id.clone(), crate::form_kit::kind_copy::trigger_name);
+        let label = trigger.map_or_else(|| kind_id.clone(), forge_form_kit::trigger_name);
         let action_name = trigger
             .map(|trigger| plan::default_action_name(&definition, trigger))
             .unwrap_or_default();

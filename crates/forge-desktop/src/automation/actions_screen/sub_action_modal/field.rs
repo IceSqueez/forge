@@ -1,5 +1,5 @@
-use crate::form_kit::config_form::{ConfigField, choice_entries};
-use crate::form_kit::option_choices::ChoiceOption;
+use forge_form_kit::ChoiceOption;
+use forge_form_kit::{ConfigField, choice_entries};
 
 pub(super) struct SelectEntries {
     pub(super) options: Vec<ChoiceOption>,

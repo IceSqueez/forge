@@ -26,6 +26,7 @@ pub(crate) fn app_catalogs(lang: Language) -> Vec<&'static str> {
         forge_ui_base::locale_fragment(lang),
         forge_binding_capture::locale_fragment(lang),
         forge_integration_presence::locale_fragment(lang),
+        forge_form_kit::locale_fragment(lang),
     ]
     .into_iter()
     .chain(crate::app::message_catalogs::fragments(lang))

@@ -1,4 +1,4 @@
-use crate::form_kit::option_choices::ChoiceOption;
+use forge_form_kit::ChoiceOption;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use super::look_change;
 use super::property_panel::{
     AccentListEdit, OverlayPropertyPanel, PanelLaunch, PropertyPanelEvent,
 };
-use crate::form_kit::engine_voice_choices::engine_voice_options;
+use forge_form_kit::engine_voice_options;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum EditorMode {

@@ -6,6 +6,7 @@ mod database;
 mod digest;
 mod download;
 mod error;
+pub mod exit_code;
 mod github;
 mod health;
 mod http;

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use forge_storage::{DATABASE_FILE_NAME, DatabaseFileSchema, database_unit_file_names};
+use forge_update::exit_code;
 use forge_update::{
     DatabaseUnit, LaunchRole, SchemaProbe, StartAction, SupervisorContext, SupervisorOutcome,
     SupervisorSettings, SystemProcessHost, UpdateError, launch_role, launch_supervisor,
@@ -11,11 +12,6 @@ use forge_update::{
 };
 
 use crate::update_check::CURRENT_VERSION;
-
-const EXIT_SUCCESS: i32 = 0;
-const EXIT_SUPERVISOR_ERROR: i32 = 1;
-const EXIT_UPDATE_NOT_KEPT: i32 = 3;
-const EXIT_ROLLBACK_FAILED: i32 = 4;
 
 const SUPERVISOR_LOG_FILE: &str = "update-supervisor.log";
 const SUPERVISOR_LOG_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
@@ -46,9 +42,9 @@ fn regular_start(data_dir: &Path) -> StartDecision {
         Ok(StartAction::Continue) => StartDecision::Boot {
             deferred_error: None,
         },
-        Ok(StartAction::SupervisorRunning) => StartDecision::Exit(EXIT_SUCCESS),
+        Ok(StartAction::SupervisorRunning) => StartDecision::Exit(exit_code::SUCCESS),
         Ok(StartAction::HandOff) => match launch_supervisor(data_dir) {
-            Ok(_) => StartDecision::Exit(EXIT_SUCCESS),
+            Ok(_) => StartDecision::Exit(exit_code::SUCCESS),
             Err(error) => StartDecision::Boot {
                 deferred_error: Some(error),
             },
@@ -74,7 +70,7 @@ fn supervise(data_dir: &Path, database_schema: Arc<dyn DatabaseFileSchema>) -> i
     init_supervisor_logging(data_dir);
     let Some(database) = DatabaseUnit::from_file_names(database_unit_file_names()) else {
         tracing::error!("update supervisor has no database file names; nothing was changed");
-        return EXIT_SUPERVISOR_ERROR;
+        return exit_code::SUPERVISOR_ERROR;
     };
     let mut host = SystemProcessHost::new();
     let outcome = run_supervisor(SupervisorContext {
@@ -92,7 +88,7 @@ fn supervise(data_dir: &Path, database_schema: Arc<dyn DatabaseFileSchema>) -> i
         }
         Err(error) => {
             tracing::error!(error = %error, "update supervisor failed");
-            EXIT_SUPERVISOR_ERROR
+            exit_code::SUPERVISOR_ERROR
         }
     }
 }
@@ -101,9 +97,9 @@ fn supervisor_exit_code(outcome: SupervisorOutcome) -> i32 {
     match outcome {
         SupervisorOutcome::NothingPending
         | SupervisorOutcome::Updated
-        | SupervisorOutcome::AwaitingFirstStart => EXIT_SUCCESS,
-        SupervisorOutcome::RolledBack | SupervisorOutcome::NotApplied => EXIT_UPDATE_NOT_KEPT,
-        SupervisorOutcome::RollbackFailed => EXIT_ROLLBACK_FAILED,
+        | SupervisorOutcome::AwaitingFirstStart => exit_code::SUCCESS,
+        SupervisorOutcome::RolledBack | SupervisorOutcome::NotApplied => exit_code::UPDATE_NOT_KEPT,
+        SupervisorOutcome::RollbackFailed => exit_code::ROLLBACK_FAILED,
     }
 }
 

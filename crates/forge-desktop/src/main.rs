@@ -25,6 +25,7 @@ use forge_ui_base::Screen;
 use forge_ui_base::TITLEBAR_HEIGHT;
 use forge_ui_base::register_key_bindings;
 use forge_ui_base::{TitlebarChoice, repaint_on_decoration_change, requested_decorations};
+use forge_update::exit_code;
 
 const SHELL_MIN_CONTENT_HEIGHT: Pixels = px(480.0);
 const TRAFFIC_LIGHT_OFFSET: Point<Pixels> = point(px(14.0), px(10.0));
@@ -33,9 +34,6 @@ const RESTORE_WAIT_WINDOW_SIZE: Size<Pixels> = size(px(420.0), px(240.0));
 const FLAG_SCREEN: &str = "--screen";
 const FLAG_SELECT: &str = "--select";
 const FLAG_HELP: &str = "--help";
-const EXIT_USAGE_ERROR: i32 = 2;
-const EXIT_STARTUP_FAILURE: i32 = 1;
-const EXIT_RAISED_RUNNING_INSTANCE: i32 = 0;
 
 enum StartupRequest {
     Open(Screen),
@@ -234,10 +232,10 @@ fn claim_instance() -> Result<InstanceClaim, i32> {
                     match app::instance_raise::ask_running_instance(
                         &forge_ui_base::app_paths().data_dir(),
                     ) {
-                        Ok(()) => EXIT_RAISED_RUNNING_INSTANCE,
+                        Ok(()) => exit_code::RAISED_RUNNING_INSTANCE,
                         Err(err) => {
                             tracing::warn!(error = %err, "running instance could not be raised");
-                            EXIT_STARTUP_FAILURE
+                            exit_code::STARTUP_FAILURE
                         }
                     },
                 );
@@ -253,7 +251,7 @@ fn claim_instance() -> Result<InstanceClaim, i32> {
     )
     .map_err(|err| {
         tracing::error!(error = %err, "pending restore could not be settled; exiting");
-        EXIT_STARTUP_FAILURE
+        exit_code::STARTUP_FAILURE
     })?;
     if instance_lock.is_some()
         && let Err(err) =
@@ -297,10 +295,10 @@ fn finish_restore_first(previous: u32, mut launch: MainWindowLaunch, cx: &mut Ap
             .map(Into::into);
         match claim.await {
             Ok(Ok(claim)) => cx.update(|cx| begin_boot(claim, launch, cx)),
-            Ok(Err(exit_code)) => cx.update(|cx| {
+            Ok(Err(code)) => cx.update(|cx| {
                 launch
                     .window_failure
-                    .set(exit_code != EXIT_RAISED_RUNNING_INSTANCE);
+                    .set(code != exit_code::RAISED_RUNNING_INSTANCE);
                 cx.quit();
             }),
             Err(error) => {
@@ -484,7 +482,7 @@ fn requested_screen_or_exit() -> Option<Screen> {
         )]
         Err(message) => {
             eprintln!("forge-desktop: {message}");
-            std::process::exit(EXIT_USAGE_ERROR);
+            std::process::exit(exit_code::USAGE_ERROR);
         }
     }
 }
@@ -543,7 +541,7 @@ fn main() {
             Err(err) => {
                 app::boot_signal::endpoint_override_refused(&err);
                 drop(log_guard);
-                std::process::exit(EXIT_STARTUP_FAILURE);
+                std::process::exit(exit_code::STARTUP_FAILURE);
             }
         };
 
@@ -552,7 +550,7 @@ fn main() {
         Err(err) => {
             tracing::error!(error = %err, "failed to start tokio runtime");
             drop(log_guard);
-            std::process::exit(EXIT_STARTUP_FAILURE);
+            std::process::exit(exit_code::STARTUP_FAILURE);
         }
     };
     let rt_handle = rt.handle().clone();
@@ -563,9 +561,9 @@ fn main() {
         Some(previous) => StartupGate::AwaitingPrevious(previous),
         None => match claim_instance() {
             Ok(claim) => StartupGate::Claimed(claim),
-            Err(exit_code) => {
+            Err(code) => {
                 drop(log_guard);
-                std::process::exit(exit_code);
+                std::process::exit(code);
             }
         },
     };
@@ -609,7 +607,7 @@ fn main() {
     exit_handoff.finish();
     silence_logging();
     if window_failed.get() {
-        std::process::exit(EXIT_STARTUP_FAILURE);
+        std::process::exit(exit_code::STARTUP_FAILURE);
     }
 }
 

@@ -269,17 +269,30 @@ impl ChatComposer {
             }
         }
         for (platform, result) in report.problems() {
-            let name = platform_display_name(*platform);
-            let message = match result {
-                DeliveryResult::Failed(error) => {
-                    tr!("chat_send_failed", platform = name, error = error.clone())
-                }
-                DeliveryResult::NoResponse => tr!("chat_send_no_response", platform = name),
-                DeliveryResult::Delivered => continue,
-            };
-            cx.push_toast(ToastKind::Error, message);
+            if let Some((kind, message)) = delivery_notice(*platform, result) {
+                cx.push_toast(kind, message);
+            }
         }
         cx.notify();
+    }
+}
+
+fn delivery_notice(platform: PlatformId, result: &DeliveryResult) -> Option<(ToastKind, String)> {
+    let name = platform_display_name(platform);
+    match result {
+        DeliveryResult::Delivered => None,
+        DeliveryResult::NotDelivered(error) => Some((
+            ToastKind::Error,
+            tr!(
+                "chat_send_not_delivered",
+                platform = name,
+                error = error.clone()
+            ),
+        )),
+        DeliveryResult::Unconfirmed | DeliveryResult::NoResponse => Some((
+            ToastKind::Warn,
+            tr!("chat_send_unconfirmed", platform = name),
+        )),
     }
 }
 

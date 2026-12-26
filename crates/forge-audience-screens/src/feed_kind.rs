@@ -23,7 +23,7 @@ const SCRIPT_ACTIVITY_KINDS: [&str; 2] = [ScriptHttpCall::KIND, ScriptReloaded::
 pub(crate) enum FeedKind {
     ChatMessage,
     ChatSent(ChatSent),
-    ChatSendFailed,
+    ChatSendFailed(ChatSendFailed),
     WhisperSent(WhisperSent),
     SenderFallback,
     CommandMatched,
@@ -49,7 +49,7 @@ impl FeedKind {
         }
         match event.kind.as_str() {
             ChatSent::KIND => ChatSent::from_event(event).map(Self::ChatSent),
-            ChatSendFailed::KIND => ChatSendFailed::from_event(event).map(|_| Self::ChatSendFailed),
+            ChatSendFailed::KIND => ChatSendFailed::from_event(event).map(Self::ChatSendFailed),
             WhisperSent::KIND => WhisperSent::from_event(event).map(Self::WhisperSent),
             CommandMatched::KIND => CommandMatched::from_event(event).map(|_| Self::CommandMatched),
             ActionStarted::KIND => ActionStarted::from_event(event).map(Self::ActionStarted),
@@ -71,7 +71,7 @@ impl FeedKind {
             self,
             Self::ChatMessage
                 | Self::ChatSent(_)
-                | Self::ChatSendFailed
+                | Self::ChatSendFailed(_)
                 | Self::WhisperSent(_)
                 | Self::CommandMatched
                 | Self::SenderFallback

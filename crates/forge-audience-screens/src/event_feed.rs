@@ -19,7 +19,7 @@ use forge_components::{
 use std::sync::Arc;
 
 use forge_bus::{BusError, EventBus};
-use forge_events::{ActingSender, EventSeverity, EventSource};
+use forge_events::{ActingSender, EventSeverity, EventSource, FailedDelivery};
 use forge_registry::TriggerCategory;
 use forge_types::{EventId, PlatformId};
 use gpui::{
@@ -539,6 +539,7 @@ impl EventFeedView {
         match &item.feed_kind {
             Some(FeedKind::ChatSent(sent)) => Some(sent_tag(sent.sent_as.as_ref())),
             Some(FeedKind::WhisperSent(sent)) => Some(sent_tag(sent.sent_as.as_ref())),
+            Some(FeedKind::ChatSendFailed(failed)) => Some(send_failed_tag(failed.delivery)),
             Some(FeedKind::CommandMatched) => Some(tr!("event_feed_outcome_trigger").into()),
             Some(FeedKind::ActionStarted(_)) => item
                 .sub_action_count
@@ -979,6 +980,13 @@ fn result_color(item: &EventItem, palette: &ForgePalette) -> Rgba {
             | FeedKind::ChatMessage,
         ) => palette.success,
         _ => palette.text_muted,
+    }
+}
+
+fn send_failed_tag(delivery: FailedDelivery) -> gpui::SharedString {
+    match delivery {
+        FailedDelivery::NotDelivered => tr!("event_feed_outcome_not_sent").into(),
+        FailedDelivery::Unconfirmed => tr!("event_feed_outcome_unconfirmed").into(),
     }
 }
 

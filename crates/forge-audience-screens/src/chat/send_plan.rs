@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use forge_events::{
     ChatSendFailed, ChatSendRequest, ChatSent, Delivery, Event, EventSource, EventSubscription,
-    TypedEvent,
+    FailedDelivery, TypedEvent,
 };
 use forge_host::chat_limits;
 use forge_platform_core::SenderPreference;
@@ -142,8 +142,18 @@ impl SendPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DeliveryResult {
     Delivered,
-    Failed(String),
+    NotDelivered(String),
+    Unconfirmed,
     NoResponse,
+}
+
+impl DeliveryResult {
+    fn of_failure(failed: ChatSendFailed) -> Self {
+        match failed.delivery {
+            FailedDelivery::NotDelivered => Self::NotDelivered(failed.error),
+            FailedDelivery::Unconfirmed => Self::Unconfirmed,
+        }
+    }
 }
 
 fn delivery_response(event: &Event, requests: &[EventId]) -> Option<(PlatformId, DeliveryResult)> {
@@ -160,7 +170,7 @@ fn delivery_response(event: &Event, requests: &[EventId]) -> Option<(PlatformId,
     let failed = ChatSendFailed::from_event(event)?;
     Some((
         PlatformId::from_canonical(&failed.channel)?,
-        DeliveryResult::Failed(failed.error),
+        DeliveryResult::of_failure(failed),
     ))
 }
 

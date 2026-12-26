@@ -129,8 +129,8 @@ chat_no_filter_matches = Жодне повідомлення не відпові
 chat_send_placeholder_connected = Надіслати в чат...
 chat_send_placeholder_to = Надіслати в чат {$platform}...
 chat_send_placeholder_offline = Жодна чат-платформа не підключена
-chat_send_failed = Не вдалося надіслати в { $platform }: { $error }
-chat_send_no_response = { $platform } не підтвердив повідомлення
+chat_send_not_delivered = Не надіслано в { $platform }: { $error }
+chat_send_unconfirmed = { $platform } не підтвердив повідомлення - можливо, його надіслано, перевір чат перед повторним надсиланням
 chat_send_no_platform_enabled = Жодна чат-платформа не увімкнена
 chat_send_no_platform_connected = Жодна увімкнена чат-платформа не підключена
 chat_send_too_long = Повідомлення задовге: { $count } з { $limit } символів
@@ -289,6 +289,8 @@ event_feed_outcome_actions = { $count ->
 }
 event_feed_outcome_no_match = немає збігу
 event_feed_outcome_sent = надіслано
+event_feed_outcome_not_sent = не надіслано
+event_feed_outcome_unconfirmed = можливо, надіслано
 event_feed_duration_ms = { $ms } мс
 
 ## Widget - event inspector

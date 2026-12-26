@@ -270,6 +270,7 @@ impl EventLog {
             Some(FeedKind::TimerTick(tick)) => {
                 resolve_message(&timer_every_message(tick.interval_minutes)).primary
             }
+            Some(FeedKind::ChatSendFailed(failed)) => failed.error.clone(),
             Some(FeedKind::ActionStarted(started)) => started.action_name.clone(),
             Some(FeedKind::ActionDone(done)) => serde_json::to_value(done.outcome)
                 .ok()

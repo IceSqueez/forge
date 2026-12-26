@@ -121,8 +121,8 @@ chat_no_filter_matches = No messages match these filters.
 chat_send_placeholder_connected = Send to chat...
 chat_send_placeholder_to = Send to {$platform} chat...
 chat_send_placeholder_offline = No chat platform connected
-chat_send_failed = Send to { $platform } failed: { $error }
-chat_send_no_response = { $platform } did not confirm the message
+chat_send_not_delivered = Not sent to { $platform }: { $error }
+chat_send_unconfirmed = { $platform } did not confirm the message - it may have been sent, check chat before resending
 chat_send_no_platform_enabled = No chat platform is enabled
 chat_send_no_platform_connected = No enabled chat platform is connected
 chat_send_too_long = Message is too long: { $count } of { $limit } characters
@@ -269,6 +269,8 @@ event_feed_outcome_actions = { $count ->
 }
 event_feed_outcome_no_match = no match
 event_feed_outcome_sent = sent
+event_feed_outcome_not_sent = not sent
+event_feed_outcome_unconfirmed = may have been sent
 event_feed_duration_ms = { $ms }ms
 
 ## Widget - event inspector

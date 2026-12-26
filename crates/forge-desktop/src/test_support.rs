@@ -1,4 +1,3 @@
-mod actions_screen;
 mod setup_transfer;
 
 use std::sync::Arc;
@@ -8,35 +7,33 @@ use forge_registry::TriggerRegistry;
 use forge_storage::DataProvider;
 use forge_types::{ActionId, EventId};
 
-pub(crate) use actions_screen::{ActionsRepos, actions_deps, actions_screen};
 pub(crate) use forge_audio_screens::test_support::alias_shape;
 pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
 pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
     NeutralOverlaySamples, NoOverlayPages, ReadFault, RecordingSink, SETTINGS_READ_FAILED,
     SETTINGS_WRITE_FAILED, SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend,
-    alive_tasks, default_twitch_bot, every_registry_entry, held_queue_scheduler, idle_supervisor,
-    overlay_definition, overlay_named, paused_runtime, pump, pump_until, runtime,
-    sandboxed_provider, spawn_speak_queue, stopped_handle, stub_action_engine, stub_catalog,
-    test_backend, test_backend_with_actions_and_triggers, test_backend_with_media,
-    wait_until_worker_drains_to, within_hang_guard, worker_runtime, writes_to,
+    alive_tasks, default_twitch_bot, held_queue_scheduler, idle_supervisor, overlay_definition,
+    overlay_named, paused_runtime, pump, pump_until, runtime, sandboxed_provider,
+    spawn_speak_queue, stopped_handle, stub_action_engine, stub_catalog, test_backend,
+    test_backend_with_actions_and_triggers, wait_until_worker_drains_to, within_hang_guard,
+    worker_runtime, writes_to,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
 pub(crate) use forge_integration_presence::test_support::{
-    FakeCollections, hub_crumb_targets, lifecycle_switch, owned_reward, switch_lifecycle,
+    FakeCollections, hub_crumb_targets, owned_reward, switch_lifecycle,
 };
 pub(crate) use forge_registry::{
     Declares, StubTrigger, owned_sub_actions, owned_triggers, trigger_registry,
 };
 pub(crate) use forge_storage::test_support::{
-    MemoryScripts, link, seed_action, seed_trigger, stored_clip, trigger_of,
+    link, seed_action, seed_trigger, stored_clip, trigger_of,
 };
 pub(crate) use forge_test_support::{action_running, toggled_step};
 pub(crate) use forge_ui_base::test_support::{
-    ClickArea, FORMAT_ISOLATES, blank_window, click_grid, click_outside_the_list, click_selector,
-    error_toasts, install_presentation, nav_log, open_under_root, press_undo, quiet_bus,
-    settle_focus, settle_paused_runtime_work, settle_runtime_work, settle_until,
-    settle_until_tasks_drain_to,
+    ClickArea, FORMAT_ISOLATES, click_grid, click_outside_the_list, click_selector, error_toasts,
+    install_presentation, nav_log, open_under_root, quiet_bus, settle_focus,
+    settle_paused_runtime_work, settle_runtime_work, settle_until, settle_until_tasks_drain_to,
 };
 
 pub(crate) fn shown_in_english<F>(failure: F) -> String

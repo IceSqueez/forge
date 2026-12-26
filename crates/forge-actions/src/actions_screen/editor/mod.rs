@@ -449,3 +449,80 @@ fn step_icon_btn(
         .on_click(handler)
         .into_any_element()
 }
+
+#[cfg(test)]
+pub(in crate::actions_screen) mod tests {
+    use forge_components::ThemeId;
+    use forge_storage::MockGlobalsRepo;
+    use forge_storage::MockQueueRepo;
+    use forge_storage::MockScriptRepo;
+    use forge_storage::MockSoundboardClipsRepo;
+    use forge_storage::QueueRepo;
+    use forge_storage::{
+        DataProvider, MockMediaRepo, MockTriggerInstanceRepo, SoundboardClipsRepo, StoredClip,
+    };
+
+    use super::*;
+    use crate::test_support::{
+        ActionsRepos, actions_deps, actions_screen, test_backend_with_media,
+    };
+    use forge_components::Presentation;
+
+    pub(in crate::actions_screen) fn screen_parts(
+        cx: &mut gpui::TestAppContext,
+        screen: &Entity<ScreenActionsView>,
+    ) -> (Entity<ActionEditor>, Entity<ActionTree>) {
+        screen.read_with(cx, |screen, _| (screen.editor.clone(), screen.tree.clone()))
+    }
+
+    pub(in crate::actions_screen) fn view_with(
+        cx: &mut gpui::TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        clips: Vec<StoredClip>,
+        media: MockMediaRepo,
+        sub_actions: SubActionRegistry,
+        action_repo: Arc<dyn ActionRepo>,
+    ) -> Entity<ScreenActionsView> {
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+        });
+        let mut queues = MockQueueRepo::new();
+        queues.expect_list().returning(|| Ok(Vec::new()));
+        let queue_repo: Arc<dyn QueueRepo> = Arc::new(queues);
+        let mut triggers = MockTriggerInstanceRepo::new();
+        triggers.expect_list_all().returning(|| Ok(Vec::new()));
+        triggers
+            .expect_list_for_action()
+            .returning(|_| Ok(Vec::new()));
+        triggers
+            .expect_instances_by_action()
+            .returning(|| Ok(Default::default()));
+        triggers
+            .expect_actions_by_instance()
+            .returning(|| Ok(Default::default()));
+        let trigger_repo: Arc<dyn TriggerInstanceRepo> = Arc::new(triggers);
+        let mut scripts = MockScriptRepo::new();
+        scripts.expect_list().returning(|| Ok(Vec::new()));
+        let mut globals = MockGlobalsRepo::new();
+        globals.expect_list().returning(|| Ok(Vec::new()));
+        let mut clip_repo = MockSoundboardClipsRepo::new();
+        clip_repo.expect_list().returning(move || Ok(clips.clone()));
+        let clip_repo: Arc<dyn SoundboardClipsRepo> = Arc::new(clip_repo);
+        let (backend, _writes) = test_backend_with_media(Arc::new(media));
+        let deps = actions_deps(
+            rt,
+            ActionsRepos {
+                actions: action_repo,
+                queues: queue_repo,
+                triggers: trigger_repo,
+                scripts: Arc::new(scripts),
+                clips: clip_repo,
+                media: backend.media_repo(),
+                globals: Arc::new(globals),
+                sub_actions,
+                trigger_kinds: TriggerRegistry::new(),
+            },
+        );
+        cx.update(|cx| cx.new(|cx| actions_screen(deps, backend.settings_repo(), cx)))
+    }
+}

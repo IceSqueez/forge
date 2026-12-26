@@ -307,3 +307,40 @@ fn an_installed_vtube_client_fills_the_picker_and_letting_go_empties_it_but_keep
         );
     }
 }
+
+fn integration_sub_actions() -> forge_registry::SubActionRegistry {
+    let mut reg = forge_registry::SubActionRegistry::new();
+    forge_obs::register_obs_sub_actions(&mut reg, forge_obs::SwitchableObsSink::new()).unwrap();
+    forge_vtube::register_vtube_sub_actions(&mut reg, forge_vtube::SwitchableVTubeSink::new())
+        .unwrap();
+    reg
+}
+
+fn dynamic_select_keys(field: &FormField, out: &mut Vec<(String, &'static str)>, id: &str) {
+    match field {
+        FormField::DynamicSelect { options_key, .. } => out.push((id.to_owned(), options_key)),
+        FormField::Optional { inner, .. } => dynamic_select_keys(inner, out, id),
+        _ => {}
+    }
+}
+
+#[test]
+fn every_obs_and_vtube_sub_action_picker_reaches_the_integration_resolver() {
+    let reg = integration_sub_actions();
+    let mut declared = Vec::new();
+    for runner in reg.all() {
+        for field in runner.config_fields() {
+            dynamic_select_keys(&field, &mut declared, runner.id());
+        }
+    }
+
+    assert!(!declared.is_empty());
+    let internal_or_unserved: Vec<&(String, &str)> = declared
+        .iter()
+        .filter(|(_, key)| {
+            !key.starts_with("forge.") && !forge_form_kit::names_integration_data(key)
+        })
+        .filter(|(_, key)| forge_registry::InternalNamespace::from_options_key(key).is_none())
+        .collect();
+    assert_eq!(internal_or_unserved, Vec::<&(String, &str)>::new());
+}

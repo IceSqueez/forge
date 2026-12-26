@@ -479,3 +479,101 @@ impl ActionEditor {
             .children(health_dot)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::Language;
+
+    use super::*;
+    use crate::test_support::install_language;
+
+    const NAME: &str = "NAME-7";
+    const PATTERN: &str = "PATTERN-7";
+    const REASON: &str = "REASON-7";
+    const REASON_LETTER: &str = "Q-7";
+
+    fn date_reason() -> forge_types::MessageRef {
+        forge_types::MessageRef::new(forge_types::MessageCode::from_static(
+            "condition",
+            "date_pattern_unsupported_letter",
+        ))
+        .with_arg("letter", forge_types::VerbatimText::new(REASON_LETTER))
+        .with_arg("position", 3_usize)
+    }
+
+    #[test]
+    fn date_findings_render_their_arguments_in_both_locales() {
+        for lang in [Language::En, Language::Uk] {
+            install_language(lang);
+            for (finding, carried) in [
+                (
+                    Finding::DateFormatOnNonDatetime(NAME.to_owned()),
+                    vec![NAME],
+                ),
+                (
+                    Finding::InvalidDatePattern {
+                        name: NAME.to_owned(),
+                        pattern: PATTERN.to_owned(),
+                        reason: date_reason(),
+                    },
+                    vec![NAME, PATTERN, REASON_LETTER],
+                ),
+                (
+                    Finding::InvalidStepConfig(forge_registry::ConfigProblem::whole(
+                        forge_registry::ConfigReason::Coded(
+                            forge_types::MessageRef::new(forge_types::MessageCode::from_static(
+                                "config", "not_json",
+                            ))
+                            .with_detail(forge_types::UpstreamDetail::from_redacted(REASON)),
+                        ),
+                    )),
+                    vec![REASON],
+                ),
+            ] {
+                let rendered = analyzer_finding_message(&finding, "test.step", &[]);
+                for marker in carried {
+                    assert!(
+                        rendered.contains(marker),
+                        "{lang:?} {finding:?} dropped {marker}: {rendered}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_invalid_step_config_line_names_the_field_by_its_form_label() {
+        install_language(Language::En);
+        let fields = [FormField::Text {
+            key: "scene",
+            label: "Target scene",
+            placeholder: "",
+        }];
+        let finding = Finding::InvalidStepConfig(forge_registry::ConfigProblem::field(
+            "scene",
+            forge_registry::ConfigReason::Required,
+        ));
+
+        let rendered = analyzer_finding_message(&finding, "test.step", &fields);
+
+        assert!(rendered.contains("Target scene"), "{rendered}");
+    }
+
+    #[test]
+    fn an_unreadable_nested_step_line_counts_its_position_from_one_in_both_locales() {
+        for lang in [Language::En, Language::Uk] {
+            install_language(lang);
+            let finding = Finding::UndecodableStep {
+                position: 41,
+                reason: forge_registry::UndecodableReason::NotAnObject,
+            };
+
+            let rendered = analyzer_finding_message(&finding, "test.step", &[]);
+
+            assert!(
+                rendered.contains("42") && !rendered.contains("41"),
+                "{lang:?}: {rendered}"
+            );
+        }
+    }
+}

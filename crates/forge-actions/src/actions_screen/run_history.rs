@@ -72,3 +72,40 @@ impl ScreenActionsView {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::actions_screen::editor::integration_gating::tests::{Rig, detail, obs};
+    use crate::test_support::{nav_log, toggled_step};
+    use forge_integration_lifecycle::LifecycleState;
+    use forge_run_kit::test_support::open_integration;
+
+    #[gpui::test]
+    fn opening_an_integration_from_run_history_closes_the_modal_and_navigates_there(
+        cx: &mut TestAppContext,
+    ) {
+        let open = detail(vec![toggled_step("obs.scene.set", true)]);
+        let action_id = open.action.id;
+        let rig = Rig::open(cx, LifecycleState::Disabled, Some(open));
+        let log = cx.update(|cx| nav_log(&rig.host, cx));
+        let tree = rig.host.read_with(cx, |host, _| host.tree.clone());
+        tree.update(cx, |tree, _| tree.set_selected(Some(action_id)));
+        let modal = rig.host.update(cx, |view, cx| {
+            view.open_history_modal(cx);
+            view.modals.history.as_ref().map(|host| host.view.clone())
+        });
+        let modal = modal.expect("the history modal opens for the selected action");
+
+        modal.update(cx, |modal, cx| open_integration(modal, obs(), cx));
+
+        let still_open = rig
+            .host
+            .read_with(cx, |view, _| view.modals.history.is_some());
+        let screens = log.read_with(cx, |log, _| log.screens());
+        assert!(!still_open, "the history modal stayed open");
+        assert_eq!(screens, vec![Screen::BuiltinDetail(obs())]);
+    }
+}

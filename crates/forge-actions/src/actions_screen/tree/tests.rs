@@ -543,7 +543,7 @@ fn the_delete_note_reflects_whether_pending_scheduled_runs_are_known(
             "Також буде скасовано всі її заплановані запуски, що очікують.",
         ),
     ] {
-        crate::app::i18n::install_language(language);
+        crate::test_support::install_language(language);
         let note =
             |with_repo: bool, count: Option<(ActionId, u64)>, cx: &mut gpui::TestAppContext| {
                 fixture.view.update(cx, |view, _| {
@@ -1116,7 +1116,7 @@ fn record_enabled_writes(
 fn enable_all_and_disable_all_write_only_the_marked_rows_that_change(
     cx: &mut gpui::TestAppContext,
 ) {
-    use crate::automation::actions_screen::editor::action_writes::tests::Screen;
+    use crate::actions_screen::editor::action_writes::tests::Screen;
 
     for enable in [true, false] {
         let screen = Screen::open(cx);
@@ -1158,7 +1158,7 @@ fn undo_toasts(cx: &mut gpui::TestAppContext) -> Vec<String> {
 
 fn delete_both_marked(
     cx: &mut gpui::TestAppContext,
-    screen: &crate::automation::actions_screen::editor::action_writes::tests::Screen,
+    screen: &crate::actions_screen::editor::action_writes::tests::Screen,
 ) {
     let bravo = screen.bravo;
     screen.tree.update(cx, |view, cx| {
@@ -1172,7 +1172,7 @@ fn delete_both_marked(
 fn a_bulk_delete_raises_one_undo_toast_only_after_the_last_archive_lands(
     cx: &mut gpui::TestAppContext,
 ) {
-    use crate::automation::actions_screen::editor::action_writes::tests::Screen;
+    use crate::actions_screen::editor::action_writes::tests::Screen;
 
     let screen = Screen::open(cx);
     let release = screen.hold_next_list();
@@ -1194,7 +1194,7 @@ fn a_bulk_delete_raises_one_undo_toast_only_after_the_last_archive_lands(
 
 #[gpui::test]
 fn undo_after_a_bulk_delete_lists_every_deleted_action_again(cx: &mut gpui::TestAppContext) {
-    use crate::automation::actions_screen::editor::action_writes::tests::Screen;
+    use crate::actions_screen::editor::action_writes::tests::Screen;
 
     let screen = Screen::open(cx);
     let (alpha, bravo) = (screen.alpha, screen.bravo);

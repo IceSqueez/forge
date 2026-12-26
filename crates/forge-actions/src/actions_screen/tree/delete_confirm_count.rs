@@ -33,3 +33,51 @@ impl ActionTree {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::Language;
+
+    use crate::test_support::install_language;
+
+    fn scheduled_runs_sentence(language: Language, count: i64) -> String {
+        install_language(language);
+        forge_components::tr!("actions_delete_scheduled_runs", count = count)
+            .replace(crate::test_support::FORMAT_ISOLATES, "")
+    }
+
+    #[test]
+    fn the_scheduled_runs_sentence_picks_the_plural_form_for_the_count() {
+        let one = "Також буде скасовано {n} її запланований запуск.";
+        let few = "Також буде скасовано {n} її заплановані запуски.";
+        let many = "Також буде скасовано {n} її запланованих запусків.";
+        for (language, count, form) in [
+            (Language::Uk, 1, one),
+            (Language::Uk, 21, one),
+            (Language::Uk, 2, few),
+            (Language::Uk, 4, few),
+            (Language::Uk, 22, few),
+            (Language::Uk, 5, many),
+            (Language::Uk, 11, many),
+            (Language::Uk, 12, many),
+            (Language::Uk, 14, many),
+            (Language::Uk, 25, many),
+            (
+                Language::En,
+                1,
+                "Its {n} pending scheduled run will be cancelled too.",
+            ),
+            (
+                Language::En,
+                2,
+                "Its {n} pending scheduled runs will be cancelled too.",
+            ),
+        ] {
+            assert_eq!(
+                scheduled_runs_sentence(language, count),
+                form.replace("{n}", &count.to_string()),
+                "{language:?} {count}"
+            );
+        }
+    }
+}

@@ -63,3 +63,84 @@ impl ActionEditor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use forge_platform_core::{CollectionItem, CollectionOutcome};
+    use forge_storage::MockMediaRepo;
+    use gpui::Entity;
+
+    use crate::actions_screen::editor::ActionEditor;
+    use crate::actions_screen::editor::tests::{screen_parts, view_with};
+    use crate::test_support::{FakeCollections, StubActions, owned_reward, pump_until, runtime};
+
+    use forge_registry::SubActionRegistry;
+
+    const REWARD_OPTIONS: &str = "collections.twitch.rewards";
+
+    fn listing_of(title: &str) -> CollectionOutcome<Vec<CollectionItem>> {
+        Ok(vec![owned_reward(title, title)])
+    }
+
+    fn offered_titles(
+        view: &Entity<ActionEditor>,
+        cx: &mut gpui::TestAppContext,
+    ) -> Option<Vec<String>> {
+        view.read_with(cx, |view, _| {
+            view.choices
+                .integration_options
+                .get(REWARD_OPTIONS)
+                .map(|choices| {
+                    choices
+                        .iter()
+                        .map(|option| option.label.clone())
+                        .collect::<Vec<_>>()
+                })
+        })
+    }
+
+    #[gpui::test]
+    fn a_reload_that_finishes_after_a_newer_one_does_not_replace_its_options(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rt = runtime();
+        let fake = FakeCollections::listing(Ok(Vec::new()));
+        let older = fake.hold_next_listing(listing_of("before the rename"));
+        let newer = fake.hold_next_listing(listing_of("after the rename"));
+        let mut media = MockMediaRepo::new();
+        media.expect_blob_of().returning(|_| Ok(None));
+        let host = view_with(
+            cx,
+            &rt,
+            Vec::new(),
+            media,
+            SubActionRegistry::new(),
+            Arc::new(StubActions),
+        );
+        let view = screen_parts(cx, &host).0;
+        let builtins = fake.installed_as("twitch");
+        view.update(cx, |view, cx| {
+            view.choices.builtins = builtins;
+            view.choices.option_keys = vec![REWARD_OPTIONS.to_owned()];
+            view.reload_option_choices(cx);
+            view.reload_option_choices(cx);
+        });
+        pump_until(&rt, || fake.list_calls() == 2);
+
+        newer.send(()).expect("the newer listing is waiting");
+        pump_until(&rt, || {
+            cx.run_until_parked();
+            offered_titles(&view, cx).is_some()
+        });
+        older.send(()).expect("the older listing is waiting");
+        pump_until(&rt, || fake.released_listings() == 2);
+        cx.run_until_parked();
+
+        assert_eq!(
+            offered_titles(&view, cx),
+            Some(vec!["after the rename".to_owned()])
+        );
+    }
+}

@@ -128,3 +128,141 @@ pub(super) fn variable_text(s: &str, palette: &ForgePalette, cx: &App) -> AnyEle
         .child(StyledText::new(SharedString::from(text)).with_highlights(highlights))
         .into_any_element()
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::Language;
+
+    use super::*;
+
+    const CLIP_OPTIONS: &str = "clips";
+    const AIRHORN_ID: &str = "01JAAAAAAAAAAAAAAAAAAAAAAA";
+    const BELL_ID: &str = "01JBBBBBBBBBBBBBBBBBBBBBBB";
+    const DANGLING_ID: &str = "01JZZZZZZZZZZZZZZZZZZZZZZZ";
+    const MISSING_LABEL: &str = "Not found";
+
+    fn clip_options(clips: &[(&str, &str)]) -> HashMap<String, Vec<ChoiceOption>> {
+        HashMap::from([(
+            CLIP_OPTIONS.to_owned(),
+            clips
+                .iter()
+                .map(|(id, name)| ChoiceOption::new(*id, *name))
+                .collect(),
+        )])
+    }
+
+    fn card_detail(clip_id: &str, options: &HashMap<String, Vec<ChoiceOption>>) -> String {
+        shown_card_detail(
+            StepCardDetail::OptionLabel {
+                options_key: CLIP_OPTIONS,
+                value: clip_id.to_owned(),
+            },
+            options,
+        )
+    }
+
+    #[test]
+    fn an_option_label_detail_resolves_the_value_against_the_loaded_options() {
+        crate::test_support::install_language(Language::En);
+        let options = clip_options(&[(AIRHORN_ID, "Airhorn"), (BELL_ID, "Bell - file missing")]);
+
+        for (clip_id, expected) in [
+            (AIRHORN_ID, "Airhorn"),
+            (BELL_ID, "Bell - file missing"),
+            (DANGLING_ID, MISSING_LABEL),
+            ("", ""),
+            ("%clip%", "%clip%"),
+            ("prefix %x%", "prefix %x%"),
+        ] {
+            assert_eq!(card_detail(clip_id, &options), expected, "{clip_id:?}");
+        }
+    }
+
+    #[test]
+    fn an_option_label_detail_stays_blank_until_the_options_load() {
+        crate::test_support::install_language(Language::En);
+
+        assert_eq!(card_detail(AIRHORN_ID, &HashMap::new()), "");
+    }
+
+    #[test]
+    fn an_option_label_detail_flags_a_value_when_the_list_is_empty() {
+        crate::test_support::install_language(Language::En);
+
+        assert_eq!(card_detail(AIRHORN_ID, &clip_options(&[])), MISSING_LABEL);
+    }
+
+    #[test]
+    fn variable_segments_split_text_plain_references_and_formatted_references() {
+        use VariableSegment::{FormattedVariable, Text, Variable};
+
+        for (template, expected) in [
+            ("", vec![]),
+            ("a %x% b", vec![Text("a "), Variable("%x%"), Text(" b")]),
+            (
+                "%at:HH:mm%",
+                vec![FormattedVariable {
+                    name: "at",
+                    pattern: "HH:mm",
+                }],
+            ),
+            (
+                "%at:%",
+                vec![FormattedVariable {
+                    name: "at",
+                    pattern: "",
+                }],
+            ),
+            (
+                "%bad name:HH%",
+                vec![Text("%"), Text("bad name:HH"), Text("%")],
+            ),
+            ("100%", vec![Text("100"), Text("%")]),
+            ("50% off", vec![Text("50"), Text("% off")]),
+            ("%a%%b%", vec![Variable("%a%"), Variable("%b%")]),
+            (
+                "%user% at %at:d MMMM%!",
+                vec![
+                    Variable("%user%"),
+                    Text(" at "),
+                    FormattedVariable {
+                        name: "at",
+                        pattern: "d MMMM",
+                    },
+                    Text("!"),
+                ],
+            ),
+        ] {
+            assert_eq!(variable_segments(template), expected, "{template:?}");
+        }
+    }
+
+    #[test]
+    fn push_highlighted_ranges_are_byte_offsets_that_land_on_char_boundaries() {
+        let warning = gpui::rgb(0x00ff_aa00);
+        let datetime = gpui::rgb(0x0000_aaff);
+        let mut text = "Привіт 👋 ".to_owned();
+        let mut highlights = Vec::new();
+
+        push_highlighted(&mut text, &mut highlights, "%час", warning);
+        push_highlighted(&mut text, &mut highlights, ":HH:mm", datetime);
+        push_highlighted(&mut text, &mut highlights, "%", warning);
+
+        assert_eq!(text, "Привіт 👋 %час:HH:mm%");
+        let ranges: Vec<Range<usize>> = highlights.iter().map(|(range, _)| range.clone()).collect();
+        assert_eq!(ranges, vec![18..25, 25..31, 31..32]);
+        for range in &ranges {
+            assert!(text.is_char_boundary(range.start) && text.is_char_boundary(range.end));
+        }
+        assert_eq!(&text[ranges[0].clone()], "%час");
+        let colors: Vec<Option<Hsla>> = highlights.iter().map(|(_, style)| style.color).collect();
+        assert_eq!(
+            colors,
+            vec![
+                Some(Hsla::from(warning)),
+                Some(Hsla::from(datetime)),
+                Some(Hsla::from(warning)),
+            ]
+        );
+    }
+}

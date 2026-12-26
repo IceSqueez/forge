@@ -118,3 +118,269 @@ impl ActionEditor {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+pub(in crate::actions_screen) mod tests {
+    use forge_components::ThemeId;
+    use forge_storage::MockQueueRepo;
+    use forge_storage::MockSoundboardClipsRepo;
+    use forge_storage::MockTriggerInstanceRepo;
+    use forge_storage::QueueRepo;
+    use forge_storage::{DataProvider, SoundboardClipsRepo};
+
+    use super::*;
+    use crate::test_support::{
+        ActionsRepos, StubActions, action_running, actions_deps, actions_screen, lifecycle_switch,
+        owned_sub_actions, owned_triggers, runtime, switch_lifecycle, test_backend, toggled_step,
+    };
+    use forge_components::Presentation;
+    use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
+
+    const OBS_SCENE: &str = "obs.scene.set";
+    const OBS_SCENE_CHANGED: &str = "obs.scene.changed";
+    const CORE_LOG: &str = "core.log";
+
+    pub(in crate::actions_screen) fn obs() -> IntegrationId {
+        IntegrationId::new("obs")
+    }
+
+    fn obs_in(state: LifecycleState) -> LifecycleStates {
+        LifecycleStates::from([(obs(), state)])
+    }
+
+    pub(in crate::actions_screen) fn detail(steps: Vec<SubActionStep>) -> ActionDetail {
+        ActionDetail {
+            action: action_running("Scene", steps),
+            trigger_instances: Vec::new(),
+            sub_action_avg_ms: Vec::new(),
+            last_step_outcomes: Vec::new(),
+        }
+    }
+
+    pub(in crate::actions_screen) struct Rig {
+        pub(in crate::actions_screen) view: Entity<ActionEditor>,
+        pub(in crate::actions_screen) host: Entity<ScreenActionsView>,
+        lifecycle: Entity<forge_integration_presence::IntegrationLifecycle>,
+        _rt: tokio::runtime::Runtime,
+    }
+
+    impl Rig {
+        pub(in crate::actions_screen) fn open(
+            cx: &mut gpui::TestAppContext,
+            initial: LifecycleState,
+            open: Option<ActionDetail>,
+        ) -> Self {
+            cx.update(|cx| {
+                cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            });
+            let rt = runtime();
+            let (lifecycle, switch) = lifecycle_switch(cx, &rt, obs_in(initial));
+            let action_repo: Arc<dyn ActionRepo> = Arc::new(StubActions);
+            let queue_repo: Arc<dyn QueueRepo> = Arc::new(MockQueueRepo::new());
+            let trigger_repo: Arc<dyn TriggerInstanceRepo> =
+                Arc::new(MockTriggerInstanceRepo::new());
+            let clips: Arc<dyn SoundboardClipsRepo> = Arc::new(MockSoundboardClipsRepo::new());
+            let (backend, _writes) = test_backend();
+            let deps = actions_deps(
+                &rt,
+                ActionsRepos {
+                    actions: action_repo,
+                    queues: queue_repo,
+                    triggers: trigger_repo,
+                    scripts: backend.script_repo(),
+                    clips,
+                    media: backend.media_repo(),
+                    globals: backend.globals_repo(),
+                    sub_actions: owned_sub_actions(&[(OBS_SCENE, "obs")]),
+                    trigger_kinds: owned_triggers(&[(OBS_SCENE_CHANGED, "obs")]),
+                },
+            );
+            let host = cx.update(|cx| {
+                cx.new(|cx| {
+                    let view = actions_screen(deps, backend.settings_repo(), cx);
+                    view.editor.update(cx, |editor, _| editor.detail = open);
+                    view.with_integration_switch(switch, cx)
+                })
+            });
+            let view = host.read_with(cx, |host, _| host.editor.clone());
+            Self {
+                view,
+                host,
+                lifecycle,
+                _rt: rt,
+            }
+        }
+
+        fn flagged(&self, cx: &mut gpui::TestAppContext) -> Vec<Option<IntegrationId>> {
+            self.view.read_with(cx, |view, _| {
+                view.step_health
+                    .iter()
+                    .map(|health| health.disabled_integration().cloned())
+                    .collect()
+            })
+        }
+
+        fn flagged_failed(&self, cx: &mut gpui::TestAppContext) -> Vec<Option<IntegrationId>> {
+            self.view.read_with(cx, |view, _| {
+                view.step_health
+                    .iter()
+                    .map(|health| health.failed_integration().cloned())
+                    .collect()
+            })
+        }
+    }
+
+    #[gpui::test]
+    fn attaching_the_switch_flags_an_open_action_at_once(cx: &mut gpui::TestAppContext) {
+        let rig = Rig::open(
+            cx,
+            LifecycleState::Disabled,
+            Some(detail(vec![
+                toggled_step(CORE_LOG, true),
+                toggled_step(OBS_SCENE, true),
+            ])),
+        );
+
+        assert_eq!(rig.flagged(cx), vec![None, Some(obs())]);
+    }
+
+    #[gpui::test]
+    fn step_health_follows_the_integration_switching_off_and_back_on(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = Rig::open(
+            cx,
+            LifecycleState::Running,
+            Some(detail(vec![toggled_step(OBS_SCENE, true)])),
+        );
+
+        let before = rig.flagged(cx);
+        switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Stopping));
+        let off = rig.flagged(cx);
+        switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Running));
+        let back_on = rig.flagged(cx);
+
+        assert_eq!(
+            (before, off, back_on),
+            (vec![None], vec![Some(obs())], vec![None])
+        );
+    }
+
+    #[gpui::test]
+    fn only_an_enabled_step_owned_by_a_switched_off_integration_gets_the_inline_notice(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = Rig::open(cx, LifecycleState::Disabled, None);
+
+        let owners = rig.view.read_with(cx, |view, _| {
+            [
+                toggled_step(OBS_SCENE, true),
+                toggled_step(OBS_SCENE, false),
+                toggled_step(CORE_LOG, true),
+            ]
+            .iter()
+            .map(|step| view.switched_off_step_owner(step))
+            .collect::<Vec<_>>()
+        });
+
+        assert_eq!(owners, vec![Some(obs()), None, None]);
+    }
+
+    #[gpui::test]
+    fn a_linked_trigger_owned_by_a_switched_off_integration_is_marked(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = Rig::open(cx, LifecycleState::Disabled, None);
+
+        let owners = rig.view.read_with(cx, |view, _| {
+            [OBS_SCENE_CHANGED, "core.timer"].map(|kind| view.switched_off_trigger_owner(kind))
+        });
+
+        assert_eq!(owners, [Some(obs()), None]);
+    }
+
+    fn failed() -> LifecycleState {
+        LifecycleState::Failed(crate::test_support::start_failure("token revoked"))
+    }
+
+    #[gpui::test]
+    fn the_closed_gate_of_a_step_follows_its_owner_lifecycle(cx: &mut gpui::TestAppContext) {
+        for (state, probe, expected, case) in [
+            (
+                LifecycleState::Disabled,
+                toggled_step(OBS_SCENE, true),
+                Some(ClosedGate::SwitchedOff(obs())),
+                "a switched-off owner",
+            ),
+            (
+                failed(),
+                toggled_step(OBS_SCENE, true),
+                Some(ClosedGate::Failed(obs())),
+                "a failed owner",
+            ),
+            (
+                failed(),
+                toggled_step(OBS_SCENE, false),
+                None,
+                "a disabled step of a failed owner",
+            ),
+            (
+                failed(),
+                toggled_step(CORE_LOG, true),
+                None,
+                "an ownerless step",
+            ),
+            (
+                LifecycleState::Running,
+                toggled_step(OBS_SCENE, true),
+                None,
+                "a running owner",
+            ),
+        ] {
+            let rig = Rig::open(cx, state, None);
+
+            let gate = rig
+                .view
+                .read_with(cx, |view, _| view.closed_step_gate(&probe));
+
+            assert_eq!(gate, expected, "{case}");
+        }
+    }
+
+    #[gpui::test]
+    fn step_health_follows_the_integration_failing_and_recovering(cx: &mut gpui::TestAppContext) {
+        let rig = Rig::open(
+            cx,
+            LifecycleState::Running,
+            Some(detail(vec![
+                toggled_step(CORE_LOG, true),
+                toggled_step(OBS_SCENE, true),
+            ])),
+        );
+
+        let before = rig.flagged_failed(cx);
+        switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
+        let failing = rig.flagged_failed(cx);
+        switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Running));
+        let recovered = rig.flagged_failed(cx);
+
+        assert_eq!(
+            (before, failing, recovered),
+            (vec![None, None], vec![None, Some(obs())], vec![None, None])
+        );
+    }
+
+    #[gpui::test]
+    fn the_closed_gate_follows_the_integration_failing_after_the_screen_opened(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = Rig::open(cx, LifecycleState::Running, None);
+
+        switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
+        let gate = rig.view.read_with(cx, |view, _| {
+            view.closed_step_gate(&toggled_step(OBS_SCENE, true))
+        });
+
+        assert_eq!(gate, Some(ClosedGate::Failed(obs())));
+    }
+}

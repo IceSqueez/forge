@@ -11,8 +11,9 @@ use forge_storage::{
 };
 use gpui::Context;
 
-use super::{NullEventLogRepo, StubHistory, StubOverlays, stub_action_engine};
-use crate::automation::actions_screen::{ActionsDeps, ScreenActionsView};
+use crate::actions_screen::{ActionsDeps, ScreenActionsView};
+use forge_bus::NullEventLogRepo;
+use forge_host::test_support::{StubHistory, StubOverlays, stub_action_engine};
 
 pub(crate) struct ActionsRepos {
     pub(crate) actions: Arc<dyn ActionRepo>,

@@ -67,6 +67,7 @@ mod core_users_increment_var;
 mod core_users_set_var;
 mod core_users_shared;
 mod egress;
+mod error;
 mod event_payload;
 mod file_sandbox;
 mod global_mutation;
@@ -130,10 +131,11 @@ pub use core_users_set_var::CoreUsersSetVarRunner;
 pub use script_run_inline::ScriptRunInlineRunner;
 pub use server_broadcast::ServerBroadcastRunner;
 
+pub use error::StepsError;
 pub use global_mutation::RuntimeScriptGlobals;
 pub use registration::{
     CoreSubActionDeps, register_core_sub_actions, register_scheduled_run_sub_actions,
 };
-pub use script_catalog::{LoadedScript, ScriptApiDeps, ScriptCatalog, ScriptCatalogError};
+pub use script_catalog::{LoadedScript, ScriptApiDeps, ScriptCatalog};
 pub use step_messages::STEP_MESSAGES;
 pub use step_settings::CORE_HTTP_ALLOW_LOCAL;

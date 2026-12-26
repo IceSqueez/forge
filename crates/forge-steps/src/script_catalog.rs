@@ -11,14 +11,7 @@ use tracing::warn;
 use forge_bus::EventBus;
 use forge_engine::{SchedulingContext, ScriptScheduling};
 
-#[derive(Debug, thiserror::Error)]
-pub enum ScriptCatalogError {
-    #[error(transparent)]
-    Storage(#[from] StorageError),
-
-    #[error("compile: {0}")]
-    Compile(String),
-}
+use crate::error::StepsError;
 
 pub(crate) const SCRIPT_PANIC_ERROR_TYPE: &str = "panic";
 
@@ -69,11 +62,8 @@ impl ScriptCatalog {
             .map(|scheduling| scheduling.for_context(context))
     }
 
-    pub async fn load_all(&self, repo: &dyn ScriptRepo) -> Result<(), ScriptCatalogError> {
-        let records = repo
-            .list_enabled()
-            .await
-            .map_err(ScriptCatalogError::Storage)?;
+    pub async fn load_all(&self, repo: &dyn ScriptRepo) -> Result<(), StepsError> {
+        let records = repo.list_enabled().await.map_err(StepsError::Storage)?;
 
         let mut new_map = HashMap::new();
         for record in records {
@@ -87,13 +77,9 @@ impl ScriptCatalog {
         Ok(())
     }
 
-    pub async fn reload(
-        &self,
-        record: ScriptRecord,
-        bus: &EventBus,
-    ) -> Result<(), ScriptCatalogError> {
+    pub async fn reload(&self, record: ScriptRecord, bus: &EventBus) -> Result<(), StepsError> {
         forge_script::validate_syntax(&record.body)
-            .map_err(|e| ScriptCatalogError::Compile(e.to_string()))?;
+            .map_err(|e| StepsError::ScriptCompile(e.to_string()))?;
 
         let script_id = record.id;
         let script_name = record.name.clone();

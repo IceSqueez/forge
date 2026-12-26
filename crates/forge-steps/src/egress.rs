@@ -7,34 +7,12 @@ use forge_net::{
 };
 use tokio::sync::Semaphore;
 
+use crate::error::StepsError;
+
 const MAX_RESPONSE_BYTES: u64 = 1_048_576;
 const MAX_CONCURRENT_REQUESTS: usize = 16;
 const ALLOWED_SCHEMES: [&str; 2] = ["http", "https"];
 const CONTENT_TYPE_HEADER: &str = "content-type";
-
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum EgressError {
-    #[error("invalid url")]
-    InvalidUrl,
-
-    #[error("only http and https urls are allowed")]
-    SchemeNotAllowed,
-
-    #[error("blocked: target resolves to a private or local address")]
-    BlockedAddress,
-
-    #[error("host did not resolve")]
-    UnresolvableHost,
-
-    #[error("too many redirects")]
-    TooManyRedirects,
-
-    #[error("request timed out")]
-    Timeout,
-
-    #[error("network error: {0}")]
-    Network(String),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HttpMethod {
@@ -71,10 +49,10 @@ pub(crate) struct EgressClient {
 }
 
 impl EgressClient {
-    pub(crate) fn new() -> Result<Self, EgressError> {
+    pub(crate) fn new() -> Result<Self, StepsError> {
         let build = |allow_local| {
             Gateway::user_directed(allow_local)
-                .map_err(|error| EgressError::Network(error.to_string()))
+                .map_err(|error| StepsError::Network(error.to_string()))
         };
         Ok(Self {
             public_only: build(false)?,
@@ -83,16 +61,16 @@ impl EgressClient {
         })
     }
 
-    pub(crate) async fn send(&self, req: EgressRequest) -> Result<EgressResponse, EgressError> {
+    pub(crate) async fn send(&self, req: EgressRequest) -> Result<EgressResponse, StepsError> {
         let _permit = self
             .concurrency
             .acquire()
             .await
-            .map_err(|_| EgressError::Network("egress pool closed".to_owned()))?;
+            .map_err(|_| StepsError::Network("egress pool closed".to_owned()))?;
 
         let target = ResolvedTarget::absolute(&req.url).map_err(invalid_request_error)?;
         if !ALLOWED_SCHEMES.contains(&target.scheme()) {
-            return Err(EgressError::SchemeNotAllowed);
+            return Err(StepsError::SchemeNotAllowed);
         }
         let gateway = if req.allow_local {
             &self.local_allowed
@@ -161,35 +139,33 @@ fn egress_response(response: GatewayResponse) -> EgressResponse {
     }
 }
 
-fn failure_error(failure: GatewayFailure) -> EgressError {
+fn failure_error(failure: GatewayFailure) -> StepsError {
     match failure {
         GatewayFailure::InvalidRequest(reason) => invalid_request_error(reason),
         GatewayFailure::AddressRefused(HostRejection::PrivateOrSpecial) => {
-            EgressError::BlockedAddress
+            StepsError::BlockedAddress
         }
-        GatewayFailure::AddressRefused(HostRejection::Unresolvable) => {
-            EgressError::UnresolvableHost
-        }
+        GatewayFailure::AddressRefused(HostRejection::Unresolvable) => StepsError::UnresolvableHost,
         GatewayFailure::Transport(transport) => match transport.redirect_refusal() {
-            Some(RedirectRefusal::TooManyHops) => EgressError::TooManyRedirects,
-            Some(RedirectRefusal::UnsupportedScheme) => EgressError::SchemeNotAllowed,
+            Some(RedirectRefusal::TooManyHops) => StepsError::TooManyRedirects,
+            Some(RedirectRefusal::UnsupportedScheme) => StepsError::SchemeNotAllowed,
             Some(RedirectRefusal::MalformedTarget | RedirectRefusal::EmbeddedCredentials) => {
-                EgressError::InvalidUrl
+                StepsError::InvalidUrl
             }
-            None if transport.kind() == TransportKind::Timeout => EgressError::Timeout,
-            None => EgressError::Network(transport.cause().to_owned()),
+            None if transport.kind() == TransportKind::Timeout => StepsError::Timeout,
+            None => StepsError::Network(transport.cause().to_owned()),
         },
-        other => EgressError::Network(other.to_string()),
+        other => StepsError::Network(other.to_string()),
     }
 }
 
-fn invalid_request_error(reason: InvalidRequest) -> EgressError {
+fn invalid_request_error(reason: InvalidRequest) -> StepsError {
     match reason {
         InvalidRequest::MalformedUrl | InvalidRequest::EmbeddedCredentials => {
-            EgressError::InvalidUrl
+            StepsError::InvalidUrl
         }
-        InvalidRequest::UnsupportedScheme => EgressError::SchemeNotAllowed,
-        other => EgressError::Network(other.to_string()),
+        InvalidRequest::UnsupportedScheme => StepsError::SchemeNotAllowed,
+        other => StepsError::Network(other.to_string()),
     }
 }
 

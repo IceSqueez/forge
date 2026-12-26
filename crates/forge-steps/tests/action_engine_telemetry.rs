@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::ScriptCatalog;
 use forge_engine::{ActionCancelRegistry, Catalog, ExecutionRequest, spawn_action_engine};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRegistry,
     SubActionRunner,
 };
-use forge_steps::ScriptCatalog;
 use forge_steps::{ChatSendMessageRunner, ScriptRunInlineRunner};
 use forge_storage::MockTriggerInstanceRepo;
 use forge_storage::{
@@ -804,7 +804,7 @@ impl ScriptHarness {
         let published = CapturingPublisher::shared();
         let mut reg = SubActionRegistry::new();
         reg.register(Box::new(ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
+            Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
             backend.globals_repo() as Arc<dyn forge_storage::GlobalsRepo>,
             Arc::clone(&published) as Arc<dyn forge_events::EventPublisher>,
             backend.settings_repo() as Arc<dyn forge_storage::SettingsRepo>,

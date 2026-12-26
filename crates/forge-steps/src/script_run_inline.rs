@@ -182,10 +182,10 @@ impl SubActionRunner for ScriptRunInlineRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ScriptCatalog;
     use crate::step_messages;
     use crate::test_support::{Sandboxed, sandboxed_backend};
     use forge_bus::{EventBus, NullEventLogRepo};
+    use forge_engine::ScriptCatalog;
     use forge_events::Event;
     use forge_events::EventPublisher;
     use forge_storage::DataProvider;
@@ -229,7 +229,7 @@ mod tests {
         );
         let publisher: Arc<dyn EventPublisher> = Arc::clone(&bus) as Arc<dyn EventPublisher>;
         let runner = ScriptRunInlineRunner::new(
-            Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
+            Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
             backend.globals_repo(),
             publisher,
             backend.settings_repo(),

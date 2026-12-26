@@ -569,7 +569,7 @@ mod tests {
         NullEventLogRepo, action_running, runtime, test_backend_with_scripts_and_actions,
         toggled_step,
     };
-    use forge_steps::ScriptCatalog;
+    use forge_engine::ScriptCatalog;
     use forge_types::IntegrationAvailability;
 
     const STORED: [&str; 4] = ["zeta", "beta", "gamma", "alpha"];
@@ -662,7 +662,7 @@ mod tests {
             let view = cx.new(|cx| {
                 ScriptEditorView::new(
                     backend,
-                    Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
+                    Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
                     bus,
                     Arc::new(NothingDisabled),
                     handle,

@@ -332,7 +332,7 @@ mod tests {
         backend.script_repo().save(record).await.unwrap();
 
         let runner = ScriptRunNamedRunner::new(
-            Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
+            Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
             backend.globals_repo(),
             publisher,
             backend.settings_repo(),
@@ -480,7 +480,7 @@ mod tests {
                 Arc::new(NullEventLogRepo),
                 forge_bus::EventBusConfig::default(),
             );
-            let registry = Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default()));
+            let registry = Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default()));
             let runner = ScriptRunNamedRunner::new(
                 Arc::clone(&registry),
                 backend.globals_repo(),
@@ -699,7 +699,7 @@ mod tests {
             forge_bus::EventBusConfig::default(),
         );
         let runner = ScriptRunNamedRunner::new(
-            Arc::new(ScriptCatalog::new(crate::ScriptApiDeps::default())),
+            Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
             backend.globals_repo(),
             bus,
             backend.settings_repo(),

@@ -9,7 +9,6 @@ use forge_overlay_delivery::OverlayDeliveryError;
 use forge_script::ScriptError;
 use forge_server::ServerError;
 use forge_speak_queue::{FilterMappingError, SpeakError};
-use forge_steps::StepsError;
 use forge_storage::{Language, StorageError};
 use forge_transfer::TransferError;
 use forge_tts_core::TtsError;
@@ -274,7 +273,7 @@ fn a_failure_the_user_can_act_on_shows_its_detail_beside_the_message() {
             "unexpected token",
         ),
         (
-            script_catalog_failure(StepsError::ScriptCompile("missing brace".to_owned())),
+            script_catalog_failure(EngineError::ScriptCompile("missing brace".to_owned())),
             "missing brace",
         ),
         (

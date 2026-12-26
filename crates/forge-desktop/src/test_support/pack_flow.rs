@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use forge_bus::EventBus;
 use forge_engine::QueueScheduler;
+use forge_engine::ScriptCatalog;
 use forge_overlay::{OverlayKindRegistry, register_builtin_kinds};
 use forge_overlay_delivery::OverlayServiceHandle;
 use forge_paths::{CREDENTIALS_KEY_FILE_NAME, MEDIA_DIR_NAME, OVERLAYS_DIR_NAME};
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_steps::ScriptCatalog;
 use forge_storage::settings::core_settings::SERVER_OVERLAY_ROOT;
 use forge_storage::{
     DATABASE_FILE_NAME, DataProvider, OverlayConfig, OverlayDefinition, OverlayId, write_setting,
@@ -108,7 +108,7 @@ pub(crate) fn pack_world(rt: &tokio::runtime::Runtime) -> PackWorld {
                 overlays,
                 overlay_samples: Arc::new(crate::test_support::NeutralOverlaySamples),
                 scheduler,
-                scripts: Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
+                scripts: Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
                 database_schema: Arc::new(forge_storage_sqlite::SqliteDatabaseFileSchema),
                 rt_handle: rt.handle().clone(),
             },

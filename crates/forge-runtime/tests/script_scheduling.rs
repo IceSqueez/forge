@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
+use forge_engine::ScriptCatalog;
 use forge_engine::{CatchUpSettle, EngineError, ScheduledRunsHandle, SchedulingContext};
 use forge_engine::{MAX_SCHEDULE_DELAY, MIN_LATE_TOLERANCE};
 use forge_registry::{RunContext, SubActionRegistry};
@@ -15,7 +16,6 @@ use forge_runtime::{FrozenRuntime, RuntimeWiringParts};
 use forge_script::{
     ActionScheduler, ScriptError, ScriptScheduleDue, ScriptSchedulePlacement, ScriptScheduleRequest,
 };
-use forge_steps::ScriptCatalog;
 use forge_storage::MockActionRepo;
 use forge_storage::{DataProvider, MissedRunPolicy, ScheduledRun, StorageError};
 use forge_storage_sqlite::SqliteBackend;

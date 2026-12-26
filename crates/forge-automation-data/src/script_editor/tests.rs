@@ -311,7 +311,7 @@ mod unsaved_work {
         let view = cx.new(|cx| {
             ScriptEditorView::new(
                 backend,
-                Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
+                Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
                 bus,
                 Arc::new(NothingDisabled),
                 handle,
@@ -353,7 +353,7 @@ mod unsaved_work {
             let view = cx.new(|cx| {
                 ScriptEditorView::new(
                     backend,
-                    Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default())),
+                    Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
                     bus,
                     Arc::new(NothingDisabled),
                     handle,
@@ -724,7 +724,7 @@ mod lifecycle {
                 }])
                 .referenced_by(OLD_NAME, uses),
             );
-            let registry = Arc::new(ScriptCatalog::new(forge_steps::ScriptApiDeps::default()));
+            let registry = Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default()));
             rt.block_on(registry.load_all(scripts.as_ref())).unwrap();
             let bus = {
                 let _entered = rt.enter();

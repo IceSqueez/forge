@@ -2744,7 +2744,6 @@ dependencies = [
  "forge-speak-queue",
  "forge-speech-dispatch",
  "forge-speech-types",
- "forge-steps",
  "forge-storage",
  "forge-storage-sqlite",
  "forge-test-support",

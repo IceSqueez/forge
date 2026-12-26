@@ -493,9 +493,9 @@ mod tests {
     use crate::audience::chat::viewer_actions::ViewerTarget;
     use crate::audience::chat_author::AuthorKey;
     use crate::audience::chat_feed::{ChatFeed, ChatMessage};
-    use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-    use crate::integration_presence::unavailable_builtin::unavailable_builtin;
     use crate::test_support::{quiet_bus, runtime, settle_runtime_work, switch_lifecycle};
+    use forge_integration_presence::IntegrationLifecycle;
+    use forge_integration_presence::unavailable_builtin;
 
     struct SteppedClock(Mutex<OffsetDateTime>);
 

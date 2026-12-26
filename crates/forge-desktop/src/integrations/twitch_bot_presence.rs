@@ -117,7 +117,7 @@ mod tests {
     use forge_platform_twitch::{BotModerator, BotStatus};
 
     use super::TwitchBotPresence;
-    use crate::integration_presence::bot_presence::BotPresence;
+    use forge_integration_presence::BotPresence;
 
     fn status_changed(
         status: BotStatusTag,

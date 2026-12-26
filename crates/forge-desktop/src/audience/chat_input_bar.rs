@@ -606,9 +606,9 @@ impl InputBar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::integration_presence::platform_visuals::PlatformMark;
     use crate::test_support::install_presentation;
     use forge_components::FORGE_DEFAULT;
+    use forge_integration_presence::PlatformMark;
 
     const TWITCH: &str = "twitch";
     const YOUTUBE: &str = "youtube";

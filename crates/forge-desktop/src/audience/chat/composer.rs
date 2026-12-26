@@ -315,12 +315,12 @@ mod tests {
     use crate::audience::chat::send_plan::{DeliveryResult, SendReport};
     use crate::audience::chat_input_bar::InputBarEvent;
     use crate::audience::home_stats::HomeStats;
-    use crate::integration_presence::bot_presence::BotPresence;
-    use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
     use crate::test_support::{install_presentation, pump, runtime};
     use forge_components::Toasts;
     use forge_events::{ChatSendRequest, ChatSent, TypedEvent};
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
+    use forge_integration_presence::BotPresence;
+    use forge_integration_presence::IntegrationLifecycle;
     use forge_platform_core::SENDER_FIELD;
     use forge_ui_base::platform_display_name;
 

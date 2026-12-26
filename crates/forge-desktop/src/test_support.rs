@@ -29,13 +29,14 @@ pub(crate) use forge_host::test_support::{
     SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend, alive_tasks,
     default_twitch_bot, every_registry_entry, gated_running_schedule,
     gated_running_schedule_sharing, keyless_enabled_schedule, neutral_pipeline_config,
-    overlay_definition, overlay_named, pump, pump_until, runtime, stopped_handle,
-    stopped_server_handle, stopped_server_hosting, stub_catalog, test_backend,
+    overlay_definition, overlay_named, pump, pump_until, runtime, sandboxed_provider,
+    stopped_handle, stopped_server_handle, stopped_server_hosting, stub_catalog, test_backend,
     test_backend_with_actions_and_triggers, test_backend_with_gated_export,
     test_backend_with_late_export, test_backend_with_media, test_backend_with_scripts,
     test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
     writes_to, yield_until,
 };
+pub(crate) use forge_integration_presence::test_support::hub_crumb_targets;
 pub(crate) use forge_ui_base::test_support::{
     FORMAT_ISOLATES, blank_window, install_presentation, quiet_bus,
 };
@@ -67,6 +68,8 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
     )
     .await
 }
+
+pub(crate) const STORAGE_KEY: [u8; 32] = [0x11; 32];
 
 const PUMP_HANG_GUARD: std::time::Duration = forge_test_support::HANG_GUARD;
 const WORKER_DRAIN_POLL: std::time::Duration = std::time::Duration::from_millis(1);
@@ -606,9 +609,9 @@ impl FakeCollections {
         let registry = forge_host::integrations::BuiltinRegistry::default();
         registry.install(forge_host::integrations::BuiltinObject {
             collections: Some(Arc::clone(self) as Arc<dyn forge_platform_core::BuiltinCollections>),
-            ..crate::integration_presence::unavailable_builtin::unavailable_builtin(
-                &forge_types::IntegrationId::new(builtin),
-            )
+            ..forge_integration_presence::unavailable_builtin(&forge_types::IntegrationId::new(
+                builtin,
+            ))
         });
         registry
     }
@@ -838,8 +841,6 @@ pub(crate) fn trigger_of(kind_id: &str) -> forge_types::TriggerInstance {
     forge_types::TriggerInstance::new_user_defined(kind_id, kind_id, TriggerConfig::new())
 }
 
-pub(crate) const STORAGE_KEY: [u8; 32] = [0x11; 32];
-
 pub(crate) struct IdleFactory(pub(crate) forge_types::IntegrationId);
 
 #[async_trait::async_trait]
@@ -886,12 +887,6 @@ pub(crate) fn idle_supervisor(
         Arc::new(forge_host::integrations::BuiltinRegistry::default()),
         forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
     )
-}
-
-pub(crate) async fn sandboxed_provider() -> Sandboxed<Arc<dyn DataProvider>> {
-    sandboxed_backend_at("sqlite::memory:", STORAGE_KEY)
-        .await
-        .map(|backend| Arc::new(backend) as Arc<dyn DataProvider>)
 }
 
 async fn default_queue(backend: &Arc<dyn DataProvider>) -> forge_types::QueueId {
@@ -947,28 +942,24 @@ pub(crate) fn lifecycle_switch(
     rt: &tokio::runtime::Runtime,
     initial: forge_integration_lifecycle::LifecycleStates,
 ) -> (
-    gpui::Entity<crate::integration_presence::integration_lifecycle::IntegrationLifecycle>,
-    crate::integration_presence::integration_switch::IntegrationSwitch,
+    gpui::Entity<forge_integration_presence::IntegrationLifecycle>,
+    forge_integration_presence::IntegrationSwitch,
 ) {
     let (settings, _writes) = test_backend();
     let supervisor = idle_supervisor(rt, settings.settings_repo(), &[]);
     cx.update(|cx| {
         let lifecycle = gpui::AppContext::new(cx, |_| {
-            crate::integration_presence::integration_lifecycle::IntegrationLifecycle::new(initial)
+            forge_integration_presence::IntegrationLifecycle::new(initial)
         });
-        let switch = crate::integration_presence::integration_switch::IntegrationSwitch::new(
-            lifecycle.clone(),
-            supervisor,
-        );
+        let switch =
+            forge_integration_presence::IntegrationSwitch::new(lifecycle.clone(), supervisor);
         (lifecycle, switch)
     })
 }
 
 pub(crate) fn switch_lifecycle(
     cx: &mut gpui::TestAppContext,
-    lifecycle: &gpui::Entity<
-        crate::integration_presence::integration_lifecycle::IntegrationLifecycle,
-    >,
+    lifecycle: &gpui::Entity<forge_integration_presence::IntegrationLifecycle>,
     states: forge_integration_lifecycle::LifecycleStates,
 ) {
     lifecycle.update(cx, |lifecycle, cx| {
@@ -1150,37 +1141,11 @@ pub(crate) fn click_grid(vcx: &mut gpui::VisualTestContext, area: ClickArea) {
     }
 }
 
-const CRUMB_WINDOW_W: f32 = 1000.0;
-const CRUMB_WINDOW_H: f32 = 700.0;
-
 pub(crate) fn click_selector(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
     let bounds = vcx
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("nothing painted the selector {selector}"));
     vcx.simulate_click(bounds.center(), gpui::Modifiers::none());
-}
-
-pub(crate) fn hub_crumb_targets<V>(
-    cx: &mut gpui::TestAppContext,
-    category: Option<forge_platform_core::IntegrationCategory>,
-    build: impl FnOnce(&mut gpui::Window, &mut gpui::Context<V>) -> V,
-) -> Vec<forge_ui_base::Screen>
-where
-    V: gpui::Render + gpui::EventEmitter<forge_ui_base::NavRequested>,
-{
-    install_presentation(cx);
-    let (view, vcx) = cx.add_window_view(build);
-    let log = vcx.update(|_, cx| nav_log(&view, cx));
-    vcx.simulate_resize(gpui::size(
-        gpui::px(CRUMB_WINDOW_W),
-        gpui::px(CRUMB_WINDOW_H),
-    ));
-    vcx.run_until_parked();
-    click_selector(
-        vcx,
-        crate::integration_presence::hub_crumb::hub_crumb_id(category).leak(),
-    );
-    log.read_with(vcx, |log, _| log.screens())
 }
 
 pub(crate) type LiveAliases = forge_speak_queue::SpeakQueueHandle;

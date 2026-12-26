@@ -229,13 +229,13 @@ mod tests {
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
 
-    use crate::integration_presence::platform_visuals::BadgeKind;
     use forge_audience_state::{
         FollowKnowledgeHandle, FollowKnowledgeParts, spawn_follow_knowledge,
     };
     use forge_bus::EventBus;
     use forge_components::{DateShape, FORGE_DEFAULT, fmt_display, tr};
     use forge_integration_lifecycle::LifecycleState;
+    use forge_integration_presence::BadgeKind;
     use forge_platform_core::{FollowLookup, FollowStatus};
     use forge_registry::TriggerRegistry;
     use forge_storage::{
@@ -256,11 +256,11 @@ mod tests {
     use crate::audience::chat_author::AuthorKey;
     use crate::audience::chat_drawer::DASH;
     use crate::audience::chat_feed::{ChatFeed, ChatMessage};
-    use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
     use crate::test_support::{
         NullEventLogRepo, pump_until, runtime, settle_runtime_work, settle_until, switch_lifecycle,
     };
     use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
+    use forge_integration_presence::IntegrationLifecycle;
 
     const VIEWER_ID: &str = "42";
     const STORED_LIFETIME: time::Duration = time::Duration::days(1);
@@ -476,9 +476,7 @@ mod tests {
         ] {
             registry.install(BuiltinObject {
                 follow: Some(Arc::clone(lookup) as Arc<dyn FollowLookup>),
-                ..crate::integration_presence::unavailable_builtin::unavailable_builtin(
-                    &integration,
-                )
+                ..forge_integration_presence::unavailable_builtin(&integration)
             });
         }
         registry

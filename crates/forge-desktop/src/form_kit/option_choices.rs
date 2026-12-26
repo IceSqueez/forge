@@ -329,8 +329,8 @@ mod tests {
     use gpui::{AppContext, TestAppContext};
 
     use super::*;
-    use crate::integration_presence::unavailable_builtin::unavailable_builtin;
     use crate::test_support::{FakeCollections, foreign_reward, owned_reward, runtime};
+    use forge_integration_presence::unavailable_builtin;
 
     const REWARD_KEY: &str = "collections.twitch.rewards";
     const OWNED_REWARD_KEY: &str = "collections.twitch.rewards.manageable";

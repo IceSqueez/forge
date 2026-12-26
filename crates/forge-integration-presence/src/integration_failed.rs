@@ -275,3 +275,93 @@ impl Render for IntegrationFailedView {
         page_frame(crumbs, &palette).header_right(badge).body(body)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::test_support::{declared, error_toasts, hub_crumb_targets, runtime};
+    use forge_components::Toasts;
+    use forge_integration_lifecycle::LifecycleStates;
+
+    fn failed(id: &IntegrationId) -> LifecycleStates {
+        LifecycleStates::from([(
+            id.clone(),
+            LifecycleState::Failed(crate::test_support::start_failure("boom")),
+        )])
+    }
+
+    fn open(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        id: IntegrationId,
+    ) -> Entity<IntegrationFailedView> {
+        let handle = rt.handle().clone();
+        cx.update(|cx| {
+            cx.set_global(Toasts::new());
+            let lifecycle = cx.new(|_| IntegrationLifecycle::new(failed(&id)));
+            cx.new(|cx| IntegrationFailedView::new(id, lifecycle, None, handle, cx))
+        })
+    }
+
+    #[gpui::test]
+    fn sign_in_is_offered_only_for_integrations_that_hold_a_connection(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let cases = [
+            (declared("twitch").id, true),
+            (declared("youtube").id, true),
+            (declared("kick").id, true),
+            (declared("obs").id, true),
+            (declared("vtube").id, true),
+            (declared("discord").id, false),
+            (declared("midi").id, false),
+            (declared("hotkey").id, false),
+            (IntegrationId::new("unknown"), false),
+        ];
+
+        for (id, expected) in cases {
+            let view = open(cx, &rt, id.clone());
+            let offered = view.read_with(cx, |view, _| view.offers_sign_in());
+            assert_eq!(offered, expected, "{id}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_retry_that_could_not_restart_raises_an_error_toast(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = open(cx, &rt, declared("obs").id);
+
+        view.update(cx, |view, cx| {
+            view.apply_retry_outcome(Err(crate::test_support::start_failure("port in use")), cx)
+        });
+
+        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+    }
+
+    #[gpui::test]
+    fn a_retry_that_restarted_raises_no_toast(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = open(cx, &rt, declared("obs").id);
+
+        view.update(cx, |view, cx| {
+            view.apply_retry_outcome(Ok(LifecycleState::Running), cx)
+        });
+
+        assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn the_crumb_leads_back_to_the_integration_category_on_the_hub(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let handle = rt.handle().clone();
+        let kick = declared("kick");
+
+        let targets = hub_crumb_targets(cx, Some(kick.category), |_, cx| {
+            let lifecycle = cx.new(|_| IntegrationLifecycle::new(failed(&kick.id)));
+            IntegrationFailedView::new(kick.id.clone(), lifecycle, None, handle, cx)
+        });
+
+        assert_eq!(targets, vec![Screen::Integrations(Some(kick.category))]);
+    }
+}

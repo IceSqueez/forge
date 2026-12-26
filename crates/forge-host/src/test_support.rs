@@ -1371,11 +1371,17 @@ impl forge_types::LatestValueReader for NoLatestValues {
     }
 }
 
+const SANDBOX_KEY: [u8; 32] = [0x11; 32];
+
+pub async fn sandboxed_provider()
+-> forge_storage_sqlite::test_support::Sandboxed<Arc<dyn DataProvider>> {
+    forge_storage_sqlite::test_support::sandboxed_backend_at("sqlite::memory:", SANDBOX_KEY)
+        .await
+        .map(|backend| Arc::new(backend) as Arc<dyn DataProvider>)
+}
+
 pub async fn every_registry_entry() -> (Arc<TriggerRegistry>, Arc<SubActionRegistry>) {
-    let sandbox =
-        forge_storage_sqlite::test_support::sandboxed_backend_at("sqlite::memory:", [0x11; 32])
-            .await
-            .map(|backend| Arc::new(backend) as Arc<dyn DataProvider>);
+    let sandbox = sandboxed_provider().await;
     let backend = Arc::clone(&*sandbox);
     let bus = EventBus::new(
         Arc::new(forge_bus::NullEventLogRepo),

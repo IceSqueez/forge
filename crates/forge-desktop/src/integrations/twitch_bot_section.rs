@@ -830,9 +830,9 @@ mod tests {
         moderator_failure,
     };
     use crate::app::i18n::install_language;
-    use crate::integration_presence::bot_presence::BotPresence;
     use crate::integrations::twitch_bot_presence::{TwitchBotPresence, mirror_into_bot_presence};
     use crate::test_support::{pump, runtime, test_backend};
+    use forge_integration_presence::BotPresence;
     use forge_storage::Language;
 
     struct Mounted {

@@ -29,13 +29,13 @@ use crate::app::i18n::install_language;
 use crate::audience::chat_author::AuthorKey;
 use crate::audience::chat_feed::{ChatFeed, ChatMessage};
 use crate::audience::home_stats::HomeStats;
-use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::test_support::{
     NullEventLogRepo, StubActions, install_presentation, pump, pump_until, runtime,
     switch_lifecycle,
 };
 use forge_components::{DurationPick, Toasts};
 use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
+use forge_integration_presence::IntegrationLifecycle;
 use forge_storage::{ChatAuthorKey, StorageError, Viewer};
 use std::collections::HashMap;
 

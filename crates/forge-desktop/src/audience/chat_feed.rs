@@ -555,8 +555,8 @@ fn descriptor(text: String) -> SharedString {
 #[cfg(test)]
 mod tests {
     use crate::audience::chat_row::ChatBody;
-    use crate::integration_presence::platform_visuals::BadgeKind;
     use forge_events::{ActionStarted, CommandMatched, Event, EventSource, TypedEvent};
+    use forge_integration_presence::BadgeKind;
     use forge_types::{
         ChatEventDetail, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply,
         ChatSegment, ChatViewer, CurrencyCode, EventId, ModerationMarks, MoneyAmount, PlatformId,

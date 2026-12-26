@@ -12,9 +12,8 @@ use forge_storage::{LatestRecord, LatestValueRepo, StorageError};
 use time::OffsetDateTime;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::latest::slots::{
-    FeedContext, LATEST_SLOTS, LatestSlotDeclaration, SlotReading, SlotRetention, slot_declaration,
-};
+use crate::latest::feeds::{FeedContext, SlotReading};
+use crate::latest::slots::{LATEST_SLOTS, LatestSlotDeclaration, SlotRetention, slot_declaration};
 
 const STORAGE_OP_TIMEOUT: Duration = Duration::from_secs(5);
 const PERSIST_ATTEMPTS: u32 = 3;

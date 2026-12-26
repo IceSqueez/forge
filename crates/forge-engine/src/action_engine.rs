@@ -30,7 +30,7 @@ use crate::engine_messages;
 use crate::quick_action_executor::GatedLeafExecutor;
 use crate::run_history::RunHistoryWriter;
 use crate::run_watch::RunEnd;
-use crate::scheduled_runs::ScheduledOrigin;
+use crate::scheduled_origin::ScheduledOrigin;
 use forge_bus::DateNamesHandle;
 use forge_bus::EventBus;
 use forge_bus::LineageHold;

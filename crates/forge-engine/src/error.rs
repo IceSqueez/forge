@@ -4,7 +4,7 @@ use forge_storage::{RunRefusal, StorageError};
 use forge_types::QueueId;
 use thiserror::Error;
 
-use crate::scheduled_runs::limits::{
+use crate::schedule_limits::{
     MAX_LATE_TOLERANCE, MAX_PENDING_SCHEDULED_RUNS, MAX_PENDING_SCHEDULED_RUNS_PER_ACTION,
     MAX_SCHEDULE_DELAY, MAX_SCHEDULE_KEY_CHARS, MAX_SCHEDULED_ARGS_BYTES, MIN_LATE_TOLERANCE,
     MIN_SCHEDULE_DELAY,

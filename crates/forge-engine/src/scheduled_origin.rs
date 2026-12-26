@@ -10,7 +10,7 @@ pub(crate) struct ScheduledOrigin {
 }
 
 impl ScheduledOrigin {
-    pub(super) fn of(run: &ScheduledRun) -> Self {
+    pub(crate) fn of(run: &ScheduledRun) -> Self {
         Self {
             scheduled_run_id: run.id,
             scheduled_by_action: run.spec.scheduled_by_action,

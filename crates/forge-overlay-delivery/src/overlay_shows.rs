@@ -13,7 +13,7 @@ use tokio::time::Instant;
 
 use forge_types::MessageRef;
 
-use crate::overlay_service::{OverlayDelivery, OverlayFrameSink, content_json};
+use crate::overlay_frames::{OverlayDelivery, OverlayFrameSink, content_json};
 use crate::show_media_holds::ShowMediaLease;
 use forge_speech_dispatch::{ShowSpeaker, ShowSpeech, SpeechStartSignal};
 

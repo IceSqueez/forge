@@ -29,9 +29,12 @@ use ulid::Ulid;
 use crate::chat_avatars::{ChatAvatars, KnownAvatar};
 use crate::chat_emotes::ChatEmotes;
 use crate::overlay_definition_revision::{OverlayDefinitionChanges, OverlayDefinitionRevision};
+use crate::overlay_frames::{
+    OverlayDelivery, OverlayFrameSink, OverlayPage, OverlayReceivers, content_json,
+};
 use crate::overlay_lanes::OverlayLanes;
 use crate::overlay_media::{OverlayMediaLibrary, unresolvable};
-use crate::overlay_samples::OverlaySampleSource;
+use crate::overlay_sample_source::OverlaySampleSource;
 use crate::overlay_shows::{
     QueueFull, SHOW_CEILING, SHOW_QUEUE_CAPACITY, Show, ShowDepthWatch, ShowEnd, ShowSequencer,
     ShowTicket,
@@ -59,25 +62,6 @@ const OVERLAY_ID_KEY: &str = "overlayId";
 const PREVIEW_HOLD: Duration = Duration::from_secs(DEFAULT_DISPLAY_SECS.unsigned_abs());
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct OverlayReceivers {
-    pub sources: usize,
-    pub preview_tabs: usize,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OverlayPage(u64);
-
-impl OverlayPage {
-    pub fn new(raw: u64) -> Self {
-        Self(raw)
-    }
-
-    pub fn raw(self) -> u64 {
-        self.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OverlaySendOptions {
     pub duration_ms: Option<u64>,
     pub caused_by: Option<EventId>,
@@ -94,54 +78,6 @@ pub enum OverlayDispatch {
     Applied(OverlayDelivery),
     Queued(ShowTicket),
     Withheld,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OverlayDelivery {
-    Delivered { sources: usize },
-    OnlyPreview { tabs: usize },
-    NoPage,
-}
-
-impl OverlayReceivers {
-    pub fn outcome(self) -> OverlayDelivery {
-        match (self.sources, self.preview_tabs) {
-            (0, 0) => OverlayDelivery::NoPage,
-            (0, tabs) => OverlayDelivery::OnlyPreview { tabs },
-            (sources, _) => OverlayDelivery::Delivered { sources },
-        }
-    }
-}
-
-#[async_trait]
-pub trait OverlayFrameSink: Send + Sync {
-    async fn deliver_content(
-        &self,
-        identity: &OverlayId,
-        content: serde_json::Value,
-        duration_ms: Option<u64>,
-    ) -> OverlayReceivers;
-
-    async fn deliver_content_to_page(
-        &self,
-        _identity: &OverlayId,
-        _page: OverlayPage,
-        _content: serde_json::Value,
-    ) -> OverlayReceivers {
-        OverlayReceivers::default()
-    }
-
-    async fn deliver_reload(&self, identity: &OverlayId);
-
-    async fn revoke(&self, identity: &OverlayId);
-
-    async fn deliver_removal(&self, _identity: &OverlayId, _removal: &RowRemoval) {}
-
-    async fn deliver_avatar(&self, _identity: &OverlayId, _avatar: &RowAvatar) {}
-
-    async fn receivers(&self, _identity: &OverlayId) -> OverlayReceivers {
-        OverlayReceivers::default()
-    }
 }
 
 #[async_trait]
@@ -1132,15 +1068,6 @@ impl OverlayConnectListener for OverlayServiceHandle {
             tracing::warn!(overlay = %identity, %error, "retained overlay content did not replay");
         }
     }
-}
-
-pub(crate) fn content_json(content: &OverlayConfig) -> serde_json::Value {
-    serde_json::Value::Object(
-        content
-            .iter()
-            .map(|(key, value)| (key.clone(), value.to_plain_json()))
-            .collect(),
-    )
 }
 
 fn instance_of(

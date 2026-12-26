@@ -13,14 +13,14 @@ use tracing::{info, warn};
 use super::catch_up::CatchUpSettle;
 use super::hand_off::{HandOff, HandOffPath, QueueHolds};
 use super::handle::{Command, ScheduledRunsHandle};
-use super::limits::{
-    CATCH_UP_SETTLE_LIMIT, MAX_PENDING_SCHEDULED_RUNS, MAX_PENDING_SCHEDULED_RUNS_PER_ACTION,
-    WALL_CLOCK_RECHECK,
-};
 use super::request::{ScheduleRequest, ScheduledPlacement};
 use super::waiting::WaitingRuns;
 use crate::QueueSchedulerHandle;
 use crate::catalog::Catalog;
+use crate::schedule_limits::{
+    CATCH_UP_SETTLE_LIMIT, MAX_PENDING_SCHEDULED_RUNS, MAX_PENDING_SCHEDULED_RUNS_PER_ACTION,
+    WALL_CLOCK_RECHECK,
+};
 use forge_bus::EventBus;
 use forge_types::{DataOrigin, EventId, WallClock};
 

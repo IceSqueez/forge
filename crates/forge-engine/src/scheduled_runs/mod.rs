@@ -2,8 +2,6 @@ mod catch_up;
 mod datetime_input;
 mod hand_off;
 mod handle;
-pub(crate) mod limits;
-mod origin;
 mod provenance;
 pub(crate) mod request;
 mod scheduler;
@@ -14,12 +12,6 @@ mod waiting;
 pub use catch_up::CatchUpSettle;
 pub use hand_off::{HandOff, SCHEDULED_RUN_DUE_KIND};
 pub use handle::ScheduledRunsHandle;
-pub use limits::{
-    CATCH_UP_SETTLE_LIMIT, MAX_LATE_TOLERANCE, MAX_PENDING_SCHEDULED_RUNS,
-    MAX_PENDING_SCHEDULED_RUNS_PER_ACTION, MAX_SCHEDULE_DELAY, MAX_SCHEDULE_KEY_CHARS,
-    MAX_SCHEDULED_ARGS_BYTES, MIN_LATE_TOLERANCE, MIN_SCHEDULE_DELAY, WALL_CLOCK_RECHECK,
-};
-pub(crate) use origin::ScheduledOrigin;
 pub use provenance::{
     SCHEDULED_AT_VARIABLE, SCHEDULED_DUE_AT_VARIABLE, SCHEDULED_KEY_VARIABLE,
     SCHEDULED_LATE_SECONDS_VARIABLE,

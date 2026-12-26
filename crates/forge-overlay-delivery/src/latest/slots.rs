@@ -1,27 +1,17 @@
 use std::sync::LazyLock;
 
 use forge_events::{DONATION_RECEIVED_KIND, Event, NOW_PLAYING_KIND};
-use forge_types::{LATEST_DONATION_SLOT, LatestValue, NOW_PLAYING_SLOT};
+use forge_types::{LATEST_DONATION_SLOT, NOW_PLAYING_SLOT};
 
 use crate::latest::feeds::{
-    CHEER_KIND, SUPER_CHAT_KIND, SUPER_STICKER_KIND, read_cheer, read_donation, read_now_playing,
-    read_super_chat, read_super_sticker,
+    CHEER_KIND, FeedContext, SUPER_CHAT_KIND, SUPER_STICKER_KIND, SlotReading, read_cheer,
+    read_donation, read_now_playing, read_super_chat, read_super_sticker,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlotRetention {
     SurvivesRestart,
     LiveOnly,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum SlotReading {
-    Value(LatestValue),
-    Ended { platform: String },
-}
-
-pub(crate) struct FeedContext<'a> {
-    pub anonymous_name: &'a str,
 }
 
 pub(crate) struct SlotFeed {

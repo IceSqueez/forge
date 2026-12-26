@@ -7,7 +7,15 @@ use forge_types::{
 };
 use time::OffsetDateTime;
 
-use crate::latest::slots::{FeedContext, SlotReading};
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SlotReading {
+    Value(LatestValue),
+    Ended { platform: String },
+}
+
+pub(crate) struct FeedContext<'a> {
+    pub anonymous_name: &'a str,
+}
 
 pub(crate) const SUPER_CHAT_KIND: &str = "youtube.chat.super_chat";
 pub(crate) const SUPER_STICKER_KIND: &str = "youtube.chat.super_sticker";

@@ -7,7 +7,7 @@ use forge_storage::{MissedRunPolicy, ScheduledRunId, ScheduledRunSpec};
 use forge_types::{ActionId, DataOrigin, EventId, Variant};
 use time::OffsetDateTime;
 
-use super::limits::{
+use crate::schedule_limits::{
     MAX_LATE_TOLERANCE, MAX_SCHEDULE_DELAY, MAX_SCHEDULE_KEY_CHARS, MAX_SCHEDULED_ARGS_BYTES,
     MIN_LATE_TOLERANCE, MIN_SCHEDULE_DELAY,
 };

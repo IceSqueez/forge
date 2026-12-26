@@ -16,7 +16,7 @@ use tracing::{info, warn};
 
 use crate::queue_depth::{DepthBoard, DepthCell, QueueDepthWatch, RunningAction};
 use crate::run_watch::{RunEnd, RunWatch, WatchedRun, watch_run};
-use crate::scheduled_runs::ScheduledOrigin;
+use crate::scheduled_origin::ScheduledOrigin;
 use crate::{ActionEngineHandle, ExecutionRequest};
 use forge_bus::EventBus;
 

@@ -7,13 +7,9 @@ use forge_registry::{
 };
 use forge_storage::OverlayId;
 
+use crate::overlay_sample_source::OverlaySampleSource;
 use crate::overlay_wiring::OverlayWiringService;
 use forge_bus::DateNamesHandle;
-
-#[async_trait]
-pub trait OverlaySampleSource: Send + Sync {
-    async fn sample(&self, id: &OverlayId) -> SampleContext;
-}
 
 pub struct OverlaySamples {
     wiring: Arc<OverlayWiringService>,

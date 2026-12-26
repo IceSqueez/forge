@@ -12,9 +12,9 @@ use forge_types::{Action, ActionId, EventId, QueueId};
 use serde_json::json;
 use tracing::{info, warn};
 
-use super::origin::ScheduledOrigin;
 use super::provenance::{initial_args, lateness};
 use crate::catalog::Catalog;
+use crate::scheduled_origin::ScheduledOrigin;
 use crate::{QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
 use forge_bus::EventBus;
 use forge_types::WallClock;

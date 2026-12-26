@@ -761,3 +761,203 @@ fn page_color([red, green, blue]: [u8; 3], alpha: f32) -> Rgba {
         a: alpha,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CANVAS_FACTOR: f32 = 0.5;
+    const TEXT_FACTOR: f32 = 2.0;
+
+    const ALERT_KIND: &str = forge_overlay::kinds::alert::KIND_ID;
+    const CHAT_KIND: &str = forge_overlay::kinds::chat::KIND_ID;
+    const FRAME_KIND: &str = forge_overlay::kinds::frame::KIND_ID;
+    const GOAL_KIND: &str = forge_overlay::kinds::goal::KIND_ID;
+    const TICKER_KIND: &str = forge_overlay::kinds::ticker::KIND_ID;
+    const AUDIO_KIND: &str = "overlay.audio";
+
+    fn element(kind: &str, text_size: Option<u32>) -> PreviewElement {
+        let mut registry = forge_overlay::OverlayKindRegistry::new();
+        forge_overlay::register_builtin_kinds(&mut registry).unwrap();
+        PreviewElement {
+            text_size,
+            sizing: registry
+                .get(kind)
+                .and_then(|descriptor| descriptor.sizing()),
+        }
+    }
+
+    fn scale() -> Scale {
+        Scale::new(CANVAS_FACTOR, TEXT_FACTOR)
+    }
+
+    #[test]
+    fn a_canvas_metric_ignores_the_text_factor_that_a_text_metric_multiplies_in() {
+        let scale = scale();
+
+        assert_eq!(scale.at(10.0), px(5.0));
+        assert_eq!(scale.text_at(10.0), px(10.0));
+    }
+
+    #[test]
+    fn the_text_factor_is_the_chosen_size_over_the_kinds_own_base() {
+        for (kind, text_size, expected) in [
+            (ALERT_KIND, Some(40), 2.0),
+            (ALERT_KIND, Some(10), 0.5),
+            (CHAT_KIND, Some(26), 2.0),
+            (FRAME_KIND, Some(13), 1.0),
+            (GOAL_KIND, Some(7), 0.5),
+            (TICKER_KIND, Some(38), 2.0),
+            (AUDIO_KIND, Some(40), 1.0),
+            (ALERT_KIND, None, 1.0),
+        ] {
+            let plan = ElementPlan::of(element(kind, text_size));
+
+            assert_eq!(
+                plan.text_scale(),
+                expected,
+                "{kind} asked for {text_size:?}"
+            );
+        }
+    }
+
+    fn extents(mut root: Div) -> [Option<Length>; 4] {
+        let style = root.style();
+        [
+            style.size.width,
+            style.max_size.width,
+            style.size.height,
+            style.max_size.height,
+        ]
+    }
+
+    #[test]
+    fn each_element_is_bound_to_the_box_the_way_its_stylesheet_binds_it() {
+        let whole = Some(Length::from(relative(1.0)));
+
+        for (kind, expected) in [
+            (ALERT_KIND, [None, whole, None, whole]),
+            (CHAT_KIND, [whole, None, whole, None]),
+            (GOAL_KIND, [whole, None, None, whole]),
+            (TICKER_KIND, [whole, None, None, whole]),
+            (FRAME_KIND, [None, None, None, None]),
+            (AUDIO_KIND, [None, None, None, None]),
+        ] {
+            let plan = ElementPlan::of(element(kind, None));
+
+            assert_eq!(extents(sized(div(), plan)), expected, "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_tally_separator_is_found_only_when_the_tally_carries_one() {
+        for (tally, expected) in [
+            ("42 / 100", Some(2..5)),
+            ("a / b / c", Some(1..4)),
+            ("42", None),
+            ("42/100", None),
+            ("", None),
+        ] {
+            assert_eq!(tally_separator_range(tally), expected, "{tally:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_author_takes_the_chosen_name_color_and_otherwise_the_page_white() {
+        let mut registry = forge_overlay::OverlayKindRegistry::new();
+        forge_overlay::register_builtin_kinds(&mut registry).unwrap();
+        let descriptor = registry.get(CHAT_KIND).unwrap();
+        let mut composition =
+            descriptor.preview(&Default::default(), forge_types::NamesLanguage::default());
+
+        composition.author_ink = None;
+        assert_eq!(author_ink(&composition), page_color(BRIGHT_INK_RGB, OPAQUE));
+
+        composition.author_ink = Some([0x10, 0x20, 0x30]);
+        assert_eq!(
+            author_ink(&composition),
+            page_color([0x10, 0x20, 0x30], OPAQUE)
+        );
+    }
+
+    #[test]
+    fn a_card_extent_stays_inside_the_room_and_never_caps_below_its_own_minimum() {
+        let room = px(400.0);
+
+        for (least, most, expected) in [
+            (100, None, (px(50.0), None)),
+            (100, Some(600), (px(50.0), Some(px(300.0)))),
+            (800, None, (room, None)),
+            (1000, Some(1200), (room, Some(room))),
+            (0, Some(2000), (px(0.0), Some(room))),
+            (300, Some(100), (px(150.0), Some(px(150.0)))),
+        ] {
+            let extent = card_extent(least, most, room, scale());
+
+            assert_eq!(
+                (extent.least, extent.most),
+                expected,
+                "least {least}, most {most:?}"
+            );
+        }
+    }
+
+    fn card_bounds() -> PreviewCard {
+        PreviewCard {
+            min_width: 100,
+            min_height: 600,
+            max_width: Some(300),
+            max_height: None,
+            overflow: PreviewTextOverflow::Wrap,
+        }
+    }
+
+    fn card_extents(mut card: Div) -> [Option<Length>; 4] {
+        let style = card.style();
+        [
+            style.min_size.width,
+            style.max_size.width,
+            style.min_size.height,
+            style.max_size.height,
+        ]
+    }
+
+    #[test]
+    fn a_bounded_card_takes_each_axis_from_its_own_bounds_and_its_own_room() {
+        let room = Size {
+            width: px(1000.0),
+            height: px(200.0),
+        };
+        let plan = ElementPlan::of(element(FRAME_KIND, None)).within(room);
+
+        assert_eq!(
+            card_extents(bounded_card(div(), Some(card_bounds()), plan, scale())),
+            [
+                Some(px(50.0).into()),
+                Some(px(150.0).into()),
+                Some(px(200.0).into()),
+                None,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_card_is_left_unbounded_without_card_bounds_or_a_known_room() {
+        let room = Size {
+            width: px(1000.0),
+            height: px(200.0),
+        };
+        let unplaced = ElementPlan::of(element(FRAME_KIND, None));
+
+        for (label, bounds, plan) in [
+            ("no card bounds", None, unplaced.within(room)),
+            ("no room yet", Some(card_bounds()), unplaced),
+        ] {
+            assert_eq!(
+                card_extents(bounded_card(div(), bounds, plan, scale())),
+                [None; 4],
+                "{label}"
+            );
+        }
+    }
+}

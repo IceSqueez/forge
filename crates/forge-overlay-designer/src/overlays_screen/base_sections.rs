@@ -818,3 +818,230 @@ fn own_hide_flag(palette: &ForgePalette, density: Density, cx: &App) -> AnyEleme
         )
         .into_any_element()
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_overlay::OverlayKindDescriptor;
+    use forge_overlay::kinds::alert::AlertOverlayKind;
+    use forge_overlay::kinds::card::CardOverlayKind;
+    use forge_overlay::kinds::chat::ChatOverlayKind;
+    use forge_overlay::kinds::latest::LatestOverlayKind;
+
+    use super::super::look_change::look_summary;
+    use super::*;
+
+    fn base_of(descriptor: &dyn OverlayKindDescriptor) -> BaseState {
+        BaseState::new(BaseLaunch {
+            look: look_summary(descriptor),
+            looks: Vec::new(),
+            receiver: false,
+        })
+    }
+
+    #[test]
+    fn default_text_hints_say_kept_on_screen_only_for_looks_that_keep_their_content() {
+        let card = base_of(&CardOverlayKind);
+        let alert = base_of(&AlertOverlayKind);
+
+        assert_eq!(
+            [
+                card.default_text_hint(HEADLINE),
+                card.default_text_hint(SUBLINE)
+            ],
+            [
+                Some(tr!("overlays_content_headline_kept_hint")),
+                Some(tr!("overlays_content_subline_kept_hint")),
+            ],
+            "a card keeps its content, so its default shows until a step replaces it"
+        );
+        assert_eq!(
+            [
+                alert.default_text_hint(HEADLINE),
+                alert.default_text_hint(SUBLINE)
+            ],
+            [
+                Some(tr!("overlays_content_headline_hint")),
+                Some(tr!("overlays_content_subline_hint")),
+            ],
+            "an alert shows nothing between shows, so its default is never on screen alone"
+        );
+    }
+
+    #[test]
+    fn no_default_text_hint_is_offered_for_a_slot_bound_look_or_a_non_text_field() {
+        let latest = base_of(&LatestOverlayKind);
+        let card = base_of(&CardOverlayKind);
+
+        for (case, hint) in [
+            ("latest headline", latest.default_text_hint(HEADLINE)),
+            ("latest subline", latest.default_text_hint(SUBLINE)),
+            ("card text color", card.default_text_hint(TEXT_COLOR)),
+        ] {
+            assert_eq!(hint, None, "{case} was given a default-text hint");
+        }
+    }
+
+    #[test]
+    fn an_idle_show_button_explains_the_return_to_the_current_value_only_for_slot_bound_looks() {
+        let hint = |queues, slot_bound| fire_status(&ShowFire::Idle, queues, slot_bound);
+
+        assert_ne!(hint(true, true), hint(true, false));
+        assert_eq!(hint(true, true), hint(false, true));
+    }
+
+    #[test]
+    fn the_content_heading_names_what_the_section_means_for_each_delivery_disposition() {
+        let heading = |descriptor: &dyn OverlayKindDescriptor| {
+            base_of(descriptor).heading_of(ConfigSection::Content)
+        };
+
+        assert_eq!(
+            heading(&AlertOverlayKind),
+            tr!("overlays_panel_section_preview_sample"),
+            "a transient look only plays the sample"
+        );
+        assert_eq!(
+            heading(&ChatOverlayKind),
+            tr!("overlays_panel_section_preview_sample"),
+            "an appending look only plays the sample"
+        );
+        assert_eq!(
+            heading(&CardOverlayKind),
+            tr!("overlays_panel_section_opening_content"),
+            "a replacing look shows its content until a step sends"
+        );
+        assert_eq!(
+            heading(&LatestOverlayKind),
+            section_heading(ConfigSection::Content),
+            "a slot-bound look is fed by its slot, not by a sample or a step"
+        );
+    }
+
+    #[test]
+    fn only_the_content_heading_is_reworded_by_the_look() {
+        let card = base_of(&CardOverlayKind);
+
+        assert_eq!(
+            card.heading_of(ConfigSection::Card),
+            section_heading(ConfigSection::Card)
+        );
+    }
+
+    struct RecordedPage(std::sync::Mutex<Vec<serde_json::Value>>);
+
+    #[async_trait::async_trait]
+    impl forge_overlay_delivery::OverlayFrameSink for RecordedPage {
+        async fn deliver_content(
+            &self,
+            _: &forge_storage::OverlayId,
+            content: serde_json::Value,
+            _: Option<u64>,
+        ) -> forge_overlay_delivery::OverlayReceivers {
+            self.0.lock().unwrap().push(content);
+            forge_overlay_delivery::OverlayReceivers {
+                sources: 1,
+                preview_tabs: 0,
+            }
+        }
+
+        async fn deliver_reload(&self, _: &forge_storage::OverlayId) {}
+
+        async fn revoke(&self, _: &forge_storage::OverlayId) {}
+    }
+
+    const CARD_OVERLAY: &str = "card-one";
+    const EDITED_HEADLINE: &str = "edited in the panel";
+    const SAVED_HEADLINE: &str = "saved long ago";
+    const PAGE_HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(30);
+
+    fn card_record(headline: &str) -> forge_storage::OverlayDefinition {
+        forge_storage::OverlayDefinition {
+            id: forge_storage::OverlayId::new(CARD_OVERLAY),
+            display_name: CARD_OVERLAY.to_owned(),
+            kind_id: forge_overlay::kinds::card::KIND_ID.to_owned(),
+            enabled: true,
+            position: 0,
+            config: OverlayConfig::from([(
+                HEADLINE.to_owned(),
+                forge_types::Variant::String(headline.to_owned()),
+            )]),
+            config_schema_version: 1,
+            generator_version: 1,
+            source_overrides: Vec::new(),
+            credential: forge_types::OverlayCredential::new("token"),
+            created_at: time::OffsetDateTime::UNIX_EPOCH,
+            updated_at: time::OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[gpui::test]
+    fn play_full_show_sends_the_panels_unsaved_edit_and_not_the_saved_wording(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::super::property_panel::tests::{defaults, launch, specs};
+        use crate::test_support::{NullEventLogRepo, pump, test_backend};
+
+        let edited = OverlayConfig::from([(
+            HEADLINE.to_owned(),
+            forge_types::Variant::String(EDITED_HEADLINE.to_owned()),
+        )]);
+        let (mut panel_launch, _recording, rt) = launch(
+            cx,
+            edited,
+            specs(),
+            defaults(),
+            std::collections::HashMap::new(),
+        );
+        let record = card_record(SAVED_HEADLINE);
+        let mut repo = forge_storage::MockOverlayRepo::new();
+        repo.expect_get()
+            .returning(move |_| Ok(Some(record.clone())));
+        repo.expect_get_retained_content().returning(|_| Ok(None));
+        repo.expect_set_retained_content().returning(|_, _| Ok(()));
+        let page = std::sync::Arc::new(RecordedPage(std::sync::Mutex::default()));
+        let (backend, _writes) = test_backend();
+        let mut kinds = forge_overlay::OverlayKindRegistry::new();
+        forge_overlay::register_builtin_kinds(&mut kinds).unwrap();
+        panel_launch.overlay_id = forge_storage::OverlayId::new(CARD_OVERLAY);
+        panel_launch.service = forge_overlay_delivery::OverlayServiceHandle::new(
+            forge_overlay_delivery::OverlayServiceParts {
+                default_root: std::path::PathBuf::new(),
+                date_names: forge_bus::DateNamesHandle::default(),
+                tasks: forge_net::TaskOwner::new(),
+                repo: std::sync::Arc::new(repo),
+                settings: backend.settings_repo(),
+                kinds: std::sync::Arc::new(kinds),
+                bus: forge_bus::EventBus::new(
+                    std::sync::Arc::new(NullEventLogRepo),
+                    forge_bus::EventBusConfig::default(),
+                ),
+                frames: std::sync::Arc::clone(&page)
+                    as std::sync::Arc<dyn forge_overlay_delivery::OverlayFrameSink>,
+                media: None,
+                speaker: None,
+                latest: None,
+            },
+        );
+        let panel = cx.update(|cx| {
+            cx.new(|cx| super::super::property_panel::OverlayPropertyPanel::new(panel_launch, cx))
+        });
+
+        panel.update(cx, |panel, cx| panel.fire_show(cx));
+        let deadline = std::time::Instant::now() + PAGE_HANG_GUARD;
+        while page.0.lock().unwrap().is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the show never reached the page"
+            );
+            pump(&rt);
+            cx.run_until_parked();
+        }
+
+        let frames = page.0.lock().unwrap().clone();
+        assert_eq!(
+            frames[0].get(HEADLINE).and_then(serde_json::Value::as_str),
+            Some(EDITED_HEADLINE),
+            "the page played something other than what the panel shows"
+        );
+    }
+}

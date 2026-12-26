@@ -18,11 +18,11 @@ use forge_update::UpdateError;
 
 use crate::app::i18n::install_language;
 use crate::integrations::discord_failure::discord_failure;
-use crate::tools::overlays_screen::delivery_failure::{delivery_failure, overlay_failure};
 use forge_audio_screens::audio_failure;
 use forge_audio_screens::test_support::{filter_mapping_failure, speak_failure, tts_failure};
 use forge_automation_data::test_support::{script_catalog_failure, script_failure};
 use forge_maintenance::{transfer_failure, update_failure};
+use forge_overlay_designer::test_support::{delivery_failure, overlay_failure};
 use forge_run_kit::engine_failure;
 use forge_server_console::server_failure;
 use forge_triggers::test_support::hotkey_failure;

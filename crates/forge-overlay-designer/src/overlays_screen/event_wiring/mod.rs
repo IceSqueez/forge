@@ -683,3 +683,339 @@ impl Render for EventWiringView {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_components::{Density, ThemeId};
+    use forge_overlay::kinds::alert::{self, AlertOverlayKind};
+    use forge_overlay::{OverlayConfig, OverlayKindRegistry};
+    use forge_registry::TriggerCategory;
+    use forge_storage::Language;
+    use forge_storage::MockActionRepo;
+    use forge_storage::MockHistoryRepo;
+    use forge_storage::MockQueueRepo;
+    use forge_storage::MockTriggerInstanceRepo;
+    use forge_storage::test_support::MemorySettings;
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{
+        Declares, StubTrigger, overlay_definition, pump_until, runtime, trigger_registry,
+    };
+    use forge_components::Presentation;
+    use forge_components::Toasts;
+
+    const SUBSCRIBER: &str = "twitch.support.subscriber";
+    const FOLLOW: &str = "twitch.channel.follow";
+    const CURRENT_PLAN: u64 = 1;
+
+    fn launch(rt: &tokio::runtime::Runtime) -> WiringLaunch {
+        let mut kinds = OverlayKindRegistry::new();
+        kinds
+            .register(Box::new(AlertOverlayKind))
+            .expect("the alert kind registers once");
+        WiringLaunch {
+            actions: Arc::new(ActionsService::new(
+                Arc::new(MockActionRepo::new()),
+                Arc::new(MockQueueRepo::new()),
+                Arc::new(MockHistoryRepo::new()),
+                Arc::new(MockTriggerInstanceRepo::new()),
+            )),
+            wiring: Arc::new(OverlayWiringService::new(
+                Arc::new(MockActionRepo::new()),
+                Arc::new(MockQueueRepo::new()),
+                Arc::new(MockTriggerInstanceRepo::new()),
+            )),
+            queues: Arc::new(MockQueueRepo::new()),
+            triggers: Arc::new(trigger_registry(vec![
+                StubTrigger::new(
+                    SUBSCRIBER,
+                    "Subscribed",
+                    TriggerCategory::Subscriptions,
+                    Declares::APrincipal,
+                ),
+                StubTrigger::new(
+                    FOLLOW,
+                    "Followed",
+                    TriggerCategory::Subscriptions,
+                    Declares::APrincipal,
+                ),
+            ])),
+            sub_actions: Arc::new(SubActionRegistry::new()),
+            kinds: Arc::new(kinds),
+            settings: Arc::new(forge_storage::test_support::MemorySettings::new()),
+            rt_handle: rt.handle().clone(),
+        }
+    }
+
+    fn mount(cx: &mut TestAppContext) -> (Entity<EventWiringView>, tokio::runtime::Runtime) {
+        install_language(Language::En);
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            cx.set_global(Toasts::new());
+        });
+        let rt = runtime();
+        let view = cx.update(|cx| cx.new(|cx| EventWiringView::new(launch(&rt), cx)));
+        (view, rt)
+    }
+
+    fn stored_favorites(
+        settings: &Arc<MemorySettings>,
+        rt: &tokio::runtime::Runtime,
+    ) -> Option<Vec<String>> {
+        rt.block_on(forge_storage::read_stored_setting(
+            settings.as_ref(),
+            &forge_storage::settings::core_settings::PICKER_FAVORITES_TRIGGERS,
+        ))
+        .expect("the memory store reads")
+    }
+
+    fn open_wiring_picker(
+        settings: &Arc<MemorySettings>,
+        rt: &tokio::runtime::Runtime,
+        cx: &mut TestAppContext,
+    ) -> Entity<GridPicker> {
+        install_language(Language::En);
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            cx.set_global(Toasts::new());
+        });
+        let handles = WiringLaunch {
+            settings: Arc::clone(settings) as Arc<dyn SettingsRepo>,
+            ..launch(rt)
+        };
+        let (view, vcx) = cx.add_window_view(|_, cx| EventWiringView::new(handles, cx));
+        pump_until(rt, || {
+            vcx.run_until_parked();
+            vcx.update(|_, cx| view.read(cx).favorites.read(cx).ids().is_some())
+        });
+        vcx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.overlay = Some(overlay_definition(alert::KIND_ID, OverlayConfig::new()));
+                this.open_picker(window, cx);
+            });
+        });
+        vcx.update(|_, cx| match view.read(cx).stage.as_ref() {
+            Some(WiringStage::Pick(stage)) => stage.picker.clone(),
+            _ => panic!("the event picker did not open"),
+        })
+    }
+
+    #[gpui::test]
+    fn a_favorite_starred_in_the_event_picker_is_stored_for_the_next_launch(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let settings = Arc::new(MemorySettings::new());
+        let picker = open_wiring_picker(&settings, &rt, cx);
+
+        picker.update(cx, |_, cx| {
+            cx.emit(GridPickerEvent::FavoriteToggled(SUBSCRIBER.into()));
+        });
+        pump_until(&rt, || {
+            cx.run_until_parked();
+            stored_favorites(&settings, &rt).is_some()
+        });
+
+        assert_eq!(
+            stored_favorites(&settings, &rt),
+            Some(vec![SUBSCRIBER.to_owned()])
+        );
+    }
+
+    #[gpui::test]
+    fn the_event_picker_opens_with_the_favorites_already_stored(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let settings = Arc::new(MemorySettings::new());
+        rt.block_on(forge_storage::write_setting(
+            settings.as_ref(),
+            &forge_storage::settings::core_settings::PICKER_FAVORITES_TRIGGERS,
+            &vec![FOLLOW.to_owned()],
+        ))
+        .expect("the memory store writes");
+
+        let picker = open_wiring_picker(&settings, &rt, cx);
+        picker.update(cx, |_, cx| {
+            cx.emit(GridPickerEvent::FavoriteToggled(SUBSCRIBER.into()));
+        });
+        pump_until(&rt, || {
+            cx.run_until_parked();
+            stored_favorites(&settings, &rt).is_some_and(|ids| ids.len() == 2)
+        });
+
+        let mut stored = stored_favorites(&settings, &rt).unwrap_or_default();
+        stored.sort();
+        assert_eq!(stored, [FOLLOW, SUBSCRIBER]);
+    }
+
+    fn checking_on(view: &Entity<EventWiringView>, cx: &mut TestAppContext, kind_id: &str) {
+        view.update(cx, |this, cx| {
+            this.overlay = Some(overlay_definition(alert::KIND_ID, OverlayConfig::new()));
+            let form = this.build_form(String::new(), Vec::new(), cx);
+            let plan_gen = Generation::default();
+            plan_gen.next();
+            this.stage = Some(WiringStage::Confirm(Box::new(ConfirmStage {
+                trigger_kind_id: kind_id.to_owned(),
+                trigger_label: "Subscribed".to_owned(),
+                form,
+                preview: Preview::Checking,
+                plan_gen,
+                planning: true,
+                writing: false,
+            })));
+        });
+    }
+
+    fn confirm_stage<T>(
+        view: &Entity<EventWiringView>,
+        cx: &mut TestAppContext,
+        read: impl FnOnce(&ConfirmStage) -> T,
+    ) -> T {
+        view.read_with(cx, |this, _| match this.stage.as_ref() {
+            Some(WiringStage::Confirm(stage)) => read(stage),
+            _ => panic!("the confirmation stage is gone"),
+        })
+    }
+
+    #[gpui::test]
+    fn a_check_that_finds_an_existing_action_offers_it_instead_of_a_second_wiring(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, _rt) = mount(cx);
+        checking_on(&view, cx, SUBSCRIBER);
+        let already = ActionId::new();
+
+        view.update(cx, |this, cx| {
+            this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(already), cx)
+        });
+
+        assert!(confirm_stage(&view, cx, |stage| matches!(
+            stage.preview,
+            Preview::AlreadyWired { action_id } if action_id == already
+        )));
+    }
+
+    #[gpui::test]
+    fn a_check_answering_for_an_event_the_user_has_left_behind_is_discarded(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, _rt) = mount(cx);
+        checking_on(&view, cx, SUBSCRIBER);
+
+        view.update(cx, |this, cx| {
+            this.settle_plan(FOLLOW, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
+        });
+
+        assert!(confirm_stage(&view, cx, |stage| matches!(
+            stage.preview,
+            Preview::Checking
+        )));
+    }
+
+    #[gpui::test]
+    fn create_on_a_stage_that_already_found_an_action_starts_no_write(cx: &mut TestAppContext) {
+        let (view, _rt) = mount(cx);
+        checking_on(&view, cx, SUBSCRIBER);
+        view.update(cx, |this, cx| {
+            this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
+        });
+
+        view.update(cx, |this, cx| this.confirm(cx));
+
+        assert!(!confirm_stage(&view, cx, |stage| stage.writing));
+    }
+
+    #[gpui::test]
+    fn a_plan_answering_an_earlier_edit_is_discarded(cx: &mut TestAppContext) {
+        let (view, _rt) = mount(cx);
+        checking_on(&view, cx, SUBSCRIBER);
+        view.update(cx, |this, _| {
+            if let Some(stage) = this.confirm_stage_mut() {
+                stage.plan_gen.next();
+            }
+        });
+
+        view.update(cx, |this, cx| {
+            this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
+        });
+
+        assert!(confirm_stage(&view, cx, |stage| matches!(
+            stage.preview,
+            Preview::Checking
+        ) && stage.planning));
+    }
+
+    fn ready_draft(rt: &tokio::runtime::Runtime) -> WiringDraft {
+        let mut queues = MockQueueRepo::new();
+        queues.expect_get().returning(|id| {
+            Ok(Some(forge_types::Queue {
+                id,
+                name: "Default".to_owned(),
+                description: String::new(),
+                concurrency: std::num::NonZeroU32::MIN,
+            }))
+        });
+        let service = OverlayWiringService::new(
+            Arc::new(MockActionRepo::new()),
+            Arc::new(queues),
+            Arc::new(MockTriggerInstanceRepo::new()),
+        );
+        let triggers = trigger_registry(vec![StubTrigger::new(
+            SUBSCRIBER,
+            "Subscribed",
+            TriggerCategory::Subscriptions,
+            Declares::APrincipal,
+        )]);
+        let overlay = overlay_definition(alert::KIND_ID, OverlayConfig::new());
+        let trigger = triggers
+            .get(SUBSCRIBER)
+            .expect("the stub trigger registers");
+        let preview = rt.block_on(service.plan_overlay_wiring(
+            OverlayWiringRequest {
+                overlay: &overlay,
+                kind: &AlertOverlayKind,
+                trigger,
+                target: WiringTarget::NewAction {
+                    name: "Alert".to_owned(),
+                    queue_id: None,
+                },
+                content: OverlayConfig::new(),
+            },
+            &SubActionRegistry::new(),
+        ));
+        match preview {
+            Ok(OverlayWiringPreview::Ready(plan)) => plan::draft_wiring(*plan, &triggers),
+            other => panic!("the stub plan did not build: {other:?}"),
+        }
+    }
+
+    #[gpui::test]
+    fn create_waits_for_the_plan_of_the_latest_edit_before_writing(cx: &mut TestAppContext) {
+        let (view, rt) = mount(cx);
+        checking_on(&view, cx, SUBSCRIBER);
+        let draft = ready_draft(&rt);
+        view.update(cx, |this, _| {
+            if let Some(stage) = this.confirm_stage_mut() {
+                stage.preview = Preview::Ready(Box::new(draft));
+            }
+        });
+
+        view.update(cx, |this, cx| this.confirm(cx));
+        let wrote_while_planning = confirm_stage(&view, cx, |stage| stage.writing);
+        view.update(cx, |this, cx| {
+            if let Some(stage) = this.confirm_stage_mut() {
+                stage.planning = false;
+            }
+            this.confirm(cx);
+        });
+
+        assert_eq!(
+            (
+                wrote_while_planning,
+                confirm_stage(&view, cx, |stage| stage.writing)
+            ),
+            (false, true),
+        );
+    }
+}

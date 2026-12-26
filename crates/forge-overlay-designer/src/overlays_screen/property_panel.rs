@@ -828,3 +828,1310 @@ impl Render for OverlayPropertyPanel {
             .child(body)
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Mutex;
+
+    use forge_bus::EventBus;
+    use forge_components::{Density, ThemeId};
+    use forge_overlay::config::{
+        ACCENT, ACCENT_MAUVE_HEX, ACCENT_OPTIONS, ACCENT_SKY_HEX, HEADLINE, ICON, ICON_OPTIONS_KEY,
+        POSITION, SOUND, TEXT_COLOR, with_split_accent,
+    };
+    use forge_overlay::config::{
+        DESIGN_HEIGHT, DESIGN_SIZE_MAX_PX, DESIGN_SIZE_MIN_PX, DESIGN_WIDTH, MARGIN_BOTTOM,
+        MARGIN_LEFT, MARGIN_MAX_PERCENT, MARGIN_RIGHT, MARGIN_TOP,
+    };
+    use forge_overlay::kinds::frame::FrameOverlayKind;
+    use forge_overlay::kinds::goal::GoalOverlayKind;
+    use forge_overlay::{OverlayKindDescriptor, OverlayKindRegistry, image_reference};
+    use forge_registry::FormField;
+    use forge_storage::OverlayRepo;
+    use forge_storage::{OverlayDefinition, StorageError};
+    use forge_types::OverlayCredential;
+    use forge_types::Variant;
+    use time::OffsetDateTime;
+
+    use super::super::base_sections::BaseLaunch;
+    use super::super::look_change::look_summary;
+    use super::*;
+    use crate::test_support::{NullEventLogRepo, click_selector, pump, runtime, test_backend};
+    use forge_components::Presentation;
+
+    const OVERLAY: &str = "alert-one";
+    const KIND: &str = forge_overlay::kinds::alert::KIND_ID;
+    const TOKEN: &str = "token";
+    const DEFAULT_HEADLINE: &str = "hello";
+    const EDITED_HEADLINE: &str = "goodbye";
+    const ELEMENT_WIDTH: &str = "element_width";
+
+    pub(crate) struct RecordingOverlays {
+        definition: Mutex<OverlayDefinition>,
+        saved: Mutex<Vec<OverlayConfig>>,
+    }
+
+    impl RecordingOverlays {
+        fn new() -> Arc<Self> {
+            let now = OffsetDateTime::UNIX_EPOCH;
+            Arc::new(Self {
+                definition: Mutex::new(OverlayDefinition {
+                    id: OverlayId::new(OVERLAY),
+                    display_name: OVERLAY.to_owned(),
+                    kind_id: KIND.to_owned(),
+                    enabled: true,
+                    position: 0,
+                    config: OverlayConfig::new(),
+                    config_schema_version: 1,
+                    generator_version: 1,
+                    source_overrides: Vec::new(),
+                    credential: OverlayCredential::new(TOKEN),
+                    created_at: now,
+                    updated_at: now,
+                }),
+                saved: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn saved(&self) -> Vec<OverlayConfig> {
+            self.saved.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl OverlayRepo for RecordingOverlays {
+        async fn list(&self) -> Result<Vec<OverlayDefinition>, StorageError> {
+            Ok(vec![self.definition.lock().unwrap().clone()])
+        }
+
+        async fn get(&self, _: &OverlayId) -> Result<Option<OverlayDefinition>, StorageError> {
+            Ok(Some(self.definition.lock().unwrap().clone()))
+        }
+
+        async fn get_by_credential(
+            &self,
+            _: &OverlayCredential,
+        ) -> Result<Option<OverlayDefinition>, StorageError> {
+            Ok(None)
+        }
+
+        async fn create(
+            &self,
+            _: &str,
+            _: &str,
+            _: u32,
+        ) -> Result<OverlayDefinition, StorageError> {
+            unreachable!("the property panel never creates an overlay")
+        }
+
+        async fn reissue_all_credentials(&self) -> Result<Vec<OverlayId>, StorageError> {
+            unreachable!("the property panel never reissues overlay credentials")
+        }
+
+        async fn save(&self, definition: &OverlayDefinition) -> Result<(), StorageError> {
+            self.saved.lock().unwrap().push(definition.config.clone());
+            Ok(())
+        }
+        async fn set_enabled(&self, _: &OverlayId, _: bool) -> Result<bool, StorageError> {
+            unreachable!("the property panel never toggles an overlay")
+        }
+
+        async fn delete(&self, _: &OverlayId) -> Result<bool, StorageError> {
+            unreachable!("the property panel never deletes an overlay")
+        }
+
+        async fn get_retained_content(
+            &self,
+            _: &OverlayId,
+        ) -> Result<Option<OverlayConfig>, StorageError> {
+            Ok(None)
+        }
+
+        async fn set_retained_content(
+            &self,
+            _: &OverlayId,
+            _: &OverlayConfig,
+        ) -> Result<(), StorageError> {
+            unreachable!("the property panel never writes overlay content")
+        }
+    }
+
+    struct Saves {
+        seen: Vec<OverlayConfig>,
+        _sub: Subscription,
+    }
+
+    fn config(entries: &[(&str, Variant)]) -> OverlayConfig {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect()
+    }
+
+    const REPO_SAVE_HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(30);
+
+    pub(crate) fn defaults() -> OverlayConfig {
+        config(&[
+            (HEADLINE, Variant::String(DEFAULT_HEADLINE.into())),
+            (TEXT_COLOR, Variant::String("mauve".into())),
+            (BORDER_COLOR, Variant::String("mauve".into())),
+        ])
+    }
+
+    pub(crate) fn specs() -> Vec<SectionedField> {
+        vec![
+            SectionedField {
+                section: ConfigSection::Content,
+                delivered: true,
+                field: FormField::Text {
+                    key: HEADLINE,
+                    label: "Headline",
+                    placeholder: "",
+                },
+            },
+            SectionedField {
+                section: ConfigSection::Card,
+                delivered: false,
+                field: FormField::Integer {
+                    key: ELEMENT_WIDTH,
+                    label: "Width",
+                    min: 40,
+                    max: 1920,
+                },
+            },
+            SectionedField {
+                section: ConfigSection::Text,
+                delivered: false,
+                field: FormField::Swatch {
+                    key: TEXT_COLOR,
+                    label: "Text color",
+                    options: ACCENT_OPTIONS,
+                },
+            },
+            SectionedField {
+                section: ConfigSection::Card,
+                delivered: false,
+                field: FormField::Swatch {
+                    key: BORDER_COLOR,
+                    label: "Border color",
+                    options: ACCENT_OPTIONS,
+                },
+            },
+        ]
+    }
+
+    pub(crate) fn launch(
+        cx: &mut gpui::TestAppContext,
+        stored: OverlayConfig,
+        specs: Vec<SectionedField>,
+        defaults: OverlayConfig,
+        choices: HashMap<String, Vec<ChoiceOption>>,
+    ) -> (PanelLaunch, Arc<RecordingOverlays>, tokio::runtime::Runtime) {
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+        });
+        let rt = runtime();
+        let repo = RecordingOverlays::new();
+        let (backend, _writes) = test_backend();
+        let mut kinds = OverlayKindRegistry::new();
+        forge_overlay::register_builtin_kinds(&mut kinds).expect("builtin kinds register");
+        let service = OverlayServiceHandle::new(forge_overlay_delivery::OverlayServiceParts {
+            default_root: std::path::PathBuf::new(),
+            date_names: forge_bus::DateNamesHandle::default(),
+            tasks: forge_net::TaskOwner::new(),
+            repo: Arc::clone(&repo) as Arc<dyn OverlayRepo>,
+            settings: backend.settings_repo(),
+            kinds: Arc::new(kinds),
+            bus: EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            ),
+            frames: Arc::new(crate::test_support::NoOverlayPages),
+            media: None,
+            speaker: None,
+            latest: None,
+        });
+        let mut effective = defaults.clone();
+        effective.extend(with_split_accent(&stored));
+        let launch = PanelLaunch {
+            overlay_id: OverlayId::new(OVERLAY),
+            specs,
+            defaults,
+            stored,
+            effective,
+            choices,
+            icon_images: Vec::new(),
+            custom_accents: Vec::new(),
+            overridden_files: Vec::new(),
+            service,
+            samples: Arc::new(crate::test_support::NeutralOverlaySamples),
+            rt_handle: rt.handle().clone(),
+        };
+        (launch, repo, rt)
+    }
+
+    struct Fixture {
+        panel: Option<Entity<OverlayPropertyPanel>>,
+        saves: Entity<Saves>,
+        repo: Arc<RecordingOverlays>,
+        rt: tokio::runtime::Runtime,
+    }
+
+    impl Fixture {
+        fn new(cx: &mut gpui::TestAppContext, stored: OverlayConfig) -> Self {
+            Self::build(cx, stored, specs(), HashMap::new())
+        }
+
+        fn with_sound_library(
+            cx: &mut gpui::TestAppContext,
+            stored: OverlayConfig,
+            clips: Vec<ChoiceOption>,
+        ) -> Self {
+            let mut sound_specs = specs();
+            sound_specs.push(SectionedField {
+                section: ConfigSection::Audio,
+                delivered: false,
+                field: FormField::DynamicSelect {
+                    key: SOUND,
+                    label: "Sound",
+                    options_key: SOUND_OPTIONS_KEY,
+                },
+            });
+            Self::build(
+                cx,
+                stored,
+                sound_specs,
+                HashMap::from([(SOUND_OPTIONS_KEY.to_owned(), clips)]),
+            )
+        }
+
+        fn build(
+            cx: &mut gpui::TestAppContext,
+            stored: OverlayConfig,
+            specs: Vec<SectionedField>,
+            choices: HashMap<String, Vec<ChoiceOption>>,
+        ) -> Self {
+            Self::build_over(cx, stored, specs, defaults(), choices)
+        }
+
+        fn build_over(
+            cx: &mut gpui::TestAppContext,
+            stored: OverlayConfig,
+            specs: Vec<SectionedField>,
+            defaults: OverlayConfig,
+            choices: HashMap<String, Vec<ChoiceOption>>,
+        ) -> Self {
+            let (launch, repo, rt) = launch(cx, stored, specs, defaults, choices);
+            let panel = cx.update(|cx| cx.new(|cx| OverlayPropertyPanel::new(launch, cx)));
+            let saves = cx.update(|cx| {
+                cx.new(|cx| Saves {
+                    seen: Vec::new(),
+                    _sub: cx.subscribe(&panel, |this: &mut Saves, _panel, event, _cx| {
+                        let PropertyPanelEvent::Save(config) = event;
+                        this.seen.push(config.clone());
+                    }),
+                })
+            });
+            Self {
+                panel: Some(panel),
+                saves,
+                repo,
+                rt,
+            }
+        }
+
+        fn panel(&self) -> &Entity<OverlayPropertyPanel> {
+            self.panel.as_ref().unwrap()
+        }
+
+        fn type_into(&self, cx: &mut gpui::TestAppContext, key: &str, text: &str) {
+            self.panel().update(cx, |panel, cx| {
+                for field in &panel.fields {
+                    if let ConfigField::Input {
+                        key: field_key,
+                        input,
+                        ..
+                    } = field
+                        && field_key == key
+                    {
+                        input.update(cx, |input, cx| input.set_content(text.to_owned(), cx));
+                    }
+                }
+            });
+        }
+
+        fn commit(&self, cx: &mut gpui::TestAppContext) {
+            self.panel().update(cx, |panel, cx| panel.emit_save(cx));
+            cx.run_until_parked();
+        }
+
+        fn saves(&self, cx: &mut gpui::TestAppContext) -> Vec<OverlayConfig> {
+            cx.update(|cx| self.saves.read(cx).seen.clone())
+        }
+
+        fn first_repo_save(&self) -> OverlayConfig {
+            let deadline = std::time::Instant::now() + REPO_SAVE_HANG_GUARD;
+            loop {
+                if let Some(first) = self.repo.saved().into_iter().next() {
+                    return first;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the torn-down panel never reached the repo"
+                );
+                pump(&self.rt);
+            }
+        }
+
+        fn release(&mut self, cx: &mut gpui::TestAppContext) {
+            self.panel = None;
+            cx.update(|_cx| {});
+            cx.run_until_parked();
+            pump(&self.rt);
+        }
+    }
+
+    #[gpui::test]
+    fn a_commit_that_moves_nothing_never_reaches_the_record(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, OverlayConfig::new());
+
+        fixture.commit(cx);
+        fixture.commit(cx);
+
+        assert!(fixture.saves(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn an_edited_field_saves_once_and_the_commit_that_repeats_it_is_silent(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::new(cx, OverlayConfig::new());
+        fixture.type_into(cx, HEADLINE, EDITED_HEADLINE);
+
+        fixture.commit(cx);
+        fixture.commit(cx);
+
+        assert_eq!(
+            fixture.saves(cx),
+            vec![config(&[(
+                HEADLINE,
+                Variant::String(EDITED_HEADLINE.into())
+            )])]
+        );
+    }
+
+    #[gpui::test]
+    fn clearing_the_width_drops_the_element_width_key(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, config(&[(ELEMENT_WIDTH, Variant::Int(600))]));
+        fixture.type_into(cx, ELEMENT_WIDTH, "");
+
+        fixture.commit(cx);
+
+        assert_eq!(fixture.saves(cx), vec![OverlayConfig::new()]);
+    }
+
+    #[gpui::test]
+    fn a_panel_torn_down_over_an_uncommitted_edit_writes_it_straight_through_the_repo(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mut fixture = Fixture::new(cx, OverlayConfig::new());
+        fixture.type_into(cx, HEADLINE, EDITED_HEADLINE);
+
+        fixture.release(cx);
+
+        assert_eq!(
+            fixture.first_repo_save(),
+            config(&[(HEADLINE, Variant::String(EDITED_HEADLINE.into()))])
+        );
+    }
+
+    #[gpui::test]
+    fn a_panel_torn_down_after_its_commit_landed_writes_nothing_more(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mut fixture = Fixture::new(cx, OverlayConfig::new());
+        fixture.type_into(cx, HEADLINE, EDITED_HEADLINE);
+        fixture.commit(cx);
+
+        fixture.release(cx);
+
+        assert!(fixture.repo.saved().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_panel_torn_down_over_an_untouched_form_writes_nothing(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx, config(&[(ELEMENT_WIDTH, Variant::Int(600))]));
+
+        fixture.release(cx);
+
+        assert!(fixture.repo.saved().is_empty());
+    }
+
+    #[gpui::test]
+    fn the_unsaved_config_is_handed_over_once_and_only_when_the_form_moved(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let edited = config(&[(HEADLINE, Variant::String(EDITED_HEADLINE.into()))]);
+        for (typed, expected) in [
+            (None, [None, None]),
+            (Some(EDITED_HEADLINE), [Some(edited), None]),
+        ] {
+            let fixture = Fixture::new(cx, OverlayConfig::new());
+            if let Some(text) = typed {
+                fixture.type_into(cx, HEADLINE, text);
+            }
+
+            let taken = [(); 2].map(|()| {
+                fixture
+                    .panel()
+                    .update(cx, |panel, cx| panel.take_unsaved_config(cx))
+            });
+
+            assert_eq!(taken, expected, "typed {typed:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_panel_torn_down_after_its_edit_was_handed_over_writes_nothing_more(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mut fixture = Fixture::new(cx, OverlayConfig::new());
+        fixture.type_into(cx, HEADLINE, EDITED_HEADLINE);
+        fixture
+            .panel()
+            .update(cx, |panel, cx| panel.take_unsaved_config(cx));
+
+        fixture.release(cx);
+
+        assert!(fixture.repo.saved().is_empty());
+    }
+
+    const CLIP_A: &str = "clip:01J9P4S2M7Q8V3X5Y6Z7A8B9C0";
+    const CLIP_B: &str = "clip:01J9P4S2M7Q8V3X5Y6Z7A8B9C1";
+
+    impl Fixture {
+        fn sound_options(&self, cx: &mut gpui::TestAppContext) -> Vec<String> {
+            self.panel().read_with(cx, |panel, _| {
+                panel
+                    .fields
+                    .iter()
+                    .find_map(|field| match field {
+                        ConfigField::Choice { key, options, .. } if key == SOUND => {
+                            Some(options.iter().map(|option| option.value.clone()).collect())
+                        }
+                        _ => None,
+                    })
+                    .expect("the sound field is a choice over the library")
+            })
+        }
+
+        fn sound_selection(&self, cx: &mut gpui::TestAppContext) -> String {
+            self.panel().read_with(cx, |panel, _| {
+                panel
+                    .fields
+                    .iter()
+                    .find_map(|field| match field {
+                        ConfigField::Choice { key, selected, .. } if key == SOUND => {
+                            Some(selected.clone())
+                        }
+                        _ => None,
+                    })
+                    .expect("the sound field is a choice over the library")
+            })
+        }
+
+        fn expect_pick(&self, cx: &mut gpui::TestAppContext, value: &str) {
+            self.panel().update(cx, |panel, _| {
+                panel.pending_pick = Some(PendingPick {
+                    key: SOUND.to_owned(),
+                    value: value.to_owned(),
+                });
+            });
+        }
+
+        fn settle(&self, cx: &mut gpui::TestAppContext, value: &str, outcome: PickOutcome) {
+            self.panel().update(cx, |panel, cx| {
+                panel.settle_clip_pick(SOUND.to_owned(), value.to_owned(), outcome, cx);
+            });
+            cx.run_until_parked();
+        }
+
+        fn sound_notes(&self, cx: &mut gpui::TestAppContext) -> Vec<String> {
+            self.panel()
+                .read_with(cx, |panel, _| panel.notes_for(SOUND))
+        }
+    }
+
+    #[gpui::test]
+    fn a_sound_field_offers_silence_before_the_library_it_was_launched_with(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_sound_library(
+            cx,
+            OverlayConfig::new(),
+            vec![ChoiceOption::new(CLIP_A, "Fanfare")],
+        );
+
+        assert_eq!(
+            fixture.sound_options(cx),
+            vec![String::new(), CLIP_A.to_owned()]
+        );
+    }
+
+    #[gpui::test]
+    fn a_library_that_arrives_after_the_panel_opens_still_reaches_the_sound_field(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_sound_library(cx, OverlayConfig::new(), Vec::new());
+
+        fixture.panel().update(cx, |panel, cx| {
+            panel.set_sound_choices(vec![ChoiceOption::new(CLIP_B, "Airhorn")], cx);
+        });
+
+        assert_eq!(
+            fixture.sound_options(cx),
+            vec![String::new(), CLIP_B.to_owned()],
+            "the picker must offer clips the screen loaded after the panel was built"
+        );
+    }
+
+    #[gpui::test]
+    fn an_adoption_answer_for_a_pick_the_user_moved_past_never_moves_the_field(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_sound_library(
+            cx,
+            OverlayConfig::new(),
+            vec![
+                ChoiceOption::new(CLIP_A, "Fanfare"),
+                ChoiceOption::new(CLIP_B, "Airhorn"),
+            ],
+        );
+        fixture.expect_pick(cx, CLIP_B);
+
+        fixture.settle(cx, CLIP_A, PickOutcome::Accepted);
+
+        assert_eq!(
+            fixture.sound_selection(cx),
+            "",
+            "a late answer about an earlier pick overwrote the one the user is waiting on"
+        );
+        assert!(fixture.saves(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn an_answer_with_nothing_pending_is_ignored(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::with_sound_library(
+            cx,
+            OverlayConfig::new(),
+            vec![ChoiceOption::new(CLIP_A, "Fanfare")],
+        );
+
+        fixture.settle(cx, CLIP_A, PickOutcome::Accepted);
+
+        assert_eq!(fixture.sound_selection(cx), "");
+        assert!(fixture.saves(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn a_clip_that_reached_the_library_is_committed_and_saved(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::with_sound_library(
+            cx,
+            OverlayConfig::new(),
+            vec![ChoiceOption::new(CLIP_A, "Fanfare")],
+        );
+        fixture.expect_pick(cx, CLIP_A);
+
+        fixture.settle(cx, CLIP_A, PickOutcome::Accepted);
+
+        assert_eq!(fixture.sound_selection(cx), CLIP_A);
+        assert_eq!(
+            fixture
+                .saves(cx)
+                .last()
+                .and_then(|config| config.get(SOUND).cloned()),
+            Some(Variant::String(CLIP_A.to_owned()))
+        );
+    }
+
+    #[gpui::test]
+    fn a_refused_clip_leaves_the_field_alone_and_states_the_reason(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::with_sound_library(
+            cx,
+            OverlayConfig::new(),
+            vec![ChoiceOption::new(CLIP_A, "Fanfare")],
+        );
+        fixture.expect_pick(cx, CLIP_A);
+
+        fixture.settle(
+            cx,
+            CLIP_A,
+            PickOutcome::Refused("the file is not audio".to_owned()),
+        );
+
+        assert_eq!(fixture.sound_selection(cx), "");
+        assert_eq!(fixture.sound_notes(cx), vec!["the file is not audio"]);
+        assert!(fixture.saves(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn an_unresolved_reference_reported_by_the_pass_is_shown_on_its_own_field(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_sound_library(cx, OverlayConfig::new(), Vec::new());
+
+        fixture.panel().update(cx, |panel, cx| {
+            panel.set_media_issues(
+                vec![MediaIssue::ClipOutsideLibrary {
+                    key: SOUND.to_owned(),
+                    clip: "01J9P4S2M7Q8V3X5Y6Z7A8B9C0".to_owned(),
+                }],
+                cx,
+            );
+        });
+
+        assert_eq!(
+            fixture.sound_notes(cx),
+            vec!["overlays_sound_issue_outside_library"]
+        );
+        assert!(
+            fixture
+                .panel()
+                .read_with(cx, |panel, _| panel.notes_for(HEADLINE).is_empty()),
+            "an issue raised against the sound key was shown on another field"
+        );
+    }
+
+    const GLYPH: &str = "heart";
+    const OTHER_GLYPH: &str = "gift";
+    const IMAGE_BLOB: &str =
+        "sha256-610f5ae4d76e332636a17bd357fd6ce99029316a99d320280d4d77a746bf29e8";
+    const IMPORT_REFUSAL: &str = "the file is not an image";
+
+    impl Fixture {
+        fn with_icon_field(cx: &mut gpui::TestAppContext, stored: OverlayConfig) -> Self {
+            let mut icon_specs = specs();
+            icon_specs.push(SectionedField {
+                section: ConfigSection::Content,
+                delivered: false,
+                field: FormField::DynamicSelect {
+                    key: ICON,
+                    label: "Icon",
+                    options_key: ICON_OPTIONS_KEY,
+                },
+            });
+            Self::build(cx, stored, icon_specs, HashMap::new())
+        }
+
+        fn icon_selection(&self, cx: &mut gpui::TestAppContext) -> String {
+            self.panel().read_with(cx, |panel, _| {
+                panel
+                    .fields
+                    .iter()
+                    .find_map(|field| match field {
+                        ConfigField::Choice { key, selected, .. } if key == ICON => {
+                            Some(selected.clone())
+                        }
+                        _ => None,
+                    })
+                    .expect("the icon field is a choice over the curated roster")
+            })
+        }
+
+        fn icon_notes(&self, cx: &mut gpui::TestAppContext) -> Vec<String> {
+            self.panel().read_with(cx, |panel, _| panel.notes_for(ICON))
+        }
+
+        fn saved_icons(&self, cx: &mut gpui::TestAppContext) -> Vec<Option<String>> {
+            self.saves(cx)
+                .iter()
+                .map(|config| {
+                    config
+                        .get(ICON)
+                        .and_then(Variant::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        }
+
+        fn begin_import(&self, cx: &mut gpui::TestAppContext) {
+            self.panel()
+                .update(cx, |panel, cx| panel.begin_icon_import(ICON.to_owned(), cx));
+        }
+
+        fn pick_icon(&self, cx: &mut gpui::TestAppContext, value: &str) {
+            self.panel().update(cx, |panel, cx| {
+                panel.settle_icon_pick(
+                    ICON.to_owned(),
+                    IconPickResult::Chosen(value.to_owned()),
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+        }
+
+        fn settle_import(&self, cx: &mut gpui::TestAppContext, result: IconPickResult) {
+            self.panel().update(cx, |panel, cx| {
+                panel.settle_icon_import(ICON.to_owned(), result, cx);
+            });
+            cx.run_until_parked();
+        }
+
+        fn cancel_import(&self, cx: &mut gpui::TestAppContext) {
+            self.panel().update(cx, |panel, cx| {
+                panel.cancel_icon_import(ICON.to_owned(), cx)
+            });
+            cx.run_until_parked();
+        }
+
+        fn icon_tint(&self, cx: &mut gpui::TestAppContext) -> Rgba {
+            self.panel()
+                .read_with(cx, |panel, cx| panel.accent_tint(&cx.palette()))
+        }
+    }
+
+    #[gpui::test]
+    fn a_late_import_answer_for_an_icon_the_user_moved_past_never_moves_the_field(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_icon_field(cx, OverlayConfig::new());
+        fixture.begin_import(cx);
+        fixture.pick_icon(cx, GLYPH);
+
+        fixture.settle_import(cx, IconPickResult::Chosen(image_reference(IMAGE_BLOB)));
+
+        assert_eq!(
+            fixture.icon_selection(cx),
+            GLYPH,
+            "the file the user abandoned overwrote the glyph they picked instead"
+        );
+        assert_eq!(fixture.saved_icons(cx), vec![Some(GLYPH.to_owned())]);
+    }
+
+    #[gpui::test]
+    fn an_imported_image_the_field_is_still_waiting_on_is_committed_and_saved(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_icon_field(cx, OverlayConfig::new());
+        fixture.begin_import(cx);
+
+        fixture.settle_import(cx, IconPickResult::Chosen(image_reference(IMAGE_BLOB)));
+
+        assert_eq!(fixture.icon_selection(cx), image_reference(IMAGE_BLOB));
+        assert_eq!(
+            fixture.saved_icons(cx),
+            vec![Some(image_reference(IMAGE_BLOB))]
+        );
+    }
+
+    #[gpui::test]
+    fn a_refused_icon_import_leaves_the_field_alone_and_states_the_reason(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture =
+            Fixture::with_icon_field(cx, config(&[(ICON, Variant::String(GLYPH.into()))]));
+        fixture.begin_import(cx);
+
+        fixture.settle_import(cx, IconPickResult::Refused(IMPORT_REFUSAL.to_owned()));
+
+        assert_eq!(fixture.icon_selection(cx), GLYPH);
+        assert_eq!(fixture.icon_notes(cx), vec![IMPORT_REFUSAL]);
+        assert!(fixture.saves(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn a_dialog_cancel_that_lands_after_a_direct_pick_leaves_the_settled_icon_alone(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture =
+            Fixture::with_icon_field(cx, config(&[(ICON, Variant::String(GLYPH.into()))]));
+        fixture.begin_import(cx);
+        fixture.pick_icon(cx, OTHER_GLYPH);
+
+        fixture.cancel_import(cx);
+
+        assert_eq!(fixture.icon_selection(cx), OTHER_GLYPH);
+        assert_eq!(fixture.saved_icons(cx), vec![Some(OTHER_GLYPH.to_owned())]);
+    }
+
+    #[gpui::test]
+    fn the_icon_tile_is_tinted_by_the_border_color_the_page_paints(cx: &mut gpui::TestAppContext) {
+        for (key, stored, painted) in [
+            (BORDER_COLOR, "sky", ACCENT_SKY_HEX),
+            (BORDER_COLOR, "#102030", "#102030"),
+            (BORDER_COLOR, "chartreuse", ACCENT_MAUVE_HEX),
+            (ACCENT, "sky", ACCENT_SKY_HEX),
+            (TEXT_COLOR, "sky", ACCENT_MAUVE_HEX),
+        ] {
+            let fixture = Fixture::new(cx, config(&[(key, Variant::String(stored.into()))]));
+
+            assert_eq!(
+                fixture.icon_tint(cx),
+                stored_color_tint(painted),
+                "{key} = {stored}"
+            );
+        }
+    }
+
+    const PANEL_H: f32 = 1200.0;
+    const LOOK_TRIGGER: &str = "overlays-panel-look";
+    const GOAL_LOOK_ROW: &str = "forge-picker-row-0";
+    const HELD_WIDTH: i64 = 1500;
+
+    fn source_specs() -> Vec<SectionedField> {
+        FrameOverlayKind
+            .config_fields()
+            .into_iter()
+            .filter(|sectioned| sectioned.section == ConfigSection::Placement)
+            .collect()
+    }
+
+    fn int_at(config: &OverlayConfig, key: &str) -> Option<i64> {
+        config.get(key).and_then(Variant::as_int)
+    }
+
+    impl Fixture {
+        fn with_source_box(cx: &mut gpui::TestAppContext, stored: OverlayConfig) -> Self {
+            Self::build_over(
+                cx,
+                stored,
+                source_specs(),
+                FrameOverlayKind.default_config(),
+                HashMap::new(),
+            )
+        }
+
+        fn input_text(&self, cx: &mut gpui::TestAppContext, key: &str) -> String {
+            self.panel().update(cx, |panel, cx| {
+                panel
+                    .fields
+                    .iter()
+                    .find_map(|field| match field {
+                        ConfigField::Input {
+                            key: field_key,
+                            input,
+                            ..
+                        } if field_key == key => Some(input.read(cx).content().to_owned()),
+                        _ => None,
+                    })
+                    .expect("the design size is a typed field")
+            })
+        }
+
+        fn submit(&self, cx: &mut gpui::TestAppContext, key: &str) {
+            let input = self.panel().read_with(cx, |panel, _| {
+                panel
+                    .fields
+                    .iter()
+                    .find_map(|field| match field {
+                        ConfigField::Input {
+                            key: field_key,
+                            input,
+                            ..
+                        } if field_key == key => Some(input.clone()),
+                        _ => None,
+                    })
+                    .expect("the design size is a typed field")
+            });
+            input.update(cx, |input, cx| {
+                let typed = SharedString::from(input.content().to_owned());
+                cx.emit(forge_components::InputEvent::Submitted(typed));
+            });
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
+    fn a_design_width_typed_past_the_page_bound_is_saved_at_the_bound(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_source_box(cx, OverlayConfig::new());
+        fixture.type_into(cx, DESIGN_WIDTH, "99999");
+
+        fixture.submit(cx, DESIGN_WIDTH);
+
+        assert_eq!(
+            fixture
+                .saves(cx)
+                .last()
+                .and_then(|config| int_at(config, DESIGN_WIDTH)),
+            Some(DESIGN_SIZE_MAX_PX)
+        );
+    }
+
+    #[gpui::test]
+    fn a_design_height_typed_under_the_page_bound_shows_the_bound_it_was_saved_at(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::with_source_box(cx, OverlayConfig::new());
+        fixture.type_into(cx, DESIGN_HEIGHT, "3");
+
+        fixture.submit(cx, DESIGN_HEIGHT);
+
+        assert_eq!(
+            fixture.input_text(cx, DESIGN_HEIGHT),
+            DESIGN_SIZE_MIN_PX.to_string(),
+            "the field kept showing a size the overlay never received"
+        );
+    }
+
+    #[gpui::test]
+    fn a_cleared_design_width_snaps_back_to_the_size_it_held_and_saves_nothing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture =
+            Fixture::with_source_box(cx, config(&[(DESIGN_WIDTH, Variant::Int(HELD_WIDTH))]));
+        fixture.type_into(cx, DESIGN_WIDTH, "");
+
+        fixture.submit(cx, DESIGN_WIDTH);
+
+        assert_eq!(fixture.input_text(cx, DESIGN_WIDTH), HELD_WIDTH.to_string());
+        assert!(fixture.saves(cx).is_empty());
+    }
+
+    #[gpui::test]
+    fn a_margin_stored_past_its_bound_is_saved_back_inside_it(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::with_source_box(
+            cx,
+            config(&[
+                (MARGIN_TOP, Variant::Int(99)),
+                (MARGIN_LEFT, Variant::Int(-5)),
+            ]),
+        );
+
+        fixture.commit(cx);
+
+        let saved = fixture.saves(cx).last().cloned().unwrap_or_default();
+        assert_eq!(
+            [int_at(&saved, MARGIN_TOP), int_at(&saved, MARGIN_LEFT)],
+            [Some(MARGIN_MAX_PERCENT), None],
+            "a margin outside 0-45 must settle at the bound; 0 is the default and stays sparse"
+        );
+    }
+
+    struct Heard {
+        saves: Vec<OverlayConfig>,
+        looks: Vec<(String, OverlayConfig)>,
+        _subs: [Subscription; 2],
+    }
+
+    struct Shown<'a> {
+        heard: Entity<Heard>,
+        vcx: &'a mut gpui::VisualTestContext,
+        _rt: tokio::runtime::Runtime,
+    }
+
+    fn show(cx: &mut gpui::TestAppContext, stored: OverlayConfig) -> Shown<'_> {
+        show_specs(cx, stored, source_specs())
+    }
+
+    fn show_specs(
+        cx: &mut gpui::TestAppContext,
+        stored: OverlayConfig,
+        specs: Vec<SectionedField>,
+    ) -> Shown<'_> {
+        cx.update(forge_components::bind_picker_keys);
+        let (launch, _repo, rt) = launch(
+            cx,
+            stored,
+            specs,
+            FrameOverlayKind.default_config(),
+            HashMap::new(),
+        );
+        let (panel, vcx) = cx.add_window_view(|_window, cx| OverlayPropertyPanel::new(launch, cx));
+        vcx.simulate_resize(gpui::size(forge_components::design_px(PANE_W), px(PANEL_H)));
+        let heard = vcx.update(|_window, cx| {
+            panel.update(cx, |panel, cx| {
+                panel.adopt_base(
+                    BaseLaunch {
+                        look: look_summary(&FrameOverlayKind),
+                        looks: vec![
+                            look_summary(&GoalOverlayKind),
+                            look_summary(&FrameOverlayKind),
+                        ],
+                        receiver: false,
+                    },
+                    cx,
+                );
+            });
+            cx.new(|cx| Heard {
+                saves: Vec::new(),
+                looks: Vec::new(),
+                _subs: [
+                    cx.subscribe(&panel, |this: &mut Heard, _panel, event, _cx| {
+                        let PropertyPanelEvent::Save(config) = event;
+                        this.saves.push(config.clone());
+                    }),
+                    cx.subscribe(&panel, |this: &mut Heard, _panel, event, _cx| {
+                        if let BaseEvent::ChangeLook { kind_id, config } = event {
+                            this.looks.push((kind_id.clone(), config.clone()));
+                        }
+                    }),
+                ],
+            })
+        });
+        vcx.run_until_parked();
+        Shown {
+            heard,
+            vcx,
+            _rt: rt,
+        }
+    }
+
+    impl Shown<'_> {
+        fn open_look_picker(&mut self) {
+            click_selector(self.vcx, LOOK_TRIGGER);
+            assert!(
+                self.vcx.update(|window, cx| window.focused(cx).is_some()),
+                "the look field opens the picker"
+            );
+        }
+
+        fn looks(&mut self) -> Vec<(String, OverlayConfig)> {
+            let heard = self.heard.clone();
+            self.vcx.update(|_window, cx| heard.read(cx).looks.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn a_look_picked_from_the_keyboard_carries_the_source_box_into_the_change(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mut shown = show(
+            cx,
+            config(&[
+                (DESIGN_WIDTH, Variant::Int(HELD_WIDTH)),
+                (MARGIN_TOP, Variant::Int(30)),
+            ]),
+        );
+        shown.open_look_picker();
+
+        shown.vcx.simulate_keystrokes("down enter");
+
+        let defaults = FrameOverlayKind.default_design_size();
+        let looks = shown.looks();
+        let carried: Vec<_> = looks
+            .iter()
+            .map(|(kind, config)| {
+                (
+                    kind.as_str(),
+                    [
+                        DESIGN_WIDTH,
+                        DESIGN_HEIGHT,
+                        MARGIN_TOP,
+                        MARGIN_RIGHT,
+                        MARGIN_BOTTOM,
+                        MARGIN_LEFT,
+                    ]
+                    .map(|key| int_at(config, key)),
+                )
+            })
+            .collect();
+        assert_eq!(
+            carried,
+            vec![(
+                GoalOverlayKind.id(),
+                [
+                    Some(HELD_WIDTH),
+                    Some(i64::from(defaults.height)),
+                    Some(30),
+                    Some(0),
+                    Some(0),
+                    Some(0)
+                ]
+            )]
+        );
+    }
+
+    #[gpui::test]
+    fn a_look_row_clicked_in_the_open_picker_changes_the_look(cx: &mut gpui::TestAppContext) {
+        let mut shown = show(cx, OverlayConfig::new());
+        shown.open_look_picker();
+
+        click_selector(shown.vcx, GOAL_LOOK_ROW);
+
+        assert_eq!(
+            shown
+                .looks()
+                .into_iter()
+                .map(|(look, _)| look)
+                .collect::<Vec<_>>(),
+            vec![GoalOverlayKind.id().to_owned()]
+        );
+    }
+
+    #[gpui::test]
+    fn picking_the_default_border_color_on_a_legacy_accent_record_keeps_that_choice(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::new(cx, config(&[(ACCENT, Variant::String("red".into()))]));
+
+        fixture.panel().update(cx, |panel, cx| {
+            panel.pick_swatch(BORDER_COLOR.to_owned(), "mauve".to_owned(), cx);
+        });
+        cx.run_until_parked();
+
+        let saved = fixture.saves(cx).pop().expect("the pick was saved");
+        let mut effective = defaults();
+        effective.extend(with_split_accent(&saved));
+        assert_eq!(
+            effective.get(BORDER_COLOR),
+            Some(&Variant::String("mauve".into())),
+            "saved {saved:?}"
+        );
+    }
+
+    const PROBE_OPTIONS: &[&str] = &["one", "two"];
+    const TALL_PANEL_H: f32 = 4000.0;
+    const PROBES_IN_PANEL_ORDER: [(ConfigSection, &str, &str); 8] = [
+        (
+            ConfigSection::Content,
+            "probe_content",
+            "overlays-panel-probe_content",
+        ),
+        (
+            ConfigSection::Text,
+            "probe_text",
+            "overlays-panel-probe_text",
+        ),
+        (
+            ConfigSection::Card,
+            "probe_card",
+            "overlays-panel-probe_card",
+        ),
+        (
+            ConfigSection::Placement,
+            POSITION,
+            "overlays-panel-position",
+        ),
+        (
+            ConfigSection::Motion,
+            "probe_motion",
+            "overlays-panel-probe_motion",
+        ),
+        (
+            ConfigSection::Chat,
+            "probe_chat",
+            "overlays-panel-probe_chat",
+        ),
+        (
+            ConfigSection::Audio,
+            "probe_audio",
+            "overlays-panel-probe_audio",
+        ),
+        (
+            ConfigSection::Timing,
+            "probe_timing",
+            "overlays-panel-probe_timing",
+        ),
+    ];
+
+    fn probe(section: ConfigSection, key: &'static str) -> SectionedField {
+        SectionedField {
+            section,
+            delivered: false,
+            field: FormField::Select {
+                key,
+                label: key,
+                options: PROBE_OPTIONS,
+            },
+        }
+    }
+
+    #[gpui::test]
+    fn sections_render_in_the_panel_order_whatever_order_the_look_declares_them(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let declared_backwards = PROBES_IN_PANEL_ORDER
+            .iter()
+            .rev()
+            .map(|(section, key, _)| probe(*section, key))
+            .collect();
+        let shown = show_specs(cx, OverlayConfig::new(), declared_backwards);
+        shown.vcx.simulate_resize(gpui::size(
+            forge_components::design_px(PANE_W),
+            px(TALL_PANEL_H),
+        ));
+        shown.vcx.run_until_parked();
+
+        let tops: Vec<(&str, Pixels)> = PROBES_IN_PANEL_ORDER
+            .iter()
+            .map(|(_, key, selector)| {
+                let bounds = shown
+                    .vcx
+                    .debug_bounds(selector)
+                    .unwrap_or_else(|| panic!("the panel never painted {key}"));
+                (*key, bounds.origin.y)
+            })
+            .collect();
+        for pair in tops.windows(2) {
+            assert!(
+                pair[0].1 < pair[1].1,
+                "{} rendered below {}, against the panel section order",
+                pair[0].0,
+                pair[1].0
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn a_section_the_look_gives_no_field_is_left_out_of_the_panel(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, OverlayConfig::new());
+
+        let rendered: Vec<(ConfigSection, bool)> = fixture.panel().update(cx, |panel, cx| {
+            let palette = cx.palette();
+            FIELD_SECTIONS
+                .iter()
+                .map(|section| {
+                    let shown = match section {
+                        ConfigSection::Placement => {
+                            panel.render_placement_section(&palette, cx).is_some()
+                        }
+                        _ => panel.render_section(*section, &palette, cx).is_some(),
+                    };
+                    (*section, shown)
+                })
+                .collect()
+        });
+
+        assert_eq!(
+            rendered,
+            vec![
+                (ConfigSection::Content, true),
+                (ConfigSection::Text, true),
+                (ConfigSection::Card, true),
+                (ConfigSection::Placement, false),
+                (ConfigSection::Motion, false),
+                (ConfigSection::Chat, false),
+                (ConfigSection::Audio, false),
+                (ConfigSection::Timing, true),
+            ],
+            "only the sections holding a field, plus timing with its test fire, may show"
+        );
+    }
+
+    #[gpui::test]
+    fn the_edited_config_carries_an_unsaved_edit_over_every_default_while_the_pending_one_stays_sparse(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let fixture = Fixture::new(cx, OverlayConfig::new());
+        fixture.type_into(cx, HEADLINE, EDITED_HEADLINE);
+
+        let (edited, pending) = fixture.panel().update(cx, |panel, cx| {
+            (panel.edited_config(cx), panel.pending_config(cx))
+        });
+
+        assert_eq!(
+            edited,
+            config(&[
+                (HEADLINE, Variant::String(EDITED_HEADLINE.into())),
+                (TEXT_COLOR, Variant::String("mauve".into())),
+                (BORDER_COLOR, Variant::String("mauve".into())),
+            ])
+        );
+        assert_eq!(
+            pending,
+            config(&[(HEADLINE, Variant::String(EDITED_HEADLINE.into()))])
+        );
+    }
+}

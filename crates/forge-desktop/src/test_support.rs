@@ -11,8 +11,8 @@ pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
     NeutralOverlaySamples, NoOverlayPages, ReadFault, RecordingSink, SETTINGS_READ_FAILED,
     SETTINGS_WRITE_FAILED, SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend,
-    alive_tasks, default_twitch_bot, held_queue_scheduler, idle_supervisor, overlay_definition,
-    overlay_named, paused_runtime, pump, pump_until, runtime, sandboxed_provider, stopped_handle,
+    alive_tasks, default_twitch_bot, held_queue_scheduler, idle_supervisor, overlay_named,
+    paused_runtime, pump, pump_until, runtime, sandboxed_provider, stopped_handle,
     stub_action_engine, test_backend, test_backend_with_actions_and_triggers,
     wait_until_worker_drains_to, within_hang_guard, worker_runtime, writes_to,
 };
@@ -20,9 +20,7 @@ pub(crate) use forge_integration_lifecycle::test_support::start_failure;
 pub(crate) use forge_integration_presence::test_support::{
     FakeCollections, hub_crumb_targets, owned_reward,
 };
-pub(crate) use forge_registry::{
-    Declares, StubTrigger, owned_sub_actions, owned_triggers, trigger_registry,
-};
+pub(crate) use forge_registry::{owned_sub_actions, owned_triggers};
 pub(crate) use forge_storage::test_support::{
     link, seed_action, seed_trigger, stored_clip, trigger_of,
 };

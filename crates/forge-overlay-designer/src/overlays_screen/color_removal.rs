@@ -351,3 +351,606 @@ impl ColorRemoval {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, HashSet};
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    use forge_bus::EventBus;
+    use forge_components::{Density, Presentation, ThemeId, Toasts};
+    use forge_overlay::config::{
+        ACCENT, BACKGROUND_COLOR, BORDER_COLOR, HEADLINE, MAIN_TEXT_COLOR, TEXT_COLOR,
+    };
+    use forge_overlay::kinds::alert::KIND_ID;
+    use forge_overlay_delivery::{OverlayFrameSink, OverlayReceivers, OverlayServiceParts};
+    use forge_storage::{StorageError, read_stored_setting};
+    use forge_types::OverlayCredential;
+    use gpui::{AppContext, Subscription, TestAppContext};
+    use tempfile::TempDir;
+    use time::OffsetDateTime;
+    use tokio::runtime::Runtime;
+
+    use super::*;
+    use crate::test_support::{
+        NeutralOverlaySamples, NullEventLogRepo, TestBackend, error_toasts, pump, runtime,
+        test_backend,
+    };
+
+    const CUSTOM: &str = "#102030";
+    const OTHER: &str = "#405060";
+    const FIRST: &str = "first";
+    const SECOND: &str = "second";
+    const UNTOUCHED: &str = "untouched";
+    const VANISHED_KIND: &str = "overlay.vanished";
+    const MAX_SETTLE_TURNS: usize = 200_000;
+
+    fn config(entries: &[(&str, &str)]) -> OverlayConfig {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), Variant::String((*value).to_owned())))
+            .collect()
+    }
+
+    fn definition(id: &str, kind_id: &str, stored: OverlayConfig) -> OverlayDefinition {
+        OverlayDefinition {
+            id: OverlayId::new(id),
+            display_name: id.to_owned(),
+            kind_id: kind_id.to_owned(),
+            enabled: true,
+            position: 0,
+            config: stored,
+            config_schema_version: 1,
+            generator_version: 1,
+            source_overrides: Vec::new(),
+            credential: OverlayCredential::new(id),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            updated_at: OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+
+    fn builtin_kinds() -> OverlayKindRegistry {
+        let mut kinds = OverlayKindRegistry::new();
+        forge_overlay::register_builtin_kinds(&mut kinds).expect("builtin kinds register");
+        kinds
+    }
+
+    #[derive(Default)]
+    struct MemoryOverlays {
+        rows: Mutex<BTreeMap<String, OverlayDefinition>>,
+        refused: Mutex<HashSet<String>>,
+        writes_left: Mutex<Option<usize>>,
+        writes: Mutex<usize>,
+    }
+
+    impl MemoryOverlays {
+        fn stored(&self, id: &str) -> OverlayConfig {
+            self.rows.lock().unwrap()[id].config.clone()
+        }
+
+        fn writes(&self) -> usize {
+            *self.writes.lock().unwrap()
+        }
+
+        fn refuse(&self, id: &str) {
+            self.refused.lock().unwrap().insert(id.to_owned());
+        }
+
+        fn allow_only(&self, writes: usize) {
+            *self.writes_left.lock().unwrap() = Some(writes);
+        }
+
+        fn spend_write(&self) -> bool {
+            let mut left = self.writes_left.lock().unwrap();
+            match left.as_mut() {
+                None => true,
+                Some(0) => false,
+                Some(remaining) => {
+                    *remaining -= 1;
+                    true
+                }
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl OverlayRepo for MemoryOverlays {
+        async fn list(&self) -> Result<Vec<OverlayDefinition>, StorageError> {
+            Ok(self.rows.lock().unwrap().values().cloned().collect())
+        }
+
+        async fn get(&self, id: &OverlayId) -> Result<Option<OverlayDefinition>, StorageError> {
+            Ok(self.rows.lock().unwrap().get(id.as_str()).cloned())
+        }
+
+        async fn get_by_credential(
+            &self,
+            _: &OverlayCredential,
+        ) -> Result<Option<OverlayDefinition>, StorageError> {
+            Ok(None)
+        }
+
+        async fn create(
+            &self,
+            _: &str,
+            _: &str,
+            _: u32,
+        ) -> Result<OverlayDefinition, StorageError> {
+            unreachable!("removing a color never creates an overlay")
+        }
+
+        async fn reissue_all_credentials(&self) -> Result<Vec<OverlayId>, StorageError> {
+            unreachable!("removing a color never reissues credentials")
+        }
+
+        async fn save(&self, definition: &OverlayDefinition) -> Result<(), StorageError> {
+            let refused = self
+                .refused
+                .lock()
+                .unwrap()
+                .contains(definition.id.as_str());
+            if refused || !self.spend_write() {
+                return Err(StorageError::Connection {
+                    reason: "refused".to_owned(),
+                });
+            }
+            *self.writes.lock().unwrap() += 1;
+            self.rows
+                .lock()
+                .unwrap()
+                .insert(definition.id.as_str().to_owned(), definition.clone());
+            Ok(())
+        }
+        async fn set_enabled(&self, _: &OverlayId, _: bool) -> Result<bool, StorageError> {
+            unreachable!("removing a color never toggles an overlay")
+        }
+
+        async fn delete(&self, _: &OverlayId) -> Result<bool, StorageError> {
+            unreachable!("removing a color never deletes an overlay")
+        }
+
+        async fn get_retained_content(
+            &self,
+            _: &OverlayId,
+        ) -> Result<Option<OverlayConfig>, StorageError> {
+            Ok(None)
+        }
+
+        async fn set_retained_content(
+            &self,
+            _: &OverlayId,
+            _: &OverlayConfig,
+        ) -> Result<(), StorageError> {
+            Ok(())
+        }
+    }
+
+    #[derive(Default)]
+    struct RecordedReloads(Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl OverlayFrameSink for RecordedReloads {
+        async fn deliver_content(
+            &self,
+            _: &OverlayId,
+            _: serde_json::Value,
+            _: Option<u64>,
+        ) -> OverlayReceivers {
+            OverlayReceivers::default()
+        }
+
+        async fn deliver_reload(&self, identity: &OverlayId) {
+            self.0.lock().unwrap().push(identity.as_str().to_owned());
+        }
+
+        async fn revoke(&self, _: &OverlayId) {}
+    }
+
+    struct Heard {
+        committed: Vec<(String, Vec<OverlayId>)>,
+        unknown: usize,
+        _sub: Subscription,
+    }
+
+    struct Rig {
+        removal: Entity<ColorRemoval>,
+        accents: Entity<CustomAccents>,
+        heard: Entity<Heard>,
+        repo: Arc<MemoryOverlays>,
+        settings: Arc<TestBackend>,
+        reloads: Arc<RecordedReloads>,
+        rt: Runtime,
+        _root: TempDir,
+    }
+
+    fn settle(rt: &Runtime, cx: &mut TestAppContext) {
+        for _ in 0..6 {
+            pump(rt);
+            cx.run_until_parked();
+        }
+    }
+
+    fn rig(cx: &mut TestAppContext, rows: &[(&str, OverlayConfig)], listed: &[&str]) -> Rig {
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            cx.set_global(Toasts::new());
+        });
+        let rt = runtime();
+        let root = TempDir::new().unwrap();
+        let (settings, _writes) = test_backend();
+        let repo = Arc::new(MemoryOverlays::default());
+        for (id, stored) in rows {
+            repo.rows
+                .lock()
+                .unwrap()
+                .insert((*id).to_owned(), definition(id, KIND_ID, stored.clone()));
+        }
+        let reloads = Arc::new(RecordedReloads::default());
+        let kinds = Arc::new(builtin_kinds());
+        let bus = rt.block_on(async {
+            EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            )
+        });
+        let service = OverlayServiceHandle::new(OverlayServiceParts {
+            default_root: PathBuf::from(root.path()),
+            date_names: forge_bus::DateNamesHandle::default(),
+            tasks: forge_net::TaskOwner::new(),
+            repo: Arc::clone(&repo) as Arc<dyn OverlayRepo>,
+            settings: settings.settings_repo(),
+            kinds: Arc::clone(&kinds),
+            bus,
+            frames: Arc::clone(&reloads) as Arc<dyn OverlayFrameSink>,
+            media: None,
+            speaker: None,
+            latest: None,
+        });
+        let handle = rt.handle().clone();
+        let settings_repo = settings.settings_repo();
+        let accents = cx.new(|cx| CustomAccents::new(settings_repo, handle.clone(), cx));
+        settle(&rt, cx);
+        accents.update(cx, |store, cx| {
+            for color in listed {
+                store.add(color, cx);
+            }
+        });
+        settle(&rt, cx);
+        let launch = ColorRemovalLaunch {
+            repo: Arc::clone(&repo) as Arc<dyn OverlayRepo>,
+            settings: settings.settings_repo(),
+            service,
+            samples: Arc::new(NeutralOverlaySamples),
+            kinds,
+            rt_handle: handle,
+            accents: accents.clone(),
+        };
+        let removal = cx.new(|_| ColorRemoval::new(launch));
+        let heard = cx.new(|cx| Heard {
+            committed: Vec::new(),
+            unknown: 0,
+            _sub: cx.subscribe(
+                &removal,
+                |this: &mut Heard, _removal, event, _cx| match event {
+                    ColorRemovalEvent::Committed { color, resets } => {
+                        let ids = resets.iter().map(|reset| reset.id.clone()).collect();
+                        this.committed.push((color.clone(), ids));
+                    }
+                    ColorRemovalEvent::SavedStateUnknown => this.unknown += 1,
+                },
+            ),
+        });
+        Rig {
+            removal,
+            accents,
+            heard,
+            repo,
+            settings,
+            reloads,
+            rt,
+            _root: root,
+        }
+    }
+
+    impl Rig {
+        fn request(&self, open: Option<OpenConfig>, cx: &mut TestAppContext) {
+            self.removal.update(cx, |removal, cx| {
+                removal.request(CUSTOM.to_owned(), open, cx);
+            });
+            settle(&self.rt, cx);
+        }
+
+        fn confirm(&self, cx: &mut TestAppContext) {
+            self.removal.update(cx, |removal, cx| removal.confirm(cx));
+            for _ in 0..MAX_SETTLE_TURNS {
+                settle(&self.rt, cx);
+                if self.answered(cx) {
+                    return;
+                }
+                std::thread::yield_now();
+            }
+            panic!("the removal never answered");
+        }
+
+        fn answered(&self, cx: &mut TestAppContext) -> bool {
+            let unknown = self.heard.read_with(cx, |heard, _| heard.unknown);
+            self.committed(cx) + unknown + cx.update(|cx| error_toasts(cx)) > 0
+        }
+
+        fn counts(&self, cx: &TestAppContext) -> Option<(usize, usize)> {
+            self.removal.read_with(cx, |removal, _| {
+                removal
+                    .pending
+                    .get()
+                    .map(|prompt| (prompt.overlays, prompt.fields))
+            })
+        }
+
+        fn listed(&self, cx: &TestAppContext) -> Vec<String> {
+            self.accents
+                .read_with(cx, |store, _| store.colors().to_vec())
+        }
+
+        fn stored_list(&self) -> Option<Vec<String>> {
+            let repo = self.settings.settings_repo();
+            self.rt
+                .block_on(read_stored_setting(repo.as_ref(), &OVERLAY_CUSTOM_ACCENTS))
+                .unwrap()
+        }
+
+        fn committed(&self, cx: &TestAppContext) -> usize {
+            self.heard.read_with(cx, |heard, _| heard.committed.len())
+        }
+
+        fn reloads(&self) -> Vec<String> {
+            self.reloads.0.lock().unwrap().clone()
+        }
+    }
+
+    fn two_users() -> [(&'static str, OverlayConfig); 3] {
+        [
+            (
+                FIRST,
+                config(&[(TEXT_COLOR, CUSTOM), (BACKGROUND_COLOR, CUSTOM)]),
+            ),
+            (SECOND, config(&[(TEXT_COLOR, CUSTOM), (HEADLINE, "kept")])),
+            (UNTOUCHED, config(&[(TEXT_COLOR, OTHER)])),
+        ]
+    }
+
+    fn list(colors: &[&str]) -> Vec<String> {
+        colors.iter().map(|color| (*color).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_count_takes_every_overlay_and_color_field_holding_the_color() {
+        let rows = [
+            definition(
+                FIRST,
+                KIND_ID,
+                config(&[
+                    (MAIN_TEXT_COLOR, CUSTOM),
+                    (TEXT_COLOR, CUSTOM),
+                    (BORDER_COLOR, CUSTOM),
+                    (BACKGROUND_COLOR, CUSTOM),
+                ]),
+            ),
+            definition(SECOND, KIND_ID, config(&[(ACCENT, CUSTOM)])),
+            definition(
+                UNTOUCHED,
+                KIND_ID,
+                config(&[(TEXT_COLOR, OTHER), (HEADLINE, CUSTOM)]),
+            ),
+        ];
+
+        let resets = color_resets(&rows, None, CUSTOM, &builtin_kinds());
+
+        let counted: Vec<(&str, usize)> = resets
+            .iter()
+            .map(|reset| (reset.id.as_str(), reset.fields))
+            .collect();
+        assert_eq!(counted, vec![(FIRST, 4), (SECOND, 1)]);
+    }
+
+    #[test]
+    fn the_count_reads_a_stored_color_in_any_letter_case() {
+        let rows = [definition(
+            FIRST,
+            KIND_ID,
+            config(&[(TEXT_COLOR, "#ABCDEF")]),
+        )];
+
+        let resets = color_resets(&rows, None, "#abcdef", &builtin_kinds());
+
+        assert_eq!(resets.len(), 1);
+    }
+
+    #[test]
+    fn the_count_skips_a_look_this_build_lacks_because_it_cannot_be_saved() {
+        let rows = [definition(
+            FIRST,
+            VANISHED_KIND,
+            config(&[(TEXT_COLOR, CUSTOM)]),
+        )];
+
+        assert!(color_resets(&rows, None, CUSTOM, &builtin_kinds()).is_empty());
+    }
+
+    #[test]
+    fn the_open_overlay_counts_by_what_its_panel_shows_and_restores_what_is_stored() {
+        let stored = config(&[(HEADLINE, "stored")]);
+        let shown = config(&[(HEADLINE, "typed"), (TEXT_COLOR, CUSTOM)]);
+        let rows = [definition(FIRST, KIND_ID, stored.clone())];
+        let open = OpenConfig {
+            id: OverlayId::new(FIRST),
+            config: shown,
+        };
+
+        let resets = color_resets(&rows, Some(&open), CUSTOM, &builtin_kinds());
+
+        assert_eq!(resets.len(), 1);
+        assert_eq!(resets[0].before, stored);
+        assert_eq!(resets[0].after, config(&[(HEADLINE, "typed")]));
+    }
+
+    #[gpui::test]
+    fn a_color_in_use_prompts_with_its_counts_and_writes_nothing(cx: &mut TestAppContext) {
+        let rig = rig(cx, &two_users(), &[CUSTOM]);
+
+        rig.request(None, cx);
+
+        assert_eq!(rig.counts(cx), Some((2, 3)));
+        assert_eq!(rig.repo.writes(), 0);
+        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
+    }
+
+    #[gpui::test]
+    fn cancel_leaves_every_overlay_and_the_list_alone(cx: &mut TestAppContext) {
+        let rig = rig(cx, &two_users(), &[CUSTOM]);
+        rig.request(None, cx);
+
+        rig.removal.update(cx, |removal, cx| removal.cancel(cx));
+        settle(&rig.rt, cx);
+
+        assert_eq!(rig.counts(cx), None);
+        assert_eq!(rig.repo.writes(), 0);
+        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
+        assert_eq!(rig.stored_list(), Some(list(&[CUSTOM])));
+        assert!(rig.reloads().is_empty());
+    }
+
+    #[gpui::test]
+    fn an_unused_color_goes_at_once_without_a_prompt(cx: &mut TestAppContext) {
+        let rig = rig(
+            cx,
+            &[(UNTOUCHED, config(&[(TEXT_COLOR, OTHER)]))],
+            &[CUSTOM, OTHER],
+        );
+
+        rig.request(None, cx);
+
+        assert_eq!(rig.counts(cx), None);
+        assert_eq!(rig.listed(cx), list(&[OTHER]));
+        assert_eq!(rig.stored_list(), Some(list(&[OTHER])));
+        assert_eq!(rig.repo.writes(), 0);
+    }
+
+    #[gpui::test]
+    fn confirm_resets_every_using_overlay_reloads_its_page_and_drops_the_color(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = rig(cx, &two_users(), &[CUSTOM, OTHER]);
+        rig.request(None, cx);
+
+        rig.confirm(cx);
+
+        assert_eq!(rig.repo.stored(FIRST), OverlayConfig::new());
+        assert_eq!(rig.repo.stored(SECOND), config(&[(HEADLINE, "kept")]));
+        assert_eq!(rig.repo.stored(UNTOUCHED), config(&[(TEXT_COLOR, OTHER)]));
+        assert_eq!(rig.listed(cx), list(&[OTHER]));
+        assert_eq!(rig.stored_list(), Some(list(&[OTHER])));
+        assert_eq!(rig.reloads(), list(&[FIRST, SECOND]));
+        assert_eq!(rig.counts(cx), None);
+        rig.heard.read_with(cx, |heard, _| {
+            assert_eq!(
+                heard.committed,
+                vec![(
+                    CUSTOM.to_owned(),
+                    vec![OverlayId::new(FIRST), OverlayId::new(SECOND)]
+                )]
+            );
+        });
+        assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn confirm_saves_the_open_overlays_typed_changes_with_the_reset(cx: &mut TestAppContext) {
+        let rig = rig(cx, &[(FIRST, config(&[(TEXT_COLOR, CUSTOM)]))], &[CUSTOM]);
+        rig.request(
+            Some(OpenConfig {
+                id: OverlayId::new(FIRST),
+                config: config(&[(TEXT_COLOR, CUSTOM), (HEADLINE, "typed")]),
+            }),
+            cx,
+        );
+
+        rig.confirm(cx);
+
+        assert_eq!(rig.repo.stored(FIRST), config(&[(HEADLINE, "typed")]));
+    }
+
+    #[gpui::test]
+    fn a_refused_overlay_undoes_the_ones_already_reset_and_keeps_the_list(cx: &mut TestAppContext) {
+        let rows = two_users();
+        let rig = rig(cx, &rows, &[CUSTOM]);
+        rig.request(None, cx);
+        rig.repo.refuse(SECOND);
+
+        rig.confirm(cx);
+
+        assert_eq!(rig.repo.stored(FIRST), rows[0].1);
+        assert_eq!(rig.repo.stored(SECOND), rows[1].1);
+        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
+        assert_eq!(rig.stored_list(), Some(list(&[CUSTOM])));
+        assert_eq!(rig.committed(cx), 0);
+        assert!(rig.reloads().is_empty());
+        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+    }
+
+    #[gpui::test]
+    fn a_refused_list_write_undoes_every_overlay(cx: &mut TestAppContext) {
+        let rows = two_users();
+        let rig = rig(cx, &rows, &[CUSTOM]);
+        rig.request(None, cx);
+        rig.settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
+
+        rig.confirm(cx);
+
+        assert_eq!(rig.repo.stored(FIRST), rows[0].1);
+        assert_eq!(rig.repo.stored(SECOND), rows[1].1);
+        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
+        assert_eq!(rig.committed(cx), 0);
+        assert!(rig.reloads().is_empty());
+        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+    }
+
+    #[gpui::test]
+    fn an_undo_that_fails_reports_it_and_asks_the_screen_to_reread(cx: &mut TestAppContext) {
+        let rig = rig(cx, &two_users(), &[CUSTOM]);
+        rig.request(None, cx);
+        rig.settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
+        rig.repo.allow_only(2);
+
+        rig.confirm(cx);
+
+        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
+        assert_eq!(rig.committed(cx), 0);
+        assert_eq!(rig.heard.read_with(cx, |heard, _| heard.unknown), 1);
+        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+    }
+
+    #[test]
+    fn the_prompt_names_one_overlay_alone_and_every_other_count_as_many() {
+        const EN_ONE: &str = "that overlay";
+        const EN_MANY: &str = "switches them";
+        const UK_ONE: &str = "цей оверлей перейде";
+        const UK_MANY: &str = "вони перейдуть";
+
+        for (language, count, form, other) in [
+            (forge_storage::Language::En, 1, EN_ONE, EN_MANY),
+            (forge_storage::Language::En, 2, EN_MANY, EN_ONE),
+            (forge_storage::Language::En, 21, EN_MANY, EN_ONE),
+            (forge_storage::Language::Uk, 1, UK_ONE, UK_MANY),
+            (forge_storage::Language::Uk, 2, UK_MANY, UK_ONE),
+            (forge_storage::Language::Uk, 5, UK_MANY, UK_ONE),
+            (forge_storage::Language::Uk, 21, UK_MANY, UK_ONE),
+        ] {
+            crate::test_support::install_language(language);
+            let body = tr!("overlays_accent_remove_body", overlays = count as i64);
+
+            assert!(body.contains(form), "{language:?} {count}: {body}");
+            assert!(!body.contains(other), "{language:?} {count}: {body}");
+        }
+    }
+}

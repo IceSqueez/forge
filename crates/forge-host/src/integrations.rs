@@ -657,11 +657,10 @@ mod tests {
     use super::*;
     use crate::integration_factories::TWITCH_EVENT_RELAY;
     use crate::test_support::{every_registry_entry, yield_until};
-    use forge_events::{Event, EventChannel, EventSource};
+    use forge_events::{ConnectionState, Event, EventChannel, EventSource};
     use forge_types::MessageCode;
 
     use forge_bus::NullEventLogRepo;
-    use forge_platform_core::ConnectionState;
 
     fn test_bus() -> Arc<EventBus> {
         EventBus::new(

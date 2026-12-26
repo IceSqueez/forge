@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use forge_platform_core::{ConnectionState, ConnectionTransition, connection_state_changed_event};
+use forge_events::ConnectionState;
+use forge_platform_core::{ConnectionTransition, connection_state_changed_event};
 use serde_json::{Value, json};
 
 const GOLDEN: &str = include_str!("fixtures/observability/platform.connection.changed.json");

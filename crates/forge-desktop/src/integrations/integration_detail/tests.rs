@@ -1968,10 +1968,11 @@ mod detail_lifetime {
     use std::sync::Mutex;
 
     use forge_components::{Density, ThemeId};
+    use forge_events::ConnectionState;
     use forge_platform_core::{
-        BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, ConnectionState,
-        DetailSection, HeaderAction, HealthDelta, HealthMetric, HealthMetricId, HealthStream,
-        HealthValue, QuickAction, QuickActions,
+        BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, DetailSection, HeaderAction,
+        HealthDelta, HealthMetric, HealthMetricId, HealthStream, HealthValue, QuickAction,
+        QuickActions,
     };
 
     use forge_types::{IntegrationId, MessageCode};

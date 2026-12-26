@@ -275,9 +275,10 @@ mod tests {
     use forge_overlay_delivery::OverlayDeliveryError;
     use forge_script::ScriptError;
     use forge_server::ServerError;
-    use forge_speak_queue::{FilterMappingError, SpeakError, TtsError};
+    use forge_speak_queue::{FilterMappingError, SpeakError};
     use forge_steps::StepsError;
     use forge_transfer::TransferError;
+    use forge_tts_core::TtsError;
     use forge_types::UpstreamDetail;
     use forge_update::UpdateError;
 

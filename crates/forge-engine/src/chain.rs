@@ -526,10 +526,11 @@ mod tests {
 
     use forge_registry::{
         ConfigSpec, IntegerEditor, IntegerField, StepCatalogEntry, SubActionCategory,
-        SubActionConfig, SubActionRunner, ValueBounds,
+        SubActionRunner, ValueBounds,
     };
     use forge_types::{
-        IntegrationId, NamesLanguage, UserText, Variant, integration_disabled_message,
+        IntegrationId, NamesLanguage, SubActionConfig, UserText, Variant,
+        integration_disabled_message,
     };
     use time::OffsetDateTime;
 

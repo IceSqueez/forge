@@ -505,7 +505,8 @@ pub(crate) mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use forge_audio::{DeviceId, DeviceInfo, OutputDevice};
+    use forge_audio::{DeviceId, DeviceInfo};
+    use forge_types::OutputDevice;
     use forge_update::{InstallKind, InstallLayout, ManualReason, UpdatableInstall};
 
     use super::{

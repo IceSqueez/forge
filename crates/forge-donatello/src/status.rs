@@ -142,6 +142,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use forge_platform_core::PollerPhase;
 
     fn board() -> StatusBoard {
         StatusBoard::new("test", Duration::ZERO, crate::health::metrics)

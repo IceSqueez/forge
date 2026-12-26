@@ -198,7 +198,8 @@ impl BuiltinOptionSource for VTubeClient {
 mod tests {
     use std::time::Duration;
 
-    use forge_platform_core::{ConnectionState, RevisionWait};
+    use forge_events::ConnectionState;
+    use forge_platform_core::RevisionWait;
     use tokio::sync::mpsc;
 
     use super::*;

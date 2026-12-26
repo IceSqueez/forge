@@ -143,8 +143,7 @@ async fn guard_attempt(
 
 #[cfg(test)]
 mod tests {
-    use forge_events::EventSource;
-    use forge_platform_core::ConnectionState;
+    use forge_events::{ConnectionState, EventSource};
     use tokio::task::JoinHandle;
 
     use super::*;

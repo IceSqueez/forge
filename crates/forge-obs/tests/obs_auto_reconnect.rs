@@ -10,8 +10,9 @@ use common::{
     connect_with_timing, connected, fast_retries, finishes_promptly, spawn_fake_obs,
     standard_reply, the_first_two_handshakes_complete,
 };
+use forge_events::ConnectionState;
 use forge_obs::{ObsClient, ObsError, ObsSink, ObsTiming};
-use forge_platform_core::{BuiltinControl, BuiltinStatus, ConnectionState};
+use forge_platform_core::{BuiltinControl, BuiltinStatus};
 use forge_test_support::settle_until;
 
 const BEYOND_ANY_GUARD: Duration = Duration::from_secs(100 * 24 * 3600);

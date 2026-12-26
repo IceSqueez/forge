@@ -58,6 +58,7 @@ impl FromStr for SenderPreference {
 
 #[cfg(test)]
 mod tests {
+    use forge_events::{ActingSender, SENT_AS_FIELD};
     use serde_json::json;
 
     use super::*;

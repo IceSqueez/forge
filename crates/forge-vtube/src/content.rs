@@ -485,8 +485,9 @@ mod tests {
 
     use tokio::sync::mpsc;
 
+    use forge_events::ConnectionState;
     use forge_platform_core::{
-        BuiltinContent, BuiltinHealth, ConnectionState, DetailSection, HealthMetricId, HealthValue,
+        BuiltinContent, BuiltinHealth, DetailSection, HealthMetricId, HealthValue,
     };
 
     use super::*;

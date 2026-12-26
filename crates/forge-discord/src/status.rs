@@ -62,7 +62,8 @@ impl BuiltinStatus for DiscordClient {
 
 #[cfg(test)]
 mod tests {
-    use forge_platform_core::{BuiltinStatus, ConnectionState};
+    use forge_events::ConnectionState;
+    use forge_platform_core::BuiltinStatus;
 
     use crate::client::DiscordClient;
     use std::sync::Arc;

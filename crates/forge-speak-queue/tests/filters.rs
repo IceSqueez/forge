@@ -1,14 +1,14 @@
 mod filters {
     use forge_speak_queue::{
-        EmoteTokenSet, EmoteTreatment, PipelineConfigHandle, ReplacementSource, build_config,
-        configured_skip_prefix, effective_skip_prefix, emote_treatment, repeat_window,
-        store_emote_treatment,
+        PipelineConfigHandle, ReplacementSource, build_config, configured_skip_prefix,
+        effective_skip_prefix, emote_treatment, repeat_window, store_emote_treatment,
     };
     use forge_storage::{
         BlocklistMode as StorageBlocklistMode, FilterRule, FilterRuleKind, SkipRegex,
         TtsPipelineSettings, UrlMode as StorageUrlMode,
     };
     use forge_test_support::log_capture::capture;
+    use forge_tts_pipeline::{EmoteTokenSet, EmoteTreatment};
     use forge_tts_pipeline::{
         PipelineConfig, PipelineContext, PipelineResult, SkipReason, SkipRule, process,
     };

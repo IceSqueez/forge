@@ -80,8 +80,7 @@ mod tests {
     use super::*;
     use crate::client::VTubeClient;
     use crate::runners::test_support::{MockSink, make_ctx};
-    use forge_registry::SubActionConfig;
-    use forge_types::{ArgStack, SubActionOutcome, Variant};
+    use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, Variant};
 
     fn registry() -> SubActionRegistry {
         let mut reg = SubActionRegistry::new();

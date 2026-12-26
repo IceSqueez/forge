@@ -352,7 +352,7 @@ mod tests {
 
             let recorded = telemetry
                 .produced
-                .get(forge_platform_core::SENT_AS_FIELD)
+                .get(forge_events::SENT_AS_FIELD)
                 .map(|json| serde_json::from_str::<serde_json::Value>(json).unwrap());
             assert_eq!(recorded, expected);
         }

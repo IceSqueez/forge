@@ -797,7 +797,7 @@ mod tests {
     }
 
     struct RecordingRunner {
-        last_config: Arc<Mutex<Option<forge_registry::SubActionConfig>>>,
+        last_config: Arc<Mutex<Option<forge_types::SubActionConfig>>>,
     }
 
     impl forge_registry::StepCatalogEntry for RecordingRunner {
@@ -823,7 +823,7 @@ mod tests {
         fn id(&self) -> &str {
             "test.record"
         }
-        fn default_config(&self) -> forge_registry::SubActionConfig {
+        fn default_config(&self) -> forge_types::SubActionConfig {
             let mut c = BTreeMap::new();
             c.insert("a".to_owned(), Variant::Int(1));
             c.insert("b".to_owned(), Variant::Int(2));
@@ -832,15 +832,12 @@ mod tests {
         fn config_fields(&self) -> Vec<FormField> {
             Vec::new()
         }
-        fn validate_config(
-            &self,
-            _: &forge_registry::SubActionConfig,
-        ) -> Result<(), RegistryError> {
+        fn validate_config(&self, _: &forge_types::SubActionConfig) -> Result<(), RegistryError> {
             Ok(())
         }
         async fn execute(
             &self,
-            config: &forge_registry::SubActionConfig,
+            config: &forge_types::SubActionConfig,
             _ctx: &RunContext<'_>,
         ) -> (SubActionTelemetry, Option<ArgStack>) {
             *self.last_config.lock().unwrap() = Some(config.clone());
@@ -887,21 +884,18 @@ mod tests {
         fn id(&self) -> &str {
             &self.id
         }
-        fn default_config(&self) -> forge_registry::SubActionConfig {
+        fn default_config(&self) -> forge_types::SubActionConfig {
             BTreeMap::new()
         }
         fn config_fields(&self) -> Vec<FormField> {
             Vec::new()
         }
-        fn validate_config(
-            &self,
-            _: &forge_registry::SubActionConfig,
-        ) -> Result<(), RegistryError> {
+        fn validate_config(&self, _: &forge_types::SubActionConfig) -> Result<(), RegistryError> {
             Ok(())
         }
         async fn execute(
             &self,
-            _: &forge_registry::SubActionConfig,
+            _: &forge_types::SubActionConfig,
             ctx: &RunContext<'_>,
         ) -> (SubActionTelemetry, Option<ArgStack>) {
             (
@@ -1420,21 +1414,18 @@ mod tests {
         fn id(&self) -> &str {
             self.id
         }
-        fn default_config(&self) -> forge_registry::SubActionConfig {
+        fn default_config(&self) -> forge_types::SubActionConfig {
             BTreeMap::new()
         }
         fn config_fields(&self) -> Vec<FormField> {
             Vec::new()
         }
-        fn validate_config(
-            &self,
-            _: &forge_registry::SubActionConfig,
-        ) -> Result<(), RegistryError> {
+        fn validate_config(&self, _: &forge_types::SubActionConfig) -> Result<(), RegistryError> {
             Ok(())
         }
         async fn execute(
             &self,
-            _: &forge_registry::SubActionConfig,
+            _: &forge_types::SubActionConfig,
             ctx: &RunContext<'_>,
         ) -> (SubActionTelemetry, Option<ArgStack>) {
             for _ in 0..self.fillers {
@@ -1500,7 +1491,7 @@ mod tests {
         }
         async fn execute(
             &self,
-            config: &forge_registry::SubActionConfig,
+            config: &forge_types::SubActionConfig,
             ctx: &RunContext<'_>,
         ) -> (SubActionTelemetry, Option<ArgStack>) {
             let timer = forge_registry::StepTimer::start(ctx, NEST_KIND);

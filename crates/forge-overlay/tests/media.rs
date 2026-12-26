@@ -4,11 +4,11 @@ use common::BLOB_IDENTITY;
 
 use forge_overlay::config::{DEFAULT_ICON, HEADLINE, ICON, SOUND, SUBLINE};
 use forge_overlay::{
-    CLIP_REFERENCE_PREFIX, ClipReference, EmittedIcon, GENERATED_MEDIA_DIRECTORY,
-    IMAGE_REFERENCE_PREFIX, IconValue, ImageReference, MediaValue, OverlayConfig, OverlayError,
-    ResolvedMedia, clip_reference, clip_references, emitted_icon, emitted_media_value,
-    image_reference, image_references, read_icon_value, read_media_value,
+    ClipReference, EmittedIcon, GENERATED_MEDIA_DIRECTORY, IconValue, ImageReference, MediaValue,
+    OverlayConfig, OverlayError, ResolvedMedia, clip_reference, clip_references, emitted_icon,
+    emitted_media_value, image_reference, image_references, read_icon_value, read_media_value,
 };
+use forge_registry::{CLIP_REFERENCE_PREFIX, IMAGE_REFERENCE_PREFIX};
 use forge_types::Variant;
 
 const CLIP_ULID: &str = "01j9p4s2m7q8v3x5y6z7a8b9c0";

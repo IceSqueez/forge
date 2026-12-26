@@ -10,10 +10,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use common::{bind_loopback, settle_until};
-use forge_events::test_support::ForwardingPublisher;
+use forge_events::{ConnectionState, test_support::ForwardingPublisher};
 use forge_events::{Event, EventPublisher};
 use forge_obs::{ObsClient, ObsError};
-use forge_platform_core::ConnectionState;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};

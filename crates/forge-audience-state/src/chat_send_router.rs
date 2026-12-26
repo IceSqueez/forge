@@ -334,8 +334,8 @@ pub fn spawn_chat_send_router(
 mod tests {
     use std::time::Duration;
 
-    use forge_events::{EventChannel, EventSubscription, SenderRole};
-    use forge_platform_core::{ConnectionState, PlatformError};
+    use forge_events::{ConnectionState, EventChannel, EventSubscription, SenderRole};
+    use forge_platform_core::PlatformError;
     use serde_json::json;
     use tokio::sync::Semaphore;
 

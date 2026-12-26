@@ -264,7 +264,7 @@ mod tests {
 
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(
-                &telemetry.produced[forge_platform_core::SENT_AS_FIELD]
+                &telemetry.produced[forge_events::SENT_AS_FIELD]
             )
             .unwrap(),
             serde_json::json!({"role": "streamer", "login": "streamer"})

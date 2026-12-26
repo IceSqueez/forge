@@ -73,7 +73,8 @@ impl BuiltinStatus for VTubeClient {
 
 #[cfg(test)]
 mod tests {
-    use forge_platform_core::{BuiltinStatus, ConnectionState, CredentialState};
+    use forge_events::ConnectionState;
+    use forge_platform_core::{BuiltinStatus, CredentialState};
 
     use super::credential_state_after;
     use crate::client::VTubeClient;

@@ -918,9 +918,10 @@ mod tests {
 
     use serde_json::json;
 
+    use forge_events::ConnectionState;
     use forge_events::{Event, EventPublisher, EventSource};
     use forge_events::{PlatformConnectionChanged, TypedEvent};
-    use forge_platform_core::{AtomicConnectionState, ConnectionState, ConnectionTransition};
+    use forge_platform_core::{AtomicConnectionState, ConnectionTransition};
 
     use super::{diff_and_emit_expressions, emit_connection_changed, set_connection_state};
     use crate::client::VTUBE_PLATFORM_ID;
@@ -1269,8 +1270,9 @@ mod tests {
         use std::sync::Arc;
         use std::time::{Duration, Instant};
 
+        use forge_events::ConnectionState;
         use forge_events::{PlatformConnectionChanged, TypedEvent};
-        use forge_platform_core::{BuiltinControl, BuiltinStatus, ConnectionState, RedialPhase};
+        use forge_platform_core::{BuiltinControl, BuiltinStatus, RedialPhase};
         use tokio::net::{TcpListener, TcpStream};
         use tokio::sync::mpsc;
         use tokio::task::JoinHandle;
@@ -1497,9 +1499,8 @@ mod tests {
         use std::sync::{Arc, Mutex};
         use std::time::Duration;
 
-        use forge_platform_core::{
-            BuiltinControl, BuiltinHealth, ConnectionState, HealthMetricId, HealthValue,
-        };
+        use forge_events::ConnectionState;
+        use forge_platform_core::{BuiltinControl, BuiltinHealth, HealthMetricId, HealthValue};
         use serde_json::json;
         use tokio::sync::oneshot;
 

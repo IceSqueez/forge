@@ -61,7 +61,8 @@ impl BuiltinStatus for HotkeyClient {
 
 #[cfg(test)]
 mod tests {
-    use forge_platform_core::{BuiltinStatus, ConnectionState, HeaderAction};
+    use forge_events::ConnectionState;
+    use forge_platform_core::{BuiltinStatus, HeaderAction};
 
     use crate::backend::tests::MockPortalBackend;
     use crate::client::HotkeyClient;

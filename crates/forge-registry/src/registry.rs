@@ -206,10 +206,9 @@ mod tests {
     use crate::kind_platform_contract::KindPlatformContract;
     use crate::run_context::RunContext;
     use crate::runner::StepCatalogEntry;
-    use crate::runner::SubActionConfig;
     use async_trait::async_trait;
     use forge_events::Event;
-    use forge_types::{ArgStack, SubActionOutcome, SubActionTelemetry};
+    use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
     use time::OffsetDateTime;
 
     struct StubDescriptor {

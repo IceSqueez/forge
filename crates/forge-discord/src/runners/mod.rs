@@ -576,7 +576,7 @@ mod tests {
         use forge_registry::SubActionRunner as _;
         let sink: Arc<dyn DiscordSink> = Arc::new(MockSink);
         let runner = EditMessageRunner::new(sink);
-        let config_with = |content: Option<&str>| -> forge_registry::SubActionConfig {
+        let config_with = |content: Option<&str>| -> forge_types::SubActionConfig {
             [
                 (crate::vocabulary::config_keys::WEBHOOK_NAME, Some("alerts")),
                 (

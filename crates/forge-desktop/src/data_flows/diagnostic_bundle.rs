@@ -472,10 +472,10 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use forge_events::ConnectionState;
     use forge_platform_core::{
-        BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, ConnectionState,
-        DetailSection, HeaderAction, HealthMetric, HealthMetricId, HealthStream, QuickAction,
-        QuickActions,
+        BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, DetailSection, HeaderAction,
+        HealthMetric, HealthMetricId, HealthStream, QuickAction, QuickActions,
     };
     use forge_types::{
         ActionId, EventId, ExecutionContext, ExecutionMetadata, ExecutionOutcome, IntegrationId,

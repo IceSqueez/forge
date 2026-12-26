@@ -121,9 +121,10 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use forge_events::ConnectionState;
     use forge_platform_core::{
-        CapabilityFlags, ConnectionState, ControlOutcome, DetailSection, DonationStream,
-        HeaderAction, HealthMetric, HealthMetricId, HealthStream, HealthValue, QuickAction,
+        CapabilityFlags, ControlOutcome, DetailSection, DonationStream, HeaderAction, HealthMetric,
+        HealthMetricId, HealthStream, HealthValue, QuickAction,
     };
     use forge_storage::MockDonationRepo;
     use forge_types::{Donation, MessageCode, Shared};

@@ -259,9 +259,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime};
 
+    use forge_events::ConnectionState;
     use forge_platform_core::{
         BuiltinStatus, CapabilityFlags, CollectionRevisionSignal, CollectionRevisions,
-        ConnectionState, CredentialState, HeaderAction,
+        CredentialState, HeaderAction,
     };
     use forge_storage::Language;
     use forge_types::{IntegrationId, PlatformId, UserText, VerbatimText};

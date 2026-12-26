@@ -5,10 +5,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use forge_audio::{AudioSink, PlaybackCorrelation, RemoteDestinationId, TargetedSinkFactory};
+use forge_audio::{
+    AudioSink, PlaybackCorrelation, PlaybackTarget, RemoteDestinationId, TargetedSinkFactory,
+};
 use forge_speak_queue::{
-    PlaybackTarget, QueueConfig, RequestId, SpeakCommand, SpeakEvent, SpeakEventStream,
-    SpeakQueueHandle, SpeakRequest,
+    QueueConfig, RequestId, SpeakCommand, SpeakEvent, SpeakEventStream, SpeakQueueHandle,
+    SpeakRequest,
 };
 use forge_speech_types::AssignmentStrategy;
 use forge_speech_types::PcmBuffer;

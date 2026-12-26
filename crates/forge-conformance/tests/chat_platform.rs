@@ -2,13 +2,12 @@
 use std::ffi::OsString;
 use std::sync::Arc;
 
-use forge_events::EventPublisher;
 use forge_events::test_support::NullPublisher;
+use forge_events::{ConnectionState, EventPublisher};
 use forge_net::RateLimiter;
 use forge_net::test_support::RecordingRateLimiter;
 use forge_platform_core::{
-    ChatPlatform, ConnectionState, EndpointSurface, PlatformEndpoints, PlatformError,
-    SenderPreference,
+    ChatPlatform, EndpointSurface, PlatformEndpoints, PlatformError, SenderPreference,
 };
 use forge_platform_kick::{
     ChannelInfoFetcher, KickCredentialsManager, KickOAuthClient, KickPlatform, KickSendChat,

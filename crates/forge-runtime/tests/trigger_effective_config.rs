@@ -118,7 +118,7 @@ impl SubActionRunner for RecordingRunner {
         "test.record"
     }
 
-    fn default_config(&self) -> forge_registry::SubActionConfig {
+    fn default_config(&self) -> forge_types::SubActionConfig {
         let mut c = BTreeMap::new();
         c.insert("a".to_owned(), Variant::Int(1));
         c.insert("b".to_owned(), Variant::Int(2));
@@ -129,13 +129,13 @@ impl SubActionRunner for RecordingRunner {
         Vec::new()
     }
 
-    fn validate_config(&self, _: &forge_registry::SubActionConfig) -> Result<(), RegistryError> {
+    fn validate_config(&self, _: &forge_types::SubActionConfig) -> Result<(), RegistryError> {
         Ok(())
     }
 
     async fn execute(
         &self,
-        config: &forge_registry::SubActionConfig,
+        config: &forge_types::SubActionConfig,
         _ctx: &RunContext<'_>,
     ) -> (SubActionTelemetry, Option<ArgStack>) {
         *self.captured.lock().unwrap() = Some(config.clone());

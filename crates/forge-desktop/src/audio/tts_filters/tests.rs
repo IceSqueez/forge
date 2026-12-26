@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use forge_storage::StorageError;
-use forge_tts_pipeline::PipelineConfig;
+use forge_tts_pipeline::{EmoteTreatment, PipelineConfig};
 use gpui::{TestAppContext, px};
 
 use super::add_filter_modal::ReplaceKind;
@@ -15,7 +15,7 @@ use super::stage_cards::replacement_meta;
 use super::*;
 use crate::test_support::{install_presentation, press_undo, pump, runtime};
 use forge_components::{ToastKind, Toasts};
-use forge_speak_queue::{EmoteTreatment, ReplacementSource, configured_skip_prefix};
+use forge_speak_queue::{ReplacementSource, configured_skip_prefix};
 use forge_storage::{BlocklistMode, FilterRuleKind, SkipRegex};
 use forge_tts_pipeline::{AppliedReplacement, PipelineResult, ReplacementOrigin};
 use std::ops::Range;

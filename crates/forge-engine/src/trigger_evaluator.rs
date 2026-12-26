@@ -647,7 +647,7 @@ mod tests {
         }
         async fn execute(
             &self,
-            _: &forge_registry::SubActionConfig,
+            _: &forge_types::SubActionConfig,
             ctx: &forge_registry::RunContext<'_>,
         ) -> (
             forge_types::SubActionTelemetry,

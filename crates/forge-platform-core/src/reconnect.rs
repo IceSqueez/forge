@@ -186,7 +186,7 @@ pub fn record_connection_failure(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ConnectionState;
+    use forge_events::ConnectionState;
     use forge_types::MessageCode;
     use std::pin::Pin;
 

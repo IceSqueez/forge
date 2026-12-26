@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+autotests = false
 
 [lints]
 workspace = true
@@ -23,6 +24,10 @@ tokio = { workspace = true }
 
 [features]
 test-support = []
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
 
 [dev-dependencies]
 forge-events = { path = "../forge-events", features = ["test-support"] }

@@ -1,8 +1,5 @@
 #![expect(clippy::expect_used, reason = "helpers outside #[test] functions")]
 
-#[expect(dead_code)]
-mod fakes;
-
 use forge_events::{Event, EventSource};
 use forge_registry::{
     CanonicalVariable, EventFilter, FormField, KindPlatformContract, SeedVariable,
@@ -13,7 +10,7 @@ use forge_types::{
     ArgStack, DeclaredVariable, PlatformId, TriggerConfig, VariableSchema, Variant, VariantKind,
 };
 
-use fakes::{FakeTrigger, trigger_of};
+use crate::fakes::{FakeTrigger, trigger_of};
 
 const WIDE: &str = "stub.wide";
 const NARROW: &str = "stub.narrow";

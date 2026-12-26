@@ -1,7 +1,5 @@
 #![expect(clippy::expect_used, reason = "helpers outside #[test] functions")]
 
-mod fakes;
-
 use std::collections::HashSet;
 
 use forge_registry::{
@@ -17,7 +15,8 @@ use forge_types::{
     VerbatimText,
 };
 
-use fakes::{FakeTrigger, action, encode_chain, runner, step, trigger_of};
+use crate::fakes;
+use crate::fakes::{FakeTrigger, action, encode_chain, runner, step, trigger_of};
 
 const BRANCH_KIND: &str = "fake.branch";
 const THEN_CHAIN_KEY: &str = "then_chain";

@@ -1,7 +1,5 @@
 #![expect(clippy::expect_used, reason = "helpers outside #[test] functions")]
 
-mod fakes;
-
 use forge_registry::{ActorRole, ActorSlot, CanonicalVariable};
 use forge_registry::{
     FormField, ProducedVariable, ScopeLevel, ScopeOrigin, ScopedVariable, SubActionIo,
@@ -12,7 +10,8 @@ use forge_types::{
     Variant, VariantKind,
 };
 
-use fakes::{FakeTrigger, action, encode_chain, runner, step, trigger_of};
+use crate::fakes;
+use crate::fakes::{FakeTrigger, action, encode_chain, runner, step, trigger_of};
 
 const MAKE_TEXT: &str = "fake.make_text";
 const MAKE_DATE: &str = "fake.make_date";

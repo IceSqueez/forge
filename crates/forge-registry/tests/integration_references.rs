@@ -1,7 +1,5 @@
 #![expect(clippy::expect_used, reason = "helpers outside #[test] functions")]
 
-mod fakes;
-
 use std::collections::HashMap;
 
 use forge_events::{DONATION_PROVIDER_CONFIG_KEY, DONATION_RECEIVED_KIND};
@@ -13,7 +11,7 @@ use forge_types::{
     Action, IntegrationId, SubActionConfig, SubActionStep, TriggerInstance, Variant,
 };
 
-use fakes::{FakeRunner, FakeTrigger, action, encode_chain, runner, step, trigger_of};
+use crate::fakes::{FakeRunner, FakeTrigger, action, encode_chain, runner, step, trigger_of};
 
 const TWITCH_SEND: &str = "twitch.chat.send";
 const TWITCH_SHOUTOUT: &str = "twitch.shoutout";

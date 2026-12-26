@@ -1,8 +1,5 @@
 #![expect(clippy::expect_used, reason = "helpers outside #[test] functions")]
 
-#[expect(dead_code)]
-mod fakes;
-
 use std::path::PathBuf;
 
 use forge_registry::{
@@ -12,7 +9,7 @@ use forge_registry::{
 };
 use forge_types::{SubActionConfig, SubActionStep, Variant};
 
-use fakes::{FakeRunner, runner, step};
+use crate::fakes::{FakeRunner, runner, step};
 
 const BRANCH_KIND: &str = "fake.branch";
 const RENAMED_BRANCH_KIND: &str = "fake.branch.renamed";

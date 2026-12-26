@@ -31,12 +31,12 @@ fn queue_identity(viewer: Option<SpeakingViewer>) -> (String, String) {
     }
 }
 
-pub struct SpeakBridge {
+pub(crate) struct SpeakBridge {
     handle: Arc<SpeakQueueHandle>,
 }
 
 impl SpeakBridge {
-    pub fn new(handle: Arc<SpeakQueueHandle>) -> Self {
+    pub(crate) fn new(handle: Arc<SpeakQueueHandle>) -> Self {
         Self { handle }
     }
 

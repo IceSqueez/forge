@@ -21,14 +21,14 @@ pub struct AppliedRoutes {
     pub clips: RoutePlan,
 }
 
-pub struct AudioRouterParts {
-    pub backend: Arc<dyn DataProvider>,
-    pub server: Option<ServerHandle>,
-    pub overlays: OverlayServiceHandle,
-    pub speech_sink: Arc<RoutedSink>,
-    pub speech_output: Arc<dyn AudioSink>,
-    pub soundboard_player: Arc<SoundboardPlayer>,
-    pub speak: Option<SpeakQueueHandle>,
+pub(crate) struct AudioRouterParts {
+    pub(crate) backend: Arc<dyn DataProvider>,
+    pub(crate) server: Option<ServerHandle>,
+    pub(crate) overlays: OverlayServiceHandle,
+    pub(crate) speech_sink: Arc<RoutedSink>,
+    pub(crate) speech_output: Arc<dyn AudioSink>,
+    pub(crate) soundboard_player: Arc<SoundboardPlayer>,
+    pub(crate) speak: Option<SpeakQueueHandle>,
 }
 
 pub struct AudioRouter {
@@ -38,7 +38,7 @@ pub struct AudioRouter {
 }
 
 impl AudioRouter {
-    pub fn new(parts: AudioRouterParts) -> Self {
+    pub(crate) fn new(parts: AudioRouterParts) -> Self {
         let remote = parts.server.clone().map(|handle| {
             Arc::new(OverlayAudioDestination::new(handle, parts.overlays.clone()))
                 as Arc<dyn RemoteAudioDestination>

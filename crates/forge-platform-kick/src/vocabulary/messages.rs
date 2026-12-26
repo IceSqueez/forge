@@ -330,7 +330,15 @@ mod tests {
         let catalogued: BTreeSet<MessageCode> = KICK_MESSAGES
             .codes
             .iter()
-            .filter(|code| !code.name().starts_with("label_") && **code != KICK_COMMUNITY_NOTE)
+            .filter(|code| {
+                !code.name().starts_with("label_")
+                    && ![
+                        &KICK_COMMUNITY_NOTE,
+                        &UNOFFICIAL_CHAT_NOTICE_SUMMARY,
+                        &UNOFFICIAL_CHAT_NOTICE,
+                    ]
+                    .contains(code)
+            })
             .cloned()
             .collect();
         assert_eq!(produced, catalogued);

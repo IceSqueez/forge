@@ -22,6 +22,7 @@ mod scheduled_origin;
 mod scheduled_runs;
 mod script_catalog;
 mod script_globals;
+mod step_settings;
 #[cfg(test)]
 mod test_support;
 mod timer_scheduler;
@@ -69,6 +70,7 @@ pub use scheduled_runs::{
 };
 pub use script_catalog::{LoadedScript, OutsideRunParts, ScriptApiDeps, ScriptCatalog};
 pub use script_globals::{GlobalMutation, RuntimeScriptGlobals};
+pub use step_settings::CORE_HTTP_ALLOW_LOCAL;
 pub use timer_scheduler::{TimerSchedulerHandle, spawn_timer_scheduler};
 pub use trigger_evaluator::{
     COMMAND_LINE_TARGET, TRIGGER_EVALUATOR, TriggerEvaluatorHandle, spawn_trigger_evaluator,

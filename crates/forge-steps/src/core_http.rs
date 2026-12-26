@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use forge_engine::CORE_HTTP_ALLOW_LOCAL;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigReason, ConfigSpec, DurationBounds,
     DurationField, EncodedTextField, JsonObjectField, RunContext, StepCatalogEntry, StepTimer,
@@ -14,7 +15,6 @@ use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetr
 
 use crate::egress::{EgressClient, EgressRequest, EgressResponse, HttpMethod};
 use crate::step_messages;
-use crate::step_settings;
 
 const TIMEOUT_MIN_MS: i64 = 100;
 const TIMEOUT_MAX_MS: i64 = 60_000;
@@ -253,11 +253,7 @@ impl CoreHttpRunner {
     }
 
     async fn allow_local(&self) -> bool {
-        read_setting_or_default(
-            self.settings.as_ref(),
-            &step_settings::CORE_HTTP_ALLOW_LOCAL,
-        )
-        .await
+        read_setting_or_default(self.settings.as_ref(), &CORE_HTTP_ALLOW_LOCAL).await
     }
 
     async fn request(&self, call: HttpCall) -> EgressRequest {
@@ -563,13 +559,9 @@ mod tests {
             .mount(&server)
             .await;
         let dp = backend().await;
-        write_setting(
-            dp.settings_repo().as_ref(),
-            &step_settings::CORE_HTTP_ALLOW_LOCAL,
-            &true,
-        )
-        .await
-        .unwrap();
+        write_setting(dp.settings_repo().as_ref(), &CORE_HTTP_ALLOW_LOCAL, &true)
+            .await
+            .unwrap();
 
         let mut cfg = SubActionConfig::new();
         cfg.insert("url".to_owned(), Variant::String(server.uri()));
@@ -606,13 +598,9 @@ mod tests {
             .mount(&server)
             .await;
         let dp = backend().await;
-        write_setting(
-            dp.settings_repo().as_ref(),
-            &step_settings::CORE_HTTP_ALLOW_LOCAL,
-            &true,
-        )
-        .await
-        .unwrap();
+        write_setting(dp.settings_repo().as_ref(), &CORE_HTTP_ALLOW_LOCAL, &true)
+            .await
+            .unwrap();
 
         let mut cfg = SubActionConfig::new();
         cfg.insert("url".to_owned(), Variant::String(server.uri()));
@@ -763,13 +751,9 @@ mod tests {
 
     async fn local_backend() -> Sandboxed<Arc<SqliteBackend>> {
         let dp = backend().await;
-        write_setting(
-            dp.settings_repo().as_ref(),
-            &step_settings::CORE_HTTP_ALLOW_LOCAL,
-            &true,
-        )
-        .await
-        .unwrap();
+        write_setting(dp.settings_repo().as_ref(), &CORE_HTTP_ALLOW_LOCAL, &true)
+            .await
+            .unwrap();
         dp
     }
 

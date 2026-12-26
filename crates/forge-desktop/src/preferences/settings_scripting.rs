@@ -405,7 +405,7 @@ impl SettingsScriptingView {
     fn toggle_core_allow_local(&mut self, cx: &mut Context<Self>) {
         self.core_allow_local = !self.core_allow_local;
         self.persist_flag(
-            &forge_steps::CORE_HTTP_ALLOW_LOCAL,
+            &forge_engine::CORE_HTTP_ALLOW_LOCAL,
             self.core_allow_local,
             cx,
         );
@@ -723,7 +723,7 @@ async fn load_scripting_settings(repo: Arc<dyn SettingsRepo>) -> ScriptingSnapsh
     let http = ScriptHttpConfig::read(repo.as_ref()).await;
     let engine = EngineConfig::read(repo.as_ref()).await;
     let core_allow_local =
-        read_setting_or_default(repo.as_ref(), &forge_steps::CORE_HTTP_ALLOW_LOCAL).await;
+        read_setting_or_default(repo.as_ref(), &forge_engine::CORE_HTTP_ALLOW_LOCAL).await;
     snapshot_from(http, engine, core_allow_local)
 }
 
@@ -733,8 +733,8 @@ async fn load_allowed_domains(repo: Arc<dyn SettingsRepo>) -> Result<Vec<String>
 
 #[cfg(test)]
 mod tests {
+    use forge_engine::CORE_HTTP_ALLOW_LOCAL;
     use forge_script::settings::{HTTP_ALLOWED_DOMAINS, HTTP_MAX_RESPONSE_BYTES};
-    use forge_steps::CORE_HTTP_ALLOW_LOCAL;
     use gpui::TestAppContext;
 
     use super::*;

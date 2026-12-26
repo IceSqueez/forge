@@ -949,7 +949,7 @@ async fn a_setup_carrying_network_exposure_and_http_trust_keys_imports_none_of_t
             "false",
             "true",
         ),
-        (forge_steps::CORE_HTTP_ALLOW_LOCAL.name(), "false", "true"),
+        (forge_engine::CORE_HTTP_ALLOW_LOCAL.name(), "false", "true"),
     ];
     let loosened: Vec<(&str, &str)> = guarded.iter().map(|(k, _, loose)| (*k, *loose)).collect();
     let local: Vec<(&str, &str)> = guarded.iter().map(|(k, safe, _)| (*k, *safe)).collect();

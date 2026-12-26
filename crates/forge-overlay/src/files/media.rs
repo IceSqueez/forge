@@ -5,7 +5,7 @@ use crate::config::{ICON, IMAGE, KICK_ICON, SOUND, TWITCH_ICON, YOUTUBE_ICON};
 use crate::error::OverlayError;
 use crate::files::icons::curated_icon;
 
-pub use forge_registry::{CLIP_REFERENCE_PREFIX, IMAGE_REFERENCE_PREFIX};
+use forge_registry::{CLIP_REFERENCE_PREFIX, IMAGE_REFERENCE_PREFIX};
 
 pub const GENERATED_MEDIA_DIRECTORY: &str = "forge-media";
 

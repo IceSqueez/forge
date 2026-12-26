@@ -5,8 +5,6 @@ use crate::api::DonatelloAccount;
 use crate::error::DonatelloError;
 use crate::messages;
 
-pub use forge_platform_core::PollerPhase;
-
 pub type PollStatus = forge_platform_core::PollStatus<DonatelloAccount, PollFailure>;
 pub(crate) type StatusBoard = PollStatusBoard<DonatelloAccount, PollFailure>;
 

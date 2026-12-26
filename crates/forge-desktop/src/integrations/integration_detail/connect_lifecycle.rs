@@ -7,9 +7,10 @@ use crate::integrations::connect_flow::{
 use crate::ui_base::async_bridge;
 use crate::ui_base::navigation::Screen;
 use forge_components::{PushToast, ToastKind, tr};
+use forge_events::ConnectionState;
 use forge_host::integration_sign_out::SignOutOutcome;
 use forge_host::integrations::BuiltinObject;
-use forge_platform_core::{ConnectionState, LoopbackSignIn};
+use forge_platform_core::LoopbackSignIn;
 use forge_types::PlatformId;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;

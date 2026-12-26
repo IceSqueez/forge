@@ -6,8 +6,9 @@ use forge_components::{
     ForgePalette, Icon, KeyActivated, Radius, Spacing, confirm_modal, icon, overlay, radius,
     spacing, tr, with_alpha,
 };
+use forge_events::ConnectionState;
 use forge_host::integration_catalog::declaration_of;
-use forge_platform_core::{ConnectionState, CredentialState, HeaderAction, SignInRoute};
+use forge_platform_core::{CredentialState, HeaderAction, SignInRoute};
 use forge_storage::PLATFORM_DATA_RETENTION_DAYS;
 use gpui::{AnyElement, App, ClickEvent, Context, Rgba, Window, div, prelude::*, px};
 

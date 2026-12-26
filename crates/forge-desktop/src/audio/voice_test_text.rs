@@ -1,7 +1,8 @@
 use forge_components::tr;
-use forge_speak_queue::{EmoteTokenSet, Priority, RequestId, SpeakRequest};
+use forge_speak_queue::{Priority, RequestId, SpeakRequest};
 use forge_speech_types::{EngineId, VoiceId};
 use forge_storage::DEFAULT_LONGER_THAN_MAX_CHARS;
+use forge_tts_pipeline::EmoteTokenSet;
 
 pub(crate) const VOICE_TEST_TEXT_MAX_CHARS: usize = DEFAULT_LONGER_THAN_MAX_CHARS as usize;
 

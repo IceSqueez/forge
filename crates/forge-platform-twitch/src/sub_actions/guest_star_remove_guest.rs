@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
 };
-use forge_types::{ArgStack, SubActionOutcome, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::guest_star::GuestStarContext;
 use super::guest_star_assign_slot::{GUEST_SLOT_CONFIG, GuestSlot};

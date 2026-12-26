@@ -2,12 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, NumberField, RunContext, StepCatalogEntry, StepTimer, StoredNumber,
     SubActionCategory, SubActionRunner, TextEditor, TextField, TypedField, ValueBounds,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
 use crate::runners::hold_registry::HoldRegistry;
 use crate::runners::step_failure;

@@ -11,7 +11,8 @@ use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, Radius, Spacing, badge,
     platform_hero, radius, scaled, spacing, status_dot, tr,
 };
-use forge_platform_core::{ConnectionState, HeaderAction, HeroBadge, HeroBadgeTone};
+use forge_events::ConnectionState;
+use forge_platform_core::{HeaderAction, HeroBadge, HeroBadgeTone};
 use forge_types::{IntegrationId, PlatformId};
 use gpui::Rems;
 use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, Pixels, Rgba, div, prelude::*, px};

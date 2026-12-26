@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-pub use forge_events::{ActingSender, SENT_AS_FIELD, SenderRole};
+use forge_events::SenderRole;
 use serde::{Deserialize, Serialize};
 
 use crate::error::PlatformError;

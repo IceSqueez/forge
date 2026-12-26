@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use forge_events::{Event, PlatformConnectionChanged, TypedEvent};
-use forge_platform_core::{BuiltinStatus, ConnectionState, RevisionWait};
+use forge_events::{ConnectionState, Event, PlatformConnectionChanged, TypedEvent};
+use forge_platform_core::{BuiltinStatus, RevisionWait};
 use forge_types::IntegrationId;
 use gpui::{App, Entity};
 

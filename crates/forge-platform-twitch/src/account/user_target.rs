@@ -1,9 +1,8 @@
 use crate::error::TwitchError;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigReason, Interpolation, SubActionConfigExt, TextField, TypedField,
 };
-use forge_types::ArgStack;
+use forge_types::{ArgStack, SubActionConfig};
 
 use super::identity::{login_handle, resolve_user_id};
 use crate::helix::HelixTransport;

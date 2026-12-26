@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigReason, ConfigSpec, FieldLiteral, FormField, RunContext, StepCatalogEntry,
     StepTimer, SubActionCategory, SubActionRunner, TextEditor, TextField, TypedField, ValueBounds,
 };
-use forge_types::{ArgStack, SubActionTelemetry, Variant};
+use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant};
 
 use super::step_failure;
 use crate::chat::send_chat::YouTubeSendChat;

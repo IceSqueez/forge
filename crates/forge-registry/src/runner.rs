@@ -1,8 +1,6 @@
 use crate::step_card::StepCardDetail;
 use async_trait::async_trait;
-use forge_types::{ArgStack, IntegrationId, SubActionTelemetry};
-
-pub use forge_types::SubActionConfig;
+use forge_types::{ArgStack, IntegrationId, SubActionConfig, SubActionTelemetry};
 
 use crate::category::{StepExposure, SubActionCategory};
 use crate::config_problem::ConfigProblem;

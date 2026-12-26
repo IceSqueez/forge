@@ -1,9 +1,8 @@
 use forge_registry::{
     ConfigProblem, ConfigReason, IntegerEditor, IntegerField, NumberField, OptionalField,
-    PickedTextField, StoredNumber, SubActionConfig, TextEditor, TextField, TextPicker, TypedField,
-    ValueBounds,
+    PickedTextField, StoredNumber, TextEditor, TextField, TextPicker, TypedField, ValueBounds,
 };
-use forge_types::ArgStack;
+use forge_types::{ArgStack, SubActionConfig};
 
 use crate::vocabulary::{config_keys, option_lists};
 

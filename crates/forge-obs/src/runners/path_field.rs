@@ -1,6 +1,5 @@
-use forge_registry::SubActionConfig;
 use forge_registry::{ConfigProblem, ConfigReason, PickedTextField, TypedField};
-use forge_types::{ArgStack, Variant};
+use forge_types::{ArgStack, SubActionConfig, Variant};
 
 use crate::vocabulary::messages;
 

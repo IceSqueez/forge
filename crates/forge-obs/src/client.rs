@@ -8,13 +8,13 @@ use futures_util::StreamExt;
 use tokio::sync::{Notify, broadcast};
 use tokio::task::JoinHandle;
 
-use forge_events::EventPublisher;
+use forge_events::{ConnectionState, EventPublisher};
 use forge_net::Backoff;
 use forge_platform_core::{
     AtomicConnectionState, AutoReconnectSwitch, AutoReconnectWatch, BuiltinControl, BuiltinStatus,
-    CapabilityFlags, CollectionRevisions, ConnectionState, ConnectionTransition, ControlFailure,
-    ControlOutcome, CredentialState, HeaderAction, HealthDelta, HeroBadge, HeroBadgeTone,
-    ReconnectingSession, SessionEnd, record_connection_failure, run_reconnect_loop,
+    CapabilityFlags, CollectionRevisions, ConnectionTransition, ControlFailure, ControlOutcome,
+    CredentialState, HeaderAction, HealthDelta, HeroBadge, HeroBadgeTone, ReconnectingSession,
+    SessionEnd, record_connection_failure, run_reconnect_loop,
 };
 
 use crate::catalog::{read_lock, write_lock};

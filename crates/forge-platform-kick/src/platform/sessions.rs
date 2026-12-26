@@ -1,8 +1,8 @@
 use forge_types::RecoverMutex;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use forge_events::{Event, EventPublisher};
-use forge_platform_core::{ConnectionState, ConnectionTransition, connection_state_changed_event};
+use forge_events::{ConnectionState, Event, EventPublisher};
+use forge_platform_core::{ConnectionTransition, connection_state_changed_event};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 

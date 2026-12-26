@@ -31,9 +31,9 @@ use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Density, ForgePalette, page_frame, scaled,
 };
+use forge_events::ConnectionState;
 use forge_host::integration_catalog::declaration_of;
 use forge_host::integrations::BuiltinObject;
-use forge_platform_core::ConnectionState;
 use forge_types::{IntegrationId, PlatformId};
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, EventEmitter, Pixels, Subscription, Window, div,

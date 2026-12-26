@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, Interpolation, PickedTextField, RunContext, StepCatalogEntry,
     StepTimer, SubActionCategory, SubActionRunner, TextPicker,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
 use super::{path_field, step_failure};
 use crate::ObsSink;

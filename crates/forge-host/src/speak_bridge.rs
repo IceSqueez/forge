@@ -3,12 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_audio::{PlaybackCorrelation, RemoteDestinationId};
+use forge_audio::{PlaybackCorrelation, PlaybackTarget, RemoteDestinationId};
 use forge_registry::CancelSignal;
 use forge_script::{ScriptError, SpeakRequester};
 use forge_speak_queue::{
-    PlaybackTarget, Priority, RequestId, SpeakCommand, SpeakError, SpeakEvent, SpeakEventStream,
-    SpeakQueueHandle, SpeakRequest,
+    Priority, RequestId, SpeakCommand, SpeakError, SpeakEvent, SpeakEventStream, SpeakQueueHandle,
+    SpeakRequest,
 };
 use forge_speech_dispatch::{
     ShowSpeaker, ShowSpeech, SpeakDispatcher, SpeakQueueControl, SpeakingViewer, SpeechOrigin,

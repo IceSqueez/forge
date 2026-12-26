@@ -1,9 +1,8 @@
 use crate::vocabulary::labels;
-use forge_types::MessageCode;
+use forge_types::{MessageCode, SubActionConfig};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigChoice, ConfigReason, ConfigSpec, FieldLiteral, FormField, RunContext, StepCatalogEntry,
     StepTimer, SubActionCategory, SubActionRunner, TypedField,

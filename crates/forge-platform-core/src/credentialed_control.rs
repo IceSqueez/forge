@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 
 use crate::builtin::{ControlFailure, ControlOutcome};
-use crate::chat::{ChatPlatform, ConnectionState};
+use crate::chat::ChatPlatform;
 use crate::credential_state::{CredentialState, CredentialStateTracker};
 use crate::error::PlatformError;
+use forge_events::ConnectionState;
 
 #[async_trait]
 pub trait CredentialedChatBundle: Send + Sync {

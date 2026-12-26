@@ -5,12 +5,11 @@ use forge_events::{
     ChatSendAttempt, ChatSendFailed, ChatSent, EventPublisher, EventSource, TypedEvent,
 };
 use forge_platform_core::SenderPreference;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TextEditor, TextField, TypedField,
 };
-use forge_types::{ArgStack, EventId, PlatformId, SubActionTelemetry};
+use forge_types::{ArgStack, EventId, PlatformId, SubActionConfig, SubActionTelemetry};
 
 use super::fields::{ResolvedIdField, SENDER, SendAs};
 use crate::account::identity::SelfIdentity;

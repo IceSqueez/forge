@@ -5,12 +5,13 @@ use forge_events::{
     ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, FailedDelivery, SenderRole, TypedEvent,
 };
 use forge_platform_core::PlatformError;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory,
     SubActionRunner, TextEditor, TextField, ToggleField, TypedField,
 };
-use forge_types::{ArgStack, PlatformId, SubActionOutcome, SubActionTelemetry, UserText};
+use forge_types::{
+    ArgStack, PlatformId, SubActionConfig, SubActionOutcome, SubActionTelemetry, UserText,
+};
 use futures::future::BoxFuture;
 
 use super::step_failure;

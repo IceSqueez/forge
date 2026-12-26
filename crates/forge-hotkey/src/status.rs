@@ -1,8 +1,7 @@
 use std::time::Duration;
 
-use forge_platform_core::{
-    BuiltinStatus, CapabilityFlags, ConnectionState, CredentialState, HeaderAction,
-};
+use forge_events::ConnectionState;
+use forge_platform_core::{BuiltinStatus, CapabilityFlags, CredentialState, HeaderAction};
 use forge_types::{IntegrationId, UserText, VerbatimText};
 
 use crate::client::HotkeyClient;

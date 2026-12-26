@@ -35,11 +35,10 @@ pub use files::audio_transport::{
 };
 pub use files::icons::{CURATED_ICONS, CuratedIcon, IconCategory, curated_icon};
 pub use files::media::{
-    CLIP_REFERENCE_PREFIX, ClipReference, EmittedIcon, GENERATED_MEDIA_DIRECTORY,
-    IMAGE_REFERENCE_PREFIX, IconValue, ImageReference, MEDIA_KEYS, MediaIssue, MediaSlot,
-    MediaValue, OverlayMedia, ResolvedMedia, clip_reference, clip_references, emitted_icon,
-    emitted_media_value, glyph_media, image_reference, image_references, media_slot,
-    read_icon_value, read_media_value,
+    ClipReference, EmittedIcon, GENERATED_MEDIA_DIRECTORY, IconValue, ImageReference, MEDIA_KEYS,
+    MediaIssue, MediaSlot, MediaValue, OverlayMedia, ResolvedMedia, clip_reference,
+    clip_references, emitted_icon, emitted_media_value, glyph_media, image_reference,
+    image_references, media_slot, read_icon_value, read_media_value,
 };
 pub use kinds::register_builtin_kinds;
 pub use messages::OVERLAY_MESSAGES;

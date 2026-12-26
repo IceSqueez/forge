@@ -3,10 +3,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, Weak};
 use std::time::{Duration, SystemTime};
 
+use forge_events::ConnectionState;
 use forge_platform_core::{
     BuiltinContent, BuiltinControl, BuiltinCurrentValues, BuiltinHealth, BuiltinStatus,
-    CapabilityFlags, ChatPlatform, ConnectionState, DetailSection, HeaderAction, HealthDelta,
-    HealthMetric, HealthMetricId, HealthStream, HealthText, HealthValue, HeroBadge, HeroBadgeTone,
+    CapabilityFlags, ChatPlatform, DetailSection, HeaderAction, HealthDelta, HealthMetric,
+    HealthMetricId, HealthStream, HealthText, HealthValue, HeroBadge, HeroBadgeTone,
     LiveViewerSource, ViewerReport,
 };
 use forge_platform_core::{PlatformError, TokenSource};

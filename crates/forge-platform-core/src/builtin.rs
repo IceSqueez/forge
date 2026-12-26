@@ -12,10 +12,10 @@ use forge_types::{
     VerbatimText,
 };
 
-use crate::ConnectionState;
 use crate::collections::{CollectionId, CollectionRevisions};
 use crate::credential_state::CredentialState;
 use crate::option_source::OptionListId;
+use forge_events::ConnectionState;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

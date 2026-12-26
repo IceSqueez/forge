@@ -15,13 +15,13 @@ use forge_net::Gateway;
 use forge_platform_core::Tone;
 use forge_platform_core::{
     BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, ChatPlatform,
-    CollectionRevisionSignal, CollectionRevisions, ConnectionState, CredentialState, DetailSection,
-    HeaderAction, HealthDelta, HealthMetric, HealthMetricId, HealthStream, HealthText, HealthValue,
-    HeroBadge, HeroBadgeTone, LiveViewerSource, SectionIcon, SubscriptionRow, SubscriptionStatus,
+    CollectionRevisionSignal, CollectionRevisions, CredentialState, DetailSection, HeaderAction,
+    HealthDelta, HealthMetric, HealthMetricId, HealthStream, HealthText, HealthValue, HeroBadge,
+    HeroBadgeTone, LiveViewerSource, SectionIcon, SubscriptionRow, SubscriptionStatus,
     ViewerReport, ViewerReportStream,
 };
 
-use forge_events::EventPublisher;
+use forge_events::{ConnectionState, EventPublisher};
 use forge_storage::CredentialsRepo;
 
 use crate::TWITCH_BROADCASTER_SCOPES;

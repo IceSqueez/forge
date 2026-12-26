@@ -1,8 +1,8 @@
 use std::time::Duration;
 
+use forge_events::ConnectionState;
 use forge_platform_core::{
-    BuiltinStatus, CapabilityFlags, CollectionRevisions, ConnectionState, CredentialState,
-    HeaderAction,
+    BuiltinStatus, CapabilityFlags, CollectionRevisions, CredentialState, HeaderAction,
 };
 use forge_types::{IntegrationId, MessageRef, RecoverRwLock, UserText, VerbatimText};
 

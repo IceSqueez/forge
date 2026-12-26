@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::Path;
 
-use forge_audio::{DeviceInfo, OutputDevice, pick_default_output_device};
+use forge_audio::{DeviceInfo, pick_default_output_device};
+use forge_types::OutputDevice;
 use forge_update::{InstallKind, InstallLayout, ManualReason, detect_install, is_release_build};
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 

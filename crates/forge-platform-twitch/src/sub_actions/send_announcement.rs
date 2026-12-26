@@ -1,11 +1,10 @@
 use crate::vocabulary::labels;
-use forge_types::MessageCode;
+use forge_types::{MessageCode, SubActionConfig};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_events::EventPublisher;
 use forge_platform_core::SenderPreference;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ChoiceField, ConfigChoice, ConfigProblem, ConfigSpec, RunContext, StepCatalogEntry, StepTimer,
     SubActionCategory, SubActionRunner, TextEditor, TextField, TypedField,

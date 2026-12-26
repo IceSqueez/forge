@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use forge_events::{EventPublisher, EventSource, TypedEvent};
 use forge_net::DedupSet;
-use forge_platform_core::{PollScope, PollWorker};
+use forge_platform_core::{PollScope, PollWorker, PollerPhase};
 use forge_storage::CredentialsRepo;
 use forge_types::{Donation, IntegrationId, MoneyAmount, Secret};
 use time::OffsetDateTime;
@@ -15,7 +15,7 @@ use crate::error::{MonobankError, redacted_serde_reason};
 use crate::jar::{JarDirectory, JarId, MonobankJar};
 use crate::jar_progress::{JarProgressTracker, newest_balance};
 use crate::normalize::donation_from_item;
-use crate::status::{PollFailure, PollerPhase, StatusBoard};
+use crate::status::{PollFailure, StatusBoard};
 use crate::window::{Coverage, StatementWindow, WindowPlanner};
 use crate::wire::{StatementItemWire, TRANSACTION_ID_FIELD, TRANSACTION_TIME_FIELD};
 

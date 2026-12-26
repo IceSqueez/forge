@@ -27,4 +27,4 @@ pub use messages::DONATELLO_MESSAGES;
 pub use normalize::DONATELLO_ASSUMED_TIME_ZONE;
 pub use provider::DonatelloProvider;
 pub use status::PollFailure;
-pub use status::{PollStatus, PollerPhase};
+pub use status::PollStatus;

@@ -1,6 +1,5 @@
-use forge_registry::SubActionConfig;
 use forge_registry::{ConfigReason, FieldLiteral, FormField, TypedField, ValueBounds};
-use forge_types::Variant;
+use forge_types::{SubActionConfig, Variant};
 
 const LIST_SEPARATOR: char = ',';
 

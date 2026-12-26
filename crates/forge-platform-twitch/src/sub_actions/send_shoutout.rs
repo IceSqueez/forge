@@ -3,12 +3,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_events::EventPublisher;
 use forge_platform_core::SenderPreference;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, Interpolation, RunContext, StepCatalogEntry, StepTimer,
     SubActionCategory, SubActionRunner, TextEditor, TextField, TypedField,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
 use super::fields::{SENDER, SendAs, TARGET_LOGIN};
 use crate::account::identity::SelfIdentity;

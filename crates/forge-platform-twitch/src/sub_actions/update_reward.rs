@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     BoundedTextField, ChoiceField, ConfigProblem, ConfigSpec, DurationBounds, DurationField,
     IntegerEditor, IntegerField, OptionalField, OptionalSwitch, RunContext, StepCatalogEntry,
     StepTimer, SubActionCategory, SubActionRunner, TextEditor, TypedField, ValueBounds,
 };
-use forge_types::{ArgStack, SubActionOutcome, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::fields::{HexColorField, ModeToggle, mode_toggle};
 use super::reward_toggle::REWARD_ID;

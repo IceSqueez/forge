@@ -8,11 +8,11 @@ use crate::shared::repo_failure::RepoFailure;
 use crate::ui_base::async_bridge::WriteOutcome;
 use forge_components::{PushToast, tr};
 use forge_speak_queue::{
-    EmoteTreatment, SpeakCommand, build_config, emote_treatment, repeat_window,
-    store_emote_treatment,
+    SpeakCommand, build_config, emote_treatment, repeat_window, store_emote_treatment,
 };
 use forge_storage::LanguageAwareVoice;
 use forge_storage::{BlocklistMode, FilterRule, FilterRuleKind, SkipRegex, TtsPipelineSettings};
+use forge_tts_pipeline::EmoteTreatment;
 use gpui::prelude::*;
 use gpui::{App, Context, Entity};
 use std::cell::Cell;

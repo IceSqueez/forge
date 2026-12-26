@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ChoiceField, ConfigProblem, ConfigReason, ConfigSpec, Interpolation, RunContext,
     StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner, TextEditor, TextField,
     TypedField, ValueBounds,
 };
-use forge_types::{ArgStack, MessageRef, SubActionTelemetry, Variant};
+use forge_types::{ArgStack, MessageRef, SubActionConfig, SubActionTelemetry, Variant};
 
 use super::byte_field::ByteField;
 use super::step_failure;

@@ -4,11 +4,12 @@ use forge_types::{IntegrationId, MessageRef, RecoverRwLock, UserText, VerbatimTe
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
+use forge_events::ConnectionState;
 use forge_net::{RateLimiter, TaskOwner, TaskShutdown};
 use forge_platform_core::{
     BannerLevel, BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, ChatPlatform,
-    ConnectionState, DetailSection, HeaderAction, HealthDelta, HealthMetric, HealthMetricId,
-    HealthStream, HealthText, HealthValue, HeroBadge, HeroBadgeTone, ViewerReport,
+    DetailSection, HeaderAction, HealthDelta, HealthMetric, HealthMetricId, HealthStream,
+    HealthText, HealthValue, HeroBadge, HeroBadgeTone, ViewerReport,
 };
 use forge_registry::{RegistryError, TriggerRegistry};
 use tokio::sync::{broadcast, watch};

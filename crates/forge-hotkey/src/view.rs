@@ -1,6 +1,6 @@
 use std::sync::atomic::Ordering;
 
-use forge_platform_core::ConnectionState;
+use forge_events::ConnectionState;
 use forge_types::RecoverMutex;
 use time::OffsetDateTime;
 

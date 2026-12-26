@@ -11,10 +11,10 @@ use crate::helix::{FixedTokenSource, HelixHttpTransport, HelixTransport};
 use crate::lifecycle::TwitchLifecycle;
 use crate::subscriptions::SubscriptionTracker;
 use crate::vocabulary::{self, PlatformReauthRequired, RaidDirection};
-use forge_events::{Event, EventPublisher, EventSource, TypedEvent};
+use forge_events::{ConnectionState, Event, EventPublisher, EventSource, TypedEvent};
 use forge_net::{Backoff, Gateway};
 use forge_platform_core::{
-    ConnectionState, ConnectionTransition, CredentialState, PlatformEndpoints, PlatformError,
+    ConnectionTransition, CredentialState, PlatformEndpoints, PlatformError,
     connection_state_changed_event,
 };
 use forge_types::{

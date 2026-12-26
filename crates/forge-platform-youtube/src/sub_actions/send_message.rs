@@ -4,12 +4,11 @@ use async_trait::async_trait;
 use forge_events::{
     ChatSendAttempt, ChatSendFailed, ChatSent, EventSource, SenderRole, TypedEvent,
 };
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigSpec, RunContext, StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner,
     TextEditor, TextField, TypedField,
 };
-use forge_types::{ArgStack, PlatformId, SubActionOutcome, SubActionTelemetry};
+use forge_types::{ArgStack, PlatformId, SubActionConfig, SubActionOutcome, SubActionTelemetry};
 
 use super::step_failure;
 use crate::chat::send_chat::YouTubeSendChat;

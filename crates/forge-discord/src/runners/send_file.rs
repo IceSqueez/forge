@@ -2,13 +2,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ConfigProblem, ConfigSpec, RunContext, SandboxRefusal, StepCatalogEntry, StepTimer,
     SubActionCategory, SubActionIo, SubActionRunner, TextEditor, TextField, TypedField,
     resolve_sandboxed,
 };
-use forge_types::{ArgStack, MessageRef, SubActionTelemetry};
+use forge_types::{ArgStack, MessageRef, SubActionConfig, SubActionTelemetry};
 
 use super::fields::{WEBHOOK, filled_text, optional_text};
 use super::mention_fields::{

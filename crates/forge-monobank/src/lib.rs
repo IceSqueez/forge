@@ -33,6 +33,6 @@ pub use jar::{JarId, MonobankJar};
 pub use jar_progress::{JAR_PROGRESS_KIND, JarProgressed};
 pub use messages::MONOBANK_MESSAGES;
 pub use provider::MonobankProvider;
-pub use status::{PollFailure, PollStatus, PollerPhase};
+pub use status::{PollFailure, PollStatus};
 pub use triggers::register_monobank_triggers;
 pub use window::STATEMENT_PAGE_LIMIT;

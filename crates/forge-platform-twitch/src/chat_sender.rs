@@ -2,8 +2,9 @@ use crate::error::TwitchError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use forge_events::{ActingSender, SENT_AS_FIELD, SenderRole};
 use forge_events::{EventPublisher, EventSource, TypedEvent};
-use forge_platform_core::{ActingSender, SENT_AS_FIELD, SenderPreference, SenderRole};
+use forge_platform_core::SenderPreference;
 use forge_types::SubActionOutcome;
 use tracing::warn;
 

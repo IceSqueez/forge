@@ -1,5 +1,6 @@
 use forge_components::{fmt_uptime, tr};
-use forge_platform_core::{ConnectionState, HealthMetricId, HealthText};
+use forge_events::ConnectionState;
+use forge_platform_core::{HealthMetricId, HealthText};
 
 use crate::shared::user_text::{resolve_message, resolve_user_text};
 

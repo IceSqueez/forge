@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use forge_net::DedupSet;
-use forge_platform_core::{PollScope, PollWorker};
+use forge_platform_core::{PollScope, PollWorker, PollerPhase};
 use forge_storage::CredentialsRepo;
 use forge_types::{Donation, DonationOrigin, IntegrationId, Secret};
 use time::OffsetDateTime;
@@ -12,7 +12,7 @@ use crate::api::{DonatelloAccount, DonatelloApi, PAGE_SIZE};
 use crate::credentials;
 use crate::error::{DonatelloError, redacted_serde_reason};
 use crate::normalize::{created_at_instant, donation_from_wire};
-use crate::status::{PollFailure, PollerPhase, StatusBoard};
+use crate::status::{PollFailure, StatusBoard};
 use crate::wire::{CREATED_AT_FIELD, DONATION_ID_FIELD, DonateWire, DonatesPageWire};
 
 const MAX_SCAN_PAGES: u64 = 500;

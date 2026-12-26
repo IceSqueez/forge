@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use forge_events::ConnectionState;
 use forge_platform_core::{
-    BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, ConnectionState, DetailSection,
-    HeaderAction, HealthMetric, HealthMetricId, HealthStream, HealthText, HealthValue, QuickAction,
-    QuickActions,
+    BuiltinContent, BuiltinHealth, BuiltinStatus, CapabilityFlags, DetailSection, HeaderAction,
+    HealthMetric, HealthMetricId, HealthStream, HealthText, HealthValue, QuickAction, QuickActions,
 };
 use forge_types::{IntegrationId, MessageCode, UserText, VerbatimText};
 

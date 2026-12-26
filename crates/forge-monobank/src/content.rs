@@ -1,5 +1,5 @@
 use forge_platform_core::{
-    BannerLevel, BuiltinContent, DetailSection, InfoField, QuickAction, QuickActions,
+    BannerLevel, BuiltinContent, DetailSection, InfoField, PollerPhase, QuickAction, QuickActions,
     test_donation_quick_action,
 };
 
@@ -7,7 +7,7 @@ use forge_types::{MessageCode, UserText, VerbatimText};
 
 use crate::messages;
 use crate::provider::MonobankProvider;
-use crate::status::{PollFailure, PollStatus, PollerPhase};
+use crate::status::{PollFailure, PollStatus};
 
 const NOT_SET: &str = "-";
 

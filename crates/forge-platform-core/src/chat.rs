@@ -1,12 +1,14 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use async_trait::async_trait;
-pub use forge_events::ConnectionState;
-use forge_events::{Event, EventSource, EventSubscription, PlatformConnectionChanged, TypedEvent};
+use forge_events::{
+    ActingSender, ConnectionState, Event, EventSource, EventSubscription,
+    PlatformConnectionChanged, TypedEvent,
+};
 
 use crate::PlatformError;
 use crate::collections::{CollectionRevisionSignal, CollectionRevisions};
-use crate::sender::{ActingSender, SenderPreference};
+use crate::sender::SenderPreference;
 
 fn encode_state(state: ConnectionState) -> u8 {
     match state {

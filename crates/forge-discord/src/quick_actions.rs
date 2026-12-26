@@ -1,6 +1,5 @@
 use forge_platform_core::{QuickAction, QuickActionAccent, QuickActions};
-use forge_registry::SubActionConfig;
-use forge_types::{MessageCode, RecoverMutex, Variant};
+use forge_types::{MessageCode, RecoverMutex, SubActionConfig, Variant};
 
 use crate::client::DiscordClient;
 use crate::vocabulary::{config_keys, labels, sub_action_ids};

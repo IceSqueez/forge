@@ -2,9 +2,9 @@ use forge_types::RecoverMutex;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use forge_events::{Event, EventChannel, EventPublisher, EventSubscription};
+use forge_events::{ConnectionState, Event, EventChannel, EventPublisher, EventSubscription};
 use forge_platform_core::{
-    ChatPlatform, ConnectionState, ConnectionTransition, PlatformError, SentChat, ViewerReport,
+    ChatPlatform, ConnectionTransition, PlatformError, SentChat, ViewerReport,
     connection_state_changed_event, reauth_required,
 };
 use forge_storage::BanLedgerRepo;

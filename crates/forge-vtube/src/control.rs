@@ -2,9 +2,9 @@ use forge_types::RecoverRwLock;
 
 use async_trait::async_trait;
 
+use forge_events::ConnectionState;
 use forge_platform_core::{
-    BuiltinControl, ConnectionState, ConnectionTransition, ControlFailure, ControlOutcome,
-    record_connection_failure,
+    BuiltinControl, ConnectionTransition, ControlFailure, ControlOutcome, record_connection_failure,
 };
 
 use crate::client::VTubeClient;

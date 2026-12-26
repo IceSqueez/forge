@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use forge_events::EventPublisher;
+use forge_events::{ConnectionState, EventPublisher};
 use forge_types::{MessageCode, MessageRef, RecoverMutex};
 use time::OffsetDateTime;
 use tokio::sync::broadcast;
@@ -10,7 +10,7 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::builtin::{HEALTH_CHANNEL_CAPACITY, HealthDelta, HealthMetric, HealthStream};
-use crate::chat::{ConnectionState, ConnectionTransition};
+use crate::chat::ConnectionTransition;
 use crate::connection_announcer::ConnectionAnnouncer;
 
 #[derive(Debug, Clone)]

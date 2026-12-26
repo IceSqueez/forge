@@ -1,9 +1,9 @@
 use forge_types::{RecoverMutex, RecoverRwLock};
 use std::sync::{Arc, Mutex, RwLock};
 
-use forge_events::EventPublisher;
+use forge_events::{ConnectionState, EventPublisher};
 
-use crate::chat::{ConnectionState, ConnectionTransition, connection_state_changed_event};
+use crate::chat::{ConnectionTransition, connection_state_changed_event};
 
 pub(crate) struct ConnectionAnnouncer {
     platform_id: String,

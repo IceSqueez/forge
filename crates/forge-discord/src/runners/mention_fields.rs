@@ -1,6 +1,5 @@
-use forge_registry::SubActionConfig;
 use forge_registry::{ConfigProblem, ToggleField, TypedField};
-use forge_types::ArgStack;
+use forge_types::{ArgStack, SubActionConfig};
 
 use crate::mention::MentionPolicy;
 use crate::vocabulary::config_keys;

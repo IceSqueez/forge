@@ -5,8 +5,6 @@ use std::time::{Duration, Instant};
 use crate::device::catalog::{DeviceId, DeviceInfo, selectable_devices};
 use crate::error::AudioError;
 
-pub use forge_types::OutputDevice;
-
 const DEVICE_CACHE_TTL: Duration = Duration::from_secs(5);
 
 type DeviceCache = Mutex<Option<(Instant, Vec<DeviceInfo>)>>;

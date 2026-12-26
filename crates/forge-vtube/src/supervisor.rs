@@ -6,10 +6,11 @@ use std::time::Duration;
 use tokio::sync::{Notify, broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 
+use forge_events::ConnectionState;
 use forge_events::{Event, EventPublisher, EventSource, TypedEvent};
 use forge_net::{Backoff, DEFAULT_BACKOFF_BASE};
 use forge_platform_core::{
-    AtomicConnectionState, AutoReconnectWatch, ConnectionState, ConnectionTransition, HealthDelta,
+    AtomicConnectionState, AutoReconnectWatch, ConnectionTransition, HealthDelta,
     ReconnectingSession, SessionEnd, record_connection_failure, run_reconnect_loop,
 };
 use forge_storage::CredentialsRepo;

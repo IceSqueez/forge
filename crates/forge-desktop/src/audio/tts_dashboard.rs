@@ -25,12 +25,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_components::OverflowRevealingFocus;
-use forge_speak_queue::{
-    EmoteTokenSet, Priority, RequestId, SpeakCommand, SpeakQueueHandle, SpeakRequest,
-};
+use forge_speak_queue::{Priority, RequestId, SpeakCommand, SpeakQueueHandle, SpeakRequest};
 use forge_speech_types::TtsVoice;
 use forge_storage::SettingsRepo;
 use forge_tts_core::engine_display_name;
+use forge_tts_pipeline::EmoteTokenSet;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, CursorStyle, Entity, FontWeight,
     Pixels, Rems, Rgba, SharedString, Subscription, Window, bounce, div, ease_in_out, prelude::*,

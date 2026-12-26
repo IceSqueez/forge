@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use forge_audio::{OutputDevice, stored_output_device};
+use forge_audio::stored_output_device;
 use forge_components::{
     ActivePresentation, FONT_XS, ForgePalette, Icon, SectionLabel, Spacing, card, field_hint,
     ghost_button_with_icon, setting_rows, setting_value_row, spacing, spinner, tr,
 };
 use forge_storage::settings::core_settings;
 use forge_storage::{DataProvider, read_setting};
+use forge_types::OutputDevice;
 use gpui::{ClickEvent, Context, Entity, Window, div, prelude::*};
 use tokio::runtime::Handle;
 

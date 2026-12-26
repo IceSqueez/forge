@@ -4,10 +4,8 @@ use tokio::sync::{Notify, broadcast, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use forge_events::EventPublisher;
-use forge_platform_core::{
-    AtomicConnectionState, AutoReconnectSwitch, ConnectionState, HealthDelta,
-};
+use forge_events::{ConnectionState, EventPublisher};
+use forge_platform_core::{AtomicConnectionState, AutoReconnectSwitch, HealthDelta};
 use forge_storage::CredentialsRepo;
 use forge_types::{IntegrationId, MessageRef, RecoverMutex};
 

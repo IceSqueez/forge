@@ -1,7 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use forge_overlay::{CLIP_REFERENCE_PREFIX, IMAGE_REFERENCE_PREFIX};
+use forge_registry::{CLIP_REFERENCE_PREFIX, IMAGE_REFERENCE_PREFIX};
 use forge_registry::{InternalNamespace, ReferenceRemap};
 use forge_storage::OverlayId;
 use forge_types::Variant;

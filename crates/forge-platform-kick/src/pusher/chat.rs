@@ -3,9 +3,8 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_events::{Event, EventSource};
+use forge_events::{ConnectionState, Event, EventSource};
 use forge_net::{Backoff, DEFAULT_BACKOFF_BASE, DEFAULT_BACKOFF_CAP};
-use forge_platform_core::ConnectionState;
 use forge_platform_core::{ConnectionTransition, PlatformEndpoints};
 use forge_types::{ChatModerationPayload, ChatPayload};
 use futures::StreamExt;

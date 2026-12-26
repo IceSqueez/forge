@@ -44,7 +44,7 @@ pub use builtin::{
     StatColumn, SubscriptionRow, SubscriptionStatus, Tone, TrailingToken,
 };
 pub use chat::{
-    AtomicConnectionState, ChatPlatform, ConnectionState, ConnectionTransition, SentChat,
+    AtomicConnectionState, ChatPlatform, ConnectionTransition, SentChat,
     connection_state_changed_event,
 };
 pub use chat_emote_book::ChatEmoteBook;
@@ -92,7 +92,7 @@ pub use sample_donation::{
     TEST_DONATION_PROVIDER_KEY, TEST_DONATION_SUB_ACTION, test_donation_quick_action,
     test_donation_step,
 };
-pub use sender::{ActingSender, SENDER_FIELD, SENT_AS_FIELD, SenderPreference, SenderRole};
+pub use sender::{SENDER_FIELD, SenderPreference};
 pub use timestamp::{parse_timestamp, parse_timestamp_logged, timestamp_variant};
 pub use viewer_avatars::{AvatarLookup, ViewerAvatarSource};
 pub use viewer_step::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};

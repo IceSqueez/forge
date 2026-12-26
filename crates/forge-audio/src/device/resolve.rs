@@ -1,6 +1,7 @@
 use crate::device::catalog::{DeviceId, DeviceInfo, pick_default_output_device};
-use crate::device::enumerate::{OutputDevice, list_output_devices};
+use crate::device::enumerate::list_output_devices;
 use crate::error::AudioError;
+use forge_types::OutputDevice;
 
 pub fn resolve_device(preference: &OutputDevice, devices: &[DeviceInfo]) -> Option<DeviceId> {
     match preference {

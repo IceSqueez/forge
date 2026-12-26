@@ -3,10 +3,8 @@ mod sessions;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{Event, EventChannel, EventSubscription};
-use forge_platform_core::{
-    ChatPlatform, ConnectionState, PlatformEndpoints, PlatformError, SentChat,
-};
+use forge_events::{ConnectionState, Event, EventChannel, EventSubscription};
+use forge_platform_core::{ChatPlatform, PlatformEndpoints, PlatformError, SentChat};
 use forge_storage::BanLedgerRepo;
 use tokio::sync::{mpsc, watch};
 

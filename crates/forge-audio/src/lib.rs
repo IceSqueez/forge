@@ -9,8 +9,7 @@ pub use device::catalog::{
 };
 pub use device::device_sink::{DeviceSink, OutputDeviceHandle, stored_output_device};
 pub use device::enumerate::{
-    OutputDevice, list_input_devices, list_output_devices, refresh_input_devices,
-    refresh_output_devices,
+    list_input_devices, list_output_devices, refresh_input_devices, refresh_output_devices,
 };
 pub use device::resolve::resolve_device;
 pub use device::sink_factory::{AudioSinkFactory, CpalSinkFactory, play_on_default_output};

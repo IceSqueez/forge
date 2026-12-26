@@ -2,7 +2,8 @@ use forge_types::{RecoverMutex, RecoverRwLock};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use forge_platform_core::{AtomicConnectionState, ConnectionState, StreamOutputSignal};
+use forge_events::ConnectionState;
+use forge_platform_core::{AtomicConnectionState, StreamOutputSignal};
 use tokio::sync::watch;
 
 use crate::health::HealthSnapshot;

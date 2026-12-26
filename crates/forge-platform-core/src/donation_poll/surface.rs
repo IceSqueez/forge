@@ -8,7 +8,7 @@ use crate::builtin::{
     BuiltinControl, BuiltinHealth, BuiltinStatus, CapabilityFlags, ControlFailure, ControlOutcome,
     HeaderAction, HealthMetric, HealthStream,
 };
-use crate::chat::ConnectionState;
+use forge_events::ConnectionState;
 
 pub trait PolledDonationProvider: Send + Sync {
     type Subject: Clone + PartialEq;

@@ -5,8 +5,6 @@ use crate::error::MonobankError;
 use crate::jar::MonobankJar;
 use crate::messages;
 
-pub use forge_platform_core::PollerPhase;
-
 pub type PollStatus = forge_platform_core::PollStatus<MonobankJar, PollFailure>;
 pub(crate) type StatusBoard = PollStatusBoard<MonobankJar, PollFailure>;
 

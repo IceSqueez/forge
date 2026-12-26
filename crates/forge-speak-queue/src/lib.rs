@@ -21,13 +21,11 @@ pub use filters::{
     configured_skip_prefix, effective_skip_prefix, emote_treatment, repeat_window,
     store_emote_treatment,
 };
-pub use forge_audio::PlaybackTarget;
-use forge_audio::TargetedSinkFactory;
+use forge_audio::{PlaybackTarget, TargetedSinkFactory};
 use forge_speech_types::{AliasId, AssignmentStrategy, SynthesisDefaults, VoiceAlias};
 use forge_speech_types::{EngineId, TtsVoice, VoiceId};
-pub use forge_tts_core::TtsError;
 use forge_tts_core::{RegisteredEngine, TtsEngineFactory, TtsRegistry};
-pub use forge_tts_pipeline::{EmoteTokenSet, EmoteTreatment};
+use forge_tts_pipeline::EmoteTokenSet;
 use forge_types::{MessageRef, Shared};
 pub use voice::{AliasKey, ResolveResult, VoiceAliasResolver, VoiceSkip};
 

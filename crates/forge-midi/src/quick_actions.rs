@@ -1,6 +1,6 @@
 use forge_platform_core::{QuickAction, QuickActionAccent, QuickActions};
-use forge_registry::{ConfigChoice, SubActionConfig};
-use forge_types::{MessageCode, RecoverMutex, Variant};
+use forge_registry::ConfigChoice;
+use forge_types::{MessageCode, RecoverMutex, SubActionConfig, Variant};
 
 use crate::client::MidiClient;
 use crate::decode::NOTE_ON_STATUS;

@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_registry::SubActionConfig;
 use forge_registry::{
     ChoiceField, ConfigProblem, ConfigSpec, NumberField, OptionalField, RunContext,
     StepCatalogEntry, StepTimer, SubActionCategory, SubActionRunner, TextField, ToggleField,
     TypedField,
 };
-use forge_types::{ArgStack, SubActionTelemetry};
+use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry};
 
 use crate::runners::choices::{AngleRelativeTo, SizeRelativeTo, VertexPinType};
 use crate::runners::fields::{

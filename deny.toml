@@ -32,6 +32,7 @@ workspace-default-features = "allow"
 external-default-features = "allow"
 deny = [
   { crate = "gpui", reason = "only the component kit, the UI crates and the binary render with gpui", wrappers = [
+    "forge-audio-screens",
     "forge-automation-data",
     "forge-binding-capture",
     "forge-components",
@@ -56,6 +57,7 @@ deny = [
     "forge-desktop",
   ] },
   { crate = "forge-components", reason = "only UI crates and the binary name the component kit", wrappers = [
+    "forge-audio-screens",
     "forge-automation-data",
     "forge-binding-capture",
     "forge-desktop",

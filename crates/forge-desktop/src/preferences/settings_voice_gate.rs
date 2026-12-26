@@ -16,7 +16,7 @@ use gpui::{
     prelude::*, px, relative,
 };
 
-use crate::audio::device_choice::{
+use crate::preferences::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
 };

@@ -1,0 +1,58 @@
+[package]
+name = "forge-audio-screens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge-audio = { path = "../forge-audio" }
+forge-binding-capture = { path = "../forge-binding-capture" }
+forge-bus = { path = "../forge-bus" }
+forge-components = { path = "../forge-components" }
+forge-events = { path = "../forge-events" }
+forge-form-kit = { path = "../forge-form-kit" }
+forge-host = { path = "../forge-host" }
+forge-hotkey = { path = "../forge-hotkey" }
+forge-integration-presence = { path = "../forge-integration-presence" }
+forge-soundboard = { path = "../forge-soundboard" }
+forge-speak-queue = { path = "../forge-speak-queue" }
+forge-speech-types = { path = "../forge-speech-types" }
+forge-storage = { path = "../forge-storage" }
+forge-tts-cloud = { path = "../forge-tts-cloud" }
+forge-tts-core = { path = "../forge-tts-core" }
+forge-tts-pipeline = { path = "../forge-tts-pipeline" }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+gpui = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+
+[features]
+test-support = []
+
+[dev-dependencies]
+async-trait = { workspace = true }
+forge-binding-capture = { path = "../forge-binding-capture", features = ["test-support"] }
+forge-events = { path = "../forge-events", features = ["test-support"] }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
+forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+forge-tts-avspeech = { path = "../forge-tts-avspeech" }
+forge-tts-espeak = { path = "../forge-tts-espeak" }
+forge-tts-piper = { path = "../forge-tts-piper" }
+forge-tts-sapi = { path = "../forge-tts-sapi" }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

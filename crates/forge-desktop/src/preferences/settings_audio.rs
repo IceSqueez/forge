@@ -13,8 +13,7 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Window, div, prelude::*, px,
 };
 
-use crate::audio::audio_failure::audio_failure;
-use crate::audio::device_choice::{
+use crate::preferences::device_choice::{
     DeviceDirection, DevicePickerHandlers, DevicePickerIds, device_id_at, device_index,
     device_picker_overlay, enumerate_devices, selected_device_label,
 };
@@ -22,6 +21,7 @@ use crate::preferences::settings::SettingsAudioLaunch;
 use crate::preferences::settings_audio_routing::SettingsAudioRoutingView;
 use crate::preferences::settings_pane_header::SettingsPaneHeader;
 use crate::preferences::settings_voice_gate::SettingsVoiceGateView;
+use forge_audio_screens::audio_failure;
 use forge_ui_base::Loadable;
 use forge_ui_base::RepoFailure;
 use forge_ui_base::SettingsSection;

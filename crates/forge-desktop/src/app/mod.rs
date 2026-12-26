@@ -15,6 +15,7 @@ mod footer;
 pub(crate) mod i18n;
 pub(crate) mod instance_raise;
 mod leave_dialog;
+mod local_tts_engines;
 mod message_catalogs;
 pub(crate) mod root;
 pub(crate) mod runtime_handles;
@@ -23,6 +24,8 @@ pub(crate) mod settings_catalog;
 pub(crate) mod shell;
 pub(crate) mod shutdown;
 pub(crate) mod sidebar;
+#[cfg(test)]
+mod soundboard_catalog_tests;
 pub(crate) mod titlebar;
 mod topics;
 #[cfg(test)]

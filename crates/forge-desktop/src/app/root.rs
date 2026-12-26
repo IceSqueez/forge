@@ -20,6 +20,7 @@ use gpui::{
 };
 
 use crate::app::boot::{BootFailure, RuntimeInputs, build_runtime};
+use crate::app::local_tts_engines::discover_local_tts_engines;
 use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
 use crate::app::shell::AppShell;
@@ -31,13 +32,12 @@ use crate::audience::event_categories::EventCategories;
 use crate::audience::event_log::EventLog;
 use crate::audience::event_loss::{EventLoss, UI_EVENTS};
 use crate::audience::home_stats::HomeStats;
-use crate::audio::local_tts_engines::discover_local_tts_engines;
-use crate::audio::speak_state::SpeakState;
 use crate::integrations::platforms::PlatformConnectivity;
 use crate::integrations::twitch_bot_presence::{
     TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
 };
 use crate::tools::overlay_build_failure::OverlayBuildFailure;
+use forge_audio_screens::SpeakState;
 use forge_automation_data::Globals;
 use forge_automation_data::QueueHealth;
 use forge_components::PushToast;

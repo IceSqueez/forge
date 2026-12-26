@@ -8,11 +8,9 @@ use gpui::{AppContext, Context, Entity, Subscription, Window};
 
 use super::viewer_actions::ViewerTarget;
 use super::viewer_drawer::ViewerDrawer;
-use crate::audio::tts_engine_roster::load_engine_roster;
-use crate::audio::voice_alias_form::{
-    AliasForm, AliasFormEvent, AliasIdentity, AliasValues, platform_scope,
-};
-use crate::audio::voice_alias_store::{block_viewer, save_alias};
+use forge_audio_screens::load_engine_roster;
+use forge_audio_screens::{AliasForm, AliasFormEvent, AliasIdentity, AliasValues, platform_scope};
+use forge_audio_screens::{block_viewer, save_alias};
 use forge_components::PushToast;
 use forge_ui_base::RepoFailure;
 

@@ -13,8 +13,8 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, FocusHandle, SharedString, Window, div, prelude::*, px,
 };
 
-use crate::audio::audio_failure::audio_failure;
 use crate::preferences::settings_audio::test_tone;
+use forge_audio_screens::audio_failure;
 use forge_host::audio_router::{AppliedRoutes, AudioRouter};
 use forge_host::audio_routes::{
     AudioDomain, RouteFallback, RoutePlan, load_audio_routes, plan_route, resolve_destination,

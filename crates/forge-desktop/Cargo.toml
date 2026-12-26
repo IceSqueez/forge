@@ -52,7 +52,6 @@ forge-durable = { path = "../forge-durable" }
 forge-storage-sqlite = { path = "../forge-storage-sqlite" }
 forge-tts-core = { path = "../forge-tts-core" }
 forge-transfer = { path = "../forge-transfer" }
-forge-tts-cloud = { path = "../forge-tts-cloud" }
 forge-tts-espeak = { path = "../forge-tts-espeak" }
 forge-tts-avspeech = { path = "../forge-tts-avspeech" }
 forge-tts-piper = { path = "../forge-tts-piper" }
@@ -66,6 +65,7 @@ forge-integration-presence = { path = "../forge-integration-presence" }
 forge-run-kit = { path = "../forge-run-kit" }
 forge-automation-data = { path = "../forge-automation-data" }
 forge-maintenance = { path = "../forge-maintenance" }
+forge-audio-screens = { path = "../forge-audio-screens" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }
@@ -100,6 +100,7 @@ forge-form-kit = { path = "../forge-form-kit", features = ["test-support"] }
 forge-run-kit = { path = "../forge-run-kit", features = ["test-support"] }
 forge-automation-data = { path = "../forge-automation-data", features = ["test-support"] }
 forge-maintenance = { path = "../forge-maintenance", features = ["test-support"] }
+forge-audio-screens = { path = "../forge-audio-screens", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

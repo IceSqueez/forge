@@ -1,0 +1,112 @@
+use forge_components::Density;
+use forge_components::Spacing;
+use forge_components::design_rems;
+use forge_components::spacing;
+use forge_components::{
+    ActivePresentation, BORDER_THIN, ForgePalette, Icon, icon, scaled, tooltip_builder, tr,
+};
+use forge_types::ClipId;
+use gpui::{AnyElement, App, Context, div, prelude::*, px};
+
+use super::HOTKEY_FS;
+use super::pads::{PadsEvent, SoundboardPads};
+use crate::clip_key_state::{PadKey, canonical_combo};
+use forge_hotkey::HotkeyReconciler;
+
+const HOTKEY_RADIUS: gpui::Rems = design_rems(4.0);
+const HOTKEY_PAD_Y: gpui::Pixels = px(1.0);
+const HOTKEY_WARN_GAP: gpui::Pixels = px(3.0);
+const HOTKEY_WARN_GLYPH: gpui::Rems = design_rems(10.0);
+
+impl SoundboardPads {
+    pub(super) fn reload_key_holders(&self, cx: &mut Context<Self>) {
+        let Some(load) = self.keys.load_rows() else {
+            return;
+        };
+        forge_ui_base::run_async(
+            &self.handles.rt_handle,
+            load,
+            |this, result, cx| match result {
+                Ok(rows) => {
+                    this.keys.set_rows(rows);
+                    cx.emit(PadsEvent::HoldersChanged);
+                    cx.notify();
+                }
+                Err(message) => {
+                    tracing::warn!(error = %message, "hotkey bindings unavailable for clip key checks");
+                }
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn render_hotkey_badge(
+        &self,
+        index: usize,
+        id: ClipId,
+        hotkey: &str,
+        palette: &ForgePalette,
+        density: Density,
+        cx: &App,
+    ) -> AnyElement {
+        let combo = canonical_combo(hotkey);
+        let state = self.keys.pad_key(id, &combo);
+        let (text, border) = if state.is_warning() {
+            (palette.warning, palette.warning)
+        } else {
+            (palette.text_secondary, palette.surface_overlay)
+        };
+        let badge = div()
+            .id(("sb-pad-key", index))
+            .flex()
+            .items_center()
+            .gap(scaled(HOTKEY_WARN_GAP, density))
+            .font_family(cx.mono_family())
+            .text_size(HOTKEY_FS)
+            .text_color(text)
+            .bg(palette.shell)
+            .border(BORDER_THIN)
+            .border_color(border)
+            .rounded(HOTKEY_RADIUS)
+            .px(spacing(Spacing::Xs, density))
+            .py(scaled(HOTKEY_PAD_Y, density));
+        let reason = match &state {
+            PadKey::Live => return badge.child(combo).into_any_element(),
+            PadKey::NotLive => tr!("soundboard_pad_key_not_live", combo = combo.as_str()),
+            PadKey::EngineUnavailable => {
+                tr!(
+                    "soundboard_pad_key_engine_unavailable",
+                    combo = combo.as_str()
+                )
+            }
+            PadKey::Shared(holder) => tr!(
+                "soundboard_pad_key_shared",
+                combo = combo.as_str(),
+                holder = holder.label()
+            ),
+        };
+        badge
+            .tooltip(tooltip_builder(reason))
+            .child(icon(
+                Icon::AlertTriangle,
+                HOTKEY_WARN_GLYPH,
+                palette.warning,
+            ))
+            .child(combo)
+            .into_any_element()
+    }
+}
+
+pub(super) fn unregistered_combo(
+    hotkey: Option<&str>,
+    reconciler: Option<&HotkeyReconciler>,
+) -> Option<String> {
+    let reconciler = reconciler?;
+    let combo = canonical_combo(hotkey?);
+    let live = reconciler
+        .client()
+        .registered_combos()
+        .iter()
+        .any(|(_, registered)| registered.as_str() == combo);
+    (!live).then_some(combo)
+}

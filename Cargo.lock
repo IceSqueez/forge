@@ -2535,6 +2535,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-audio-screens"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-audio",
+ "forge-binding-capture",
+ "forge-bus",
+ "forge-components",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-hotkey",
+ "forge-integration-lifecycle",
+ "forge-integration-presence",
+ "forge-soundboard",
+ "forge-speak-queue",
+ "forge-speech-types",
+ "forge-storage",
+ "forge-tts-avspeech",
+ "forge-tts-cloud",
+ "forge-tts-core",
+ "forge-tts-espeak",
+ "forge-tts-pipeline",
+ "forge-tts-piper",
+ "forge-tts-sapi",
+ "forge-types",
+ "forge-ui-base",
+ "gpui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ulid",
+]
+
+[[package]]
 name = "forge-automation-data"
 version = "0.7.9"
 dependencies = [
@@ -2669,6 +2706,7 @@ dependencies = [
  "fluent-langneg",
  "forge-audience-state",
  "forge-audio",
+ "forge-audio-screens",
  "forge-automation-data",
  "forge-awake",
  "forge-binding-capture",
@@ -2712,7 +2750,6 @@ dependencies = [
  "forge-test-support",
  "forge-transfer",
  "forge-tts-avspeech",
- "forge-tts-cloud",
  "forge-tts-core",
  "forge-tts-espeak",
  "forge-tts-pipeline",

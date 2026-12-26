@@ -1,5 +1,6 @@
 mod about_system_text;
 pub(crate) mod boot_warnings;
+mod device_choice;
 mod log_tail_text;
 pub(crate) mod settings;
 mod settings_about;

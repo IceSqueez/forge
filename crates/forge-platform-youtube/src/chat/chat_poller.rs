@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_events::{Event, EventSource};
+use forge_events::{ChatReceiveHealth, Event, EventSource};
 use forge_net::{DedupSet, ExpectedRefusal, GatewayFailure, GatewayRequest};
 use forge_platform_core::{PlatformError, ViewerReport};
 use forge_storage::BanLedgerRepo;
@@ -41,6 +41,7 @@ pub(crate) mod events;
 mod fetch;
 mod offline_wait;
 mod receive;
+mod receive_health;
 mod stream_transcode;
 mod wire;
 
@@ -48,6 +49,7 @@ use self::broadcast_watch::BroadcastWatch;
 pub(crate) use self::fetch::{ChatMessagesResponse, FetchFailure, fetch_chat_page, page_from_body};
 use self::offline_wait::OfflineWait;
 pub(crate) use self::receive::{ChatSession, PageEffect, ReceiveExit};
+use self::receive_health::ReceiveHealthSignal;
 pub(crate) use self::stream_transcode::transcode_response;
 use self::wire::*;
 
@@ -112,6 +114,7 @@ pub(crate) struct YouTubeChatPoller {
     api: YouTubeDataApi,
     access_tokens: AccessTokens,
     bus_sender: UnboundedSender<Event>,
+    receive_health: ReceiveHealthSignal,
     channel_id: String,
     live_chat_id: LiveChatIdHandle,
     active_broadcast_id: ActiveBroadcastIdHandle,
@@ -146,6 +149,7 @@ impl YouTubeChatPoller {
         Self {
             api,
             access_tokens,
+            receive_health: ReceiveHealthSignal::new(bus_sender.clone()),
             bus_sender,
             channel_id,
             live_chat_id,
@@ -171,6 +175,7 @@ impl YouTubeChatPoller {
         );
         let mut wake = self.lookup_wake.listen();
         let outcome = self.run_sessions(&cancel, &mut supervisor, &mut wake).await;
+        self.report_receive_health(ChatReceiveHealth::Unhealthy);
         self.report_viewers(ViewerReport::Absent);
         outcome
     }
@@ -349,6 +354,7 @@ impl YouTubeChatPoller {
                     cancel,
                 ) => ReceiveExit::Stop,
             };
+            self.report_receive_health(ChatReceiveHealth::Unhealthy);
             let checked = checked_rx.borrow().clone();
             match (exit, checked) {
                 (ReceiveExit::Stop, _) => return Ok(()),
@@ -373,6 +379,10 @@ impl YouTubeChatPoller {
                 () = cancel.cancelled() => return Ok(()),
             }
         }
+    }
+
+    pub(crate) fn report_receive_health(&self, health: ChatReceiveHealth) {
+        self.receive_health.report(health);
     }
 
     fn publish_ids(

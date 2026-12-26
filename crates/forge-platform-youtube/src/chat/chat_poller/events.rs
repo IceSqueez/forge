@@ -23,30 +23,53 @@ impl YouTubeChatPoller {
         let snippet = item.get("snippet")?;
         let author_details = item.get("authorDetails");
         let msg_type = snippet.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let author_account = classify_author(&self.channel_id, author_details);
 
         match msg_type {
-            "textMessageEvent" => {
-                events::text_message_event(id, &self.channel_id, snippet, author_details)
+            "textMessageEvent" => events::text_message_event(
+                id,
+                &self.channel_id,
+                snippet,
+                author_details,
+                author_account,
+            ),
+            "superChatEvent" => {
+                events::super_chat_event(id.clone(), snippet, author_details, author_account)
+                    .or_else(|| {
+                        events::text_message_event(
+                            id,
+                            &self.channel_id,
+                            snippet,
+                            author_details,
+                            author_account,
+                        )
+                    })
             }
-            "superChatEvent" => events::super_chat_event(id.clone(), snippet, author_details)
-                .or_else(|| {
-                    events::text_message_event(id, &self.channel_id, snippet, author_details)
-                }),
-            "superStickerEvent" => events::super_sticker_event(id.clone(), snippet, author_details)
-                .or_else(|| {
-                    events::text_message_event(id, &self.channel_id, snippet, author_details)
-                }),
-            "newSponsorEvent" => events::new_sponsor_event(id, snippet, author_details),
+            "superStickerEvent" => {
+                events::super_sticker_event(id.clone(), snippet, author_details, author_account)
+                    .or_else(|| {
+                        events::text_message_event(
+                            id,
+                            &self.channel_id,
+                            snippet,
+                            author_details,
+                            author_account,
+                        )
+                    })
+            }
+            "newSponsorEvent" => {
+                events::new_sponsor_event(id, snippet, author_details, author_account)
+            }
             "memberMilestoneChatEvent" => {
-                events::member_milestone_event(id, snippet, author_details)
+                events::member_milestone_event(id, snippet, author_details, author_account)
             }
             USER_BANNED_EVENT_TYPE => events::user_banned_event(snippet, author_details),
             "tombstone" => Some(events::tombstone_event(id)),
             "membershipGiftingEvent" => {
-                events::membership_gifting_event(id, snippet, author_details)
+                events::membership_gifting_event(id, snippet, author_details, author_account)
             }
             "giftMembershipReceivedEvent" => {
-                events::gift_membership_received_event(id, snippet, author_details)
+                events::gift_membership_received_event(id, snippet, author_details, author_account)
             }
             _ => None,
         }
@@ -58,6 +81,7 @@ pub(super) fn text_message_event(
     channel_id: &str,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
+    author_account: AuthorAccount,
 ) -> Option<Event> {
     let text = snippet
         .get("displayMessage")
@@ -84,7 +108,7 @@ pub(super) fn text_message_event(
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     };
 
@@ -111,6 +135,7 @@ pub(super) fn super_chat_event(
     id: String,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
+    author_account: AuthorAccount,
 ) -> Option<Event> {
     let details = snippet.get("superChatDetails");
     let amount = support_amount(details)?;
@@ -143,7 +168,7 @@ pub(super) fn super_chat_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     };
 
@@ -165,6 +190,7 @@ pub(super) fn super_sticker_event(
     id: String,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
+    author_account: AuthorAccount,
 ) -> Option<Event> {
     let details = snippet.get("superStickerDetails");
     let amount = support_amount(details)?;
@@ -192,7 +218,7 @@ pub(super) fn super_sticker_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     };
 
@@ -214,6 +240,7 @@ pub(super) fn new_sponsor_event(
     id: String,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
+    author_account: AuthorAccount,
 ) -> Option<Event> {
     let level = snippet
         .get("newSponsorDetails")
@@ -238,7 +265,7 @@ pub(super) fn new_sponsor_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     };
 
@@ -258,6 +285,7 @@ pub(super) fn member_milestone_event(
     id: String,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
+    author_account: AuthorAccount,
 ) -> Option<Event> {
     let details = snippet.get("memberMilestoneChatDetails");
     let months = u32::try_from(
@@ -299,7 +327,7 @@ pub(super) fn member_milestone_event(
         is_event: true,
         event_detail: Some(event_detail),
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     };
 
@@ -406,6 +434,7 @@ pub(super) fn membership_gifting_event(
     id: String,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
+    author_account: AuthorAccount,
 ) -> Option<Event> {
     let details = snippet.get("membershipGiftingDetails");
     let count = details
@@ -433,7 +462,7 @@ pub(super) fn membership_gifting_event(
         is_event: true,
         event_detail: None,
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     };
 
@@ -454,6 +483,7 @@ pub(super) fn gift_membership_received_event(
     id: String,
     snippet: &serde_json::Value,
     author_details: Option<&serde_json::Value>,
+    author_account: AuthorAccount,
 ) -> Option<Event> {
     let details = snippet.get("giftMembershipReceivedDetails");
     let level_name = details
@@ -479,7 +509,7 @@ pub(super) fn gift_membership_received_event(
         is_event: true,
         event_detail: None,
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     };
 

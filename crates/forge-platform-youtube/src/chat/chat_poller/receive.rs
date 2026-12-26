@@ -60,6 +60,7 @@ impl YouTubeChatPoller {
     ) -> PageEffect {
         let mut chat_ended = false;
         let mut delivered_fresh = false;
+        self.report_receive_health(ChatReceiveHealth::Healthy);
         for item in &response.items {
             if item_type(item) == CHAT_ENDED_EVENT_TYPE {
                 chat_ended = true;

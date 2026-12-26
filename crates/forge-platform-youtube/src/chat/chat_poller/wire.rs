@@ -25,6 +25,20 @@ pub(super) fn extract_author_channel_id(
         .map(ToOwned::to_owned)
 }
 
+pub(super) fn classify_author(
+    own_channel_id: &str,
+    author_details: Option<&serde_json::Value>,
+) -> AuthorAccount {
+    match extract_author_channel_id(author_details) {
+        Some(author_channel_id)
+            if !own_channel_id.is_empty() && author_channel_id != own_channel_id =>
+        {
+            AuthorAccount::Other
+        }
+        _ => AuthorAccount::Streamer,
+    }
+}
+
 pub(super) fn extract_author_avatar_url(
     author_details: Option<&serde_json::Value>,
 ) -> Option<String> {

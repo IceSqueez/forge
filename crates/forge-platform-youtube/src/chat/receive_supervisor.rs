@@ -1,5 +1,6 @@
 use std::time::{Duration, SystemTime};
 
+use forge_events::ChatReceiveHealth;
 use forge_net::{Backoff, DEFAULT_RETRY_AFTER};
 use forge_platform_core::{PlatformError, TokenSource};
 use time::OffsetDateTime;
@@ -377,6 +378,9 @@ impl<T: ChatTransports> ReceiveSupervisor<T> {
         session: &mut ChatSession<'_>,
     ) -> Step {
         let cancel = session.cancel;
+        if !matches!(outcome, StreamOutcome::ProtocolNotOffered) {
+            poller.report_receive_health(ChatReceiveHealth::Unhealthy);
+        }
         match outcome {
             StreamOutcome::Closed => {
                 self.note_success(session);

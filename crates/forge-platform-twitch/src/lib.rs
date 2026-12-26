@@ -1,4 +1,5 @@
 mod account;
+mod account_failure;
 mod assembly;
 mod auth;
 mod ban_list;

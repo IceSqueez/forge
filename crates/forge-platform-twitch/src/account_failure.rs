@@ -1,0 +1,35 @@
+use forge_types::{MessageRef, VerbatimText};
+
+use crate::error::TwitchError;
+use crate::step_failure::helix_message;
+use crate::vocabulary::messages;
+
+impl TwitchError {
+    pub fn bot_sign_in_failure(&self) -> Option<MessageRef> {
+        match self {
+            Self::BotLoginCancelled => None,
+            Self::SameAsBroadcaster => Some(messages::bot_sign_in_same_account()),
+            Self::BotLoginDenied => Some(messages::bot_sign_in_denied()),
+            Self::BotLoginExpired => Some(messages::bot_sign_in_expired()),
+            other => Some(messages::bot_sign_in_failed(helix_message(other))),
+        }
+    }
+
+    pub fn bot_sign_out_failure(&self) -> MessageRef {
+        messages::bot_sign_out_failed(helix_message(self))
+    }
+
+    pub fn moderator_change_failure(&self) -> MessageRef {
+        match self {
+            Self::BotNotSignedIn => messages::moderator_change_no_bot(),
+            Self::BroadcasterReauthRequired => messages::moderator_change_streamer_reauth(),
+            Self::BotBanned => messages::moderator_change_bot_banned(),
+            Self::BotIsVip => messages::moderator_change_bot_vip(),
+            Self::ModeratorRefused(reason) => messages::moderator_change_refused(reason),
+            Self::ModeratorUnavailable(reason) => {
+                messages::moderator_change_unavailable(VerbatimText::new(reason.as_str()).into())
+            }
+            other => messages::moderator_change_unavailable(helix_message(other).into()),
+        }
+    }
+}

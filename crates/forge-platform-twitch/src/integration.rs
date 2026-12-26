@@ -4,9 +4,11 @@ use std::time::Duration;
 use forge_platform_core::{
     BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
-    IntegrationIdentity, IntegrationTint, SignInRoute, TileMark,
+    IntegrationIdentity, IntegrationTint, SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
+
+use crate::vocabulary::messages::{CREDENTIALS_MISSING, SIGN_IN_DESCRIPTION};
 
 pub const TWITCH_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     id: IntegrationId::from_static(PLATFORM_ID),
@@ -32,7 +34,10 @@ pub const TWITCH_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         label: "Twitch",
         dot_tint: IntegrationTint::PlatformBrand(PlatformId::Twitch),
     }),
-    sign_in_texts: None,
+    sign_in_texts: Some(SignInTexts {
+        description: SIGN_IN_DESCRIPTION,
+        credentials_missing: CREDENTIALS_MISSING,
+    }),
     notices: &[],
 };
 

@@ -122,6 +122,34 @@ const RECIPIENT_EMPTY: MessageCode = MessageCode::from_static(PLATFORM_ID, "reci
 const RECIPIENT_REJECTS_WHISPERS: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "recipient_rejects_whispers");
 
+pub(crate) const SIGN_IN_DESCRIPTION: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "sign_in_description");
+pub(crate) const CREDENTIALS_MISSING: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "credentials_missing");
+const SIGN_IN_DENIED: MessageCode = MessageCode::from_static(PLATFORM_ID, "sign_in_denied");
+const SIGN_IN_LINK_UNSAFE: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "sign_in_link_unsafe");
+const BOT_SIGN_IN_SAME_ACCOUNT: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "bot_sign_in_same_account");
+const BOT_SIGN_IN_DENIED: MessageCode = MessageCode::from_static(PLATFORM_ID, "bot_sign_in_denied");
+const BOT_SIGN_IN_EXPIRED: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "bot_sign_in_expired");
+const BOT_SIGN_IN_FAILED: MessageCode = MessageCode::from_static(PLATFORM_ID, "bot_sign_in_failed");
+const BOT_SIGN_OUT_FAILED: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "bot_sign_out_failed");
+const MODERATOR_CHANGE_NO_BOT: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "moderator_change_no_bot");
+const MODERATOR_CHANGE_STREAMER_REAUTH: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "moderator_change_streamer_reauth");
+const MODERATOR_CHANGE_BOT_BANNED: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "moderator_change_bot_banned");
+const MODERATOR_CHANGE_BOT_VIP: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "moderator_change_bot_vip");
+const MODERATOR_CHANGE_REFUSED: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "moderator_change_refused");
+const MODERATOR_CHANGE_UNAVAILABLE: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "moderator_change_unavailable");
+
 pub(crate) const CONDITION_ANY_SHARED_CHAT_MESSAGE: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "condition_any_shared_chat_message");
 pub(crate) const CONDITION_ANY_PROFILE_CHANGE: MessageCode =
@@ -238,6 +266,21 @@ pub const TWITCH_MESSAGES: MessageCatalog = MessageCatalog {
         SHOUTOUT_COOLDOWN,
         RECIPIENT_EMPTY,
         RECIPIENT_REJECTS_WHISPERS,
+        SIGN_IN_DESCRIPTION,
+        CREDENTIALS_MISSING,
+        SIGN_IN_DENIED,
+        SIGN_IN_LINK_UNSAFE,
+        BOT_SIGN_IN_SAME_ACCOUNT,
+        BOT_SIGN_IN_DENIED,
+        BOT_SIGN_IN_EXPIRED,
+        BOT_SIGN_IN_FAILED,
+        BOT_SIGN_OUT_FAILED,
+        MODERATOR_CHANGE_NO_BOT,
+        MODERATOR_CHANGE_STREAMER_REAUTH,
+        MODERATOR_CHANGE_BOT_BANNED,
+        MODERATOR_CHANGE_BOT_VIP,
+        MODERATOR_CHANGE_REFUSED,
+        MODERATOR_CHANGE_UNAVAILABLE,
         WHISPER_PATTERN_INVALID,
         CONDITION_ANY_SHARED_CHAT_MESSAGE,
         CONDITION_BITS_BETWEEN,
@@ -381,6 +424,8 @@ const CODE_ARG: &str = "code";
 const CATEGORY_ARG: &str = "category";
 const LOGIN_ARG: &str = "login";
 const COUNT_ARG: &str = "count";
+const ERROR_ARG: &str = "error";
+const REASON_ARG: &str = "reason";
 
 fn detailed(code: MessageCode, detail: &str) -> MessageRef {
     MessageRef::new(code).with_detail(UpstreamDetail::from_redacted(detail))
@@ -546,6 +591,58 @@ pub(crate) fn bot_phone_unverified() -> MessageRef {
 
 pub(crate) fn bot_not_moderator() -> MessageRef {
     MessageRef::new(BOT_NOT_MODERATOR)
+}
+
+pub fn sign_in_denied() -> MessageRef {
+    MessageRef::new(SIGN_IN_DENIED)
+}
+
+pub fn sign_in_link_unsafe() -> MessageRef {
+    MessageRef::new(SIGN_IN_LINK_UNSAFE)
+}
+
+pub(crate) fn bot_sign_in_same_account() -> MessageRef {
+    MessageRef::new(BOT_SIGN_IN_SAME_ACCOUNT)
+}
+
+pub(crate) fn bot_sign_in_denied() -> MessageRef {
+    MessageRef::new(BOT_SIGN_IN_DENIED)
+}
+
+pub(crate) fn bot_sign_in_expired() -> MessageRef {
+    MessageRef::new(BOT_SIGN_IN_EXPIRED)
+}
+
+pub(crate) fn bot_sign_in_failed(cause: MessageRef) -> MessageRef {
+    MessageRef::new(BOT_SIGN_IN_FAILED).with_arg(ERROR_ARG, UserText::from(cause))
+}
+
+pub(crate) fn bot_sign_out_failed(cause: MessageRef) -> MessageRef {
+    MessageRef::new(BOT_SIGN_OUT_FAILED).with_arg(ERROR_ARG, UserText::from(cause))
+}
+
+pub(crate) fn moderator_change_no_bot() -> MessageRef {
+    MessageRef::new(MODERATOR_CHANGE_NO_BOT)
+}
+
+pub(crate) fn moderator_change_streamer_reauth() -> MessageRef {
+    MessageRef::new(MODERATOR_CHANGE_STREAMER_REAUTH)
+}
+
+pub(crate) fn moderator_change_bot_banned() -> MessageRef {
+    MessageRef::new(MODERATOR_CHANGE_BOT_BANNED)
+}
+
+pub(crate) fn moderator_change_bot_vip() -> MessageRef {
+    MessageRef::new(MODERATOR_CHANGE_BOT_VIP)
+}
+
+pub(crate) fn moderator_change_refused(reason: &str) -> MessageRef {
+    MessageRef::new(MODERATOR_CHANGE_REFUSED).with_arg(REASON_ARG, VerbatimText::new(reason))
+}
+
+pub(crate) fn moderator_change_unavailable(reason: UserText) -> MessageRef {
+    MessageRef::new(MODERATOR_CHANGE_UNAVAILABLE).with_arg(REASON_ARG, reason)
 }
 
 pub(crate) fn permission_denied(detail: &str) -> MessageRef {

@@ -276,7 +276,7 @@ mod tests {
     use forge_script::ScriptError;
     use forge_server::ServerError;
     use forge_speak_queue::{FilterMappingError, SpeakError, TtsError};
-    use forge_steps::ScriptCatalogError;
+    use forge_steps::StepsError;
     use forge_transfer::TransferError;
     use forge_types::UpstreamDetail;
     use forge_update::UpdateError;
@@ -774,7 +774,7 @@ mod tests {
                 "unexpected token",
             ),
             (
-                script_catalog_failure(ScriptCatalogError::Compile("missing brace".to_owned())),
+                script_catalog_failure(StepsError::ScriptCompile("missing brace".to_owned())),
                 "missing brace",
             ),
             (

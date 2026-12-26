@@ -398,7 +398,7 @@ mod tests {
         let bad = make_record("broken", "@@@invalid@@@", true);
         let result = registry.reload(bad, &bus).await;
         assert!(
-            matches!(result, Err(ScriptCatalogError::Compile(_))),
+            matches!(result, Err(StepsError::ScriptCompile(_))),
             "invalid syntax must return Compile error"
         );
         assert!(registry.get_by_name("broken").await.is_none());

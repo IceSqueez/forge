@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+async-trait = { workspace = true, optional = true }
 forge-components = { path = "../forge-components" }
 forge-events = { path = "../forge-events" }
 forge-host = { path = "../forge-host" }
@@ -28,12 +29,14 @@ tracing = { workspace = true }
 
 [features]
 test-support = [
+  "dep:async-trait",
   "gpui/test-support",
   "forge-host/test-support",
   "forge-ui-base/test-support",
 ]
 
 [dev-dependencies]
+async-trait = { workspace = true }
 forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle", features = ["test-support"] }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }

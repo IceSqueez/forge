@@ -1,6 +1,6 @@
 use super::{MappingRow, MidiScreenView};
-use crate::automation::midi_mapping_modal::MappingDraft;
-use crate::automation::midi_signal::MidiSignal;
+use crate::midi_mapping_modal::MappingDraft;
+use crate::midi_signal::MidiSignal;
 use forge_components::{PushToast, ToastKind, tr};
 use forge_midi::vocabulary::event_kinds::INPUT_PREFIX;
 use forge_storage::{
@@ -14,7 +14,7 @@ use gpui::Context;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub(crate) const MIDI_KNOWN_DEVICES: Setting<JsonDocument<Vec<String>>> = Setting::new(
+pub const MIDI_KNOWN_DEVICES: Setting<JsonDocument<Vec<String>>> = Setting::new(
     "midi.known_devices",
     JsonDocument::new(),
     forge_storage::SettingPortability::MachineLocal,

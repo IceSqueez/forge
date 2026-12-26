@@ -1,6 +1,6 @@
 use super::MidiScreenView;
 use super::bridges::monitor_value_label;
-use crate::automation::midi_signal::{kind_color, short_kind_label};
+use crate::midi_signal::{kind_color, short_kind_label};
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_HERO, FONT_LABEL, FONT_ROW, FONT_SECTION_LABEL,

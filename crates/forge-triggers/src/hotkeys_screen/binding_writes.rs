@@ -5,8 +5,8 @@ use forge_types::TriggerInstanceId;
 use gpui::Context;
 
 use super::HotkeysScreenView;
-use crate::automation::hotkey_action_modal::BindingDraft;
-use crate::automation::hotkey_failure::hotkey_failure;
+use crate::hotkey_action_modal::BindingDraft;
+use crate::hotkey_failure::hotkey_failure;
 use forge_hotkey::{
     BindingUpdate, HotkeyError, do_bind, rebind_combo, set_binding_enabled, update_binding,
 };

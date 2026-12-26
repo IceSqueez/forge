@@ -134,7 +134,7 @@ struct TriggerScreenDeps {
     rt_handle: tokio::runtime::Handle,
 }
 
-pub(crate) struct TriggersRegistryView {
+pub struct TriggersRegistryView {
     list: Entity<TriggerList>,
     pane: Entity<TriggerDetailPane>,
     create: Entity<TriggerCreateFlow>,
@@ -142,7 +142,7 @@ pub(crate) struct TriggersRegistryView {
 }
 
 impl TriggersRegistryView {
-    pub(crate) fn new(
+    pub fn new(
         repo: Arc<dyn TriggerInstanceRepo>,
         action_repo: Arc<dyn ActionRepo>,
         registry: Arc<TriggerRegistry>,
@@ -180,7 +180,7 @@ impl TriggersRegistryView {
     }
 
     #[must_use]
-    pub(crate) fn with_builtins(self, builtins: BuiltinRegistry, cx: &mut Context<Self>) -> Self {
+    pub fn with_builtins(self, builtins: BuiltinRegistry, cx: &mut Context<Self>) -> Self {
         self.create
             .update(cx, |flow, _| flow.set_builtins(builtins.clone()));
         self.pane.update(cx, |pane, _| pane.set_builtins(builtins));
@@ -188,7 +188,7 @@ impl TriggersRegistryView {
     }
 
     #[must_use]
-    pub(crate) fn with_integration_switch(
+    pub fn with_integration_switch(
         self,
         switch: IntegrationSwitch,
         cx: &mut Context<Self>,
@@ -400,93 +400,4 @@ async fn load_rows(repo: &dyn TriggerInstanceRepo) -> Result<Vec<TriggerInstance
         });
     }
     Ok(rows)
-}
-
-#[cfg(test)]
-mod tests {
-    use forge_storage::MockTriggerInstanceRepo;
-
-    use super::*;
-    use crate::test_support::runtime;
-
-    const TWITCH_CHAT: &str = "twitch.chat";
-
-    #[tokio::test]
-    async fn every_registered_trigger_kind_names_an_icon_this_build_carries() {
-        let (triggers, _) = forge_host::test_support::every_registry_entry().await;
-
-        let unknown: Vec<String> = triggers
-            .all()
-            .filter(|descriptor| forge_components::Icon::named(descriptor.icon_name()).is_none())
-            .map(|descriptor| format!("{}: {}", descriptor.id(), descriptor.icon_name()))
-            .collect();
-
-        assert!(triggers.all().count() > 0);
-        assert_eq!(unknown, Vec::<String>::new());
-    }
-
-    #[tokio::test]
-    async fn every_registered_sub_action_kind_names_an_icon_this_build_carries() {
-        let (_, sub_actions) = forge_host::test_support::every_registry_entry().await;
-
-        let unknown: Vec<String> = sub_actions
-            .all()
-            .filter(|runner| forge_components::Icon::named(runner.icon_name()).is_none())
-            .map(|runner| format!("{}: {}", runner.id(), runner.icon_name()))
-            .collect();
-
-        assert!(sub_actions.all().count() > 0);
-        assert_eq!(unknown, Vec::<String>::new());
-    }
-
-    fn listed_instance() -> TriggerInstance {
-        TriggerInstance {
-            id: TriggerInstanceId::new(),
-            kind_id: TWITCH_CHAT.to_owned(),
-            name: "listed".to_owned(),
-            overrides: TriggerConfig::new(),
-            enabled: true,
-            user_defined: true,
-            platform_scope: Default::default(),
-            cooldown_secs: 0,
-            cooldown_global: true,
-            permission_rung: PermissionRung::Everyone,
-        }
-    }
-
-    #[test]
-    fn a_link_read_failure_reaches_the_screen_instead_of_showing_zero_uses() {
-        let instance = listed_instance();
-        let mut repo = MockTriggerInstanceRepo::new();
-        repo.expect_list_user_defined()
-            .returning(move || Ok(vec![instance.clone()]));
-        repo.expect_actions_by_instance().returning(|| {
-            Err(forge_storage::StorageError::Connection {
-                reason: "store is gone".to_owned(),
-            })
-        });
-
-        let loaded = runtime().block_on(load_rows(&repo));
-
-        assert!(loaded.is_err());
-    }
-
-    #[test]
-    fn rows_count_the_links_of_their_own_instance_only() {
-        let (linked, unlinked) = (listed_instance(), listed_instance());
-        let actions = vec![forge_types::ActionId::new(), forge_types::ActionId::new()];
-        let links = std::collections::HashMap::from([(linked.id, actions)]);
-        let listed = vec![linked.clone(), unlinked.clone()];
-        let mut repo = MockTriggerInstanceRepo::new();
-        repo.expect_list_user_defined()
-            .returning(move || Ok(listed.clone()));
-        repo.expect_actions_by_instance()
-            .returning(move || Ok(links.clone()));
-
-        let rows = runtime().block_on(load_rows(&repo)).unwrap();
-
-        let counts: Vec<(TriggerInstanceId, usize)> =
-            rows.iter().map(|row| (row.id, row.used_in_count)).collect();
-        assert_eq!(counts, [(linked.id, 2), (unlinked.id, 0)]);
-    }
 }

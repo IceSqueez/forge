@@ -7,9 +7,9 @@ mod selection;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use self::mapping_store::MIDI_KNOWN_DEVICES;
-use crate::automation::midi_mapping_modal::MidiMappingModal;
-use crate::automation::midi_signal::MidiSignal;
+pub use self::mapping_store::MIDI_KNOWN_DEVICES;
+use crate::midi_mapping_modal::MidiMappingModal;
+use crate::midi_signal::MidiSignal;
 use forge_bus::EventBus;
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
@@ -55,7 +55,7 @@ struct OpenModal {
     _sub: Subscription,
 }
 
-pub(crate) struct MidiScreenView {
+pub struct MidiScreenView {
     sink: Arc<SwitchableMidiSink>,
     client: Option<Arc<MidiClient>>,
     integration: Option<IntegrationSlot<BuiltinObject>>,
@@ -85,7 +85,7 @@ impl MidiScreenView {
         clippy::too_many_arguments,
         reason = "constructor receives each shared handle it wires"
     )]
-    pub(crate) fn new(
+    pub fn new(
         sink: Arc<SwitchableMidiSink>,
         integration: Option<IntegrationSlot<BuiltinObject>>,
         trigger_repo: Arc<dyn TriggerInstanceRepo>,

@@ -29,7 +29,7 @@ const HEADER_PAD_V: Pixels = px(12.0);
 const BODY_PAD_V: Pixels = px(14.0);
 
 impl TriggerDetailPane {
-    pub(in crate::automation::triggers_screen) fn render_detail_sheet(
+    pub(in crate::triggers_screen) fn render_detail_sheet(
         &self,
         id: TriggerInstanceId,
         palette: &ForgePalette,

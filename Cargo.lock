@@ -2749,6 +2749,7 @@ dependencies = [
  "forge-storage-sqlite",
  "forge-test-support",
  "forge-transfer",
+ "forge-triggers",
  "forge-tts-avspeech",
  "forge-tts-core",
  "forge-tts-espeak",
@@ -2920,7 +2921,6 @@ dependencies = [
  "async-trait",
  "forge-components",
  "forge-engine",
- "forge-events",
  "forge-host",
  "forge-integration-presence",
  "forge-overlay",
@@ -3055,6 +3055,7 @@ dependencies = [
 name = "forge-integration-presence"
 version = "0.7.9"
 dependencies = [
+ "async-trait",
  "forge-components",
  "forge-events",
  "forge-host",
@@ -3719,6 +3720,37 @@ dependencies = [
  "tokio-util",
  "tracing",
  "ulid",
+]
+
+[[package]]
+name = "forge-triggers"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "forge-binding-capture",
+ "forge-bus",
+ "forge-components",
+ "forge-events",
+ "forge-form-kit",
+ "forge-host",
+ "forge-hotkey",
+ "forge-integration-lifecycle",
+ "forge-integration-presence",
+ "forge-midi",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-run-kit",
+ "forge-storage",
+ "forge-test-support",
+ "forge-types",
+ "forge-ui-base",
+ "futures-util",
+ "gpui",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

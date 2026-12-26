@@ -66,6 +66,7 @@ forge-run-kit = { path = "../forge-run-kit" }
 forge-automation-data = { path = "../forge-automation-data" }
 forge-maintenance = { path = "../forge-maintenance" }
 forge-audio-screens = { path = "../forge-audio-screens" }
+forge-triggers = { path = "../forge-triggers" }
 forge-update = { path = "../forge-update" }
 forge-vtube = { path = "../forge-vtube" }
 fluent-langneg = { workspace = true }
@@ -101,6 +102,7 @@ forge-run-kit = { path = "../forge-run-kit", features = ["test-support"] }
 forge-automation-data = { path = "../forge-automation-data", features = ["test-support"] }
 forge-maintenance = { path = "../forge-maintenance", features = ["test-support"] }
 forge-audio-screens = { path = "../forge-audio-screens", features = ["test-support"] }
+forge-triggers = { path = "../forge-triggers", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

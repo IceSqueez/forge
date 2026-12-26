@@ -3,7 +3,7 @@ use gpui::{Context, Entity, Subscription, prelude::*};
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
-use crate::automation::hotkey_action_modal::{
+use crate::hotkey_action_modal::{
     ActionModalLaunch, BindingDraft, HotkeyActionModal, HotkeyActionModalEvent,
 };
 use forge_hotkey::HotkeyEdge;

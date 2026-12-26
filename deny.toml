@@ -42,6 +42,7 @@ deny = [
     "forge-maintenance",
     "forge-server-console",
     "forge-run-kit",
+    "forge-triggers",
     "forge-ui-base",
     "gpui_platform",
     "gpui_platform_apple",
@@ -66,6 +67,7 @@ deny = [
     "forge-maintenance",
     "forge-server-console",
     "forge-run-kit",
+    "forge-triggers",
     "forge-ui-base",
   ] },
   { crate = "forge-storage-sqlite", reason = "UI crates below the binary reach storage through the storage contract and the host", wrappers = [

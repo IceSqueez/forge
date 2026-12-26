@@ -1596,3 +1596,12 @@ integration_qa_options_rate_limited = Rate limited - try loading options again s
 option_hint_current_scene = Currently: { $scene } (LIVE)
 option_hint_live = live
 option_hint_hidden = hidden
+
+## Triggers registry - page header / filters
+
+triggers_toast_error = Triggers: { $message }
+triggers_new_trigger = New trigger
+
+## Triggers registry - sheet detail
+
+triggers_sheet_no_config = No configurable fields

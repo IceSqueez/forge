@@ -66,7 +66,7 @@ fn row_used_count(
 }
 
 impl TriggerList {
-    pub(in crate::automation::triggers_screen) fn render_stats(
+    pub(in crate::triggers_screen) fn render_stats(
         &self,
         palette: &ForgePalette,
         density: Density,
@@ -105,7 +105,7 @@ impl TriggerList {
             .into_any_element()
     }
 
-    pub(in crate::automation::triggers_screen) fn render_filter_left(
+    pub(in crate::triggers_screen) fn render_filter_left(
         &self,
         palette: &ForgePalette,
         cx: &mut Context<Self>,

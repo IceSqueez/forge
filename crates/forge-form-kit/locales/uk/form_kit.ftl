@@ -1596,3 +1596,12 @@ integration_qa_options_rate_limited = Забагато запитів - спро
 option_hint_current_scene = Зараз: { $scene } (В ЕФІРІ)
 option_hint_live = в ефірі
 option_hint_hidden = приховане
+
+## Реєстр тригерів - заголовок / фільтри
+
+triggers_toast_error = Тригери: { $message }
+triggers_new_trigger = Новий тригер
+
+## Реєстр тригерів - деталі у бічній панелі
+
+triggers_sheet_no_config = Налаштованих полів немає

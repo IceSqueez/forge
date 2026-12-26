@@ -58,6 +58,7 @@ members = [
   "crates/forge-automation-data",
   "crates/forge-maintenance",
   "crates/forge-audio-screens",
+  "crates/forge-triggers",
   "crates/forge-desktop",
   "crates/forge-test-support",
   "crates/forge-conformance",

@@ -1,0 +1,57 @@
+[package]
+name = "forge-triggers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+forge-binding-capture = { path = "../forge-binding-capture" }
+forge-bus = { path = "../forge-bus" }
+forge-components = { path = "../forge-components" }
+forge-events = { path = "../forge-events" }
+forge-form-kit = { path = "../forge-form-kit" }
+forge-host = { path = "../forge-host" }
+forge-hotkey = { path = "../forge-hotkey" }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
+forge-integration-presence = { path = "../forge-integration-presence" }
+forge-midi = { path = "../forge-midi" }
+forge-platform-core = { path = "../forge-platform-core" }
+forge-registry = { path = "../forge-registry" }
+forge-run-kit = { path = "../forge-run-kit" }
+forge-storage = { path = "../forge-storage" }
+forge-types = { path = "../forge-types" }
+forge-ui-base = { path = "../forge-ui-base" }
+futures-util = { workspace = true }
+gpui = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[features]
+test-support = []
+
+[dev-dependencies]
+async-trait = { workspace = true }
+forge-binding-capture = { path = "../forge-binding-capture", features = ["test-support"] }
+forge-bus = { path = "../forge-bus", features = ["test-support"] }
+forge-events = { path = "../forge-events", features = ["test-support"] }
+forge-form-kit = { path = "../forge-form-kit", features = ["test-support"] }
+forge-host = { path = "../forge-host", features = ["test-support"] }
+forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
+forge-integration-lifecycle = { path = "../forge-integration-lifecycle", features = ["test-support"] }
+forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
+forge-registry = { path = "../forge-registry", features = ["test-support"] }
+forge-run-kit = { path = "../forge-run-kit", features = ["test-support"] }
+forge-storage = { path = "../forge-storage", features = ["test-support"] }
+tempfile = { workspace = true }
+forge-test-support = { path = "../forge-test-support" }
+forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

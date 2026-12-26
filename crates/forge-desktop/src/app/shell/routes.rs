@@ -16,7 +16,6 @@ use crate::audience::event_feed::EventFeedView;
 use crate::audience::home::HomeView;
 use crate::audience::home_stats_refresh::refresh_dashboard_stats;
 use crate::automation::actions_screen::ScreenActionsView;
-use crate::automation::triggers_screen::TriggersRegistryView;
 use crate::integrations::integrations_hub::IntegrationsHubView;
 use crate::preferences::settings::SettingsView;
 use crate::tools::overlays_screen::{OverlaysLaunch, OverlaysView};
@@ -29,6 +28,7 @@ use forge_automation_data::ScriptEditorView;
 use forge_components::ActivePresentation;
 use forge_hotkey::HotkeySyncedTriggerRepo;
 use forge_server_console::ServerConsoleView;
+use forge_triggers::TriggersRegistryView;
 
 impl AppShell {
     pub(super) fn home_route(

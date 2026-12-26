@@ -25,8 +25,6 @@ use crate::app::runtime_handles::RuntimeHandles;
 use crate::app::runtime_status::RuntimeStatus;
 use crate::app::topics::Topics;
 use crate::audience::home_stats_refresh::refresh_dashboard_stats;
-use crate::automation::hotkeys_screen::HotkeysScreenView;
-use crate::automation::midi_screen::MidiScreenView;
 use crate::integrations::detail_route::{DetailRoute, is_detail_of};
 use crate::integrations::discord_screen::DiscordScreenView;
 use crate::integrations::integration_detail::{
@@ -51,6 +49,8 @@ use forge_maintenance::schedule_key_renewal_view;
 use forge_maintenance::{CloseDecision, UpdateFlowEvent};
 use forge_maintenance::{RestoreClose, RestoreCloseEvent, RestoreRoute};
 use forge_maintenance::{TransferFlows, TransferImported, TransferRoute};
+use forge_triggers::HotkeysScreenView;
+use forge_triggers::MidiScreenView;
 use forge_ui_base::{
     FocusContent, GoActions, GoChat, GoHome, GoSettings, GoTriggers, GoTwitch, NewAction, Quit,
     ResetZoom, RunFocused, SHELL_CONTEXT, SaveFocused, ToggleEventFeed, ToggleLiveChat, ZoomIn,

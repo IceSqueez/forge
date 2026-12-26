@@ -1,5 +1,5 @@
 use super::{Capture, MappingRow, MidiScreenView};
-use crate::automation::midi_signal::kind_color;
+use crate::midi_signal::kind_color;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_BADGE, FONT_LABEL, FONT_MICRO, FONT_XS,

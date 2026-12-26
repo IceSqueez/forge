@@ -1,9 +1,9 @@
 use super::mapping_store::{load_mappings, save_mapping};
 use super::{Capture, MidiScreenView, OpenModal};
-use crate::automation::midi_mapping_modal::{
+use crate::midi_mapping_modal::{
     MappingDraft, MappingModalLaunch, MidiMappingModal, MidiMappingModalEvent,
 };
-use crate::automation::midi_signal::MidiSignal;
+use crate::midi_signal::MidiSignal;
 use forge_components::{PushToast, tr};
 use forge_types::{ActionId, TriggerInstance, TriggerInstanceId};
 use forge_ui_base::RepoFailure;

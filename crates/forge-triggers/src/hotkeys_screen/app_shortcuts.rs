@@ -2,7 +2,7 @@ use gpui::{Context, Entity, Subscription, prelude::*};
 
 use super::HotkeysScreenView;
 use super::capture::Capture;
-use crate::automation::app_shortcut_modal::{AppShortcutModal, AppShortcutModalEvent};
+use crate::app_shortcut_modal::{AppShortcutModal, AppShortcutModalEvent};
 use forge_binding_capture::ShortcutOverrides;
 use forge_ui_base::ShortcutEntry;
 

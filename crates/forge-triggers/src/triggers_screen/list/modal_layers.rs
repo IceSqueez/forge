@@ -1,7 +1,7 @@
 use super::*;
 
 impl TriggerList {
-    pub(in crate::automation::triggers_screen) fn render_modal_layers(
+    pub(in crate::triggers_screen) fn render_modal_layers(
         &self,
         palette: &ForgePalette,
         cx: &mut Context<Self>,

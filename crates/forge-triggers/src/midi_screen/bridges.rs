@@ -1,5 +1,5 @@
 use super::{Capture, MidiScreenView};
-use crate::automation::midi_signal::{MidiSignal, note_name};
+use crate::midi_signal::{MidiSignal, note_name};
 use forge_bus::EventBus;
 use forge_host::integrations::BuiltinObject;
 use forge_integration_lifecycle::{IntegrationSlot, LifecycleState};

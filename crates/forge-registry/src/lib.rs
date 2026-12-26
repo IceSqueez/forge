@@ -49,6 +49,8 @@ mod step_kinds;
 #[cfg(any(test, feature = "test-support"))]
 mod step_problem_fixtures;
 mod step_tree;
+#[cfg(any(test, feature = "test-support"))]
+mod stub_trigger;
 mod synthesis;
 mod telemetry;
 mod trigger_seed;
@@ -164,3 +166,5 @@ pub use registry::OwnedTriggerRegistration;
 #[cfg(any(test, feature = "test-support"))]
 pub use step_problem_fixtures::{plain_field_problem, step_problem};
 pub use step_tree::DecodedChain;
+#[cfg(any(test, feature = "test-support"))]
+pub use stub_trigger::{Declares, StubTrigger, trigger_registry};

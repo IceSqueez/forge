@@ -17,7 +17,6 @@ forge-bus = { path = "../forge-bus" }
 forge-components = { path = "../forge-components" }
 forge-events = { path = "../forge-events" }
 forge-form-kit = { path = "../forge-form-kit" }
-forge-host = { path = "../forge-host" }
 forge-hotkey = { path = "../forge-hotkey" }
 forge-integration-presence = { path = "../forge-integration-presence" }
 forge-soundboard = { path = "../forge-soundboard" }

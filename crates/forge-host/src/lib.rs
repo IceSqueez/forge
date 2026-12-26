@@ -2,7 +2,7 @@ pub mod audio_router;
 pub mod audio_routes;
 pub mod boot_signal;
 pub mod boot_warnings;
-pub mod cloud_tts_boot;
+mod cloud_tts_boot;
 mod core_boot;
 mod donation_factories;
 pub mod donation_services;

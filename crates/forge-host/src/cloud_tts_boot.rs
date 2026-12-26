@@ -1,17 +1,15 @@
 use std::sync::Arc;
 
-use forge_speak_queue::EngineRegistration;
 use forge_storage::{CredentialId, CredentialsRepo};
 use forge_tts_cloud::CloudGateways;
 use forge_tts_cloud::azure::AzureEngineFactory;
 use forge_tts_cloud::credentials::{
-    AZURE_CREDENTIAL_ID, AzureCredentials, ELEVENLABS_CREDENTIAL_ID, ElevenLabsCredentials,
-    OPENAI_CREDENTIAL_ID, OpenAiCredentials, POLLY_CREDENTIAL_ID, PollyCredentials,
+    AZURE_CREDENTIAL_ID, ELEVENLABS_CREDENTIAL_ID, OPENAI_CREDENTIAL_ID, POLLY_CREDENTIAL_ID,
 };
 use forge_tts_cloud::elevenlabs::ElevenLabsEngineFactory;
 use forge_tts_cloud::openai::OpenAiEngineFactory;
 use forge_tts_cloud::polly::PollyEngineFactory;
-use forge_tts_core::TtsRegistry;
+use forge_tts_core::{TtsEngineFactory, TtsRegistry};
 use serde::de::DeserializeOwned;
 
 pub(crate) async fn register_cloud_engines(
@@ -20,45 +18,35 @@ pub(crate) async fn register_cloud_engines(
     gateways: &CloudGateways,
 ) {
     if let Some(stored) = load_engine_credentials(creds, AZURE_CREDENTIAL_ID, "Azure").await {
-        install(registry, azure_registration(stored, gateways), "Azure");
+        install(
+            registry,
+            Arc::new(AzureEngineFactory::new(stored, gateways)),
+            "Azure",
+        );
     }
     if let Some(stored) =
         load_engine_credentials(creds, ELEVENLABS_CREDENTIAL_ID, "ElevenLabs").await
     {
         install(
             registry,
-            elevenlabs_registration(stored, gateways),
+            Arc::new(ElevenLabsEngineFactory::new(stored, gateways)),
             "ElevenLabs",
         );
     }
     if let Some(stored) = load_engine_credentials(creds, OPENAI_CREDENTIAL_ID, "OpenAI").await {
-        install(registry, openai_registration(stored, gateways), "OpenAI");
+        install(
+            registry,
+            Arc::new(OpenAiEngineFactory::new(stored, gateways)),
+            "OpenAI",
+        );
     }
     if let Some(stored) = load_engine_credentials(creds, POLLY_CREDENTIAL_ID, "Polly").await {
-        install(registry, polly_registration(stored, gateways), "Polly");
+        install(
+            registry,
+            Arc::new(PollyEngineFactory::new(stored, gateways)),
+            "Polly",
+        );
     }
-}
-
-pub fn azure_registration(creds: AzureCredentials, gateways: &CloudGateways) -> EngineRegistration {
-    EngineRegistration(Arc::new(AzureEngineFactory::new(creds, gateways)))
-}
-
-pub fn elevenlabs_registration(
-    creds: ElevenLabsCredentials,
-    gateways: &CloudGateways,
-) -> EngineRegistration {
-    EngineRegistration(Arc::new(ElevenLabsEngineFactory::new(creds, gateways)))
-}
-
-pub fn openai_registration(
-    creds: OpenAiCredentials,
-    gateways: &CloudGateways,
-) -> EngineRegistration {
-    EngineRegistration(Arc::new(OpenAiEngineFactory::new(creds, gateways)))
-}
-
-pub fn polly_registration(creds: PollyCredentials, gateways: &CloudGateways) -> EngineRegistration {
-    EngineRegistration(Arc::new(PollyEngineFactory::new(creds, gateways)))
 }
 
 async fn load_engine_credentials<T: DeserializeOwned>(
@@ -78,7 +66,7 @@ async fn load_engine_credentials<T: DeserializeOwned>(
         .ok()
 }
 
-fn install(registry: &mut TtsRegistry, registration: EngineRegistration, engine: &str) {
-    registry.register(registration.0);
+fn install(registry: &mut TtsRegistry, factory: Arc<dyn TtsEngineFactory>, engine: &str) {
+    registry.register(factory);
     tracing::info!(engine, "registered cloud TTS engine");
 }

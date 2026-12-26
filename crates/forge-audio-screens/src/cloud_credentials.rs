@@ -7,7 +7,7 @@ use forge_components::{
     KeyActivated, Radius, Spacing, TextInput, ToastKind, card, icon, radius, scaled, section_label,
     spacing, tr,
 };
-use forge_speak_queue::{SpeakCommand, SpeakQueueHandle};
+use forge_speak_queue::{EngineRegistration, SpeakCommand, SpeakQueueHandle};
 use forge_speech_types::EngineId;
 use forge_storage::{CredentialId, CredentialsRepo};
 use forge_tts_cloud::CloudGateways;
@@ -29,7 +29,6 @@ use serde::Deserialize;
 
 use crate::audio_failure::tts_failure;
 use forge_components::PushToast;
-use forge_host::cloud_tts_boot;
 use forge_ui_base::Generation;
 use forge_ui_base::RepoFailure;
 
@@ -256,14 +255,17 @@ impl CloudCreds {
         }
     }
 
-    async fn test(self, gateways: CloudGateways) -> Result<(), RepoFailure> {
-        let engine = match self {
-            CloudCreds::Azure(c) => AzureEngineFactory::new(c, &gateways).create(),
-            CloudCreds::ElevenLabs(c) => ElevenLabsEngineFactory::new(c, &gateways).create(),
-            CloudCreds::OpenAi(c) => OpenAiEngineFactory::new(c, &gateways).create(),
-            CloudCreds::Polly(c) => PollyEngineFactory::new(c, &gateways).create(),
+    fn factory(self, gateways: &CloudGateways) -> Arc<dyn TtsEngineFactory> {
+        match self {
+            CloudCreds::Azure(c) => Arc::new(AzureEngineFactory::new(c, gateways)),
+            CloudCreds::ElevenLabs(c) => Arc::new(ElevenLabsEngineFactory::new(c, gateways)),
+            CloudCreds::OpenAi(c) => Arc::new(OpenAiEngineFactory::new(c, gateways)),
+            CloudCreds::Polly(c) => Arc::new(PollyEngineFactory::new(c, gateways)),
         }
-        .map_err(tts_failure)?;
+    }
+
+    async fn test(self, gateways: CloudGateways) -> Result<(), RepoFailure> {
+        let engine = self.factory(&gateways).create().map_err(tts_failure)?;
         engine.test_connection().await.map_err(tts_failure)
     }
 }
@@ -482,12 +484,7 @@ impl CloudCredentialsView {
         let Some(queue) = self.speak.clone() else {
             return;
         };
-        let registration = match creds {
-            CloudCreds::Azure(c) => cloud_tts_boot::azure_registration(c, &self.gateways),
-            CloudCreds::ElevenLabs(c) => cloud_tts_boot::elevenlabs_registration(c, &self.gateways),
-            CloudCreds::OpenAi(c) => cloud_tts_boot::openai_registration(c, &self.gateways),
-            CloudCreds::Polly(c) => cloud_tts_boot::polly_registration(c, &self.gateways),
-        };
+        let registration = EngineRegistration(creds.factory(&self.gateways));
         if let Some(form) = self.form_mut(kind) {
             form.is_registered = true;
         }

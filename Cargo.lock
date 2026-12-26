@@ -3000,7 +3000,6 @@ dependencies = [
  "forge-soundboard",
  "forge-speech-types",
  "forge-storage",
- "forge-test-support",
  "forge-tts-core",
  "forge-types",
  "forge-ui-base",

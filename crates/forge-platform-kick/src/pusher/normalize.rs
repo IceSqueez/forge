@@ -84,12 +84,34 @@ pub(crate) fn chat_message_sent(raw: &Value) -> Value {
     })
 }
 
-pub(crate) fn chat_message_chat_payload(raw: &Value) -> ChatPayload {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ChatAuthors {
+    streamer_user_id: u64,
+}
+
+impl ChatAuthors {
+    pub(crate) fn of_streamer(streamer_user_id: u64) -> Self {
+        Self { streamer_user_id }
+    }
+
+    fn classify(self, sender_id: Option<u64>, badges: &[UserBadge]) -> AuthorAccount {
+        match sender_id {
+            None => AuthorAccount::default(),
+            Some(id) if id == self.streamer_user_id => AuthorAccount::Streamer,
+            Some(_) if badges.contains(&UserBadge::Bot) => AuthorAccount::PossiblyBot,
+            Some(_) => AuthorAccount::Other,
+        }
+    }
+}
+
+pub(crate) fn chat_message_chat_payload(raw: &Value, authors: ChatAuthors) -> ChatPayload {
     let sender = raw.get("sender");
     let identity = sender.and_then(|s| s.get("identity"));
     let username = sender.and_then(|s| str_field(s, "username"));
     let display_name = sender.and_then(|s| str_field(s, "slug"));
     let author_color = non_empty(identity.and_then(|i| str_field(i, "color")));
+    let badges = identity_badges(identity);
+    let author_account = authors.classify(sender.and_then(|s| u64_field(s, "id")), &badges);
 
     ChatPayload {
         badge_images: Vec::new(),
@@ -99,11 +121,11 @@ pub(crate) fn chat_message_chat_payload(raw: &Value) -> ChatPayload {
         segments: vec![ChatSegment::Text {
             text: str_field(raw, "content").unwrap_or_default(),
         }],
-        badges: identity_badges(identity),
+        badges,
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account,
         mirrored: false,
     }
 }

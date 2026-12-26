@@ -3,7 +3,9 @@ mod sessions;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{ConnectionState, Event, EventChannel, EventSubscription};
+use forge_events::{
+    ChatReceiveHealthChanged, ConnectionState, Event, EventChannel, EventSubscription, TypedEvent,
+};
 use forge_platform_core::{ChatPlatform, ChatSendOutcome, PlatformEndpoints, PlatformError};
 use forge_storage::BanLedgerRepo;
 use tokio::sync::{mpsc, watch};
@@ -121,7 +123,11 @@ async fn forward_chat_events(
         if event.kind == event_kinds::MODERATION_BANNED {
             recorder.record(&event).await;
         }
-        if !publisher.publish_event(event) {
+        let published = match ChatReceiveHealthChanged::from_event(&event) {
+            Some(change) => publisher.publish_receive_health(change.health, event),
+            None => publisher.publish_event(event),
+        };
+        if !published {
             break;
         }
     }
@@ -157,6 +163,7 @@ impl ChatPlatform for KickPlatform {
         let connected = KickChat::new(
             &self.endpoints,
             creds.username,
+            creds.user_id,
             Arc::clone(&self.channel_info),
             Arc::clone(&self.realtime),
             self.pusher_timing,

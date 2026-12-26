@@ -3,7 +3,9 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_events::{ConnectionState, Event, EventSource};
+use forge_events::{
+    ChatReceiveHealth, ChatReceiveHealthChanged, ConnectionState, Event, EventSource, TypedEvent,
+};
 use forge_net::{Backoff, DEFAULT_BACKOFF_BASE, DEFAULT_BACKOFF_CAP};
 use forge_platform_core::{ConnectionTransition, PlatformEndpoints};
 use forge_types::{ChatModerationPayload, ChatPayload};
@@ -17,7 +19,7 @@ use tracing::{debug, info, warn};
 
 use crate::pusher::chatroom_lookup::{ChannelInfoFetcher, KickChannelInfo};
 use crate::pusher::error::KickError;
-use crate::pusher::normalize;
+use crate::pusher::normalize::{self, ChatAuthors};
 use crate::pusher::protocol::{self, InboundFrame, app_events};
 use crate::pusher::realtime_settings::{PusherSettings, PusherSettingsSource};
 use crate::vocabulary::event_kinds;
@@ -32,10 +34,14 @@ const PUSHER_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 const SUBSCRIPTION_ACK_TIMEOUT: Duration = Duration::from_secs(10);
 
+const PONG_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Clone, Copy, Debug)]
 pub struct PusherTiming {
     pub connect_timeout: Duration,
     pub(crate) subscription_ack_timeout: Duration,
+    pub(crate) ping_interval: Duration,
+    pub(crate) pong_timeout: Duration,
     pub(crate) session_stop_grace: Duration,
     pub reconnect_backoff_base: Duration,
     pub reconnect_backoff_cap: Duration,
@@ -46,6 +52,8 @@ impl Default for PusherTiming {
         Self {
             connect_timeout: PUSHER_CONNECT_TIMEOUT,
             subscription_ack_timeout: SUBSCRIPTION_ACK_TIMEOUT,
+            ping_interval: PING_INTERVAL,
+            pong_timeout: PONG_TIMEOUT,
             session_stop_grace: SESSION_STOP_GRACE,
             reconnect_backoff_base: DEFAULT_BACKOFF_BASE,
             reconnect_backoff_cap: DEFAULT_BACKOFF_CAP,
@@ -107,6 +115,7 @@ pub struct KickChat {
     fetcher: Arc<ChannelInfoFetcher>,
     realtime: Arc<PusherSettingsSource>,
     slug: String,
+    authors: ChatAuthors,
     ws_base: String,
     timing: PusherTiming,
 }
@@ -165,6 +174,7 @@ impl KickChat {
     pub fn new(
         endpoints: &PlatformEndpoints,
         slug: String,
+        streamer_user_id: u64,
         channel_info: Arc<ChannelInfoFetcher>,
         realtime: Arc<PusherSettingsSource>,
         timing: PusherTiming,
@@ -173,6 +183,7 @@ impl KickChat {
             fetcher: channel_info,
             realtime,
             slug,
+            authors: ChatAuthors::of_streamer(streamer_user_id),
             ws_base: endpoints.base_url(KICK_CHAT_SOCKET).to_owned(),
             timing,
         }
@@ -191,6 +202,7 @@ impl KickChat {
             fetcher,
             realtime,
             slug,
+            authors,
             ws_base,
             timing,
         } = self;
@@ -222,6 +234,7 @@ impl KickChat {
             },
             RunLoopContext {
                 event_tx,
+                authors,
                 cancel: cancel.clone(),
                 ws_base,
                 fetcher,
@@ -268,6 +281,7 @@ async fn send_frame(ws: &mut PusherSocket, frame: &serde_json::Value) -> Result<
 
 struct RunLoopContext {
     event_tx: mpsc::Sender<Event>,
+    authors: ChatAuthors,
     cancel: CancellationToken,
     ws_base: String,
     fetcher: Arc<ChannelInfoFetcher>,
@@ -316,6 +330,7 @@ async fn run_loop(first: Link, ctx: RunLoopContext) {
         ctx.timing.reconnect_backoff_cap,
     );
     let mut link = first;
+    let mut receive = ReceiveHealthReport::new(ctx.event_tx.clone());
 
     let failure = loop {
         let session = run_session(
@@ -323,8 +338,18 @@ async fn run_loop(first: Link, ctx: RunLoopContext) {
             link.channel.chatroom_id,
             &ctx,
             &mut backoff,
+            &mut receive,
         )
         .await;
+        if !matches!(session, SessionEnd::Closed)
+            && ctx
+                .cancel
+                .run_until_cancelled(receive.report(ChatReceiveHealth::Unhealthy))
+                .await
+                .is_none()
+        {
+            break None;
+        }
         let (transition, offered) = match session {
             SessionEnd::Closed => break None,
             SessionEnd::Lost(transition) => (transition, None),
@@ -371,6 +396,7 @@ async fn run_session(
     chatroom_id: u64,
     ctx: &RunLoopContext,
     backoff: &mut Backoff,
+    receive: &mut ReceiveHealthReport,
 ) -> SessionEnd {
     match ctx
         .cancel
@@ -388,7 +414,8 @@ async fn run_session(
         Some(Ok(())) => {}
     }
 
-    let mut ping_deadline = tokio::time::Instant::now() + PING_INTERVAL;
+    let mut ping_deadline = tokio::time::Instant::now() + ctx.timing.ping_interval;
+    let mut pong_deadline: Option<tokio::time::Instant> = None;
     let ack_deadline = tokio::time::Instant::now() + ctx.timing.subscription_ack_timeout;
     let mut subscribed = false;
     let mut session_healthy = false;
@@ -404,6 +431,11 @@ async fn run_session(
                 return SessionEnd::Lost(ConnectionTransition::Unexpected);
             }
 
+            () = sleep_until_set(pong_deadline) => {
+                warn!(chatroom_id, "kick chat server stopped answering pings; reconnecting");
+                return SessionEnd::Lost(ConnectionTransition::Unexpected);
+            }
+
             () = tokio::time::sleep_until(ping_deadline) => {
                 match ctx.cancel.run_until_cancelled(send_frame(ws_stream, &protocol::ping_frame())).await {
                     None => return SessionEnd::Closed,
@@ -411,7 +443,11 @@ async fn run_session(
                         warn!(error = %e, "ping failed; reconnecting");
                         return SessionEnd::Lost(ConnectionTransition::Unexpected);
                     }
-                    Some(Ok(())) => ping_deadline = tokio::time::Instant::now() + PING_INTERVAL,
+                    Some(Ok(())) => {
+                        let sent_at = tokio::time::Instant::now();
+                        ping_deadline = sent_at + ctx.timing.ping_interval;
+                        pong_deadline.get_or_insert(sent_at + ctx.timing.pong_timeout);
+                    }
                 }
             }
 
@@ -421,9 +457,10 @@ async fn run_session(
                     return SessionEnd::Lost(ConnectionTransition::Unexpected);
                 }
                 Some(Ok(Message::Text(text))) => {
+                    pong_deadline = None;
                     let Some(health) = ctx
                         .cancel
-                        .run_until_cancelled(handle_ws_text(&text, &ctx.event_tx))
+                        .run_until_cancelled(handle_ws_text(&text, &ctx.event_tx, ctx.authors))
                         .await
                     else {
                         return SessionEnd::Closed;
@@ -433,6 +470,14 @@ async fn run_session(
                         ctx.state_tx
                             .send_replace(ChatLinkStatus::unexpected(ConnectionState::Connected));
                         info!(chatroom_id, "kick chat connected");
+                        if ctx
+                            .cancel
+                            .run_until_cancelled(receive.report(ChatReceiveHealth::Healthy))
+                            .await
+                            .is_none()
+                        {
+                            return SessionEnd::Closed;
+                        }
                     }
                     if health != WsFrameHealth::Error && !session_healthy {
                         session_healthy = true;
@@ -440,8 +485,40 @@ async fn run_session(
                     }
                 }
                 Some(Ok(Message::Close(frame))) => return session_end_on_close(frame.as_ref()),
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => pong_deadline = None,
             }
+        }
+    }
+}
+
+async fn sleep_until_set(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
+struct ReceiveHealthReport {
+    event_tx: mpsc::Sender<Event>,
+    reported: ChatReceiveHealth,
+}
+
+impl ReceiveHealthReport {
+    fn new(event_tx: mpsc::Sender<Event>) -> Self {
+        Self {
+            event_tx,
+            reported: ChatReceiveHealth::Unhealthy,
+        }
+    }
+
+    async fn report(&mut self, health: ChatReceiveHealth) {
+        if self.reported == health {
+            return;
+        }
+        self.reported = health;
+        let event = ChatReceiveHealthChanged { health }.into_event(EventSource::Kick, None);
+        if self.event_tx.send(event).await.is_err() {
+            debug!("kick chat event receiver dropped");
         }
     }
 }
@@ -547,7 +624,11 @@ async fn reconnect(
         }
     }
 }
-async fn handle_ws_text(raw: &str, event_tx: &mpsc::Sender<Event>) -> WsFrameHealth {
+async fn handle_ws_text(
+    raw: &str,
+    event_tx: &mpsc::Sender<Event>,
+    authors: ChatAuthors,
+) -> WsFrameHealth {
     let frame: InboundFrame = match serde_json::from_str(raw) {
         Ok(f) => f,
         Err(e) => {
@@ -590,7 +671,7 @@ async fn handle_ws_text(raw: &str, event_tx: &mpsc::Sender<Event>) -> WsFrameHea
         }
     };
 
-    if let Some(event) = build_event(event_name, payload)
+    if let Some(event) = build_event(event_name, payload, authors)
         && event_tx.send(event).await.is_err()
     {
         debug!("kick chat event receiver dropped");
@@ -618,11 +699,15 @@ enum WsFrameHealth {
     Error,
 }
 
-pub(crate) fn build_event(event_name: &str, payload: serde_json::Value) -> Option<Event> {
+pub(crate) fn build_event(
+    event_name: &str,
+    payload: serde_json::Value,
+    authors: ChatAuthors,
+) -> Option<Event> {
     let (kind, normalized) = match event_name {
         app_events::CHAT_MESSAGE => {
             let mut normalized = normalize::chat_message_sent(&payload);
-            let chat_payload = normalize::chat_message_chat_payload(&payload);
+            let chat_payload = normalize::chat_message_chat_payload(&payload, authors);
             normalized[ChatPayload::KEY] = serde_json::to_value(&chat_payload).ok()?;
             if let Some(viewer) = normalize::chat_message_viewer(&payload) {
                 viewer.attach(&mut normalized);

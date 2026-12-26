@@ -1,7 +1,10 @@
 use forge_types::RecoverMutex;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use forge_events::{ConnectionState, Event, EventPublisher};
+use forge_events::{
+    ChatReceiveHealth, ChatReceiveHealthChanged, ConnectionState, Event, EventPublisher,
+    EventSource, TypedEvent,
+};
 use forge_platform_core::{ConnectionTransition, connection_state_changed_event};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -56,6 +59,7 @@ struct SessionOutlet {
     events: Arc<EventChannel>,
     state_tx: watch::Sender<ConnectionState>,
     failure: Arc<Mutex<Option<ChatLinkFailure>>>,
+    receive: Arc<Mutex<ChatReceiveHealth>>,
 }
 
 impl SessionOutlet {
@@ -71,6 +75,25 @@ impl SessionOutlet {
             status.transition,
         ));
         self.state_tx.send_replace(status.state);
+    }
+
+    fn record_receive(&self, health: ChatReceiveHealth, event: Event) {
+        *self.receive.lock_recover() = health;
+        self.events.publish(event);
+    }
+
+    fn settle_receive_unhealthy(&self) {
+        let mut receive = self.receive.lock_recover();
+        if *receive == ChatReceiveHealth::Unhealthy {
+            return;
+        }
+        *receive = ChatReceiveHealth::Unhealthy;
+        self.events.publish(
+            ChatReceiveHealthChanged {
+                health: ChatReceiveHealth::Unhealthy,
+            }
+            .into_event(EventSource::Kick, None),
+        );
     }
 }
 
@@ -101,6 +124,15 @@ impl SessionPublisher {
         true
     }
 
+    pub(crate) fn publish_receive_health(&self, health: ChatReceiveHealth, event: Event) -> bool {
+        let slot = self.outlet.lock();
+        if !slot.is_live(self.generation) {
+            return false;
+        }
+        self.outlet.record_receive(health, event);
+        true
+    }
+
     pub(crate) fn publish_status(&self, status: ChatLinkStatus) -> bool {
         let slot = self.outlet.lock();
         if !slot.is_live(self.generation) {
@@ -127,6 +159,7 @@ impl ChatSessions {
                 events,
                 state_tx,
                 failure: Arc::new(Mutex::new(None)),
+                receive: Arc::new(Mutex::new(ChatReceiveHealth::Unhealthy)),
             },
         }
     }
@@ -165,6 +198,7 @@ impl ChatSessions {
         if let Some(previous) = previous {
             previous.stop().await;
         }
+        self.outlet.settle_receive_unhealthy();
         SessionTicket { generation, cancel }
     }
 
@@ -217,6 +251,7 @@ impl ChatSessions {
         }
         let slot = self.outlet.lock();
         if slot.is_live(generation) {
+            self.outlet.settle_receive_unhealthy();
             self.settle_disconnected(ConnectionTransition::Expected);
         }
     }

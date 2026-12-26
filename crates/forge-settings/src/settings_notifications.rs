@@ -297,3 +297,351 @@ impl Render for SettingsNotificationsView {
             .child(setting_rows(&palette).rows(rows))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_components::{Density, Presentation, ThemeId, Toasts};
+    use forge_integration_lifecycle::spawn_notification_policy;
+    use forge_integration_lifecycle::{ACTION_FAILURE_OS_NOTICE, CONNECTION_LOSS_SOUND};
+    use forge_maintenance::SCHEDULED_BACKUP_FAILURE_OS_NOTICE;
+    use forge_storage::Language;
+    use forge_storage::test_support::MemorySettings;
+    use gpui::{AppContext, Entity, TestAppContext};
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{quiet_bus, runtime, test_backend};
+
+    const STORED: NotificationPreferences = NotificationPreferences {
+        action_failure_notice: false,
+        connection_loss_cue: true,
+    };
+
+    fn policy(
+        rt: &tokio::runtime::Runtime,
+        initial: NotificationPreferences,
+    ) -> NotificationPolicyHandle {
+        let bus = quiet_bus(rt);
+        rt.block_on(async {
+            spawn_notification_policy(&bus, initial, &forge_net::TaskOwner::new())
+        })
+    }
+
+    fn mount(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        settings: Arc<dyn SettingsRepo>,
+        policy: NotificationPolicyHandle,
+    ) -> Entity<SettingsNotificationsView> {
+        install_language(Language::En);
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            cx.set_global(Toasts::new());
+        });
+        let handle = rt.handle().clone();
+        cx.update(|cx| cx.new(|_| SettingsNotificationsView::new(settings, handle, policy)))
+    }
+
+    fn settle(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime) {
+        crate::test_support::settle_runtime_work(cx, rt);
+    }
+
+    fn shown(
+        view: &Entity<SettingsNotificationsView>,
+        cx: &mut TestAppContext,
+    ) -> NotificationPreferences {
+        view.read_with(cx, |view, _| view.preferences)
+    }
+
+    fn toasts(cx: &mut TestAppContext) -> Vec<(ToastKind, String)> {
+        cx.update(|cx| {
+            cx.global::<Toasts>()
+                .items()
+                .iter()
+                .map(|t| (t.kind, t.message.to_string()))
+                .collect()
+        })
+    }
+
+    fn failing_settings() -> Arc<dyn SettingsRepo> {
+        let repo = MemorySettings::new();
+        repo.fail_writes(true);
+        Arc::new(repo)
+    }
+
+    fn flipped(
+        preferences: NotificationPreferences,
+        setting: NotificationToggle,
+    ) -> NotificationPreferences {
+        let mut next = preferences;
+        setting.write(&mut next, !setting.read(&preferences));
+        next
+    }
+
+    #[gpui::test]
+    fn toggles_open_showing_the_policy_preferences(cx: &mut TestAppContext) {
+        let rt = runtime();
+        for initial in [
+            NotificationPreferences::default(),
+            STORED,
+            NotificationPreferences {
+                action_failure_notice: true,
+                connection_loss_cue: false,
+            },
+        ] {
+            let (backend, _writes) = test_backend();
+            let view = mount(cx, &rt, backend.settings_repo(), policy(&rt, initial));
+            assert_eq!(shown(&view, cx), initial);
+        }
+    }
+
+    #[gpui::test]
+    fn flipping_a_toggle_persists_its_key_and_pushes_the_new_preferences(cx: &mut TestAppContext) {
+        let rt = runtime();
+        for (setting, key, value) in [
+            (
+                NotificationToggle::ActionFailureNotice,
+                ACTION_FAILURE_OS_NOTICE.name(),
+                "true",
+            ),
+            (
+                NotificationToggle::ConnectionLossCue,
+                CONNECTION_LOSS_SOUND.name(),
+                "false",
+            ),
+        ] {
+            let (backend, mut writes) = test_backend();
+            let policy = policy(&rt, STORED);
+            let view = mount(cx, &rt, backend.settings_repo(), policy.clone());
+
+            view.update(cx, |view, cx| view.flip(setting, cx));
+            settle(cx, &rt);
+
+            let expected = flipped(STORED, setting);
+            assert_eq!(
+                (
+                    writes.try_recv().ok(),
+                    writes.try_recv().ok(),
+                    policy.preferences(),
+                    shown(&view, cx),
+                ),
+                (
+                    Some((key.to_owned(), value.to_owned())),
+                    None,
+                    expected,
+                    expected,
+                ),
+                "{setting:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn a_failed_write_reverts_the_toggle_keeps_the_policy_and_shows_an_error_toast(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        for setting in NotificationToggle::ALL {
+            let policy = policy(&rt, STORED);
+            let view = mount(cx, &rt, failing_settings(), policy.clone());
+
+            view.update(cx, |view, cx| view.flip(setting, cx));
+            settle(cx, &rt);
+
+            assert_eq!(
+                (shown(&view, cx), policy.preferences(), toasts(cx)),
+                (
+                    STORED,
+                    STORED,
+                    vec![(
+                        ToastKind::Error,
+                        tr!("settings_notifications_persist_failed")
+                    )]
+                ),
+                "{setting:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn the_flip_shows_before_the_write_lands(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (backend, _writes) = test_backend();
+        let policy = policy(&rt, STORED);
+        let view = mount(cx, &rt, backend.settings_repo(), policy.clone());
+
+        view.update(cx, |view, cx| {
+            view.flip(NotificationToggle::ConnectionLossCue, cx)
+        });
+
+        assert_eq!(
+            (shown(&view, cx), policy.preferences()),
+            (
+                flipped(STORED, NotificationToggle::ConnectionLossCue),
+                STORED
+            )
+        );
+    }
+
+    fn mount_with_backup_notice(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        settings: Arc<dyn SettingsRepo>,
+        enabled: bool,
+    ) -> (Entity<SettingsNotificationsView>, NotificationPolicyHandle) {
+        install_language(Language::En);
+        cx.update(|cx| {
+            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            cx.set_global(Toasts::new());
+            cx.set_global(BackupFailureNoticePreference(enabled));
+        });
+        let policy = policy(rt, STORED);
+        let handle = rt.handle().clone();
+        let shared = policy.clone();
+        let view = cx.update(|cx| {
+            cx.new(|cx| {
+                SettingsNotificationsView::new(settings, handle, shared)
+                    .with_backup_failure_notice(cx)
+            })
+        });
+        (view, policy)
+    }
+
+    fn backup_notice(cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| BackupFailureNoticePreference::current(cx))
+    }
+
+    #[gpui::test]
+    fn the_backup_failure_toggle_opens_showing_the_global_preference(cx: &mut TestAppContext) {
+        let rt = runtime();
+        for enabled in [true, false] {
+            let (backend, _writes) = test_backend();
+            let (view, _policy) =
+                mount_with_backup_notice(cx, &rt, backend.settings_repo(), enabled);
+            let opened = view.read_with(cx, |view, _| {
+                view.shown(NotificationSetting::ScheduledBackupFailureNotice)
+            });
+            assert_eq!(opened, enabled);
+        }
+    }
+
+    #[gpui::test]
+    fn flipping_the_backup_failure_toggle_persists_its_key_and_updates_the_global_only(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let (backend, mut writes) = test_backend();
+        let (view, policy) = mount_with_backup_notice(cx, &rt, backend.settings_repo(), true);
+
+        view.update(cx, |view, cx| {
+            view.flip(NotificationSetting::ScheduledBackupFailureNotice, cx)
+        });
+        settle(cx, &rt);
+
+        assert_eq!(
+            (
+                writes.try_recv().ok(),
+                writes.try_recv().ok(),
+                backup_notice(cx),
+                policy.preferences(),
+            ),
+            (
+                Some((
+                    SCHEDULED_BACKUP_FAILURE_OS_NOTICE.name().to_owned(),
+                    "false".to_owned()
+                )),
+                None,
+                false,
+                STORED,
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn the_backup_failure_flip_shows_before_the_write_lands_and_the_global_waits(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let (backend, _writes) = test_backend();
+        let (view, _policy) = mount_with_backup_notice(cx, &rt, backend.settings_repo(), true);
+
+        view.update(cx, |view, cx| {
+            view.flip(NotificationSetting::ScheduledBackupFailureNotice, cx)
+        });
+
+        let shown = view.read_with(cx, |view, _| {
+            view.shown(NotificationSetting::ScheduledBackupFailureNotice)
+        });
+        assert_eq!((shown, backup_notice(cx)), (false, true));
+    }
+
+    #[gpui::test]
+    fn a_failed_backup_failure_toggle_write_reverts_it_keeps_the_global_and_shows_an_error(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let (view, _policy) = mount_with_backup_notice(cx, &rt, failing_settings(), true);
+
+        view.update(cx, |view, cx| {
+            view.flip(NotificationSetting::ScheduledBackupFailureNotice, cx)
+        });
+        settle(cx, &rt);
+
+        let shown = view.read_with(cx, |view, _| {
+            view.shown(NotificationSetting::ScheduledBackupFailureNotice)
+        });
+        assert_eq!(
+            (shown, backup_notice(cx), toasts(cx)),
+            (
+                true,
+                true,
+                vec![(
+                    ToastKind::Error,
+                    tr!("settings_notifications_persist_failed")
+                )]
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn a_double_flip_of_the_backup_failure_toggle_settles_on_the_original_value(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let (backend, mut writes) = test_backend();
+        let (view, _policy) = mount_with_backup_notice(cx, &rt, backend.settings_repo(), true);
+
+        view.update(cx, |view, cx| {
+            view.flip(NotificationSetting::ScheduledBackupFailureNotice, cx);
+            view.flip(NotificationSetting::ScheduledBackupFailureNotice, cx);
+        });
+        settle(cx, &rt);
+
+        let mut written = Vec::new();
+        while let Ok((_, value)) = writes.try_recv() {
+            written.push(value);
+        }
+        assert_eq!(
+            (written, backup_notice(cx)),
+            (vec!["false".to_owned(), "true".to_owned()], true)
+        );
+    }
+
+    #[gpui::test]
+    fn two_failed_writes_of_a_double_flip_leave_the_toggle_at_the_stored_value(
+        cx: &mut TestAppContext,
+    ) {
+        let rt = runtime();
+        let policy = policy(&rt, STORED);
+        let view = mount(cx, &rt, failing_settings(), policy.clone());
+        let setting = NotificationToggle::ActionFailureNotice;
+
+        view.update(cx, |view, cx| {
+            view.flip(setting, cx);
+            view.flip(setting, cx);
+        });
+        settle(cx, &rt);
+
+        assert_eq!((shown(&view, cx), policy.preferences()), (STORED, STORED));
+    }
+}

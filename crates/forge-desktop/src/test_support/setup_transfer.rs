@@ -244,7 +244,7 @@ async fn seed_target_extras(store: &Store, f: &Fixture) -> TargetExtras {
         store,
         &[
             (core_settings::THEME.name(), TARGET_THEME),
-            (crate::preferences::settings::DENSITY.name(), "compact"),
+            (forge_settings::DENSITY.name(), "compact"),
             (
                 crate::app::window_placement::WINDOW_PLACEMENT.name(),
                 "target-window",
@@ -1109,7 +1109,7 @@ async fn only_a_changed_setting_the_hotkey_layer_declares_refreshes_the_hotkeys(
         forge_binding_capture::KEYBOARD_SHORTCUTS.name(),
         SHORTCUT_OVERRIDE,
     )];
-    let density = [(crate::preferences::settings::DENSITY.name(), "compact")];
+    let density = [(forge_settings::DENSITY.name(), "compact")];
     let both_specs = [
         forge_binding_capture::KEYBOARD_SHORTCUTS.spec(),
         forge_hotkey::HOLD_CEILING.spec(),
@@ -1186,11 +1186,7 @@ async fn a_queue_edited_since_the_export_is_reported_changed_back_to_the_setup_v
 async fn a_portable_setting_only_the_target_holds_is_removed_and_recommends_a_restart() {
     let (registries, store, _f) = source_only().await;
     let bundle = export_setup(&store).await;
-    set_settings(
-        &store,
-        &[(crate::preferences::settings::DENSITY.name(), "compact")],
-    )
-    .await;
+    set_settings(&store, &[(forge_settings::DENSITY.name(), "compact")]).await;
 
     let outcome = import(&store, &registries, &bundle).await.unwrap();
 
@@ -1199,7 +1195,7 @@ async fn a_portable_setting_only_the_target_holds_is_removed_and_recommends_a_re
             outcome.restart_recommended,
             settings_of(&store)
                 .await
-                .get(crate::preferences::settings::DENSITY.name())
+                .get(forge_settings::DENSITY.name())
                 .cloned()
         ),
         (true, None)

@@ -409,7 +409,7 @@ mod tests {
     use forge_storage::settings::core_settings::{ACCENT, FONT_BODY, FONT_MONO, THEME};
     use forge_storage::write_setting;
 
-    use crate::preferences::settings::DENSITY;
+    use forge_settings::DENSITY;
     use forge_ui_base::INTEGRATED_TITLEBAR;
 
     use super::{

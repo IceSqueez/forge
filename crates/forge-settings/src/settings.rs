@@ -835,3 +835,30 @@ fn choice_row(
             .hover(move |style| style.bg(hover))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_ui_base::Screen;
+
+    #[test]
+    fn every_settings_nav_entry_opens_from_its_route_key() {
+        for section in NAV_GROUPS.iter().flat_map(|(_, sections)| sections.iter()) {
+            assert_eq!(
+                Screen::parse_cli(&format!("settings:{}", section.key())),
+                Ok(Screen::Settings(Some(*section))),
+                "{section:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_settings_sidebar_lists_every_section_in_route_order() {
+        let sidebar: Vec<SettingsSection> = NAV_GROUPS
+            .iter()
+            .flat_map(|(_, sections)| sections.iter().copied())
+            .collect();
+
+        assert_eq!(sidebar, SettingsSection::ALL.to_vec());
+    }
+}

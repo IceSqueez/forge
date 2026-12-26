@@ -767,3 +767,215 @@ fn note_row(
                 .child(field_hint(text.into(), palette, cx)),
         )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{LogLevel, level_label_key};
+    use forge_diagnostics::SELECTABLE_LOG_LEVELS;
+
+    #[test]
+    fn every_level_label_key_is_defined_in_both_catalogs() {
+        for locale in ["en", "uk"] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("locales")
+                .join(locale)
+                .join("settings.ftl");
+            let catalog = std::fs::read_to_string(&path).unwrap();
+            for level in SELECTABLE_LOG_LEVELS {
+                let key = level_label_key(&level);
+                let definition = format!("{key} = ");
+                assert!(
+                    catalog.lines().any(|line| line.starts_with(&definition)),
+                    "{locale}/settings.ftl is missing {key}",
+                );
+            }
+        }
+    }
+
+    struct LevelRig {
+        rt: tokio::runtime::Runtime,
+        backend: std::sync::Arc<forge_host::test_support::TestBackend>,
+        writes: tokio::sync::mpsc::UnboundedReceiver<crate::test_support::SettingWrite>,
+        view: gpui::Entity<super::SettingsDiagnosticsView>,
+    }
+
+    fn mount_with_stored(stored: LogLevel, cx: &mut gpui::TestAppContext) -> LevelRig {
+        mount_applying(stored, std::rc::Rc::new(|_| true), cx)
+    }
+
+    fn mount_applying(
+        stored: LogLevel,
+        apply_level: super::LevelApplier,
+        cx: &mut gpui::TestAppContext,
+    ) -> LevelRig {
+        use gpui::AppContext as _;
+
+        crate::test_support::install_presentation(cx);
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        let rt = crate::test_support::runtime();
+        let (backend, mut writes) = crate::test_support::test_backend();
+        rt.block_on(forge_storage::set_diagnostic_log_level(
+            backend.settings_repo().as_ref(),
+            &stored,
+        ))
+        .unwrap();
+        while writes.try_recv().is_ok() {}
+        let view = cx.update(|cx| {
+            cx.new(|cx| {
+                super::SettingsDiagnosticsView::new(
+                    forge_diagnostics::LogTail::default(),
+                    backend.clone() as std::sync::Arc<dyn forge_storage::DataProvider>,
+                    forge_host::integrations::BuiltinRegistry::default(),
+                    rt.handle().clone(),
+                    false,
+                    cx,
+                )
+                .with_level_applier(apply_level)
+            })
+        });
+        LevelRig {
+            rt,
+            backend,
+            writes,
+            view,
+        }
+    }
+
+    impl LevelRig {
+        fn settle(&self, cx: &mut gpui::TestAppContext) {
+            crate::test_support::settle_runtime_work(cx, &self.rt);
+        }
+
+        fn level(&self, cx: &mut gpui::TestAppContext) -> LogLevel {
+            self.view.read_with(cx, |view, _| view.level.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn a_level_that_cannot_be_applied_is_neither_shown_nor_persisted(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let mut rig = mount_applying(LogLevel::Debug, std::rc::Rc::new(|_| false), cx);
+        rig.settle(cx);
+
+        rig.view
+            .update(cx, |view, cx| view.select_level(LogLevel::Trace, cx));
+        rig.settle(cx);
+
+        let errors = cx.update(|cx| crate::test_support::error_toasts(cx));
+        assert_eq!(
+            (rig.level(cx), rig.writes.try_recv().is_err(), errors),
+            (LogLevel::Debug, true, 1)
+        );
+    }
+
+    fn recording_applier() -> (
+        std::rc::Rc<std::cell::RefCell<Vec<LogLevel>>>,
+        super::LevelApplier,
+    ) {
+        let applied = std::rc::Rc::<std::cell::RefCell<Vec<LogLevel>>>::default();
+        let recorded = std::rc::Rc::clone(&applied);
+        let apply: super::LevelApplier = std::rc::Rc::new(move |level: &LogLevel| {
+            recorded.borrow_mut().push(level.clone());
+            true
+        });
+        (applied, apply)
+    }
+
+    #[gpui::test]
+    fn an_applied_level_is_shown_and_persisted(cx: &mut gpui::TestAppContext) {
+        let (applied, apply) = recording_applier();
+        let mut rig = mount_applying(LogLevel::Debug, apply, cx);
+        rig.settle(cx);
+
+        rig.view
+            .update(cx, |view, cx| view.select_level(LogLevel::Trace, cx));
+        rig.settle(cx);
+
+        assert_eq!(
+            (
+                rig.level(cx),
+                rig.writes.try_recv().is_ok(),
+                applied.borrow().clone()
+            ),
+            (LogLevel::Trace, true, vec![LogLevel::Trace])
+        );
+    }
+
+    #[gpui::test]
+    fn a_level_that_cannot_be_persisted_rolls_back_on_screen_and_in_the_filter(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (applied, apply) = recording_applier();
+        let rig = mount_applying(LogLevel::Debug, apply, cx);
+        rig.settle(cx);
+        rig.backend
+            .fail_writes(forge_storage::settings::core_settings::DIAGNOSTICS_LOG_LEVEL.name());
+
+        rig.view
+            .update(cx, |view, cx| view.select_level(LogLevel::Trace, cx));
+        rig.settle(cx);
+
+        assert_eq!(
+            (
+                rig.level(cx),
+                applied.borrow().clone(),
+                cx.update(|cx| crate::test_support::error_toasts(cx))
+            ),
+            (LogLevel::Debug, vec![LogLevel::Trace, LogLevel::Debug], 1)
+        );
+    }
+
+    #[gpui::test]
+    fn a_stored_level_arriving_after_the_user_picked_one_does_not_overwrite_it(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rig = mount_with_stored(LogLevel::Debug, cx);
+        rig.view.update(cx, |view, _| {
+            view.level = LogLevel::Error;
+            view.level_picked = true;
+        });
+
+        rig.settle(cx);
+
+        assert_eq!(rig.level(cx), LogLevel::Error);
+    }
+
+    #[gpui::test]
+    fn the_stored_level_is_shown_once_it_loads(cx: &mut gpui::TestAppContext) {
+        let rig = mount_with_stored(LogLevel::Warn, cx);
+
+        rig.settle(cx);
+
+        assert_eq!(rig.level(cx), LogLevel::Warn);
+    }
+
+    #[gpui::test]
+    fn the_boot_problems_card_appears_only_after_a_start_that_recorded_one(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use forge_host::boot_warnings::{BootWarning, BootWarnings};
+
+        let rig = mount_with_stored(LogLevel::Warn, cx);
+        let card_shown = |rig: &LevelRig, cx: &mut gpui::TestAppContext| {
+            rig.view.read_with(cx, |view, cx| {
+                view.boot_warnings_card(
+                    &forge_components::FORGE_DEFAULT,
+                    forge_components::Density::Cozy,
+                    cx,
+                )
+                .is_some()
+            })
+        };
+
+        let clean = card_shown(&rig, cx);
+        rig.view.update(cx, |view, _| {
+            let mut warnings = BootWarnings::default();
+            warnings.record(BootWarning::Queues);
+            view.boot_warnings = warnings;
+        });
+        let degraded = card_shown(&rig, cx);
+
+        assert_eq!((clean, degraded), (false, true));
+    }
+}

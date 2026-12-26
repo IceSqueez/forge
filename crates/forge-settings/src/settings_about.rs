@@ -212,3 +212,53 @@ impl Render for SettingsAboutView {
         card(body, &palette).full_width()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_components::{Density, Presentation, ThemeId};
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::test_support::{alive_tasks, runtime, test_backend};
+    use forge_host::integrations::BuiltinRegistry;
+
+    fn about_in_window<'a>(
+        rt: &tokio::runtime::Runtime,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<SettingsAboutView>, &'a mut VisualTestContext) {
+        crate::test_support::install_language(forge_storage::Language::En);
+        cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
+        let (backend, _writes) = test_backend();
+        let handle = rt.handle().clone();
+        cx.add_window_view(|_window, cx| {
+            let backend = backend as Arc<dyn DataProvider>;
+            let report = cx.new(|_| {
+                ProblemReport::new(
+                    Arc::clone(&backend),
+                    BuiltinRegistry::default(),
+                    handle.clone(),
+                )
+            });
+            SettingsAboutView::new(backend, handle, report, cx)
+        })
+    }
+
+    #[gpui::test]
+    fn opening_the_screen_repeatedly_starts_one_collection(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (view, vcx) = about_in_window(&rt, cx);
+        let idle_tasks = alive_tasks(&rt);
+
+        view.update(vcx, |view, cx| {
+            view.begin_collection(cx);
+            view.begin_collection(cx);
+        });
+        vcx.run_until_parked();
+        view.update(vcx, |view, cx| view.begin_collection(cx));
+        vcx.run_until_parked();
+
+        let collecting =
+            view.read_with(vcx, |view, _| matches!(view.state, AboutState::Collecting));
+        assert_eq!((collecting, alive_tasks(&rt) - idle_tasks), (true, 1));
+    }
+}

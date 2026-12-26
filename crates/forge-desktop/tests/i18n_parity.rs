@@ -134,6 +134,15 @@ fn integration_screens_locale_path(locale: &str) -> PathBuf {
         .join("integration_screens.ftl")
 }
 
+fn settings_locale_path(locale: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("forge-settings")
+        .join("locales")
+        .join(locale)
+        .join("settings.ftl")
+}
+
 fn kit_locale_path(locale: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -149,7 +158,7 @@ fn load(locale: &str) -> String {
 
 fn load_app(locale: &str) -> String {
     format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         read_catalog(&app_locale_path(locale)),
         read_catalog(&ui_base_locale_path(locale)),
         read_catalog(&binding_capture_locale_path(locale)),
@@ -164,7 +173,8 @@ fn load_app(locale: &str) -> String {
         read_catalog(&actions_locale_path(locale)),
         read_catalog(&audience_screens_locale_path(locale)),
         read_catalog(&overlay_designer_locale_path(locale)),
-        read_catalog(&integration_screens_locale_path(locale))
+        read_catalog(&integration_screens_locale_path(locale)),
+        read_catalog(&settings_locale_path(locale))
     )
 }
 
@@ -570,6 +580,7 @@ fn source_tr_calls() -> BTreeMap<String, BTreeSet<String>> {
         "forge-audience-screens",
         "forge-overlay-designer",
         "forge-integration-screens",
+        "forge-settings",
         "forge-components",
     ] {
         for (key, args) in tr_calls(&crates.join(other).join("src")) {

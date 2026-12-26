@@ -628,3 +628,62 @@ async fn load_devices_and_settings(
         .map_err(RepoFailure::from)?;
     Ok((devices, stored))
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::test_support::{install_presentation, runtime, test_backend};
+
+    #[gpui::test]
+    fn retrying_a_switched_off_gate_does_not_start_a_monitor(cx: &mut TestAppContext) {
+        install_presentation(cx);
+        let rt = runtime();
+        let (backend, _writes) = test_backend();
+        let owner = Arc::new(VoiceGateOwner::new(rt.handle().clone(), None));
+        let view = cx.update(|cx| {
+            cx.new(|cx| {
+                SettingsVoiceGateView::new(
+                    backend,
+                    rt.handle().clone(),
+                    Arc::clone(&owner),
+                    false,
+                    cx,
+                )
+            })
+        });
+
+        view.update(cx, |view, cx| view.retry_gate(cx));
+
+        assert!(!owner.is_running());
+    }
+
+    fn device(id: &str, is_default: bool) -> DeviceInfo {
+        DeviceInfo {
+            id: DeviceId::new(id.to_owned()),
+            name: id.to_owned(),
+            is_default,
+        }
+    }
+
+    #[test]
+    fn the_input_selector_prefers_the_stored_device_then_the_os_default_then_the_first() {
+        let with_default = [device("a", false), device("b", true), device("c", false)];
+        let without_default = [device("a", false), device("c", false)];
+        for (devices, want, expected) in [
+            (&with_default[..], Some("c"), 2),
+            (&with_default[..], Some("unplugged"), 1),
+            (&with_default[..], None, 1),
+            (&without_default[..], Some("unplugged"), 0),
+            (&[][..], None, 0),
+        ] {
+            assert_eq!(
+                resolve_input_idx(devices, want),
+                expected,
+                "{want:?} among {} devices",
+                devices.len()
+            );
+        }
+    }
+}

@@ -106,3 +106,58 @@ fn shown_audio(info: &SystemInfo) -> Option<String> {
         speech = speech_text(&outputs.speech)
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::shown_value;
+    use forge_diagnostics::InfoField;
+    use forge_diagnostics::test_support::{full_host, full_window, info, scrubber};
+
+    #[test]
+    fn the_build_line_follows_the_interface_language() {
+        let dev = |language| {
+            crate::test_support::install_language(language);
+            let mut shown = info(full_window(), full_host());
+            shown.release_build = false;
+            shown_value(&shown, InfoField::Build)
+        };
+        let release = |language| {
+            crate::test_support::install_language(language);
+            let mut host = full_host();
+            host.install = None;
+            shown_value(&info(full_window(), host), InfoField::Build)
+        };
+
+        assert_eq!(dev(forge_storage::Language::En).as_deref(), Some("dev"));
+        assert_eq!(
+            dev(forge_storage::Language::Uk).as_deref(),
+            Some("\u{440}\u{43e}\u{437}\u{440}\u{43e}\u{431}\u{43a}\u{430}")
+        );
+        assert_eq!(
+            release(forge_storage::Language::En).as_deref(),
+            Some("release")
+        );
+        assert_eq!(
+            release(forge_storage::Language::Uk).as_deref(),
+            Some("\u{440}\u{435}\u{43b}\u{456}\u{437}")
+        );
+        crate::test_support::install_language(forge_storage::Language::En);
+    }
+
+    #[test]
+    fn a_shown_value_never_carries_the_identity_the_host_scrubs() {
+        crate::test_support::install_language(forge_storage::Language::En);
+        let mut host = full_host();
+        host.cpu_model = Some("Ryzen of streamer".to_owned());
+        host.identity = scrubber(&["streamer"]);
+
+        let shown = shown_value(&info(full_window(), host), InfoField::Cpu);
+
+        assert!(
+            shown
+                .as_deref()
+                .is_some_and(|cpu| !cpu.contains("streamer")),
+            "{shown:?}"
+        );
+    }
+}

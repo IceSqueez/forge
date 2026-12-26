@@ -474,7 +474,10 @@ mod tests {
             assert_eq!(
                 (
                     observed,
-                    ChatSendFailed::from_event(&events[1]).map(|failed| failed.delivery)
+                    <forge_events::ChatSendFailed as forge_events::TypedEvent>::from_event(
+                        &events[1]
+                    )
+                    .map(|failed| failed.delivery)
                 ),
                 (
                     vec![

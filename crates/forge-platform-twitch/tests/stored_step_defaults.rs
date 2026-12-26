@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_platform_twitch::{
-    BroadcasterSlot, HelixRequest, HelixTransport, TwitchError, TwitchLifecycle,
+    BroadcasterSlot, HelixFailure, HelixRequest, HelixTransport, TwitchLifecycle,
     register_twitch_sub_actions,
 };
 use forge_registry::SubActionRegistry;
@@ -16,7 +16,7 @@ struct UnreachableTransport;
 
 #[async_trait]
 impl HelixTransport for UnreachableTransport {
-    async fn execute(&self, _: HelixRequest) -> Result<Value, TwitchError> {
+    async fn dispatch(&self, _: HelixRequest) -> Result<Value, HelixFailure> {
         Ok(Value::Null)
     }
 }

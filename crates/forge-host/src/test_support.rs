@@ -1261,12 +1261,13 @@ struct OfflineHelixTransport;
 
 #[async_trait::async_trait]
 impl forge_platform_twitch::HelixTransport for OfflineHelixTransport {
-    async fn execute(
+    async fn dispatch(
         &self,
         _: forge_platform_twitch::HelixRequest,
-    ) -> Result<serde_json::Value, forge_platform_twitch::TwitchError> {
-        Err(forge_platform_twitch::TwitchError::Transport(
-            "offline".to_owned(),
+    ) -> Result<serde_json::Value, forge_platform_twitch::HelixFailure> {
+        Err(forge_platform_twitch::HelixFailure::staged(
+            forge_platform_twitch::HelixStage::NotSent,
+            forge_platform_twitch::TwitchError::Transport("offline".to_owned()),
         ))
     }
 }

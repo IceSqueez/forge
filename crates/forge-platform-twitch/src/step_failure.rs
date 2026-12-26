@@ -274,11 +274,6 @@ mod tests {
                 "twitch.request_failed",
                 Some("HTTP 400: offline"),
             ),
-            (
-                TwitchError::SendCredentials("unreadable".into()),
-                "twitch.credentials_unavailable",
-                Some("unreadable"),
-            ),
             (TwitchError::ReauthRequired, "twitch.reauth_required", None),
         ] {
             let message = helix_message(&failure);

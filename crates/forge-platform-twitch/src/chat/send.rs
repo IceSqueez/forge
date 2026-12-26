@@ -165,7 +165,10 @@ mod tests {
     use crate::test_support::MockTransport;
 
     fn sent_fixture() -> serde_json::Value {
-        serde_json::json!({"data": [{"message_id": "abc-123"}, {"message_id": "later"}]})
+        serde_json::json!({"data": [
+            {"message_id": "abc-123", "is_sent": true},
+            {"message_id": "later", "is_sent": true}
+        ]})
     }
 
     #[tokio::test]
@@ -212,10 +215,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn send_chat_treats_is_sent_true_or_absent_as_delivered() {
+    async fn send_chat_treats_is_sent_true_as_delivered() {
         for payload in [
             serde_json::json!({"data": [{"message_id": "abc-123", "is_sent": true, "drop_reason": null}]}),
-            serde_json::json!({"data": [{"message_id": "abc-123"}]}),
         ] {
             let transport = MockTransport::returning(Ok(payload.clone()));
 
@@ -237,7 +239,10 @@ mod tests {
             "drop_reason": {"code": "msg_duplicate", "message": "Your message is identical to the previous one."}
         }]})));
 
-        let err = send_chat(&transport, "100", "100", "hi").await.unwrap_err();
+        let err = send_chat(&transport, "100", "100", "hi")
+            .await
+            .unwrap_err()
+            .error;
 
         assert!(
             matches!(
@@ -257,7 +262,10 @@ mod tests {
             "is_sent": false
         }]})));
 
-        let err = send_chat(&transport, "100", "100", "hi").await.unwrap_err();
+        let err = send_chat(&transport, "100", "100", "hi")
+            .await
+            .unwrap_err()
+            .error;
 
         assert!(
             matches!(&err, TwitchError::MessageDropped { code, .. } if code == "unknown"),
@@ -318,7 +326,10 @@ mod tests {
         for (input, is_expected) in cases {
             let label = format!("{input:?}");
             let transport = MockTransport::returning(Err(input));
-            let err = send_chat(&transport, "100", "100", "hi").await.unwrap_err();
+            let err = send_chat(&transport, "100", "100", "hi")
+                .await
+                .unwrap_err()
+                .error;
             assert!(is_expected(&err), "{label} mapped to unexpected {err:?}");
         }
     }
@@ -327,7 +338,10 @@ mod tests {
     async fn an_empty_data_array_is_an_unconfirmed_send_not_a_delivered_one() {
         let transport = MockTransport::returning(Ok(serde_json::json!({"data": []})));
 
-        let err = send_chat(&transport, "100", "100", "hi").await.unwrap_err();
+        let err = send_chat(&transport, "100", "100", "hi")
+            .await
+            .unwrap_err()
+            .error;
 
         assert!(matches!(err, TwitchError::SendUnconfirmed(msg) if msg == EMPTY_SEND_RESPONSE));
     }
@@ -336,7 +350,10 @@ mod tests {
     async fn a_malformed_success_payload_is_an_unconfirmed_send() {
         let transport = MockTransport::returning(Ok(serde_json::json!({"unexpected": true})));
 
-        let err = send_chat(&transport, "100", "100", "hi").await.unwrap_err();
+        let err = send_chat(&transport, "100", "100", "hi")
+            .await
+            .unwrap_err()
+            .error;
 
         assert!(matches!(err, TwitchError::SendUnconfirmed(_)));
     }
@@ -390,7 +407,9 @@ mod tests {
             let message = "я".repeat(char_count);
             let transport = MockTransport::returning(Ok(sent_fixture()));
 
-            let result = send_chat(&transport, "100", "100", &message).await;
+            let result = send_chat(&transport, "100", "100", &message)
+                .await
+                .map_err(|undelivered| undelivered.error);
 
             if should_send {
                 assert!(

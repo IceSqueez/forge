@@ -159,7 +159,8 @@ mod tests {
 
             let err = send_whisper(&transport, "100", login, &message)
                 .await
-                .unwrap_err();
+                .unwrap_err()
+                .error;
 
             assert!(is_expected(&err), "login {login:?}: got {err:?}");
             assert_eq!(transport.call_count(), 0, "login {login:?}");
@@ -185,7 +186,8 @@ mod tests {
 
         let err = send_whisper(&transport, "100", "ghost", "hello")
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .error;
 
         assert!(matches!(err, _), "got {err:?}");
         assert_eq!(transport.call_count(), 1, "only the lookup may run");
@@ -220,7 +222,8 @@ mod tests {
 
             let err = send_whisper_to(&transport, "100", Some(UserTarget::Id("1001")), "psst")
                 .await
-                .unwrap_err();
+                .unwrap_err()
+                .error;
 
             assert_eq!(
                 matches!(err, TwitchError::RecipientRejectsWhispers),
@@ -295,7 +298,8 @@ mod tests {
                 "psst",
             )
             .await
-            .unwrap_err();
+            .unwrap_err()
+            .error;
 
             assert_eq!(
                 (

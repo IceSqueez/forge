@@ -231,12 +231,12 @@ impl RoutedTransport {
 
 #[async_trait]
 impl HelixTransport for RoutedTransport {
-    async fn execute(
+    async fn dispatch(
         &self,
         request: crate::helix::HelixRequest,
-    ) -> Result<serde_json::Value, crate::error::TwitchError> {
+    ) -> Result<serde_json::Value, crate::helix::HelixFailure> {
         let transport = Arc::clone(&self.0.lock().unwrap());
-        transport.execute(request).await
+        transport.dispatch(request).await
     }
 }
 
@@ -244,11 +244,14 @@ struct UnreachableTransport;
 
 #[async_trait]
 impl HelixTransport for UnreachableTransport {
-    async fn execute(
+    async fn dispatch(
         &self,
         _: crate::helix::HelixRequest,
-    ) -> Result<serde_json::Value, crate::error::TwitchError> {
-        Err(crate::error::TwitchError::Transport("offline".to_owned()))
+    ) -> Result<serde_json::Value, crate::helix::HelixFailure> {
+        Err(crate::helix::HelixFailure::staged(
+            crate::helix::HelixStage::NotSent,
+            crate::error::TwitchError::Transport("offline".to_owned()),
+        ))
     }
 }
 

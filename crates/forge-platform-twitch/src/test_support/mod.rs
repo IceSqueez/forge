@@ -128,14 +128,36 @@ impl MockTransport {
 
 #[async_trait]
 impl HelixTransport for MockTransport {
-    async fn execute(&self, request: HelixRequest) -> Result<serde_json::Value, TwitchError> {
+    async fn dispatch(
+        &self,
+        request: HelixRequest,
+    ) -> Result<serde_json::Value, crate::helix::HelixFailure> {
         self.calls.lock().unwrap().push(request);
         self.responses
             .lock()
             .unwrap()
             .pop_front()
             .unwrap_or(Ok(serde_json::Value::Null))
+            .map_err(scripted_failure)
     }
+}
+
+pub(crate) fn scripted_failure(error: TwitchError) -> crate::helix::HelixFailure {
+    use crate::helix::{HelixFailure, HelixStage};
+    use forge_net::{BodyExcerpt, GatewayFailure};
+    let stage = match &error {
+        TwitchError::Http { status, .. } => {
+            HelixStage::Dispatched(Box::new(GatewayFailure::UnexpectedStatus {
+                status: *status,
+                excerpt: BodyExcerpt::default(),
+            }))
+        }
+        TwitchError::Transport(_) => HelixStage::Dispatched(Box::new(GatewayFailure::Cancelled)),
+        TwitchError::ReauthRequired | TwitchError::RateLimited => HelixStage::Refused,
+        TwitchError::UndecodableResponse(_) => HelixStage::Unreadable,
+        _ => HelixStage::NotSent,
+    };
+    HelixFailure::staged(stage, error)
 }
 
 pub(crate) fn users_fixture(id: &str) -> Result<serde_json::Value, TwitchError> {

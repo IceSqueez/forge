@@ -425,6 +425,7 @@ mod tests {
             self.senders
                 .deliver(delivery, preference, self.harness.bus.as_ref())
                 .await
+                .map_err(|undelivered| undelivered.error)
         }
 
         async fn bot_bodies(&self, route: &str) -> Vec<Value> {
@@ -497,7 +498,10 @@ mod tests {
             delivery: ChatDelivery<'_>,
             preference: SenderPreference,
         ) -> Result<ActingSender, TwitchError> {
-            self.senders.deliver(delivery, preference, &self.bus).await
+            self.senders
+                .deliver(delivery, preference, &self.bus)
+                .await
+                .map_err(|undelivered| undelivered.error)
         }
     }
 
@@ -1246,7 +1250,10 @@ mod tests {
 
     #[async_trait::async_trait]
     impl HelixTransport for HeldUserLookup {
-        async fn execute(&self, request: HelixRequest) -> Result<Value, TwitchError> {
+        async fn dispatch(
+            &self,
+            request: HelixRequest,
+        ) -> Result<Value, crate::helix::HelixFailure> {
             if request.path == SHOUTOUT_PATH {
                 self.shoutouts
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1254,7 +1261,7 @@ mod tests {
             }
             self.entered.notify_one();
             self.release.notified().await;
-            users_fixture("555")
+            users_fixture("555").map_err(crate::test_support::scripted_failure)
         }
     }
 
@@ -1272,7 +1279,8 @@ mod tests {
             transport.entered.notified().await;
             let refused = senders
                 .deliver(by_login("second"), SenderPreference::Streamer, &bus)
-                .await;
+                .await
+                .map_err(|undelivered| undelivered.error);
             transport.release.notify_one();
             refused
         };

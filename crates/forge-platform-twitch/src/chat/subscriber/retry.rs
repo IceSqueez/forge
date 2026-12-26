@@ -321,7 +321,18 @@ mod tests {
 
     #[async_trait]
     impl HelixTransport for ScriptedHelix {
-        async fn execute(&self, request: HelixRequest) -> Result<serde_json::Value, TwitchError> {
+        async fn dispatch(
+            &self,
+            request: HelixRequest,
+        ) -> Result<serde_json::Value, crate::helix::HelixFailure> {
+            self.answer(request)
+                .await
+                .map_err(crate::test_support::scripted_failure)
+        }
+    }
+
+    impl ScriptedHelix {
+        async fn answer(&self, request: HelixRequest) -> Result<serde_json::Value, TwitchError> {
             let body = request.body.unwrap_or_default();
             let topic = body["type"].as_str().unwrap_or_default().to_owned();
             let mut answer = self.next_answer(&topic);

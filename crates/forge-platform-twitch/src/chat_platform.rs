@@ -278,49 +278,6 @@ mod tests {
         users_fixture,
     };
 
-    #[test]
-    fn a_routed_twitch_send_keeps_its_delivery_class_through_the_platform_error() {
-        let detail = || "x".to_owned();
-        for (failure, delivery) in [
-            (
-                TwitchError::SendUnconfirmed(detail()),
-                forge_events::FailedDelivery::Unconfirmed,
-            ),
-            (
-                TwitchError::Http {
-                    status: 502,
-                    body: detail(),
-                },
-                forge_events::FailedDelivery::Unconfirmed,
-            ),
-            (
-                TwitchError::MessageDropped {
-                    code: detail(),
-                    message: detail(),
-                },
-                forge_events::FailedDelivery::NotDelivered,
-            ),
-            (
-                TwitchError::Http {
-                    status: 403,
-                    body: detail(),
-                },
-                forge_events::FailedDelivery::NotDelivered,
-            ),
-            (
-                TwitchError::RateLimited,
-                forge_events::FailedDelivery::NotDelivered,
-            ),
-        ] {
-            let label = format!("{failure:?}");
-            assert_eq!(
-                map_send_failure(failure).failed_delivery(),
-                delivery,
-                "{label}"
-            );
-        }
-    }
-
     fn platform_over(transport: &Arc<MockTransport>) -> TwitchPlatform {
         let creds: Arc<dyn CredentialsRepo> = Arc::new(MockCreds::with_identity());
         let platform = TwitchPlatform::new(
@@ -434,7 +391,7 @@ mod tests {
     #[tokio::test]
     async fn send_reply_posts_the_parent_id_to_helix_chat() {
         let transport = Arc::new(MockTransport::returning(Ok(serde_json::json!({
-            "data": [{ "message_id": "sent-1" }]
+            "data": [{ "message_id": "sent-1", "is_sent": true }]
         }))));
         let platform = platform_over(&transport);
 
@@ -450,10 +407,11 @@ mod tests {
 
     #[test]
     fn dropped_send_surfaces_code_and_message_in_the_platform_error() {
-        let err = map_send_failure(TwitchError::MessageDropped {
+        let err = TwitchError::MessageDropped {
             code: "channel_settings".to_owned(),
             message: "Followers-only mode is on.".to_owned(),
-        });
+        }
+        .into_platform_error();
 
         assert!(
             matches!(
@@ -490,7 +448,7 @@ mod tests {
 
         for (failure, expected) in cases {
             let label = failure.to_string();
-            let mapped = map_send_failure(failure);
+            let mapped = failure.into_platform_error();
             assert!(expected(&mapped), "{label} mapped to {mapped:?}");
         }
     }

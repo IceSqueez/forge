@@ -19,7 +19,7 @@ test-support = [
   "forge-storage-sqlite/test-support",
   "forge-net/test-support",
   "forge-bus/test-support",
-  "forge-runtime/test-support",
+  "forge-registry/test-support",
   "forge-server/test-support",
   "forge-storage/test-support",
 ]
@@ -51,6 +51,7 @@ forge-audience-state = { path = "../forge-audience-state" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-engine = { path = "../forge-engine" }
 forge-runtime = { path = "../forge-runtime" }
+forge-steps = { path = "../forge-steps" }
 forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 forge-script = { path = "../forge-script" }
@@ -85,7 +86,6 @@ forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
 forge-net = { path = "../forge-net", features = ["test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
-forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-tts-pipeline = { path = "../forge-tts-pipeline" }
 tempfile = { workspace = true }

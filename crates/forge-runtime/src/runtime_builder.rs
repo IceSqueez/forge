@@ -3,15 +3,11 @@ use std::sync::Arc;
 use forge_events::EventPublisher;
 use forge_net::TaskOwner;
 use forge_overlay::OverlayKindRegistry;
-use forge_registry::{RegistryError, SubActionRegistry, TriggerRegistry};
+use forge_registry::{OsPorts, RegistryError, SubActionRegistry, TriggerRegistry};
 use forge_script::SpeakRequester;
 use forge_storage::{ActionRepo, CatalogRevision, DataProvider};
 use forge_types::{LatestValueReader, Queue, WallClock};
 
-use crate::sub_action_runners::script_catalog::{ScriptApiDeps, ScriptCatalog};
-use crate::sub_action_runners::{
-    CoreSubActionDeps, OsPorts, register_core_sub_actions, register_scheduled_run_sub_actions,
-};
 use forge_bus::DateNamesHandle;
 use forge_bus::EventBus;
 use forge_engine::ActionCancelRegistry;
@@ -31,6 +27,10 @@ use forge_overlay_delivery::register_overlay_sub_actions;
 use forge_overlay_delivery::{OverlayFrameSink, OverlayServiceHandle, OverlayServiceParts};
 use forge_paths::AppPaths;
 use forge_speech_dispatch::ShowSpeaker;
+use forge_steps::{
+    CoreSubActionDeps, ScriptApiDeps, ScriptCatalog, register_core_sub_actions,
+    register_scheduled_run_sub_actions,
+};
 
 pub struct RuntimeWiringParts {
     pub bus: Arc<EventBus>,

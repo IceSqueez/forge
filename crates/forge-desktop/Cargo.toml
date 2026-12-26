@@ -39,6 +39,7 @@ forge-audience-state = { path = "../forge-audience-state" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-engine = { path = "../forge-engine" }
 forge-runtime = { path = "../forge-runtime" }
+forge-steps = { path = "../forge-steps" }
 forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-script = { path = "../forge-script" }
 forge-server = { path = "../forge-server" }
@@ -86,7 +87,6 @@ forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-awake = { path = "../forge-awake", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
-forge-runtime = { path = "../forge-runtime", features = ["test-support"] }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }

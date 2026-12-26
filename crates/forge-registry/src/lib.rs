@@ -34,6 +34,7 @@ mod leaf_context;
 mod merge;
 mod message_emotes;
 mod option_sources;
+mod os_ports;
 mod references;
 mod refinement;
 mod registry;
@@ -42,6 +43,7 @@ mod runner;
 mod scope;
 mod scope_io;
 mod step_card;
+mod step_kinds;
 mod step_tree;
 mod synthesis;
 mod telemetry;
@@ -104,7 +106,8 @@ pub use integration_references::{IntegrationReferences, ReferencingAction, tally
 pub use kind_platform_contract::KindPlatformContract;
 pub use merge::effective_config;
 pub use message_emotes::{chat_emote_codes, message_emote_codes, message_emote_ids};
-pub use option_sources::DONATION_PROVIDER_OPTIONS_KEY;
+pub use option_sources::{CHAT_TARGET_OPTIONS_KEY, DONATION_PROVIDER_OPTIONS_KEY};
+pub use os_ports::{ClipboardPort, DesktopNotice, NotifyPort, NotifyUrgency, OsPorts, UrlOpenPort};
 pub use references::{
     ConfigReference, InternalNamespace, ReferenceCatalog, ReferenceField, ReferenceListing,
     ReferenceNamespace, ReferenceRemap, ReferenceScope, UnknownKind,
@@ -116,6 +119,10 @@ pub use runner::{StepCatalogEntry, SubActionConfig, SubActionRunner, validate_de
 pub use scope::{ScopeLevel, ScopeOrigin, ScopedVariable, variables_in_scope};
 pub use scope_io::{ProducedVariable, SubActionIo};
 pub use step_card::{StepCardDetail, card_int, card_scalar, card_text, card_variable};
+pub use step_kinds::{
+    CHAT_SEND_KIND_ID, FILE_READ_KIND_ID, GLOBAL_INCREMENT_KIND_ID, GLOBAL_SET_KIND_ID,
+    RANDOM_INT_KIND_ID,
+};
 pub use step_tree::{
     CASE_CHAIN_KEY, CASE_MATCH_KEY, ChainEntry, STEP_CONFIG_KEY, STEP_KIND_KEY, StepNode,
     StepReach, UndecodableReason, UndecodableStep, decode_chain, decode_step, decode_steps,

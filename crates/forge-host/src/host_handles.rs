@@ -15,8 +15,8 @@ use forge_overlay_delivery::{
     OverlayWiringService,
 };
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_runtime::ScriptCatalog;
 use forge_server::ServerHandle;
+use forge_steps::ScriptCatalog;
 use forge_transfer::{ScheduledBackupHandle, TransferExclusivity};
 use forge_types::Shared;
 

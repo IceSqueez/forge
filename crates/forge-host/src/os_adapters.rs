@@ -1,4 +1,6 @@
-use forge_runtime::{ClipboardPort, DesktopNotice, NotifyPort, OsPortError, OsPorts, UrlOpenPort};
+use forge_registry::{
+    ClipboardPort, DesktopNotice, NotifyPort, OsPorts, RegistryError, UrlOpenPort,
+};
 use std::sync::Arc;
 
 #[cfg(target_os = "windows")]
@@ -11,19 +13,19 @@ pub struct SystemNotifyPort;
 
 impl SystemNotifyPort {
     #[cfg(target_os = "macos")]
-    pub fn adopt_app_identity() -> Result<(), OsPortError> {
+    pub fn adopt_app_identity() -> Result<(), RegistryError> {
         notify_rust::set_application(forge_paths::MACOS_BUNDLE_ID)
-            .map_err(|e| OsPortError::ServiceUnavailable(e.to_string()))
+            .map_err(|e| RegistryError::OsServiceUnavailable(e.to_string()))
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn adopt_app_identity() -> Result<(), OsPortError> {
+    pub fn adopt_app_identity() -> Result<(), RegistryError> {
         Ok(())
     }
 }
 
 impl NotifyPort for SystemNotifyPort {
-    fn show(&self, notice: DesktopNotice) -> Result<(), OsPortError> {
+    fn show(&self, notice: DesktopNotice) -> Result<(), RegistryError> {
         let mut builder = notify_rust::Notification::new();
         #[cfg(target_os = "windows")]
         builder.app_id(WINDOWS_APP_USER_MODEL_ID);
@@ -39,16 +41,16 @@ impl NotifyPort for SystemNotifyPort {
         #[cfg(all(unix, not(target_os = "macos")))]
         {
             let urgency = match notice.urgency {
-                forge_runtime::NotifyUrgency::Low => notify_rust::Urgency::Low,
-                forge_runtime::NotifyUrgency::Normal => notify_rust::Urgency::Normal,
-                forge_runtime::NotifyUrgency::Critical => notify_rust::Urgency::Critical,
+                forge_registry::NotifyUrgency::Low => notify_rust::Urgency::Low,
+                forge_registry::NotifyUrgency::Normal => notify_rust::Urgency::Normal,
+                forge_registry::NotifyUrgency::Critical => notify_rust::Urgency::Critical,
             };
             builder.hint(notify_rust::Hint::Urgency(urgency));
         }
         builder
             .show()
             .map(|_| ())
-            .map_err(|e| OsPortError::ServiceUnavailable(e.to_string()))
+            .map_err(|e| RegistryError::OsServiceUnavailable(e.to_string()))
     }
 }
 
@@ -56,36 +58,36 @@ impl NotifyPort for SystemNotifyPort {
 pub(crate) struct SystemClipboardPort;
 
 impl ClipboardPort for SystemClipboardPort {
-    fn copy(&self, text: String) -> Result<(), OsPortError> {
+    fn copy(&self, text: String) -> Result<(), RegistryError> {
         clipboard()?
             .set_text(text)
-            .map_err(|e| OsPortError::OperationFailed(e.to_string()))
+            .map_err(|e| RegistryError::OsOperationFailed(e.to_string()))
     }
 
-    fn read(&self) -> Result<String, OsPortError> {
+    fn read(&self) -> Result<String, RegistryError> {
         match clipboard()?.get_text() {
             Ok(text) => Ok(text),
             Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
-            Err(e) => Err(OsPortError::OperationFailed(e.to_string())),
+            Err(e) => Err(RegistryError::OsOperationFailed(e.to_string())),
         }
     }
 }
 
-fn clipboard() -> Result<arboard::Clipboard, OsPortError> {
-    arboard::Clipboard::new().map_err(|e| OsPortError::ServiceUnavailable(e.to_string()))
+fn clipboard() -> Result<arboard::Clipboard, RegistryError> {
+    arboard::Clipboard::new().map_err(|e| RegistryError::OsServiceUnavailable(e.to_string()))
 }
 
 #[derive(Default)]
 pub(crate) struct SystemUrlOpenPort;
 
 impl UrlOpenPort for SystemUrlOpenPort {
-    fn open(&self, url: String) -> Result<(), OsPortError> {
+    fn open(&self, url: String) -> Result<(), RegistryError> {
         open::that_detached(url).map_err(|e| launcher_failure(&e))
     }
 }
 
-fn launcher_failure(error: &std::io::Error) -> OsPortError {
-    OsPortError::OperationFailed(format!("launcher failed: {}", error.kind()))
+fn launcher_failure(error: &std::io::Error) -> RegistryError {
+    RegistryError::OsOperationFailed(format!("launcher failed: {}", error.kind()))
 }
 
 pub(crate) fn system_os_ports() -> OsPorts {

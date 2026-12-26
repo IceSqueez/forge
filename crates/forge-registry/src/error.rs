@@ -28,6 +28,12 @@ pub enum RegistryError {
 
     #[error("runner initialization failed: {0}")]
     RunnerInit(String),
+
+    #[error("os service unavailable: {0}")]
+    OsServiceUnavailable(String),
+
+    #[error("os operation failed: {0}")]
+    OsOperationFailed(String),
 }
 
 impl RegistryError {

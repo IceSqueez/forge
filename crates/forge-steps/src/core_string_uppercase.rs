@@ -1,0 +1,75 @@
+use async_trait::async_trait;
+use forge_registry::{
+    ConfigSpec, ProducedVariable, RunContext, StepCatalogEntry, StepExposure, StepTimer,
+    SubActionCategory, SubActionIo, SubActionRunner, TextField,
+};
+use forge_types::{ArgStack, SubActionConfig, SubActionTelemetry, Variant, VariantKind};
+
+use crate::core_string_shared::{INTO_RESULT, INTO_VAR_KEY, read_source_into, source_field};
+
+const SOURCE: TextField = source_field("Hello World");
+
+const CONFIG: ConfigSpec = ConfigSpec::new(&[&SOURCE, &INTO_RESULT]);
+
+pub struct CoreStringUppercaseRunner;
+
+impl StepCatalogEntry for CoreStringUppercaseRunner {
+    fn category(&self) -> SubActionCategory {
+        SubActionCategory::Util
+    }
+
+    fn exposure(&self) -> StepExposure {
+        StepExposure::Contained
+    }
+    fn label(&self) -> &str {
+        "String - Uppercase"
+    }
+    fn summary(&self) -> &str {
+        "Convert a string to uppercase"
+    }
+    fn search_text(&self) -> &str {
+        "string uppercase upper case convert"
+    }
+    fn icon_name(&self) -> &str {
+        "letter-case-upper"
+    }
+}
+
+#[async_trait]
+impl SubActionRunner for CoreStringUppercaseRunner {
+    fn id(&self) -> &str {
+        "core.string.uppercase"
+    }
+
+    fn config_spec(&self) -> Option<ConfigSpec> {
+        Some(CONFIG)
+    }
+
+    fn scope_io(&self) -> SubActionIo {
+        SubActionIo {
+            produces: vec![ProducedVariable {
+                output_name_key: INTO_VAR_KEY.to_owned(),
+                kind: Some(VariantKind::String),
+                label: "Uppercased string".to_owned(),
+            }],
+            ..SubActionIo::default()
+        }
+    }
+
+    async fn execute(
+        &self,
+        config: &SubActionConfig,
+        ctx: &RunContext<'_>,
+    ) -> (SubActionTelemetry, Option<ArgStack>) {
+        let timer = StepTimer::start(ctx, self.id());
+        let (source, into_var) = match read_source_into(&SOURCE, config, ctx.arg_stack) {
+            Ok(values) => values,
+            Err(problem) => return (timer.invalid_config(&problem), None),
+        };
+
+        let result = source.to_uppercase();
+        let new_stack = ctx.arg_stack.clone().set(into_var, Variant::String(result));
+
+        (timer.success(), Some(new_stack))
+    }
+}

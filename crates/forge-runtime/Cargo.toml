@@ -20,31 +20,24 @@ forge-engine = { path = "../forge-engine" }
 forge-registry = { path = "../forge-registry" }
 forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 forge-overlay-delivery = { path = "../forge-overlay-delivery" }
+forge-steps = { path = "../forge-steps" }
 forge-storage = { path = "../forge-storage" }
 forge-paths = { path = "../forge-paths" }
 forge-script = { path = "../forge-script" }
 forge-overlay = { path = "../forge-overlay" }
 forge-net = { path = "../forge-net" }
 forge-platform-core = { path = "../forge-platform-core" }
-base64 = { workspace = true }
-rand = { workspace = true }
-regex = { workspace = true }
 tokio = { workspace = true }
 futures-util = { workspace = true }
 tracing = { workspace = true }
-thiserror = { workspace = true }
 async-trait = { workspace = true }
-serde_json = { workspace = true }
 time = { workspace = true }
-
-[features]
-test-support = []
 
 [dev-dependencies]
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
-reqwest = { workspace = true }
-forge-runtime = { path = ".", features = ["test-support"] }
+regex = { workspace = true }
+serde_json = { workspace = true }
 forge-engine = { path = "../forge-engine", features = ["test-support"] }
 forge-overlay-delivery = { path = "../forge-overlay-delivery", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
@@ -52,6 +45,5 @@ forge-script = { path = "../forge-script", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
-wiremock = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }

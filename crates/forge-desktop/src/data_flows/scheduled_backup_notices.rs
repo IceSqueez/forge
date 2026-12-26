@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use forge_components::{ToastAction, ToastData, ToastKind, Toasts, tr};
-use forge_runtime::NotifyPort;
+use forge_registry::NotifyPort;
 use forge_storage::SettingDisclosure::Withheld;
 use forge_storage::SettingPortability::Portable;
 use forge_storage::settings::DEFAULT_NOTIFICATIONS_SCHEDULED_BACKUP_FAILURE_OS_NOTICE;

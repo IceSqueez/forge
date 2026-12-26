@@ -1,5 +1,5 @@
 use forge_components::{ForgePalette, Icon};
-use forge_runtime::{
+use forge_registry::{
     CHAT_SEND_KIND_ID, FILE_READ_KIND_ID, GLOBAL_INCREMENT_KIND_ID, GLOBAL_SET_KIND_ID,
     RANDOM_INT_KIND_ID,
 };

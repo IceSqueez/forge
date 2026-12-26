@@ -2660,6 +2660,7 @@ dependencies = [
  "forge-speak-queue",
  "forge-speech-dispatch",
  "forge-speech-types",
+ "forge-steps",
  "forge-storage",
  "forge-storage-sqlite",
  "forge-test-support",
@@ -2846,6 +2847,7 @@ dependencies = [
  "forge-speak-queue",
  "forge-speech-dispatch",
  "forge-speech-types",
+ "forge-steps",
  "forge-storage",
  "forge-storage-sqlite",
  "forge-transfer",
@@ -3199,7 +3201,6 @@ name = "forge-runtime"
 version = "0.7.9"
 dependencies = [
  "async-trait",
- "base64 0.23.1",
  "forge-audience-state",
  "forge-bus",
  "forge-engine",
@@ -3211,24 +3212,20 @@ dependencies = [
  "forge-paths",
  "forge-platform-core",
  "forge-registry",
- "forge-runtime",
  "forge-script",
  "forge-speech-dispatch",
+ "forge-steps",
  "forge-storage",
  "forge-storage-sqlite",
  "forge-test-support",
  "forge-types",
  "futures-util",
- "rand 0.10.5",
  "regex",
- "reqwest",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "time",
  "tokio",
  "tracing",
- "wiremock",
 ]
 
 [[package]]
@@ -3358,6 +3355,35 @@ dependencies = [
  "serde",
  "serde_json",
  "ulid",
+]
+
+[[package]]
+name = "forge-steps"
+version = "0.7.9"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "forge-bus",
+ "forge-engine",
+ "forge-events",
+ "forge-integration-lifecycle",
+ "forge-net",
+ "forge-platform-core",
+ "forge-registry",
+ "forge-script",
+ "forge-storage",
+ "forge-storage-sqlite",
+ "forge-test-support",
+ "forge-types",
+ "rand 0.10.5",
+ "regex",
+ "reqwest",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tracing",
+ "wiremock",
 ]
 
 [[package]]

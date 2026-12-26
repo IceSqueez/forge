@@ -7,10 +7,10 @@ use forge_platform_core::{
     BuiltinCollections, BuiltinOptionSource, CollectionId, CollectionItem, CollectionItemAccess,
     CollectionRevisions, OptionListId, RevisionWait,
 };
+use forge_registry::CHAT_TARGET_OPTIONS_KEY;
 use forge_registry::{
     DONATION_PROVIDER_OPTIONS_KEY, FormField, ReferenceNamespace, ReferenceScope,
 };
-use forge_runtime::CHAT_TARGET_OPTIONS_KEY;
 use forge_speech_types::{
     ALIAS_OPTIONS_KEY, ENGINE_OPTIONS_KEY, ENGINE_VOICE_OPTIONS_KEY, VOICE_OPTIONS_PREFIX,
 };

@@ -4,7 +4,7 @@ use forge_engine::QueueSchedulerHandle;
 use forge_overlay::OverlayKindRegistry;
 use forge_overlay_delivery::{OverlaySampleSource, OverlayServiceHandle};
 use forge_registry::{SubActionRegistry, TriggerRegistry};
-use forge_runtime::ScriptCatalog;
+use forge_steps::ScriptCatalog;
 use forge_storage::{DataProvider, DatabaseFileSchema, SettingsCatalog};
 use forge_transfer::{ClosureRegistries, PackInventory, load_pack_inventory};
 use tokio::runtime::Handle;

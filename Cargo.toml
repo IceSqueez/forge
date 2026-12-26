@@ -9,6 +9,7 @@ members = [
   "crates/forge-engine",
   "crates/forge-speech-dispatch",
   "crates/forge-overlay-delivery",
+  "crates/forge-steps",
   "crates/forge-registry",
   "crates/forge-overlay",
   "crates/forge-runtime",

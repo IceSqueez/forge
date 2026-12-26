@@ -1,7 +1,7 @@
 use forge_components::tr;
 use forge_platform_core::{SENDER_FIELD, SenderPreference};
+use forge_registry::CHAT_SEND_KIND_ID;
 use forge_registry::FormField;
-use forge_runtime::CHAT_SEND_KIND_ID;
 use gpui::SharedString;
 
 use crate::form_kit::config_form::ConfigField;

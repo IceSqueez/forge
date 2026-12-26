@@ -453,8 +453,9 @@ pub use watched_rig::{WatchedRig, press_run_again, toasts};
 
 #[cfg(test)]
 mod tests {
+    use forge_events::{ActionSkipped, TypedEvent};
     use forge_types::{IntegrationId, UserText, integration_disabled_message};
-    use gpui::Entity;
+    use gpui::{App, Entity, prelude::*};
     use std::cell::RefCell;
     use std::rc::Rc;
 

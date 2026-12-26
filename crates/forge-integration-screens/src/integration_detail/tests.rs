@@ -179,6 +179,8 @@ fn an_integration_without_collections_keeps_only_its_step_actions() {
     );
 }
 
+mod shown_texts;
+
 mod quick_action_bridge {
     use std::sync::Mutex;
 

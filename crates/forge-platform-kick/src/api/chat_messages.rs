@@ -131,7 +131,10 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/chat"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+            )
             .mount(&server)
             .await;
         server
@@ -149,13 +152,14 @@ mod tests {
 
     #[tokio::test]
     async fn send_body_author_mode_drives_type_and_broadcaster_id_presence() {
-        for (as_bot, expected_type, expects_broadcaster_id) in
-            [(false, "user", true), (true, "bot", false)]
-        {
+        for (author, expected_type, expects_broadcaster_id) in [
+            (ChatAuthor::Broadcaster { user_id: 42 }, "user", true),
+            (ChatAuthor::Bot, "bot", false),
+        ] {
             let server = chat_server().await;
 
             sender_on(&server)
-                .send("hi", "tok", 42, as_bot)
+                .send("hi", "tok", author, None)
                 .await
                 .unwrap();
 
@@ -166,7 +170,7 @@ mod tests {
                     body.get("broadcaster_user_id").is_some()
                 ),
                 (Some(expected_type), expects_broadcaster_id),
-                "as_bot={as_bot}"
+                "{author:?}"
             );
         }
     }
@@ -176,9 +180,10 @@ mod tests {
         let server = chat_server().await;
         let sender = sender_on(&server);
 
-        sender.send("plain", "tok", 42, false).await.unwrap();
+        let author = ChatAuthor::Broadcaster { user_id: 42 };
+        sender.send("plain", "tok", author, None).await.unwrap();
         sender
-            .send_reply("reply", "tok", 42, "parent-7")
+            .send("reply", "tok", author, Some("parent-7"))
             .await
             .unwrap();
 
@@ -204,12 +209,22 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/chat"))
             .and(header("authorization", "Bearer tok-123"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+            )
             .expect(1)
             .mount(&server)
             .await;
 
-        let result = sender_on(&server).send("hi", "tok-123", 42, false).await;
+        let result = sender_on(&server)
+            .send(
+                "hi",
+                "tok-123",
+                ChatAuthor::Broadcaster { user_id: 42 },
+                None,
+            )
+            .await;
 
         assert!(result.is_ok(), "{result:?}");
     }

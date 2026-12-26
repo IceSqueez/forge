@@ -10,10 +10,10 @@ use forge_emulator::fakes::kick::{
 use forge_emulator::fixture::KickAccount;
 use forge_events::Event;
 use forge_net::{Gateway, RateLimiter};
-use forge_platform_core::{EndpointSurface, PlatformEndpoints, PlatformError};
+use forge_platform_core::{ChatSendFailure, EndpointSurface, PlatformEndpoints, PlatformError};
 use forge_platform_kick::error::KickError;
 use forge_platform_kick::{
-    ChannelInfoFetcher, KickAuthBundle, KickChannel, KickChat, KickChatHandle,
+    ChannelInfoFetcher, ChatAuthor, KickAuthBundle, KickChannel, KickChat, KickChatHandle,
     KickCredentialsManager, KickOAuthClient, KickRewards, KickSendChat, kick_api_gateway,
     kick_channel_info_gateway, kick_oauth_gateway,
 };
@@ -369,7 +369,14 @@ async fn forge_send_posts_the_message_as_the_broadcaster() {
     let fake = start(FakeKickSetup::default()).await;
     let account = KickAccount::default();
     KickSendChat::new(api(&fake))
-        .send("hi chat", &account.access_token, account.user_id, false)
+        .send(
+            "hi chat",
+            &account.access_token,
+            ChatAuthor::Broadcaster {
+                user_id: account.user_id,
+            },
+            None,
+        )
         .await
         .unwrap();
     let ledger = fake.ledger();
@@ -516,8 +523,16 @@ async fn token_retired_by_a_refresh_is_unauthorized() {
     manager.get_valid_access_token().await.unwrap();
     let account = KickAccount::default();
     let sent = KickSendChat::new(api(&fake))
-        .send("hi", &account.access_token, account.user_id, false)
-        .await;
+        .send(
+            "hi",
+            &account.access_token,
+            ChatAuthor::Broadcaster {
+                user_id: account.user_id,
+            },
+            None,
+        )
+        .await
+        .map_err(ChatSendFailure::into_cause);
     assert!(matches!(sent, Err(PlatformError::Auth { .. })), "{sent:?}");
 }
 

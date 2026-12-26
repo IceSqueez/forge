@@ -172,7 +172,7 @@ mod tests {
     use super::*;
     use crate::api::categories::KickCategories;
     use crate::api::channel::KickChannel;
-    use crate::api::chat_messages::KickSendChat;
+    use crate::api::chat_messages::{ChatAuthor, KickSendChat};
     use crate::api::moderation::{BanNote, BanSubject, KickModeration};
     use crate::api::rewards::{CreateRewardParams, KickRewards};
     use crate::pusher::error::KickError;
@@ -180,8 +180,10 @@ mod tests {
         CapturingPublisher, api_at, api_limited_by, api_with, channel_info_with, exhausted_limiter,
         gateway_waiting_at_most,
     };
+    use forge_platform_core::ChatSendFailure;
 
     const TOKEN: &str = "kick-secret-token-9f3a";
+    const BROADCASTER_AUTHOR: ChatAuthor = ChatAuthor::Broadcaster { user_id: 42 };
 
     type Outcome = Result<(), PlatformError>;
 
@@ -214,7 +216,12 @@ mod tests {
 
         async fn every_call(&self) -> Vec<(&'static str, Outcome)> {
             let (send, delete, categories, update, get, ban, unban, reward, pending) = tokio::join!(
-                self.send.send("hi", TOKEN, 42, false),
+                async {
+                    self.send
+                        .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
+                        .await
+                        .map_err(ChatSendFailure::into_cause)
+                },
                 self.send.delete("msg-1", TOKEN),
                 self.categories.search(TOKEN, "q"),
                 self.channel
@@ -254,6 +261,20 @@ mod tests {
             .mount(&server)
             .await;
         server
+    }
+
+    fn sent_chat_answer(status: u16) -> ResponseTemplate {
+        ResponseTemplate::new(status)
+            .set_body_json(serde_json::json!({ "data": { "is_sent": true } }))
+    }
+
+    async fn mount_sent_chat(server: &MockServer, status: u16) {
+        Mock::given(method("POST"))
+            .and(path("/chat"))
+            .respond_with(sent_chat_answer(status))
+            .with_priority(1)
+            .mount(server)
+            .await;
     }
 
     async fn request_count(server: &MockServer) -> usize {
@@ -308,6 +329,7 @@ mod tests {
                     .set_body_string(r#"{"data":[{"broadcaster_user_id":1}]}"#),
             )
             .await;
+            mount_sent_chat(&server, status).await;
             let clients = Clients::over(&api_at(&server.uri()));
 
             for (label, outcome) in clients.every_call().await {
@@ -318,7 +340,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_content_counts_as_success_for_every_call_that_reads_no_body() {
-        let reads_a_body = ["categories", "channel get", "pending redemptions"];
+        let reads_a_body = ["send", "categories", "channel get", "pending redemptions"];
         let server = answering(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT)).await;
         let clients = Clients::over(&api_at(&server.uri()));
 
@@ -456,6 +478,7 @@ mod tests {
                 .set_body_string(r#"{"data":[{"broadcaster_user_id":1}]}"#),
         )
         .await;
+        mount_sent_chat(&server, reqwest::StatusCode::OK.as_u16()).await;
         let calls = Clients::over(&api_at(&server.uri()))
             .every_call()
             .await
@@ -494,7 +517,11 @@ mod tests {
             official_bucket(),
             std::time::Duration::from_millis(1),
         ));
-        let throttled = clients.send.send("hi", TOKEN, 42, false).await;
+        let throttled = clients
+            .send
+            .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
+            .await
+            .map_err(ChatSendFailure::into_cause);
 
         let after = clients.every_call().await;
 
@@ -529,13 +556,13 @@ mod tests {
             ),
         ] {
             let channel_api = answering(refusal).await;
-            let official = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let official = answering(sent_chat_answer(reqwest::StatusCode::OK.as_u16())).await;
             let bus = Arc::new(CapturingPublisher::default());
             let fetcher = channel_info_with(&channel_api.uri(), channel_info_bucket(), bus.clone());
             let send = KickSendChat::new(api_with(&official.uri(), official_bucket(), bus));
 
             let refused = fetcher.fetch("streamer").await;
-            let sent = send.send("hi", TOKEN, 42, false).await;
+            let sent = send.send("hi", TOKEN, BROADCASTER_AUTHOR, None).await;
 
             assert!(
                 matches!(refused, Err(KickError::Http { .. })),
@@ -624,7 +651,7 @@ mod tests {
             exhausted_limiter(),
             bus.clone(),
         ));
-        let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+        let server = answering(sent_chat_answer(reqwest::StatusCode::OK.as_u16())).await;
         let succeeding = KickSendChat::new(api_with(
             &server.uri(),
             crate::test_support::granting_limiter(),
@@ -632,9 +659,18 @@ mod tests {
         ));
 
         let outcomes = [
-            unreachable.send("hi", TOKEN, 42, false).await.is_err(),
-            exhausted.send("hi", TOKEN, 42, false).await.is_err(),
-            succeeding.send("hi", TOKEN, 42, false).await.is_ok(),
+            unreachable
+                .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
+                .await
+                .is_err(),
+            exhausted
+                .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
+                .await
+                .is_err(),
+            succeeding
+                .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
+                .await
+                .is_ok(),
         ];
 
         assert_eq!(outcomes, [true, true, true]);
@@ -660,7 +696,9 @@ mod tests {
                 bus.clone(),
             ));
 
-            send.send("hi", TOKEN, 42, false).await.unwrap_err();
+            send.send("hi", TOKEN, BROADCASTER_AUTHOR, None)
+                .await
+                .unwrap_err();
 
             let events = bus.of_kind(RequestFailed::KIND);
             let snippet = events[0].payload["body_snippet"].as_str().unwrap();

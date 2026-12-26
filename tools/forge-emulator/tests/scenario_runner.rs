@@ -1633,7 +1633,14 @@ async fn forge_kick_echo(fake: &FakeKick) -> forge_platform_kick::KickChatHandle
         while let Some(event) = event_rx.recv().await {
             let text = event.payload["content"].as_str().unwrap_or_default();
             let _ = sender
-                .send(&format!("echo {text}"), &token, broadcaster, false)
+                .send(
+                    &format!("echo {text}"),
+                    &token,
+                    forge_platform_kick::ChatAuthor::Broadcaster {
+                        user_id: broadcaster,
+                    },
+                    None,
+                )
                 .await;
         }
     });

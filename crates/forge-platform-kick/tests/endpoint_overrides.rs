@@ -12,9 +12,9 @@ use forge_net::{Gateway, RateLimiter};
 use forge_platform_core::{ChatPlatform, EndpointSurface, PlatformEndpoints};
 use forge_platform_kick::chat::PusherTiming;
 use forge_platform_kick::{
-    BanNote, BanSubject, ChannelInfoFetcher, KickAuthBundle, KickCategories, KickChannel, KickChat,
-    KickCredentialsManager, KickModeration, KickOAuthClient, KickPlatform, KickRewards,
-    KickSendChat, PusherSettingsSource, kick_api_gateway, kick_channel_info_gateway,
+    BanNote, BanSubject, ChannelInfoFetcher, ChatAuthor, KickAuthBundle, KickCategories,
+    KickChannel, KickChat, KickCredentialsManager, KickModeration, KickOAuthClient, KickPlatform,
+    KickRewards, KickSendChat, PusherSettingsSource, kick_api_gateway, kick_channel_info_gateway,
     kick_oauth_gateway, kick_realtime_gateway,
 };
 use forge_storage::BanLedgerRepo;
@@ -139,7 +139,10 @@ async fn public_api_override_carries_every_rest_client_to_the_override_host() {
     )]);
 
     let sender = KickSendChat::new(api(&endpoints));
-    sender.send("hi", "tok", 7, false).await.ok();
+    sender
+        .send("hi", "tok", ChatAuthor::Broadcaster { user_id: 7 }, None)
+        .await
+        .ok();
     sender.delete("msg-1", "tok").await.ok();
     KickModeration::new(api(&endpoints), ban_ledger())
         .ban(
@@ -365,7 +368,10 @@ async fn platform_carries_its_overrides_into_the_chat_session_and_the_sender() {
     mount_channel(&server).await;
     Mock::given(method("POST"))
         .and(path("/public/v1/chat"))
-        .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+        .respond_with(
+            ResponseTemplate::new(reqwest::StatusCode::OK)
+                .set_body_json(json!({ "data": { "is_sent": true } })),
+        )
         .expect(1)
         .mount(&server)
         .await;

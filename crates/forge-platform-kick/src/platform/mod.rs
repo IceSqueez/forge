@@ -344,7 +344,10 @@ pub(crate) mod tests {
 
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+            )
             .mount(&server)
             .await;
         let p = platform(

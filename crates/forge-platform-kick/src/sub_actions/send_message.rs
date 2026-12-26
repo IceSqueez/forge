@@ -144,6 +144,7 @@ impl SubActionRunner for SendMessageRunner {
 mod tests {
     use super::*;
     use crate::test_support::{CapturingPublisher, broadcaster_id_source, make_ctx, token_source};
+    use forge_events::{ChatSendFailed, ChatSent, TypedEvent};
 
     use forge_types::EventId;
     use forge_types::Variant;
@@ -193,7 +194,10 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/chat"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+            )
             .expect(1)
             .mount(&server)
             .await;
@@ -229,7 +233,10 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/chat"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+            )
             .expect(1)
             .mount(&server)
             .await;
@@ -387,10 +394,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_delivered_message_without_an_id_in_the_reply_still_counts_as_sent() {
-        for body in [
-            serde_json::json!({ "data": {} }),
-            serde_json::json!({ "unexpected": true }),
-        ] {
+        for body in [serde_json::json!({ "data": { "is_sent": true } })] {
             let (_parent, events) = run_against(
                 reqwest::StatusCode::OK,
                 body.clone(),
@@ -399,7 +403,7 @@ mod tests {
             )
             .await;
 
-            let sent = forge_events::ChatSent::from_event(&events[1]);
+            let sent = ChatSent::from_event(&events[1]);
             assert_eq!(sent.map(|sent| sent.message_id), Some(None), "{body}");
         }
     }

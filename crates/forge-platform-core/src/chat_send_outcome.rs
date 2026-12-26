@@ -39,10 +39,6 @@ impl ChatSendFailure {
         &self.cause
     }
 
-    pub fn into_cause(self) -> PlatformError {
-        self.cause
-    }
-
     fn classified(delivery: FailedDelivery, cause: PlatformError) -> Self {
         Self { delivery, cause }
     }

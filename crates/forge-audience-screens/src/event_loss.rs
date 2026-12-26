@@ -1,4 +1,4 @@
-use forge_audience_state::{CHAT_HISTORY, FOLLOW_KNOWLEDGE, VIEWER_TRACKER};
+use forge_audience_state::{CHAT_HISTORY, CHAT_SEND_ROUTER, FOLLOW_KNOWLEDGE, VIEWER_TRACKER};
 use forge_bus::{ConsumerLoss, DeliveryTier, EVENT_LOG, EVENT_TRAIL, LossCount, UNNAMED_OBSERVER};
 use forge_components::tr;
 use forge_engine::{RUN_HISTORY, TRIGGER_EVALUATOR};
@@ -90,6 +90,7 @@ pub fn consumer_label(consumer: &str) -> String {
         TRIGGER_EVALUATOR => tr!("event_loss_consumer_trigger_evaluator"),
         EVENT_LOG => tr!("event_loss_consumer_event_log"),
         CHAT_HISTORY => tr!("event_loss_consumer_chat_history"),
+        CHAT_SEND_ROUTER => tr!("event_loss_consumer_chat_send_router"),
         FOLLOW_KNOWLEDGE => tr!("event_loss_consumer_follow_knowledge"),
         VIEWER_TRACKER => tr!("event_loss_consumer_viewer_tracker"),
         LATEST_VALUES => tr!("event_loss_consumer_latest_values"),

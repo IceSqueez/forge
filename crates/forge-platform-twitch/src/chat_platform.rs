@@ -2,11 +2,11 @@ use crate::error::TwitchError;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_events::{ActingSender, ConnectionState};
+use forge_events::ConnectionState;
 use forge_events::{EventChannel, EventPublisher, EventSubscription};
 use forge_net::Gateway;
 use forge_platform_core::{
-    ChatPlatform, ChatSendFailure, PlatformError, SenderPreference, SentChat,
+    ChatPlatform, ChatSendFailure, ChatSendOutcome, PlatformError, SenderPreference,
     credential_storage_error,
 };
 use forge_storage::CredentialsRepo;
@@ -189,7 +189,7 @@ impl ChatPlatform for TwitchPlatform {
         Ok(())
     }
 
-    async fn send_message(&self, channel: &str, text: &str) -> Result<SentChat, PlatformError> {
+    async fn send_message(&self, channel: &str, text: &str) -> ChatSendOutcome {
         self.send_message_as(channel, text, SenderPreference::Default)
             .await
     }
@@ -199,7 +199,7 @@ impl ChatPlatform for TwitchPlatform {
         channel: &str,
         reply_parent_message_id: &str,
         text: &str,
-    ) -> Result<SentChat, PlatformError> {
+    ) -> ChatSendOutcome {
         self.send_reply_as(
             channel,
             reply_parent_message_id,
@@ -209,10 +209,9 @@ impl ChatPlatform for TwitchPlatform {
         .await
     }
 
-    async fn send_whisper(&self, recipient_login: &str, text: &str) -> Result<(), PlatformError> {
+    async fn send_whisper(&self, recipient_login: &str, text: &str) -> ChatSendOutcome {
         self.send_whisper_as(recipient_login, text, SenderPreference::Default)
             .await
-            .map(|_| ())
     }
 
     async fn send_message_as(
@@ -220,11 +219,10 @@ impl ChatPlatform for TwitchPlatform {
         _channel: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<SentChat, PlatformError> {
+    ) -> ChatSendOutcome {
         self.deliver(ChatDelivery::Message { text }, sender)
             .await
             .map(DeliveredChat::into_sent_chat)
-            .map_err(ChatSendFailure::into_cause)
     }
 
     async fn send_reply_as(
@@ -233,7 +231,7 @@ impl ChatPlatform for TwitchPlatform {
         reply_parent_message_id: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<SentChat, PlatformError> {
+    ) -> ChatSendOutcome {
         self.deliver(
             ChatDelivery::Reply {
                 text,
@@ -243,7 +241,6 @@ impl ChatPlatform for TwitchPlatform {
         )
         .await
         .map(DeliveredChat::into_sent_chat)
-        .map_err(ChatSendFailure::into_cause)
     }
 
     async fn send_whisper_as(
@@ -251,7 +248,7 @@ impl ChatPlatform for TwitchPlatform {
         recipient_login: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<Option<ActingSender>, PlatformError> {
+    ) -> ChatSendOutcome {
         self.deliver(
             ChatDelivery::WhisperToLogin {
                 login: recipient_login,
@@ -260,8 +257,7 @@ impl ChatPlatform for TwitchPlatform {
             sender,
         )
         .await
-        .map(|delivered| Some(delivered.sender))
-        .map_err(ChatSendFailure::into_cause)
+        .map(DeliveredChat::into_sent_chat)
     }
 
     fn events(&self) -> EventSubscription {

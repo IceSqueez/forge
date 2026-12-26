@@ -16,7 +16,7 @@ mod viewer_tracker;
 pub use chat_history_persistence::{
     CHAT_HISTORY, ChatHistoryRetentionHandle, spawn_chat_history_persistence,
 };
-pub use chat_send_router::spawn_chat_send_router;
+pub use chat_send_router::{CHAT_SEND_ROUTER, spawn_chat_send_router};
 pub use chat_stream::{ChatRecord, ChatRecordMapper};
 pub use first_chat_ledger::FirstChatLedger;
 pub use follow_knowledge::{

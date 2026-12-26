@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_events::{ConnectionState, Event, EventChannel, EventSubscription};
-use forge_platform_core::{ChatPlatform, PlatformEndpoints, PlatformError, SentChat};
+use forge_platform_core::{ChatPlatform, ChatSendOutcome, PlatformEndpoints, PlatformError};
 use forge_storage::BanLedgerRepo;
 use tokio::sync::{mpsc, watch};
 
@@ -197,11 +197,11 @@ impl ChatPlatform for KickPlatform {
         Ok(())
     }
 
-    async fn send_message(&self, _channel: &str, text: &str) -> Result<SentChat, PlatformError> {
+    async fn send_message(&self, _channel: &str, text: &str) -> ChatSendOutcome {
         self.sender
             .send(text, ChatLine::Message { as_bot: false })
             .await
-            .map_err(|undelivered| undelivered.failure.into_cause())
+            .map_err(|undelivered| undelivered.failure)
     }
 
     async fn send_reply(
@@ -209,7 +209,7 @@ impl ChatPlatform for KickPlatform {
         _channel: &str,
         reply_parent_message_id: &str,
         text: &str,
-    ) -> Result<SentChat, PlatformError> {
+    ) -> ChatSendOutcome {
         self.sender
             .send(
                 text,
@@ -218,7 +218,7 @@ impl ChatPlatform for KickPlatform {
                 },
             )
             .await
-            .map_err(|undelivered| undelivered.failure.into_cause())
+            .map_err(|undelivered| undelivered.failure)
     }
 
     fn events(&self) -> EventSubscription {

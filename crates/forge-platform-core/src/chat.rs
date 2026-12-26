@@ -7,6 +7,7 @@ use forge_events::{
 };
 
 use crate::PlatformError;
+use crate::chat_send_outcome::{ChatSendFailure, ChatSendOutcome};
 use crate::collections::{CollectionRevisionSignal, CollectionRevisions};
 use crate::sender::SenderPreference;
 
@@ -83,21 +84,23 @@ pub trait ChatPlatform: Send + Sync {
     fn connection_state(&self) -> ConnectionState;
     async fn connect(&self) -> Result<(), PlatformError>;
     async fn disconnect(&self) -> Result<(), PlatformError>;
-    async fn send_message(&self, channel: &str, text: &str) -> Result<SentChat, PlatformError>;
+    async fn send_message(&self, channel: &str, text: &str) -> ChatSendOutcome;
 
     async fn send_reply(
         &self,
         channel: &str,
         _reply_parent_message_id: &str,
         text: &str,
-    ) -> Result<SentChat, PlatformError> {
+    ) -> ChatSendOutcome {
         self.send_message(channel, text).await
     }
 
-    async fn send_whisper(&self, _recipient_login: &str, _text: &str) -> Result<(), PlatformError> {
-        Err(PlatformError::Unsupported {
-            feature: WHISPER_FEATURE.to_owned(),
-        })
+    async fn send_whisper(&self, _recipient_login: &str, _text: &str) -> ChatSendOutcome {
+        Err(ChatSendFailure::before_hand_off(
+            PlatformError::Unsupported {
+                feature: WHISPER_FEATURE.to_owned(),
+            },
+        ))
     }
 
     async fn send_message_as(
@@ -105,7 +108,7 @@ pub trait ChatPlatform: Send + Sync {
         channel: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<SentChat, PlatformError> {
+    ) -> ChatSendOutcome {
         warn_if_bot_sender_ignored(sender, channel);
         self.send_message(channel, text).await
     }
@@ -116,7 +119,7 @@ pub trait ChatPlatform: Send + Sync {
         reply_parent_message_id: &str,
         text: &str,
         sender: SenderPreference,
-    ) -> Result<SentChat, PlatformError> {
+    ) -> ChatSendOutcome {
         warn_if_bot_sender_ignored(sender, channel);
         self.send_reply(channel, reply_parent_message_id, text)
             .await
@@ -127,10 +130,8 @@ pub trait ChatPlatform: Send + Sync {
         recipient_login: &str,
         text: &str,
         _sender: SenderPreference,
-    ) -> Result<Option<ActingSender>, PlatformError> {
-        self.send_whisper(recipient_login, text)
-            .await
-            .map(|()| None)
+    ) -> ChatSendOutcome {
+        self.send_whisper(recipient_login, text).await
     }
 
     fn events(&self) -> EventSubscription;

@@ -249,7 +249,7 @@ mod tests {
     async fn evaluate_with_a_blank_output_var_fails_instead_of_writing_a_default_name() {
         let (outcome, out) = run(&cfg("1 + 1", "", "auto")).await;
         assert!(
-            matches!(&outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::is_field_problem(m, "into_var", "config.required")),
+            matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, "into_var", "config.required")),
             "{outcome:?}"
         );
         assert!(out.is_none());

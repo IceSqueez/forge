@@ -243,7 +243,7 @@ mod tests {
             let (telemetry, _) = ChatSendMessageRunner.execute(&cfg, &ctx).await;
 
             assert!(
-                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason) if crate::test_support::failure::is_field_problem(reason, CHAT_SEND_MESSAGE_KEY, "config.required")),
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason) if forge_test_support::is_field_problem(reason, CHAT_SEND_MESSAGE_KEY, "config.required")),
                 "{template:?}: {:?}",
                 telemetry.outcome
             );

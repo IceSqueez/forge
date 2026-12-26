@@ -1,14 +1,17 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
-use forge_storage::{ActionRepo, ActionTelemetry, StorageError};
 use forge_types::{Action, ActionId};
 use time::OffsetDateTime;
 
-pub(crate) struct InMemoryActionRepo {
+use crate::{ActionExecution, ActionRepo, ActionTelemetry, StorageError};
+
+#[derive(Default)]
+pub struct MemoryActions {
     map: Mutex<HashMap<ActionId, Action>>,
     writes: AtomicUsize,
     fail_writes: bool,
@@ -16,53 +19,43 @@ pub(crate) struct InMemoryActionRepo {
     fail_list: AtomicBool,
 }
 
-impl InMemoryActionRepo {
-    pub(crate) fn new() -> Self {
-        Self {
-            map: Mutex::new(HashMap::new()),
-            writes: AtomicUsize::new(0),
-            fail_writes: false,
-            fail_get: AtomicBool::new(false),
-            fail_list: AtomicBool::new(false),
-        }
-    }
-
-    pub(crate) fn failing() -> Self {
+impl MemoryActions {
+    pub fn failing() -> Self {
         Self {
             fail_writes: true,
-            ..Self::new()
+            ..Self::default()
         }
     }
 
-    pub(crate) fn failing_get() -> Self {
-        let repo = Self::new();
+    pub fn failing_get() -> Self {
+        let repo = Self::default();
         repo.set_get_unreadable(true);
         repo
     }
 
-    pub(crate) fn set_get_unreadable(&self, unreadable: bool) {
+    pub fn set_get_unreadable(&self, unreadable: bool) {
         self.fail_get.store(unreadable, Ordering::SeqCst);
     }
 
-    pub(crate) fn set_list_unreadable(&self, unreadable: bool) {
+    pub fn set_list_unreadable(&self, unreadable: bool) {
         self.fail_list.store(unreadable, Ordering::SeqCst);
     }
 
-    pub(crate) fn seed(&self, action: Action) {
+    pub fn seed(&self, action: Action) {
         self.map.lock().unwrap().insert(action.id, action);
     }
 
-    pub(crate) fn enabled_of(&self, id: ActionId) -> Option<bool> {
+    pub fn enabled_of(&self, id: ActionId) -> Option<bool> {
         self.map.lock().unwrap().get(&id).map(|a| a.enabled)
     }
 
-    pub(crate) fn write_count(&self) -> usize {
+    pub fn write_count(&self) -> usize {
         self.writes.load(Ordering::SeqCst)
     }
 }
 
 #[async_trait]
-impl ActionRepo for InMemoryActionRepo {
+impl ActionRepo for MemoryActions {
     async fn list(&self) -> Result<Vec<Action>, StorageError> {
         if self.fail_list.load(Ordering::SeqCst) {
             return Err(StorageError::Connection {
@@ -100,15 +93,12 @@ impl ActionRepo for InMemoryActionRepo {
         Ok(0)
     }
 
-    async fn count(&self) -> Result<usize, forge_storage::StorageError> {
-        Ok(forge_storage::ActionRepo::list(self).await?.len())
+    async fn count(&self) -> Result<usize, StorageError> {
+        Ok(ActionRepo::list(self).await?.len())
     }
 
-    async fn ids_named(
-        &self,
-        name: &str,
-    ) -> Result<Vec<forge_types::ActionId>, forge_storage::StorageError> {
-        Ok(forge_storage::ActionRepo::list(self)
+    async fn ids_named(&self, name: &str) -> Result<Vec<ActionId>, StorageError> {
+        Ok(ActionRepo::list(self)
             .await?
             .into_iter()
             .filter(|action| action.name == name)
@@ -116,18 +106,11 @@ impl ActionRepo for InMemoryActionRepo {
             .collect())
     }
 
-    async fn record_executions(
-        &self,
-        _executions: &[forge_storage::ActionExecution],
-    ) -> Result<(), forge_storage::StorageError> {
+    async fn record_executions(&self, _executions: &[ActionExecution]) -> Result<(), StorageError> {
         Ok(())
     }
 
-    async fn set_enabled(
-        &self,
-        id: forge_types::ActionId,
-        enabled: bool,
-    ) -> Result<bool, forge_storage::StorageError> {
+    async fn set_enabled(&self, id: ActionId, enabled: bool) -> Result<bool, StorageError> {
         let Some(mut action) = self.get(id).await? else {
             return Ok(false);
         };
@@ -136,10 +119,7 @@ impl ActionRepo for InMemoryActionRepo {
         Ok(true)
     }
 
-    async fn toggle_enabled(
-        &self,
-        id: forge_types::ActionId,
-    ) -> Result<Option<bool>, forge_storage::StorageError> {
+    async fn toggle_enabled(&self, id: ActionId) -> Result<Option<bool>, StorageError> {
         let Some(mut action) = self.get(id).await? else {
             return Ok(None);
         };
@@ -150,34 +130,31 @@ impl ActionRepo for InMemoryActionRepo {
 
     async fn duplicate(
         &self,
-        _source_id: forge_types::ActionId,
-        _new_id: forge_types::ActionId,
+        _source_id: ActionId,
+        _new_id: ActionId,
         _new_name: &str,
-    ) -> Result<(), forge_storage::StorageError> {
-        Err(forge_storage::StorageError::Connection {
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Connection {
             reason: "unavailable".to_owned(),
         })
     }
 
     async fn archive_reporting_cancelled_runs(
         &self,
-        _id: forge_types::ActionId,
-    ) -> Result<Option<u64>, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::Connection {
+        _id: ActionId,
+    ) -> Result<Option<u64>, StorageError> {
+        Err(StorageError::Connection {
             reason: "unavailable".to_owned(),
         })
     }
 
-    async fn restore(
-        &self,
-        _id: forge_types::ActionId,
-    ) -> Result<bool, forge_storage::StorageError> {
-        Err(forge_storage::StorageError::Connection {
+    async fn restore(&self, _id: ActionId) -> Result<bool, StorageError> {
+        Err(StorageError::Connection {
             reason: "unavailable".to_owned(),
         })
     }
 
-    async fn list_archived(&self) -> Result<Vec<forge_types::Action>, forge_storage::StorageError> {
+    async fn list_archived(&self) -> Result<Vec<Action>, StorageError> {
         Ok(Vec::new())
     }
 }

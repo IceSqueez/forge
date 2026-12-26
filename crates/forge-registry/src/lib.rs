@@ -44,6 +44,8 @@ mod scope;
 mod scope_io;
 mod step_card;
 mod step_kinds;
+#[cfg(any(test, feature = "test-support"))]
+mod step_problem_fixtures;
 mod step_tree;
 mod synthesis;
 mod telemetry;
@@ -152,4 +154,6 @@ pub use references::{
 };
 pub use registry::OwnedSubActionRegistration;
 pub use registry::OwnedTriggerRegistration;
+#[cfg(any(test, feature = "test-support"))]
+pub use step_problem_fixtures::{plain_field_problem, step_problem};
 pub use step_tree::DecodedChain;

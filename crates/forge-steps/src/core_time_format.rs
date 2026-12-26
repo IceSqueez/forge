@@ -195,11 +195,9 @@ mod tests {
 
     fn pattern_problem(outcome: &SubActionOutcome) -> forge_types::MessageRef {
         match outcome {
-            SubActionOutcome::Failed(reason) => {
-                crate::test_support::failure::nested_problem(reason)
-                    .cloned()
-                    .expect("a failure on the pattern field")
-            }
+            SubActionOutcome::Failed(reason) => forge_test_support::nested_problem(reason)
+                .cloned()
+                .expect("a failure on the pattern field"),
             other => panic!("expected a failed outcome, got {other:?}"),
         }
     }

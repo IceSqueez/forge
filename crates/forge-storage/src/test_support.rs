@@ -1,8 +1,10 @@
+mod actions;
 mod chat_history;
 mod credentials;
 mod globals;
 mod memory;
 
+pub use actions::MemoryActions;
 pub use chat_history::{ChatHistoryScript, ScriptedChatHistoryRepo};
 pub use credentials::{MemoryCredentials, REFUSED_WRITE_REASON};
 pub use globals::MemoryGlobals;

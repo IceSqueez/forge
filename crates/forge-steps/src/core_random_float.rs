@@ -189,7 +189,7 @@ mod tests {
             let (outcome, produced) = run(&cfg).await;
             assert!(produced.is_none(), "{key}: must not produce a scope stack");
             assert!(
-                matches!(&outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::is_field_problem(m, key, "config.not_a_number")),
+                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, key, "config.not_a_number")),
                 "{key}: got {outcome:?}"
             );
         }

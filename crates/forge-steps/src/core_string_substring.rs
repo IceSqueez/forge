@@ -231,7 +231,7 @@ mod tests {
             let (tel, stack) = run(&cfg("hello", start, end)).await;
             assert_eq!(
                 tel.outcome,
-                SubActionOutcome::Failed(crate::test_support::failure::step_problem(
+                SubActionOutcome::Failed(forge_registry::step_problem(
                     "core.string.substring",
                     &forge_registry::ConfigProblem::field(
                         key,

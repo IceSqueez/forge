@@ -339,12 +339,11 @@ mod tests {
             let SubActionOutcome::Failed(reason) = &outcome else {
                 panic!("{pattern:?}: {outcome:?}");
             };
-            let problem =
-                crate::test_support::failure::nested_problem(reason).expect("a field problem");
+            let problem = forge_test_support::nested_problem(reason).expect("a field problem");
             assert_eq!(problem.code(), &code, "{pattern:?}");
             if let Some(named) = named {
                 assert!(
-                    crate::test_support::failure::detail_of(problem)
+                    forge_test_support::detail_of(problem)
                         .is_some_and(|detail| detail.contains(named)),
                     "{pattern:?}: {outcome:?}"
                 );

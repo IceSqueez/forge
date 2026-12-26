@@ -30,6 +30,10 @@ impl<T> Sandboxed<T> {
         }
     }
 
+    pub fn into_parts(self) -> (T, TempDir) {
+        (self.inner, self._temp_root)
+    }
+
     pub fn map<U>(self, wrap: impl FnOnce(T) -> U) -> Sandboxed<U> {
         Sandboxed {
             inner: wrap(self.inner),

@@ -290,7 +290,7 @@ mod tests {
         let runner = CoreRandomPickRunner;
         let (outcome, produced) = run(&runner, &cfg(str_array(&["only"]), "")).await;
         assert!(
-            matches!(&outcome, SubActionOutcome::Failed(m) if crate::test_support::failure::is_field_problem(m, "into_var", "config.required")),
+            matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, "into_var", "config.required")),
             "{outcome:?}"
         );
         assert!(produced.is_none());
@@ -350,7 +350,7 @@ mod tests {
             let (outcome, produced) = run(&runner, &cfg).await;
             assert_eq!(
                 outcome,
-                SubActionOutcome::Failed(crate::test_support::failure::step_problem(
+                SubActionOutcome::Failed(forge_registry::step_problem(
                     "core.random.pick",
                     &ConfigProblem::field(
                         "weights",

@@ -283,7 +283,6 @@ impl SubActionRunner for ScriptRunNamedRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::failure::detail_of;
     use crate::test_support::{Sandboxed, sandboxed_backend};
     use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::Event;
@@ -291,6 +290,7 @@ mod tests {
     use forge_storage::DataProvider;
     use forge_storage::ScriptRecord;
     use forge_storage_sqlite::SqliteBackend;
+    use forge_test_support::detail_of;
     use forge_test_support::{failure_message, verbatim_arg};
     use forge_types::Variant;
     use forge_types::{EventId, ScriptContract, ScriptId};

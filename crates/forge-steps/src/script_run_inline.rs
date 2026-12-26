@@ -184,7 +184,6 @@ mod tests {
     use super::*;
     use crate::ScriptCatalog;
     use crate::step_messages;
-    use crate::test_support::failure::detail_of;
     use crate::test_support::{Sandboxed, sandboxed_backend};
     use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::Event;
@@ -192,6 +191,7 @@ mod tests {
     use forge_storage::DataProvider;
     use forge_storage::write_setting;
     use forge_storage_sqlite::SqliteBackend;
+    use forge_test_support::detail_of;
     use forge_test_support::failure_message;
     use forge_types::EventId;
     use forge_types::Variant;

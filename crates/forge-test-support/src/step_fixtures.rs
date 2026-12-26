@@ -1,21 +1,28 @@
-use std::sync::Arc;
+use forge_types::{
+    Action, ActionId, ExecutionMode, QueueId, SubActionConfig, SubActionStep, Variant,
+};
 
-use forge_engine::{ChainEngine, ChainRun};
-use forge_registry::CancelSignal;
-use forge_types::{ArgStack, EventId, SubActionConfig, SubActionStep, Variant};
-
-pub(crate) async fn run_top(engine: &Arc<ChainEngine>, steps: Vec<SubActionStep>) -> ChainRun {
-    engine
-        .run_sequential(
-            &steps,
-            &ArgStack::new(),
-            EventId::new(),
-            &CancelSignal::new(),
-        )
-        .await
+pub fn sequential_action(
+    id: ActionId,
+    name: &str,
+    queue_id: QueueId,
+    sub_actions: Vec<SubActionStep>,
+) -> Action {
+    Action {
+        id,
+        name: name.to_owned(),
+        group: None,
+        queue_id,
+        enabled: true,
+        concurrent: false,
+        bypass_pause: false,
+        execution_mode: ExecutionMode::Sequential,
+        description: None,
+        sub_actions,
+    }
 }
 
-pub(crate) fn step(kind: &str, config: SubActionConfig) -> SubActionStep {
+pub fn step(kind: &str, config: SubActionConfig) -> SubActionStep {
     SubActionStep {
         kind_id: kind.to_owned(),
         config,
@@ -26,7 +33,7 @@ pub(crate) fn step(kind: &str, config: SubActionConfig) -> SubActionStep {
     }
 }
 
-pub(crate) fn chain_step(kind: &str, config: SubActionConfig) -> Variant {
+pub fn chain_step(kind: &str, config: SubActionConfig) -> Variant {
     let mut m = SubActionConfig::new();
     m.insert("kind_id".to_owned(), Variant::String(kind.to_owned()));
     m.insert("config".to_owned(), Variant::Object(config));
@@ -34,18 +41,18 @@ pub(crate) fn chain_step(kind: &str, config: SubActionConfig) -> Variant {
     Variant::Object(m)
 }
 
-pub(crate) fn inline(steps: Vec<Variant>) -> Variant {
+pub fn inline(steps: Vec<Variant>) -> Variant {
     Variant::Array(steps)
 }
 
-pub(crate) fn args_set(name: &str, value: &str) -> SubActionConfig {
+pub fn args_set(name: &str, value: &str) -> SubActionConfig {
     let mut c = SubActionConfig::new();
     c.insert("name".to_owned(), Variant::String(name.to_owned()));
     c.insert("value".to_owned(), Variant::String(value.to_owned()));
     c
 }
 
-pub(crate) fn loop_cfg(count: i64, body: Variant) -> SubActionConfig {
+pub fn loop_cfg(count: i64, body: Variant) -> SubActionConfig {
     let mut c = SubActionConfig::new();
     c.insert("mode".to_owned(), Variant::String("count".to_owned()));
     c.insert("count".to_owned(), Variant::Int(count));
@@ -53,7 +60,7 @@ pub(crate) fn loop_cfg(count: i64, body: Variant) -> SubActionConfig {
     c
 }
 
-pub(crate) fn if_cfg(condition: &str, then_chain: Variant, else_chain: Variant) -> SubActionConfig {
+pub fn if_cfg(condition: &str, then_chain: Variant, else_chain: Variant) -> SubActionConfig {
     let mut c = SubActionConfig::new();
     c.insert(
         "condition".to_owned(),
@@ -64,14 +71,14 @@ pub(crate) fn if_cfg(condition: &str, then_chain: Variant, else_chain: Variant) 
     c
 }
 
-pub(crate) fn case(match_val: Variant, chain: Variant) -> Variant {
+pub fn case(match_val: Variant, chain: Variant) -> Variant {
     let mut m = SubActionConfig::new();
     m.insert("match".to_owned(), match_val);
     m.insert("chain".to_owned(), chain);
     Variant::Object(m)
 }
 
-pub(crate) fn switch_cfg(
+pub fn switch_cfg(
     expression: &str,
     cases: Vec<Variant>,
     default_chain: Variant,

@@ -191,7 +191,7 @@ mod tests {
         };
         assert_eq!(
             msg,
-            &crate::test_support::failure::plain_field_problem(
+            &forge_registry::plain_field_problem(
                 "core.action.cancel",
                 "action_id",
                 "config.unknown_entry"

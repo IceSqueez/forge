@@ -459,7 +459,7 @@ fn mark_tint_colours_by_source_and_by_replacement_row_ordinal(cx: &mut TestAppCo
 
 #[gpui::test]
 fn spoken_marks_land_on_the_replacements_inside_the_quoted_output(cx: &mut TestAppContext) {
-    crate::app::i18n::install_language(forge_storage::Language::En);
+    crate::test_support::install_language(forge_storage::Language::En);
     let view = filters_view(cx);
     view.update(cx, |v, cx| {
         let filters = v.filters.loaded_mut().unwrap();

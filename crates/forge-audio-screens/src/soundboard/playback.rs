@@ -229,3 +229,185 @@ pub(super) fn time_readout(elapsed_secs: f64, total_secs: Option<f64>) -> String
         None => fmt_clock(elapsed_secs.max(0.0) as u64),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::MediaRefusal;
+
+    use super::*;
+
+    fn progress(duration_secs: Option<f64>, looped: bool) -> PlaybackProgress {
+        PlaybackProgress {
+            play_id: None,
+            started_at: Instant::now(),
+            duration_secs,
+            looped,
+        }
+    }
+
+    #[test]
+    fn progress_tracks_only_the_play_that_owns_the_entry() {
+        let entry = |play_id| PlaybackProgress {
+            play_id,
+            ..progress(None, false)
+        };
+        for (progress, play_id, expected, case) in [
+            (None, Some(1), false, "no entry"),
+            (Some(entry(Some(2))), Some(1), false, "older play finished"),
+            (Some(entry(Some(2))), Some(2), true, "same play"),
+            (Some(entry(None)), None, true, "optimistic entry"),
+            (Some(entry(None)), Some(1), false, "optimistic vs started"),
+            (Some(entry(Some(2))), None, false, "started vs optimistic"),
+        ] {
+            assert_eq!(
+                progress_tracks_play(progress.as_ref(), play_id),
+                expected,
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn time_readout_floors_elapsed_and_rounds_total() {
+        for (elapsed, total, expected) in [
+            (0.0, 23.0, "0:00/0:23"),
+            (12.9, 30.0, "0:12/0:30"),
+            (59.9, 120.0, "0:59/2:00"),
+            (10.0, 23.4, "0:10/0:23"),
+            (10.0, 23.6, "0:10/0:24"),
+        ] {
+            assert_eq!(
+                time_readout(elapsed, Some(total)),
+                expected,
+                "elapsed {elapsed} of {total}"
+            );
+        }
+    }
+
+    #[test]
+    fn time_readout_clamps_elapsed_to_the_rounded_total() {
+        for (elapsed, total, expected) in [
+            (24.0, 23.0, "0:23/0:23"),
+            (99.0, 23.6, "0:24/0:24"),
+            (23.0, 23.0, "0:23/0:23"),
+        ] {
+            assert_eq!(
+                time_readout(elapsed, Some(total)),
+                expected,
+                "elapsed {elapsed} of {total}"
+            );
+        }
+    }
+
+    #[test]
+    fn time_readout_without_a_total_shows_elapsed_alone() {
+        for (elapsed, expected) in [
+            (0.0, "0:00"),
+            (59.9, "0:59"),
+            (60.0, "1:00"),
+            (75.9, "1:15"),
+        ] {
+            assert_eq!(time_readout(elapsed, None), expected, "elapsed {elapsed}");
+        }
+    }
+
+    #[test]
+    fn readout_total_when_idle_comes_from_the_clip_duration() {
+        for (clip_secs, expected) in [
+            (Some(23.0_f32), Some(23.0_f64)),
+            (Some(0.5), Some(0.5)),
+            (Some(0.0), None),
+            (None, None),
+        ] {
+            assert_eq!(
+                readout_total(clip_secs, None),
+                expected,
+                "clip {clip_secs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn readout_total_while_playing_ignores_the_clip_duration() {
+        for (duration_secs, looped, expected) in [
+            (Some(12.0), false, Some(12.0)),
+            (None, false, None),
+            (Some(30.0), true, None),
+            (Some(0.0), false, None),
+        ] {
+            let live = progress(duration_secs, looped);
+            assert_eq!(
+                readout_total(Some(23.0), Some(&live)),
+                expected,
+                "playing {duration_secs:?} looped {looped}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_vanished_source_rewrites_the_row_state_after_a_failed_play() {
+        for (error, expected) in [
+            (
+                SoundboardError::SourceMissing("Fanfare".to_owned()),
+                Some(ClipAvailability::Missing),
+            ),
+            (SoundboardError::ClipNotFound("01J0".to_owned()), None),
+            (
+                SoundboardError::ImportRefused(MediaRefusal::Unsupported {
+                    label: "notes.txt".to_owned(),
+                }),
+                None,
+            ),
+            (
+                SoundboardError::Storage(forge_storage::StorageError::Connection {
+                    reason: "disk is busy".to_owned(),
+                }),
+                None,
+            ),
+            (SoundboardError::TaskFailed, None),
+            (
+                SoundboardError::Audio(forge_audio::AudioError::NoDefaultDevice),
+                None,
+            ),
+        ] {
+            assert_eq!(availability_after_play_error(&error), expected, "{error}");
+        }
+    }
+
+    #[test]
+    fn only_a_play_the_player_settled_without_an_event_counts_as_outcome_free() {
+        let audio = || SoundboardError::Audio(forge_audio::AudioError::NoDefaultDevice);
+        for (result, expected) in [
+            (Ok(PlayOutcome::BoardDisabled), true),
+            (Ok(PlayOutcome::StoppedBeforeStart), true),
+            (Ok(PlayOutcome::Started), false),
+            (Err(SoundboardError::ClipNotFound("01J0".to_owned())), true),
+            (
+                Err(SoundboardError::Storage(
+                    forge_storage::StorageError::Connection {
+                        reason: "disk is busy".to_owned(),
+                    },
+                )),
+                true,
+            ),
+            (
+                Err(SoundboardError::ImportRefused(MediaRefusal::Unsupported {
+                    label: "notes.txt".to_owned(),
+                })),
+                true,
+            ),
+            (
+                Err(SoundboardError::SourceMissing("Fanfare".to_owned())),
+                false,
+            ),
+            (Err(audio()), false),
+            (Err(SoundboardError::TaskFailed), false),
+        ] {
+            assert_eq!(
+                play_settled_without_outcome(&result),
+                expected,
+                "{result:?}"
+            );
+        }
+    }
+}

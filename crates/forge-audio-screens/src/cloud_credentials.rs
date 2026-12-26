@@ -881,3 +881,425 @@ fn field(
 fn nonempty(input: &Entity<TextInput>, cx: &App) -> bool {
     !input.read(cx).content().trim().is_empty()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use forge_components::ToastKind;
+    use forge_storage::credentials::MockCredentialsRepo;
+    use forge_storage::{Language, StorageError};
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::test_support::{
+        alive_tasks, install_presentation, pump_until, runtime, settle_until_tasks_drain_to,
+        spawn_speak_queue_never_listing,
+    };
+
+    const ENGINES: [CloudEngineKind; 4] = [
+        CloudEngineKind::Azure,
+        CloudEngineKind::ElevenLabs,
+        CloudEngineKind::OpenAI,
+        CloudEngineKind::Polly,
+    ];
+    const UNADDRESSABLE_REGION: &str = "not a region";
+
+    fn view_on(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+    ) -> Entity<CloudCredentialsView> {
+        crate::test_support::install_language(Language::En);
+        install_presentation(cx);
+        cx.new(|cx| {
+            CloudCredentialsView::new(
+                CloudGateways::new(),
+                Arc::new(MockCredentialsRepo::new()),
+                rt.handle().clone(),
+                None,
+                cx,
+            )
+        })
+    }
+
+    fn form_of(this: &CloudCredentialsView, kind: CloudEngineKind) -> &CloudEngineForm {
+        this.form(kind).unwrap()
+    }
+
+    fn is_registered(this: &CloudCredentialsView, kind: CloudEngineKind) -> bool {
+        form_of(this, kind).is_registered
+    }
+
+    fn status_of(this: &CloudCredentialsView, kind: CloudEngineKind) -> TestStatus {
+        form_of(this, kind).test_status.clone()
+    }
+
+    fn key_field(this: &CloudCredentialsView, kind: CloudEngineKind) -> Entity<TextInput> {
+        form_of(this, kind).inputs[0].input.clone()
+    }
+
+    fn edit_key(
+        view: &Entity<CloudCredentialsView>,
+        kind: CloudEngineKind,
+        cx: &mut TestAppContext,
+    ) {
+        let field = view.read_with(cx, |this, _| key_field(this, kind));
+        field.update(cx, |_, cx| {
+            cx.emit(InputEvent::Changed(SharedString::new_static("edited")));
+        });
+        cx.run_until_parked();
+    }
+
+    fn azure_probe_that_fails_offline(
+        view: &Entity<CloudCredentialsView>,
+        cx: &mut TestAppContext,
+    ) {
+        view.update(cx, |this, cx| {
+            form_of(this, CloudEngineKind::Azure).inputs[0]
+                .input
+                .update(cx, |input, cx| input.set_content("key", cx));
+            form_of(this, CloudEngineKind::Azure).inputs[1]
+                .input
+                .update(cx, |input, cx| input.set_content(UNADDRESSABLE_REGION, cx));
+            this.test(CloudEngineKind::Azure, cx);
+        });
+    }
+
+    #[gpui::test]
+    fn editing_a_key_forgets_only_that_engines_verified_connection(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = view_on(cx, &rt);
+        for edited in ENGINES {
+            view.update(cx, |this, _| {
+                for kind in ENGINES {
+                    this.set_test_status(kind, TestStatus::Ok);
+                }
+            });
+
+            edit_key(&view, edited, cx);
+
+            view.read_with(cx, |this, _| {
+                for kind in ENGINES {
+                    let expected = if kind == edited {
+                        TestStatus::Idle
+                    } else {
+                        TestStatus::Ok
+                    };
+                    assert_eq!(status_of(this, kind), expected, "{edited:?} then {kind:?}");
+                }
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_probe_of_fields_edited_since_it_started_reports_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = view_on(cx, &rt);
+        let background_tasks = alive_tasks(&rt);
+        azure_probe_that_fails_offline(&view, cx);
+
+        edit_key(&view, CloudEngineKind::Azure, cx);
+        pump_until(&rt, || alive_tasks(&rt) == background_tasks);
+        cx.run_until_parked();
+
+        assert_eq!(
+            view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
+            TestStatus::Idle
+        );
+    }
+
+    #[gpui::test]
+    fn a_stale_probe_does_not_settle_the_probe_that_replaced_it(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = view_on(cx, &rt);
+        let background_tasks = alive_tasks(&rt);
+        azure_probe_that_fails_offline(&view, cx);
+
+        edit_key(&view, CloudEngineKind::Azure, cx);
+        view.update(cx, |this, _| {
+            this.set_test_status(CloudEngineKind::Azure, TestStatus::Testing);
+        });
+        pump_until(&rt, || alive_tasks(&rt) == background_tasks);
+        cx.run_until_parked();
+
+        assert_eq!(
+            view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
+            TestStatus::Testing
+        );
+    }
+
+    #[gpui::test]
+    fn a_probe_of_untouched_fields_reports_its_result(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let view = view_on(cx, &rt);
+        let background_tasks = alive_tasks(&rt);
+        azure_probe_that_fails_offline(&view, cx);
+
+        pump_until(&rt, || alive_tasks(&rt) == background_tasks);
+        cx.run_until_parked();
+
+        assert!(matches!(
+            view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
+            TestStatus::Err(_)
+        ));
+    }
+
+    const PADDED_VALUE: &str = "  stored-value  ";
+    const TRIMMED_VALUE: &str = "\"stored-value\"";
+    const BLANK_VALUE: &str = "   ";
+    const STORE_FAILURE: &str = "credential vault is locked";
+
+    type StoredCredentials = Arc<Mutex<Vec<(String, String)>>>;
+
+    struct Rig {
+        rt: tokio::runtime::Runtime,
+        view: Entity<CloudCredentialsView>,
+        speak: Option<SpeakQueueHandle>,
+        stored: StoredCredentials,
+        registered: Arc<Mutex<Vec<EngineId>>>,
+    }
+
+    fn rig_with(
+        cx: &mut TestAppContext,
+        registered_on: Option<()>,
+        store: Result<(), &'static str>,
+    ) -> Rig {
+        let rt = runtime();
+        crate::test_support::install_language(Language::En);
+        install_presentation(cx);
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        let stored = StoredCredentials::default();
+        let recorded = Arc::clone(&stored);
+        let mut repo = MockCredentialsRepo::new();
+        repo.expect_store().returning(move |id, json| {
+            store.map_err(|reason| StorageError::Connection {
+                reason: reason.to_owned(),
+            })?;
+            recorded
+                .lock()
+                .unwrap()
+                .push((id.as_str().to_owned(), json.to_owned()));
+            Ok(())
+        });
+        let speak = registered_on.map(|()| {
+            let _runtime = rt.enter();
+            spawn_speak_queue_never_listing(ENGINES.map(|kind| kind.engine_id()))
+        });
+        let handle = rt.handle().clone();
+        let view = cx.new(|cx| {
+            CloudCredentialsView::new(
+                CloudGateways::new(),
+                Arc::new(repo),
+                handle,
+                speak.clone(),
+                cx,
+            )
+        });
+        let registered = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&registered);
+        cx.update(|cx| {
+            cx.subscribe(&view, move |_, event: &CloudEngineRegistered, _| {
+                heard.lock().unwrap().push(event.0.clone());
+            })
+            .detach();
+        });
+        Rig {
+            rt,
+            view,
+            speak,
+            stored,
+            registered,
+        }
+    }
+
+    fn required_fields(
+        this: &CloudCredentialsView,
+        kind: CloudEngineKind,
+    ) -> Vec<Entity<TextInput>> {
+        form_of(this, kind)
+            .inputs
+            .iter()
+            .map(|entry| entry.input.clone())
+            .collect()
+    }
+
+    fn fill(rig: &Rig, kind: CloudEngineKind, value: &str, cx: &mut TestAppContext) {
+        rig.view.update(cx, |this, cx| {
+            for field in required_fields(this, kind) {
+                field.update(cx, |input, cx| input.set_content(value, cx));
+            }
+        });
+        cx.run_until_parked();
+    }
+
+    fn dirty(this: &CloudCredentialsView, kind: CloudEngineKind) -> bool {
+        form_of(this, kind).dirty
+    }
+
+    fn save_and_settle(rig: &Rig, kind: CloudEngineKind, cx: &mut TestAppContext) {
+        let background_tasks = alive_tasks(&rig.rt);
+        rig.view.update(cx, |this, cx| this.save(kind, cx));
+        settle_until_tasks_drain_to(cx, &rig.rt, background_tasks);
+    }
+
+    fn toast_kinds(cx: &mut TestAppContext) -> Vec<(ToastKind, String)> {
+        cx.update(|cx| {
+            cx.global::<forge_components::Toasts>()
+                .items()
+                .iter()
+                .map(|toast| (toast.kind, toast.message.to_string()))
+                .collect()
+        })
+    }
+
+    #[gpui::test]
+    fn every_required_field_left_blank_refuses_the_credentials(cx: &mut TestAppContext) {
+        let rig = rig_with(cx, Some(()), Ok(()));
+
+        for kind in ENGINES {
+            fill(&rig, kind, PADDED_VALUE, cx);
+            let fields = rig
+                .view
+                .read_with(cx, |this, _| required_fields(this, kind));
+            let complete = rig
+                .view
+                .read_with(cx, |this, cx| this.build_creds(kind, cx).is_some());
+            assert!(complete, "{kind:?} refused a complete form");
+            for blanked in fields {
+                let kept = blanked.read_with(cx, |input, _| input.content().to_owned());
+                blanked.update(cx, |input, cx| input.set_content(BLANK_VALUE, cx));
+                let refused = rig
+                    .view
+                    .read_with(cx, |this, cx| this.build_creds(kind, cx).is_none());
+                blanked.update(cx, |input, cx| input.set_content(&kept, cx));
+
+                assert!(refused, "{kind:?} accepted a blank required field");
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_blank_form_neither_stores_nor_probes(cx: &mut TestAppContext) {
+        let rig = rig_with(cx, Some(()), Ok(()));
+
+        for kind in ENGINES {
+            fill(&rig, kind, BLANK_VALUE, cx);
+            rig.view.update(cx, |this, cx| this.test(kind, cx));
+            save_and_settle(&rig, kind, cx);
+
+            let status = rig.view.read_with(cx, |this, _| status_of(this, kind));
+            assert_eq!(status, TestStatus::Idle, "{kind:?}");
+        }
+        assert_eq!(rig.stored.lock().unwrap().len(), 0);
+    }
+
+    #[gpui::test]
+    fn saving_stores_trimmed_values_under_the_engines_id_and_puts_it_live(cx: &mut TestAppContext) {
+        let rig = rig_with(cx, Some(()), Ok(()));
+
+        for kind in ENGINES {
+            fill(&rig, kind, PADDED_VALUE, cx);
+            edit_key(&rig.view, kind, cx);
+            save_and_settle(&rig, kind, cx);
+
+            let (id, json) = rig.stored.lock().unwrap().last().cloned().unwrap();
+            assert_eq!(id, kind.credential_id());
+            assert!(json.contains(TRIMMED_VALUE), "{kind:?} stored {json}");
+            assert!(!json.contains(PADDED_VALUE), "{kind:?} stored {json}");
+            let (registered, clean) = rig.view.read_with(cx, |this, _| {
+                (is_registered(this, kind), !dirty(this, kind))
+            });
+            assert_eq!((registered, clean), (true, true), "{kind:?}");
+        }
+        let mut heard = rig.registered.lock().unwrap().clone();
+        heard.sort_by(|a, b| a.0.cmp(&b.0));
+        let speak = rig.speak.as_ref().unwrap();
+        pump_until(&rig.rt, || {
+            speak.registered_engine_ids().len() == ENGINES.len()
+        });
+        assert_eq!(heard, speak.registered_engine_ids());
+        assert_eq!(heard.len(), ENGINES.len());
+    }
+
+    #[gpui::test]
+    fn a_failed_store_toasts_keeps_the_form_dirty_and_goes_live_nowhere(cx: &mut TestAppContext) {
+        let rig = rig_with(cx, Some(()), Err(STORE_FAILURE));
+        let kind = CloudEngineKind::OpenAI;
+        fill(&rig, kind, PADDED_VALUE, cx);
+        edit_key(&rig.view, kind, cx);
+
+        save_and_settle(&rig, kind, cx);
+
+        let (registered, still_dirty) = rig
+            .view
+            .read_with(cx, |this, _| (is_registered(this, kind), dirty(this, kind)));
+        let toasts = toast_kinds(cx);
+        assert_eq!(
+            (
+                registered,
+                still_dirty,
+                rig.registered.lock().unwrap().len()
+            ),
+            (false, true, 0)
+        );
+        assert!(
+            matches!(toasts.as_slice(), [(ToastKind::Error, _)]),
+            "{toasts:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn saving_with_no_registry_stores_without_claiming_the_engine_is_live(cx: &mut TestAppContext) {
+        let rig = rig_with(cx, None, Ok(()));
+        let kind = CloudEngineKind::ElevenLabs;
+        fill(&rig, kind, PADDED_VALUE, cx);
+
+        save_and_settle(&rig, kind, cx);
+
+        let registered = rig.view.read_with(cx, |this, _| is_registered(this, kind));
+        assert_eq!(
+            (
+                registered,
+                rig.stored.lock().unwrap().len(),
+                rig.registered.lock().unwrap().len()
+            ),
+            (false, 1, 0)
+        );
+    }
+
+    fn repo_answering(stored: Result<Option<&'static str>, ()>) -> MockCredentialsRepo {
+        let mut repo = MockCredentialsRepo::new();
+        repo.expect_load().returning(move |_| {
+            stored
+                .map(|json| json.map(str::to_owned))
+                .map_err(|()| StorageError::Connection {
+                    reason: "database is locked".to_owned(),
+                })
+        });
+        repo
+    }
+
+    #[tokio::test]
+    async fn stored_region_reads_the_region_and_treats_its_absence_as_none() {
+        for (stored, expected) in [
+            (None, None),
+            (Some(r#"{"api_key":"k"}"#), None),
+            (Some(r#"{"region":null}"#), None),
+            (Some(r#"{"region":"eu-west-1"}"#), Some("eu-west-1")),
+        ] {
+            let repo = repo_answering(Ok(stored));
+            let region = stored_region(&repo, CloudEngineKind::Polly).await;
+            assert_eq!(region.ok().flatten().as_deref(), expected, "{stored:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn stored_region_reports_corrupt_json_and_a_storage_failure() {
+        for repo in [
+            repo_answering(Ok(Some("not json"))),
+            repo_answering(Err(())),
+        ] {
+            assert!(stored_region(&repo, CloudEngineKind::Azure).await.is_err());
+        }
+    }
+}

@@ -678,3 +678,398 @@ fn form_to_alias(form: &AliasForm, cx: &App) -> VoiceAlias {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_speech_types::VoiceGender;
+    use forge_storage::Language;
+    use forge_types::PlatformId;
+    use gpui::{Entity, EntityInputHandler, Subscription, TestAppContext};
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{AliasShape, alias_shape, install_presentation};
+
+    type TuningParser = fn(&str) -> Result<Option<f32>, InvalidTuning>;
+
+    struct Submitted {
+        seen: Vec<VoiceAlias>,
+        _sub: Subscription,
+    }
+
+    struct Mounted {
+        form: Entity<AliasForm>,
+        submitted: Entity<Submitted>,
+    }
+
+    fn identity(key: &str, name: &str, platform: AliasScope) -> AliasIdentity {
+        AliasIdentity {
+            key: key.to_owned(),
+            name: name.to_owned(),
+            platform,
+        }
+    }
+
+    fn mount(
+        cx: &mut TestAppContext,
+        editing: Option<AliasId>,
+        identity: Option<AliasIdentity>,
+        locked: bool,
+        values: AliasValues,
+    ) -> Mounted {
+        mount_with_voices(cx, editing, identity, locked, values, Vec::new())
+    }
+
+    fn mount_with_voices(
+        cx: &mut TestAppContext,
+        editing: Option<AliasId>,
+        identity: Option<AliasIdentity>,
+        locked: bool,
+        values: AliasValues,
+        catalog: Vec<TtsVoice>,
+    ) -> Mounted {
+        install_language(Language::En);
+        install_presentation(cx);
+        cx.update(|cx| {
+            let form = cx.new(|cx| {
+                AliasForm::new(
+                    editing,
+                    identity,
+                    locked,
+                    values,
+                    Vec::new(),
+                    Arc::new(catalog),
+                    cx,
+                )
+            });
+            let submitted = cx.new(|cx| Submitted {
+                seen: Vec::new(),
+                _sub: cx.subscribe(&form, |this: &mut Submitted, _form, event, _cx| {
+                    if let AliasFormEvent::Submit(alias) = event {
+                        this.seen.push(alias.clone());
+                    }
+                }),
+            });
+            Mounted { form, submitted }
+        })
+    }
+
+    fn submit(cx: &mut TestAppContext, mounted: &Mounted) -> Vec<AliasShape> {
+        mounted.form.update(cx, |form, cx| form.submit(cx));
+        cx.run_until_parked();
+        mounted.submitted.read_with(cx, |submitted, _| {
+            submitted.seen.iter().map(alias_shape).collect()
+        })
+    }
+
+    fn type_viewer(cx: &mut TestAppContext, mounted: &Mounted, text: &str) {
+        mounted.form.update(cx, |form, cx| {
+            form.viewer
+                .update(cx, |field, cx| field.set_content(text.to_owned(), cx))
+        });
+    }
+
+    #[test]
+    fn parse_tuning_accepts_blank_as_unset_and_either_decimal_separator() {
+        let parsers: [TuningParser; 2] = [parse_pitch, parse_rate];
+        for parse in parsers {
+            for (raw, expected) in [
+                ("", None),
+                ("   ", None),
+                ("1.5", Some(1.5)),
+                ("1,5", Some(1.5)),
+                ("  2 ", Some(2.0)),
+            ] {
+                assert_eq!(parse(raw), Ok(expected), "{raw:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn parse_tuning_rejects_text_that_is_not_a_finite_number() {
+        let parsers: [TuningParser; 2] = [parse_pitch, parse_rate];
+        for parse in parsers {
+            for raw in ["fast", "1.2.3", "1,2,3", "NaN", "inf", "-inf", "1e99"] {
+                assert_eq!(parse(raw), Err(InvalidTuning), "{raw:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn pitch_may_be_zero_or_negative_while_rate_must_stay_above_zero() {
+        for (raw, pitch, rate) in [
+            ("-2", Ok(Some(-2.0)), Err(InvalidTuning)),
+            ("0", Ok(Some(0.0)), Err(InvalidTuning)),
+            ("0.01", Ok(Some(0.01)), Ok(Some(0.01))),
+        ] {
+            assert_eq!(
+                (parse_pitch(raw), parse_rate(raw)),
+                (pitch, rate),
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn an_invalid_tuning_value_blocks_the_submit_until_it_is_corrected(cx: &mut TestAppContext) {
+        let mounted = mount(
+            cx,
+            None,
+            Some(identity("twitch:alice", "alice", AliasScope::Twitch)),
+            false,
+            AliasValues::default(),
+        );
+        type_viewer(cx, &mounted, "alice");
+        let set_rate = |cx: &mut TestAppContext, text: &str| {
+            mounted.form.update(cx, |form, cx| {
+                form.rate
+                    .update(cx, |field, cx| field.set_content(text.to_owned(), cx))
+            });
+        };
+
+        set_rate(cx, "0");
+        assert!(submit(cx, &mounted).is_empty());
+
+        set_rate(cx, "1,25");
+        assert_eq!(submit(cx, &mounted).len(), 1);
+    }
+
+    #[gpui::test]
+    fn a_new_alias_typed_by_hand_is_keyed_by_the_trimmed_name_on_the_picked_platform(
+        cx: &mut TestAppContext,
+    ) {
+        for (platform, viewer_id) in [(AliasScope::Any, "Зірка"), (AliasScope::Kick, "kick:Зірка")]
+        {
+            let mounted = mount(cx, None, None, false, AliasValues::default());
+            type_viewer(cx, &mounted, "  Зірка ");
+            mounted
+                .form
+                .update(cx, |form, cx| form.set_platform(platform, cx));
+
+            let seen = submit(cx, &mounted);
+
+            assert_eq!(
+                seen.iter()
+                    .map(|shape| (shape.viewer_id.as_str(), shape.viewer_name.as_str()))
+                    .collect::<Vec<_>>(),
+                [(viewer_id, "")],
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn a_locked_form_keeps_its_viewer_key_while_an_unlocked_one_rekeys_from_the_typed_name(
+        cx: &mut TestAppContext,
+    ) {
+        for (locked, viewer_id) in [(true, "twitch:141981764"), (false, "twitch:alicex")] {
+            let mounted = mount(
+                cx,
+                None,
+                Some(identity("twitch:141981764", "alice", AliasScope::Twitch)),
+                locked,
+                AliasValues::default(),
+            );
+            let vcx = cx.add_empty_window();
+            let viewer = vcx.update(|_window, cx| mounted.form.read(cx).viewer.clone());
+            vcx.update(|window, cx| {
+                viewer.update(cx, |field, cx| {
+                    field.replace_text_in_range(None, "x", window, cx)
+                })
+            });
+
+            let seen = submit(cx, &mounted);
+
+            assert_eq!(
+                seen.iter()
+                    .map(|shape| shape.viewer_id.as_str())
+                    .collect::<Vec<_>>(),
+                [viewer_id],
+                "locked = {locked}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn a_locked_form_keeps_its_platform_when_another_is_picked(cx: &mut TestAppContext) {
+        for (locked, kept) in [(true, AliasScope::Twitch), (false, AliasScope::Kick)] {
+            let mounted = mount(
+                cx,
+                None,
+                Some(identity("twitch:141981764", "alice", AliasScope::Twitch)),
+                locked,
+                AliasValues::default(),
+            );
+
+            mounted
+                .form
+                .update(cx, |form, cx| form.set_platform(AliasScope::Kick, cx));
+
+            assert_eq!(
+                mounted.form.read_with(cx, |form, _| form.platform),
+                kept,
+                "locked = {locked}"
+            );
+        }
+    }
+
+    fn stored(state: AliasState) -> VoiceAlias {
+        VoiceAlias {
+            id: AliasId::from_string("a1".to_owned()),
+            alias_key: "youtube:UCx9".to_owned(),
+            viewer_name: "alice".to_owned(),
+            engine_id: EngineId("elevenlabs".to_owned()),
+            voice_id: VoiceId("en_US-amy".to_owned()),
+            pitch_semitones: Some(-2.5),
+            rate_multiplier: Some(1.25),
+            state,
+        }
+    }
+
+    fn unnamed(alias: VoiceAlias) -> VoiceAlias {
+        VoiceAlias {
+            viewer_name: String::new(),
+            ..alias
+        }
+    }
+
+    fn mount_editing(cx: &mut TestAppContext, existing: &VoiceAlias) -> Mounted {
+        mount(
+            cx,
+            Some(existing.id.clone()),
+            Some(identity(
+                &existing.alias_key,
+                &existing.viewer_name,
+                platform_scope(PlatformId::YouTube),
+            )),
+            true,
+            AliasValues::of(existing),
+        )
+    }
+
+    #[gpui::test]
+    fn an_alias_opened_for_editing_submits_back_unchanged_in_either_state(cx: &mut TestAppContext) {
+        for state in [AliasState::Active, AliasState::Blocked] {
+            let existing = stored(state.clone());
+            let mounted = mount_editing(cx, &existing);
+
+            assert_eq!(
+                submit(cx, &mounted),
+                [alias_shape(&unnamed(existing))],
+                "{state:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn unblocking_an_edited_blocked_alias_restores_its_engine_voice_pitch_and_rate(
+        cx: &mut TestAppContext,
+    ) {
+        let mounted = mount_editing(cx, &stored(AliasState::Blocked));
+
+        mounted.form.update(cx, |form, cx| form.toggle_blocked(cx));
+
+        assert_eq!(
+            submit(cx, &mounted),
+            [alias_shape(&unnamed(stored(AliasState::Active)))]
+        );
+    }
+
+    #[gpui::test]
+    fn submit_emits_nothing_without_a_viewer_name_or_while_saving(cx: &mut TestAppContext) {
+        for (label, typed, saving) in [
+            ("empty viewer", "", false),
+            ("blank viewer", "   ", false),
+            ("saving", "alice", true),
+        ] {
+            let mounted = mount(cx, None, None, false, AliasValues::default());
+            type_viewer(cx, &mounted, typed);
+            mounted
+                .form
+                .update(cx, |form, cx| form.set_saving(saving, cx));
+
+            assert!(submit(cx, &mounted).is_empty(), "{label}");
+        }
+    }
+
+    fn installed(engine: &str, id: &str) -> TtsVoice {
+        TtsVoice {
+            id: VoiceId(id.to_owned()),
+            name: id.to_owned(),
+            locale: "uk-UA".to_owned(),
+            gender: VoiceGender::Neutral,
+            engine_id: EngineId(engine.to_owned()),
+            is_neural: false,
+            sample_rate_hint: 22_050,
+        }
+    }
+
+    #[gpui::test]
+    fn picking_a_voice_stores_its_id_and_engine_and_the_unlisted_entry_changes_nothing(
+        cx: &mut TestAppContext,
+    ) {
+        for (label, item, expected) in [
+            ("catalog index", "1", ("piper", "uk_UA-ukrainian_tts")),
+            (
+                "unlisted stored voice",
+                "stored",
+                ("elevenlabs", "en_US-amy"),
+            ),
+            ("out of range index", "9", ("elevenlabs", "en_US-amy")),
+        ] {
+            let existing = stored(AliasState::Active);
+            let mounted = mount_with_voices(
+                cx,
+                Some(existing.id.clone()),
+                Some(identity(&existing.alias_key, "alice", AliasScope::YouTube)),
+                true,
+                AliasValues::of(&existing),
+                vec![
+                    installed("piper", "en_US-lessac"),
+                    installed("piper", "uk_UA-ukrainian_tts"),
+                ],
+            );
+
+            mounted
+                .form
+                .update(cx, |form, cx| form.pick_voice(item, cx));
+
+            let (engine, voice) = expected;
+            let submitted = submit(cx, &mounted);
+            let shape = alias_shape(&VoiceAlias {
+                engine_id: EngineId(engine.to_owned()),
+                voice_id: VoiceId(voice.to_owned()),
+                ..unnamed(existing)
+            });
+            assert_eq!(submitted, [shape], "{label}");
+        }
+    }
+
+    #[test]
+    fn a_key_built_for_a_scope_reads_back_as_that_scope_and_name() {
+        for scope in AliasScope::ALL {
+            for name in ["Alice", "Зірка", "user_42"] {
+                let key = AliasKey::parse(&AliasKey::new(scope.kind(), name).to_stored());
+
+                assert_eq!(
+                    (alias_key_scope(&key), key.handle.as_str()),
+                    (scope, name),
+                    "{scope:?} {name:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_with_an_unknown_prefix_reads_back_as_a_bare_name_on_any_platform() {
+        for stored in ["discord:Alice", ":Alice", "Twitch:Alice", "Mr: X"] {
+            let key = AliasKey::parse(stored);
+
+            assert_eq!(
+                (alias_key_scope(&key), key.handle.as_str()),
+                (AliasScope::Any, stored),
+                "{stored:?}"
+            );
+        }
+    }
+}

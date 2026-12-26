@@ -242,3 +242,15 @@ pub(crate) fn audio_dialog_extensions() -> Vec<&'static str> {
         .map(MediaFormat::as_str)
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_import_dialog_offers_every_accepted_audio_format_and_nothing_else() {
+        let mut offered = audio_dialog_extensions();
+        offered.sort_unstable();
+        assert_eq!(offered, ["flac", "m4a", "mp3", "ogg", "wav"]);
+    }
+}

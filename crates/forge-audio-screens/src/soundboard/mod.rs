@@ -339,3 +339,58 @@ impl Render for SoundboardView {
             .children(active_overlay)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_soundboard::SoundboardError;
+    use forge_storage::{MediaFormat, MediaKind, MediaRefusal};
+
+    use forge_form_kit::failure_message;
+
+    #[test]
+    fn failure_message_routes_each_typed_reason_to_its_own_catalog_key() {
+        for (error, expected_key) in [
+            (
+                SoundboardError::SourceMissing("Fanfare".to_owned()),
+                "soundboard_error_source_missing",
+            ),
+            (
+                SoundboardError::ClipNotFound("01J0".to_owned()),
+                "soundboard_error_clip_gone",
+            ),
+            (
+                SoundboardError::ImportRefused(MediaRefusal::Unsupported {
+                    label: "notes.txt".to_owned(),
+                }),
+                "soundboard_import_unsupported",
+            ),
+            (
+                SoundboardError::ImportRefused(MediaRefusal::TypeMismatch {
+                    label: "logo.mp3".to_owned(),
+                    claimed: MediaFormat::Mp3,
+                    detected: MediaFormat::Png,
+                }),
+                "soundboard_import_type_mismatch",
+            ),
+            (
+                SoundboardError::ImportRefused(MediaRefusal::TooLarge {
+                    label: "huge.wav".to_owned(),
+                    size: 60 * 1024 * 1024,
+                    limit: 50 * 1024 * 1024,
+                    kind: MediaKind::Audio,
+                }),
+                "soundboard_import_too_large",
+            ),
+        ] {
+            assert_eq!(failure_message(&error), expected_key, "{error}");
+        }
+    }
+
+    #[test]
+    fn failure_message_falls_back_to_the_error_text_when_no_key_covers_the_reason() {
+        let error = SoundboardError::Storage(forge_storage::StorageError::Connection {
+            reason: "disk is busy".to_owned(),
+        });
+        assert_eq!(failure_message(&error), error.to_string());
+    }
+}

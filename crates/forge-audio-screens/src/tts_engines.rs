@@ -660,3 +660,763 @@ fn voice_initial(name: &str) -> String {
         .map(|c| c.to_uppercase().to_string())
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_types::Secret;
+    use std::cell::RefCell;
+
+    use forge_components::Toasts;
+    use forge_storage::Language;
+    use forge_storage::settings::core_settings::{
+        TTS_DISABLED_ENGINES, TTS_ENGINE_PARAMS, TTS_VOICE_TEST_TEXT,
+    };
+    use forge_tts_core::{
+        ENGINE_ID_ESPEAK_NG, ENGINE_ID_PIPER, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry,
+    };
+    use gpui::{Entity, TestAppContext};
+    use tokio::sync::mpsc::UnboundedReceiver;
+
+    use super::*;
+    use crate::test_support::install_language;
+    use crate::test_support::{
+        ReadFault, SETTINGS_READ_FAILED, SettingWrite, TestBackend, error_toasts,
+        install_presentation, runtime, spawn_speak_queue, spawn_speak_queue_with_registry,
+        test_backend, writes_to,
+    };
+    use crate::voice_test_text::VOICE_TEST_TEXT_MAX_CHARS;
+
+    const ESPEAK: usize = 0;
+    const PIPER: usize = 1;
+    const STORED_PIPER: EngineParams = EngineParams {
+        pitch_semitones: 4.0,
+        rate_multiplier: 1.5,
+        gain: 0.5,
+    };
+    const STORED_ESPEAK: EngineParams = EngineParams {
+        pitch_semitones: -6.0,
+        rate_multiplier: 0.75,
+        gain: 0.25,
+    };
+
+    struct NeverCreated(&'static str);
+
+    impl TtsEngineFactory for NeverCreated {
+        fn engine_id(&self) -> EngineId {
+            EngineId(self.0.to_owned())
+        }
+
+        fn class(&self) -> forge_tts_core::EngineClass {
+            forge_tts_core::EngineClass::Local
+        }
+
+        fn create(&self) -> Result<Box<dyn TtsEngine>, TtsError> {
+            Err(TtsError::AuthFailed {
+                reason: "the engines pane never builds an engine".to_owned(),
+            })
+        }
+    }
+
+    fn engines_registry() -> TtsRegistry {
+        let mut registry = TtsRegistry::new();
+        for id in [ENGINE_ID_PIPER, ENGINE_ID_ESPEAK_NG] {
+            registry.register(Arc::new(NeverCreated(id)));
+        }
+        registry
+    }
+
+    fn params_key(engine_id: &str) -> String {
+        TTS_ENGINE_PARAMS.member_key(engine_id).unwrap()
+    }
+
+    fn undecodable(key: &str) -> String {
+        crate::test_support::shown_in_english(StorageError::UndecodableSetting {
+            key: key.to_owned(),
+        })
+    }
+
+    fn unreachable() -> String {
+        crate::test_support::shown_in_english(StorageError::Connection {
+            reason: SETTINGS_READ_FAILED.to_owned(),
+        })
+    }
+
+    struct EnginesRig {
+        rt: tokio::runtime::Runtime,
+        backend: Arc<TestBackend>,
+        writes: RefCell<UnboundedReceiver<SettingWrite>>,
+    }
+
+    impl EnginesRig {
+        fn new(cx: &mut TestAppContext) -> Self {
+            install_language(Language::En);
+            install_presentation(cx);
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let rt = crate::test_support::paused_runtime();
+            let (backend, writes) = test_backend();
+            backend.seed_raw_family(
+                &TTS_ENGINE_PARAMS,
+                ENGINE_ID_PIPER,
+                &serde_json::to_string(&STORED_PIPER).unwrap(),
+            );
+            backend.seed_raw_family(
+                &TTS_ENGINE_PARAMS,
+                ENGINE_ID_ESPEAK_NG,
+                &serde_json::to_string(&STORED_ESPEAK).unwrap(),
+            );
+            Self {
+                rt,
+                backend,
+                writes: RefCell::new(writes),
+            }
+        }
+
+        fn open(
+            &self,
+            speak: Option<SpeakQueueHandle>,
+            cx: &mut TestAppContext,
+        ) -> Entity<TtsEnginesView> {
+            let speak = speak.or_else(|| {
+                let _runtime = self.rt.enter();
+                Some(spawn_speak_queue_with_registry(engines_registry()))
+            });
+            let credentials = self.backend.credentials_repo();
+            let settings = self.backend.settings_repo();
+            let handle = self.rt.handle().clone();
+            let view = cx.update(|cx| {
+                cx.new(|cx| {
+                    TtsEnginesView::new(
+                        CloudGateways::new(),
+                        credentials,
+                        settings,
+                        speak,
+                        handle,
+                        cx,
+                    )
+                })
+            });
+            self.settle(cx);
+            view
+        }
+
+        fn settle(&self, cx: &mut TestAppContext) {
+            crate::test_support::settle_paused_runtime_work(cx, &self.rt);
+        }
+
+        fn past_the_save_debounce(&self, cx: &mut TestAppContext) {
+            self.settle(cx);
+            self.rt
+                .block_on(tokio::time::advance(SLIDER_PERSIST_DEBOUNCE * 2));
+            self.settle(cx);
+        }
+
+        fn writes_to(&self, key: &str) -> Vec<String> {
+            writes_to(&mut self.writes.borrow_mut(), key)
+        }
+
+        fn written_params(&self, engine_id: &str) -> Vec<EngineParams> {
+            self.writes_to(&params_key(engine_id))
+                .iter()
+                .map(|raw| serde_json::from_str(raw).unwrap())
+                .collect()
+        }
+
+        fn written_disabled_and_params(&self, engine_id: &str) -> (Vec<String>, Vec<EngineParams>) {
+            let key = params_key(engine_id);
+            let mut disabled = Vec::new();
+            let mut params = Vec::new();
+            while let Ok((written, value)) = self.writes.borrow_mut().try_recv() {
+                if written == TTS_DISABLED_ENGINES.name() {
+                    disabled.push(value);
+                } else if written == key {
+                    params.push(serde_json::from_str(&value).unwrap());
+                }
+            }
+            (disabled, params)
+        }
+    }
+
+    type Edit = fn(&mut TtsEnginesView, &mut Context<TtsEnginesView>);
+
+    fn slider_edits() -> [(&'static str, Edit); 3] {
+        [
+            ("drag pitch", |v, cx| v.set_pitch(3.0, cx)),
+            ("drag speed", |v, cx| v.set_speed(1.25, cx)),
+            ("drag volume", |v, cx| v.set_engine_volume(0.75, cx)),
+        ]
+    }
+
+    fn select(
+        view: &Entity<TtsEnginesView>,
+        index: usize,
+        rig: &EnginesRig,
+        cx: &mut TestAppContext,
+    ) {
+        view.update(cx, |v, cx| v.select_engine(index, cx));
+        rig.settle(cx);
+    }
+
+    fn shown_params(
+        view: &Entity<TtsEnginesView>,
+        cx: &mut TestAppContext,
+    ) -> Option<EngineParams> {
+        view.read_with(cx, |v, _| v.params.loaded().copied())
+    }
+
+    fn shown_disabled(
+        view: &Entity<TtsEnginesView>,
+        cx: &mut TestAppContext,
+    ) -> Option<Vec<String>> {
+        view.read_with(cx, |v, _| {
+            v.disabled.loaded().map(|set| {
+                let mut ids: Vec<String> = set.iter().cloned().collect();
+                ids.sort();
+                ids
+            })
+        })
+    }
+
+    enum Fault {
+        Unreachable,
+        Undecodable,
+        Pending,
+    }
+
+    enum FaultTarget {
+        DisabledEngines,
+        Params(&'static str),
+    }
+
+    fn apply_fault(rig: &EnginesRig, target: &FaultTarget, fault: &Fault) -> Option<String> {
+        let key = &match target {
+            FaultTarget::DisabledEngines => TTS_DISABLED_ENGINES.name().to_owned(),
+            FaultTarget::Params(engine_id) => params_key(engine_id),
+        };
+        match fault {
+            Fault::Unreachable => {
+                rig.backend.fault_reads(key, ReadFault::Fails);
+                Some(unreachable())
+            }
+            Fault::Undecodable => {
+                match target {
+                    FaultTarget::DisabledEngines => {
+                        rig.backend.seed_raw(&TTS_DISABLED_ENGINES, "not json")
+                    }
+                    FaultTarget::Params(engine_id) => {
+                        rig.backend
+                            .seed_raw_family(&TTS_ENGINE_PARAMS, engine_id, "not json")
+                    }
+                }
+                Some(undecodable(key))
+            }
+            Fault::Pending => {
+                rig.backend
+                    .fault_reads(key, ReadFault::Held(Arc::new(tokio::sync::Notify::new())));
+                None
+            }
+        }
+    }
+
+    #[test]
+    fn the_roster_shows_each_shipped_engine_under_the_class_its_factory_declares() {
+        let gateways = forge_tts_cloud::CloudGateways::new();
+        let factories: [Arc<dyn TtsEngineFactory>; 8] = [
+            Arc::new(forge_tts_piper::PiperEngineFactory {
+                piper_binary: "piper".into(),
+                voices_dir: "voices".into(),
+                timeout: std::time::Duration::from_secs(1),
+            }),
+            Arc::new(forge_tts_espeak::EspeakEngineFactory::default()),
+            Arc::new(forge_tts_sapi::SapiEngineFactory),
+            Arc::new(forge_tts_avspeech::AvSpeechEngineFactory),
+            Arc::new(forge_tts_cloud::azure::AzureEngineFactory::new(
+                forge_tts_cloud::credentials::AzureCredentials {
+                    api_key: Secret::new("key"),
+                    region: "westeurope".into(),
+                    base_url: None,
+                },
+                &gateways,
+            )),
+            Arc::new(forge_tts_cloud::elevenlabs::ElevenLabsEngineFactory::new(
+                forge_tts_cloud::credentials::ElevenLabsCredentials {
+                    api_key: Secret::new("key"),
+                    base_url: None,
+                },
+                &gateways,
+            )),
+            Arc::new(forge_tts_cloud::openai::OpenAiEngineFactory::new(
+                forge_tts_cloud::credentials::OpenAiCredentials {
+                    api_key: Secret::new("key"),
+                    base_url: None,
+                },
+                &gateways,
+            )),
+            Arc::new(forge_tts_cloud::polly::PollyEngineFactory::new(
+                forge_tts_cloud::credentials::PollyCredentials {
+                    access_key_id: Secret::new("id"),
+                    secret_access_key: Secret::new("secret"),
+                    region: "eu-west-1".into(),
+                    base_url: None,
+                },
+                &gateways,
+            )),
+        ];
+        let mut registry = TtsRegistry::new();
+        for factory in factories {
+            registry.register(factory);
+        }
+        let rt = runtime();
+        let speak = {
+            let _runtime = rt.enter();
+            spawn_speak_queue_with_registry(registry)
+        };
+
+        let roster: Vec<(String, String, EngineClass)> = load_engine_roster(Some(&speak))
+            .into_iter()
+            .map(|engine| (engine.id, engine.name, engine.class))
+            .collect();
+
+        let expected = [
+            ("azure", "Azure Speech", EngineClass::Cloud),
+            ("elevenlabs", "ElevenLabs", EngineClass::Cloud),
+            ("espeak-ng", "eSpeak-NG", EngineClass::Local),
+            ("nsspeech", "Apple AVSpeech", EngineClass::System),
+            ("openai", "OpenAI TTS", EngineClass::Cloud),
+            ("piper", "Piper", EngineClass::Local),
+            ("polly", "Amazon Polly", EngineClass::Cloud),
+            ("sapi", "Microsoft SAPI 5", EngineClass::System),
+        ]
+        .map(|(id, name, class)| (id.to_owned(), name.to_owned(), class));
+        assert_eq!(roster, expected);
+    }
+
+    #[gpui::test]
+    fn no_engine_toggle_writes_until_the_disabled_engines_load(cx: &mut TestAppContext) {
+        for fault in [Fault::Unreachable, Fault::Undecodable, Fault::Pending] {
+            let rig = EnginesRig::new(cx);
+            let reason = apply_fault(&rig, &FaultTarget::DisabledEngines, &fault);
+            let view = rig.open(None, cx);
+
+            view.update(cx, |v, cx| v.toggle_engine(ENGINE_ID_PIPER.to_owned(), cx));
+            rig.settle(cx);
+
+            let failure = view.read_with(cx, |v, _| v.disabled.failure());
+            assert_eq!(
+                (rig.writes_to(TTS_DISABLED_ENGINES.name()), failure),
+                (Vec::<String>::new(), reason.clone()),
+                "{reason:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn no_slider_drag_writes_until_the_selected_engine_params_load(cx: &mut TestAppContext) {
+        let target = FaultTarget::Params(ENGINE_ID_PIPER);
+        for fault in [Fault::Unreachable, Fault::Undecodable, Fault::Pending] {
+            for (case, edit) in slider_edits() {
+                let rig = EnginesRig::new(cx);
+                let _runtime = rig.rt.enter();
+                let reason = apply_fault(&rig, &target, &fault);
+                let view = rig.open(None, cx);
+                select(&view, PIPER, &rig, cx);
+
+                view.update(cx, edit);
+                rig.past_the_save_debounce(cx);
+
+                let failure = view.read_with(cx, |v, _| v.params.failure());
+                assert_eq!(
+                    (rig.written_params(ENGINE_ID_PIPER), failure),
+                    (Vec::new(), reason.clone()),
+                    "{reason:?}: {case}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn retrying_failed_loads_lets_a_toggle_and_a_slider_drag_persist(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let _runtime = rig.rt.enter();
+        let key = params_key(ENGINE_ID_PIPER);
+        rig.backend
+            .fault_reads(TTS_DISABLED_ENGINES.name(), ReadFault::Fails);
+        rig.backend.fault_reads(&key, ReadFault::Fails);
+        let view = rig.open(None, cx);
+        select(&view, PIPER, &rig, cx);
+        rig.backend.heal_reads(TTS_DISABLED_ENGINES.name());
+        rig.backend.heal_reads(&key);
+
+        view.update(cx, |v, cx| {
+            v.load_disabled(cx);
+            v.retry_params(cx);
+        });
+        rig.settle(cx);
+        view.update(cx, |v, cx| {
+            v.toggle_engine(ENGINE_ID_PIPER.to_owned(), cx);
+            v.set_pitch(-2.0, cx);
+        });
+        rig.past_the_save_debounce(cx);
+
+        assert_eq!(
+            rig.written_disabled_and_params(ENGINE_ID_PIPER),
+            (
+                vec![serde_json::to_string(&[ENGINE_ID_PIPER]).unwrap()],
+                vec![EngineParams {
+                    pitch_semitones: -2.0,
+                    ..STORED_PIPER
+                }],
+            )
+        );
+    }
+
+    #[gpui::test]
+    fn a_params_load_landing_after_another_engine_was_selected_is_dropped(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let key = params_key(ENGINE_ID_PIPER);
+        rig.backend
+            .fault_reads(&key, ReadFault::Held(Arc::clone(&gate)));
+        let view = rig.open(None, cx);
+
+        select(&view, PIPER, &rig, cx);
+        select(&view, ESPEAK, &rig, cx);
+        rig.backend.heal_reads(&key);
+        gate.notify_one();
+        rig.settle(cx);
+
+        assert_eq!(shown_params(&view, cx), Some(STORED_ESPEAK));
+    }
+
+    #[gpui::test]
+    fn a_failed_params_write_toasts_and_reloads_the_stored_params(cx: &mut TestAppContext) {
+        for (case, edit) in slider_edits() {
+            let rig = EnginesRig::new(cx);
+            let _runtime = rig.rt.enter();
+            rig.backend.fail_writes(&params_key(ENGINE_ID_PIPER));
+            let view = rig.open(None, cx);
+            select(&view, PIPER, &rig, cx);
+
+            view.update(cx, edit);
+            rig.past_the_save_debounce(cx);
+
+            assert_eq!(
+                (cx.update(|cx| error_toasts(cx)), shown_params(&view, cx)),
+                (1, Some(STORED_PIPER)),
+                "{case}"
+            );
+        }
+    }
+
+    fn test_text(view: &Entity<TtsEnginesView>, cx: &mut TestAppContext) -> String {
+        view.read_with(cx, |v, cx| v.test_text.read(cx).content().to_owned())
+    }
+
+    fn stored_test_text(rig: &EnginesRig) -> Option<String> {
+        let settings = rig.backend.settings_repo();
+        rig.rt
+            .block_on(forge_storage::voice_test_text(settings.as_ref()))
+            .unwrap()
+    }
+
+    fn type_test_text(view: &Entity<TtsEnginesView>, text: &str, cx: &mut TestAppContext) {
+        view.update(cx, |v, cx| {
+            v.test_text.update(cx, |input, cx| {
+                input.clear(cx);
+                input.insert_at_caret(text, cx);
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn the_test_text_shows_the_default_until_one_is_stored(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        assert_eq!(
+            test_text(&rig.open(None, cx), cx),
+            default_voice_test_text()
+        );
+
+        rig.backend
+            .seed_raw(&TTS_VOICE_TEST_TEXT, "Стара збережена фраза.");
+
+        assert_eq!(test_text(&rig.open(None, cx), cx), "Стара збережена фраза.");
+    }
+
+    #[gpui::test]
+    fn an_edit_is_stored_once_after_the_debounce_and_a_cleared_box_forgets_it(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = EnginesRig::new(cx);
+        let _runtime = rig.rt.enter();
+        let view = rig.open(None, cx);
+
+        type_test_text(&view, "Пер", cx);
+        type_test_text(&view, "Перша фраза.", cx);
+        rig.past_the_save_debounce(cx);
+
+        assert_eq!(
+            rig.writes_to(TTS_VOICE_TEST_TEXT.name()),
+            vec!["Перша фраза."]
+        );
+        assert_eq!(stored_test_text(&rig).as_deref(), Some("Перша фраза."));
+
+        type_test_text(&view, "   ", cx);
+        rig.past_the_save_debounce(cx);
+
+        assert_eq!(stored_test_text(&rig), None);
+    }
+
+    #[gpui::test]
+    fn a_failed_test_text_write_toasts_and_keeps_the_typed_text(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let _runtime = rig.rt.enter();
+        rig.backend.fail_writes(TTS_VOICE_TEST_TEXT.name());
+        let view = rig.open(None, cx);
+
+        type_test_text(&view, "Не збережеться.", cx);
+        rig.past_the_save_debounce(cx);
+
+        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        assert_eq!(test_text(&view, cx), "Не збережеться.");
+    }
+
+    #[gpui::test]
+    fn no_test_text_edit_writes_until_the_stored_text_loads(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let _runtime = rig.rt.enter();
+        rig.backend
+            .fault_reads(TTS_VOICE_TEST_TEXT.name(), ReadFault::Fails);
+        let view = rig.open(None, cx);
+
+        type_test_text(&view, "Затре збережене.", cx);
+        rig.past_the_save_debounce(cx);
+
+        let failure = view.read_with(cx, |v, _| v.test_text_load.failure());
+        assert_eq!(
+            (rig.writes_to(TTS_VOICE_TEST_TEXT.name()), failure),
+            (Vec::<String>::new(), Some(unreachable()))
+        );
+    }
+
+    #[gpui::test]
+    fn a_voice_preview_sends_the_box_text_bounded_by_the_limit(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let _runtime = rig.rt.enter();
+        let (speak, mut events, _aliases) = spawn_speak_queue(Vec::new());
+        let view = rig.open(Some(speak), cx);
+        let at_limit = "є".repeat(VOICE_TEST_TEXT_MAX_CHARS);
+
+        type_test_text(&view, &format!("{at_limit}є"), cx);
+        view.update(cx, |v, cx| {
+            v.preview_voice(ENGINE_ID_PIPER.to_owned(), "any-voice".to_owned(), cx);
+        });
+        rig.settle(cx);
+
+        let enqueued = rig.rt.block_on(async {
+            loop {
+                if let forge_speak_queue::SpeakEvent::Enqueued { text, .. } =
+                    events.recv().await.unwrap()
+                {
+                    return text;
+                }
+            }
+        });
+        assert_eq!(enqueued, at_limit);
+    }
+
+    #[gpui::test]
+    fn a_failed_disabled_write_toasts_reloads_and_resyncs_the_live_queue(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let speak = {
+            let _runtime = rig.rt.enter();
+            spawn_speak_queue_with_registry(engines_registry())
+        };
+        rig.backend.fail_writes(TTS_DISABLED_ENGINES.name());
+        let view = rig.open(Some(speak.clone()), cx);
+
+        view.update(cx, |v, cx| v.toggle_engine(ENGINE_ID_PIPER.to_owned(), cx));
+        rig.settle(cx);
+        rig.settle(cx);
+
+        assert_eq!(
+            (
+                cx.update(|cx| error_toasts(cx)),
+                shown_disabled(&view, cx),
+                speak.disabled_engines().is_empty(),
+            ),
+            (1, Some(Vec::new()), true)
+        );
+    }
+
+    struct GatedListing {
+        gate: Arc<tokio::sync::Semaphore>,
+        listings: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl TtsEngine for GatedListing {
+        fn engine_id(&self) -> &EngineId {
+            static ID: std::sync::LazyLock<EngineId> =
+                std::sync::LazyLock::new(|| EngineId(ENGINE_ID_PIPER.to_owned()));
+            &ID
+        }
+
+        async fn list_voices(&self) -> Result<Vec<forge_speech_types::TtsVoice>, TtsError> {
+            let call = self
+                .listings
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if call > 0 {
+                drop(self.gate.acquire().await.unwrap());
+            }
+            Ok(Vec::new())
+        }
+
+        async fn synthesize(
+            &self,
+            _request: forge_tts_core::SynthesisRequest,
+        ) -> Result<forge_speech_types::PcmBuffer, TtsError> {
+            Err(TtsError::AuthFailed {
+                reason: "the engines pane never synthesizes".to_owned(),
+            })
+        }
+    }
+
+    struct GatedListingFactory {
+        gate: Arc<tokio::sync::Semaphore>,
+        listings: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl TtsEngineFactory for GatedListingFactory {
+        fn engine_id(&self) -> EngineId {
+            EngineId(ENGINE_ID_PIPER.to_owned())
+        }
+
+        fn class(&self) -> forge_tts_core::EngineClass {
+            forge_tts_core::EngineClass::Local
+        }
+
+        fn create(&self) -> Result<Box<dyn TtsEngine>, TtsError> {
+            Ok(Box::new(GatedListing {
+                gate: Arc::clone(&self.gate),
+                listings: Arc::clone(&self.listings),
+            }))
+        }
+    }
+
+    struct GatedRefresh {
+        view: Entity<TtsEnginesView>,
+        gate: Arc<tokio::sync::Semaphore>,
+        listings: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    fn open_with_gated_refresh(rig: &EnginesRig, cx: &mut TestAppContext) -> GatedRefresh {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let listings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut registry = TtsRegistry::new();
+        registry.register(Arc::new(GatedListingFactory {
+            gate: Arc::clone(&gate),
+            listings: Arc::clone(&listings),
+        }));
+        let speak = {
+            let _runtime = rig.rt.enter();
+            spawn_speak_queue_with_registry(registry)
+        };
+        let view = rig.open(Some(speak), cx);
+        let gated = GatedRefresh {
+            view,
+            gate,
+            listings,
+        };
+        gated.settle_until_listings_begun(1, rig, cx);
+        gated
+    }
+
+    impl GatedRefresh {
+        fn listings_begun(&self) -> usize {
+            self.listings.load(std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn settle_until_listings_begun(
+            &self,
+            begun: usize,
+            rig: &EnginesRig,
+            cx: &mut TestAppContext,
+        ) {
+            crate::test_support::settle_until(cx, &rig.rt, |_| self.listings_begun() >= begun);
+        }
+
+        fn settle_until_idle(&self, rig: &EnginesRig, cx: &mut TestAppContext) {
+            crate::test_support::settle_until(cx, &rig.rt, |cx| !refreshing(&self.view, cx));
+        }
+    }
+
+    fn refreshing(view: &Entity<TtsEnginesView>, cx: &mut TestAppContext) -> bool {
+        view.read_with(cx, |v, _| v.refreshing_voices)
+    }
+
+    #[gpui::test]
+    fn refresh_voices_stays_busy_until_every_engine_has_answered(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let gated = open_with_gated_refresh(&rig, cx);
+
+        gated.view.update(cx, |v, cx| v.refresh_voices(cx));
+        gated.settle_until_listings_begun(2, &rig, cx);
+        rig.settle(cx);
+        let while_listing = refreshing(&gated.view, cx);
+        gated.gate.add_permits(1);
+        gated.settle_until_idle(&rig, cx);
+
+        assert!(while_listing);
+    }
+
+    #[gpui::test]
+    fn a_second_refresh_click_while_busy_starts_no_second_listing(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let gated = open_with_gated_refresh(&rig, cx);
+
+        gated.view.update(cx, |v, cx| v.refresh_voices(cx));
+        gated.settle_until_listings_begun(2, &rig, cx);
+        gated.view.update(cx, |v, cx| v.refresh_voices(cx));
+        rig.settle(cx);
+        gated.gate.add_permits(2);
+        gated.settle_until_idle(&rig, cx);
+
+        assert_eq!(
+            gated.listings_begun(),
+            2,
+            "startup listing plus exactly one refresh"
+        );
+    }
+
+    #[gpui::test]
+    fn refresh_voices_without_a_speak_queue_toasts_and_is_not_busy(cx: &mut TestAppContext) {
+        let rig = EnginesRig::new(cx);
+        let credentials = rig.backend.credentials_repo();
+        let settings = rig.backend.settings_repo();
+        let handle = rig.rt.handle().clone();
+        let view = cx.update(|cx| {
+            cx.new(|cx| {
+                TtsEnginesView::new(
+                    CloudGateways::new(),
+                    credentials,
+                    settings,
+                    None,
+                    handle,
+                    cx,
+                )
+            })
+        });
+        rig.settle(cx);
+        let toasts_before = cx.update(|cx| error_toasts(cx));
+
+        view.update(cx, |v, cx| v.refresh_voices(cx));
+        rig.settle(cx);
+
+        assert_eq!(
+            (
+                cx.update(|cx| error_toasts(cx)) - toasts_before,
+                refreshing(&view, cx)
+            ),
+            (1, false)
+        );
+    }
+}

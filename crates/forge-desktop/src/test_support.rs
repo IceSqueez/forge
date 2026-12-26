@@ -15,18 +15,17 @@ use forge_storage::DataProvider;
 use forge_types::{ActionId, EventId, PlatformId, TriggerConfig};
 
 pub(crate) use actions_screen::{ActionsRepos, actions_deps, actions_screen};
+pub(crate) use forge_audio_screens::test_support::alias_shape;
 pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
 pub(crate) use forge_bus::NullEventLogRepo;
 pub(crate) use forge_host::test_support::{
-    LiveAliases, NeutralOverlaySamples, NoOverlayPages, ReadFault, RecordingSink,
-    SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED, SettingWrite, StubActions, StubHistory,
-    StubOverlays, TestBackend, alive_tasks, default_twitch_bot, every_registry_entry,
-    held_queue_scheduler, idle_supervisor, live_alias, overlay_definition, overlay_named,
-    paused_runtime, pump, pump_until, runtime, sandboxed_provider, spawn_speak_queue,
-    spawn_speak_queue_listing, spawn_speak_queue_never_listing, spawn_speak_queue_with_registry,
-    stopped_handle, stub_action_engine, stub_catalog, test_backend,
-    test_backend_with_actions_and_triggers, test_backend_with_media, wait_until_worker_drains_to,
-    within_hang_guard, worker_runtime, writes_to, yield_until,
+    NeutralOverlaySamples, NoOverlayPages, ReadFault, RecordingSink, SETTINGS_READ_FAILED,
+    SETTINGS_WRITE_FAILED, SettingWrite, StubActions, StubHistory, StubOverlays, TestBackend,
+    alive_tasks, default_twitch_bot, every_registry_entry, held_queue_scheduler, idle_supervisor,
+    overlay_definition, overlay_named, paused_runtime, pump, pump_until, runtime,
+    sandboxed_provider, spawn_speak_queue, stopped_handle, stub_action_engine, stub_catalog,
+    test_backend, test_backend_with_actions_and_triggers, test_backend_with_media,
+    wait_until_worker_drains_to, within_hang_guard, worker_runtime, writes_to,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
 pub(crate) use forge_integration_presence::test_support::{
@@ -492,31 +491,6 @@ pub(crate) fn click_until(
         y += area.step_y;
     }
     false
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct AliasShape {
-    pub(crate) id: String,
-    pub(crate) viewer_id: String,
-    pub(crate) viewer_name: String,
-    pub(crate) engine_id: String,
-    pub(crate) voice_id: String,
-    pub(crate) pitch_semitones: Option<f32>,
-    pub(crate) rate_multiplier: Option<f32>,
-    pub(crate) state: forge_speech_types::AliasState,
-}
-
-pub(crate) fn alias_shape(alias: &forge_speech_types::VoiceAlias) -> AliasShape {
-    AliasShape {
-        id: alias.id.as_str().to_owned(),
-        viewer_id: alias.alias_key.clone(),
-        viewer_name: alias.viewer_name.clone(),
-        engine_id: alias.engine_id.0.clone(),
-        voice_id: alias.voice_id.0.clone(),
-        pitch_semitones: alias.pitch_semitones,
-        rate_multiplier: alias.rate_multiplier,
-        state: alias.state.clone(),
-    }
 }
 
 #[gpui::test]

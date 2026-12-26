@@ -434,6 +434,126 @@ mod tests {
         );
     }
 
+    struct RecordingSpeaker(std::sync::Mutex<Vec<(String, Option<String>)>>);
+
+    #[async_trait::async_trait]
+    impl SpeakRequester for RecordingSpeaker {
+        async fn speak(
+            &self,
+            text: String,
+            voice: Option<String>,
+        ) -> Result<(), forge_script::ScriptError> {
+            self.0.lock().unwrap().push((text, voice));
+            Ok(())
+        }
+
+        async fn skip(&self) {}
+
+        async fn clear(&self) {}
+    }
+
+    struct DonationReader;
+
+    impl LatestValueReader for DonationReader {
+        fn latest(
+            &self,
+            slot: &str,
+            _: forge_types::LatestScope<'_>,
+        ) -> Option<forge_types::LatestValue> {
+            (slot == forge_types::LATEST_DONATION_SLOT).then(|| {
+                forge_types::LatestValue::new(
+                    "donatello",
+                    OffsetDateTime::UNIX_EPOCH,
+                    std::collections::BTreeMap::from([(
+                        forge_types::latest_fields::USER_NAME.to_owned(),
+                        forge_types::Variant::String("ice".to_owned()),
+                    )]),
+                )
+            })
+        }
+    }
+
+    struct TwitchDisabled;
+
+    impl IntegrationAvailability for TwitchDisabled {
+        fn is_disabled(&self, integration: &forge_types::IntegrationId) -> bool {
+            integration.as_str() == "twitch"
+        }
+    }
+
+    async fn run_outside_any_run(
+        catalog: &ScriptCatalog,
+        body: &str,
+    ) -> Result<forge_script::RunResult, forge_script::ScriptError> {
+        let dp = make_dp().await;
+        let host = catalog.host_outside_any_run(
+            OutsideRunParts {
+                globals: dp.globals_repo(),
+                settings: dp.settings_repo(),
+                publisher: Arc::new(forge_events::test_support::NullPublisher),
+                integrations: Arc::new(TwitchDisabled),
+            },
+            ArgStack::new(),
+        );
+        forge_script::run_inline(
+            body.to_owned(),
+            ScriptContract::default(),
+            ArgStack::new(),
+            host,
+            ScriptId::new(),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_run_outside_any_action_speaks_through_the_catalog_speaker() {
+        let speaker = Arc::new(RecordingSpeaker(std::sync::Mutex::default()));
+        let catalog = ScriptCatalog::new(ScriptApiDeps {
+            speak_requester: Some(Arc::clone(&speaker) as Arc<dyn SpeakRequester>),
+            ..ScriptApiDeps::default()
+        });
+
+        let run = run_outside_any_run(&catalog, r#"forge::tts::speak_as("alto", "hello")"#).await;
+
+        assert!(run.is_ok(), "{run:?}");
+        assert_eq!(
+            *speaker.0.lock().unwrap(),
+            [("hello".to_owned(), Some("alto".to_owned()))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_outside_any_action_reads_latest_values_from_the_catalog_reader() {
+        let catalog = ScriptCatalog::new(ScriptApiDeps {
+            latest_values: Some(Arc::new(DonationReader)),
+            ..ScriptApiDeps::default()
+        });
+
+        let run = run_outside_any_run(&catalog, r#"forge::latest::get("donation").user_name"#)
+            .await
+            .unwrap();
+
+        assert_eq!(run.output_display.as_deref(), Some("ice"));
+    }
+
+    #[tokio::test]
+    async fn a_run_outside_any_action_refuses_a_send_to_a_disabled_integration() {
+        let catalog = ScriptCatalog::new(ScriptApiDeps::default());
+
+        let run = run_outside_any_run(&catalog, r#"forge::chat::send("twitch", "hello")"#).await;
+
+        match run {
+            Err(forge_script::ScriptError::Runtime { reason, .. }) => assert!(
+                reason.contains(&format!(
+                    "{} (integration=twitch)",
+                    forge_types::INTEGRATION_DISABLED
+                )),
+                "{reason}"
+            ),
+            other => panic!("expected the disabled integration to refuse the send, got {other:?}"),
+        }
+    }
+
     #[tokio::test]
     async fn reload_of_a_disabled_script_takes_it_out_of_reach() {
         let registry = ScriptCatalog::new(crate::ScriptApiDeps::default());

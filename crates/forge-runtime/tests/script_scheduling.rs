@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_bus::{EventBus, NullEventLogRepo};
-use forge_engine::ScriptCatalog;
 use forge_engine::{CatchUpSettle, EngineError, ScheduledRunsHandle, SchedulingContext};
 use forge_engine::{MAX_SCHEDULE_DELAY, MIN_LATE_TOLERANCE};
+use forge_engine::{OutsideRunParts, ScriptCatalog};
 use forge_registry::{RunContext, SubActionRegistry};
 use forge_runtime::{FrozenRuntime, RuntimeWiringParts};
 use forge_script::{
@@ -473,6 +473,50 @@ async fn a_run_scheduled_outside_any_run_has_no_origin_and_inherits_only_when_as
             "inherit_args {inherit_args}"
         );
     }
+}
+
+struct NothingDisabled;
+
+impl forge_types::IntegrationAvailability for NothingDisabled {
+    fn is_disabled(&self, _: &forge_types::IntegrationId) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn a_script_run_outside_any_action_schedules_with_the_arguments_it_was_given() {
+    let harness = Harness::new().await;
+    let greet = harness.action_named("Greet").await;
+    let args = ArgStack::new().set("user".to_owned(), text("ice"));
+    let host = harness.scripts.host_outside_any_run(
+        OutsideRunParts {
+            globals: harness.backend.globals_repo(),
+            settings: harness.backend.settings_repo(),
+            publisher: Arc::new(NullPublisher),
+            integrations: Arc::new(NothingDisabled),
+        },
+        args.clone(),
+    );
+
+    let run = forge_script::run_inline(
+        r#"forge::schedule::after("Greet", 3600);"#.to_owned(),
+        forge_types::ScriptContract::default(),
+        args,
+        host,
+        forge_types::ScriptId::new(),
+    )
+    .await;
+
+    assert!(run.is_ok(), "{run:?}");
+    let spec = harness.pending().await.remove(0).spec;
+    assert_eq!(
+        (spec.target_action_id, spec.args, spec.trigger_event_id),
+        (
+            greet,
+            BTreeMap::from([("user".to_owned(), text("ice"))]),
+            None
+        )
+    );
 }
 
 #[tokio::test]

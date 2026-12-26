@@ -243,6 +243,25 @@ fn a_schedule_for_a_vanished_action_names_the_action() {
 }
 
 #[test]
+fn a_script_that_does_not_compile_reads_as_a_rejected_script_with_its_detail() {
+    install_language(Language::En);
+    let error = EngineError::ScriptCompile("missing brace".to_owned());
+    let cause = error.to_string();
+
+    let failure = engine_failure(error);
+
+    let text = plain(&failure);
+    assert_eq!(
+        (
+            text.starts_with("The script could not be used."),
+            text.contains("missing brace"),
+            failure.to_string()
+        ),
+        (true, true, cause)
+    );
+}
+
+#[test]
 fn a_borrowed_overlay_error_reads_as_a_rejected_value() {
     install_language(Language::En);
     let error = OverlayError::OutOfRange {

@@ -3,8 +3,6 @@
     clippy::expect_used,
     reason = "test fixtures assert directly"
 )]
-mod common;
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -13,7 +11,7 @@ use forge_speech_types::{AssignmentStrategy, EngineId, PcmBuffer, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use tokio::sync::Notify;
 
-use common::{HANG_GUARD, make_deps, recording_sink, request, voice, wait_for};
+use crate::common::{HANG_GUARD, make_deps, recording_sink, request, voice, wait_for};
 
 struct DropSignal(Arc<Notify>);
 

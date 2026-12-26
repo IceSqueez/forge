@@ -1,11 +1,9 @@
-mod common;
-
 use std::sync::Arc;
 
 use forge_speak_queue::{QueueConfig, SpeakCommand, SpeakEvent};
 use forge_speech_types::AssignmentStrategy;
 
-use common::{
+use crate::common::{
     make_deps, recording_sink, request_with_overrides, standard_registry, wait_for,
     wait_for_resolved_voice,
 };

@@ -1,6 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -18,7 +16,7 @@ use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use tokio::sync::Notify;
 
-use common::{
+use crate::common::{
     drain_once_settled_on_paused_clock, make_deps, next_event, next_matching, recording_sink,
     request, standard_registry, voice, wait_for,
 };

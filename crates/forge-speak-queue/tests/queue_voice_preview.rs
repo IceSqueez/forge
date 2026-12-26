@@ -1,6 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
-
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -13,7 +11,7 @@ use forge_speech_types::{AssignmentStrategy, EngineId, PcmBuffer, TtsVoice, Voic
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use forge_tts_pipeline::{BlocklistMode, PipelineConfig};
 
-use common::{
+use crate::common::{
     alias, make_deps, neutral_pipeline, next_event, next_matching, outcome_of, request, voice,
 };
 

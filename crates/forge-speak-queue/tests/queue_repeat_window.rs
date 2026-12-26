@@ -3,8 +3,6 @@
     clippy::unwrap_used,
     reason = "test fixtures assert directly"
 )]
-mod common;
-
 use std::num::NonZeroUsize;
 
 use forge_speak_queue::{
@@ -12,7 +10,9 @@ use forge_speak_queue::{
 };
 use forge_speech_types::AssignmentStrategy;
 
-use common::{make_deps, neutral_pipeline, outcome_of, recording_sink, request, standard_registry};
+use crate::common::{
+    make_deps, neutral_pipeline, outcome_of, recording_sink, request, standard_registry,
+};
 
 fn window(size: usize) -> NonZeroUsize {
     NonZeroUsize::new(size).unwrap()

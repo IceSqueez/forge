@@ -3,8 +3,6 @@
     clippy::expect_used,
     reason = "test fixtures assert directly"
 )]
-mod common;
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,7 +16,9 @@ use forge_speech_types::{AssignmentStrategy, SynthesisDefaults};
 use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 
-use common::{HANG_GUARD, make_deps, outcome_of, recording_sink, request_with_overrides, voice};
+use crate::common::{
+    HANG_GUARD, make_deps, outcome_of, recording_sink, request_with_overrides, voice,
+};
 
 struct GenerationEngine {
     id: EngineId,
@@ -308,7 +308,7 @@ async fn an_engine_disabled_at_boot_releases_its_probe_instance() {
     let (handle, mut stream) = start(deps);
 
     handle.send(SpeakCommand::Pause).await.unwrap();
-    common::wait_for(&mut stream, |e| matches!(e, SpeakEvent::Paused)).await;
+    crate::common::wait_for(&mut stream, |e| matches!(e, SpeakEvent::Paused)).await;
 
     assert!(
         released.upgrade().is_none(),

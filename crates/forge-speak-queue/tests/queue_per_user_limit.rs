@@ -1,9 +1,7 @@
-mod common;
-
 use forge_speak_queue::vocabulary::RejectReason;
 use forge_speak_queue::{QueueConfig, QueueDeps, SpeakCommand, SpeakEvent, SpeakEventStream};
 
-use common::{next_matching, recording_sink, request, standard_deps, wait_for};
+use crate::common::{next_matching, recording_sink, request, standard_deps, wait_for};
 
 fn silent_deps() -> QueueDeps {
     let (sink, _plays) = recording_sink();

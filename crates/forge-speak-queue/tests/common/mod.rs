@@ -1,4 +1,4 @@
-#![allow(dead_code, clippy::unwrap_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use forge_events::test_support::CapturingPublisher;
 use forge_events::test_support::NullPublisher;

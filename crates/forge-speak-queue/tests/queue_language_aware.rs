@@ -4,8 +4,6 @@
     clippy::panic,
     reason = "test fixtures assert directly"
 )]
-mod common;
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +17,7 @@ use forge_speech_types::{EngineId, TtsVoice, VoiceGender, VoiceId};
 use forge_tts_core::TtsRegistry;
 use forge_tts_pipeline::{OutputConfig, PipelineConfig};
 
-use common::{FakeFactory, make_deps, outcome_of, recording_bus, recording_sink, request};
+use crate::common::{FakeFactory, make_deps, outcome_of, recording_bus, recording_sink, request};
 use forge_events::test_support::CapturingPublisher;
 
 const ENGINE: &str = "poly";
@@ -46,9 +44,9 @@ fn config_with(language_aware_voice: bool) -> PipelineConfig {
     PipelineConfig {
         output: OutputConfig {
             language_aware_voice,
-            ..common::neutral_output()
+            ..crate::common::neutral_output()
         },
-        ..common::neutral_pipeline()
+        ..crate::common::neutral_pipeline()
     }
 }
 

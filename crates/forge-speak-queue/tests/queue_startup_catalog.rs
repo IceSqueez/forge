@@ -4,8 +4,6 @@
     clippy::panic,
     reason = "test fixtures assert directly"
 )]
-mod common;
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -21,7 +19,9 @@ use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use tokio::sync::Semaphore;
 
-use common::{alias, make_deps, recording_sink, request, request_with_overrides, voice, wait_for};
+use crate::common::{
+    alias, make_deps, recording_sink, request, request_with_overrides, voice, wait_for,
+};
 
 const QUIESCENCE: Duration = Duration::from_secs(10);
 const SLOW_CATALOG: Duration = Duration::from_secs(15);

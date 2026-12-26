@@ -1,10 +1,8 @@
-mod common;
-
 use forge_speak_queue::{
     Priority, QueueConfig, RequestId, SpeakCommand, SpeakEvent, SpeakEventStream, SpeakRequest,
 };
 
-use common::{
+use crate::common::{
     first_started_ids, recording_sink, request, request_with_priority, standard_deps, wait_for,
 };
 

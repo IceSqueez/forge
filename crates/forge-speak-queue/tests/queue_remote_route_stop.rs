@@ -1,5 +1,3 @@
-mod common;
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +11,7 @@ use forge_speech_types::AssignmentStrategy;
 use forge_types::RemoteClipId;
 use tokio::sync::{Notify, mpsc};
 
-use common::{make_deps, request, standard_registry, wait_for};
+use crate::common::{make_deps, request, standard_registry, wait_for};
 
 const DESTINATION: &str = "stage-audio";
 const COMMAND_WAIT: Duration = Duration::from_secs(30);

@@ -1,11 +1,9 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
-
 use std::collections::BTreeSet;
 
 use forge_speak_queue::{QueueConfig, SpeakCommand, SpeakEvent, SpeakQueueHandle};
 
-use common::{recording_sink, request, settle_on_paused_clock, standard_deps, wait_for};
+use crate::common::{recording_sink, request, settle_on_paused_clock, standard_deps, wait_for};
 use forge_speech_types::EngineId;
 use forge_speech_types::SynthesisDefaults;
 

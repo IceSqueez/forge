@@ -1,8 +1,8 @@
-mod common;
-
 use forge_speak_queue::{Priority, QueueConfig, RequestId, SpeakCommand, SpeakEvent};
 
-use common::{first_started_ids, recording_sink, request_with_priority, standard_deps, wait_for};
+use crate::common::{
+    first_started_ids, recording_sink, request_with_priority, standard_deps, wait_for,
+};
 
 #[tokio::test]
 async fn every_high_priority_item_plays_before_every_normal_item_in_fifo_order_per_tier() {

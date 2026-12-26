@@ -1,5 +1,3 @@
-mod common;
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -10,7 +8,7 @@ use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use tokio::sync::Notify;
 
-use common::{
+use crate::common::{
     assert_no_event_once_settled_on_paused_clock, make_deps, recording_sink, request, voice,
     wait_for,
 };

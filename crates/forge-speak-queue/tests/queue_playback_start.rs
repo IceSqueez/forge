@@ -5,8 +5,6 @@
     reason = "test fixtures assert directly"
 )]
 
-mod common;
-
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,7 +22,7 @@ use forge_speech_types::{AssignmentStrategy, PcmBuffer};
 use forge_types::RemoteClipId;
 use tokio::sync::{Notify, mpsc, oneshot};
 
-use common::{make_deps, request, standard_registry, wait_for};
+use crate::common::{make_deps, request, standard_registry, wait_for};
 
 const DESTINATION: &str = "stage-audio";
 const COMMAND_WAIT: Duration = Duration::from_secs(30);

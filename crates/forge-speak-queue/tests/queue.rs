@@ -1,10 +1,10 @@
-mod common;
-
 use forge_speak_queue::vocabulary::RejectReason;
 use forge_speak_queue::{QueueConfig, SpeakCommand, SpeakEvent};
 use forge_types::EventId;
 
-use common::{next_matching, recording_bus, recording_sink, request, standard_deps, wait_for};
+use crate::common::{
+    next_matching, recording_bus, recording_sink, request, standard_deps, wait_for,
+};
 
 #[tokio::test]
 async fn an_enqueued_request_plays_once_and_reports_finished() {

@@ -1,5 +1,3 @@
-mod common;
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -10,7 +8,7 @@ use forge_speech_types::{EngineId, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use forge_tts_pipeline::{OutputConfig, PipelineConfig};
 
-use common::{make_deps, next_event, recording_sink, request, voice};
+use crate::common::{make_deps, next_event, recording_sink, request, voice};
 
 const SAMPLE_RATE: u32 = 22_050;
 const CLIP_SECS: u32 = 5;
@@ -79,9 +77,9 @@ fn spawn_with_cap(
     deps.pipeline = forge_speak_queue::PipelineConfigHandle::new(PipelineConfig {
         output: OutputConfig {
             max_duration_secs,
-            ..common::neutral_output()
+            ..crate::common::neutral_output()
         },
-        ..common::neutral_pipeline()
+        ..crate::common::neutral_pipeline()
     });
 
     forge_speak_queue::spawn(QueueConfig::default(), deps)

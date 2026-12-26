@@ -3,8 +3,6 @@
     clippy::panic,
     reason = "test fixtures assert directly"
 )]
-mod common;
-
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -12,7 +10,7 @@ use forge_audio::{AudioError, AudioSink, ControlledPlayback, PlaybackControl};
 use forge_speak_queue::{QueueConfig, RequestId, SpeakCommand, SpeakEvent};
 use forge_speech_types::PcmBuffer;
 
-use common::{
+use crate::common::{
     assert_no_event_once_settled_on_paused_clock, outcome_of, recording_bus, request,
     standard_deps, wait_for,
 };

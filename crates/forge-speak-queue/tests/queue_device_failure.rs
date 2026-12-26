@@ -1,5 +1,3 @@
-mod common;
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -10,7 +8,7 @@ use forge_speak_queue::{QueueConfig, SpeakCommand, SpeakEvent, SpeakEventStream}
 use forge_speech_types::AssignmentStrategy;
 use forge_speech_types::PcmBuffer;
 
-use common::{make_deps, next_matching, request, standard_registry};
+use crate::common::{make_deps, next_matching, request, standard_registry};
 
 const DEVICE_REFUSAL: &str = "device 'hw:9,9' not found";
 

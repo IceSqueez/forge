@@ -1,5 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use forge_speech_types::{EngineId, PcmBuffer, TtsVoice};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use tokio::sync::Notify;
 
-use common::{
+use crate::common::{
     assert_no_event_once_settled_on_paused_clock, make_deps, next_matching, payload_of,
     recording_bus, recording_sink, request, voice, wait_for,
 };

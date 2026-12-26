@@ -1,6 +1,4 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
-
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -13,7 +11,7 @@ use forge_storage::{TtsPipelineSettings, UrlMode};
 use forge_tts_core::{SynthesisRequest, TtsEngine, TtsEngineFactory, TtsError, TtsRegistry};
 use forge_types::{MessageArg, MessageRef, VerbatimText};
 
-use common::{make_deps, recording_sink, request, request_with_overrides, wait_for};
+use crate::common::{make_deps, recording_sink, request, request_with_overrides, wait_for};
 
 const ENGINE: &str = "scripted";
 const VOICE: &str = "only-voice";

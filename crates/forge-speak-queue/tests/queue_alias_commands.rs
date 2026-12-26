@@ -1,11 +1,9 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
-mod common;
-
 use forge_speak_queue::{QueueConfig, SpeakCommand, SpeakRequest};
 use forge_speech_types::{AliasId, AssignmentStrategy};
 use forge_speech_types::{EngineId, VoiceId};
 
-use common::{
+use crate::common::{
     alias, make_deps, recording_sink, request, standard_registry, wait_for_resolved_voice,
 };
 

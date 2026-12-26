@@ -339,6 +339,7 @@ mod tests {
             message_id_invalid(),
             not_webhook_endpoint(),
             webhook_name_empty(),
+            webhook_name_taken("alerts"),
             body_encoding_failed("c"),
             file_name_unavailable("/tmp/x"),
             file_unreadable("/tmp/x", "c"),

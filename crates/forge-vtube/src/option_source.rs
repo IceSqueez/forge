@@ -31,7 +31,7 @@ fn listing_failure(error: &VTubeError) -> CollectionFailure {
     match error {
         VTubeError::NotConnected
         | VTubeError::NotStored
-        | VTubeError::Connect(_)
+        | VTubeError::Connect { .. }
         | VTubeError::ApiDisabled => CollectionFailure::NotConnected,
         VTubeError::TokenDenied | VTubeError::TokenTimeout | VTubeError::TokenRejected => {
             CollectionFailure::Unauthorized

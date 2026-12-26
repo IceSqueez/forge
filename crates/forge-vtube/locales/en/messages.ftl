@@ -8,6 +8,7 @@ msg-vtube-auth_failed = VTube Studio did not accept the sign-in.
 msg-vtube-subscribe_failed = VTube Studio did not accept the event subscription.
 msg-vtube-connection_lost = The connection to VTube Studio was lost.
 msg-vtube-unresponsive = VTube Studio stopped answering requests.
+msg-vtube-attempt_timed_out = VTube Studio did not finish connecting in time. Check that its API is on.
 msg-vtube-health_model = Model
 msg-vtube-health_expressions = Expressions
 msg-vtube-health_items = Items

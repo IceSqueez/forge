@@ -1,28 +1,9 @@
-use forge_types::{MessageRef, SubActionOutcome};
+use forge_types::SubActionOutcome;
 
 use crate::error::VTubeError;
-use crate::vocabulary::messages;
-
-pub(crate) fn message(error: &VTubeError) -> MessageRef {
-    match error {
-        VTubeError::Connect(detail) => messages::connect_failed_with(detail),
-        VTubeError::ApiDisabled => messages::api_disabled(),
-        VTubeError::TokenDenied => messages::access_denied(),
-        VTubeError::TokenTimeout => messages::approval_timeout(),
-        VTubeError::TokenRejected => messages::token_rejected(),
-        VTubeError::Request { message } => messages::request_failed(message),
-        VTubeError::Rejected { error_id, message } => {
-            messages::request_rejected(*error_id, message)
-        }
-        VTubeError::NotConnected | VTubeError::NotStored => messages::not_connected(),
-        VTubeError::Timeout => messages::request_timed_out(),
-        VTubeError::Json(source) => messages::payload_invalid(&source.to_string()),
-        VTubeError::Credentials(source) => messages::request_failed(&source.to_string()),
-    }
-}
 
 pub(crate) fn failed(error: &VTubeError) -> SubActionOutcome {
-    SubActionOutcome::Failed(message(error).into())
+    SubActionOutcome::Failed(error.user_message().into())
 }
 
 pub(crate) fn outcome<T>(result: &Result<T, VTubeError>) -> SubActionOutcome {

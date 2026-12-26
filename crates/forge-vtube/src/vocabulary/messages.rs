@@ -12,6 +12,8 @@ const APPROVAL_TIMEOUT: MessageCode = MessageCode::from_static(INTEGRATION_ID, "
 const AUTH_FAILED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "auth_failed");
 const SUBSCRIBE_FAILED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "subscribe_failed");
 const CONNECTION_LOST: MessageCode = MessageCode::from_static(INTEGRATION_ID, "connection_lost");
+const ATTEMPT_TIMED_OUT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "attempt_timed_out");
 const UNRESPONSIVE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "unresponsive");
 const NOT_CONNECTED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "not_connected");
 const API_DISABLED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "api_disabled");
@@ -82,6 +84,7 @@ pub const VTUBE_MESSAGES: MessageCatalog = MessageCatalog {
         SUBSCRIBE_FAILED,
         CONNECTION_LOST,
         UNRESPONSIVE,
+        ATTEMPT_TIMED_OUT,
         NOT_CONNECTED,
         API_DISABLED,
         REQUEST_FAILED,
@@ -160,8 +163,12 @@ pub(crate) fn connect_failed() -> MessageRef {
     MessageRef::new(CONNECT_FAILED)
 }
 
-pub(crate) fn connect_failed_with(detail: &str) -> MessageRef {
-    connect_failed().with_detail(UpstreamDetail::from_redacted(detail))
+pub(crate) fn connection_lost() -> MessageRef {
+    MessageRef::new(CONNECTION_LOST)
+}
+
+pub(crate) fn attempt_timed_out() -> MessageRef {
+    MessageRef::new(ATTEMPT_TIMED_OUT)
 }
 
 pub(crate) fn token_rejected() -> MessageRef {

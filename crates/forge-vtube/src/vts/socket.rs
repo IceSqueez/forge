@@ -84,7 +84,7 @@ pub(crate) async fn send_close(ws: &mut VtsWs) -> Result<(), WsError> {
 pub(crate) async fn send_text(ws: &mut VtsWs, text: String) -> Result<(), VTubeError> {
     ws.send(Message::Text(text.into()))
         .await
-        .map_err(|e| VTubeError::Connect(e.to_string()))
+        .map_err(|e| connection_lost(&e))
 }
 
 pub(crate) async fn send_ws_msg<T: serde::Serialize>(
@@ -119,11 +119,25 @@ fn decode_inbound(frame: Option<Result<Message, WsError>>) -> Inbound {
     }
 }
 
+fn connection_lost(error: &WsError) -> VTubeError {
+    VTubeError::Connect {
+        message: messages::connection_lost(),
+        detail: error.to_string(),
+    }
+}
+
+fn connection_closed() -> VTubeError {
+    VTubeError::Connect {
+        message: messages::connection_lost(),
+        detail: WsError::ConnectionClosed.to_string(),
+    }
+}
+
 pub(crate) async fn recv_next_text(ws: &mut VtsWs) -> Result<Value, VTubeError> {
     loop {
         match ws.next().await {
-            None => return Err(VTubeError::Connect("connection closed".to_owned())),
-            Some(Err(e)) => return Err(VTubeError::Connect(e.to_string())),
+            None => return Err(connection_closed()),
+            Some(Err(e)) => return Err(connection_lost(&e)),
             Some(Ok(Message::Text(text))) => {
                 return serde_json::from_str(&text).map_err(VTubeError::Json);
             }

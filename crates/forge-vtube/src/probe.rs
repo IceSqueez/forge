@@ -28,7 +28,10 @@ pub async fn probe_connection(config: &VTubeConfig) -> Result<VTubeProbeResult, 
 async fn run_probe(endpoint: &str, timing: VTubeTiming) -> Result<VTubeProbeResult, VTubeError> {
     let mut ws = dial_within(endpoint, timing.connect_timeout)
         .await
-        .map_err(|failed| VTubeError::Connect(failed.detail))?;
+        .map_err(|failed| VTubeError::Connect {
+            message: failed.message,
+            detail: failed.detail,
+        })?;
 
     let started = Instant::now();
     let req = new_request(API_STATE_REQUEST, serde_json::json!({}));

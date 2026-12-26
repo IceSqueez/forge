@@ -5,9 +5,11 @@ use tokio::sync::{oneshot, watch};
 
 use forge_events::{Event, EventPublisher, TypedEvent};
 use forge_storage::CredentialsRepo;
+use forge_types::MessageRef;
 
 use crate::client::{VTubeClient, VTubeConfig};
 use crate::supervisor::{HANDSHAKE_REPLY_TIMEOUT, TOKEN_APPROVAL_TIMEOUT};
+use crate::vocabulary::messages;
 use crate::vocabulary::{VTubeConnectionChanged, VTubeDisconnectReason};
 
 const DIAL_ALLOWANCE: Duration = Duration::from_secs(10);
@@ -26,6 +28,14 @@ pub enum VTubeAttemptPhase {
 }
 
 impl VTubeAttemptPhase {
+    pub fn failure_message(self) -> Option<MessageRef> {
+        match self {
+            Self::Failed(reason) => messages::for_disconnect_reason(reason),
+            Self::TimedOut => Some(messages::attempt_timed_out()),
+            Self::Connecting | Self::AwaitingApproval | Self::Connected => None,
+        }
+    }
+
     fn is_settled(self) -> bool {
         !matches!(self, Self::Connecting | Self::AwaitingApproval)
     }

@@ -35,7 +35,7 @@ impl From<VTubeDisconnectReason> for VTubeDisconnect {
 impl From<&VTubeError> for VTubeDisconnect {
     fn from(error: &VTubeError) -> Self {
         match error {
-            VTubeError::Connect(_) => Self::Unreachable,
+            VTubeError::Connect { .. } => Self::Unreachable,
             VTubeError::TokenRejected => Self::TokenRejected,
             VTubeError::TokenDenied => Self::Denied,
             VTubeError::TokenTimeout => Self::TimedOut,

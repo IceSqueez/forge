@@ -603,7 +603,7 @@ mod tests {
         StubActions, alive_tasks, error_toasts, hub_crumb_targets, install_presentation,
         pump_until, quiet_bus, runtime, test_backend, wait_until_worker_drains_to, worker_runtime,
     };
-    use crate::ui_base::navigation::Screen;
+    use forge_ui_base::Screen;
 
     #[gpui::test]
     fn the_crumb_leads_back_to_the_discord_category_on_the_hub(cx: &mut TestAppContext) {

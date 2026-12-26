@@ -869,7 +869,7 @@ mod tests {
     }
 
     fn failed_source(cx: &mut TestAppContext, rig: &Rig) {
-        let failure = crate::shared::repo_failure::RepoFailure::from(StorageError::Connection {
+        let failure = forge_ui_base::RepoFailure::from(StorageError::Connection {
             reason: "disk gone".to_owned(),
         });
         rig.modal
@@ -990,7 +990,7 @@ mod tests {
         rig.modal
             .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
         let ticket = in_flight_ticket(cx, &rig);
-        let failure = crate::shared::repo_failure::RepoFailure::operation("unreadable action");
+        let failure = forge_ui_base::RepoFailure::operation("unreadable action");
         let shown = crate::test_support::shown_in_english(failure.clone());
 
         rig.modal

@@ -328,12 +328,7 @@ mod tests {
         let rig = rig(cx);
         rig.flow.update(cx, |flow, cx| {
             flow.step = SetupExportStep::Writing;
-            flow.written(
-                Err(crate::shared::repo_failure::RepoFailure::operation(
-                    "disk full",
-                )),
-                cx,
-            );
+            flow.written(Err(forge_ui_base::RepoFailure::operation("disk full")), cx);
         });
 
         assert_eq!(

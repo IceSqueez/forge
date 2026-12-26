@@ -635,8 +635,8 @@ mod tests {
     };
     use crate::app::instance_raise;
     use crate::data_flows::restore_relaunch::PREVIOUS_INSTANCE_FLAG;
-    use crate::ui_base::instance_lock::{LockOutcome, acquire};
-    use crate::ui_base::navigation::Screen;
+    use forge_ui_base::Screen;
+    use forge_ui_base::{LockOutcome, acquire_instance_lock};
 
     const CLAIM_CHILD_MARKER: &str = "FORGE_CLAIM_CHILD";
 
@@ -665,8 +665,8 @@ mod tests {
         );
     }
 
-    fn holding_the_lock(data_dir: &std::path::Path) -> crate::ui_base::instance_lock::InstanceLock {
-        match acquire(data_dir) {
+    fn holding_the_lock(data_dir: &std::path::Path) -> forge_ui_base::InstanceLock {
+        match acquire_instance_lock(data_dir) {
             LockOutcome::Acquired(lock) => lock,
             LockOutcome::AlreadyRunning | LockOutcome::Unavailable(_) => {
                 panic!("the parent process could not take the lock")

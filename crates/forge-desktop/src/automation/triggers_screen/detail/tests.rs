@@ -15,9 +15,9 @@ use crate::test_support::{
     Declares, FakeCollections, StubActions, StubTrigger, error_toasts, owned_reward, pump,
     pump_until, runtime, test_backend, trigger_registry,
 };
-use crate::ui_base::screen_shortcuts::ScreenShortcuts;
 use forge_components::Presentation;
 use forge_host::integrations::BuiltinRegistry;
+use forge_ui_base::ScreenShortcuts;
 
 pub(in crate::automation::triggers_screen) const KIND: &str = "midi.input.note_on";
 const NAME: &str = "Note on";

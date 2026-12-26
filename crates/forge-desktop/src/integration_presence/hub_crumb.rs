@@ -48,7 +48,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::hub_crumb_targets;
-    use crate::ui_base::navigation::TtsSection;
+    use forge_ui_base::TtsSection;
 
     #[test]
     fn core_screens_map_to_their_hub_category_regardless_of_payload() {

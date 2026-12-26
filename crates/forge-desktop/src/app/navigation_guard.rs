@@ -176,8 +176,8 @@ mod tests {
 
     use super::*;
     use crate::app::i18n::install_language;
-    use crate::shared::unsaved_work::UnsavedWork;
     use crate::test_support::install_presentation;
+    use forge_ui_base::UnsavedWork;
 
     #[derive(Clone, Copy)]
     enum SaveStart {

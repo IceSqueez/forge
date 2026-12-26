@@ -253,7 +253,7 @@ async fn seed_target_extras(store: &Store, f: &Fixture) -> TargetExtras {
                 core_settings::AUDIO_OUTPUT_DEVICE_ID.name(),
                 "target-speakers",
             ),
-            (crate::ui_base::stay_awake::STAY_AWAKE.name(), "true"),
+            (forge_ui_base::STAY_AWAKE.name(), "true"),
             (UNCLASSIFIED_KEY, "target-note"),
         ],
     )

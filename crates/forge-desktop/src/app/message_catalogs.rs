@@ -150,7 +150,7 @@ mod tests {
 
     use super::*;
     use crate::app::i18n::install_language;
-    use crate::shared::user_text::{resolve_message, resolve_user_text};
+    use forge_ui_base::{resolve_message, resolve_user_text};
 
     const GOOD_CODES: &[MessageCode] = &[MessageCode::from_static("alpha", "one")];
     const OTHER_CODES: &[MessageCode] = &[MessageCode::from_static("beta", "one")];

@@ -260,3 +260,294 @@ impl RepoFailure {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::install_language;
+    use forge_storage::{Language, MediaFormat, MediaKind, MediaRefusal};
+
+    const STORAGE_FAILED_EN: &str =
+        "forge could not read or write its data. Details are in the log.";
+
+    const STORAGE_FAILED_UK: &str =
+        "forge не зміг прочитати або записати свої дані. Подробиці в журналі.";
+
+    fn text_of(error: StorageError) -> String {
+        RepoFailure::from(error)
+            .text()
+            .replace(crate::test_support::FORMAT_ISOLATES, "")
+    }
+
+    fn reference_block(used_in_count: u32) -> StorageError {
+        StorageError::ReferenceBlock {
+            used_in_count,
+            sample_action_names: Vec::new(),
+        }
+    }
+
+    fn text() -> String {
+        "x".to_owned()
+    }
+
+    fn validation_failed() -> StorageError {
+        StorageError::ValidationFailed {
+            field: text(),
+            reason: text(),
+        }
+    }
+
+    fn type_mismatch() -> StorageError {
+        StorageError::TypeMismatch {
+            name: text(),
+            actual: text(),
+        }
+    }
+
+    fn not_found() -> StorageError {
+        StorageError::NotFound { key: text() }
+    }
+
+    fn name_collision() -> StorageError {
+        StorageError::NameCollision {
+            name: "Шанувальник".to_owned(),
+        }
+    }
+
+    fn opaque_errors() -> Vec<StorageError> {
+        vec![
+            StorageError::Connection { reason: text() },
+            StorageError::Migration {
+                migration: text(),
+                reason: text(),
+            },
+            StorageError::Encryption,
+            StorageError::Decryption,
+            StorageError::SchemaMismatch {
+                expected: 2,
+                found: 1,
+            },
+            StorageError::PreBaselineSchema { found: 1 },
+            StorageError::AliasViewerTaken,
+            StorageError::Serialization(serde_json::from_str::<u8>("x").unwrap_err()),
+            StorageError::DefaultQueueUndeletable,
+            StorageError::MediaRefused(MediaRefusal::Unsupported { label: text() }),
+            StorageError::MediaRefused(MediaRefusal::TypeMismatch {
+                label: text(),
+                claimed: MediaFormat::Wav,
+                detected: MediaFormat::Png,
+            }),
+            StorageError::MediaRefused(MediaRefusal::TooLarge {
+                label: text(),
+                size: 2,
+                limit: 1,
+                kind: MediaKind::Audio,
+            }),
+            StorageError::MediaReferenced { referrer_count: 1 },
+            StorageError::MalformedMediaBlobId { raw: text() },
+            StorageError::Parse(text()),
+            StorageError::UndecodableSetting { key: text() },
+            StorageError::DuplicateSettingSpec { key: text() },
+            StorageError::UnstorableSetting { key: text() },
+            StorageError::InvalidSettingMember {
+                family: text(),
+                member: text(),
+            },
+            StorageError::Io(std::io::Error::other("disk gone")),
+        ]
+    }
+
+    #[test]
+    fn each_storage_error_reads_as_its_own_message_in_english() {
+        install_language(Language::En);
+        for (error, expected) in [
+            (
+                not_found(),
+                "This item no longer exists. Reload the screen and try again.",
+            ),
+            (
+                name_collision(),
+                "The name \"Шанувальник\" is already in use.",
+            ),
+            (
+                validation_failed(),
+                "This value was not accepted. Check it and try again.",
+            ),
+            (
+                type_mismatch(),
+                "This value was not accepted. Check it and try again.",
+            ),
+        ] {
+            assert_eq!(text_of(error), expected);
+        }
+    }
+
+    #[test]
+    fn each_storage_error_reads_as_its_own_message_in_ukrainian() {
+        install_language(Language::Uk);
+        for (error, expected) in [
+            (
+                not_found(),
+                "Цього елемента більше немає. Оновіть екран і спробуйте ще раз.",
+            ),
+            (
+                name_collision(),
+                "Назва \"Шанувальник\" вже використовується.",
+            ),
+            (
+                validation_failed(),
+                "Це значення не прийнято. Перевірте його і спробуйте ще раз.",
+            ),
+            (
+                type_mismatch(),
+                "Це значення не прийнято. Перевірте його і спробуйте ще раз.",
+            ),
+        ] {
+            assert_eq!(text_of(error), expected);
+        }
+    }
+
+    #[test]
+    fn a_blocked_delete_counts_its_actions_with_the_plural_of_each_language() {
+        for (language, count, expected) in [
+            (Language::En, 1, "It is still used by 1 action."),
+            (Language::En, 0, "It is still used by 0 actions."),
+            (Language::En, 2, "It is still used by 2 actions."),
+            (Language::Uk, 1, "Його все ще використовує 1 дія."),
+            (Language::Uk, 3, "Його все ще використовують 3 дії."),
+            (Language::Uk, 5, "Його все ще використовують 5 дій."),
+            (Language::Uk, 21, "Його все ще використовує 21 дія."),
+        ] {
+            install_language(language);
+            assert_eq!(text_of(reference_block(count)), expected, "{count}");
+        }
+    }
+
+    #[test]
+    fn a_storage_error_with_no_message_of_its_own_reads_as_a_plain_storage_failure() {
+        for (language, expected) in [
+            (Language::En, STORAGE_FAILED_EN),
+            (Language::Uk, STORAGE_FAILED_UK),
+        ] {
+            install_language(language);
+            for error in opaque_errors() {
+                let diagnostic = error.to_string();
+                assert_eq!(text_of(error), expected, "{diagnostic}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_log_line_keeps_the_technical_error_the_user_never_sees() {
+        install_language(Language::En);
+        let error = StorageError::Connection {
+            reason: "database is locked".to_owned(),
+        };
+        let diagnostic = error.to_string();
+
+        let failure = RepoFailure::from(error);
+
+        assert_eq!(
+            (failure.to_string(), failure.text().contains("locked")),
+            (diagnostic, false)
+        );
+    }
+
+    #[test]
+    fn a_named_failure_reads_as_its_message_and_logs_its_diagnostic() {
+        install_language(Language::Uk);
+        for (failure, expected, diagnostic) in [
+            (
+                RepoFailure::trigger_gone(),
+                "Цього тригера більше немає. Можливо, його видалено.",
+                "trigger instance not found",
+            ),
+            (
+                RepoFailure::action_gone(),
+                "Цієї дії більше немає.",
+                "action not found",
+            ),
+            (
+                RepoFailure::steps_gone(),
+                "Списку кроків цієї дії більше немає.",
+                "step list not found",
+            ),
+            (
+                RepoFailure::operation("disk full"),
+                "Операцію не виконано. Подробиці в журналі.",
+                "disk full",
+            ),
+        ] {
+            assert_eq!(
+                (failure.text().as_str(), failure.to_string().as_str()),
+                (expected, diagnostic)
+            );
+        }
+    }
+
+    fn plain(failure: &RepoFailure) -> String {
+        failure
+            .text()
+            .replace(crate::test_support::FORMAT_ISOLATES, "")
+    }
+
+    #[test]
+    fn a_stopped_task_reads_as_a_failed_operation() {
+        install_language(Language::En);
+        let rt = forge_host::test_support::runtime();
+        let task = rt.spawn(std::future::pending::<()>());
+        task.abort();
+        let error = rt.block_on(task).unwrap_err();
+        let diagnostic = error.to_string();
+
+        let failure = RepoFailure::from(error);
+
+        assert_eq!(
+            (failure.text(), failure.to_string()),
+            (
+                "The operation failed. Details are in the log.".to_owned(),
+                diagnostic
+            )
+        );
+    }
+
+    #[test]
+    fn a_shown_failure_without_a_detail_reads_as_the_bare_message() {
+        install_language(Language::En);
+
+        let failure = RepoFailure::shown(MessageRef::new(OPERATION_FAILED), "logged only");
+
+        assert_eq!(
+            failure.text(),
+            "The operation failed. Details are in the log."
+        );
+    }
+
+    #[test]
+    fn already_localized_text_is_shown_and_logged_verbatim() {
+        install_language(Language::Uk);
+
+        let failure = RepoFailure::localized("Дію скасовано");
+
+        assert_eq!(
+            (failure.text(), failure.to_string()),
+            ("Дію скасовано".to_owned(), "Дію скасовано".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_data_folder_failure_names_the_folder_and_logs_the_cause() {
+        install_language(Language::En);
+        let path = std::path::Path::new("/data/forge");
+
+        let failure = RepoFailure::data_dir_unavailable(path, &std::io::Error::other("read-only"));
+
+        assert_eq!(
+            (plain(&failure), failure.to_string()),
+            (
+                "forge could not create its data folder /data/forge.".to_owned(),
+                "could not create data directory /data/forge: read-only".to_owned()
+            )
+        );
+    }
+}

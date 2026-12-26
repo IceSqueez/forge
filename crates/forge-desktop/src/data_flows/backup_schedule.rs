@@ -1818,11 +1818,9 @@ pub(crate) mod tests {
     #[gpui::test]
     fn no_edit_after_a_failed_load_writes_over_the_stored_schedule(cx: &mut TestAppContext) {
         let key = key_for(OLD_PASSPHRASE);
-        let reason = crate::test_support::shown_in_english(
-            crate::shared::repo_failure::RepoFailure::operation(
-                crate::test_support::SETTINGS_READ_FAILED,
-            ),
-        );
+        let reason = crate::test_support::shown_in_english(forge_ui_base::RepoFailure::operation(
+            crate::test_support::SETTINGS_READ_FAILED,
+        ));
         type Corrupt = fn(&crate::test_support::TestBackend);
         let faults: [(&str, &str, Option<Corrupt>); 4] = [
             (

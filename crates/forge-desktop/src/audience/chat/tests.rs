@@ -660,7 +660,7 @@ const OLDEST: &str = "cy";
 impl<'a> DrawerRig<'a> {
     fn mount(cx: &'a mut TestAppContext, rt: &tokio::runtime::Runtime) -> Self {
         let (view, vcx) = mount_in_window(cx, rt, MockVoiceAliasRepo::new());
-        vcx.update(|_, cx| crate::ui_base::actions::register_key_bindings(cx));
+        vcx.update(|_, cx| forge_ui_base::register_key_bindings(cx));
         let feed = view.read_with(vcx, |view, cx| view.timeline.read(cx).feed.clone());
         push_each(
             vcx,
@@ -1037,7 +1037,7 @@ impl<'a> FeedRig<'a> {
 
     fn mount(cx: &'a mut TestAppContext, rt: &tokio::runtime::Runtime) -> Self {
         let (view, vcx) = mount_in_window(cx, rt, MockVoiceAliasRepo::new());
-        vcx.update(|_, cx| crate::ui_base::actions::register_key_bindings(cx));
+        vcx.update(|_, cx| forge_ui_base::register_key_bindings(cx));
         let feed = view.read_with(vcx, |view, cx| view.timeline.read(cx).feed.clone());
         push_each(
             vcx,

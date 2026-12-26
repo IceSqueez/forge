@@ -402,7 +402,7 @@ mod tests {
     use forge_storage::write_setting;
 
     use crate::preferences::settings::DENSITY;
-    use crate::ui_base::window_chrome::INTEGRATED_TITLEBAR;
+    use forge_ui_base::INTEGRATED_TITLEBAR;
 
     use super::{
         APPEARANCE_READ_BUDGET, BackendOpening, BootFailure, BootPresentation, PresentationRead,
@@ -637,7 +637,7 @@ mod tests {
     async fn a_retryable_failure_passes_through_with_its_reason() {
         let opening = BackendOpening(tokio::spawn(async {
             Err(BootFailure::Retry {
-                failure: crate::shared::repo_failure::RepoFailure::startup_stopped("disk gone"),
+                failure: forge_ui_base::RepoFailure::startup_stopped("disk gone"),
             })
         }));
 

@@ -732,7 +732,7 @@ mod tests {
     use crate::test_support::{
         action_running, install_presentation, pump, runtime, shown_in_english,
     };
-    use crate::ui_base::async_bridge::Loadable;
+    use forge_ui_base::Loadable;
 
     #[test]
     fn channel_entry_reads_blank_as_any_and_keeps_only_the_midi_channel_range() {

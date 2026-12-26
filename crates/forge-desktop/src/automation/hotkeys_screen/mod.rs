@@ -447,9 +447,9 @@ mod tests {
         click_outside_the_list, hub_crumb_targets, install_presentation, open_under_root,
         quiet_bus, runtime, sandboxed_provider, settle_focus, test_backend, writes_to,
     };
-    use crate::ui_base::navigation::Screen;
     use capture::Capture;
     use forge_components::Toasts;
+    use forge_ui_base::Screen;
 
     const KEYBOARD_SHORTCUTS: &str = SHORTCUTS_SETTING.name();
     use tokio::sync::mpsc::UnboundedReceiver;
@@ -681,7 +681,7 @@ mod tests {
         id: &str,
         cx: &mut TestAppContext,
     ) -> Option<String> {
-        let entry = crate::ui_base::actions::shortcut_entry(id).unwrap();
+        let entry = forge_ui_base::shortcut_entry(id).unwrap();
         view.read_with(cx, |v, _| {
             v.shortcuts
                 .loaded()
@@ -769,7 +769,7 @@ mod tests {
     fn an_app_shortcut_cannot_be_opened_or_captured_until_the_shortcuts_load(
         cx: &mut TestAppContext,
     ) {
-        let entry = crate::ui_base::actions::shortcut_entry(HOME).unwrap();
+        let entry = forge_ui_base::shortcut_entry(HOME).unwrap();
         for (state, fault) in [
             ("failed", ReadFault::Fails),
             (
@@ -814,9 +814,8 @@ mod tests {
             .iter()
             .map(|raw| {
                 let restored = crate::test_support::stored_shortcut_overrides(Some(raw)).unwrap();
-                let chord_of = |id| {
-                    restored.resolved_chord_of(crate::ui_base::actions::shortcut_entry(id).unwrap())
-                };
+                let chord_of =
+                    |id| restored.resolved_chord_of(forge_ui_base::shortcut_entry(id).unwrap());
                 (chord_of(HOME), chord_of(CHAT))
             })
             .collect();

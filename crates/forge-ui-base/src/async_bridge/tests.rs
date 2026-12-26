@@ -9,8 +9,8 @@ use forge_components::{ToastKind, Toasts};
 use gpui::{AppContext, Entity, TestAppContext};
 
 use super::*;
-use crate::shared::repo_failure::RepoFailure;
-use crate::test_support::{pump, pump_until, runtime};
+use crate::repo_failure::RepoFailure;
+use forge_host::test_support::{pump, pump_until, runtime};
 
 struct Probe;
 

@@ -36,6 +36,9 @@ pub(crate) use forge_host::test_support::{
     test_backend_with_scripts_and_actions, test_backend_with_stalling_export, within_hang_guard,
     writes_to, yield_until,
 };
+pub(crate) use forge_ui_base::test_support::{
+    FORMAT_ISOLATES, blank_window, install_presentation, quiet_bus,
+};
 pub(crate) use memory_scripts::MemoryScripts;
 
 pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::RuntimeHandles {
@@ -44,7 +47,7 @@ pub(crate) async fn booted_runtime_handles() -> crate::app::runtime_handles::Run
         .await;
     forge_storage::write_setting(
         backend.settings_repo().as_ref(),
-        &crate::ui_base::stay_awake::STAY_AWAKE,
+        &forge_ui_base::STAY_AWAKE,
         &false,
     )
     .await
@@ -272,7 +275,7 @@ pub(crate) fn trigger_registry(stubs: Vec<StubTrigger>) -> TriggerRegistry {
 
 pub(crate) fn shown_in_english<F>(failure: F) -> String
 where
-    F: Into<crate::shared::repo_failure::RepoFailure> + std::fmt::Display,
+    F: Into<forge_ui_base::RepoFailure> + std::fmt::Display,
 {
     crate::app::i18n::install_language(forge_storage::Language::En);
     let diagnostic = failure.to_string();
@@ -331,8 +334,6 @@ pub(crate) fn stored_shortcut_overrides(
 const QUIET_ROUNDS_TO_SETTLE: usize = 2;
 const UNDRIVEN_FENCE_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 const ONE_BLOCKING_THREAD_RUNS_FENCES_IN_ORDER: usize = 1;
-
-pub(crate) const FORMAT_ISOLATES: [char; 2] = ['\u{2068}', '\u{2069}'];
 
 pub(crate) fn settle_until(
     cx: &mut gpui::TestAppContext,
@@ -981,17 +982,17 @@ pub(crate) fn switch_lifecycle(
 }
 
 pub(crate) struct NavLog {
-    screens: Vec<crate::ui_base::navigation::Screen>,
+    screens: Vec<forge_ui_base::Screen>,
     _sub: gpui::Subscription,
 }
 
 impl NavLog {
-    pub(crate) fn screens(&self) -> Vec<crate::ui_base::navigation::Screen> {
+    pub(crate) fn screens(&self) -> Vec<forge_ui_base::Screen> {
         self.screens.clone()
     }
 }
 
-pub(crate) fn nav_log<V: gpui::EventEmitter<crate::ui_base::navigation::NavRequested>>(
+pub(crate) fn nav_log<V: gpui::EventEmitter<forge_ui_base::NavRequested>>(
     view: &gpui::Entity<V>,
     cx: &mut gpui::App,
 ) -> gpui::Entity<NavLog> {
@@ -999,7 +1000,7 @@ pub(crate) fn nav_log<V: gpui::EventEmitter<crate::ui_base::navigation::NavReque
         screens: Vec::new(),
         _sub: cx.subscribe(
             view,
-            |log: &mut NavLog, _, event: &crate::ui_base::navigation::NavRequested, _| {
+            |log: &mut NavLog, _, event: &forge_ui_base::NavRequested, _| {
                 log.screens.push(event.0.clone());
             },
         ),
@@ -1012,18 +1013,6 @@ pub(crate) fn error_toasts(cx: &gpui::App) -> usize {
         .iter()
         .filter(|toast| toast.kind == forge_components::ToastKind::Error)
         .count()
-}
-
-struct BlankWindow;
-
-impl gpui::Render for BlankWindow {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::Empty
-    }
 }
 
 pub(crate) fn press_undo(cx: &mut gpui::TestAppContext) {
@@ -1042,23 +1031,10 @@ pub(crate) fn press_undo(cx: &mut gpui::TestAppContext) {
             .and_then(|toast| toast.action)
             .expect("an undo action")
     });
-    let window: gpui::AnyWindowHandle = cx.add_window(|_, _| BlankWindow).into();
+    let window = blank_window(cx);
     cx.update(|cx| {
         cx.update_window(window, |_, window, cx| (action.on_action)(window, cx))
             .unwrap();
-    });
-}
-
-pub(crate) fn blank_window(cx: &mut gpui::TestAppContext) {
-    cx.add_window(|_, _| BlankWindow);
-}
-
-pub(crate) fn install_presentation(cx: &mut gpui::TestAppContext) {
-    cx.update(|cx| {
-        cx.set_global(forge_components::Presentation::new(
-            forge_components::ThemeId::ForgeDefault,
-            forge_components::Density::Cozy,
-        ))
     });
 }
 
@@ -1099,10 +1075,10 @@ pub(crate) fn open_under_root<V: gpui::Render>(
     cx: &mut gpui::TestAppContext,
     screen: impl FnOnce(&mut gpui::App) -> gpui::Entity<V>,
 ) -> (gpui::Entity<V>, &mut gpui::VisualTestContext) {
-    cx.update(crate::ui_base::actions::register_key_bindings);
+    cx.update(forge_ui_base::register_key_bindings);
     let (root, vcx) = cx.add_window_view(|window, cx| {
         let root = cx.focus_handle();
-        let forward = crate::ui_base::navigable_list::forward_root_focus_to_list(&root, window, cx);
+        let forward = forge_ui_base::forward_root_focus_to_list(&root, window, cx);
         ScreenUnderRoot {
             root,
             screen: screen(cx),
@@ -1191,9 +1167,9 @@ pub(crate) fn hub_crumb_targets<V>(
     cx: &mut gpui::TestAppContext,
     category: Option<forge_platform_core::IntegrationCategory>,
     build: impl FnOnce(&mut gpui::Window, &mut gpui::Context<V>) -> V,
-) -> Vec<crate::ui_base::navigation::Screen>
+) -> Vec<forge_ui_base::Screen>
 where
-    V: gpui::Render + gpui::EventEmitter<crate::ui_base::navigation::NavRequested>,
+    V: gpui::Render + gpui::EventEmitter<forge_ui_base::NavRequested>,
 {
     install_presentation(cx);
     let (view, vcx) = cx.add_window_view(build);
@@ -1208,15 +1184,6 @@ where
         crate::integration_presence::hub_crumb::hub_crumb_id(category).leak(),
     );
     log.read_with(vcx, |log, _| log.screens())
-}
-
-pub(crate) fn quiet_bus(rt: &tokio::runtime::Runtime) -> Arc<EventBus> {
-    rt.block_on(async {
-        EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        )
-    })
 }
 
 pub(crate) type LiveAliases = forge_speak_queue::SpeakQueueHandle;

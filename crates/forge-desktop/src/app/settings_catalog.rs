@@ -264,7 +264,7 @@ mod tests {
             crate::data_flows::update_report::ROLLED_BACK_VERSION.name(),
             crate::data_flows::update_leftover::LEFTOVER_INSTALL_NOTICED.name(),
             core_settings::CREDENTIALS_KEY_LOSS.name(),
-            crate::ui_base::stay_awake::STAY_AWAKE.name(),
+            forge_ui_base::STAY_AWAKE.name(),
             crate::app::first_run::FIRST_RUN_COMPLETED.name(),
             core_settings::BACKUP_SCHEDULE_KEY.name(),
             core_settings::BACKUP_SCHEDULE_ENABLED.name(),

@@ -1918,9 +1918,7 @@ mod tests {
                 "планувальник не знає цієї черги",
             ),
             (
-                LiveApplyFailure::Failed(crate::shared::repo_failure::RepoFailure::localized(
-                    "disk gone",
-                )),
+                LiveApplyFailure::Failed(forge_ui_base::RepoFailure::localized("disk gone")),
                 "disk gone",
             ),
         ] {

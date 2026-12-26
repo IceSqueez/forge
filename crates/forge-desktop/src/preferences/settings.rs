@@ -839,7 +839,7 @@ fn choice_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_base::navigation::Screen;
+    use forge_ui_base::Screen;
 
     #[test]
     fn every_settings_nav_entry_opens_from_its_route_key() {

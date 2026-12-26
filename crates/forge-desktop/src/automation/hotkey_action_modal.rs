@@ -391,7 +391,7 @@ mod tests {
         action_running, install_presentation, open_under_root, pump, runtime, settle_focus,
         shown_in_english,
     };
-    use crate::ui_base::async_bridge::Loadable;
+    use forge_ui_base::Loadable;
 
     fn outage() -> StorageError {
         StorageError::Connection {

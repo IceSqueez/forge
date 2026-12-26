@@ -780,7 +780,7 @@ mod tests {
             flow.applied(
                 SetupApplied::Failed {
                     staged: Box::new(staged),
-                    message: crate::shared::repo_failure::RepoFailure::localized("disk full"),
+                    message: forge_ui_base::RepoFailure::localized("disk full"),
                 },
                 cx,
             )

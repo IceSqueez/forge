@@ -58,3 +58,72 @@ pub fn load_notice<T>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_components::{Density, FORGE_DEFAULT};
+    use gpui::{Context, Entity, Modifiers, Render, TestAppContext, VisualTestContext, Window};
+
+    use super::*;
+    use crate::repo_failure::RepoFailure;
+
+    struct Host {
+        load: Loadable<()>,
+        retries: usize,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+            let notice = load_notice(
+                &self.load,
+                LoadNotice {
+                    id: "host-load",
+                    loading: "Reading".to_owned(),
+                    width: NoticeWidth::Pane,
+                },
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.retries += 1;
+                    cx.notify();
+                }),
+                &FORGE_DEFAULT,
+                Density::Cozy,
+                cx,
+            );
+            div().size_full().children(notice)
+        }
+    }
+
+    fn mount(
+        cx: &mut TestAppContext,
+        load: Loadable<()>,
+    ) -> (Entity<Host>, &mut VisualTestContext) {
+        crate::test_support::install_presentation(cx);
+        let (host, vcx) = cx.add_window_view(|_, _| Host { load, retries: 0 });
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        (host, vcx)
+    }
+
+    #[gpui::test]
+    fn a_failed_load_offers_a_retry_that_real_clicks_reach(cx: &mut TestAppContext) {
+        let (host, vcx) = mount(
+            cx,
+            Loadable::Failed(RepoFailure::localized("table is gone")),
+        );
+        let retry = vcx
+            .debug_bounds("host-load")
+            .expect("the retry button is painted");
+
+        vcx.simulate_click(retry.center(), Modifiers::none());
+        vcx.run_until_parked();
+
+        assert_eq!(host.read_with(vcx, |host, _| host.retries), 1);
+    }
+
+    #[gpui::test]
+    fn nothing_is_shown_once_loaded(cx: &mut TestAppContext) {
+        let (_, vcx) = mount(cx, Loadable::Loaded(()));
+
+        assert!(vcx.debug_bounds("host-load").is_none());
+    }
+}

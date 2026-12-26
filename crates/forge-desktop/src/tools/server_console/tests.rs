@@ -4,7 +4,6 @@ use super::polling::{
     ServerPoll, client_row_from_snapshot, count_recent_clients, subscription_chip,
 };
 use super::*;
-use crate::ui_base::async_bridge;
 use forge_components::ToastKind;
 use forge_overlay::MARKUP_FILE;
 use forge_overlay::RESERVED_DIRECTORY;
@@ -825,7 +824,7 @@ fn an_unreadable_enabled_setting_keeps_the_state_already_shown(cx: &mut TestAppC
     view.update(cx, |view, cx| {
         view.lifecycle.enabled = false;
         view.fetch_enabled(cx);
-        async_bridge::run_async(
+        forge_ui_base::run_async(
             &rt.handle().clone(),
             async {},
             move |_: &mut ServerConsoleView, (), _| {

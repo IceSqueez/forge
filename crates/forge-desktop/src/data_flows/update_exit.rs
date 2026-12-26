@@ -87,7 +87,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{ExitHandoff, ExitRelaunch};
-    use crate::ui_base::instance_lock::{LockOutcome, acquire};
+    use forge_ui_base::{LockOutcome, acquire_instance_lock};
 
     impl ExitHandoff {
         pub(crate) fn armed_update_dir(&self) -> Option<PathBuf> {
@@ -158,18 +158,21 @@ mod tests {
     #[test]
     fn finishing_releases_the_instance_lock_for_the_next_instance() {
         let data = TempDir::new().unwrap();
-        let LockOutcome::Acquired(lock) = acquire(data.path()) else {
+        let LockOutcome::Acquired(lock) = acquire_instance_lock(data.path()) else {
             panic!("the first lock was not acquired");
         };
         let handoff = ExitHandoff::new(Some(lock));
-        let held = matches!(acquire(data.path()), LockOutcome::AlreadyRunning);
+        let held = matches!(
+            acquire_instance_lock(data.path()),
+            LockOutcome::AlreadyRunning
+        );
 
         handoff.finish();
 
         assert_eq!(
             (
                 held,
-                matches!(acquire(data.path()), LockOutcome::Acquired(_))
+                matches!(acquire_instance_lock(data.path()), LockOutcome::Acquired(_))
             ),
             (true, true)
         );

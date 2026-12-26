@@ -580,12 +580,7 @@ mod tests {
         let rig = rig(cx);
         rig.flow.update(cx, |flow, cx| {
             flow.step = PackImportStep::Planning;
-            flow.planned(
-                Err(crate::shared::repo_failure::RepoFailure::operation(
-                    "not a pack",
-                )),
-                cx,
-            );
+            flow.planned(Err(forge_ui_base::RepoFailure::operation("not a pack")), cx);
         });
 
         let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
@@ -644,7 +639,7 @@ mod tests {
             flow.applied(
                 Applied::Failed {
                     staged,
-                    message: crate::shared::repo_failure::RepoFailure::localized("disk full"),
+                    message: forge_ui_base::RepoFailure::localized("disk full"),
                 },
                 cx,
             )
@@ -671,7 +666,7 @@ mod tests {
             flow.applied(
                 Applied::Failed {
                     staged,
-                    message: crate::shared::repo_failure::RepoFailure::localized("disk full"),
+                    message: forge_ui_base::RepoFailure::localized("disk full"),
                 },
                 cx,
             )

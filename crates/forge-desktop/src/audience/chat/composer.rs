@@ -319,12 +319,12 @@ mod tests {
     use crate::audience::home_stats::HomeStats;
     use crate::integration_presence::bot_presence::BotPresence;
     use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
-    use crate::shared::integration_names::platform_display_name;
     use crate::test_support::{install_presentation, pump, runtime};
     use forge_components::Toasts;
     use forge_events::{ChatSendRequest, ChatSent, TypedEvent};
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
     use forge_platform_core::SENDER_FIELD;
+    use forge_ui_base::platform_display_name;
 
     fn mount<'a>(
         cx: &'a mut TestAppContext,

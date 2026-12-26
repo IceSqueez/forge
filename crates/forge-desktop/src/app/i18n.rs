@@ -139,7 +139,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::test_backend;
-    use crate::ui_base::presentation::date_names_language;
+    use forge_ui_base::date_names_language;
 
     #[test]
     fn date_names_language_matches_the_ui_language_code() {

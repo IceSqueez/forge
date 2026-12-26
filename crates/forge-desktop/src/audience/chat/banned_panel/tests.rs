@@ -36,13 +36,13 @@ use crate::audience::chat_feed::ChatFeed;
 use crate::integration_presence::integration_disabled::disclaimer_line;
 use crate::integration_presence::integration_lifecycle::IntegrationLifecycle;
 use crate::integration_presence::unavailable_builtin::unavailable_builtin;
-use crate::shared::repo_failure::RepoFailure;
 use crate::test_support::{
     ClickArea, NullEventLogRepo, StubActions, click_outside_the_list, click_until, open_under_root,
     runtime, switch_lifecycle,
 };
 use forge_host::integrations::{BuiltinObject, BuiltinRegistry};
 use forge_integration_lifecycle::LifecycleState;
+use forge_ui_base::RepoFailure;
 
 const UNBAN_KIND: &str = "twitch.moderation.unban_user";
 

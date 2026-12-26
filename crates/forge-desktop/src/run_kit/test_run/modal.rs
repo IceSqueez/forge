@@ -1493,7 +1493,7 @@ pub(crate) mod tests {
             (
                 Some(0),
                 Some(
-                    crate::shared::user_text::resolve_user_text(&UserText::from(
+                    forge_ui_base::resolve_user_text(&UserText::from(
                         integration_disabled_message(&obs)
                     ))
                     .inline()

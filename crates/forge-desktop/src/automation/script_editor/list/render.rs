@@ -626,7 +626,7 @@ mod tests {
             install_language(Language::En);
             cx.update(|cx| {
                 cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
-                crate::ui_base::actions::register_key_bindings(cx);
+                forge_ui_base::register_key_bindings(cx);
             });
             let rt = runtime();
             let records: Vec<ScriptRecord> = STORED.iter().map(|name| record(name)).collect();

@@ -285,10 +285,10 @@ mod tests {
     use crate::automation::actions_screen::editor::action_writes::tests::{
         FIRST, SECOND, Screen, THIRD, kinds,
     };
-    use crate::shared::repo_failure::RepoFailure;
     use crate::test_support::{blank_window, press_undo, step};
     use forge_registry::{UndecodableReason, UndecodableStep};
     use forge_types::Variant;
+    use forge_ui_base::RepoFailure;
 
     const INNER_KEY: &str = "then";
     const UNREADABLE_RAW: i64 = 7;

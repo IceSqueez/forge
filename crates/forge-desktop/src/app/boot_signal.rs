@@ -91,9 +91,7 @@ mod tests {
             (BootFailure::PreBaseline { found: 3 }, "pre_baseline"),
             (
                 BootFailure::Retry {
-                    failure: crate::shared::repo_failure::RepoFailure::startup_stopped(
-                        "database is locked",
-                    ),
+                    failure: forge_ui_base::RepoFailure::startup_stopped("database is locked"),
                 },
                 "retry",
             ),

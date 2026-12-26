@@ -206,7 +206,7 @@ impl Render for Hosting {
 
 impl Fixture {
     fn in_window(&self, cx: &mut gpui::TestAppContext) -> gpui::VisualTestContext {
-        cx.update(crate::ui_base::actions::register_key_bindings);
+        cx.update(forge_ui_base::register_key_bindings);
         let hosted = self.host.clone();
         let window = cx.add_window(|_, _| Hosting(hosted));
         let vcx = gpui::VisualTestContext::from_window(window.into(), cx);

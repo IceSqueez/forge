@@ -79,6 +79,18 @@ impl IntegrationDetail {
         }
     }
 
+    pub(super) fn disconnected_recovery_hint(&self) -> Option<String> {
+        let offered = self.offered_header_actions();
+        let connect = offered.contains(&HeaderAction::Reconnect);
+        let settings = offered.contains(&HeaderAction::Settings);
+        match (connect, settings) {
+            (true, true) => Some(tr!("integration_state_disconnected_connect_or_settings")),
+            (true, false) => Some(tr!("integration_state_disconnected_detail")),
+            (false, true) => Some(tr!("integration_state_disconnected_settings")),
+            (false, false) => None,
+        }
+    }
+
     pub(super) fn needed_credential_recovery(&self) -> Option<CredentialRecovery> {
         let route = declaration_of(self.ports.status.id())?.sign_in;
         credential_recovery(route, self.shown.credential)
@@ -186,7 +198,7 @@ impl IntegrationDetail {
         cx: &App,
     ) -> Option<AnyElement> {
         let recovery_pending = self.needed_credential_recovery().is_some();
-        let (accent, glyph, title, detail): (Rgba, Icon, String, String) =
+        let (accent, glyph, title, detail): (Rgba, Icon, String, Option<String>) =
             match self.shown.connection {
                 ConnectionState::Connected => return None,
                 ConnectionState::Disconnected if recovery_pending => return None,
@@ -194,19 +206,19 @@ impl IntegrationDetail {
                     palette.info,
                     Icon::Refresh,
                     tr!("integration_state_connecting_title"),
-                    tr!("integration_state_connecting_detail"),
+                    Some(tr!("integration_state_connecting_detail")),
                 ),
                 ConnectionState::Reconnecting => (
                     palette.warning,
                     Icon::Refresh,
                     tr!("integration_state_reconnecting_title"),
-                    tr!("integration_state_reconnecting_detail"),
+                    Some(tr!("integration_state_reconnecting_detail")),
                 ),
                 ConnectionState::Disconnected => (
                     palette.text_muted,
                     Icon::PlugConnected,
                     tr!("common_status_not_connected"),
-                    tr!("integration_state_disconnected_detail"),
+                    self.disconnected_recovery_hint(),
                 ),
             };
 
@@ -232,13 +244,13 @@ impl IntegrationDetail {
                     .text_color(palette.text_primary)
                     .child(title),
             )
-            .child(
+            .children(detail.map(|detail| {
                 div()
                     .font_family(cx.body_family())
                     .text_size(FONT_XS)
                     .text_color(palette.text_muted)
-                    .child(detail),
-            )
+                    .child(detail)
+            }))
             .children(failure_reason.map(|reason| {
                 div()
                     .font_family(cx.body_family())

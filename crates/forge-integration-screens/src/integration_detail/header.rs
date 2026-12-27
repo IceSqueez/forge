@@ -37,8 +37,11 @@ fn hero_identity(id: &IntegrationId, display_name: &str, palette: &ForgePalette)
     (initial, palette.brand)
 }
 
-fn header_action_label(action: &HeaderAction) -> String {
+fn header_action_label(action: &HeaderAction, connection: ConnectionState) -> String {
     match action {
+        HeaderAction::Reconnect if connection == ConnectionState::Disconnected => {
+            tr!("integration_connect")
+        }
         HeaderAction::Reconnect => tr!("widget_header_action_reconnect"),
         HeaderAction::RefreshToken => tr!("widget_header_action_refresh_token"),
         HeaderAction::Disconnect => tr!("widget_header_action_disconnect"),
@@ -76,6 +79,25 @@ pub(super) fn hero_badge_elem(
 }
 
 impl IntegrationDetail {
+    pub(super) fn offered_header_actions(&self) -> Vec<HeaderAction> {
+        let offers_settings = self.has_setup();
+        let mut actions: Vec<HeaderAction> = self
+            .shown
+            .header_actions
+            .iter()
+            .filter(|action| **action != HeaderAction::Settings || offers_settings)
+            .cloned()
+            .collect();
+        let connect_missing = self.shown.connection == ConnectionState::Disconnected
+            && self.ports.control.is_some()
+            && self.needed_credential_recovery().is_none()
+            && !actions.contains(&HeaderAction::Reconnect);
+        if connect_missing {
+            actions.insert(0, HeaderAction::Reconnect);
+        }
+        actions
+    }
+
     pub(super) fn header_right_connected(
         &self,
         palette: &ForgePalette,
@@ -180,14 +202,8 @@ impl IntegrationDetail {
                 .map_or_else(|| tr!("widget_header_capability_limited"), user_text_string);
             right = right.child(pill(label.to_uppercase(), palette.warning, palette));
         }
-        let offers_settings = self.has_setup();
-        let actions = self
-            .shown
-            .header_actions
-            .iter()
-            .filter(|action| **action != HeaderAction::Settings || offers_settings);
-        for (i, action) in actions.enumerate() {
-            right = right.child(self.action_button(i, action.clone(), palette, cx));
+        for (i, action) in self.offered_header_actions().into_iter().enumerate() {
+            right = right.child(self.action_button(i, action, palette, cx));
         }
 
         platform_hero(letter, brand, hero_name, sub, palette)
@@ -239,7 +255,7 @@ impl IntegrationDetail {
         let label = if signing_out {
             tr!("integration_signing_out")
         } else {
-            header_action_label(&action)
+            header_action_label(&action, self.shown.connection)
         };
         let text_color = match action {
             _ if signing_out => palette.text_muted,

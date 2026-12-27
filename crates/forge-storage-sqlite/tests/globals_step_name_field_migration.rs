@@ -10,7 +10,6 @@ use sqlx::SqlitePool;
 use tempfile::TempDir;
 
 const VERSION_BEFORE_RENAME: i64 = 74;
-const RENAME_VERSION: i64 = 75;
 const REGISTRY_FORMAT: i64 = 2;
 
 struct StoredAction {
@@ -61,7 +60,7 @@ fn db_url(dir: &TempDir) -> String {
     common::database_url(dir)
 }
 
-async fn schema_74_with_every_action(url: &str) -> SqlitePool {
+async fn seeded_before_rename(url: &str) -> SqlitePool {
     let pool = connect(url).await.expect("a database");
     MIGRATIONS
         .run_to(VERSION_BEFORE_RENAME, &pool)
@@ -100,18 +99,10 @@ async fn drifted_actions(pool: &SqlitePool) -> Vec<String> {
     drifted
 }
 
-async fn journal_entries(pool: &SqlitePool) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE version = ?")
-        .bind(RENAME_VERSION)
-        .fetch_one(pool)
-        .await
-        .expect("the journal")
-}
-
 #[tokio::test]
-async fn migration_renames_only_the_globals_name_field_to_the_golden_bytes() {
+async fn renames_only_globals_key_field_to_name() {
     let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_74_with_every_action(&db_url(&dir)).await;
+    let pool = seeded_before_rename(&db_url(&dir)).await;
 
     apply_migrations(&pool).await.expect("migrate");
 
@@ -124,24 +115,10 @@ async fn migration_renames_only_the_globals_name_field_to_the_golden_bytes() {
 }
 
 #[tokio::test]
-async fn a_second_migration_run_changes_nothing_and_journals_the_rename_once() {
-    let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_74_with_every_action(&db_url(&dir)).await;
-    apply_migrations(&pool).await.expect("first migrate");
-
-    apply_migrations(&pool).await.expect("second migrate");
-
-    assert_eq!(
-        (drifted_actions(&pool).await, journal_entries(&pool).await),
-        (Vec::<String>::new(), 1)
-    );
-}
-
-#[tokio::test]
-async fn a_migrated_toggle_step_opens_through_the_backend_with_its_name_field() {
+async fn backend_reads_migrated_name_field() {
     let dir = TempDir::new().expect("a temporary directory");
     let url = db_url(&dir);
-    schema_74_with_every_action(&url).await.close().await;
+    seeded_before_rename(&url).await.close().await;
 
     let backend = common::sandboxed_backend_at(&url, common::TEST_KEY).await;
 

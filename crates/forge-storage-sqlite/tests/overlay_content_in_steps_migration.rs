@@ -2,6 +2,7 @@
 use crate::common;
 
 use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect};
+use rstest::rstest;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tempfile::TempDir;
@@ -117,36 +118,28 @@ async fn migrated_top_config(config: Value) -> Value {
     steps[0]["config"].clone()
 }
 
-#[tokio::test]
-async fn a_send_step_takes_the_stored_value_or_kind_default_for_each_absent_or_blank_delivered_key()
-{
-    for (label, config) in [
-        ("absent", target(ALERT_OVERLAY)),
-        (
-            "blank",
-            json!({
-                "overlay_id": text(ALERT_OVERLAY),
-                "headline": text(""),
-                "subline": text(""),
-            }),
-        ),
-    ] {
-        let filled = migrated_top_config(config).await;
+fn alert_filled() -> Value {
+    json!({
+        "overlay_id": text(ALERT_OVERLAY),
+        "headline": text(STORED_HEADLINE),
+        "subline": text(ALERT_SUBLINE_DEFAULT),
+    })
+}
 
-        assert_eq!(
-            filled,
-            json!({
-                "overlay_id": text(ALERT_OVERLAY),
-                "headline": text(STORED_HEADLINE),
-                "subline": text(ALERT_SUBLINE_DEFAULT),
-            }),
-            "a step whose delivered keys were {label}"
-        );
-    }
+#[rstest]
+#[case::absent(target(ALERT_OVERLAY))]
+#[case::blank(json!({
+    "overlay_id": text(ALERT_OVERLAY),
+    "headline": text(""),
+    "subline": text(""),
+}))]
+#[tokio::test]
+async fn fills_delivered_keys_from_stored_value_or_kind_default(#[case] config: Value) {
+    assert_eq!(migrated_top_config(config).await, alert_filled());
 }
 
 #[tokio::test]
-async fn a_step_value_that_is_not_the_empty_string_is_never_replaced() {
+async fn keeps_non_empty_step_values() {
     let own = json!({
         "overlay_id": text(ALERT_OVERLAY),
         "headline": text("Own headline"),
@@ -160,7 +153,7 @@ async fn a_step_value_that_is_not_the_empty_string_is_never_replaced() {
 }
 
 #[tokio::test]
-async fn a_key_the_kind_does_not_deliver_is_never_copied_from_the_overlay() {
+async fn skips_keys_kind_does_not_deliver() {
     let filled = migrated_top_config(target(ALERT_OVERLAY)).await;
 
     assert!(
@@ -169,109 +162,101 @@ async fn a_key_the_kind_does_not_deliver_is_never_copied_from_the_overlay() {
     );
 }
 
+#[rstest]
+#[case::absent(target(BLANK_HEADLINE_OVERLAY), None)]
+#[case::blank(
+    json!({ "overlay_id": text(BLANK_HEADLINE_OVERLAY), "headline": text("") }),
+    Some(text(""))
+)]
 #[tokio::test]
-async fn a_blank_effective_overlay_value_leaves_the_step_key_as_it_was() {
-    for (label, config, expected_headline) in [
-        ("absent", target(BLANK_HEADLINE_OVERLAY), None),
-        (
-            "blank",
-            json!({ "overlay_id": text(BLANK_HEADLINE_OVERLAY), "headline": text("") }),
-            Some(text("")),
-        ),
-    ] {
-        let filled = migrated_top_config(config).await;
+async fn keeps_step_key_when_overlay_value_blank(
+    #[case] config: Value,
+    #[case] expected_headline: Option<Value>,
+) {
+    let filled = migrated_top_config(config).await;
 
-        assert_eq!(
-            filled.get("headline").cloned(),
-            expected_headline,
-            "a step whose headline was {label}"
-        );
-    }
+    assert_eq!(filled.get("headline").cloned(), expected_headline);
 }
 
-#[tokio::test]
-async fn send_steps_nested_at_any_depth_are_filled_whether_enabled_or_not() {
-    let deep_send = nested_step(SEND_KIND, target(CARD_OVERLAY), false);
-    let shallow_send = nested_step(SEND_KIND, target(ALERT_OVERLAY), true);
-    let switch = nested_step(
-        "core.logic.switch_case",
-        json!({
-            "cases": chain(vec![json!({
-                "type": "object",
-                "value": { "chain": chain(vec![deep_send]), "match": text("0") },
-            })]),
-        }),
-        true,
-    );
-    let tree = json!([top_step(
-        "core.logic.if_then_else",
-        json!({
-            "then_chain": chain(vec![shallow_send, nested_step(
-                "core.logic.loop",
-                json!({ "body": chain(vec![switch]) }),
-                true,
-            )]),
-        }),
-    )]);
+mod nested_send_steps {
+    use super::*;
 
-    let steps = migrated(&tree).await;
-
-    let then_chain = &steps[0]["config"]["then_chain"]["value"];
-    let deep = &then_chain[1]["value"]["config"]["value"]["body"]["value"][0]["value"]["config"]["value"]
-        ["cases"]["value"][0]["value"]["chain"]["value"][0]["value"]["config"]["value"];
-    assert_eq!(
-        (&then_chain[0]["value"]["config"]["value"], deep),
-        (
-            &json!({
-                "overlay_id": text(ALERT_OVERLAY),
-                "headline": text(STORED_HEADLINE),
-                "subline": text(ALERT_SUBLINE_DEFAULT),
+    async fn migrated_tree() -> Value {
+        let deep_send = nested_step(SEND_KIND, target(CARD_OVERLAY), false);
+        let shallow_send = nested_step(SEND_KIND, target(ALERT_OVERLAY), true);
+        let switch = nested_step(
+            "core.logic.switch_case",
+            json!({
+                "cases": chain(vec![json!({
+                    "type": "object",
+                    "value": { "chain": chain(vec![deep_send]), "match": text("0") },
+                })]),
             }),
+            true,
+        );
+        let tree = json!([top_step(
+            "core.logic.if_then_else",
+            json!({
+                "then_chain": chain(vec![shallow_send, nested_step(
+                    "core.logic.loop",
+                    json!({ "body": chain(vec![switch]) }),
+                    true,
+                )]),
+            }),
+        )]);
+        migrated(&tree).await
+    }
+
+    #[tokio::test]
+    async fn fills_enabled_step_in_branch() {
+        let steps = migrated_tree().await;
+
+        assert_eq!(
+            steps[0]["config"]["then_chain"]["value"][0]["value"]["config"]["value"],
+            alert_filled()
+        );
+    }
+
+    #[tokio::test]
+    async fn fills_disabled_step_deep_in_loop_and_switch() {
+        let steps = migrated_tree().await;
+
+        let then_chain = &steps[0]["config"]["then_chain"]["value"];
+        let deep = &then_chain[1]["value"]["config"]["value"]["body"]["value"][0]["value"]["config"]
+            ["value"]["cases"]["value"][0]["value"]["chain"]["value"][0]["value"]["config"]["value"];
+        assert_eq!(
+            deep,
             &json!({
                 "overlay_id": text(CARD_OVERLAY),
                 "headline": text(CARD_HEADLINE_DEFAULT),
                 "subline": text(CARD_SUBLINE_DEFAULT),
-            }),
-        )
-    );
-}
-
-#[tokio::test]
-async fn steps_without_a_resolvable_literal_overlay_target_stay_byte_identical() {
-    for (label, step) in [
-        (
-            "variable target",
-            top_step(SEND_KIND, target("%overlay_target%")),
-        ),
-        ("deleted overlay", top_step(SEND_KIND, target("gone"))),
-        (
-            "overlay whose config is not json",
-            top_step(SEND_KIND, target(UNREADABLE_OVERLAY)),
-        ),
-        (
-            "non-string target",
-            top_step(
-                SEND_KIND,
-                json!({ "overlay_id": { "type": "int", "value": 7 } }),
-            ),
-        ),
-        (
-            "another step kind",
-            top_step("core.log.write", target(ALERT_OVERLAY)),
-        ),
-    ] {
-        let dir = TempDir::new().expect("a temporary directory");
-        let stored = json!([step]).to_string();
-        let pool = seeded(&dir, &stored).await;
-
-        apply_migrations(&pool).await.expect("migrate");
-
-        assert_eq!(stored_steps(&pool).await, stored, "{label}");
+            })
+        );
     }
 }
 
+#[rstest]
+#[case::variable_target(top_step(SEND_KIND, target("%overlay_target%")))]
+#[case::deleted_overlay(top_step(SEND_KIND, target("gone")))]
+#[case::unreadable_overlay(top_step(SEND_KIND, target(UNREADABLE_OVERLAY)))]
+#[case::non_string_target(top_step(
+    SEND_KIND,
+    json!({ "overlay_id": { "type": "int", "value": 7 } }),
+))]
+#[case::other_step_kind(top_step("core.log.write", target(ALERT_OVERLAY)))]
 #[tokio::test]
-async fn an_action_whose_steps_are_not_json_survives_the_migration_unchanged() {
+async fn leaves_step_unchanged_without_resolvable_overlay(#[case] step: Value) {
+    let dir = TempDir::new().expect("a temporary directory");
+    let stored = json!([step]).to_string();
+    let pool = seeded(&dir, &stored).await;
+
+    apply_migrations(&pool).await.expect("migrate");
+
+    assert_eq!(stored_steps(&pool).await, stored);
+}
+
+#[tokio::test]
+async fn leaves_non_json_steps_unchanged() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = seeded(&dir, "[{\"kind_id\":\"overlay.send\"").await;
 

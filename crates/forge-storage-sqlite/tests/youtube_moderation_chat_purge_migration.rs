@@ -1,8 +1,8 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 use crate::common;
-use std::collections::BTreeSet;
 
 use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect};
+use rstest::rstest;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
@@ -31,7 +31,7 @@ struct ChatRow {
 }
 
 const PHANTOM: ChatRow = ChatRow {
-    id: "",
+    id: "row",
     source: "youtube",
     author_id: None,
     is_event: true,
@@ -70,86 +70,33 @@ async fn insert_chat(pool: &SqlitePool, row: ChatRow) {
     .expect("a chat row");
 }
 
-async fn surviving_ids(pool: &SqlitePool) -> BTreeSet<String> {
-    sqlx::query_scalar("SELECT id FROM chat_history")
-        .fetch_all(pool)
+async fn chat_row_count(pool: &SqlitePool) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM chat_history")
+        .fetch_one(pool)
         .await
         .expect("chat rows")
-        .into_iter()
-        .collect()
 }
 
+#[rstest]
+#[case::phantom_banned(PHANTOM, false)]
+#[case::phantom_timed_out(ChatRow { moderation: TIMED_OUT, ..PHANTOM }, false)]
+#[case::phantom_deleted(ChatRow { moderation: DELETED, ..PHANTOM }, false)]
+#[case::twitch(ChatRow { source: "twitch", ..PHANTOM }, true)]
+#[case::with_author(ChatRow { author_id: Some("UC123"), ..PHANTOM }, true)]
+#[case::with_segments(ChatRow { body_segments: TEXT_SEGMENTS, ..PHANTOM }, true)]
+#[case::superchat(ChatRow { event_detail: Some(SUPERCHAT_DETAIL), ..PHANTOM }, true)]
+#[case::message(ChatRow { is_event: false, ..PHANTOM }, true)]
+#[case::no_flags(ChatRow { moderation: NO_FLAGS, ..PHANTOM }, true)]
+#[case::empty_moderation(ChatRow { moderation: "{}", ..PHANTOM }, true)]
 #[tokio::test]
-async fn purge_deletes_only_authorless_empty_youtube_moderation_events() {
+async fn purges_only_authorless_empty_youtube_moderation_event(
+    #[case] row: ChatRow,
+    #[case] kept: bool,
+) {
     let db = db_at_previous_schema().await;
-    let rows = [
-        ChatRow {
-            id: "phantom-banned",
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "phantom-timed-out",
-            moderation: TIMED_OUT,
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "phantom-deleted",
-            moderation: DELETED,
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "twitch",
-            source: "twitch",
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "with-author",
-            author_id: Some("UC123"),
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "with-segments",
-            body_segments: TEXT_SEGMENTS,
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "superchat",
-            event_detail: Some(SUPERCHAT_DETAIL),
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "message",
-            is_event: false,
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "no-flags",
-            moderation: NO_FLAGS,
-            ..PHANTOM
-        },
-        ChatRow {
-            id: "empty-moderation",
-            moderation: "{}",
-            ..PHANTOM
-        },
-    ];
-    for row in rows {
-        insert_chat(&db.pool, row).await;
-    }
+    insert_chat(&db.pool, row).await;
 
     apply_migrations(&db.pool).await.expect("migrate");
 
-    let expected: BTreeSet<String> = [
-        "twitch",
-        "with-author",
-        "with-segments",
-        "superchat",
-        "message",
-        "no-flags",
-        "empty-moderation",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect();
-    assert_eq!(surviving_ids(&db.pool).await, expected);
+    assert_eq!(chat_row_count(&db.pool).await == 1, kept);
 }

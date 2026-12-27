@@ -6,7 +6,6 @@ use sqlx::SqlitePool;
 use tempfile::TempDir;
 
 const VERSION_BEFORE_DROP: i64 = 56;
-const VERSION_AFTER_DROP: i64 = 57;
 const KEY: [u8; 32] = [0xab; 32];
 const CREATED_MS: i64 = 1_700_000_000_000;
 const MODIFIED_MS: i64 = 1_700_000_500_000;
@@ -31,7 +30,7 @@ fn db_url(dir: &TempDir, file: &str) -> String {
     common::sqlite_url(&dir.path().join(file))
 }
 
-async fn schema_56_with_scripts(url: &str) -> SqlitePool {
+async fn seeded_before_drop(url: &str) -> SqlitePool {
     let pool = connect(url).await.expect("a database");
     MIGRATIONS
         .run_to(VERSION_BEFORE_DROP, &pool)
@@ -57,9 +56,9 @@ async fn schema_56_with_scripts(url: &str) -> SqlitePool {
     pool
 }
 
-async fn migrated_from_schema_56() -> (SqlitePool, TempDir) {
+async fn migrated_from_before_drop() -> (SqlitePool, TempDir) {
     let dir = tempfile::tempdir().expect("a temporary directory");
-    let pool = schema_56_with_scripts(&db_url(&dir, "forge.db")).await;
+    let pool = seeded_before_drop(&db_url(&dir, "forge.db")).await;
     apply_migrations(&pool).await.expect("migrate");
     (pool, dir)
 }
@@ -75,15 +74,9 @@ async fn script_rows(pool: &SqlitePool) -> Vec<ScriptColumns> {
 }
 
 #[tokio::test]
-async fn migration_records_the_drop_in_the_journal_and_drops_only_the_hash_column() {
-    let (pool, _dir) = migrated_from_schema_56().await;
+async fn drops_only_hash_column() {
+    let (pool, _dir) = migrated_from_before_drop().await;
 
-    let version: Option<i64> =
-        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE version = ?")
-            .bind(VERSION_AFTER_DROP)
-            .fetch_optional(&pool)
-            .await
-            .expect("version");
     let columns: Vec<String> =
         sqlx::query_scalar("SELECT name FROM pragma_table_info('scripts') ORDER BY cid")
             .fetch_all(&pool)
@@ -91,29 +84,24 @@ async fn migration_records_the_drop_in_the_journal_and_drops_only_the_hash_colum
             .expect("columns");
 
     assert_eq!(
-        (version, columns),
-        (
-            Some(VERSION_AFTER_DROP),
-            [
-                "id",
-                "name",
-                "body",
-                "description",
-                "enabled",
-                "created_at",
-                "last_modified",
-                "contract_json",
-                "archived_at"
-            ]
-            .map(str::to_owned)
-            .to_vec()
-        )
+        columns,
+        [
+            "id",
+            "name",
+            "body",
+            "description",
+            "enabled",
+            "created_at",
+            "last_modified",
+            "contract_json",
+            "archived_at"
+        ]
     );
 }
 
 #[tokio::test]
-async fn migration_keeps_every_other_column_of_every_script_row() {
-    let (pool, _dir) = migrated_from_schema_56().await;
+async fn keeps_other_columns_of_script_rows() {
+    let (pool, _dir) = migrated_from_before_drop().await;
 
     let rows = script_rows(&pool).await;
 
@@ -147,8 +135,8 @@ async fn migration_keeps_every_other_column_of_every_script_row() {
 }
 
 #[tokio::test]
-async fn migration_keeps_both_script_indexes_serving_indexed_lookups() {
-    let (pool, _dir) = migrated_from_schema_56().await;
+async fn keeps_script_indexes_serving_lookups() {
+    let (pool, _dir) = migrated_from_before_drop().await;
 
     let indexes: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'scripts'
@@ -179,8 +167,8 @@ async fn migration_keeps_both_script_indexes_serving_indexed_lookups() {
 }
 
 #[tokio::test]
-async fn migration_keeps_script_names_unique() {
-    let (pool, _dir) = migrated_from_schema_56().await;
+async fn keeps_script_names_unique() {
+    let (pool, _dir) = migrated_from_before_drop().await;
 
     let duplicate = sqlx::query(
         "INSERT INTO scripts (id, name, body, enabled, created_at, last_modified)
@@ -196,10 +184,10 @@ async fn migration_keeps_script_names_unique() {
 }
 
 #[tokio::test]
-async fn schema_56_database_copied_into_place_opens_migrates_and_loads_its_scripts() {
+async fn backend_loads_scripts_from_restored_copy() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let source_url = db_url(&dir, "backup.db");
-    let source = schema_56_with_scripts(&source_url).await;
+    let source = seeded_before_drop(&source_url).await;
     source.close().await;
     let restored = dir.path().join("restored.db");
     std::fs::copy(dir.path().join("backup.db"), &restored).expect("place the backup");

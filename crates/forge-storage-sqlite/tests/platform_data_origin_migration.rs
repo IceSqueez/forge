@@ -3,6 +3,7 @@ use crate::common;
 use std::collections::BTreeMap;
 
 use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect};
+use rstest::rstest;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
@@ -78,95 +79,72 @@ async fn origins(pool: &SqlitePool, sql: &'static str) -> BTreeMap<String, Strin
         .collect()
 }
 
-fn expected(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-    pairs
-        .iter()
-        .map(|(key, origin)| ((*key).to_owned(), (*origin).to_owned()))
-        .collect()
+#[derive(Clone, Copy, Debug)]
+enum RunTable {
+    ActionHistory,
+    ScheduledRuns,
 }
 
-#[tokio::test]
-async fn backfill_labels_platform_sourced_events_with_their_platform_and_the_rest_unattributed() {
-    let db = db_at_previous_schema().await;
-    for (id, source) in [
-        ("twitch", "twitch"),
-        ("youtube", "youtube"),
-        ("kick", "kick"),
-        ("obs", "obs"),
-        ("core", "core"),
-    ] {
-        insert_event(&db.pool, id, source, None).await;
+impl RunTable {
+    async fn insert(self, pool: &SqlitePool, key: &str, trigger: Option<&str>) {
+        match self {
+            Self::ActionHistory => insert_action_run(pool, key, trigger).await,
+            Self::ScheduledRuns => insert_scheduled_run(pool, key, trigger).await,
+        }
     }
-    insert_event(&db.pool, "core-caused-by-twitch", "core", Some("twitch")).await;
+
+    async fn origin(self, pool: &SqlitePool, key: &str) -> Option<String> {
+        let sql = match self {
+            Self::ActionHistory => "SELECT action_id, data_origin FROM action_history",
+            Self::ScheduledRuns => "SELECT label, data_origin FROM scheduled_runs",
+        };
+        origins(pool, sql).await.remove(key)
+    }
+}
+
+#[rstest]
+#[case::twitch("twitch", None, "twitch")]
+#[case::youtube("youtube", None, "youtube")]
+#[case::kick("kick", None, "kick")]
+#[case::obs("obs", None, "unattributed")]
+#[case::core("core", None, "unattributed")]
+#[case::core_caused_by_twitch("core", Some("cause"), "unattributed")]
+#[tokio::test]
+async fn labels_event_by_platform_source(
+    #[case] source: &str,
+    #[case] caused_by: Option<&str>,
+    #[case] origin: &str,
+) {
+    let db = db_at_previous_schema().await;
+    insert_event(&db.pool, "cause", "twitch", None).await;
+    insert_event(&db.pool, "event", source, caused_by).await;
 
     apply_migrations(&db.pool).await.expect("migrate");
 
     assert_eq!(
-        origins(&db.pool, "SELECT id, data_origin FROM event_log").await,
-        expected(&[
-            ("twitch", "twitch"),
-            ("youtube", "youtube"),
-            ("kick", "kick"),
-            ("obs", "unattributed"),
-            ("core", "unattributed"),
-            ("core-caused-by-twitch", "unattributed"),
-        ])
+        origins(&db.pool, "SELECT id, data_origin FROM event_log")
+            .await
+            .remove("event"),
+        Some(origin.to_owned())
     );
 }
 
+#[rstest]
+#[case::untriggered(None, "local")]
+#[case::from_platform_event(Some("twitch-event"), "twitch")]
+#[case::from_core_event(Some("core-event"), "unattributed")]
+#[case::from_missing_event(Some(MISSING_EVENT), "unattributed")]
 #[tokio::test]
-async fn backfill_labels_action_runs_local_without_a_trigger_and_otherwise_by_the_trigger_event() {
-    let db = db_at_previous_schema().await;
-    seed_trigger_events(&db.pool).await;
-    for (action_id, trigger) in [
-        ("quick", None),
-        ("from-twitch", Some("twitch-event")),
-        ("from-core", Some("core-event")),
-        ("from-missing", Some(MISSING_EVENT)),
-    ] {
-        insert_action_run(&db.pool, action_id, trigger).await;
-    }
-
-    apply_migrations(&db.pool).await.expect("migrate");
-
-    assert_eq!(
-        origins(
-            &db.pool,
-            "SELECT action_id, data_origin FROM action_history"
-        )
-        .await,
-        expected(&[
-            ("quick", "local"),
-            ("from-twitch", "twitch"),
-            ("from-core", "unattributed"),
-            ("from-missing", "unattributed"),
-        ])
-    );
-}
-
-#[tokio::test]
-async fn backfill_labels_scheduled_runs_local_without_a_trigger_and_otherwise_by_the_trigger_event()
-{
+async fn labels_run_by_trigger_event(
+    #[values(RunTable::ActionHistory, RunTable::ScheduledRuns)] table: RunTable,
+    #[case] trigger: Option<&str>,
+    #[case] origin: &str,
+) {
     let db = db_at_previous_schema().await;
     seed_trigger_events(&db.pool).await;
-    for (label, trigger) in [
-        ("untriggered", None),
-        ("from-twitch", Some("twitch-event")),
-        ("from-core", Some("core-event")),
-        ("from-missing", Some(MISSING_EVENT)),
-    ] {
-        insert_scheduled_run(&db.pool, label, trigger).await;
-    }
+    table.insert(&db.pool, "run", trigger).await;
 
     apply_migrations(&db.pool).await.expect("migrate");
 
-    assert_eq!(
-        origins(&db.pool, "SELECT label, data_origin FROM scheduled_runs").await,
-        expected(&[
-            ("untriggered", "local"),
-            ("from-twitch", "twitch"),
-            ("from-core", "unattributed"),
-            ("from-missing", "unattributed"),
-        ])
-    );
+    assert_eq!(table.origin(&db.pool, "run").await, Some(origin.to_owned()));
 }

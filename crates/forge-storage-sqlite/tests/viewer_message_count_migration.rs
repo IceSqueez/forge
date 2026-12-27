@@ -1,6 +1,6 @@
 #![expect(clippy::expect_used, reason = "test fixtures")]
 use crate::common;
-use forge_storage::{ViewerMessage, ViewerRepo};
+use forge_storage::ViewerRepo;
 use forge_storage_sqlite::{
     MIGRATIONS, SqlitePools, SqliteViewerRepo, apply_migrations, connect_pools,
 };
@@ -34,13 +34,21 @@ async fn migrated_from_previous_schema() -> (SqlitePools, TempDir) {
 }
 
 #[tokio::test]
-async fn dropping_the_counter_removes_the_column_and_keeps_every_other_field() {
+async fn drops_message_count_column() {
     let (pools, _dir) = migrated_from_previous_schema().await;
 
     let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('viewers')")
         .fetch_all(pools.writer())
         .await
         .expect("columns");
+
+    assert!(!columns.iter().any(|name| name == "message_count"));
+}
+
+#[tokio::test]
+async fn keeps_other_viewer_fields() {
+    let (pools, _dir) = migrated_from_previous_schema().await;
+
     let viewer = SqliteViewerRepo::new(pools)
         .get(PlatformId::Twitch, "42")
         .await
@@ -49,48 +57,14 @@ async fn dropping_the_counter_removes_the_column_and_keeps_every_other_field() {
 
     assert_eq!(
         (
-            columns.iter().any(|name| name == "message_count"),
             viewer.username.as_str(),
             viewer.first_seen_at.unix_timestamp(),
             viewer.last_seen_at.unix_timestamp(),
         ),
         (
-            false,
             "ann",
             FIRST_SEEN_MS / common::MILLIS_PER_SECOND,
             LAST_SEEN_MS / common::MILLIS_PER_SECOND,
-        )
-    );
-}
-
-#[tokio::test]
-async fn recording_messages_after_the_drop_updates_name_and_last_seen_but_not_first_seen() {
-    let (pools, _dir) = migrated_from_previous_schema().await;
-    let repo = SqliteViewerRepo::new(pools);
-
-    repo.record_messages(&[ViewerMessage {
-        platform: PlatformId::Twitch,
-        viewer_id: "42".to_owned(),
-        username: "ann_renamed".to_owned(),
-    }])
-    .await
-    .expect("record");
-
-    let viewer = repo
-        .get(PlatformId::Twitch, "42")
-        .await
-        .expect("read")
-        .expect("the viewer");
-    assert_eq!(
-        (
-            viewer.username.as_str(),
-            viewer.first_seen_at.unix_timestamp(),
-            viewer.last_seen_at.unix_timestamp() > LAST_SEEN_MS / common::MILLIS_PER_SECOND,
-        ),
-        (
-            "ann_renamed",
-            FIRST_SEEN_MS / common::MILLIS_PER_SECOND,
-            true
         )
     );
 }

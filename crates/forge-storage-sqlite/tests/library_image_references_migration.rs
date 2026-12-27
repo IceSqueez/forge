@@ -42,7 +42,7 @@ const BLOBS: [(&str, MediaFormat); 9] = [
 ];
 
 #[tokio::test]
-async fn upgrading_gives_every_existing_image_a_library_hold_and_no_audio_one() {
+async fn adds_library_hold_only_for_images() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let pools = connect_pools(&common::database_url(&dir))
         .await

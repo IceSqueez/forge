@@ -3,6 +3,7 @@ use crate::common;
 use std::collections::BTreeMap;
 
 use forge_storage_sqlite::{MIGRATIONS, connect};
+use rstest::rstest;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
@@ -110,7 +111,7 @@ fn global_key(platform: &str, user_id: &str) -> (String, String) {
 }
 
 #[tokio::test]
-async fn a_user_global_whose_login_names_exactly_one_viewer_moves_onto_that_viewers_id() {
+async fn moves_user_global_to_unique_viewer_id() {
     let db = SeededDb::at_previous_schema().await;
     db.viewer("kick", "k-1", "Alice").await;
     db.user_global("alice", "1", 0).await;
@@ -123,27 +124,26 @@ async fn a_user_global_whose_login_names_exactly_one_viewer_moves_onto_that_view
     );
 }
 
+#[rstest]
+#[case::ambiguous_login("dup")]
+#[case::unknown_login("nobody")]
 #[tokio::test]
-async fn a_user_global_whose_login_is_ambiguous_or_unknown_stays_provisional_under_its_login() {
+async fn keeps_user_global_provisional_under_login(#[case] login: &str) {
     let db = SeededDb::at_previous_schema().await;
     db.viewer("twitch", "t-1", "dup").await;
     db.viewer("kick", "k-1", "DUP").await;
-    db.user_global("dup", "1", 0).await;
-    db.user_global("nobody", "2", 0).await;
+    db.user_global(login, "1", 0).await;
 
     db.migrate().await;
 
     assert_eq!(
         db.user_globals().await,
-        row([
-            (global_key("", "dup"), ("1", true)),
-            (global_key("", "nobody"), ("2", true)),
-        ])
+        row([(global_key("", login), ("1", true))])
     );
 }
 
 #[tokio::test]
-async fn case_variant_logins_of_one_viewer_collapse_to_the_newest_value() {
+async fn collapses_case_variant_logins_to_newest_value() {
     let db = SeededDb::at_previous_schema().await;
     db.viewer("twitch", "t-1", "bob").await;
     db.user_global("bob", "older", 100).await;
@@ -159,7 +159,7 @@ async fn case_variant_logins_of_one_viewer_collapse_to_the_newest_value() {
 }
 
 #[tokio::test]
-async fn an_alias_already_keyed_by_a_known_viewer_id_is_kept_as_is() {
+async fn keeps_alias_keyed_by_known_viewer_id() {
     let db = SeededDb::at_previous_schema().await;
     db.viewer("twitch", "42", "alice").await;
     db.alias("a", "twitch:42").await;
@@ -172,53 +172,48 @@ async fn an_alias_already_keyed_by_a_known_viewer_id_is_kept_as_is() {
     );
 }
 
+#[rstest]
+#[case::unscoped_login("alice", "twitch:t-1")]
+#[case::platform_scoped_login("kick:DUP", "kick:k-2")]
 #[tokio::test]
-async fn an_alias_naming_exactly_one_viewer_in_its_scope_is_rekeyed_to_that_viewers_id() {
+async fn rekeys_alias_to_unique_viewer_id(#[case] alias_key: &str, #[case] viewer_key: &str) {
     let db = SeededDb::at_previous_schema().await;
     db.viewer("twitch", "t-1", "Alice").await;
     db.viewer("twitch", "t-2", "dup").await;
     db.viewer("kick", "k-2", "dup").await;
-    db.alias("unscoped", "alice").await;
-    db.alias("scoped", "kick:DUP").await;
+    db.alias("alias", alias_key).await;
 
     db.migrate().await;
 
     assert_eq!(
         db.aliases().await,
-        row([
-            ("scoped".to_owned(), ("kick:k-2", false)),
-            ("unscoped".to_owned(), ("twitch:t-1", false)),
-        ])
+        row([("alias".to_owned(), (viewer_key, false))])
     );
 }
 
+#[rstest]
+#[case::ambiguous_login("dup")]
+#[case::unknown_viewer_id("twitch:nobody")]
+#[case::target_taken_by_other_alias("eve")]
 #[tokio::test]
-async fn an_alias_that_is_ambiguous_unknown_or_whose_target_is_taken_stays_provisional_under_its_key()
- {
+async fn keeps_alias_provisional_under_key(#[case] alias_key: &str) {
     let db = SeededDb::at_previous_schema().await;
     db.viewer("twitch", "t-1", "dup").await;
     db.viewer("kick", "k-1", "dup").await;
     db.viewer("twitch", "t-2", "eve").await;
-    db.alias("ambiguous", "dup").await;
-    db.alias("unknown", "twitch:nobody").await;
     db.alias("owner", "twitch:t-2").await;
-    db.alias("blocked", "eve").await;
+    db.alias("alias", alias_key).await;
 
     db.migrate().await;
 
     assert_eq!(
-        db.aliases().await,
-        row([
-            ("ambiguous".to_owned(), ("dup", true)),
-            ("blocked".to_owned(), ("eve", true)),
-            ("owner".to_owned(), ("twitch:t-2", false)),
-            ("unknown".to_owned(), ("twitch:nobody", true)),
-        ])
+        db.aliases().await.remove("alias"),
+        Some((alias_key.to_owned(), true))
     );
 }
 
 #[tokio::test]
-async fn two_aliases_converging_on_one_viewer_both_stay_provisional() {
+async fn keeps_aliases_converging_on_one_viewer_provisional() {
     let db = SeededDb::at_previous_schema().await;
     db.viewer("twitch", "t-1", "frank").await;
     db.alias("unscoped", "frank").await;

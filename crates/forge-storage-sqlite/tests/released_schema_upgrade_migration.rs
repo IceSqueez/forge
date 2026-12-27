@@ -109,7 +109,7 @@ async fn scalar_text(pool: &SqlitePool, statement: &'static str) -> String {
 }
 
 #[tokio::test]
-async fn every_migration_after_the_released_schema_applies_and_is_journaled() {
+async fn applies_every_later_migration() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = released_database(&common::database_url(&dir)).await;
 
@@ -125,35 +125,15 @@ async fn every_migration_after_the_released_schema_applies_and_is_journaled() {
 }
 
 #[tokio::test]
-async fn upgrading_keeps_every_user_row_and_rewrites_what_changed_shape() {
+async fn keeps_user_rows() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = released_database(&common::database_url(&dir)).await;
 
     apply_migrations(&pool).await.expect("migrate");
 
-    let steps = scalar_text(
-        &pool,
-        "SELECT sub_actions FROM actions WHERE id = '01JBZ8Q4T5N7W3K2M9X6V1R0A1'",
-    )
-    .await;
-    let overrides = scalar_text(
-        &pool,
-        "SELECT overrides FROM trigger_instances WHERE id = '01JBZ8Q4T5N7W3K2M9X6V1R0T1'",
-    )
-    .await;
-    let trigger_kind = scalar_text(
-        &pool,
-        "SELECT kind_id FROM trigger_instances WHERE id = '01JBZ8Q4T5N7W3K2M9X6V1R0T1'",
-    )
-    .await;
     let alias_key = scalar_text(
         &pool,
         "SELECT alias_key FROM voice_aliases WHERE id = 'alias-1'",
-    )
-    .await;
-    let clip_name = scalar_text(
-        &pool,
-        "SELECT name FROM soundboard_clips WHERE id = 'clip-1'",
     )
     .await;
     let setting = scalar_text(&pool, "SELECT value FROM settings WHERE key = 'ui.note'").await;
@@ -169,52 +149,42 @@ async fn upgrading_keeps_every_user_row_and_rewrites_what_changed_shape() {
             .fetch_one(&pool)
             .await
             .expect("the queue");
-    let pipeline: (i64, i64) = sqlx::query_as(
-        "SELECT skip_longer_than, longer_than_max_chars FROM tts_pipeline_settings WHERE id = 1",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("the pipeline settings");
     let bindings: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM action_trigger_instances")
         .fetch_one(&pool)
         .await
         .expect("the bindings");
 
     assert_eq!(
+        (alias_key, setting, global, user_global, queue, bindings),
         (
-            steps,
-            overrides,
-            trigger_kind,
-            alias_key,
-            clip_name,
-            setting,
-            global,
-            user_global,
-            queue,
-            pipeline,
-            bindings
-        ),
-        (
-            SUB_ACTIONS
-                .replace("\"key\"", "\"name\"")
-                .replace("obs.scenes.switch_current", "obs.scene.switch_current")
-                .replace("%obs.scenes.current%", "%obs.scene%"),
-            "{\"text\":\"%obs.scene%\"}".to_owned(),
-            "obs.scene.changed".to_owned(),
             "twitch:42".to_owned(),
-            "MLG Airhorn".to_owned(),
             "kept".to_owned(),
             "{\"type\":\"int\",\"value\":7}".to_owned(),
             "{\"type\":\"int\",\"value\":9}".to_owned(),
             ("mine".to_owned(), 3),
-            (1, 120),
             1
         )
     );
 }
 
 #[tokio::test]
-async fn the_released_database_file_opens_through_the_backend_and_runs_its_migrated_action() {
+async fn moves_pipeline_max_length_to_skip_longer_than() {
+    let dir = TempDir::new().expect("a temporary directory");
+    let pool = released_database(&common::database_url(&dir)).await;
+
+    apply_migrations(&pool).await.expect("migrate");
+
+    let pipeline: (i64, i64) = sqlx::query_as(
+        "SELECT skip_longer_than, longer_than_max_chars FROM tts_pipeline_settings WHERE id = 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("the pipeline settings");
+    assert_eq!(pipeline, (1, 120));
+}
+
+#[tokio::test]
+async fn backend_reads_migrated_action() {
     let dir = TempDir::new().expect("a temporary directory");
     let url = common::database_url(&dir);
     released_database(&url).await.close().await;

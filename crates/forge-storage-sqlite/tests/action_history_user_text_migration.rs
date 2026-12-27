@@ -130,8 +130,7 @@ async fn rows(pool: &SqlitePool) -> Vec<Row> {
 }
 
 #[tokio::test]
-async fn a_legacy_run_context_decodes_with_every_text_outcome_as_verbatim_user_text_in_step_order()
-{
+async fn rewrites_context_outcomes_as_verbatim_text() {
     let (pool, _dir) = schema_before_user_text().await;
     let original = failed_run_with_mixed_steps();
     insert_raw(
@@ -150,7 +149,7 @@ async fn a_legacy_run_context_decodes_with_every_text_outcome_as_verbatim_user_t
 }
 
 #[tokio::test]
-async fn a_legacy_failed_outcome_column_decodes_as_verbatim_user_text() {
+async fn rewrites_outcome_column_as_verbatim_text() {
     let (pool, _dir) = schema_before_user_text().await;
     let original = failed_run_with_mixed_steps();
     insert_raw(
@@ -169,7 +168,7 @@ async fn a_legacy_failed_outcome_column_decodes_as_verbatim_user_text() {
 }
 
 #[tokio::test]
-async fn rows_holding_text_that_is_not_json_are_left_untouched() {
+async fn leaves_non_json_rows_unchanged() {
     let (pool, _dir) = schema_before_user_text().await;
     insert_raw(&pool, "Success", "{\"telemetry\": [ not json").await;
     insert_raw(&pool, "{\"Failed\": unterminated", "not json either").await;
@@ -181,7 +180,7 @@ async fn rows_holding_text_that_is_not_json_are_left_untouched() {
 }
 
 #[tokio::test]
-async fn running_the_rewrite_again_over_migrated_rows_changes_nothing() {
+async fn replaying_rewrite_keeps_migrated_rows() {
     let (pool, _dir) = schema_before_user_text().await;
     let original = failed_run_with_mixed_steps();
     insert_raw(

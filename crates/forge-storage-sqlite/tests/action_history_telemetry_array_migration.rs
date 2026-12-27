@@ -7,6 +7,7 @@ use forge_types::{
     ActionId, EventId, ExecutionContext, ExecutionMetadata, ExecutionOutcome, SubActionOutcome,
     SubActionTelemetry,
 };
+use rstest::rstest;
 use serde_json::Value;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
@@ -91,7 +92,7 @@ async fn rows(pool: &SqlitePool) -> Vec<Row> {
 }
 
 #[tokio::test]
-async fn telemetry_stored_as_json_text_becomes_a_decodable_array() {
+async fn rewrites_text_telemetry_as_array() {
     let (pool, _dir) = schema_before_repair().await;
     let original = two_step_run();
     insert_raw(&pool, &telemetry_stored_as_text(&original)).await;
@@ -104,20 +105,34 @@ async fn telemetry_stored_as_json_text_becomes_a_decodable_array() {
     assert_eq!(decoded, original);
 }
 
-#[tokio::test]
-async fn rows_whose_telemetry_is_not_a_text_wrapped_array_stay_byte_identical() {
-    let (pool, _dir) = schema_before_repair().await;
-    let run = two_step_run();
+fn array_telemetry(run: &ExecutionContext) -> String {
     let array = serde_json::to_value(&run.telemetry).expect("serializable");
-    let untouched = [
-        context_with_telemetry(&run, array),
-        "{\"telemetry\": [ not json".to_owned(),
-        context_with_telemetry(&run, Value::String("not json at all".to_owned())),
-        context_with_telemetry(&run, Value::String("{\"a\":1}".to_owned())),
-    ];
-    for context in &untouched {
-        insert_raw(&pool, context).await;
-    }
+    context_with_telemetry(run, array)
+}
+
+fn malformed_context(_: &ExecutionContext) -> String {
+    "{\"telemetry\": [ not json".to_owned()
+}
+
+fn non_json_text_telemetry(run: &ExecutionContext) -> String {
+    context_with_telemetry(run, Value::String("not json at all".to_owned()))
+}
+
+fn object_text_telemetry(run: &ExecutionContext) -> String {
+    context_with_telemetry(run, Value::String("{\"a\":1}".to_owned()))
+}
+
+#[rstest]
+#[case::array(array_telemetry)]
+#[case::malformed_context(malformed_context)]
+#[case::non_json_text(non_json_text_telemetry)]
+#[case::object_text(object_text_telemetry)]
+#[tokio::test]
+async fn leaves_row_unchanged_when_telemetry_is_not_text_wrapped_array(
+    #[case] stored: fn(&ExecutionContext) -> String,
+) {
+    let (pool, _dir) = schema_before_repair().await;
+    insert_raw(&pool, &stored(&two_step_run())).await;
     let before = rows(&pool).await;
 
     apply_migrations(&pool).await.expect("migrate");

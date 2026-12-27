@@ -220,6 +220,26 @@ mod tests {
             let viewer = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
             assert_eq!(viewer.username, "New");
         }
+
+        #[tokio::test]
+        async fn bumps_last_seen_when_known() {
+            let backend = open().await;
+            let repo = backend.viewer_repo_impl();
+            repo.record_messages(&[message("u1", "Alice")])
+                .await
+                .unwrap();
+            sqlx::query("UPDATE viewers SET last_seen_at = 1000 WHERE viewer_id = 'u1'")
+                .execute(repo.db.writer())
+                .await
+                .unwrap();
+
+            repo.record_messages(&[message("u1", "Alice")])
+                .await
+                .unwrap();
+
+            let viewer = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
+            assert!(viewer.last_seen_at.unix_timestamp() > 1);
+        }
     }
 
     mod list {

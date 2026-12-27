@@ -46,15 +46,32 @@ async fn columns(pool: &SqlitePool, table: &str) -> Vec<String> {
         .expect("the columns")
 }
 
-#[tokio::test]
-async fn migration_drops_the_timestamp_columns_and_keeps_every_other_alias_field() {
-    let dir = TempDir::new().expect("a temporary directory");
-    let pool = seeded(&dir).await;
-
+async fn migrated(dir: &TempDir) -> SqlitePool {
+    let pool = seeded(dir).await;
     MIGRATIONS
         .run_to(VERSION_OF_DROP, &pool)
         .await
         .expect("migrate through the drop");
+    pool
+}
+
+#[tokio::test]
+async fn drops_alias_timestamp_columns() {
+    let dir = TempDir::new().expect("a temporary directory");
+    let pool = migrated(&dir).await;
+
+    let stamps_left = columns(&pool, "voice_aliases")
+        .await
+        .iter()
+        .any(|column| column == "created_at" || column == "updated_at");
+
+    assert!(!stamps_left);
+}
+
+#[tokio::test]
+async fn keeps_other_alias_fields() {
+    let dir = TempDir::new().expect("a temporary directory");
+    let pool = migrated(&dir).await;
 
     let alias: (String, String, String, String, f64, f64, String) = sqlx::query_as(
         "SELECT alias_key, viewer_name, engine_id, voice_id, pitch_semitones, rate_multiplier, state FROM voice_aliases WHERE id = 'alias-1'",
@@ -62,36 +79,36 @@ async fn migration_drops_the_timestamp_columns_and_keeps_every_other_alias_field
     .fetch_one(&pool)
     .await
     .expect("the alias");
-    let stamps_left = columns(&pool, "voice_aliases")
-        .await
-        .iter()
-        .any(|column| column == "created_at" || column == "updated_at");
+
     assert_eq!(
-        (stamps_left, alias),
+        alias,
         (
-            false,
-            (
-                "twitch:42".to_owned(),
-                "ann".to_owned(),
-                "piper".to_owned(),
-                "amy".to_owned(),
-                1.5,
-                0.75,
-                "Active".to_owned()
-            )
+            "twitch:42".to_owned(),
+            "ann".to_owned(),
+            "piper".to_owned(),
+            "amy".to_owned(),
+            1.5,
+            0.75,
+            "Active".to_owned()
         )
     );
 }
 
 #[tokio::test]
-async fn migration_drops_the_ignore_profile_timestamp_and_keeps_its_lists() {
+async fn drops_ignore_profile_timestamp_column() {
     let dir = TempDir::new().expect("a temporary directory");
-    let pool = seeded(&dir).await;
+    let pool = migrated(&dir).await;
 
-    MIGRATIONS
-        .run_to(VERSION_OF_DROP, &pool)
-        .await
-        .expect("migrate through the drop");
+    assert_eq!(
+        columns(&pool, "ignore_profile").await,
+        ["id", "excluded_voice_ids", "excluded_locales"]
+    );
+}
+
+#[tokio::test]
+async fn keeps_ignore_profile_lists() {
+    let dir = TempDir::new().expect("a temporary directory");
+    let pool = migrated(&dir).await;
 
     let lists: (String, String) = sqlx::query_as(
         "SELECT excluded_voice_ids, excluded_locales FROM ignore_profile WHERE id = 1",
@@ -99,15 +116,6 @@ async fn migration_drops_the_ignore_profile_timestamp_and_keeps_its_lists() {
     .fetch_one(&pool)
     .await
     .expect("the ignore profile");
-    assert_eq!(
-        (columns(&pool, "ignore_profile").await, lists),
-        (
-            vec![
-                "id".to_owned(),
-                "excluded_voice_ids".to_owned(),
-                "excluded_locales".to_owned()
-            ],
-            ("[\"v1\"]".to_owned(), "[\"de\"]".to_owned())
-        )
-    );
+
+    assert_eq!(lists, ("[\"v1\"]".to_owned(), "[\"de\"]".to_owned()));
 }

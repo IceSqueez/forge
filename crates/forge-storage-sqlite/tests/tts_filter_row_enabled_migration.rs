@@ -37,7 +37,7 @@ async fn stored_regexes(pool: &SqlitePool) -> String {
 }
 
 #[tokio::test]
-async fn stored_patterns_become_enabled_objects_in_their_stored_order() {
+async fn wraps_patterns_as_enabled_in_stored_order() {
     let patterns: Vec<String> = (0..12).rev().map(|n| format!("^{n}$")).collect();
     let stored = serde_json::to_string(&patterns).expect("a json list");
     let (pools, _dir) = migrated_with(&stored).await;
@@ -53,7 +53,7 @@ async fn stored_patterns_become_enabled_objects_in_their_stored_order() {
 }
 
 #[tokio::test]
-async fn a_pattern_needing_json_escapes_reads_back_unchanged_through_the_repo() {
+async fn keeps_pattern_needing_json_escapes() {
     let pattern = r#"\d+"quoted"\\日本語"#;
     let stored = serde_json::to_string(&[pattern]).expect("a json list");
     let (pools, _dir) = migrated_with(&stored).await;
@@ -67,14 +67,14 @@ async fn a_pattern_needing_json_escapes_reads_back_unchanged_through_the_repo() 
 }
 
 #[tokio::test]
-async fn an_empty_list_stays_empty() {
+async fn keeps_empty_list_empty() {
     let (pools, _dir) = migrated_with("[]").await;
 
     assert_eq!(stored_regexes(pools.writer()).await, "[]");
 }
 
 #[tokio::test]
-async fn a_row_stored_before_the_switches_keeps_every_row_on() {
+async fn defaults_row_switches_on() {
     let (pools, _dir) = migrated_with("[]").await;
 
     let switches: (i64, i64) = sqlx::query_as(

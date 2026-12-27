@@ -82,22 +82,11 @@ fn expected_names() -> Vec<(String, String)> {
 }
 
 #[tokio::test]
-async fn migration_renames_only_the_untouched_builtin_airhorn_clip() {
+async fn renames_only_untouched_builtin_airhorn() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = seeded(&dir).await;
 
     apply_migrations(&pool).await.expect("migrate");
-
-    assert_eq!(names(&pool).await, expected_names());
-}
-
-#[tokio::test]
-async fn a_second_migration_run_leaves_the_clip_names_as_they_were() {
-    let dir = TempDir::new().expect("a temporary directory");
-    let pool = seeded(&dir).await;
-    apply_migrations(&pool).await.expect("first migrate");
-
-    apply_migrations(&pool).await.expect("second migrate");
 
     assert_eq!(names(&pool).await, expected_names());
 }

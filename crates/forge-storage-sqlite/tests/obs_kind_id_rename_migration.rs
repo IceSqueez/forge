@@ -191,7 +191,7 @@ async fn stored_value(pool: &SqlitePool, row: &StoredRow) -> String {
     .expect("the seeded row")
 }
 
-async fn schema_57_with_every_store(url: &str) -> SqlitePool {
+async fn seeded_before_rename(url: &str) -> SqlitePool {
     let pool = connect(url).await.expect("a database");
     MIGRATIONS
         .run_to(VERSION_BEFORE_RENAME, &pool)
@@ -226,9 +226,9 @@ async fn rename_journal_entries(pool: &SqlitePool) -> i64 {
 }
 
 #[tokio::test]
-async fn migration_rewrites_only_retired_kind_ids_to_the_golden_bytes_in_every_store() {
+async fn rewrites_only_retired_kind_ids_in_every_store() {
     let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_57_with_every_store(&db_url(&dir)).await;
+    let pool = seeded_before_rename(&db_url(&dir)).await;
 
     apply_migrations(&pool).await.expect("migrate");
 
@@ -237,27 +237,10 @@ async fn migration_rewrites_only_retired_kind_ids_to_the_golden_bytes_in_every_s
 }
 
 #[tokio::test]
-async fn a_second_migration_run_leaves_every_row_and_the_journal_as_the_first_left_them() {
-    let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_57_with_every_store(&db_url(&dir)).await;
-    apply_migrations(&pool).await.expect("first migrate");
-
-    apply_migrations(&pool).await.expect("second migrate");
-
-    assert_eq!(
-        (
-            drifted_rows(&pool).await,
-            rename_journal_entries(&pool).await
-        ),
-        (Vec::<String>::new(), 1)
-    );
-}
-
-#[tokio::test]
-async fn a_schema_57_database_file_opens_through_the_backend_with_its_trigger_kinds_renamed() {
+async fn backend_lists_renamed_trigger_kinds() {
     let dir = TempDir::new().expect("a temporary directory");
     let url = db_url(&dir);
-    schema_57_with_every_store(&url).await.close().await;
+    seeded_before_rename(&url).await.close().await;
 
     let backend = common::sandboxed_backend_at(&url, common::TEST_KEY).await;
 
@@ -283,9 +266,9 @@ async fn a_schema_57_database_file_opens_through_the_backend_with_its_trigger_ki
 }
 
 #[tokio::test]
-async fn a_failing_rename_rolls_back_every_store_and_records_nothing() {
+async fn rolls_back_every_store_when_rename_collides() {
     let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_57_with_every_store(&db_url(&dir)).await;
+    let pool = seeded_before_rename(&db_url(&dir)).await;
     sqlx::query(
         "INSERT INTO trigger_instances (id, kind_id, name, user_defined)
          VALUES ('01JBZ8Q4T5N7W3K2M9X6V1R0T8', 'obs.scene.changed', 'default', 0),

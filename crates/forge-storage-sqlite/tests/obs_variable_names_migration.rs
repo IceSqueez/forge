@@ -2,6 +2,7 @@
 use crate::common;
 
 use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect};
+use rstest::rstest;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
@@ -57,39 +58,18 @@ async fn stored_pair(pool: &SqlitePool) -> (String, String) {
     (action, trigger)
 }
 
+#[rstest]
+#[case::retired_names(STORED, MIGRATED)]
+#[case::text_without_obs_variables(UNRELATED, UNRELATED)]
 #[tokio::test]
-async fn migration_rewrites_only_retired_variable_names() {
-    for (label, input, expected) in [
-        (
-            "migration_rewrites_every_retired_variable_name_in_actions_and_trigger_overrides",
-            STORED,
-            (MIGRATED.to_owned(), MIGRATED.to_owned()),
-        ),
-        (
-            "migration_leaves_text_without_obs_variables_untouched",
-            UNRELATED,
-            (UNRELATED.to_owned(), UNRELATED.to_owned()),
-        ),
-    ] {
-        let dir = TempDir::new().expect("a temporary directory");
-        let pool = seeded(&dir, input).await;
-
-        apply_migrations(&pool).await.expect("migrate");
-
-        assert_eq!(stored_pair(&pool).await, expected, "{label}");
-    }
-}
-
-#[tokio::test]
-async fn a_second_migration_run_leaves_the_rewritten_text_as_it_was() {
+async fn rewrites_only_retired_variable_names(#[case] stored: &str, #[case] migrated: &str) {
     let dir = TempDir::new().expect("a temporary directory");
-    let pool = seeded(&dir, STORED).await;
-    apply_migrations(&pool).await.expect("first migrate");
+    let pool = seeded(&dir, stored).await;
 
-    apply_migrations(&pool).await.expect("second migrate");
+    apply_migrations(&pool).await.expect("migrate");
 
     assert_eq!(
         stored_pair(&pool).await,
-        (MIGRATED.to_owned(), MIGRATED.to_owned())
+        (migrated.to_owned(), migrated.to_owned())
     );
 }

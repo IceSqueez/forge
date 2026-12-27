@@ -136,27 +136,35 @@ fn unrecognized(reason: String) -> SqliteStorageError {
 
 #[cfg(test)]
 mod tests {
-    use sqlx::migrate::MigrateError;
+    mod migration_failed {
+        use rstest::rstest;
+        use sqlx::migrate::MigrateError;
 
-    use super::*;
+        use super::super::*;
 
-    #[test]
-    fn a_failed_migration_names_the_version_the_error_carries() {
-        for (error, expected) in [
-            (
-                MigrateError::ExecuteMigration(sqlx::Error::PoolClosed, 12),
-                "12",
-            ),
-            (MigrateError::VersionMissing(13), "13"),
-            (MigrateError::VersionMismatch(14), "14"),
-            (MigrateError::VersionNotPresent(15), "15"),
-            (MigrateError::Dirty(16), "16"),
-            (MigrateError::VersionTooOld(1, 2), UNIDENTIFIED_MIGRATION),
-        ] {
+        fn named_migration(error: MigrateError) -> String {
             let SqliteStorageError::Migration { migration, .. } = migration_failed(error) else {
                 panic!("a migrate error must stay a migration failure");
             };
-            assert_eq!(migration, expected);
+            migration
+        }
+
+        #[rstest]
+        #[case::execute(MigrateError::ExecuteMigration(sqlx::Error::PoolClosed, 12), "12")]
+        #[case::missing(MigrateError::VersionMissing(13), "13")]
+        #[case::mismatch(MigrateError::VersionMismatch(14), "14")]
+        #[case::not_present(MigrateError::VersionNotPresent(15), "15")]
+        #[case::dirty(MigrateError::Dirty(16), "16")]
+        fn names_carried_version(#[case] error: MigrateError, #[case] expected: &str) {
+            assert_eq!(named_migration(error), expected);
+        }
+
+        #[test]
+        fn names_unidentified_when_error_carries_no_version() {
+            assert_eq!(
+                named_migration(MigrateError::VersionTooOld(1, 2)),
+                UNIDENTIFIED_MIGRATION
+            );
         }
     }
 }

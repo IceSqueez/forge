@@ -34,7 +34,7 @@ async fn upgraded_with_a_role_holder() -> (SqlitePool, TempDir) {
 }
 
 #[tokio::test]
-async fn dropping_queue_roles_keeps_every_queue_row_as_it_was() {
+async fn keeps_queue_rows() {
     let (pool, _dir) = upgraded_with_a_role_holder().await;
 
     let kept: Vec<(String, String, String, i64)> = sqlx::query_as(
@@ -66,7 +66,7 @@ async fn dropping_queue_roles_keeps_every_queue_row_as_it_was() {
 }
 
 #[tokio::test]
-async fn dropping_queue_roles_removes_the_role_column() {
+async fn removes_role_column() {
     let (pool, _dir) = upgraded_with_a_role_holder().await;
 
     let role_columns: i64 =

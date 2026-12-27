@@ -3,6 +3,7 @@ use crate::common;
 use std::collections::BTreeMap;
 
 use forge_storage_sqlite::{MIGRATIONS, apply_migrations, connect};
+use rstest::rstest;
 use sqlx::SqlitePool;
 use tempfile::TempDir;
 
@@ -80,53 +81,65 @@ async fn author_ids(pool: &SqlitePool) -> BTreeMap<String, Option<String>> {
     rows.into_iter().collect()
 }
 
+#[rstest]
+#[case::unique_case_insensitive_match("twitch", "Alice", Some("111"))]
+#[case::ambiguous_match("twitch", "bob", None)]
+#[case::unmatched_author("twitch", "nobody", None)]
+#[case::other_platform("youtube", "carol", None)]
 #[tokio::test]
-async fn backfill_fills_author_id_only_for_a_single_case_insensitive_viewer_match() {
+async fn backfills_author_id_only_for_single_viewer_match(
+    #[case] source: &str,
+    #[case] author: &str,
+    #[case] expected: Option<&str>,
+) {
     let db = db_at_previous_schema().await;
     insert_viewer(&db.pool, "twitch", "111", "alice").await;
     insert_viewer(&db.pool, "twitch", "222", "bob").await;
     insert_viewer(&db.pool, "twitch", "333", "BOB").await;
     insert_viewer(&db.pool, "kick", "444", "carol").await;
-    insert_chat(&db.pool, "unique", "twitch", "Alice").await;
-    insert_chat(&db.pool, "ambiguous", "twitch", "bob").await;
-    insert_chat(&db.pool, "unmatched", "twitch", "nobody").await;
-    insert_chat(&db.pool, "other_platform", "youtube", "carol").await;
+    insert_chat(&db.pool, "message", source, author).await;
 
     apply_migrations(&db.pool).await.expect("migrate");
 
-    let expected: BTreeMap<String, Option<String>> = [
-        ("unique", Some("111")),
-        ("ambiguous", None),
-        ("unmatched", None),
-        ("other_platform", None),
-    ]
-    .into_iter()
-    .map(|(id, author_id)| (id.to_owned(), author_id.map(str::to_owned)))
-    .collect();
-    assert_eq!(author_ids(&db.pool).await, expected);
+    assert_eq!(
+        author_ids(&db.pool).await.remove("message"),
+        Some(expected.map(str::to_owned))
+    );
+}
+
+async fn alias_ids(pool: &SqlitePool) -> Vec<String> {
+    sqlx::query_scalar("SELECT id FROM voice_aliases ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .expect("alias ids")
 }
 
 #[tokio::test]
-async fn dedupe_keeps_only_the_newest_alias_per_viewer_with_rowid_breaking_ties() {
+async fn dedupe_keeps_newest_alias_per_viewer() {
     let db = db_at_previous_schema().await;
     insert_alias(&db.pool, "v1-old", "v1", "2026-01-01 00:00:00").await;
     insert_alias(&db.pool, "v1-newest", "v1", "2026-03-01 00:00:00").await;
     insert_alias(&db.pool, "v1-middle", "v1", "2026-02-01 00:00:00").await;
-    insert_alias(&db.pool, "v2-first", "v2", "2026-05-01 00:00:00").await;
-    insert_alias(&db.pool, "v2-later-row", "v2", "2026-05-01 00:00:00").await;
     insert_alias(&db.pool, "v3-only", "v3", "2026-01-01 00:00:00").await;
 
     apply_migrations(&db.pool).await.expect("migrate");
 
-    let survivors: Vec<String> = sqlx::query_scalar("SELECT id FROM voice_aliases ORDER BY id")
-        .fetch_all(&db.pool)
-        .await
-        .expect("alias ids");
-    assert_eq!(survivors, ["v1-newest", "v2-later-row", "v3-only"]);
+    assert_eq!(alias_ids(&db.pool).await, ["v1-newest", "v3-only"]);
 }
 
 #[tokio::test]
-async fn a_second_alias_row_for_the_same_viewer_is_rejected_after_migration() {
+async fn dedupe_keeps_later_row_when_timestamps_tie() {
+    let db = db_at_previous_schema().await;
+    insert_alias(&db.pool, "v2-first", "v2", "2026-05-01 00:00:00").await;
+    insert_alias(&db.pool, "v2-later-row", "v2", "2026-05-01 00:00:00").await;
+
+    apply_migrations(&db.pool).await.expect("migrate");
+
+    assert_eq!(alias_ids(&db.pool).await, ["v2-later-row"]);
+}
+
+#[tokio::test]
+async fn rejects_second_alias_for_same_viewer() {
     let db = db_at_previous_schema().await;
     apply_migrations(&db.pool).await.expect("migrate");
     let insert = |id: &'static str| {
@@ -152,7 +165,7 @@ async fn a_second_alias_row_for_the_same_viewer_is_rejected_after_migration() {
 }
 
 #[tokio::test]
-async fn the_retired_store_limit_setting_is_removed_and_other_settings_survive() {
+async fn removes_retired_store_limit_setting() {
     let db = db_at_previous_schema().await;
     execute(
         &db.pool,

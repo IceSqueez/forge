@@ -36,7 +36,7 @@ async fn migrated_from_second_resolution() -> (SqlitePools, TempDir) {
 }
 
 #[tokio::test]
-async fn migration_scales_every_stored_timestamp_from_seconds_to_milliseconds() {
+async fn scales_timestamps_to_milliseconds() {
     let (pools, _dir) = migrated_from_second_resolution().await;
 
     let stored: Vec<i64> = sqlx::query_scalar("SELECT timestamp FROM event_log ORDER BY timestamp")
@@ -54,7 +54,7 @@ async fn migration_scales_every_stored_timestamp_from_seconds_to_milliseconds() 
 }
 
 #[tokio::test]
-async fn migrated_rows_decode_to_the_original_instants() {
+async fn decodes_to_original_instants() {
     let (pools, _dir) = migrated_from_second_resolution().await;
 
     let events = SqliteEventLogRepo::new(pools)

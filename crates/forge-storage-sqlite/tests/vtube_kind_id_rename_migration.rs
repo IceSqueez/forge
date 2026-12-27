@@ -166,7 +166,7 @@ async fn favorites(pool: &SqlitePool) -> String {
 }
 
 #[tokio::test]
-async fn migration_rewrites_only_the_retired_vtube_step_id_to_the_golden_bytes_in_every_store() {
+async fn rewrites_only_retired_step_id_in_every_store() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = connect(&db_url(&dir)).await.expect("a database");
     seeded_before_the_vtube_rename(&pool).await;
@@ -178,7 +178,7 @@ async fn migration_rewrites_only_the_retired_vtube_step_id_to_the_golden_bytes_i
 }
 
 #[tokio::test]
-async fn a_second_run_rewrites_nothing_and_records_the_rename_once() {
+async fn skips_rename_once_recorded() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = connect(&db_url(&dir)).await.expect("a database");
     seeded_before_the_vtube_rename(&pool).await;
@@ -200,7 +200,7 @@ async fn a_second_run_rewrites_nothing_and_records_the_rename_once() {
 }
 
 #[tokio::test]
-async fn both_renames_run_in_sequence_on_a_single_connection() {
+async fn runs_after_obs_rename_on_one_connection() {
     let dir = TempDir::new().expect("a temporary directory");
     let options = SqliteConnectOptions::new()
         .filename(dir.path().join("forge.db"))

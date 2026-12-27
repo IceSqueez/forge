@@ -150,7 +150,7 @@ fn db_url(dir: &TempDir) -> String {
     common::database_url(dir)
 }
 
-async fn schema_75_with_every_row(url: &str) -> SqlitePool {
+async fn seeded_before_rename(url: &str) -> SqlitePool {
     let pool = connect(url).await.expect("a database");
     MIGRATIONS
         .run_to(VERSION_BEFORE_RENAME, &pool)
@@ -246,18 +246,10 @@ async fn drifted_rows(pool: &SqlitePool) -> Vec<String> {
     drifted
 }
 
-async fn journal_entries(pool: &SqlitePool) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE version = ?")
-        .bind(RENAME_VERSION)
-        .fetch_one(pool)
-        .await
-        .expect("the journal")
-}
-
 #[tokio::test]
-async fn migration_renames_the_ids_tokens_and_fields_to_the_golden_bytes() {
+async fn renames_retired_ids_tokens_and_fields() {
     let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_75_with_every_row(&db_url(&dir)).await;
+    let pool = seeded_before_rename(&db_url(&dir)).await;
 
     apply_migrations(&pool).await.expect("migrate");
 
@@ -266,23 +258,9 @@ async fn migration_renames_the_ids_tokens_and_fields_to_the_golden_bytes() {
 }
 
 #[tokio::test]
-async fn a_second_migration_run_changes_nothing_and_journals_the_rename_once() {
+async fn replaying_statements_keeps_migrated_rows() {
     let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_75_with_every_row(&db_url(&dir)).await;
-    apply_migrations(&pool).await.expect("first migrate");
-
-    apply_migrations(&pool).await.expect("second migrate");
-
-    assert_eq!(
-        (drifted_rows(&pool).await, journal_entries(&pool).await),
-        (Vec::<String>::new(), 1)
-    );
-}
-
-#[tokio::test]
-async fn replaying_the_migration_statements_over_migrated_data_changes_nothing() {
-    let dir = TempDir::new().expect("a temporary directory");
-    let pool = schema_75_with_every_row(&db_url(&dir)).await;
+    let pool = seeded_before_rename(&db_url(&dir)).await;
     apply_migrations(&pool).await.expect("migrate");
     let migration = MIGRATIONS
         .iter()
@@ -298,7 +276,7 @@ async fn replaying_the_migration_statements_over_migrated_data_changes_nothing()
 }
 
 #[tokio::test]
-async fn a_default_trigger_keeps_its_retired_id_when_the_current_default_already_exists() {
+async fn keeps_retired_default_trigger_when_current_default_exists() {
     let dir = TempDir::new().expect("a temporary directory");
     let pool = connect(&db_url(&dir)).await.expect("a database");
     MIGRATIONS

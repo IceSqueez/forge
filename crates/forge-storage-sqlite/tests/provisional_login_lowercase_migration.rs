@@ -88,7 +88,7 @@ fn rows<const N: usize>(
 }
 
 #[tokio::test]
-async fn case_variant_provisional_logins_collapse_to_the_newest_value_under_the_lowercase_login() {
+async fn collapses_case_variants_to_newest_value() {
     let db = SeededDb::at_previous_schema().await;
     db.user_global("", "bob", "points", "older", 100).await;
     db.user_global("", "BOB", "points", "newest", 300).await;
@@ -103,7 +103,7 @@ async fn case_variant_provisional_logins_collapse_to_the_newest_value_under_the_
 }
 
 #[tokio::test]
-async fn case_variants_modified_at_the_same_instant_keep_the_later_inserted_row() {
+async fn keeps_later_row_when_timestamps_tie() {
     let db = SeededDb::at_previous_schema().await;
     db.user_global("", "Carl", "points", "first", 100).await;
     db.user_global("", "CARL", "points", "second", 100).await;
@@ -117,7 +117,20 @@ async fn case_variants_modified_at_the_same_instant_keep_the_later_inserted_row(
 }
 
 #[tokio::test]
-async fn a_lone_mixed_case_provisional_login_is_lowercased_and_other_settings_are_kept_apart() {
+async fn lowercases_lone_mixed_case_login() {
+    let db = SeededDb::at_previous_schema().await;
+    db.user_global("", "Dana", "points", "1", 100).await;
+
+    db.migrate().await;
+
+    assert_eq!(
+        db.user_globals().await,
+        rows([(("", "dana", "points"), "1")])
+    );
+}
+
+#[tokio::test]
+async fn keeps_other_settings_of_same_login_separate() {
     let db = SeededDb::at_previous_schema().await;
     db.user_global("", "Dana", "points", "1", 100).await;
     db.user_global("", "dana", "title", "2", 300).await;
@@ -126,12 +139,12 @@ async fn a_lone_mixed_case_provisional_login_is_lowercased_and_other_settings_ar
 
     assert_eq!(
         db.user_globals().await,
-        rows([(("", "dana", "points"), "1"), (("", "dana", "title"), "2"),])
+        rows([(("", "dana", "points"), "1"), (("", "dana", "title"), "2")])
     );
 }
 
 #[tokio::test]
-async fn id_keyed_rows_keep_their_viewer_id_case() {
+async fn keeps_viewer_id_case_of_id_keyed_rows() {
     let db = SeededDb::at_previous_schema().await;
     db.user_global("youtube", "UCAbC", "points", "1", 100).await;
     db.user_global("youtube", "ucabc", "points", "2", 200).await;

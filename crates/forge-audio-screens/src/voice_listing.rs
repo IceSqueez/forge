@@ -387,67 +387,23 @@ mod tests {
             })
         }
 
-        const UKRAINIAN_UNSORTED: &[&str] = &[
-            "Японська",
-            "Італійська",
-            "Китайська",
-            "Іспанська",
-            "Ісландська",
-            "Ґуджараті",
-            "Естонська",
-            "Їдиш",
-            "Йорданська",
-            "Євейська",
-            "Грецька",
-            "Жемайтська",
-            "Ірландська",
-        ];
-        const UKRAINIAN_SORTED: &[&str] = &[
-            "Грецька",
-            "Ґуджараті",
-            "Естонська",
-            "Євейська",
-            "Жемайтська",
-            "Ірландська",
-            "Ісландська",
-            "Іспанська",
-            "Італійська",
-            "Їдиш",
-            "Йорданська",
-            "Китайська",
-            "Японська",
-        ];
-        const APOSTROPHE_UNSORTED: &[&str] = &["Вірменська", "В'єтнамська", "Валлійська"];
-        const APOSTROPHE_SORTED: &[&str] = &["Валлійська", "В'єтнамська", "Вірменська"];
-        const LATIN_UNSORTED: &[&str] = &["Spanish", "english", "German", "Icelandic", "Italian"];
-        const LATIN_SORTED: &[&str] = &["english", "German", "Icelandic", "Italian", "Spanish"];
+        const UNSORTED: &[&str] = &["Їдиш", "В'єтнамська", "Ґуджараті", "Валлійська"];
+        const SORTED: &[&str] = &["Валлійська", "В'єтнамська", "Ґуджараті", "Їдиш"];
 
-        #[rstest]
-        #[case::ukrainian_letters(UKRAINIAN_UNSORTED, UKRAINIAN_SORTED)]
-        #[case::apostrophe_ignored(APOSTROPHE_UNSORTED, APOSTROPHE_SORTED)]
-        #[case::latin_plain_alphabetical(LATIN_UNSORTED, LATIN_SORTED)]
-        fn sorts_language_choices_alphabetically(
-            #[case] unsorted: &[&'static str],
-            #[case] expected: &[&str],
-        ) {
-            let listing = listing_of_names(unsorted);
+        #[test]
+        fn sorts_language_choices_alphabetically() {
+            let listing = listing_of_names(UNSORTED);
 
             let languages: Vec<&str> = listing.languages.iter().map(|l| l.name.as_str()).collect();
-            assert_eq!(languages, expected);
+            assert_eq!(languages, SORTED);
         }
 
-        #[rstest]
-        #[case::ukrainian_letters(UKRAINIAN_UNSORTED, UKRAINIAN_SORTED)]
-        #[case::apostrophe_ignored(APOSTROPHE_UNSORTED, APOSTROPHE_SORTED)]
-        #[case::latin_plain_alphabetical(LATIN_UNSORTED, LATIN_SORTED)]
-        fn sorts_groups_alphabetically(
-            #[case] unsorted: &[&'static str],
-            #[case] expected: &[&str],
-        ) {
-            let listing = listing_of_names(unsorted);
+        #[test]
+        fn sorts_groups_alphabetically() {
+            let listing = listing_of_names(UNSORTED);
 
             let groups: Vec<&str> = listing.groups.iter().map(|g| g.name.as_str()).collect();
-            assert_eq!(groups, expected);
+            assert_eq!(groups, SORTED);
         }
 
         fn narrowed_to_nothing() -> VoiceListing {

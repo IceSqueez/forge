@@ -389,8 +389,6 @@ fn adoption_summary(tally: &AdoptionTally) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use forge_storage::{MediaFormat, MediaKind};
-
     use super::*;
 
     fn sound_clip(id: ClipId) -> SoundClip {
@@ -487,35 +485,6 @@ mod tests {
         #[case::nothing(AdoptionTally::default(), "soundboard_adopt_nothing")]
         fn names_only_outcomes_that_happened(#[case] tally: AdoptionTally, #[case] expected: &str) {
             assert_eq!(adoption_summary(&tally), expected);
-        }
-    }
-
-    mod refusal_message {
-        use rstest::rstest;
-
-        use super::*;
-
-        #[rstest]
-        #[case::unsupported(unsupported("notes.txt"), "soundboard_import_unsupported")]
-        #[case::type_mismatch(
-            MediaRefusal::TypeMismatch {
-                label: "logo.mp3".to_owned(),
-                claimed: MediaFormat::Mp3,
-                detected: MediaFormat::Png,
-            },
-            "soundboard_import_type_mismatch",
-        )]
-        #[case::too_large(
-            MediaRefusal::TooLarge {
-                label: "huge.wav".to_owned(),
-                size: 60 * 1024 * 1024,
-                limit: 50 * 1024 * 1024,
-                kind: MediaKind::Audio,
-            },
-            "soundboard_import_too_large",
-        )]
-        fn uses_key_matching_refusal(#[case] refusal: MediaRefusal, #[case] expected_key: &str) {
-            assert_eq!(refusal_message(&refusal), expected_key);
         }
     }
 

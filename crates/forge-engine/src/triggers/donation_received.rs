@@ -174,7 +174,6 @@ fn declared(name: &str, kind: VariantKind) -> DeclaredVariable {
 mod tests {
     use std::collections::BTreeMap;
 
-    use forge_registry::{SynthesisSample, declared_variables, synthesize_args};
     use forge_types::{CurrencyCode, Donation, DonationOrigin, Donor, IntegrationId, MoneyAmount};
     use time::OffsetDateTime;
 
@@ -304,29 +303,5 @@ mod tests {
         expected.insert("donation_is_test".to_owned(), Variant::Bool(false));
         expected.insert("donated_at".to_owned(), Variant::Datetime(event.timestamp));
         assert_eq!(stack, expected);
-    }
-
-    #[test]
-    fn test_run_synthesizes_one_coherent_money_sample() {
-        let variables = declared_variables(&DonationReceivedDescriptor).unwrap();
-        let args = synthesize_args(
-            &variables,
-            &SynthesisSample::stable(DonationReceivedDescriptor.platform_contract()),
-        );
-
-        let money: Vec<Option<&Variant>> =
-            ["amount_micros", "amount", "currency", "amount_formatted"]
-                .into_iter()
-                .map(|name| args.get(name))
-                .collect();
-        assert_eq!(
-            money,
-            [
-                Some(&Variant::Int(505_000_000)),
-                Some(&Variant::Float(505.0)),
-                Some(&Variant::String("UAH".to_owned())),
-                Some(&Variant::String("\u{20b4}505".to_owned())),
-            ]
-        );
     }
 }

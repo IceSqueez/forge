@@ -828,7 +828,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_rejected_login_asks_for_auth_again_and_forgets_the_stored_token() {
+    async fn a_rejected_login_asks_for_auth_again_and_forgets_only_the_token() {
         type Rejection = fn(&PeerTx, &serde_json::Value);
         let rejections: [(&str, Rejection); 2] = [
             ("authenticated false", |tx, login| {
@@ -845,6 +845,7 @@ pub(crate) mod tests {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let creds = stored_token_creds();
+            let before = crate::credentials::load(&*creds).await.unwrap().unwrap();
             let _client = vts.connect(&publisher, &creds);
             let mut conn = vts.next_conn(SETTLE).await.unwrap();
 
@@ -858,9 +859,14 @@ pub(crate) mod tests {
                 .await,
                 "{shape}: expected the auth_required reason"
             );
-            assert!(
-                creds.stored("vtube:default").is_none(),
-                "{shape}: the rejected token must be cleared from the store"
+            let saved = crate::credentials::load(&*creds)
+                .await
+                .unwrap()
+                .expect("the endpoint stays stored");
+            assert_eq!(
+                (saved.token.expose(), saved.host.as_str(), saved.port),
+                ("", before.host.as_str(), before.port),
+                "{shape}: only the rejected token is cleared from the store"
             );
         }
     }

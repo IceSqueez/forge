@@ -109,10 +109,10 @@ pub use sample_donation::{
 pub use sender::{SENDER_FIELD, SenderPreference};
 pub use setup::{
     IntegrationSetup, SecretReveal, SetupActionText, SetupDeclaration, SetupDraft, SetupFact,
-    SetupFailure, SetupField, SetupFragment, SetupFragmentTone, SetupGlyph, SetupGuide,
-    SetupGuideStep, SetupLink, SetupLiveSetting, SetupMarker, SetupMarkerTone, SetupOutcome,
-    SetupProgress, SetupSecret, SetupStep, SetupSuccess, SetupTarget, SetupTargetChoice,
-    SetupTargetTexts, StoredSetup,
+    SetupFailure, SetupField, SetupForgetTexts, SetupFragment, SetupFragmentTone, SetupGlyph,
+    SetupGuide, SetupGuideStep, SetupLink, SetupLiveSetting, SetupMarker, SetupMarkerTone,
+    SetupOutcome, SetupProgress, SetupSecret, SetupStep, SetupSuccess, SetupTarget,
+    SetupTargetChoice, SetupTargetTexts, StoredSetup,
 };
 pub use timestamp::{parse_timestamp, parse_timestamp_logged, timestamp_variant};
 pub use viewer_avatars::{AvatarLookup, ViewerAvatarSource};

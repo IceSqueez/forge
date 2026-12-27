@@ -169,6 +169,16 @@ pub(crate) const SETUP_CONNECT_ON_LAUNCH_LABEL: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_label");
 pub(crate) const SETUP_CONNECT_ON_LAUNCH_HINT: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_hint");
+pub(crate) const SETUP_FORGET_ACTION: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_action");
+pub(crate) const SETUP_FORGET_TITLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_title");
+pub(crate) const SETUP_FORGET_BODY: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_body");
+pub(crate) const SETUP_FORGET_DONE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_done");
+pub(crate) const SETUP_FORGET_FAILED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_forget_failed");
 pub(crate) const SETUP_SUBTITLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_subtitle");
 pub(crate) const SETUP_GUIDE_INTRO: MessageCode =
@@ -364,6 +374,11 @@ pub const OBS_MESSAGES: MessageCatalog = MessageCatalog {
         SETUP_INVALID_PORT,
         SETUP_PROBLEM_STORAGE,
         SETUP_PROBLEM_LOCAL,
+        SETUP_FORGET_ACTION,
+        SETUP_FORGET_TITLE,
+        SETUP_FORGET_BODY,
+        SETUP_FORGET_DONE,
+        SETUP_FORGET_FAILED,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),

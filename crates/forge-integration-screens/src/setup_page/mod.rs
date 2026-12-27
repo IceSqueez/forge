@@ -409,16 +409,29 @@ impl SetupPage {
         self.work = Work::Idle;
         match forgotten {
             Ok(()) => {
+                for field in &self.inputs {
+                    if field.secret.is_some() && self.stored_secrets.contains(&field.key) {
+                        field
+                            .input
+                            .update(cx, |input, cx| input.set_content(String::new(), cx));
+                    }
+                }
                 self.stored_secrets.clear();
                 self.targets = TargetPick::default();
                 self.status = Some(AttemptStatus::Success {
-                    title: tr!("integration_setup_forgotten"),
+                    title: self.declaration.forget_texts.as_ref().map_or_else(
+                        || tr!("integration_setup_forgotten"),
+                        |texts| user_text_string(&texts.done),
+                    ),
                     detail: None,
                 });
             }
             Err(failure) => {
                 self.status = Some(AttemptStatus::Failure {
-                    title: tr!("integration_setup_forget_failed"),
+                    title: self.declaration.forget_texts.as_ref().map_or_else(
+                        || tr!("integration_setup_forget_failed"),
+                        |texts| user_text_string(&texts.failed),
+                    ),
                     detail: user_text_string(&failure.message),
                 });
             }

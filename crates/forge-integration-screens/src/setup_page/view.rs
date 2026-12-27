@@ -34,6 +34,13 @@ impl SetupPage {
             .and_then(|choice| choice.texts.as_ref())
     }
 
+    fn forget_action_text(&self) -> String {
+        self.declaration.forget_texts.as_ref().map_or_else(
+            || tr!("integration_setup_forget"),
+            |texts| user_text_string(&texts.action),
+        )
+    }
+
     fn element_id(&self, part: &str) -> ElementId {
         ElementId::Name(format!("{}-setup-{part}", self.launch.integration).into())
     }
@@ -418,7 +425,7 @@ impl SetupPage {
             .gap(spacing(Spacing::Xs, density));
         if forgets {
             actions = actions.child(
-                ghost_button_with_icon(Icon::Trash, tr!("integration_setup_forget"), palette)
+                ghost_button_with_icon(Icon::Trash, self.forget_action_text(), palette)
                     .density(density)
                     .ink(palette.danger)
                     .disabled(!self.is_idle())
@@ -467,33 +474,36 @@ impl SetupPage {
         if !self.forget_pending {
             return None;
         }
-        let body = self.target_texts().map_or_else(
-            || {
-                tr!(
-                    "integration_setup_forget_body",
-                    service = self.service_name.clone()
-                )
-            },
-            |texts| user_text_string(&texts.forget_body),
+        let texts = self.declaration.forget_texts.as_ref();
+        let title = texts.map_or_else(
+            || tr!("integration_setup_forget_title"),
+            |texts| user_text_string(&texts.title),
         );
-        let card = confirm_modal(
-            tr!("integration_setup_forget_title"),
-            body,
-            ConfirmTone::Destructive,
-            palette,
-        )
-        .item_name(self.service_name.clone())
-        .esc_hint(tr!("widget_confirm_esc_to_cancel"))
-        .on_cancel(
-            self.element_id("forget-cancel"),
-            tr!("common_cancel"),
-            cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_forget(cx)),
-        )
-        .on_confirm(
-            self.element_id("forget-confirm"),
-            tr!("integration_setup_forget"),
-            cx.listener(|this, _: &ClickEvent, _, cx| this.confirm_forget(cx)),
-        );
+        let body = texts
+            .map(|texts| &texts.body)
+            .or_else(|| self.target_texts().map(|texts| &texts.forget_body))
+            .map_or_else(
+                || {
+                    tr!(
+                        "integration_setup_forget_body",
+                        service = self.service_name.clone()
+                    )
+                },
+                user_text_string,
+            );
+        let card = confirm_modal(title, body, ConfirmTone::Destructive, palette)
+            .item_name(self.service_name.clone())
+            .esc_hint(tr!("widget_confirm_esc_to_cancel"))
+            .on_cancel(
+                self.element_id("forget-cancel"),
+                tr!("common_cancel"),
+                cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_forget(cx)),
+            )
+            .on_confirm(
+                self.element_id("forget-confirm"),
+                self.forget_action_text(),
+                cx.listener(|this, _: &ClickEvent, _, cx| this.confirm_forget(cx)),
+            );
         let view = cx.entity();
         Some(
             overlay(card, palette)

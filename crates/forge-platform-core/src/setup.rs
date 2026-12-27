@@ -111,6 +111,15 @@ pub struct SetupTargetTexts {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupForgetTexts {
+    pub action: UserText,
+    pub title: UserText,
+    pub body: UserText,
+    pub done: UserText,
+    pub failed: UserText,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupTargetChoice {
     pub none_available: UserText,
     pub texts: Option<SetupTargetTexts>,
@@ -127,6 +136,7 @@ pub struct SetupDeclaration {
     pub target_choice: Option<SetupTargetChoice>,
     pub probes: bool,
     pub forgets: bool,
+    pub forget_texts: Option<SetupForgetTexts>,
 }
 
 impl SetupDeclaration {

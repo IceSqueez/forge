@@ -5,9 +5,10 @@ use async_trait::async_trait;
 use forge_events::EventPublisher;
 use forge_platform_core::{
     IntegrationSetup, QuickActionField, QuickActionFieldKind, QuickActionFieldValue, SecretReveal,
-    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupFragment, SetupFragmentTone,
-    SetupGlyph, SetupGuide, SetupGuideStep, SetupLiveSetting, SetupMarker, SetupMarkerTone,
-    SetupOutcome, SetupProgress, SetupSecret, SetupStep, SetupSuccess, StoredSetup,
+    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupForgetTexts, SetupFragment,
+    SetupFragmentTone, SetupGlyph, SetupGuide, SetupGuideStep, SetupLiveSetting, SetupMarker,
+    SetupMarkerTone, SetupOutcome, SetupProgress, SetupSecret, SetupStep, SetupSuccess,
+    StoredSetup,
 };
 use forge_storage::{
     CredentialsRepo, Flag, Setting, SettingsRepo, StorageError, read_setting_or_default,
@@ -18,9 +19,10 @@ use forge_types::{MessageCode, UserText, VerbatimText};
 use crate::endpoint::DEFAULT_OBS_PORT;
 use crate::vocabulary::messages::{
     self, SETUP_AUTO_RECONNECT_HINT, SETUP_AUTO_RECONNECT_LABEL, SETUP_CONNECT_ON_LAUNCH_HINT,
-    SETUP_CONNECT_ON_LAUNCH_LABEL, SETUP_GUIDE_INTRO, SETUP_HOST_LABEL, SETUP_INVALID_PORT,
-    SETUP_PASSWORD_HINT, SETUP_PASSWORD_LABEL, SETUP_PORT_LABEL, SETUP_PROBLEM_LOCAL,
-    SETUP_PROBLEM_STORAGE, SETUP_STEP_ENABLE_OPTION, SETUP_STEP_ENABLE_PREFIX,
+    SETUP_CONNECT_ON_LAUNCH_LABEL, SETUP_FORGET_ACTION, SETUP_FORGET_BODY, SETUP_FORGET_DONE,
+    SETUP_FORGET_FAILED, SETUP_FORGET_TITLE, SETUP_GUIDE_INTRO, SETUP_HOST_LABEL,
+    SETUP_INVALID_PORT, SETUP_PASSWORD_HINT, SETUP_PASSWORD_LABEL, SETUP_PORT_LABEL,
+    SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_STORAGE, SETUP_STEP_ENABLE_OPTION, SETUP_STEP_ENABLE_PREFIX,
     SETUP_STEP_MENU_PATH, SETUP_STEP_MENU_PREFIX, SETUP_STEP_PORT_DEFAULT_PREFIX,
     SETUP_STEP_PORT_FIELD, SETUP_STEP_PORT_PREFIX, SETUP_STEP_REVEAL_BUTTON,
     SETUP_STEP_REVEAL_PREFIX, SETUP_STEP_REVEAL_SUFFIX, SETUP_SUBTITLE,
@@ -106,6 +108,17 @@ impl ObsSetup {
         Ok(SetupSuccess::default())
     }
 
+    async fn forget_password(&self) -> Result<(), StorageError> {
+        let Some(endpoint) = credentials::load(&*self.credentials).await? else {
+            return Ok(());
+        };
+        let without_password = ObsEndpoint {
+            password: None,
+            ..endpoint
+        };
+        credentials::store(&*self.credentials, &without_password).await
+    }
+
     async fn store_flag(
         &self,
         setting: &Setting<Flag>,
@@ -162,6 +175,16 @@ fn endpoint_of(draft: &SetupDraft) -> SetupOutcome<ObsEndpoint> {
         _ => "",
     };
     Ok(ObsEndpoint::new(host, port, password))
+}
+
+fn forget_texts() -> SetupForgetTexts {
+    SetupForgetTexts {
+        action: SETUP_FORGET_ACTION.into(),
+        title: SETUP_FORGET_TITLE.into(),
+        body: SETUP_FORGET_BODY.into(),
+        done: SETUP_FORGET_DONE.into(),
+        failed: SETUP_FORGET_FAILED.into(),
+    }
 }
 
 fn plain_field(key: &str, label: MessageCode, kind: QuickActionFieldKind) -> QuickActionField {
@@ -320,7 +343,8 @@ impl IntegrationSetup for ObsSetup {
             ],
             target_choice: None,
             probes: true,
-            forgets: false,
+            forgets: true,
+            forget_texts: Some(forget_texts()),
             ..SetupDeclaration::default()
         }
     }
@@ -376,7 +400,11 @@ impl IntegrationSetup for ObsSetup {
     }
 
     async fn forget(&self) -> SetupOutcome<()> {
-        Err(SetupFailure::new(SETUP_PROBLEM_LOCAL))
+        self.forget_password()
+            .await
+            .map_err(|error| storage_failure(&error))?;
+        self.clients.retire().await;
+        Ok(())
     }
 
     async fn adjust(

@@ -366,6 +366,7 @@ impl IntegrationSetup for VTubeSetup {
             target_choice: None,
             probes: true,
             forgets: false,
+            forget_texts: None,
         }
     }
 

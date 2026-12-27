@@ -263,10 +263,11 @@ mod tests {
     use forge_events::{Event, EventSource};
     use forge_types::EventId;
     use forge_types::PlatformId;
+    use rstest::rstest;
 
     use super::{
-        DeliveryResult, PlatformReach, SendPlan, SendRefusal, SendReport, SendRoute,
-        collect_delivery, delivery_response, max_message_chars, plan_send,
+        DeliveryResult, PlatformReach, PlatformSender, SendPlan, SendRefusal, SendReport,
+        SendRoute, collect_delivery, delivery_response, max_message_chars, plan_send,
     };
     use forge_events::{ChatSendFailed, ChatSendRequest, ChatSent, TypedEvent};
     use forge_platform_core::SenderPreference;
@@ -752,39 +753,41 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn broadcast_request_carries_the_twitch_sender() {
-        let requests = plan(SendRoute::Broadcast).request_events(Some(SenderPreference::BotOnly));
-
-        assert_eq!(senders(&requests), vec![(None, Some("bot".to_owned()))]);
+    fn sender(platform: PlatformId) -> Option<PlatformSender> {
+        Some(PlatformSender {
+            platform,
+            preference: SenderPreference::BotOnly,
+        })
     }
 
-    #[test]
-    fn targeted_requests_carry_the_sender_only_on_the_twitch_request() {
-        let requests = plan(SendRoute::Targeted(vec![Y, T, K]))
-            .request_events(Some(SenderPreference::Streamer));
+    #[rstest]
+    #[case::broadcast(SendRoute::Broadcast, T, vec![(None, Some("bot"))])]
+    #[case::matching_target_among_others(
+        SendRoute::Targeted(vec![Y, T, K]),
+        T,
+        vec![(Some("youtube"), None), (Some("twitch"), Some("bot")), (Some("kick"), None)]
+    )]
+    #[case::non_twitch_sender_platform(
+        SendRoute::Targeted(vec![T, K]),
+        K,
+        vec![(Some("twitch"), None), (Some("kick"), Some("bot"))]
+    )]
+    #[case::no_matching_target(
+        SendRoute::Targeted(vec![Y, K]),
+        T,
+        vec![(Some("youtube"), None), (Some("kick"), None)]
+    )]
+    fn sender_is_set_only_on_requests_reaching_its_platform(
+        #[case] route: SendRoute,
+        #[case] platform: PlatformId,
+        #[case] expected: Vec<(Option<&str>, Option<&str>)>,
+    ) {
+        let requests = plan(route).request_events(sender(platform));
 
-        assert_eq!(
-            senders(&requests),
-            vec![
-                (Some("youtube".to_owned()), None),
-                (Some("twitch".to_owned()), Some("streamer".to_owned())),
-                (Some("kick".to_owned()), None),
-            ]
-        );
-    }
-
-    #[test]
-    fn requests_without_twitch_are_left_without_a_sender() {
-        let requests =
-            plan(SendRoute::Targeted(vec![Y, K])).request_events(Some(SenderPreference::BotOnly));
-
-        assert_eq!(
-            senders(&requests),
-            vec![
-                (Some("youtube".to_owned()), None),
-                (Some("kick".to_owned()), None),
-            ]
-        );
+        let expected: Vec<_> = expected
+            .into_iter()
+            .map(|(target, sender)| (target.map(str::to_owned), sender.map(str::to_owned)))
+            .collect();
+        assert_eq!(senders(&requests), expected);
     }
 }

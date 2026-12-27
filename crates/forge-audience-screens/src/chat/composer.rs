@@ -319,11 +319,11 @@ mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
     use super::super::send_plan::PlatformReach;
-    use super::ChatComposer;
+    use super::{BotSenderChoice, ChatComposer};
     use crate::chat::send_plan::{DeliveryResult, SendReport};
     use crate::chat_input_bar::InputBarEvent;
     use crate::home_stats::HomeStats;
-    use crate::test_support::{install_presentation, pump, runtime};
+    use crate::test_support::{ClickArea, click_until, install_presentation, pump, runtime};
     use forge_components::Toasts;
     use forge_events::SenderRole;
     use forge_events::{ChatSendFailed, ChatSendRequest, ChatSent, FailedDelivery, TypedEvent};
@@ -333,7 +333,7 @@ mod tests {
         ScriptedAccountRoles, connected_as, role_status, scripted_role,
     };
     use forge_platform_core::{
-        AccountRoleId, AccountRoleState, AccountRolesSnapshot, SENDER_FIELD,
+        AccountRoleId, AccountRoleState, AccountRolesSnapshot, SENDER_FIELD, SenderPreference,
     };
     use forge_ui_base::platform_display_name;
 
@@ -741,12 +741,30 @@ mod tests {
         composer: &Entity<ChatComposer>,
         vcx: &mut VisualTestContext,
         roles: &Arc<ScriptedAccountRoles>,
-    ) {
+    ) -> Entity<BotSenderChoice> {
         vcx.update(|_window, cx| {
+            let choice =
+                cx.new(|cx| BotSenderChoice::new(PlatformId::Twitch, Some(roles.clone() as _), cx));
             composer.update(cx, |composer, cx| {
-                composer.set_account_roles(roles.as_ref(), cx)
+                composer.set_bot_sender(choice.clone(), cx)
             });
-        });
+            choice
+        })
+    }
+
+    fn rebuilt_composer(
+        previous: &Entity<ChatComposer>,
+        vcx: &mut VisualTestContext,
+        rt: &tokio::runtime::Runtime,
+        choice: Entity<BotSenderChoice>,
+    ) -> Entity<ChatComposer> {
+        let handle = rt.handle().clone();
+        vcx.update(|_window, cx| {
+            let home_stats = previous.read(cx).home_stats.clone();
+            let composer = cx.new(|cx| ChatComposer::new(home_stats, handle, FORGE_DEFAULT, cx));
+            composer.update(cx, |composer, cx| composer.set_bot_sender(choice, cx));
+            composer
+        })
     }
 
     fn attach_bot(
@@ -939,5 +957,48 @@ mod tests {
             sent_sender(&composer, vcx, &rt, &bus).as_deref(),
             Some("streamer")
         );
+    }
+
+    #[gpui::test]
+    fn bot_picked_in_previous_composer_is_sent_by_rebuilt_composer(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (first, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+        let roles = bot_roles(Some(SenderRole::Bot), bot_state(Some("forgebot")));
+        let choice = attach_roles(&first, vcx, &roles);
+        pick_switch(&first, vcx, 1);
+
+        let rebuilt = rebuilt_composer(&first, vcx, &rt, choice);
+        let bus = connected_bus(&rebuilt, vcx);
+
+        assert_eq!(
+            sent_sender(&rebuilt, vcx, &rt, &bus).as_deref(),
+            Some("bot")
+        );
+    }
+
+    #[gpui::test]
+    fn switch_offers_bot_when_bot_signs_in_after_attach(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+        let roles = bot_roles(Some(SenderRole::Bot), bot_state(None));
+        let choice = attach_roles(&composer, vcx, &roles);
+        set_bot(&roles, vcx, Some("forgebot"));
+        let composer_strip = ClickArea {
+            x: 0.0..1920.0,
+            y: 0.0..120.0,
+            step_x: 12.0,
+            step_y: 10.0,
+        };
+
+        let picked = click_until(vcx, &composer_strip, |vcx| {
+            vcx.update(|_window, cx| {
+                choice
+                    .read(cx)
+                    .current()
+                    .is_some_and(|sender| sender.preference == SenderPreference::BotOnly)
+            })
+        });
+
+        assert!(picked, "no click on the composer picked the bot");
     }
 }

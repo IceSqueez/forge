@@ -75,26 +75,27 @@ pub(crate) struct DonateWire {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    mod page_metadata {
+        use rstest::rstest;
+        use serde_json::{Value, json};
 
-    use super::DonatesPageWire;
+        use crate::wire::DonatesPageWire;
 
-    #[test]
-    fn page_metadata_counts_accept_numbers_and_numeric_strings() {
-        for (pages, total, expected) in [
-            (json!(3), json!(45), (Some(3), Some(45))),
-            (json!("3"), json!(" 45 "), (Some(3), Some(45))),
-            (json!("many"), json!(-1), (None, None)),
-            (json!(null), json!(null), (None, None)),
-        ] {
+        #[rstest]
+        #[case::number(json!(3), json!(45), (Some(3), Some(45)))]
+        #[case::padded_numeric_string(json!("3"), json!(" 45 "), (Some(3), Some(45)))]
+        #[case::non_numeric_is_none(json!("many"), json!(-1), (None, None))]
+        #[case::null_is_none(json!(null), json!(null), (None, None))]
+        fn counts_parse_from_wire_value(
+            #[case] pages: Value,
+            #[case] total: Value,
+            #[case] expected: (Option<u64>, Option<u64>),
+        ) {
             let page: DonatesPageWire =
                 serde_json::from_value(json!({ "content": [], "pages": pages, "total": total }))
                     .unwrap();
-            assert_eq!(
-                (page.page_count(), page.total_count()),
-                expected,
-                "pages {pages} total {total}"
-            );
+
+            assert_eq!((page.page_count(), page.total_count()), expected);
         }
     }
 }

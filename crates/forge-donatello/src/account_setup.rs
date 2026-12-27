@@ -380,23 +380,35 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_setup_text_is_localized_in_both_languages_with_matching_variables() {
-        let en = ftl_variables(DONATELLO_MESSAGES.en_ftl);
-        let uk = ftl_variables(DONATELLO_MESSAGES.uk_ftl);
-        for message in every_setup_text().into_iter().filter_map(message_of) {
-            let code = message.code();
-            assert!(
-                DONATELLO_MESSAGES.codes.contains(code),
-                "{code} not catalogued"
-            );
-            let passed: BTreeSet<String> =
-                message.args().map(|(name, _)| name.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
+    mod setup_texts {
+        use super::*;
+
+        #[test]
+        fn are_catalogued() {
+            let uncatalogued: Vec<_> = every_setup_text()
+                .into_iter()
+                .filter_map(message_of)
+                .filter(|message| !DONATELLO_MESSAGES.codes.contains(message.code()))
+                .map(|message| message.code().to_string())
+                .collect();
+
+            assert!(uncatalogued.is_empty(), "{uncatalogued:?}");
+        }
+
+        #[rstest]
+        #[case::en(DONATELLO_MESSAGES.en_ftl)]
+        #[case::uk(DONATELLO_MESSAGES.uk_ftl)]
+        fn pass_variables_ftl_expects(#[case] ftl: &str) {
+            let variables = ftl_variables(ftl);
+            for message in every_setup_text().into_iter().filter_map(message_of) {
+                let passed: BTreeSet<String> =
+                    message.args().map(|(name, _)| name.to_owned()).collect();
+
                 assert_eq!(
-                    ftl.get(&code.ftl_key()),
+                    variables.get(&message.code().ftl_key()),
                     Some(&passed),
-                    "{code} in {language}"
+                    "{}",
+                    message.code()
                 );
             }
         }

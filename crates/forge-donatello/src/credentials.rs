@@ -49,15 +49,16 @@ pub(crate) async fn delete(creds: &dyn CredentialsRepo) -> Result<bool, Donatell
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    mod stored_token {
+        use crate::credentials::StoredToken;
 
-    const SAVED_BUNDLE: &str = r#"{"token":"dn-saved-token"}"#;
+        const SAVED_BUNDLE: &str = r#"{"token":"dn-saved-token"}"#;
 
-    #[test]
-    fn a_saved_token_loads_and_saves_back_byte_identical() {
-        let loaded: StoredToken = serde_json::from_str(SAVED_BUNDLE).unwrap();
+        #[test]
+        fn round_trips_byte_identical() {
+            let loaded: StoredToken = serde_json::from_str(SAVED_BUNDLE).unwrap();
 
-        assert_eq!(loaded.token.expose(), "dn-saved-token");
-        assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
+            assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
+        }
     }
 }

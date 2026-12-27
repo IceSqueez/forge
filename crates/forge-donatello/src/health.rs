@@ -24,28 +24,37 @@ pub(crate) fn metrics(status: &PollStatus) -> [HealthMetric; 4] {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-    use std::time::Duration;
+    mod metrics {
+        use std::collections::HashSet;
+        use std::time::Duration;
 
-    use super::*;
+        use crate::health::metrics;
+        use crate::messages::DONATELLO_MESSAGES;
+        use crate::status::PollStatus;
 
-    #[test]
-    fn metrics_declare_unique_catalogued_ids() {
-        let status = crate::status::PollStatus::initial(Duration::from_secs(30));
+        fn metric_ids() -> Vec<forge_platform_core::HealthMetricId> {
+            metrics(&PollStatus::initial(Duration::from_secs(30)))
+                .into_iter()
+                .map(|metric| metric.id)
+                .collect()
+        }
 
-        let ids: HashSet<_> = metrics(&status)
-            .into_iter()
-            .map(|metric| metric.id)
-            .collect();
+        #[test]
+        fn ids_are_unique() {
+            let ids = metric_ids();
+            let unique: HashSet<_> = ids.iter().collect();
 
-        assert_eq!(ids.len(), 4);
-        for id in &ids {
-            assert!(
-                crate::messages::DONATELLO_MESSAGES
-                    .codes
-                    .contains(id.label().code()),
-                "{id} is not catalogued"
-            );
+            assert_eq!(unique.len(), ids.len());
+        }
+
+        #[test]
+        fn ids_are_catalogued() {
+            let uncatalogued: Vec<_> = metric_ids()
+                .into_iter()
+                .filter(|id| !DONATELLO_MESSAGES.codes.contains(id.label().code()))
+                .collect();
+
+            assert!(uncatalogued.is_empty(), "{uncatalogued:?}");
         }
     }
 }

@@ -337,105 +337,119 @@ async fn emit(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
-    use super::{
-        ListOrder, MAX_SCAN_PAGES, expected_arrivals, is_final_page, items_before_arrivals,
-        list_order, walk_after_first_page,
-    };
     use crate::wire::DonatesPageWire;
 
     fn page(body: Value) -> DonatesPageWire {
         serde_json::from_value(body).unwrap()
     }
 
-    #[test]
-    fn final_page_is_detected_from_any_end_marker() {
-        let item = json!({ "pubId": "D-1" });
-        for (body, index, last) in [
-            (json!({ "content": [item], "last": true }), 0, true),
-            (json!({ "content": [] }), 0, true),
-            (json!({ "content": [item], "pages": 3 }), 2, true),
-            (json!({ "content": [item], "pages": 3 }), 1, false),
-            (
-                json!({ "content": [item], "pages": 3, "last": false }),
-                0,
-                false,
-            ),
-            (json!({ "content": [item] }), 7, false),
-        ] {
-            assert_eq!(
-                is_final_page(&page(body.clone()), index),
-                last,
-                "{body} at {index}"
-            );
+    mod is_final_page {
+        use rstest::rstest;
+        use serde_json::{Value, json};
+
+        use super::page;
+        use crate::poller::{MAX_SCAN_PAGES, is_final_page};
+
+        #[rstest]
+        #[case::last_flag(json!({ "content": [{ "pubId": "D-1" }], "last": true }), 0, true)]
+        #[case::empty_content(json!({ "content": [] }), 0, true)]
+        #[case::last_index_of_page_count(json!({ "content": [{ "pubId": "D-1" }], "pages": 3 }), 2, true)]
+        #[case::index_before_page_count_is_not_final(json!({ "content": [{ "pubId": "D-1" }], "pages": 3 }), 1, false)]
+        #[case::last_false_is_not_final(json!({ "content": [{ "pubId": "D-1" }], "pages": 3, "last": false }), 0, false)]
+        #[case::no_markers_is_not_final(json!({ "content": [{ "pubId": "D-1" }] }), 7, false)]
+        fn detects_end(#[case] body: Value, #[case] index: u64, #[case] last: bool) {
+            assert_eq!(is_final_page(&page(body), index), last);
+        }
+
+        #[rstest]
+        #[case::one_before_cap(MAX_SCAN_PAGES - 2, false)]
+        #[case::at_cap(MAX_SCAN_PAGES - 1, true)]
+        fn stops_at_scan_cap_without_end_markers(#[case] index: u64, #[case] last: bool) {
+            let endless = page(json!({ "content": [{ "pubId": "D-1" }] }));
+
+            assert_eq!(is_final_page(&endless, index), last);
         }
     }
 
-    fn created(stamps: &[&str]) -> Vec<Value> {
-        stamps.iter().map(|at| json!({ "createdAt": at })).collect()
-    }
+    mod list_order {
+        use rstest::rstest;
+        use serde_json::{Value, json};
 
-    #[test]
-    fn list_order_compares_the_first_and_last_readable_stamps() {
-        let early = "2026-07-01 10:00:00";
-        let late = "2026-07-01 11:00:00";
-        for (items, order) in [
-            (created(&[late, early]), Some(ListOrder::NewestFirst)),
-            (created(&[early, late]), Some(ListOrder::OldestFirst)),
-            (created(&[early, early]), None),
-            (created(&[early]), None),
-            (Vec::new(), None),
-            (
-                created(&["not a date", late, early]),
-                Some(ListOrder::NewestFirst),
-            ),
-            (
-                vec![json!({ "createdAt": 7 }), json!({ "createdAt": early })],
-                None,
-            ),
-        ] {
-            assert_eq!(list_order(&items), order, "{items:?}");
+        use crate::poller::{ListOrder, list_order};
+
+        const EARLY: &str = "2026-07-01 10:00:00";
+        const LATE: &str = "2026-07-01 11:00:00";
+
+        fn created(stamps: &[&str]) -> Vec<Value> {
+            stamps.iter().map(|at| json!({ "createdAt": at })).collect()
+        }
+
+        #[rstest]
+        #[case::newest_first(created(&[LATE, EARLY]), Some(ListOrder::NewestFirst))]
+        #[case::oldest_first(created(&[EARLY, LATE]), Some(ListOrder::OldestFirst))]
+        #[case::equal_stamps_is_none(created(&[EARLY, EARLY]), None)]
+        #[case::single_item_is_none(created(&[EARLY]), None)]
+        #[case::empty_is_none(Vec::new(), None)]
+        #[case::skips_unreadable_leading_stamp(created(&["not a date", LATE, EARLY]), Some(ListOrder::NewestFirst))]
+        #[case::non_string_stamp_is_none(vec![json!({ "createdAt": 7 }), json!({ "createdAt": EARLY })], None)]
+        fn compares_outer_readable_stamps(
+            #[case] items: Vec<Value>,
+            #[case] order: Option<ListOrder>,
+        ) {
+            assert_eq!(list_order(&items), order);
         }
     }
 
-    #[test]
-    fn a_shrunken_total_still_expects_one_arrival_and_a_grown_one_expects_the_difference() {
-        for (total, known, expected) in [(44, 45, 1), (45, 45, 0), (46, 45, 1), (70, 45, 25)] {
-            assert_eq!(expected_arrivals(total, known), expected, "{total}/{known}");
+    mod expected_arrivals {
+        use rstest::rstest;
+
+        use crate::poller::expected_arrivals;
+
+        #[rstest]
+        #[case::shrunk_expects_one(44, 45, 1)]
+        #[case::unchanged_expects_none(45, 45, 0)]
+        #[case::grown_by_one(46, 45, 1)]
+        #[case::grown_by_many(70, 45, 25)]
+        fn from_total_change(#[case] total: u64, #[case] known: u64, #[case] expected: u64) {
+            assert_eq!(expected_arrivals(total, known), expected);
         }
     }
 
-    #[test]
-    fn the_walk_runs_forward_only_on_a_list_known_to_be_newest_first() {
-        for (order, walk) in [
-            (Some(ListOrder::NewestFirst), vec![1, 2, 3]),
-            (Some(ListOrder::OldestFirst), vec![3, 2, 1]),
-            (None, vec![3, 2, 1]),
-        ] {
-            assert_eq!(walk_after_first_page(order, 4), walk, "{order:?}");
-        }
-        assert!(walk_after_first_page(None, 1).is_empty());
-    }
+    mod walk_after_first_page {
+        use rstest::rstest;
 
-    #[test]
-    fn a_page_keeps_only_the_items_listed_before_the_baseline_started() {
-        for (total, page, kept) in [
-            (45, 2, 5),
-            (40, 1, 20),
-            (40, 2, 0),
-            (41, 2, 1),
-            (45, 3, 0),
-            (0, 0, 0),
-        ] {
-            assert_eq!(items_before_arrivals(total, page), kept, "{total}/{page}");
+        use crate::poller::{ListOrder, walk_after_first_page};
+
+        #[rstest]
+        #[case::newest_first_forward(Some(ListOrder::NewestFirst), vec![1, 2, 3])]
+        #[case::oldest_first_backward(Some(ListOrder::OldestFirst), vec![3, 2, 1])]
+        #[case::unknown_backward(None, vec![3, 2, 1])]
+        fn direction_follows_order(#[case] order: Option<ListOrder>, #[case] walk: Vec<u64>) {
+            assert_eq!(walk_after_first_page(order, 4), walk);
+        }
+
+        #[test]
+        fn is_empty_for_single_page() {
+            assert!(walk_after_first_page(None, 1).is_empty());
         }
     }
 
-    #[test]
-    fn page_walk_stops_at_the_scan_cap_even_without_end_markers() {
-        let endless = page(json!({ "content": [{ "pubId": "D-1" }] }));
-        assert!(!is_final_page(&endless, MAX_SCAN_PAGES - 2));
-        assert!(is_final_page(&endless, MAX_SCAN_PAGES - 1));
+    mod items_before_arrivals {
+        use rstest::rstest;
+
+        use crate::poller::items_before_arrivals;
+
+        #[rstest]
+        #[case::partial_last_page(45, 2, 5)]
+        #[case::page_before_end(40, 1, 20)]
+        #[case::exact_end(40, 2, 0)]
+        #[case::one_past_full_page(41, 2, 1)]
+        #[case::page_past_total_saturates(45, 3, 0)]
+        #[case::empty_list(0, 0, 0)]
+        fn counts_pre_baseline_items(#[case] total: u64, #[case] page: u64, #[case] kept: usize) {
+            assert_eq!(items_before_arrivals(total, page), kept);
+        }
     }
 }

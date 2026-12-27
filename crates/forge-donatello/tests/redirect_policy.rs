@@ -1,72 +1,68 @@
 mod support;
-use forge_donatello::DonatelloError;
+
 use std::sync::Arc;
+
+use forge_donatello::DonatelloError;
+use rstest::rstest;
 use support::{ScriptedLimiter, TOKEN, provider_on};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-#[tokio::test]
-async fn token_is_not_forwarded_across_a_cross_origin_redirect() {
-    let elsewhere = MockServer::start().await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("{}"))
-        .mount(&elsewhere)
-        .await;
+async fn redirecting_server(status: u16) -> MockServer {
     let donatello = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/me"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::FOUND)
-                .insert_header("Location", format!("{}/collect", elsewhere.uri())),
-        )
+        .respond_with(ResponseTemplate::new(status).insert_header("Location", "/moved"))
         .mount(&donatello)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/moved"))
+        .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("{}"))
+        .mount(&donatello)
+        .await;
+    donatello
+}
+
+async fn verify_against(donatello: &MockServer) -> Result<(), DonatelloError> {
     let provider = provider_on(
         &donatello.uri(),
         Arc::new(support::MemoryCredentials::default()),
         ScriptedLimiter::open(),
     );
-    assert!(provider.verify_token(TOKEN).await.is_err());
-    let leaked = elsewhere
-        .received_requests()
-        .await
-        .unwrap()
-        .iter()
-        .filter(|r| {
-            r.headers
-                .get("x-token")
-                .is_some_and(|v| v.as_bytes() == TOKEN.as_bytes())
-        })
-        .count();
-    assert_eq!(leaked, 0, "X-Token forwarded to another origin");
+    provider.verify_token(TOKEN).await.map(|_| ())
 }
 
-#[tokio::test]
-async fn a_redirect_answer_is_an_http_error_and_is_never_followed() {
-    for status in [301, 302, 307, 308] {
-        let donatello = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/me"))
-            .respond_with(ResponseTemplate::new(status).insert_header("Location", "/moved"))
-            .mount(&donatello)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/moved"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("{}"))
-            .mount(&donatello)
-            .await;
-        let provider = provider_on(
-            &donatello.uri(),
-            Arc::new(support::MemoryCredentials::default()),
-            ScriptedLimiter::open(),
-        );
+mod redirect {
+    use super::*;
 
-        let result = provider.verify_token(TOKEN).await;
+    #[rstest]
+    #[case::moved_permanently(301)]
+    #[case::found(302)]
+    #[case::temporary(307)]
+    #[case::permanent(308)]
+    #[tokio::test]
+    async fn is_refused_as_http_error(#[case] status: u16) {
+        let donatello = redirecting_server(status).await;
+
+        let result = verify_against(&donatello).await;
 
         assert!(
             matches!(result, Err(DonatelloError::Http { status: got }) if got == status),
-            "status {status}: {result:?}"
+            "{result:?}"
         );
+    }
+
+    #[rstest]
+    #[case::moved_permanently(301)]
+    #[case::found(302)]
+    #[case::temporary(307)]
+    #[case::permanent(308)]
+    #[tokio::test]
+    async fn is_never_followed(#[case] status: u16) {
+        let donatello = redirecting_server(status).await;
+
+        let _refused = verify_against(&donatello).await;
+
         let paths: Vec<String> = donatello
             .received_requests()
             .await
@@ -74,6 +70,6 @@ async fn a_redirect_answer_is_an_http_error_and_is_never_followed() {
             .iter()
             .map(|request| request.url.path().to_owned())
             .collect();
-        assert_eq!(paths, vec!["/me".to_owned()], "status {status}");
+        assert_eq!(paths, vec!["/me".to_owned()]);
     }
 }

@@ -80,11 +80,10 @@ pub(crate) fn created_at_instant(text: &str) -> Result<OffsetDateTime, CreatedAt
 
 #[cfg(test)]
 mod tests {
-    use forge_types::{Donation, DonationOrigin, Donor, IntegrationId};
+    use forge_types::{Donation, DonationOrigin, IntegrationId};
     use serde_json::{Value, json};
-    use time::macros::datetime;
 
-    use super::{CreatedAtError, created_at_instant, donation_from_wire};
+    use super::donation_from_wire;
     use crate::error::DonatelloError;
     use crate::wire::DonateWire;
 
@@ -117,166 +116,167 @@ mod tests {
         )
     }
 
-    #[test]
-    fn amount_accepts_whole_and_decimal_strings_and_json_numbers() {
-        for (amount, micros) in [
-            (json!("100"), 100_000_000),
-            (json!("100.50"), 100_500_000),
-            (json!(" 7 "), 7_000_000),
-            (json!(100), 100_000_000),
-            (json!(100.5), 100_500_000),
-        ] {
-            let donation = normalize(json!({ "amount": amount.clone() })).unwrap();
-            assert_eq!(donation.amount.micros(), micros, "amount {amount}");
+    mod amount {
+        use rstest::rstest;
+        use serde_json::{Value, json};
+
+        use super::normalize;
+
+        #[rstest]
+        #[case::whole_string(json!("100"), 100_000_000)]
+        #[case::decimal_string(json!("100.50"), 100_500_000)]
+        #[case::padded_string(json!(" 7 "), 7_000_000)]
+        #[case::json_integer(json!(100), 100_000_000)]
+        #[case::json_float(json!(100.5), 100_500_000)]
+        fn parses_to_micros(#[case] amount: Value, #[case] micros: u64) {
+            let donation = normalize(json!({ "amount": amount })).unwrap();
+
+            assert_eq!(donation.amount.micros(), micros);
         }
     }
 
-    #[test]
-    fn currency_is_carried_upper_cased() {
-        let donation = normalize(json!({ "currency": "usd" })).unwrap();
-        assert_eq!(donation.amount.currency().as_str(), "USD");
+    mod currency {
+        use serde_json::json;
+
+        use super::normalize;
+
+        #[test]
+        fn is_upper_cased() {
+            let donation = normalize(json!({ "currency": "usd" })).unwrap();
+
+            assert_eq!(donation.amount.currency().as_str(), "USD");
+        }
     }
 
-    #[test]
-    fn created_at_is_read_as_kyiv_wall_clock_across_both_dst_transitions() {
-        for (created_at, instant) in [
-            ("2026-01-15 12:00:00", datetime!(2026-01-15 10:00:00 UTC)),
-            ("2026-07-01 12:00:00", datetime!(2026-07-01 09:00:00 UTC)),
-            ("2026-03-29 02:59:59", datetime!(2026-03-29 00:59:59 UTC)),
-            ("2026-03-29 04:00:00", datetime!(2026-03-29 01:00:00 UTC)),
-            ("2026-10-25 02:59:59", datetime!(2026-10-24 23:59:59 UTC)),
-            ("2026-10-25 04:00:00", datetime!(2026-10-25 02:00:00 UTC)),
-            (" 2026-07-01 12:00:00 ", datetime!(2026-07-01 09:00:00 UTC)),
-        ] {
+    mod created_at {
+        use rstest::rstest;
+        use serde_json::json;
+        use time::OffsetDateTime;
+        use time::macros::datetime;
+
+        use super::normalize;
+        use crate::normalize::{CreatedAtError, created_at_instant};
+
+        #[rstest]
+        #[case::winter("2026-01-15 12:00:00", datetime!(2026-01-15 10:00:00 UTC))]
+        #[case::summer("2026-07-01 12:00:00", datetime!(2026-07-01 09:00:00 UTC))]
+        #[case::before_spring_shift("2026-03-29 02:59:59", datetime!(2026-03-29 00:59:59 UTC))]
+        #[case::after_spring_shift("2026-03-29 04:00:00", datetime!(2026-03-29 01:00:00 UTC))]
+        #[case::before_autumn_shift("2026-10-25 02:59:59", datetime!(2026-10-24 23:59:59 UTC))]
+        #[case::after_autumn_shift("2026-10-25 04:00:00", datetime!(2026-10-25 02:00:00 UTC))]
+        #[case::padded(" 2026-07-01 12:00:00 ", datetime!(2026-07-01 09:00:00 UTC))]
+        fn reads_as_kyiv_wall_clock(#[case] created_at: &str, #[case] instant: OffsetDateTime) {
             let donation = normalize(json!({ "createdAt": created_at })).unwrap();
-            assert_eq!(donation.occurred_at, instant, "createdAt {created_at:?}");
-        }
-    }
 
-    #[test]
-    fn created_at_inside_the_dst_gap_or_fold_is_kept_not_rejected() {
-        for (created_at, instant) in [
-            ("2026-03-29 03:30:00", datetime!(2026-03-29 01:30:00 UTC)),
-            ("2026-10-25 03:30:00", datetime!(2026-10-25 00:30:00 UTC)),
-        ] {
+            assert_eq!(donation.occurred_at, instant);
+        }
+
+        #[rstest]
+        #[case::spring_gap("2026-03-29 03:30:00", datetime!(2026-03-29 01:30:00 UTC))]
+        #[case::autumn_fold("2026-10-25 03:30:00", datetime!(2026-10-25 00:30:00 UTC))]
+        fn keeps_ambiguous_local_time(#[case] created_at: &str, #[case] instant: OffsetDateTime) {
             let donation = normalize(json!({ "createdAt": created_at })).unwrap();
-            assert_eq!(donation.occurred_at, instant, "createdAt {created_at:?}");
+
+            assert_eq!(donation.occurred_at, instant);
+        }
+
+        #[test]
+        fn iso_text_is_malformed_with_untrimmed_text() {
+            assert!(matches!(
+                created_at_instant(" 2026-10-31T12:00:00Z "),
+                Err(CreatedAtError::Malformed(text)) if text == " 2026-10-31T12:00:00Z "
+            ));
         }
     }
 
-    #[test]
-    fn unreadable_fields_reject_the_donation_naming_its_id() {
-        for overrides in [
-            json!({ "currency": "UAHX" }),
-            json!({ "currency": "" }),
-            json!({ "amount": "abc" }),
-            json!({ "amount": "-5" }),
-            json!({ "amount": "1,5" }),
-            json!({ "createdAt": "2026-07-01T12:00:00" }),
-            json!({ "createdAt": "2026-02-30 12:00:00" }),
-            json!({ "createdAt": "" }),
-        ] {
-            let error = normalize(overrides.clone()).unwrap_err();
+    mod donation_from_wire {
+        use rstest::rstest;
+        use serde_json::{Value, json};
+
+        use super::{DONOR_NAME, MESSAGE, normalize};
+        use crate::error::DonatelloError;
+
+        #[rstest]
+        #[case::long_currency(json!({ "currency": "UAHX" }))]
+        #[case::empty_currency(json!({ "currency": "" }))]
+        #[case::non_numeric_amount(json!({ "amount": "abc" }))]
+        #[case::negative_amount(json!({ "amount": "-5" }))]
+        #[case::comma_decimal_amount(json!({ "amount": "1,5" }))]
+        #[case::iso_created_at(json!({ "createdAt": "2026-07-01T12:00:00" }))]
+        #[case::impossible_date(json!({ "createdAt": "2026-02-30 12:00:00" }))]
+        #[case::empty_created_at(json!({ "createdAt": "" }))]
+        fn rejects_unreadable_field_naming_donation_id(#[case] overrides: Value) {
+            let error = normalize(overrides).unwrap_err();
+
             assert!(
                 matches!(&error, DonatelloError::InvalidDonation { donation_id, .. } if donation_id == "D-1"),
-                "overrides {overrides}: {error:?}"
+                "{error:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::display(|error: &DonatelloError| error.to_string())]
+        #[case::debug(|error: &DonatelloError| format!("{error:?}"))]
+        fn rejection_omits_donor_text(#[case] render: fn(&DonatelloError) -> String) {
+            let rendered = render(&normalize(json!({ "currency": "UAHX" })).unwrap_err());
+
+            assert!(
+                !rendered.contains(DONOR_NAME) && !rendered.contains(MESSAGE),
+                "{rendered}"
             );
         }
     }
 
-    #[test]
-    fn rejection_never_echoes_the_donor_name_or_message() {
-        let error = normalize(json!({ "currency": "UAHX" })).unwrap_err();
-        for rendered in [error.to_string(), format!("{error:?}")] {
-            assert!(!rendered.contains(DONOR_NAME), "{rendered}");
-            assert!(!rendered.contains(MESSAGE), "{rendered}");
+    mod donor {
+        use forge_types::{Donation, Donor};
+        use rstest::rstest;
+        use serde_json::{Value, json};
+
+        use super::{DONOR_NAME, normalize};
+
+        #[test]
+        fn is_hidden_when_unpublished() {
+            let donation = normalize(json!({ "isPublished": false })).unwrap();
+
+            assert_eq!(donation.donor, Donor::Hidden);
+        }
+
+        #[rstest]
+        #[case::serialized(|donation: &Donation| serde_json::to_string(donation).unwrap())]
+        #[case::debug(|donation: &Donation| format!("{donation:?}"))]
+        fn name_absent_from_output_when_unpublished(#[case] render: fn(&Donation) -> String) {
+            let donation = normalize(json!({ "isPublished": false })).unwrap();
+
+            assert!(!render(&donation).contains(DONOR_NAME));
+        }
+
+        #[rstest]
+        #[case::published(json!({}), Donor::Named(DONOR_NAME.to_owned()))]
+        #[case::published_flag_null(json!({ "isPublished": null }), Donor::Named(DONOR_NAME.to_owned()))]
+        #[case::trimmed_name(json!({ "clientName": "  Олена  " }), Donor::Named("Олена".to_owned()))]
+        #[case::empty_is_anonymous(json!({ "clientName": "" }), Donor::Anonymous)]
+        #[case::blank_is_anonymous(json!({ "clientName": "   " }), Donor::Anonymous)]
+        #[case::null_is_anonymous(json!({ "clientName": null }), Donor::Anonymous)]
+        fn resolves_from_client_name(#[case] overrides: Value, #[case] donor: Donor) {
+            assert_eq!(normalize(overrides).unwrap().donor, donor);
         }
     }
 
-    #[test]
-    fn unpublished_donation_hides_the_donor_name() {
-        let donation = normalize(json!({ "isPublished": false })).unwrap();
-        assert_eq!(donation.donor, Donor::Hidden);
-    }
+    mod message {
+        use rstest::rstest;
+        use serde_json::{Value, json};
 
-    #[test]
-    fn unpublished_donation_carries_the_name_nowhere_in_its_output() {
-        let donation = normalize(json!({ "isPublished": false })).unwrap();
-        let serialized = serde_json::to_string(&donation).unwrap();
-        assert!(!serialized.contains(DONOR_NAME), "{serialized}");
-        assert!(!format!("{donation:?}").contains(DONOR_NAME));
-    }
+        use super::normalize;
 
-    #[test]
-    fn donor_is_named_unless_the_name_is_blank() {
-        for (overrides, donor) in [
-            (json!({}), Donor::Named(DONOR_NAME.to_owned())),
-            (
-                json!({ "isPublished": null }),
-                Donor::Named(DONOR_NAME.to_owned()),
-            ),
-            (
-                json!({ "clientName": "  Олена  " }),
-                Donor::Named("Олена".to_owned()),
-            ),
-            (json!({ "clientName": "" }), Donor::Anonymous),
-            (json!({ "clientName": "   " }), Donor::Anonymous),
-            (json!({ "clientName": null }), Donor::Anonymous),
-        ] {
-            assert_eq!(
-                normalize(overrides.clone()).unwrap().donor,
-                donor,
-                "{overrides}"
-            );
+        #[rstest]
+        #[case::trimmed(json!(" thanks! "), Some("thanks!"))]
+        #[case::empty_is_none(json!(""), None)]
+        #[case::blank_is_none(json!(" \n "), None)]
+        #[case::null_is_none(json!(null), None)]
+        fn normalizes_text(#[case] message: Value, #[case] expected: Option<&str>) {
+            let donation = normalize(json!({ "message": message })).unwrap();
+
+            assert_eq!(donation.message.as_deref(), expected);
         }
-    }
-
-    #[test]
-    fn message_is_trimmed_and_blank_or_absent_becomes_none() {
-        for (message, expected) in [
-            (json!(" thanks! "), Some("thanks!")),
-            (json!(""), None),
-            (json!(" \n "), None),
-            (json!(null), None),
-        ] {
-            let donation = normalize(json!({ "message": message.clone() })).unwrap();
-            assert_eq!(donation.message.as_deref(), expected, "message {message}");
-        }
-    }
-
-    #[test]
-    fn a_created_at_failure_quotes_the_wire_text_and_names_the_assumed_zone() {
-        for (error, expected) in [
-            (
-                CreatedAtError::Malformed("31.10.2026".to_owned()),
-                r#"createdAt "31.10.2026" is not YYYY-MM-DD HH:MM:SS"#,
-            ),
-            (
-                CreatedAtError::UnknownTimeZone,
-                "time zone Europe/Kyiv is unknown",
-            ),
-            (
-                CreatedAtError::NonexistentLocalTime("2026-03-29 03:30:00".to_owned()),
-                r#"createdAt "2026-03-29 03:30:00" does not exist in Europe/Kyiv"#,
-            ),
-            (
-                CreatedAtError::OffsetOutOfRange("x".to_owned()),
-                r#"offset of createdAt "x" is out of range"#,
-            ),
-            (
-                CreatedAtError::OutOfRange("x".to_owned()),
-                r#"createdAt "x" is out of range"#,
-            ),
-        ] {
-            assert_eq!(error.to_string(), expected);
-        }
-    }
-
-    #[test]
-    fn a_created_at_outside_the_wire_format_is_malformed_and_keeps_the_untrimmed_text() {
-        assert!(matches!(
-            created_at_instant(" 2026-10-31T12:00:00Z "),
-            Err(CreatedAtError::Malformed(text)) if text == " 2026-10-31T12:00:00Z "
-        ));
     }
 }

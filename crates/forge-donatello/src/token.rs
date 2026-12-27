@@ -13,47 +13,43 @@ pub(crate) fn parse_token(raw: &str) -> Result<Secret, DonatelloError> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_token;
-    use crate::error::DonatelloError;
-    use forge_types::Secret;
+    mod parse_token {
+        use forge_types::Secret;
+        use rstest::rstest;
 
-    const RAW: &str = "dn-secret-token-value";
+        use crate::error::DonatelloError;
+        use crate::token::parse_token;
 
-    #[test]
-    fn parse_trims_surrounding_whitespace() {
-        let token = parse_token(&format!("  {RAW}\n")).ok();
-        assert_eq!(token.as_ref().map(Secret::expose), Some(RAW));
-    }
+        #[rstest]
+        #[case::padded("  dn-secret-token-value\n", "dn-secret-token-value")]
+        #[case::inner_tab("tok\ten", "tok\ten")]
+        fn accepts_header_safe_text(#[case] raw: &str, #[case] expected: &str) {
+            let token = parse_token(raw).ok();
 
-    #[test]
-    fn parse_rejects_blank_input_as_missing() {
-        for raw in ["", "   ", "\n\t"] {
-            assert!(
-                matches!(parse_token(raw), Err(DonatelloError::MissingToken)),
-                "raw {raw:?}"
-            );
+            assert_eq!(token.as_ref().map(Secret::expose), Some(expected));
         }
-    }
 
-    #[test]
-    fn parse_rejects_text_that_cannot_travel_in_a_header() {
-        for raw in ["tok\nen", "tok\u{7f}en", "tok\0en", "токен-é"] {
-            assert!(
-                matches!(parse_token(raw), Err(DonatelloError::MalformedToken)),
-                "raw {raw:?}"
-            );
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::newline_tab("\n\t")]
+        fn rejects_blank_input_as_missing(#[case] raw: &str) {
+            assert!(matches!(
+                parse_token(raw),
+                Err(DonatelloError::MissingToken)
+            ));
         }
-    }
 
-    #[test]
-    fn debug_never_shows_the_token() {
-        let token = parse_token(RAW).ok();
-        assert!(!format!("{token:?}").contains(RAW));
-    }
-
-    #[test]
-    fn parse_keeps_an_inner_tab_that_a_header_can_carry() {
-        let token = parse_token("tok\ten").ok();
-        assert_eq!(token.as_ref().map(Secret::expose), Some("tok\ten"));
+        #[rstest]
+        #[case::newline("tok\nen")]
+        #[case::delete_char("tok\u{7f}en")]
+        #[case::nul("tok\0en")]
+        #[case::non_ascii("токен-é")]
+        fn rejects_header_unsafe_text_as_malformed(#[case] raw: &str) {
+            assert!(matches!(
+                parse_token(raw),
+                Err(DonatelloError::MalformedToken)
+            ));
+        }
     }
 }

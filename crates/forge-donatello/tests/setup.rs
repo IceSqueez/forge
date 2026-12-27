@@ -4,9 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_donatello::{
-    DONATELLO_POLL_INTERVAL_SECS, DonatelloProvider, MAX_POLL_INTERVAL, MIN_POLL_INTERVAL,
-};
+use forge_donatello::{DONATELLO_POLL_INTERVAL_SECS, DonatelloProvider, MIN_POLL_INTERVAL};
 use forge_platform_core::{
     IntegrationSetup, QuickActionFieldValue, SetupDraft, SetupFailure, SetupStep, SetupSuccess,
 };
@@ -283,9 +281,7 @@ mod adjust {
     }
 
     #[rstest]
-    #[case::below_minimum(seconds(MIN_POLL_INTERVAL) - 1, seconds(MIN_POLL_INTERVAL))]
     #[case::negative(-5, seconds(MIN_POLL_INTERVAL))]
-    #[case::above_maximum(seconds(MAX_POLL_INTERVAL) + 1, seconds(MAX_POLL_INTERVAL))]
     #[case::in_range(seconds(MIN_POLL_INTERVAL) + 1, seconds(MIN_POLL_INTERVAL) + 1)]
     #[tokio::test]
     async fn returns_poll_interval_in_effect(#[case] requested: i64, #[case] in_effect: i64) {

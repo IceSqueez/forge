@@ -139,92 +139,98 @@ impl PollError for DonatelloError {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    mod record_failure {
+        use std::time::Duration;
 
-    use super::*;
-    use forge_platform_core::PollerPhase;
+        use forge_platform_core::PollerPhase;
+        use rstest::rstest;
 
-    fn board() -> StatusBoard {
-        StatusBoard::new("test", Duration::ZERO, crate::health::metrics)
-    }
+        use crate::error::DonatelloError;
+        use crate::status::{PollFailure, StatusBoard};
 
-    #[test]
-    fn a_token_that_cannot_be_read_stops_polling_under_its_own_failure() {
-        for (error, failure) in [
-            (DonatelloError::MalformedToken, PollFailure::TokenUnreadable),
-            (DonatelloError::Unauthorized, PollFailure::TokenRejected),
-        ] {
-            let board = board();
+        #[rstest]
+        #[case::malformed_token(DonatelloError::MalformedToken, PollFailure::TokenUnreadable)]
+        #[case::unauthorized(DonatelloError::Unauthorized, PollFailure::TokenRejected)]
+        fn requires_action_with_failure(
+            #[case] error: DonatelloError,
+            #[case] failure: PollFailure,
+        ) {
+            let board = StatusBoard::new("test", Duration::ZERO, crate::health::metrics);
             board.record_failure(&error);
 
             let status = board.snapshot();
 
             assert_eq!(
                 (status.phase, status.last_error),
-                (PollerPhase::ActionRequired, Some(failure)),
-                "{error:?}"
+                (PollerPhase::ActionRequired, Some(failure))
             );
         }
     }
 
-    const ALL_FAILURES: [PollFailure; 10] = [
-        PollFailure::MissingToken,
-        PollFailure::TokenRejected,
-        PollFailure::TokenUnreadable,
-        PollFailure::ProfileIncomplete,
-        PollFailure::RateLimited,
-        PollFailure::Network,
-        PollFailure::ServerError,
-        PollFailure::MalformedResponse,
-        PollFailure::InvalidDonation,
-        PollFailure::Local,
-    ];
-    const BANNERED: [PollFailure; 4] = [
-        PollFailure::MissingToken,
-        PollFailure::TokenRejected,
-        PollFailure::TokenUnreadable,
-        PollFailure::ProfileIncomplete,
-    ];
+    mod poll_failure {
+        use std::collections::BTreeSet;
 
-    fn distinct<T: Ord>(items: impl IntoIterator<Item = T>) -> usize {
-        items
-            .into_iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len()
-    }
+        use crate::status::PollFailure;
 
-    #[test]
-    fn every_failure_has_its_own_message_and_label() {
-        assert_eq!(
-            distinct(ALL_FAILURES.map(|failure| failure.facts().message)),
-            ALL_FAILURES.len()
-        );
-        assert_eq!(
-            distinct(ALL_FAILURES.map(PollFailure::label)),
-            ALL_FAILURES.len()
-        );
-        assert!(
-            ALL_FAILURES
-                .iter()
-                .all(|failure| !failure.label().is_empty())
-        );
-    }
+        const ALL_FAILURES: [PollFailure; 10] = [
+            PollFailure::MissingToken,
+            PollFailure::TokenRejected,
+            PollFailure::TokenUnreadable,
+            PollFailure::ProfileIncomplete,
+            PollFailure::RateLimited,
+            PollFailure::Network,
+            PollFailure::ServerError,
+            PollFailure::MalformedResponse,
+            PollFailure::InvalidDonation,
+            PollFailure::Local,
+        ];
+        const BANNERED: [PollFailure; 4] = [
+            PollFailure::MissingToken,
+            PollFailure::TokenRejected,
+            PollFailure::TokenUnreadable,
+            PollFailure::ProfileIncomplete,
+        ];
 
-    #[test]
-    fn only_failures_the_user_must_fix_carry_an_action_banner() {
-        let with_banner: Vec<PollFailure> = ALL_FAILURES
-            .into_iter()
-            .filter(|failure| failure.facts().banner.is_some())
-            .collect();
+        fn distinct<T: Ord>(items: impl IntoIterator<Item = T>) -> usize {
+            items.into_iter().collect::<BTreeSet<_>>().len()
+        }
 
-        assert_eq!(with_banner, BANNERED);
-        assert_eq!(
-            distinct(
-                with_banner
-                    .iter()
-                    .filter_map(|failure| failure.facts().banner)
-            ),
-            BANNERED.len()
-        );
+        #[test]
+        fn messages_are_distinct() {
+            assert_eq!(
+                distinct(ALL_FAILURES.map(|failure| failure.facts().message)),
+                ALL_FAILURES.len()
+            );
+        }
+
+        #[test]
+        fn labels_are_distinct() {
+            assert_eq!(
+                distinct(ALL_FAILURES.map(PollFailure::label)),
+                ALL_FAILURES.len()
+            );
+        }
+
+        #[test]
+        fn banner_present_only_for_user_fixable() {
+            let with_banner: Vec<PollFailure> = ALL_FAILURES
+                .into_iter()
+                .filter(|failure| failure.action_banner().is_some())
+                .collect();
+
+            assert_eq!(with_banner, BANNERED);
+        }
+
+        #[test]
+        fn banners_are_distinct() {
+            assert_eq!(
+                distinct(
+                    BANNERED
+                        .iter()
+                        .filter_map(|failure| failure.action_banner())
+                ),
+                BANNERED.len()
+            );
+        }
     }
 }

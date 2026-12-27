@@ -250,6 +250,7 @@ mod quick_action_bridge {
         credential: Mutex<CredentialState>,
         connection: Mutex<ConnectionState>,
         header_actions: Mutex<Vec<HeaderAction>>,
+        hero: Mutex<Option<String>>,
     }
 
     impl ShiftingActions {
@@ -271,7 +272,12 @@ mod quick_action_bridge {
                 credential: Mutex::new(CredentialState::Valid),
                 connection: Mutex::new(ConnectionState::Connected),
                 header_actions: Mutex::new(Vec::new()),
+                hero: Mutex::new(None),
             })
+        }
+
+        pub(super) fn name_hero(&self, hero: &str) {
+            *self.hero.lock_recover() = Some(hero.to_owned());
         }
 
         fn set_version(&self, version: &str) {
@@ -370,6 +376,10 @@ mod quick_action_bridge {
         }
         fn header_actions(&self) -> Vec<HeaderAction> {
             self.header_actions.lock_recover().clone()
+        }
+
+        fn hero_name(&self) -> Option<String> {
+            self.hero.lock_recover().clone()
         }
 
         fn token_expiry(&self) -> Option<std::time::SystemTime> {
@@ -491,30 +501,33 @@ mod quick_action_bridge {
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         });
+        let services = detail_services(rt, sign_out, pre_connection, slot);
+        let view = cx.new(|cx| IntegrationDetail::new(object, services, cx));
+        cx.run_until_parked();
+        view
+    }
+
+    pub(super) fn detail_services(
+        rt: &tokio::runtime::Runtime,
+        sign_out: IntegrationSignOut,
+        pre_connection: PreConnectionPorts,
+        slot: Option<forge_integration_lifecycle::IntegrationSlot<BuiltinObject>>,
+    ) -> DetailServices {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
         );
-        let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
-        let view = cx.new(|cx| {
-            IntegrationDetail::new(
-                object,
-                DetailServices {
-                    rt_handle: rt.handle().clone(),
-                    action_engine: engine,
-                    history: Arc::new(StubHistory),
-                    trigger_registry: Arc::new(TriggerRegistry::new()),
-                    sub_actions: Arc::new(forge_registry::SubActionRegistry::new()),
-                    actions: Arc::new(crate::test_support::StubActions),
-                    slot,
-                    pre_connection,
-                    sign_out,
-                },
-                cx,
-            )
-        });
-        cx.run_until_parked();
-        view
+        DetailServices {
+            rt_handle: rt.handle().clone(),
+            action_engine: crate::test_support::stub_action_engine(Arc::clone(&bus)),
+            history: Arc::new(StubHistory),
+            trigger_registry: Arc::new(TriggerRegistry::new()),
+            sub_actions: Arc::new(forge_registry::SubActionRegistry::new()),
+            actions: Arc::new(crate::test_support::StubActions),
+            slot,
+            pre_connection,
+            sign_out,
+        }
     }
 
     fn shown_labels(cx: &mut TestAppContext, view: &Entity<IntegrationDetail>) -> Vec<String> {
@@ -2665,5 +2678,62 @@ mod setup_link {
             texts.shows(&forge_components::tr!("widget_header_action_settings")),
             shown
         );
+    }
+}
+
+mod breadcrumb {
+    use std::sync::Arc;
+
+    use forge_host::{PreConnectionPorts, declaration_of};
+    use forge_integration_presence::test_support::hub_crumb_targets;
+    use forge_types::IntegrationId;
+    use forge_ui_base::Screen;
+    use gpui::TestAppContext;
+
+    use super::quick_action_bridge::{ShiftingActions, detail_services, open_detail_with};
+    use super::{NoSlots, sign_out_over};
+    use crate::integration_detail::IntegrationDetail;
+    use crate::test_support::{open_under_root, runtime, shown_texts, test_backend};
+    use forge_host::test_support::PlatformCredentialManagers;
+
+    const INTEGRATION: &str = "obs";
+
+    #[test]
+    fn leaf_crumb_names_integration() {
+        let shown = shown_texts(|cx| {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let actions = ShiftingActions::for_integration(INTEGRATION, "x");
+            actions.name_hero("Studio");
+            let (backend, _writes) = test_backend();
+            let view = open_detail_with(cx, &rt, actions.object(), backend.credentials_repo());
+            let (_, vcx) = open_under_root(cx, |_| view.clone());
+            vcx.run_until_parked();
+        });
+
+        assert!(shown.shows("Discord"), "{:?}", shown.lines());
+    }
+
+    #[gpui::test]
+    fn ancestor_crumb_opens_hub_on_integration_category(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let category = declaration_of(&IntegrationId::new(INTEGRATION))
+            .expect("declared integration")
+            .category;
+        let (backend, _writes) = test_backend();
+        let sign_out = sign_out_over(
+            backend.credentials_repo(),
+            PlatformCredentialManagers::default(),
+            Arc::new(NoSlots),
+        );
+        let services = detail_services(&rt, sign_out, PreConnectionPorts::default(), None);
+        let object = ShiftingActions::for_integration(INTEGRATION, "x").object();
+
+        let targets = hub_crumb_targets(cx, Some(category), move |_, cx| {
+            IntegrationDetail::new(object, services, cx)
+        });
+
+        assert_eq!(targets, vec![Screen::Integrations(Some(category))]);
     }
 }

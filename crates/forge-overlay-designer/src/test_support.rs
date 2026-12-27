@@ -1,10 +1,3 @@
-use forge_overlay::OverlayError;
-use forge_ui_base::RepoFailure;
-
-pub fn overlay_failure(error: &OverlayError) -> RepoFailure {
-    crate::overlays_screen::delivery_failure::overlay_failure(error)
-}
-
 #[cfg(test)]
 pub(crate) use fixtures::*;
 

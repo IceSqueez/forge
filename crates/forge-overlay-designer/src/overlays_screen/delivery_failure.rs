@@ -50,7 +50,7 @@ mod tests {
     use forge_storage::{Language, OverlayId, StorageError};
     use rstest::rstest;
 
-    use super::delivery_failure;
+    use super::{delivery_failure, overlay_failure};
     use crate::test_support::{FORMAT_ISOLATES, install_language};
 
     const OPERATION: &str = "The operation failed. Details are in the log.";
@@ -95,5 +95,19 @@ mod tests {
         let shown = delivery_failure(error).text().replace(FORMAT_ISOLATES, "");
 
         assert_eq!(shown, expected);
+    }
+
+    #[test]
+    fn overlay_error_keeps_cause_for_log() {
+        install_language(Language::En);
+        let error = OverlayError::OutOfRange {
+            key: "size".to_owned(),
+            min: 1,
+            max: 9,
+        };
+
+        let failure = overlay_failure(&error);
+
+        assert_eq!(failure.to_string(), error.to_string());
     }
 }

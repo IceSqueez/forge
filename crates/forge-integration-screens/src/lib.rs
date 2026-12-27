@@ -1,3 +1,4 @@
+mod account_roles;
 mod builtin_sections;
 mod collection_form;
 mod collection_links;
@@ -21,8 +22,6 @@ mod setup_page;
 mod setup_progress;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
-mod twitch_bot_presence;
-mod twitch_bot_section;
 
 pub use detail_route::{DetailRoute, is_detail_of};
 pub use donation_services::mirror_donation_connectivity;
@@ -31,4 +30,3 @@ pub use integrations_hub::{HubLaunch, IntegrationsHubView};
 pub use locale_fragment::locale_fragment;
 pub use platforms::{PlatformConnectivity, mirror_status_connectivity};
 pub use setup_page::{SetupCommitted, SetupPage};
-pub use twitch_bot_presence::{TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed};

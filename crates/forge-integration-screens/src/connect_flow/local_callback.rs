@@ -119,7 +119,7 @@ impl ConnectFlow {
         cx.notify();
     }
 
-    fn start_connect(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn start_connect(&mut self, cx: &mut Context<Self>) {
         let platform = self.platform;
         let Some(local) = self.local_mut() else {
             return;
@@ -230,7 +230,11 @@ impl ConnectFlow {
     }
 
     fn activate(&mut self, cx: &mut Context<Self>) {
-        let Some(slot) = self.slot.clone() else {
+        if self.signs_in_account_role() {
+            self.signed_in(cx);
+            return;
+        }
+        let Some(slot) = self.signed_in(cx) else {
             self.fail_local(credentials_missing(self.platform), cx);
             return;
         };

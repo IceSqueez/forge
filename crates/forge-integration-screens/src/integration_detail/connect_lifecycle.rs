@@ -1,6 +1,8 @@
 use super::state::BuiltinPorts;
 use super::{ActiveConnect, IntegrationDetail, IntegrationSignedOut};
-use crate::connect_flow::{ConnectFlow, ConnectFlowEvent, ConnectFlowLaunch, ConnectSignIn};
+use crate::connect_flow::{
+    ConnectFlow, ConnectFlowEvent, ConnectFlowLaunch, ConnectSignIn, SignInTarget,
+};
 use forge_components::{PushToast, ToastKind, tr};
 use forge_events::ConnectionState;
 use forge_host::BuiltinObject;
@@ -24,7 +26,7 @@ impl IntegrationDetail {
             platform,
             display_name: self.shown.display_name.clone(),
             rt_handle: self.services.rt_handle.clone(),
-            slot: self.services.slot.clone(),
+            target: SignInTarget::Integration(self.services.slot.clone()),
             sign_in: self.sign_in_port(platform),
         };
         let view = cx.new(|cx| ConnectFlow::new(launch, cx));
@@ -56,6 +58,7 @@ impl IntegrationDetail {
         match event {
             ConnectFlowEvent::Connected(object) => self.adopt_builtin(object.clone(), cx),
             ConnectFlowEvent::Leave => self.navigate_to(Screen::Integrations(None), cx),
+            ConnectFlowEvent::AccountRoleSignedIn => {}
         }
     }
 
@@ -73,12 +76,6 @@ impl IntegrationDetail {
         self.quick.update(cx, |panel, cx| {
             panel.sync(display_name, connected, cx);
         });
-        if let Some(section) = self.sign_in.twitch_bot.clone() {
-            let streamer_login = self.ports.status.hero_name();
-            section.update(cx, |section, cx| {
-                section.set_streamer_login(streamer_login, cx)
-            });
-        }
         self.refresh_health_display();
         self.sync_token_countdown(cx);
         cx.notify();

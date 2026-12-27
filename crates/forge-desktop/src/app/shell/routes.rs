@@ -1,6 +1,6 @@
 use super::*;
 use forge_platform_core::IntegrationCategory;
-use forge_types::{ActionId, TriggerInstanceId};
+use forge_types::{ActionId, PlatformId, TriggerInstanceId};
 use forge_ui_base::{SettingsSection, TtsSection};
 use std::sync::Arc;
 
@@ -79,6 +79,10 @@ impl AppShell {
         let builtins = handles.integrations.builtins.clone();
         let follow_knowledge = handles.automation.follow_knowledge.clone();
         let catalog = EventCategories::from_registry(&handles.automation.trigger_registry);
+        let twitch_roles = handles
+            .integrations
+            .pre_connection
+            .account_roles(&PlatformId::Twitch.integration_id());
         cx.new(|cx| {
             ChatView::new(
                 topics.chat_feed.clone(),
@@ -93,7 +97,7 @@ impl AppShell {
             .with_ban_list(builtins, Arc::clone(&bus), catalog, cx)
             .with_lifecycle(topics.integration_lifecycle.clone(), cx)
             .with_chat_bus(bus, cx)
-            .with_bot_presence(topics.bot_presence.clone(), cx)
+            .with_account_roles(twitch_roles, cx)
         })
         .into()
     }

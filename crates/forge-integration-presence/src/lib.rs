@@ -1,4 +1,3 @@
-mod bot_presence;
 mod hub_card;
 mod hub_crumb;
 mod integration_catalog;
@@ -14,7 +13,6 @@ mod platform_visuals;
 pub mod test_support;
 mod unavailable_builtin;
 
-pub use bot_presence::BotPresence;
 pub use hub_card::{
     BadgeMarker, CompactTone, HUB_TILE_SIZE, HubCard, HubNote, HubTileGlyph, card_status_badge,
     compact_button, hub_card, hub_note, hub_section_header, hub_tile, keeping_card_click,

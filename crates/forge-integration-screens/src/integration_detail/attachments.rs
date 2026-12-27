@@ -1,37 +1,27 @@
 use super::IntegrationDetail;
-use crate::twitch_bot_presence::TwitchBotPresence;
-use crate::twitch_bot_section::{StreamerSignInRequested, TwitchBotSection};
-use forge_platform_twitch::TwitchBotAccount;
-use gpui::{Context, Entity, prelude::*};
-use std::sync::Arc;
+use crate::account_roles::{AccountRolesLaunch, AccountRolesView, PrimarySignInRequested};
+use forge_integration_presence::chat_platform_of;
+use gpui::{Context, prelude::*};
 
 impl IntegrationDetail {
-    pub fn attach_twitch_bot(
-        &mut self,
-        bot: Arc<TwitchBotAccount>,
-        presence: Entity<TwitchBotPresence>,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .services
-            .pre_connection
-            .device_code_sign_in(self.ports.status.id())
-            .is_none()
-        {
+    pub(super) fn attach_account_roles(&mut self, cx: &mut Context<Self>) {
+        let id = self.ports.status.id().clone();
+        let Some(port) = self.services.pre_connection.account_roles(&id) else {
             return;
-        }
-        let rt_handle = self.services.rt_handle.clone();
-        let streamer_login = self.ports.status.hero_name();
-        let section =
-            cx.new(|cx| TwitchBotSection::new(bot, presence, rt_handle, streamer_login, cx));
-        self.sign_in._twitch_bot_subs = vec![
-            cx.subscribe(
-                &section,
-                |this, _section, _: &StreamerSignInRequested, cx| this.reauthorize(cx),
-            ),
-            cx.observe(&section, |_, _, cx| cx.notify()),
+        };
+        let launch = AccountRolesLaunch {
+            port,
+            platform: chat_platform_of(&id),
+            display_name: self.shown.display_name.clone(),
+            rt_handle: self.services.rt_handle.clone(),
+        };
+        let view = cx.new(|cx| AccountRolesView::new(launch, cx));
+        self.sign_in._account_roles_subs = vec![
+            cx.subscribe(&view, |this, _, _: &PrimarySignInRequested, cx| {
+                this.reauthorize(cx)
+            }),
+            cx.observe(&view, |_, _, cx| cx.notify()),
         ];
-        self.sign_in.twitch_bot = Some(section);
-        cx.notify();
+        self.sign_in.account_roles = Some(view);
     }
 }

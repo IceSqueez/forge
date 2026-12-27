@@ -121,6 +121,7 @@ impl IntegrationDetail {
             },
         };
 
+        this.attach_account_roles(cx);
         this.sync_token_countdown(cx);
         this.sample_viewers();
         this.open_setup_when_unconfigured(cx);
@@ -157,18 +158,18 @@ impl IntegrationDetail {
         density: Density,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let twitch_bot = self
+        let account_roles = self
             .sign_in
-            .twitch_bot
+            .account_roles
             .clone()
-            .filter(|section| section.read(cx).has_bot_account(cx));
+            .filter(|roles| roles.read(cx).has_activity());
         div()
             .w_full()
             .flex()
             .flex_col()
             .gap(scaled(BODY_GAP, density))
             .child(connect.view.clone())
-            .children(twitch_bot)
+            .children(account_roles)
             .into_any_element()
     }
 
@@ -206,7 +207,7 @@ impl IntegrationDetail {
             run_step: Some(run_step),
         };
         let content = content_sections(&self.shown.sections, &hooks, palette, density, cx);
-        let twitch_bot = self.sign_in.twitch_bot.clone();
+        let account_roles = self.sign_in.account_roles.clone();
 
         div()
             .w_full()
@@ -220,7 +221,7 @@ impl IntegrationDetail {
             .children(disclosures)
             .child(health)
             .child(content)
-            .children(twitch_bot)
+            .children(account_roles)
             .child(self.quick.clone())
             .into_any_element()
     }

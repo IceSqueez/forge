@@ -1,6 +1,7 @@
 mod ban_labels;
 mod banned_panel;
 mod banned_tab;
+mod bot_sender;
 mod composer;
 mod drawer_pane;
 mod duration_choice;

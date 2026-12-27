@@ -14,7 +14,7 @@ const BOT_BANNED_MARKER: &str = "banned";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum BotModerator {
+pub(crate) enum BotModerator {
     Unknown,
     Moderator,
     NotModerator,

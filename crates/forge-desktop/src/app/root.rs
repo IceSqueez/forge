@@ -41,12 +41,8 @@ use forge_diagnostics::LogTail;
 use forge_diagnostics::WindowFacts;
 use forge_host::BootWarnings;
 use forge_host::PlatformIdentities;
-use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
 use forge_integration_screens::PlatformConnectivity;
-use forge_integration_screens::{
-    TwitchBotPresence, mirror_into_bot_presence, start_twitch_bot_seed,
-};
 use forge_maintenance::ProblemReport;
 use forge_maintenance::read_window_facts;
 use forge_maintenance::{GithubArtifactDownloader, UpdateFlow};
@@ -141,8 +137,6 @@ struct BootEntities {
     queue_health: Entity<QueueHealth>,
     event_loss: Entity<EventLoss>,
     awake: Entity<AwakeState>,
-    twitch_bot: Entity<TwitchBotPresence>,
-    bot_presence: Entity<BotPresence>,
 }
 
 impl BootEntities {
@@ -158,9 +152,6 @@ impl BootEntities {
         let queue_health = cx.new(|_| QueueHealth::default());
         let event_loss = cx.new(|_| EventLoss::new());
         let awake = cx.new(|_| AwakeState::default());
-        let twitch_bot = cx.new(|_| TwitchBotPresence::default());
-        let bot_presence = cx.new(|_| BotPresence::default());
-        mirror_into_bot_presence(&twitch_bot, bot_presence.clone(), cx);
         Self {
             status,
             chat_feed,
@@ -172,8 +163,6 @@ impl BootEntities {
             queue_health,
             event_loss,
             awake,
-            twitch_bot,
-            bot_presence,
         }
     }
 }
@@ -321,8 +310,6 @@ fn install_shell(
         queue_health,
         event_loss,
         awake,
-        twitch_bot,
-        bot_presence,
     } = entities;
     seed_shell_globals(handles, &platforms, cx);
     let integration_lifecycle =
@@ -358,8 +345,6 @@ fn install_shell(
         integration_lifecycle,
         update_flow.clone(),
         problem_report.clone(),
-        twitch_bot,
-        bot_presence,
     );
     let shell = cx.new(|cx| {
         AppShell::new(
@@ -463,8 +448,6 @@ async fn start_boot_services(
         queue_health,
         event_loss,
         awake,
-        twitch_bot,
-        bot_presence: _,
     } = entities;
     let BootCaptures {
         speak_events,
@@ -518,12 +501,8 @@ async fn start_boot_services(
         event_log,
         platforms,
         queue_health,
-        twitch_bot.clone(),
         bridge_sub,
     );
-    if let Some(bot) = handles.integrations.twitch_bot.clone() {
-        start_twitch_bot_seed(cx, twitch_bot, bot, &handles.rt_handle);
-    }
     start_uptime_clock(cx, status);
     start_awake_bridge(cx, awake, awake_watch);
     start_live_viewers_bridge(cx, home_stats, handles.automation.live_viewers.clone());

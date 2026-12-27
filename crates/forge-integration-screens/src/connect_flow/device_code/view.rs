@@ -644,27 +644,29 @@ impl ConnectFlow {
                     .font_family(cx.body_family())
                     .text_size(FONT_XS)
                     .text_color(palette.text_muted)
-                    .child(tr!("oauth_footer_choose_different")),
+                    .child(self.leave_label()),
             );
-        let later = div()
-            .id("device-code-later")
-            .flex_none()
-            .py(spacing(Spacing::Xxs, density))
-            .px(spacing(Spacing::Xs, density))
-            .rounded(radius(Radius::Sm))
-            .border(BORDER_THIN)
-            .border_color(palette.border_regular)
-            .cursor_pointer()
-            .hover(|s| s.bg(with_alpha(palette.border_regular, ROW_HOVER_WASH_ALPHA)))
-            .key_activated(palette.text_primary)
-            .on_click(cx.listener(|this, _, _, cx| this.cancel_device_and_leave(cx)))
-            .child(
-                div()
-                    .font_family(cx.body_family())
-                    .text_size(FONT_XS)
-                    .text_color(palette.text_secondary)
-                    .child(tr!("device_code_do_later")),
-            );
+        let later = (!self.signs_in_account_role()).then(|| {
+            div()
+                .id("device-code-later")
+                .flex_none()
+                .py(spacing(Spacing::Xxs, density))
+                .px(spacing(Spacing::Xs, density))
+                .rounded(radius(Radius::Sm))
+                .border(BORDER_THIN)
+                .border_color(palette.border_regular)
+                .cursor_pointer()
+                .hover(|s| s.bg(with_alpha(palette.border_regular, ROW_HOVER_WASH_ALPHA)))
+                .key_activated(palette.text_primary)
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_device_and_leave(cx)))
+                .child(
+                    div()
+                        .font_family(cx.body_family())
+                        .text_size(FONT_XS)
+                        .text_color(palette.text_secondary)
+                        .child(tr!("device_code_do_later")),
+                )
+        });
         div()
             .w_full()
             .flex()
@@ -672,7 +674,7 @@ impl ConnectFlow {
             .justify_between()
             .pt(spacing(Spacing::Xxs, density))
             .child(back)
-            .child(later)
+            .children(later)
             .into_any_element()
     }
 }

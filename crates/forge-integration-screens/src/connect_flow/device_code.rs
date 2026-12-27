@@ -22,7 +22,7 @@ use gpui::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{ConnectFlow, FlowState, credentials_missing, status_dot};
+use super::{ConnectFlow, FlowState, SignInTarget, credentials_missing, status_dot};
 use forge_host::BuiltinObject;
 use forge_integration_lifecycle::IntegrationStartError;
 use forge_ui_base::DesktopError;
@@ -132,6 +132,7 @@ enum DeviceWaitError {
     Cancelled,
     Denied,
     Expired,
+    Refused,
     Other(DesktopError),
 }
 
@@ -146,6 +147,7 @@ fn wait_failure(error: PlatformError) -> DeviceWaitError {
         PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled) => DeviceWaitError::Cancelled,
         PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied) => DeviceWaitError::Denied,
         PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired) => DeviceWaitError::Expired,
+        PlatformError::DeviceAuthEnded(DeviceAuthEnd::Refused) => DeviceWaitError::Refused,
         other => DeviceWaitError::Other(other.into()),
     }
 }
@@ -201,6 +203,13 @@ impl ConnectFlow {
             .map_or_else(String::new, |sign_in| {
                 resolve_message(&pick(sign_in.end_texts())).primary
             })
+    }
+
+    fn refused_text(&self) -> String {
+        match &self.target {
+            SignInTarget::AccountRole { refused } => refused.clone(),
+            SignInTarget::Integration(_) => self.end_text(|texts| texts.denied),
+        }
     }
 
     pub(super) fn begin_device_sign_in(&mut self, cx: &mut Context<Self>) {
@@ -354,6 +363,14 @@ impl ConnectFlow {
                 }
                 cx.notify();
             }
+            Err(DeviceWaitError::Refused) => {
+                let detail = self.refused_text();
+                if let Some(dev) = self.device_mut() {
+                    dev.phase = DevicePhase::Failed;
+                    dev.error = Some(detail);
+                }
+                cx.notify();
+            }
             Err(DeviceWaitError::Expired) => {
                 if let Some(dev) = self.device_mut() {
                     dev.phase = DevicePhase::Expired;
@@ -373,11 +390,11 @@ impl ConnectFlow {
     }
 
     fn activate_signed_in(&mut self, cx: &mut Context<Self>) {
-        let Some(slot) = self.slot.clone() else {
-            tracing::error!(
-                integration = %self.platform.integration_id(),
-                "integration absent at sign-in; its client configuration was missing at boot"
-            );
+        if self.signs_in_account_role() {
+            self.signed_in(cx);
+            return;
+        }
+        let Some(slot) = self.signed_in(cx) else {
             let missing = credentials_missing(self.platform);
             if let Some(dev) = self.device_mut() {
                 dev.phase = DevicePhase::Failed;

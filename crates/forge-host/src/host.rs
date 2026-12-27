@@ -375,7 +375,6 @@ pub async fn build_host(inputs: HostInputs) -> Host {
             hotkey_client: integrations.hotkey_client,
             hotkey_reconciler: integrations.hotkey_reconciler,
             donation_services: integrations.donation_services,
-            twitch_bot: integrations.twitch_bot,
             pre_connection: integrations.pre_connection,
             sign_out,
         },

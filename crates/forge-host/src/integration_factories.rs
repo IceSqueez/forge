@@ -107,10 +107,6 @@ pub(crate) fn wire_twitch(
 }
 
 impl TwitchFactory {
-    pub(crate) fn bot(&self) -> Arc<forge_platform_twitch::TwitchBotAccount> {
-        self.assembly.bot()
-    }
-
     pub(crate) fn account_roles(&self) -> Arc<dyn IntegrationAccountRoles> {
         self.assembly.account_roles()
     }

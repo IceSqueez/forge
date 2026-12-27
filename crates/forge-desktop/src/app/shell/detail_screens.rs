@@ -3,7 +3,6 @@ use super::*;
 impl AppShell {
     pub(super) fn builtin_detail_screen(
         id: &IntegrationId,
-        topics: &Topics,
         handles: &Arc<RuntimeHandles>,
         cx: &mut Context<Self>,
     ) -> AnyView {
@@ -27,7 +26,6 @@ impl AppShell {
 
         let services = Self::detail_services(id, handles);
         let detail = cx.new(|cx| IntegrationDetail::new(object, services, cx));
-        Self::attach_detail_extras(&detail, topics, handles, cx);
         Self::follow_nav(&detail, cx);
         Self::follow_setup_commit(&detail, id, cx);
         cx.subscribe(&detail, |this, _view, _: &IntegrationSignedOut, cx| {
@@ -56,18 +54,6 @@ impl AppShell {
             slot,
             pre_connection: handles.integrations.pre_connection.clone(),
             sign_out,
-        }
-    }
-
-    fn attach_detail_extras(
-        detail: &Entity<IntegrationDetail>,
-        topics: &Topics,
-        handles: &Arc<RuntimeHandles>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(bot) = handles.integrations.twitch_bot.clone() {
-            let presence = topics.twitch_bot.clone();
-            detail.update(cx, |detail, cx| detail.attach_twitch_bot(bot, presence, cx));
         }
     }
 

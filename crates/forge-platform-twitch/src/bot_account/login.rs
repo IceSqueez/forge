@@ -1,13 +1,10 @@
 use crate::error::TwitchError;
 use forge_platform_core::{DeviceAuthEnd, PlatformError};
-use forge_types::{OAuthToken, RecoverMutex};
-use tokio_util::sync::CancellationToken;
+use forge_types::OAuthToken;
 use tracing::debug;
 
 use super::{BotStatus, TwitchBotAccount};
-use crate::auth::{
-    DeviceCodeInfo, TwitchAccountRole, TwitchAuthBundle, TwitchAuthFlow, TwitchAuthFlowConfig,
-};
+use crate::auth::{TwitchAccountRole, TwitchAuthBundle, TwitchAuthFlow, TwitchAuthFlowConfig};
 use crate::credentials::{TWITCH_BOT_CREDENTIAL_ID, load, store_at};
 
 impl From<PlatformError> for TwitchError {
@@ -22,14 +19,6 @@ impl From<PlatformError> for TwitchError {
 }
 
 impl TwitchBotAccount {
-    pub async fn begin_login(&self) -> Result<DeviceCodeInfo, TwitchError> {
-        self.cancel_login();
-        let mut flow = self.new_flow();
-        let info = flow.start().await?;
-        *self.pending_flow.lock().await = Some(flow);
-        Ok(info)
-    }
-
     pub(super) fn new_flow(&self) -> TwitchAuthFlow {
         TwitchAuthFlow::new(
             self.oauth.clone(),
@@ -39,18 +28,6 @@ impl TwitchBotAccount {
                 ..TwitchAuthFlowConfig::default()
             },
         )
-    }
-
-    pub async fn await_login(&self) -> Result<BotStatus, TwitchError> {
-        let mut flow = self
-            .pending_flow
-            .lock()
-            .await
-            .take()
-            .ok_or(TwitchError::BotLoginNotStarted)?;
-        let cancel = self.login_cancel.lock_recover().clone();
-        let bundle = flow.wait_for_authorization(cancel).await?;
-        self.adopt_grant(bundle).await
     }
 
     pub(crate) async fn adopt_grant(
@@ -84,15 +61,7 @@ impl TwitchBotAccount {
         Ok(status)
     }
 
-    pub fn cancel_login(&self) {
-        let mut guard = self.login_cancel.lock_recover();
-        guard.cancel();
-        *guard = CancellationToken::new();
-    }
-
     pub async fn logout(&self) -> Result<(), TwitchError> {
-        self.cancel_login();
-        *self.pending_flow.lock().await = None;
         self.manager
             .revoke_and_clear(|stored| async move {
                 self.revoke_pair(&stored.access_token, stored.refresh_token.as_ref())

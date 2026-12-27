@@ -183,7 +183,6 @@ pub(crate) struct Integrations {
     pub(crate) hotkey_client: Option<Arc<forge_hotkey::HotkeyClient>>,
     pub(crate) hotkey_reconciler: Arc<HotkeyReconciler>,
     pub(crate) donation_services: DonationServices,
-    pub(crate) twitch_bot: Option<Arc<forge_platform_twitch::TwitchBotAccount>>,
     pub(crate) pre_connection: PreConnectionPorts,
     pub(crate) sign_out_routes: SignOutRoutes,
     pub(crate) pending_revocations: PendingRevocations,
@@ -440,7 +439,6 @@ pub(crate) async fn build_integrations(
     let midi_kinds = kinds_owned_by(triggers, &forge_midi::MIDI_INTEGRATION.id);
 
     let mut factories: Vec<Arc<dyn IntegrationFactory<BuiltinObject>>> = Vec::new();
-    let mut twitch_bot = None;
     let mut pre_connection = PreConnectionPorts::default();
     let mut platform_credentials = PlatformCredentialManagers::default();
     let mut parked_revokers = HashMap::new();
@@ -457,7 +455,6 @@ pub(crate) async fn build_integrations(
             },
         )
     }) {
-        twitch_bot = Some(twitch.bot());
         pre_connection.register_device_code_sign_in(
             forge_platform_twitch::TWITCH_INTEGRATION.id,
             twitch.device_code_sign_in(),
@@ -589,7 +586,6 @@ pub(crate) async fn build_integrations(
         hotkey_client: Some(hotkey_client),
         hotkey_reconciler,
         donation_services,
-        twitch_bot,
         pre_connection,
         sign_out_routes,
         pending_revocations: PendingRevocations::new(creds_of(backend), parked_revokers),

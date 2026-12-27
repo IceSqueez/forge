@@ -1,8 +1,8 @@
 use super::viewer_drawer::ViewerDrawer;
 use super::{ChatView, PlatformFilter};
 use forge_integration_lifecycle::LifecycleState;
-use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
+use forge_platform_core::IntegrationAccountRoles;
 use forge_types::PlatformId;
 use gpui::{App, Context, Entity};
 use std::sync::Arc;
@@ -51,9 +51,16 @@ impl ChatView {
     }
 
     #[must_use]
-    pub fn with_bot_presence(self, presence: Entity<BotPresence>, cx: &mut Context<Self>) -> Self {
-        self.composer
-            .update(cx, |composer, cx| composer.set_bot_presence(presence, cx));
+    pub fn with_account_roles(
+        self,
+        roles: Option<Arc<dyn IntegrationAccountRoles>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        if let Some(roles) = roles {
+            self.composer.update(cx, |composer, cx| {
+                composer.set_account_roles(roles.as_ref(), cx)
+            });
+        }
         self
     }
 

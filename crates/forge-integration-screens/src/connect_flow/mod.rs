@@ -27,7 +27,13 @@ const STATUS_DOT: Rems = design_rems(8.0);
 
 pub(crate) enum ConnectFlowEvent {
     Connected(BuiltinObject),
+    AccountRoleSignedIn,
     Leave,
+}
+
+pub(crate) enum SignInTarget {
+    Integration(Option<IntegrationSlot<BuiltinObject>>),
+    AccountRole { refused: String },
 }
 
 pub(crate) enum ConnectSignIn {
@@ -39,7 +45,7 @@ pub(crate) struct ConnectFlowLaunch {
     pub(crate) platform: PlatformId,
     pub(crate) display_name: String,
     pub(crate) rt_handle: tokio::runtime::Handle,
-    pub(crate) slot: Option<IntegrationSlot<BuiltinObject>>,
+    pub(crate) target: SignInTarget,
     pub(crate) sign_in: ConnectSignIn,
 }
 
@@ -52,7 +58,7 @@ pub(crate) struct ConnectFlow {
     platform: PlatformId,
     display_name: String,
     rt_handle: tokio::runtime::Handle,
-    slot: Option<IntegrationSlot<BuiltinObject>>,
+    target: SignInTarget,
     state: FlowState,
 }
 
@@ -69,13 +75,15 @@ impl Drop for ConnectFlow {
 
 impl ConnectFlow {
     pub(crate) fn new(launch: ConnectFlowLaunch, cx: &mut Context<Self>) -> Self {
-        if matches!(launch.sign_in, ConnectSignIn::DeviceCode(_)) {
+        let starts_at_once = matches!(launch.sign_in, ConnectSignIn::DeviceCode(_))
+            || matches!(launch.target, SignInTarget::AccountRole { .. });
+        if starts_at_once {
             cx.spawn(async move |this, cx| {
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "the view may close before the result arrives"
                 )]
-                let _ = this.update(cx, |this, cx| this.begin_device_sign_in(cx));
+                let _ = this.update(cx, |this, cx| this.begin_sign_in(cx));
             })
             .detach();
         }
@@ -87,14 +95,14 @@ impl ConnectFlow {
             platform,
             display_name,
             rt_handle,
-            slot,
+            target,
             sign_in,
         } = launch;
         Self {
             platform,
             display_name,
             rt_handle,
-            slot,
+            target,
             state: match sign_in {
                 ConnectSignIn::DeviceCode(sign_in) => {
                     FlowState::DeviceCode(DeviceCodeState::new(sign_in))
@@ -128,6 +136,43 @@ impl ConnectFlow {
         );
     }
 
+    fn begin_sign_in(&mut self, cx: &mut Context<Self>) {
+        match &self.state {
+            FlowState::DeviceCode(_) => self.begin_device_sign_in(cx),
+            FlowState::LocalCallback(_) => self.start_connect(cx),
+        }
+    }
+
+    fn signs_in_account_role(&self) -> bool {
+        matches!(self.target, SignInTarget::AccountRole { .. })
+    }
+
+    fn signed_in(&mut self, cx: &mut Context<Self>) -> Option<IntegrationSlot<BuiltinObject>> {
+        match &self.target {
+            SignInTarget::Integration(slot) => {
+                if slot.is_none() {
+                    tracing::error!(
+                        integration = %self.platform.integration_id(),
+                        "integration absent at sign-in; its client configuration was missing at boot"
+                    );
+                }
+                slot.clone()
+            }
+            SignInTarget::AccountRole { .. } => {
+                cx.emit(ConnectFlowEvent::AccountRoleSignedIn);
+                None
+            }
+        }
+    }
+
+    fn leave_label(&self) -> String {
+        if self.signs_in_account_role() {
+            tr!("common_cancel")
+        } else {
+            tr!("oauth_footer_choose_different")
+        }
+    }
+
     fn finish(&mut self, object: BuiltinObject, cx: &mut Context<Self>) {
         cx.emit(ConnectFlowEvent::Connected(object));
     }
@@ -145,15 +190,18 @@ impl Render for ConnectFlow {
         let palette = cx.palette();
         let density = cx.density();
         let accent = sign_in_accent(self.platform, &palette);
-        let (letter, desc) = connect_copy(self.platform);
-        let hero = platform_hero(letter, accent, self.display_name.clone(), desc, &palette)
-            .density(density);
         let column = match &self.state {
             FlowState::DeviceCode(_) => self.device_code_column(accent, &palette, density, cx),
             FlowState::LocalCallback(_) => {
                 self.local_callback_column(accent, &palette, density, cx)
             }
         };
+        if self.signs_in_account_role() {
+            return div().w_full().child(column);
+        }
+        let (letter, desc) = connect_copy(self.platform);
+        let hero = platform_hero(letter, accent, self.display_name.clone(), desc, &palette)
+            .density(density);
         div()
             .w_full()
             .flex()

@@ -609,7 +609,7 @@ impl ConnectFlow {
                     .font_family(cx.body_family())
                     .text_size(FONT_ROW)
                     .text_color(palette.text_muted)
-                    .child(tr!("oauth_footer_choose_different")),
+                    .child(self.leave_label()),
             );
 
         let right: Option<AnyElement> = match self.phase() {

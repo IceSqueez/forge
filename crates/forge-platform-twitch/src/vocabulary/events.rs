@@ -25,21 +25,21 @@ impl TypedEvent for PlatformReauthRequired {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum BotStatusTag {
+pub(crate) enum BotStatusTag {
     NotConnected,
     Connected,
     ReauthRequired,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BotStatusChanged {
-    pub status: BotStatusTag,
-    pub login: Option<String>,
-    pub moderator: BotModerator,
+pub(crate) struct BotStatusChanged {
+    pub(crate) status: BotStatusTag,
+    pub(crate) login: Option<String>,
+    pub(crate) moderator: BotModerator,
 }
 
 impl BotStatusChanged {
-    pub fn new(status: &BotStatus, moderator: BotModerator) -> Self {
+    pub(crate) fn new(status: &BotStatus, moderator: BotModerator) -> Self {
         let tag = match status {
             BotStatus::NotConnected => BotStatusTag::NotConnected,
             BotStatus::Connected { .. } => BotStatusTag::Connected,
@@ -49,19 +49,6 @@ impl BotStatusChanged {
             status: tag,
             login: status.login().map(str::to_owned),
             moderator,
-        }
-    }
-
-    pub fn bot_status(&self) -> Option<BotStatus> {
-        match (self.status, &self.login) {
-            (BotStatusTag::NotConnected, _) => Some(BotStatus::NotConnected),
-            (BotStatusTag::Connected, Some(login)) => Some(BotStatus::Connected {
-                login: login.clone(),
-            }),
-            (BotStatusTag::ReauthRequired, Some(login)) => Some(BotStatus::ReauthRequired {
-                login: login.clone(),
-            }),
-            (BotStatusTag::Connected | BotStatusTag::ReauthRequired, None) => None,
         }
     }
 }

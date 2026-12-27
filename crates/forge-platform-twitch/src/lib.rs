@@ -48,7 +48,7 @@ pub use auth::{
     DeviceCodeInfo, TWITCH_BROADCASTER_SCOPES, TWITCH_CLIENT_ID_ENV, TwitchAuthFlow, UserInfo,
     client_id,
 };
-pub use bot_account::{BotModerator, BotStatus, BotUnavailable, TwitchBotAccount};
+pub use bot_account::{BotUnavailable, TwitchBotAccount};
 pub use builtin::TwitchIntegrationBundle;
 #[cfg(any(test, feature = "test-support"))]
 pub use builtin::{BroadcasterTierWatch, ChatSessionWatch};

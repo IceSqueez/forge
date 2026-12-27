@@ -7,10 +7,8 @@ use forge_audience_screens::HomeStats;
 use forge_audio_screens::SpeakState;
 use forge_automation_data::Globals;
 use forge_automation_data::QueueHealth;
-use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
 use forge_integration_screens::PlatformConnectivity;
-use forge_integration_screens::TwitchBotPresence;
 use forge_maintenance::ProblemReport;
 use forge_maintenance::UpdateFlow;
 use forge_ui_base::AwakeState;
@@ -28,8 +26,6 @@ pub(crate) struct Topics {
     pub(crate) integration_lifecycle: Entity<IntegrationLifecycle>,
     pub(crate) update_flow: Entity<UpdateFlow>,
     pub(crate) problem_report: Entity<ProblemReport>,
-    pub(crate) twitch_bot: Entity<TwitchBotPresence>,
-    pub(crate) bot_presence: Entity<BotPresence>,
 }
 
 impl Topics {
@@ -50,8 +46,6 @@ impl Topics {
         integration_lifecycle: Entity<IntegrationLifecycle>,
         update_flow: Entity<UpdateFlow>,
         problem_report: Entity<ProblemReport>,
-        twitch_bot: Entity<TwitchBotPresence>,
-        bot_presence: Entity<BotPresence>,
     ) -> Self {
         Self {
             chat_feed,
@@ -66,8 +60,6 @@ impl Topics {
             integration_lifecycle,
             update_flow,
             problem_report,
-            twitch_bot,
-            bot_presence,
         }
     }
 }

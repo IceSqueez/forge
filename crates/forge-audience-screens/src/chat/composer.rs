@@ -3,10 +3,13 @@ use std::sync::Arc;
 
 use forge_bus::EventBus;
 use forge_components::{ForgePalette, ToastKind, tr};
-use forge_platform_core::SenderPreference;
+use forge_platform_core::{IntegrationAccountRoles, RevisionWait, SenderPreference};
 use forge_types::{EventId, PlatformId};
-use gpui::{AppContext, Context, Entity, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{
+    AppContext, Context, Entity, IntoElement, Render, SharedString, Subscription, Task, Window,
+};
 
+use super::bot_sender::{BotSender, bot_sender_connected};
 use super::platform_gate::{platform_is_running, platform_switched_on};
 use super::send_plan::{
     CHAT_SEND_RESPONSE_TIMEOUT, DeliveryResult, PlatformReach, SendPlan, SendRefusal, SendReport,
@@ -15,7 +18,6 @@ use super::send_plan::{
 use crate::chat_input_bar::{InputBar, InputBarEvent, InputBarSwitch};
 use crate::home_stats::HomeStats;
 use forge_components::PushToast;
-use forge_integration_presence::BotPresence;
 use forge_integration_presence::IntegrationLifecycle;
 use forge_ui_base::platform_display_name;
 
@@ -27,7 +29,8 @@ pub(crate) struct ChatComposer {
     bus: Option<Arc<EventBus>>,
     home_stats: Entity<HomeStats>,
     lifecycle: Option<Entity<IntegrationLifecycle>>,
-    bot_presence: Option<Entity<BotPresence>>,
+    bot_sender: BotSender,
+    _bot_sender_bridge: Option<Task<()>>,
     reach: PlatformReach,
     in_flight: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -57,7 +60,8 @@ impl ChatComposer {
             bus: None,
             home_stats,
             lifecycle: None,
-            bot_presence: None,
+            bot_sender: BotSender::default(),
+            _bot_sender_bridge: None,
             reach: PlatformReach::default(),
             in_flight: None,
             _subscriptions: subscriptions,
@@ -83,23 +87,41 @@ impl ChatComposer {
         self.refresh_reach(cx);
     }
 
-    pub(crate) fn set_bot_presence(
+    pub(crate) fn set_account_roles(
         &mut self,
-        presence: Entity<BotPresence>,
+        roles: &dyn IntegrationAccountRoles,
         cx: &mut Context<Self>,
     ) {
-        self._subscriptions
-            .push(cx.observe(&presence, |this, _, cx| this.refresh_sender_switch(cx)));
-        self.bot_presence = Some(presence);
+        let declarations = roles.roles();
+        let mut watch = roles.watch();
+        self.bot_sender
+            .set_connected(bot_sender_connected(&declarations, &watch.current()));
+        self._bot_sender_bridge = Some(cx.spawn(async move |this, cx| {
+            while watch.changed().await == RevisionWait::Changed {
+                let connected = bot_sender_connected(&declarations, &watch.current());
+                if this
+                    .update(cx, |this, cx| this.apply_bot_connected(connected, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
         self.refresh_sender_switch(cx);
     }
 
-    fn twitch_sender(&self, cx: &Context<Self>) -> Option<SenderPreference> {
-        let presence = self.bot_presence.as_ref()?.read(cx);
-        if !presence.is_connected() || !self.reach.selectable().contains(&PlatformId::Twitch) {
+    fn apply_bot_connected(&mut self, connected: bool, cx: &mut Context<Self>) {
+        if self.bot_sender.set_connected(connected) {
+            self.refresh_sender_switch(cx);
+        }
+    }
+
+    fn twitch_sender(&self) -> Option<SenderPreference> {
+        if !self.bot_sender.is_connected() || !self.reach.selectable().contains(&PlatformId::Twitch)
+        {
             return None;
         }
-        Some(if presence.composer_sends_as_bot() {
+        Some(if self.bot_sender.sends_as_bot() {
             SenderPreference::BotOnly
         } else {
             SenderPreference::Streamer
@@ -107,7 +129,7 @@ impl ChatComposer {
     }
 
     fn refresh_sender_switch(&mut self, cx: &mut Context<Self>) {
-        let switch = self.twitch_sender(cx).map(|sender| InputBarSwitch {
+        let switch = self.twitch_sender().map(|sender| InputBarSwitch {
             options: vec![
                 tr!("chat_send_as_me").into(),
                 tr!("chat_send_as_bot").into(),
@@ -119,14 +141,9 @@ impl ChatComposer {
     }
 
     fn pick_sender(&mut self, option: usize, cx: &mut Context<Self>) {
-        let Some(presence) = self.bot_presence.clone() else {
-            return;
-        };
-        presence.update(cx, |presence, cx| {
-            if presence.set_composer_sends_as_bot(option == BOT_SWITCH_OPTION) {
-                cx.notify();
-            }
-        });
+        if self.bot_sender.choose(option == BOT_SWITCH_OPTION) {
+            self.refresh_sender_switch(cx);
+        }
     }
 
     fn is_sending(&self) -> bool {
@@ -229,7 +246,7 @@ impl ChatComposer {
             cx.push_toast(ToastKind::Error, tr!("chat_send_unavailable"));
             return;
         };
-        let requests = plan.request_events(self.twitch_sender(cx));
+        let requests = plan.request_events(self.twitch_sender());
         let request_ids: Vec<EventId> = requests.iter().map(|event| event.id).collect();
         let pending = SendReport::unanswered(plan.message.clone(), &plan.recipients);
         let fallback = pending.clone();
@@ -332,7 +349,6 @@ mod tests {
     use forge_components::Toasts;
     use forge_events::{ChatSendFailed, ChatSendRequest, ChatSent, FailedDelivery, TypedEvent};
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
-    use forge_integration_presence::BotPresence;
     use forge_integration_presence::IntegrationLifecycle;
     use forge_platform_core::SENDER_FIELD;
     use forge_ui_base::platform_display_name;

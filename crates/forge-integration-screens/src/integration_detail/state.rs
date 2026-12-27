@@ -1,6 +1,6 @@
 use super::{ActiveConnect, SetupLink};
+use crate::account_roles::AccountRolesView;
 use crate::integration_quick_actions::QuickActionSource;
-use crate::twitch_bot_section::TwitchBotSection;
 use forge_components::Confirm;
 use forge_engine::ActionEngineHandle;
 use forge_events::ConnectionState;
@@ -87,8 +87,8 @@ impl BuiltinPorts {
 pub(super) struct SignInState {
     pub(super) connect: Option<ActiveConnect>,
     pub(super) setup: Option<SetupLink>,
-    pub(super) twitch_bot: Option<Entity<TwitchBotSection>>,
-    pub(super) _twitch_bot_subs: Vec<Subscription>,
+    pub(super) account_roles: Option<Entity<AccountRolesView>>,
+    pub(super) _account_roles_subs: Vec<Subscription>,
 }
 
 pub(super) struct ShownState {

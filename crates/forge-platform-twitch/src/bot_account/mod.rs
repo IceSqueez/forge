@@ -12,10 +12,8 @@ use forge_events::{EventPublisher, EventSource, TypedEvent};
 use forge_net::Gateway;
 use forge_platform_core::AccountRolesSignal;
 use forge_storage::CredentialsRepo;
-use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::auth::TwitchAuthFlow;
 use crate::credentials::{TWITCH_BOT_CREDENTIAL_ID, load, load_at};
 use crate::credentials_manager::{StoredLoginFollower, TwitchCredentialsManager};
 use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
@@ -23,18 +21,18 @@ use crate::oauth_client::TwitchOAuthClient;
 use crate::vocabulary::BotStatusChanged;
 use validate::{TokenValidator, TokenVerdict};
 
-pub use moderator::BotModerator;
+pub(crate) use moderator::BotModerator;
 pub(crate) use role_port::TwitchAccountRoles;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BotStatus {
+pub(crate) enum BotStatus {
     NotConnected,
     Connected { login: String },
     ReauthRequired { login: String },
 }
 
 impl BotStatus {
-    pub fn login(&self) -> Option<&str> {
+    pub(crate) fn login(&self) -> Option<&str> {
         match self {
             Self::NotConnected => None,
             Self::Connected { login } | Self::ReauthRequired { login } => Some(login),
@@ -84,8 +82,6 @@ pub struct TwitchBotAccount {
     bus: Arc<dyn EventPublisher>,
     state: RwLock<BotState>,
     broadcaster_transport: Arc<dyn HelixTransport>,
-    pending_flow: tokio::sync::Mutex<Option<TwitchAuthFlow>>,
-    login_cancel: std::sync::Mutex<CancellationToken>,
     roles: AccountRolesSignal,
 }
 
@@ -127,8 +123,6 @@ impl TwitchBotAccount {
                 streamer_generation: 0,
             }),
             broadcaster_transport,
-            pending_flow: tokio::sync::Mutex::new(None),
-            login_cancel: std::sync::Mutex::new(CancellationToken::new()),
             roles: AccountRolesSignal::new(role_snapshot::roles_snapshot(
                 &BotStatus::NotConnected,
                 BotModerator::Unknown,
@@ -137,12 +131,8 @@ impl TwitchBotAccount {
         })
     }
 
-    pub fn moderator_status(&self) -> BotModerator {
+    pub(crate) fn moderator_status(&self) -> BotModerator {
         self.state.read_recover().moderator
-    }
-
-    pub fn status(&self) -> BotStatus {
-        self.state.read_recover().status.clone()
     }
 
     pub(crate) fn connected_user_id(&self) -> Option<String> {

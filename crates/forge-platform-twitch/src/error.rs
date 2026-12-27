@@ -64,8 +64,6 @@ pub enum TwitchError {
 
     #[error("this is your streamer account; sign in as the bot account instead")]
     SameAsBroadcaster,
-    #[error("bot sign-in was not started")]
-    BotLoginNotStarted,
     #[error("bot sign-in cancelled")]
     BotLoginCancelled,
     #[error("bot sign-in denied")]

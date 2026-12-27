@@ -26,7 +26,6 @@ pub(super) fn start_bridge(
     event_log: Entity<EventLog>,
     platforms: Entity<PlatformConnectivity>,
     queue_health: Entity<QueueHealth>,
-    twitch_bot: Entity<TwitchBotPresence>,
     sub: EventSubscription,
 ) {
     cx.spawn(async move |cx| {
@@ -70,16 +69,6 @@ pub(super) fn start_bridge(
                 let mut changed = false;
                 for event in batch {
                     changed |= health.apply_event(event);
-                }
-                if changed {
-                    cx.notify();
-                }
-            });
-
-            twitch_bot.update(cx, |presence, cx| {
-                let mut changed = false;
-                for event in batch {
-                    changed |= presence.apply_event(event);
                 }
                 if changed {
                     cx.notify();

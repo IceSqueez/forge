@@ -287,7 +287,7 @@ impl AppShell {
             Screen::BuiltinDetail(id) => match Self::detail_route(id, topics, cx) {
                 DetailRoute::Disabled => Self::disabled_screen(id, topics, handles, cx).into(),
                 DetailRoute::Failed => Self::failed_screen(id, topics, handles, cx).into(),
-                DetailRoute::Live => Self::builtin_detail_screen(id, topics, handles, cx).into(),
+                DetailRoute::Live => Self::builtin_detail_screen(id, handles, cx).into(),
             },
             Screen::Settings(preselect) => Self::settings_route(*preselect, topics, handles, cx),
             Screen::Queues => Self::queues_route(topics, handles, cx),
@@ -440,7 +440,7 @@ impl AppShell {
         if !is_detail_of(&self.router.screen, id) {
             return;
         }
-        let content = Self::builtin_detail_screen(id, &self.topics, &self.handles, cx);
+        let content = Self::builtin_detail_screen(id, &self.handles, cx);
         self.show(content.into());
         cx.notify();
     }

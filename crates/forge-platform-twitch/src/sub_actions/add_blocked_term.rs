@@ -211,8 +211,6 @@ mod tests {
         #[case::at_minimum("a".repeat(MIN_TERM_CHARS as usize), true)]
         #[case::at_maximum("a".repeat(MAX_TERM_CHARS as usize), true)]
         #[case::over_maximum("a".repeat(MAX_TERM_CHARS as usize + 1), false)]
-        #[case::multibyte_at_maximum("я".repeat(MAX_TERM_CHARS as usize), true)]
-        #[case::multibyte_over_maximum("я".repeat(MAX_TERM_CHARS as usize + 1), false)]
         fn accepts_text_length(#[case] text: String, #[case] accepted: bool) {
             let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 

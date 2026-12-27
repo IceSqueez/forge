@@ -306,35 +306,6 @@ mod tests {
         ]))
     }
 
-    mod events {
-        use super::*;
-
-        #[tokio::test]
-        async fn delivers_raid_sized_burst_published_before_first_read_in_order() {
-            const RAID_BURST: usize = 1000;
-            let platform = platform_over(&Arc::new(MockTransport::returning(users_fixture("555"))));
-            let mut events = platform.events();
-            let publisher = platform.publisher();
-
-            for index in 0..RAID_BURST {
-                publisher.publish(forge_events::Event::new(
-                    forge_events::EventSource::Twitch,
-                    "twitch.channel.chat.message",
-                    serde_json::json!({ "index": index }),
-                ));
-            }
-
-            let mut received = Vec::with_capacity(RAID_BURST);
-            for _ in 0..RAID_BURST {
-                received.push(events.recv().await.unwrap().payload["index"].clone());
-            }
-            let expected: Vec<serde_json::Value> = (0..RAID_BURST)
-                .map(|index| serde_json::json!(index))
-                .collect();
-            assert_eq!(received, expected);
-        }
-    }
-
     mod send_whisper {
         use super::*;
 

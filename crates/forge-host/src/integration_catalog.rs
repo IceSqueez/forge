@@ -250,10 +250,8 @@ mod tests {
     mod is_sender_fallback {
         use forge_events::{Event, EventSource, TypedEvent};
         use forge_platform_twitch::vocabulary::{FallbackLevel, SenderFallback};
-        use serde_json::{Value, json};
 
         use super::super::is_sender_fallback;
-        use super::*;
 
         fn fallback() -> Event {
             SenderFallback {
@@ -269,19 +267,9 @@ mod tests {
             assert!(is_sender_fallback(&fallback()));
         }
 
-        #[rstest]
-        #[case::other_kind("chat.send", fallback().payload)]
-        #[case::empty_payload(SenderFallback::KIND, json!({}))]
-        #[case::missing_reason(
-            SenderFallback::KIND,
-            json!({"level": "warning", "operation": "chat.send"})
-        )]
-        #[case::unknown_level(
-            SenderFallback::KIND,
-            json!({"level": "fatal", "operation": "chat.send", "reason": "x"})
-        )]
-        fn rejects_event(#[case] kind: &str, #[case] payload: Value) {
-            let event = Event::new(EventSource::Twitch, kind, payload);
+        #[test]
+        fn rejects_other_kind_with_fallback_payload() {
+            let event = Event::new(EventSource::Twitch, "chat.send", fallback().payload);
 
             assert!(!is_sender_fallback(&event));
         }

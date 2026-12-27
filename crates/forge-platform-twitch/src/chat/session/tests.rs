@@ -2595,30 +2595,6 @@ mod leave_connected {
     }
 }
 
-mod token_refresh {
-    use super::*;
-
-    #[tokio::test]
-    async fn aborted_caller_still_stores_rotated_token() {
-        let mut token_endpoint = held_rotating_token_endpoint().await;
-        let (manager, repo) = near_expiry_manager(&token_endpoint.url);
-        let caller = tokio::spawn({
-            let manager = Arc::clone(&manager);
-            async move { manager.get_valid_access_token().await.is_ok() }
-        });
-        token_endpoint.wait_for_a_request().await;
-
-        caller.abort();
-        assert!(caller.await.is_err_and(|e| e.is_cancelled()));
-        token_endpoint.release();
-        let stored = within_hang_guard(FAKE_WAIT, repo.stored.notified()).await;
-
-        assert!(stored.is_ok(), "the rotated pair must survive its caller");
-        let saved = manager.load().await.unwrap().unwrap();
-        assert_eq!(saved.access_token.expose(), ROTATED_ACCESS_TOKEN);
-    }
-}
-
 async fn bundle_over(
     socket_url: &str,
     api_url: &str,

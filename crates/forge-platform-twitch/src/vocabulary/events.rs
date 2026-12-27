@@ -136,6 +136,22 @@ mod tests {
         }
     }
 
+    mod sender_fallback {
+        use forge_events::{Event, EventSource};
+
+        use super::*;
+
+        #[rstest]
+        #[case::empty_payload(json!({}))]
+        #[case::missing_reason(json!({"level": "warning", "operation": "chat.send"}))]
+        #[case::unknown_level(json!({"level": "fatal", "operation": "chat.send", "reason": "x"}))]
+        fn decode_rejects_malformed_payload(#[case] payload: serde_json::Value) {
+            let event = Event::new(EventSource::Twitch, SenderFallback::KIND, payload);
+
+            assert_eq!(SenderFallback::from_event(&event), None);
+        }
+    }
+
     #[test]
     fn subscription_created_payload_renames_type_key_keeping_null_id() {
         let payload = serde_json::to_value(EventSubSubscriptionCreated {

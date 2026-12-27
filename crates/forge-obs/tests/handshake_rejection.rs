@@ -14,6 +14,7 @@ use forge_events::{ConnectionState, test_support::ForwardingPublisher};
 use forge_events::{Event, EventPublisher};
 use forge_obs::{ObsClient, ObsError};
 use futures_util::{SinkExt, StreamExt};
+use rstest::rstest;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
@@ -97,83 +98,32 @@ async fn probe_against_closing_server(code: u16, reason: &'static str, password:
     }
 }
 
-#[tokio::test]
-async fn only_the_obs_authentication_close_code_is_reported_as_an_auth_rejection() {
-    for (code, expected_auth) in [
-        (AUTHENTICATION_FAILED, true),
-        (SESSION_INVALIDATED, false),
-        (POLICY_VIOLATION, false),
-    ] {
-        let error = probe_against_closing_server(code, "closed by the test peer", "").await;
-        assert_eq!(
-            matches!(error, ObsError::Authentication),
-            expected_auth,
-            "close code {code} produced {error:?}"
-        );
+async fn probe_error_against(server: fn(TcpListener) -> tokio::task::JoinHandle<()>) -> ObsError {
+    let (listener, port) = bind_loopback().await;
+    let server = server(listener);
+    let outcome = forge_obs::probe_connection(&forge_obs::ObsEndpoint::new(
+        "127.0.0.1",
+        port,
+        PROBE_PASSWORD,
+    ))
+    .await;
+    server.abort();
+    match outcome {
+        Err(e) => e,
+        Ok(_) => panic!("the probe completed a handshake against a failing peer"),
     }
 }
 
-#[tokio::test]
-async fn a_connect_failure_reports_the_close_reason_the_server_sent() {
-    let error =
-        probe_against_closing_server(SESSION_INVALIDATED, "session invalidated by kick", "").await;
-    let ObsError::Connect(detail) = &error else {
-        panic!("expected a connect failure, got {error:?}");
-    };
-    assert!(
-        detail.contains("session invalidated by kick"),
-        "the underlying cause was dropped from: {detail}"
-    );
-}
-
-#[tokio::test]
-async fn a_rejected_handshake_keeps_the_password_out_of_the_error_text() {
-    let error = probe_against_closing_server(
+fn closing_peer(listener: TcpListener) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(serve_one_close_frame(
+        listener,
         SESSION_INVALIDATED,
         "closed by the test peer",
-        PROBE_PASSWORD,
-    )
-    .await;
-    assert!(
-        !format!("{error}").contains(PROBE_PASSWORD),
-        "the handshake error leaked the password: {error}"
-    );
-    assert!(
-        !format!("{error:?}").contains(PROBE_PASSWORD),
-        "the handshake error Debug leaked the password"
-    );
+    ))
 }
 
-#[tokio::test]
-async fn a_rejected_password_makes_the_supervisor_report_an_authentication_failure() {
-    let (listener, port) = bind_loopback().await;
-    let server = tokio::spawn(serve_one_close_frame(
-        listener,
-        AUTHENTICATION_FAILED,
-        "authentication failed",
-    ));
-    let (tx, mut rx) = mpsc::unbounded_channel();
-
-    let client = forge_obs::ObsClient::connect(
-        forge_obs::ObsConnectConfig {
-            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "wrong-password")
-                .unwrap(),
-            timing: forge_obs::ObsTiming::default(),
-        },
-        Arc::new(ForwardingPublisher(tx)),
-    )
-    .await
-    .unwrap();
-
-    let events = received_through_the_auth_failure(&mut rx, |event| event.kind.as_str()).await;
-
-    server.abort();
-    drop(client);
-
-    assert_eq!(
-        events.last().map(|event| event.kind.as_str()),
-        Some(AUTH_FAILED_KIND)
-    );
+fn dropping_peer(listener: TcpListener) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(serve_accept_then_reset(listener))
 }
 
 struct StateProbePublisher {
@@ -192,61 +142,6 @@ impl EventPublisher for StateProbePublisher {
     }
 }
 
-#[tokio::test]
-async fn the_connection_state_is_already_settled_when_the_auth_failure_is_published() {
-    let (listener, port) = bind_loopback().await;
-    let (gate_tx, gate_rx) = oneshot::channel();
-    let server = tokio::spawn(serve_one_gated_close_frame(
-        listener,
-        AUTHENTICATION_FAILED,
-        "authentication failed",
-        Some(gate_rx),
-    ));
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let slot: Arc<OnceLock<Arc<ObsClient>>> = Arc::new(OnceLock::new());
-
-    let client = Arc::new(
-        forge_obs::ObsClient::connect(
-            forge_obs::ObsConnectConfig {
-                endpoint: forge_obs::ObsEndpoint::parse(
-                    &format!("127.0.0.1:{port}"),
-                    "wrong-password",
-                )
-                .unwrap(),
-                timing: forge_obs::ObsTiming::default(),
-            },
-            Arc::new(StateProbePublisher {
-                client: Arc::clone(&slot),
-                tx,
-            }),
-        )
-        .await
-        .unwrap(),
-    );
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the slot is filled at most once"
-    )]
-    let _ = slot.set(Arc::clone(&client));
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the receiver may already be gone"
-    )]
-    let _ = gate_tx.send(());
-
-    let observed = received_through_the_auth_failure(&mut rx, |entry| entry.0.as_str()).await;
-
-    server.abort();
-    drop(client);
-
-    for (kind, state_at_publish) in &observed {
-        assert_eq!(
-            *state_at_publish,
-            Some(ConnectionState::Disconnected),
-            "{kind} was published before the rejection was stored"
-        );
-    }
-}
 async fn serve_a_second_hello_instead_of_identified(listener: TcpListener) {
     let Ok((stream, _)) = listener.accept().await else {
         return;
@@ -317,37 +212,186 @@ async fn recorded_failure_code(port: u16) -> String {
         .unwrap()
 }
 
-#[tokio::test]
-async fn each_way_a_connect_can_fail_records_its_own_user_facing_code() {
-    for (label, expected) in [
-        ("auth close code", "password_rejected"),
-        ("other close code", "connect_failed"),
-        ("hello where identified belongs", "password_rejected"),
-        ("plain http answer", "connect_failed"),
-        ("accept then reset", "unreachable"),
-    ] {
-        let (listener, port) = bind_loopback().await;
-        let server = match label {
-            "auth close code" => tokio::spawn(serve_one_close_frame(
-                listener,
-                AUTHENTICATION_FAILED,
-                "authentication failed",
-            )),
-            "other close code" => tokio::spawn(serve_one_close_frame(
-                listener,
-                SESSION_INVALIDATED,
-                "closed by the test peer",
-            )),
-            "hello where identified belongs" => {
-                tokio::spawn(serve_a_second_hello_instead_of_identified(listener))
-            }
-            "plain http answer" => tokio::spawn(serve_plain_http_answer(listener)),
-            _ => tokio::spawn(serve_accept_then_reset(listener)),
+fn auth_closing_peer(listener: TcpListener) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(serve_one_close_frame(
+        listener,
+        AUTHENTICATION_FAILED,
+        "authentication failed",
+    ))
+}
+
+fn second_hello_peer(listener: TcpListener) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(serve_a_second_hello_instead_of_identified(listener))
+}
+
+fn plain_http_peer(listener: TcpListener) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(serve_plain_http_answer(listener))
+}
+
+mod probe_connection {
+    use super::*;
+
+    #[rstest]
+    #[case::authentication_failed(AUTHENTICATION_FAILED, true)]
+    #[case::session_invalidated(SESSION_INVALIDATED, false)]
+    #[case::policy_violation(POLICY_VIOLATION, false)]
+    #[tokio::test]
+    async fn reports_authentication_only_for_auth_close_code(
+        #[case] code: u16,
+        #[case] expected_auth: bool,
+    ) {
+        let error = probe_against_closing_server(code, "closed by the test peer", "").await;
+
+        assert_eq!(
+            matches!(error, ObsError::Authentication),
+            expected_auth,
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_close_reason_in_connect_error() {
+        let error =
+            probe_against_closing_server(SESSION_INVALIDATED, "session invalidated by kick", "")
+                .await;
+        let ObsError::Connect(detail) = &error else {
+            panic!("expected a connect failure, got {error:?}");
         };
+        assert!(
+            detail.contains("session invalidated by kick"),
+            "the underlying cause was dropped from: {detail}"
+        );
+    }
+
+    #[rstest]
+    #[case::close_frame(closing_peer)]
+    #[case::dropped_socket(dropping_peer)]
+    #[tokio::test]
+    async fn error_omits_password(#[case] server: fn(TcpListener) -> tokio::task::JoinHandle<()>) {
+        let error = probe_error_against(server).await;
+
+        assert!(
+            !format!("{error} {error:?}").contains(PROBE_PASSWORD),
+            "the probe error leaked the password: {error}"
+        );
+    }
+}
+
+mod supervisor {
+    use super::*;
+
+    #[tokio::test]
+    async fn publishes_auth_failed_when_password_rejected() {
+        let (listener, port) = bind_loopback().await;
+        let server = tokio::spawn(serve_one_close_frame(
+            listener,
+            AUTHENTICATION_FAILED,
+            "authentication failed",
+        ));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+
+        let client = forge_obs::ObsClient::connect(
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(
+                    &format!("127.0.0.1:{port}"),
+                    "wrong-password",
+                )
+                .unwrap(),
+                timing: forge_obs::ObsTiming::default(),
+            },
+            Arc::new(ForwardingPublisher(tx)),
+        )
+        .await
+        .unwrap();
+
+        let events = received_through_the_auth_failure(&mut rx, |event| event.kind.as_str()).await;
+
+        server.abort();
+        drop(client);
+
+        assert_eq!(
+            events.last().map(|event| event.kind.as_str()),
+            Some(AUTH_FAILED_KIND)
+        );
+    }
+
+    #[tokio::test]
+    async fn stores_disconnected_before_publishing_auth_failure() {
+        let (listener, port) = bind_loopback().await;
+        let (gate_tx, gate_rx) = oneshot::channel();
+        let server = tokio::spawn(serve_one_gated_close_frame(
+            listener,
+            AUTHENTICATION_FAILED,
+            "authentication failed",
+            Some(gate_rx),
+        ));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let slot: Arc<OnceLock<Arc<ObsClient>>> = Arc::new(OnceLock::new());
+
+        let client = Arc::new(
+            forge_obs::ObsClient::connect(
+                forge_obs::ObsConnectConfig {
+                    endpoint: forge_obs::ObsEndpoint::parse(
+                        &format!("127.0.0.1:{port}"),
+                        "wrong-password",
+                    )
+                    .unwrap(),
+                    timing: forge_obs::ObsTiming::default(),
+                },
+                Arc::new(StateProbePublisher {
+                    client: Arc::clone(&slot),
+                    tx,
+                }),
+            )
+            .await
+            .unwrap(),
+        );
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the slot is filled at most once"
+        )]
+        let _ = slot.set(Arc::clone(&client));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the receiver may already be gone"
+        )]
+        let _ = gate_tx.send(());
+
+        let observed = received_through_the_auth_failure(&mut rx, |entry| entry.0.as_str()).await;
+
+        server.abort();
+        drop(client);
+
+        for (kind, state_at_publish) in &observed {
+            assert_eq!(
+                *state_at_publish,
+                Some(ConnectionState::Disconnected),
+                "{kind} was published before the rejection was stored"
+            );
+        }
+    }
+}
+
+mod connect_failure {
+    use super::*;
+
+    #[rstest]
+    #[case::auth_close_code(auth_closing_peer, "password_rejected")]
+    #[case::other_close_code(closing_peer, "connect_failed")]
+    #[case::second_hello(second_hello_peer, "password_rejected")]
+    #[case::plain_http(plain_http_peer, "connect_failed")]
+    #[case::accept_then_reset(dropping_peer, "unreachable")]
+    #[tokio::test]
+    async fn records_code(
+        #[case] server: fn(TcpListener) -> tokio::task::JoinHandle<()>,
+        #[case] expected: &str,
+    ) {
+        let (listener, port) = bind_loopback().await;
+        let server = server(listener);
 
         let code = recorded_failure_code(port).await;
         server.abort();
 
-        assert_eq!(code, expected, "{label}");
+        assert_eq!(code, expected);
     }
 }

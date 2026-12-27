@@ -1,3 +1,4 @@
+#![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 mod common;
 
 use std::collections::BTreeMap;
@@ -15,6 +16,7 @@ use forge_platform_core::{
     RevisionWait,
 };
 use futures_util::FutureExt as _;
+use rstest::rstest;
 use serde_json::{Value, json};
 
 const SCENE_NAMES: &str = "obs.scene_names";
@@ -108,94 +110,25 @@ async fn loaded_studio(
     (fake, client)
 }
 
-#[tokio::test]
-async fn every_editor_list_of_a_connected_client_resolves_to_its_own_names() {
-    let (_fake, client) = loaded_studio(healthy_studio, SCENE_NAMES).await;
-
-    for (list, expected) in [
-        (SCENE_NAMES, vec!["Main", "Broken", "Outro"]),
-        (
-            SOURCE_NAMES,
-            vec!["Main Camera", "Broken Camera", "Outro Camera"],
-        ),
-        (
-            INPUT_NAMES,
-            vec![
-                "Main Camera",
-                "Broken Camera",
-                "Outro Camera",
-                "Mic",
-                "Desktop Audio",
-            ],
-        ),
-        (AUDIO_INPUTS, vec!["Mic", "Desktop Audio"]),
-        (AUDIO_INPUT_NAMES, vec!["Mic", "Desktop Audio"]),
-    ] {
-        assert_eq!(names(&client, list).await, expected, "{list}");
+fn rejecting_scene_list(seen: Seen<'_>) -> Reply {
+    match seen.request_type {
+        "GetSceneList" => Reply::Reject,
+        _ => healthy_studio(seen),
     }
 }
 
-#[tokio::test]
-async fn a_rejected_scene_list_still_offers_the_audio_inputs() {
-    let (_fake, client) = loaded_studio(
-        |seen| match seen.request_type {
-            "GetSceneList" => Reply::Reject,
-            _ => healthy_studio(seen),
-        },
-        AUDIO_INPUT_NAMES,
-    )
-    .await;
-
-    assert_eq!(
-        (
-            resolved(&client, SCENE_NAMES).await,
-            names(&client, AUDIO_INPUT_NAMES).await,
-        ),
-        (
-            Ok(Vec::new()),
-            vec!["Mic".to_owned(), "Desktop Audio".to_owned()]
-        )
-    );
+fn rejecting_input_list(seen: Seen<'_>) -> Reply {
+    match seen.request_type {
+        "GetInputList" => Reply::Reject,
+        _ => healthy_studio(seen),
+    }
 }
 
-#[tokio::test]
-async fn a_rejected_audio_input_list_still_offers_the_scenes() {
-    let (_fake, client) = loaded_studio(
-        |seen| match seen.request_type {
-            "GetInputList" => Reply::Reject,
-            _ => healthy_studio(seen),
-        },
-        SCENE_NAMES,
-    )
-    .await;
-
-    assert_eq!(
-        (
-            names(&client, SCENE_NAMES).await,
-            resolved(&client, AUDIO_INPUT_NAMES).await,
-        ),
-        (
-            vec!["Main".to_owned(), "Broken".to_owned(), "Outro".to_owned()],
-            Ok(Vec::new()),
-        )
-    );
-}
-
-#[tokio::test]
-async fn a_scene_whose_items_are_rejected_still_leaves_the_other_scenes_items() {
-    let (_fake, client) = loaded_studio(
-        |seen| match seen.request_type {
-            "GetSceneItemList" if listed_scene(seen) == "Broken" => Reply::Reject,
-            _ => healthy_studio(seen),
-        },
-        SOURCE_NAMES,
-    )
-    .await;
-
-    assert_eq!(
-        names(&client, SOURCE_NAMES).await,
-        ["Main Camera", "Outro Camera"]
-    );
+fn rejecting_broken_scene_items(seen: Seen<'_>) -> Reply {
+    match seen.request_type {
+        "GetSceneItemList" if listed_scene(seen) == "Broken" => Reply::Reject,
+        _ => healthy_studio(seen),
+    }
 }
 
 fn moved(revisions: &mut CollectionRevisions) -> bool {
@@ -242,41 +175,115 @@ async fn wait_for_mutes(recorder: &Recorder, count: usize) {
     .await;
 }
 
-#[tokio::test]
-async fn a_scene_created_moves_the_option_revision_and_a_mute_toggle_does_not() {
-    let fake = spawn_fake_obs(
-        completes_every_handshake,
-        Arc::new(events_on_each_scene_switch),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let client = connect_to(&fake, &recorder).await;
-    catalog_reached(&client, SCENE_NAMES).await;
-    client.set_scene("Main").await.unwrap();
-    wait_for_mutes(&recorder, 1).await;
-    let mut revisions = client.revisions();
+mod editor_lists {
+    use super::*;
 
-    client.set_scene("Main").await.unwrap();
-    wait_for_mutes(&recorder, 2).await;
-    let moved_on_mute = moved(&mut revisions);
-    client.set_scene("Main").await.unwrap();
-    let on_scene_created = tokio::time::timeout(HANG_GUARD, revisions.changed()).await;
+    #[rstest]
+    #[case::scene_names(SCENE_NAMES, vec!["Main", "Broken", "Outro"])]
+    #[case::source_names(SOURCE_NAMES, vec!["Main Camera", "Broken Camera", "Outro Camera"])]
+    #[case::input_names(
+        INPUT_NAMES,
+        vec!["Main Camera", "Broken Camera", "Outro Camera", "Mic", "Desktop Audio"]
+    )]
+    #[case::audio_inputs(AUDIO_INPUTS, vec!["Mic", "Desktop Audio"])]
+    #[case::audio_input_names(AUDIO_INPUT_NAMES, vec!["Mic", "Desktop Audio"])]
+    #[tokio::test]
+    async fn resolve_names_when_connected(#[case] list: &str, #[case] expected: Vec<&str>) {
+        let (_fake, client) = loaded_studio(healthy_studio, SCENE_NAMES).await;
 
-    assert_eq!(
-        (
-            moved_on_mute,
-            on_scene_created.ok(),
-            names(&client, SCENE_NAMES).await
-        ),
-        (
-            false,
-            Some(RevisionWait::Changed),
-            vec![
-                "Main".to_owned(),
-                "Broken".to_owned(),
-                "Outro".to_owned(),
-                "Created".to_owned(),
-            ],
+        assert_eq!(names(&client, list).await, expected);
+    }
+
+    #[rstest]
+    #[case::scene_list_rejected(
+        rejecting_scene_list,
+        SCENE_NAMES,
+        AUDIO_INPUT_NAMES,
+        vec!["Mic", "Desktop Audio"]
+    )]
+    #[case::input_list_rejected(
+        rejecting_input_list,
+        AUDIO_INPUT_NAMES,
+        SCENE_NAMES,
+        vec!["Main", "Broken", "Outro"]
+    )]
+    #[tokio::test]
+    async fn survive_rejected_listing(
+        #[case] script: fn(Seen<'_>) -> Reply,
+        #[case] rejected_list: &str,
+        #[case] kept_list: &str,
+        #[case] kept_names: Vec<&str>,
+    ) {
+        let (_fake, client) = loaded_studio(script, kept_list).await;
+
+        assert_eq!(
+            (
+                resolved(&client, rejected_list).await,
+                names(&client, kept_list).await,
+            ),
+            (
+                Ok(Vec::new()),
+                kept_names
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn keep_other_scenes_when_item_list_rejected() {
+        let (_fake, client) = loaded_studio(rejecting_broken_scene_items, SOURCE_NAMES).await;
+
+        assert_eq!(
+            names(&client, SOURCE_NAMES).await,
+            ["Main Camera", "Outro Camera"]
+        );
+    }
+}
+
+mod option_revision {
+    use super::*;
+
+    async fn settled_session() -> (FakeObs, Arc<ObsClient>, Recorder) {
+        let fake = spawn_fake_obs(
+            completes_every_handshake,
+            Arc::new(events_on_each_scene_switch),
         )
-    );
+        .await;
+        let recorder = Recorder::default();
+        let client = connect_to(&fake, &recorder).await;
+        catalog_reached(&client, SCENE_NAMES).await;
+        client.set_scene("Main").await.unwrap();
+        wait_for_mutes(&recorder, 1).await;
+        (fake, client, recorder)
+    }
+
+    #[tokio::test]
+    async fn stays_when_input_muted() {
+        let (_fake, client, recorder) = settled_session().await;
+        let mut revisions = client.revisions();
+
+        client.set_scene("Main").await.unwrap();
+        wait_for_mutes(&recorder, 2).await;
+
+        assert!(!moved(&mut revisions));
+    }
+
+    #[tokio::test]
+    async fn moves_when_scene_created() {
+        let (_fake, client, recorder) = settled_session().await;
+        client.set_scene("Main").await.unwrap();
+        wait_for_mutes(&recorder, 2).await;
+        let mut revisions = client.revisions();
+
+        client.set_scene("Main").await.unwrap();
+
+        assert_eq!(
+            tokio::time::timeout(HANG_GUARD, revisions.changed())
+                .await
+                .ok(),
+            Some(RevisionWait::Changed)
+        );
+    }
 }

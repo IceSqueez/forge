@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use common::{
-    Handshake, Recorder, Reply, SCENE, Seen, bind_loopback, completes_every_handshake, connect_to,
-    connect_with_timing, connected, fast_retries, finishes_promptly, spawn_fake_obs,
+    FakeObs, Handshake, Recorder, Reply, SCENE, Seen, bind_loopback, completes_every_handshake,
+    connect_to, connect_with_timing, connected, fast_retries, finishes_promptly, spawn_fake_obs,
     standard_reply, the_first_two_handshakes_complete,
 };
 use forge_events::ConnectionState;
@@ -122,196 +122,7 @@ fn failure_code(client: &ObsClient) -> Option<String> {
 
 const NEVER_LISTENING_PORT: u16 = 1;
 
-#[tokio::test]
-async fn turning_auto_reconnect_off_while_retrying_settles_disconnected_without_waiting_out_the_pause()
- {
-    let fake = RefusingObs::spawn().await;
-    let client = fake.connect_with_timing(None, endless_retry_pause()).await;
-    settle_until("the first attempt failed", || {
-        failure_code(&client).is_some()
-    })
-    .await;
-
-    client.set_auto_reconnect(false);
-
-    disconnected(&client).await;
-}
-
-#[tokio::test]
-async fn a_manual_reconnect_with_auto_reconnect_off_makes_exactly_one_attempt() {
-    let fake = RefusingObs::spawn().await;
-    let client = parked_after_one_refusal(&fake, None).await;
-
-    client.reconnect().await.unwrap();
-    settle_until("the manual attempt failed and parked", || {
-        fake.attempts() == 2 && client.connection_state() == ConnectionState::Disconnected
-    })
-    .await;
-    client.disconnect().await.unwrap();
-
-    assert_eq!(fake.attempts_excluding_the_probe().await, 2);
-}
-
-#[tokio::test]
-async fn disconnecting_ends_a_parked_supervisor_so_turning_auto_reconnect_on_dials_nothing() {
-    let fake = RefusingObs::spawn().await;
-    let client = parked_after_one_refusal(&fake, None).await;
-
-    finishes_promptly(client.disconnect())
-        .await
-        .expect("disconnect waited on the parked supervisor")
-        .unwrap();
-    client.set_auto_reconnect(true);
-
-    assert_eq!(fake.attempts_excluding_the_probe().await, 1);
-}
-
-#[tokio::test]
-async fn a_dropped_handshake_is_recorded_as_a_failure_that_never_carries_the_password() {
-    let fake = RefusingObs::spawn().await;
-    let client = parked_after_one_refusal(&fake, Some(PROBE_PASSWORD)).await;
-
-    let failure = client.connect_failure().expect("no failure was recorded");
-
-    assert!(
-        !format!("{failure:?}").contains(PROBE_PASSWORD),
-        "the recorded failure leaked the password"
-    );
-}
-
-#[tokio::test]
-async fn a_connect_to_a_closed_port_records_connect_refused() {
-    let client = ObsClient::connect(
-        forge_obs::ObsConnectConfig {
-            endpoint: forge_obs::ObsEndpoint::parse(
-                &format!("127.0.0.1:{NEVER_LISTENING_PORT}"),
-                "",
-            )
-            .unwrap(),
-            timing: fast_retries(),
-        },
-        Arc::new(Recorder::default()),
-    )
-    .await
-    .unwrap();
-    client.set_auto_reconnect(false);
-    disconnected(&client).await;
-
-    assert_eq!(failure_code(&client).as_deref(), Some("connect_refused"));
-}
-
-#[tokio::test]
-async fn disconnecting_clears_the_recorded_connect_failure() {
-    let fake = RefusingObs::spawn().await;
-    let client = parked_after_one_refusal(&fake, None).await;
-    assert!(
-        failure_code(&client).is_some(),
-        "precondition: a failure is recorded"
-    );
-
-    client.disconnect().await.unwrap();
-
-    assert_eq!(failure_code(&client), None);
-}
-
-#[tokio::test]
-async fn a_manual_reconnect_clears_the_previous_failure_while_the_new_attempt_is_pending() {
-    let (listener, port) = bind_loopback().await;
-    let hold = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let accepted = Arc::new(AtomicUsize::new(0));
-    let server = {
-        let hold = Arc::clone(&hold);
-        let accepted = Arc::clone(&accepted);
-        tokio::spawn(async move {
-            let mut held = Vec::new();
-            while let Ok((stream, _)) = listener.accept().await {
-                accepted.fetch_add(1, Ordering::SeqCst);
-                if hold.load(Ordering::SeqCst) {
-                    held.push(stream);
-                }
-            }
-        })
-    };
-    let client = forge_obs::ObsClient::connect(
-        forge_obs::ObsConnectConfig {
-            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
-            timing: forge_obs::ObsTiming::default(),
-        },
-        Arc::new(Recorder::default()),
-    )
-    .await
-    .unwrap();
-    client.set_auto_reconnect(false);
-    disconnected(&client).await;
-    assert!(
-        failure_code(&client).is_some(),
-        "precondition: a failure is recorded"
-    );
-    hold.store(true, Ordering::SeqCst);
-
-    client.reconnect().await.unwrap();
-    settle_until("the second attempt reached the server", || {
-        accepted.load(Ordering::SeqCst) == 2
-    })
-    .await;
-
-    assert_eq!(failure_code(&client), None);
-    server.abort();
-}
-
-#[tokio::test]
-async fn a_successful_reconnect_clears_the_connection_lost_failure() {
-    let fake = spawn_fake_obs(
-        the_first_two_handshakes_complete,
-        Arc::new(|seen: Seen<'_>| match (seen.conn, seen.request_type) {
-            (0, "SetCurrentProgramScene") => Reply::DropSocket,
-            (_, other) => standard_reply(other),
-        }),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let client = connect_to(&fake, &recorder).await;
-    connected(&client).await;
-    let lost = client.set_scene(SCENE).await;
-    assert!(matches!(lost, Err(ObsError::NotConnected)), "got {lost:?}");
-    settle_until("the lost session was recorded", || {
-        failure_code(&client).as_deref() == Some("connection_lost")
-    })
-    .await;
-
-    settle_until("the second session connected", || {
-        fake.log.accepted() == 2 && client.connection_state() == ConnectionState::Connected
-    })
-    .await;
-
-    assert_eq!(failure_code(&client), None);
-}
-
-#[tokio::test]
-async fn a_stalled_upgrade_records_unreachable_at_the_connect_timeout() {
-    let fake = spawn_fake_obs(
-        |_| Handshake::StallUpgrade,
-        Arc::new(|seen: Seen<'_>| standard_reply(seen.request_type)),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let timing = ObsTiming {
-        connect_timeout: SHORT_CONNECT_TIMEOUT,
-        ..fast_retries()
-    };
-    let client = connect_with_timing(&fake, &recorder, timing).await;
-    client.set_auto_reconnect(false);
-
-    settle_until("the stalled upgrade gave up", || {
-        failure_code(&client).is_some()
-    })
-    .await;
-
-    assert_eq!(failure_code(&client).as_deref(), Some("unreachable"));
-}
-
-#[tokio::test]
-async fn a_live_session_lost_with_auto_reconnect_off_shows_why_and_is_not_redialled() {
+async fn session_lost_with_auto_reconnect_off() -> (FakeObs, Arc<ObsClient>) {
     let fake = spawn_fake_obs(
         completes_every_handshake,
         Arc::new(|seen: Seen<'_>| match seen.request_type {
@@ -320,21 +131,222 @@ async fn a_live_session_lost_with_auto_reconnect_off_shows_why_and_is_not_redial
         }),
     )
     .await;
-    let recorder = Recorder::default();
-    let client = connect_to(&fake, &recorder).await;
+    let client = connect_to(&fake, &Recorder::default()).await;
     connected(&client).await;
     client.set_auto_reconnect(false);
-
     let lost = client.set_scene(SCENE).await;
     assert!(matches!(lost, Err(ObsError::NotConnected)), "got {lost:?}");
     disconnected(&client).await;
-    let shown_failure = failure_code(&client);
-    client.disconnect().await.unwrap();
+    (fake, client)
+}
 
-    assert_eq!(
-        fake.dials_excluding_the_probe().await,
-        1,
-        "the lost session was redialled"
-    );
-    assert_eq!(shown_failure.as_deref(), Some("connection_lost"));
+mod auto_reconnect {
+    use super::*;
+
+    #[tokio::test]
+    async fn turning_off_settles_disconnected_mid_pause() {
+        let fake = RefusingObs::spawn().await;
+        let client = fake.connect_with_timing(None, endless_retry_pause()).await;
+        settle_until("the first attempt failed", || {
+            failure_code(&client).is_some()
+        })
+        .await;
+
+        client.set_auto_reconnect(false);
+
+        disconnected(&client).await;
+    }
+
+    #[tokio::test]
+    async fn manual_reconnect_dials_once_when_off() {
+        let fake = RefusingObs::spawn().await;
+        let client = parked_after_one_refusal(&fake, None).await;
+
+        client.reconnect().await.unwrap();
+        settle_until("the manual attempt failed and parked", || {
+            fake.attempts() == 2 && client.connection_state() == ConnectionState::Disconnected
+        })
+        .await;
+        client.disconnect().await.unwrap();
+
+        assert_eq!(fake.attempts_excluding_the_probe().await, 2);
+    }
+
+    #[tokio::test]
+    async fn turning_on_after_disconnect_dials_nothing() {
+        let fake = RefusingObs::spawn().await;
+        let client = parked_after_one_refusal(&fake, None).await;
+
+        finishes_promptly(client.disconnect())
+            .await
+            .expect("disconnect waited on the parked supervisor")
+            .unwrap();
+        client.set_auto_reconnect(true);
+
+        assert_eq!(fake.attempts_excluding_the_probe().await, 1);
+    }
+
+    #[tokio::test]
+    async fn lost_session_is_not_redialled_when_off() {
+        let (fake, client) = session_lost_with_auto_reconnect_off().await;
+
+        client.disconnect().await.unwrap();
+
+        assert_eq!(fake.dials_excluding_the_probe().await, 1);
+    }
+}
+
+mod connect_failure {
+    use super::*;
+
+    #[tokio::test]
+    async fn recorded_failure_omits_password() {
+        let fake = RefusingObs::spawn().await;
+        let client = parked_after_one_refusal(&fake, Some(PROBE_PASSWORD)).await;
+
+        let failure = client.connect_failure().expect("no failure was recorded");
+
+        assert!(
+            !format!("{failure:?}").contains(PROBE_PASSWORD),
+            "the recorded failure leaked the password"
+        );
+    }
+
+    #[tokio::test]
+    async fn records_connect_refused_for_closed_port() {
+        let client = ObsClient::connect(
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(
+                    &format!("127.0.0.1:{NEVER_LISTENING_PORT}"),
+                    "",
+                )
+                .unwrap(),
+                timing: fast_retries(),
+            },
+            Arc::new(Recorder::default()),
+        )
+        .await
+        .unwrap();
+        client.set_auto_reconnect(false);
+        disconnected(&client).await;
+
+        assert_eq!(failure_code(&client).as_deref(), Some("connect_refused"));
+    }
+
+    #[tokio::test]
+    async fn is_cleared_by_disconnect() {
+        let fake = RefusingObs::spawn().await;
+        let client = parked_after_one_refusal(&fake, None).await;
+        assert!(
+            failure_code(&client).is_some(),
+            "precondition: a failure is recorded"
+        );
+
+        client.disconnect().await.unwrap();
+
+        assert_eq!(failure_code(&client), None);
+    }
+
+    #[tokio::test]
+    async fn is_cleared_by_pending_manual_reconnect() {
+        let (listener, port) = bind_loopback().await;
+        let hold = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let server = {
+            let hold = Arc::clone(&hold);
+            let accepted = Arc::clone(&accepted);
+            tokio::spawn(async move {
+                let mut held = Vec::new();
+                while let Ok((stream, _)) = listener.accept().await {
+                    accepted.fetch_add(1, Ordering::SeqCst);
+                    if hold.load(Ordering::SeqCst) {
+                        held.push(stream);
+                    }
+                }
+            })
+        };
+        let client = forge_obs::ObsClient::connect(
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),
+                timing: forge_obs::ObsTiming::default(),
+            },
+            Arc::new(Recorder::default()),
+        )
+        .await
+        .unwrap();
+        client.set_auto_reconnect(false);
+        disconnected(&client).await;
+        assert!(
+            failure_code(&client).is_some(),
+            "precondition: a failure is recorded"
+        );
+        hold.store(true, Ordering::SeqCst);
+
+        client.reconnect().await.unwrap();
+        settle_until("the second attempt reached the server", || {
+            accepted.load(Ordering::SeqCst) == 2
+        })
+        .await;
+
+        assert_eq!(failure_code(&client), None);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn is_cleared_by_successful_reconnect() {
+        let fake = spawn_fake_obs(
+            the_first_two_handshakes_complete,
+            Arc::new(|seen: Seen<'_>| match (seen.conn, seen.request_type) {
+                (0, "SetCurrentProgramScene") => Reply::DropSocket,
+                (_, other) => standard_reply(other),
+            }),
+        )
+        .await;
+        let recorder = Recorder::default();
+        let client = connect_to(&fake, &recorder).await;
+        connected(&client).await;
+        let lost = client.set_scene(SCENE).await;
+        assert!(matches!(lost, Err(ObsError::NotConnected)), "got {lost:?}");
+        settle_until("the lost session was recorded", || {
+            failure_code(&client).as_deref() == Some("connection_lost")
+        })
+        .await;
+
+        settle_until("the second session connected", || {
+            fake.log.accepted() == 2 && client.connection_state() == ConnectionState::Connected
+        })
+        .await;
+
+        assert_eq!(failure_code(&client), None);
+    }
+
+    #[tokio::test]
+    async fn records_unreachable_when_upgrade_stalls() {
+        let fake = spawn_fake_obs(
+            |_| Handshake::StallUpgrade,
+            Arc::new(|seen: Seen<'_>| standard_reply(seen.request_type)),
+        )
+        .await;
+        let recorder = Recorder::default();
+        let timing = ObsTiming {
+            connect_timeout: SHORT_CONNECT_TIMEOUT,
+            ..fast_retries()
+        };
+        let client = connect_with_timing(&fake, &recorder, timing).await;
+        client.set_auto_reconnect(false);
+
+        settle_until("the stalled upgrade gave up", || {
+            failure_code(&client).is_some()
+        })
+        .await;
+
+        assert_eq!(failure_code(&client).as_deref(), Some("unreachable"));
+    }
+
+    #[tokio::test]
+    async fn records_connection_lost_when_session_drops() {
+        let (_fake, client) = session_lost_with_auto_reconnect_off().await;
+
+        assert_eq!(failure_code(&client).as_deref(), Some("connection_lost"));
+    }
 }

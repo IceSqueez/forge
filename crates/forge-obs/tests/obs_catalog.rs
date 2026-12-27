@@ -34,35 +34,6 @@ fn scene_item_enable_state_changed(enabled: bool) -> Value {
     )
 }
 
-#[tokio::test]
-async fn disconnecting_while_the_catalog_load_waits_on_obs_returns_promptly() {
-    let fake = spawn_fake_obs(
-        completes_every_handshake,
-        Arc::new(|seen: Seen<'_>| match (seen.request_type, seen.nth) {
-            ("GetVersion", 0) => Reply::Answer(version_data()),
-            _ => Reply::Silent,
-        }),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let timing = ObsTiming {
-        request_timeout: BEYOND_ANY_GUARD,
-        ..ObsTiming::default()
-    };
-    let client = connect_with_timing(&fake, &recorder, timing).await;
-    settle_until("the catalog load asked OBS for its version", || {
-        fake.log.count(0, "GetVersion") == 2
-    })
-    .await;
-
-    let outcome = finishes_promptly(client.disconnect()).await;
-
-    assert!(
-        outcome.is_some(),
-        "disconnect waited on the stalled catalog load"
-    );
-}
-
 async fn drive_a_drop_during_the_catalog_load() -> (Recorder, Arc<ObsClient>, FakeObs) {
     let fake = spawn_fake_obs(
         the_first_two_handshakes_complete,
@@ -102,55 +73,6 @@ async fn drive_a_drop_during_the_catalog_load() -> (Recorder, Arc<ObsClient>, Fa
     (recorder, client, fake)
 }
 
-#[tokio::test]
-async fn a_connection_lost_during_the_catalog_load_is_retried_without_announcing_connected() {
-    let (recorder, _client, _fake) = drive_a_drop_during_the_catalog_load().await;
-
-    assert_eq!(recorder.states(), ["connected", "reconnecting"]);
-}
-
-#[tokio::test]
-async fn a_connection_lost_during_the_catalog_load_keeps_the_last_good_catalog() {
-    let (_recorder, client, _fake) = drive_a_drop_during_the_catalog_load().await;
-
-    assert_eq!(page_scenes(&client), [SCENE]);
-    assert_eq!(page_sources(&client).len(), 1);
-}
-
-#[tokio::test]
-async fn a_scene_item_toggled_during_the_catalog_load_lands_in_the_catalog_and_on_the_bus() {
-    let fake = spawn_fake_obs(
-        completes_every_handshake,
-        Arc::new(
-            |seen: Seen<'_>| match (seen.conn, seen.request_type, seen.nth) {
-                (0, "GetSceneItemEnabled", 0) => Reply::EventsFirst(
-                    vec![scene_item_enable_state_changed(false)],
-                    Box::new(Reply::Answer(json!({ "sceneItemEnabled": true }))),
-                ),
-                (_, other, _) => standard_reply(other),
-            },
-        ),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let client = connect_to(&fake, &recorder).await;
-    connected(&client).await;
-
-    settle_until("the toggle reached the bus", || {
-        recorder
-            .kinds()
-            .iter()
-            .any(|k| k == "obs.source.visibility_changed")
-    })
-    .await;
-
-    let rows = listed_sources(&client, SCENE).await;
-    assert!(
-        rows.iter().any(|row| row.value == SOURCE && is_hidden(row)),
-        "the catalog kept the snapshot's stale visibility: {rows:?}"
-    );
-}
-
 fn scene_list(names: &[&str]) -> Reply {
     let scenes: Vec<Value> = names
         .iter()
@@ -167,83 +89,6 @@ async fn wait_for_scene(client: &ObsClient, scene: &str) {
         listed_scenes(client).await.iter().any(|s| s == scene)
     })
     .await;
-}
-
-#[tokio::test]
-async fn a_scene_created_during_a_held_topology_fetch_survives_the_resync() {
-    const INTRO: &str = "Intro";
-    const LOADED: usize = 1;
-    let release = Arc::new(Notify::new());
-    let held = Arc::clone(&release);
-    let fake = spawn_fake_obs(
-        completes_every_handshake,
-        Arc::new(move |seen: Seen<'_>| match seen.request_type {
-            "GetSceneList" if seen.nth <= LOADED => scene_list(&[SCENE]),
-            "GetSceneList" => scene_list(&[SCENE, INTRO]),
-            "GetSceneItemList" if seen.nth == LOADED => Reply::EventsFirst(
-                vec![event_frame(
-                    "SceneCreated",
-                    json!({ "sceneName": INTRO, "sceneUuid": SCENE_UUID, "isGroup": false }),
-                )],
-                Box::new(Reply::HeldUntil(
-                    Arc::clone(&held),
-                    Box::new(standard_reply("GetSceneItemList")),
-                )),
-            ),
-            other => standard_reply(other),
-        }),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let client = connect_to(&fake, &recorder).await;
-    connected(&client).await;
-
-    forge_platform_core::BuiltinContent::request_refresh(&*client);
-    wait_for_scene(&client, INTRO).await;
-    release.notify_one();
-
-    settle_until_async("a refetch replaced the stale fetch", || async {
-        !listed_sources(&client, INTRO).await.is_empty()
-    })
-    .await;
-    assert_eq!(listed_scenes(&client).await, vec![SCENE, INTRO]);
-}
-
-#[tokio::test]
-async fn switching_the_scene_collection_makes_the_next_toggle_look_the_item_id_up_again() {
-    let fake = spawn_fake_obs(
-        completes_every_handshake,
-        Arc::new(|seen: Seen<'_>| standard_reply(seen.request_type)),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let client = connect_to(&fake, &recorder).await;
-    connected(&client).await;
-
-    client
-        .set_source_visible(SCENE, SOURCE, false)
-        .await
-        .unwrap();
-    client.set_current_scene_collection("Collab").await.unwrap();
-    client
-        .set_source_visible(SCENE, SOURCE, true)
-        .await
-        .unwrap();
-
-    let toggles: Vec<(String, Option<i64>)> = fake
-        .log
-        .requests_of(0, &["GetSceneItemId", "SetSceneItemEnabled"])
-        .into_iter()
-        .map(|(t, data)| (t, data["sceneItemId"].as_i64()))
-        .collect();
-    assert_eq!(
-        toggles,
-        [
-            ("SetSceneItemEnabled".to_owned(), Some(SNAPSHOT_ITEM_ID)),
-            ("GetSceneItemId".to_owned(), None),
-            ("SetSceneItemEnabled".to_owned(), Some(RELOOKED_ITEM_ID)),
-        ]
-    );
 }
 
 struct StallingPublisher {
@@ -269,61 +114,228 @@ impl EventPublisher for StallingPublisher {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_event_burst_that_overflows_the_buffer_resyncs_the_catalog_on_the_same_session() {
-    let scene_changed = event_frame(
-        "CurrentProgramSceneChanged",
-        json!({ "sceneName": SCENE, "sceneUuid": SCENE_UUID }),
-    );
-    let fake = spawn_fake_obs(
-        completes_every_handshake,
-        Arc::new(move |seen: Seen<'_>| match seen.request_type {
-            "GetSceneTransitionList" => Reply::EventsFirst(
-                vec![scene_changed.clone(); EVENT_BURST],
-                Box::new(Reply::Reject),
+mod catalog_load {
+    use super::*;
+
+    #[tokio::test]
+    async fn disconnect_returns_promptly_when_load_stalls() {
+        let fake = spawn_fake_obs(
+            completes_every_handshake,
+            Arc::new(|seen: Seen<'_>| match (seen.request_type, seen.nth) {
+                ("GetVersion", 0) => Reply::Answer(version_data()),
+                _ => Reply::Silent,
+            }),
+        )
+        .await;
+        let recorder = Recorder::default();
+        let timing = ObsTiming {
+            request_timeout: BEYOND_ANY_GUARD,
+            ..ObsTiming::default()
+        };
+        let client = connect_with_timing(&fake, &recorder, timing).await;
+        settle_until("the catalog load asked OBS for its version", || {
+            fake.log.count(0, "GetVersion") == 2
+        })
+        .await;
+
+        let outcome = finishes_promptly(client.disconnect()).await;
+
+        assert!(
+            outcome.is_some(),
+            "disconnect waited on the stalled catalog load"
+        );
+    }
+
+    #[tokio::test]
+    async fn retries_dropped_load_without_reannouncing_connected() {
+        let (recorder, _client, _fake) = drive_a_drop_during_the_catalog_load().await;
+
+        assert_eq!(recorder.states(), ["connected", "reconnecting"]);
+    }
+
+    #[tokio::test]
+    async fn keeps_last_good_catalog_when_load_drops() {
+        let (_recorder, client, _fake) = drive_a_drop_during_the_catalog_load().await;
+
+        assert_eq!(page_scenes(&client), [SCENE]);
+        assert_eq!(page_sources(&client).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn applies_toggle_received_during_load() {
+        let fake = spawn_fake_obs(
+            completes_every_handshake,
+            Arc::new(
+                |seen: Seen<'_>| match (seen.conn, seen.request_type, seen.nth) {
+                    (0, "GetSceneItemEnabled", 0) => Reply::EventsFirst(
+                        vec![scene_item_enable_state_changed(false)],
+                        Box::new(Reply::Answer(json!({ "sceneItemEnabled": true }))),
+                    ),
+                    (_, other, _) => standard_reply(other),
+                },
             ),
-            other => standard_reply(other),
-        }),
-    )
-    .await;
-    let recorder = Recorder::default();
-    let (release, gate) = std::sync::mpsc::channel();
-    let publisher = Arc::new(StallingPublisher {
-        recorder: recorder.clone(),
-        gate: Mutex::new(Some(gate)),
-    });
-    let client = forge_obs::ObsClient::connect(
-        forge_obs::ObsConnectConfig {
-            endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{}", fake.port), "")
-                .unwrap(),
-            timing: forge_obs::ObsTiming::default(),
-        },
-        publisher,
-    )
-    .await
-    .unwrap();
-    connected(&client).await;
-    assert_eq!(fake.log.count(0, "GetSceneItemEnabled"), 1, "precondition");
+        )
+        .await;
+        let recorder = Recorder::default();
+        let client = connect_to(&fake, &recorder).await;
+        connected(&client).await;
 
-    let probe = forge_platform_core::BuiltinOptionSource::resolve(
-        &client,
-        &forge_platform_core::OptionListId::new("obs.transitions"),
-        &std::collections::BTreeMap::new(),
-    )
-    .await;
-    assert!(probe.is_err(), "precondition: the fake rejects the probe");
-    drop(release);
+        settle_until("the toggle reached the bus", || {
+            recorder
+                .kinds()
+                .iter()
+                .any(|k| k == "obs.source.visibility_changed")
+        })
+        .await;
 
-    settle_until("the catalog was reloaded on the same session", || {
-        fake.log.count(0, "GetSceneItemEnabled") >= 2
-    })
-    .await;
-    assert!(
-        !recorder
-            .kinds()
-            .iter()
-            .any(|k| k == "obs.connection.disconnected"),
-        "the overflow was announced as a lost connection"
-    );
-    assert_eq!(fake.log.accepted(), 1, "the overflow redialled OBS");
+        let rows = listed_sources(&client, SCENE).await;
+        assert!(
+            rows.iter().any(|row| row.value == SOURCE && is_hidden(row)),
+            "the catalog kept the snapshot's stale visibility: {rows:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_scene_created_during_held_fetch() {
+        const INTRO: &str = "Intro";
+        const LOADED: usize = 1;
+        let release = Arc::new(Notify::new());
+        let held = Arc::clone(&release);
+        let fake = spawn_fake_obs(
+            completes_every_handshake,
+            Arc::new(move |seen: Seen<'_>| match seen.request_type {
+                "GetSceneList" if seen.nth <= LOADED => scene_list(&[SCENE]),
+                "GetSceneList" => scene_list(&[SCENE, INTRO]),
+                "GetSceneItemList" if seen.nth == LOADED => Reply::EventsFirst(
+                    vec![event_frame(
+                        "SceneCreated",
+                        json!({ "sceneName": INTRO, "sceneUuid": SCENE_UUID, "isGroup": false }),
+                    )],
+                    Box::new(Reply::HeldUntil(
+                        Arc::clone(&held),
+                        Box::new(standard_reply("GetSceneItemList")),
+                    )),
+                ),
+                other => standard_reply(other),
+            }),
+        )
+        .await;
+        let recorder = Recorder::default();
+        let client = connect_to(&fake, &recorder).await;
+        connected(&client).await;
+
+        forge_platform_core::BuiltinContent::request_refresh(&*client);
+        wait_for_scene(&client, INTRO).await;
+        release.notify_one();
+
+        settle_until_async("a refetch replaced the stale fetch", || async {
+            !listed_sources(&client, INTRO).await.is_empty()
+        })
+        .await;
+        assert_eq!(listed_scenes(&client).await, vec![SCENE, INTRO]);
+    }
+}
+
+mod item_ids {
+    use super::*;
+
+    #[tokio::test]
+    async fn relooks_id_after_collection_switch() {
+        let fake = spawn_fake_obs(
+            completes_every_handshake,
+            Arc::new(|seen: Seen<'_>| standard_reply(seen.request_type)),
+        )
+        .await;
+        let recorder = Recorder::default();
+        let client = connect_to(&fake, &recorder).await;
+        connected(&client).await;
+
+        client
+            .set_source_visible(SCENE, SOURCE, false)
+            .await
+            .unwrap();
+        client.set_current_scene_collection("Collab").await.unwrap();
+        client
+            .set_source_visible(SCENE, SOURCE, true)
+            .await
+            .unwrap();
+
+        let toggles: Vec<(String, Option<i64>)> = fake
+            .log
+            .requests_of(0, &["GetSceneItemId", "SetSceneItemEnabled"])
+            .into_iter()
+            .map(|(t, data)| (t, data["sceneItemId"].as_i64()))
+            .collect();
+        assert_eq!(
+            toggles,
+            [
+                ("SetSceneItemEnabled".to_owned(), Some(SNAPSHOT_ITEM_ID)),
+                ("GetSceneItemId".to_owned(), None),
+                ("SetSceneItemEnabled".to_owned(), Some(RELOOKED_ITEM_ID)),
+            ]
+        );
+    }
+}
+
+mod event_overflow {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn resyncs_catalog_on_same_session() {
+        let scene_changed = event_frame(
+            "CurrentProgramSceneChanged",
+            json!({ "sceneName": SCENE, "sceneUuid": SCENE_UUID }),
+        );
+        let fake = spawn_fake_obs(
+            completes_every_handshake,
+            Arc::new(move |seen: Seen<'_>| match seen.request_type {
+                "GetSceneTransitionList" => Reply::EventsFirst(
+                    vec![scene_changed.clone(); EVENT_BURST],
+                    Box::new(Reply::Reject),
+                ),
+                other => standard_reply(other),
+            }),
+        )
+        .await;
+        let recorder = Recorder::default();
+        let (release, gate) = std::sync::mpsc::channel();
+        let publisher = Arc::new(StallingPublisher {
+            recorder: recorder.clone(),
+            gate: Mutex::new(Some(gate)),
+        });
+        let client = forge_obs::ObsClient::connect(
+            forge_obs::ObsConnectConfig {
+                endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{}", fake.port), "")
+                    .unwrap(),
+                timing: forge_obs::ObsTiming::default(),
+            },
+            publisher,
+        )
+        .await
+        .unwrap();
+        connected(&client).await;
+        assert_eq!(fake.log.count(0, "GetSceneItemEnabled"), 1, "precondition");
+
+        let probe = forge_platform_core::BuiltinOptionSource::resolve(
+            &client,
+            &forge_platform_core::OptionListId::new("obs.transitions"),
+            &std::collections::BTreeMap::new(),
+        )
+        .await;
+        assert!(probe.is_err(), "precondition: the fake rejects the probe");
+        drop(release);
+
+        settle_until("the catalog was reloaded on the same session", || {
+            fake.log.count(0, "GetSceneItemEnabled") >= 2
+        })
+        .await;
+        assert!(
+            !recorder
+                .kinds()
+                .iter()
+                .any(|k| k == "obs.connection.disconnected"),
+            "the overflow was announced as a lost connection"
+        );
+        assert_eq!(fake.log.accepted(), 1, "the overflow redialled OBS");
+    }
 }

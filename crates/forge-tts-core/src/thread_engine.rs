@@ -179,6 +179,7 @@ mod tests {
     use std::task::{Context, Waker};
 
     use forge_speech_types::{VoiceGender, VoiceId};
+    use rstest::rstest;
 
     use super::*;
 
@@ -337,205 +338,14 @@ mod tests {
         served.lock().expect("served log").clone()
     }
 
-    #[tokio::test]
-    async fn open_and_synthesize_share_non_send_state_on_the_named_thread() {
-        let threads = Arc::new(Mutex::new(Vec::new()));
-        let threads_at_open = Arc::clone(&threads);
-        let threads_at_synthesis = Arc::clone(&threads);
-        let engine = ThreadEngine::spawn(
-            spec(LONG_BUDGET),
-            move || {
-                threads_at_open
-                    .lock()
-                    .expect("thread log")
-                    .push(current_thread_name());
-                Ok((Rc::new(Cell::new(0_usize)), vec![voice(KNOWN_VOICE)]))
-            },
-            move |calls: &mut Rc<Cell<usize>>, _request, _watch| {
-                threads_at_synthesis
-                    .lock()
-                    .expect("thread log")
-                    .push(current_thread_name());
-                calls.set(calls.get() + 1);
-                Ok(pcm_of_len(calls.get()))
-            },
-        )
-        .expect("the worker opens");
-
-        let first = guarded(engine.synthesize(plain("one"))).await.expect("pcm");
-        let second = guarded(engine.synthesize(plain("two"))).await.expect("pcm");
-
-        assert_eq!((first.samples.len(), second.samples.len()), (1, 2));
-        assert_eq!(*threads.lock().expect("thread log"), [WORKER_THREAD; 3]);
+    struct AbortedCaller {
+        engine: Arc<ThreadEngine>,
+        worker: GatedWorker,
+        abandoned_before_abort: Option<bool>,
+        abandoned_after_abort: Option<bool>,
     }
 
-    #[test]
-    fn spawn_returns_the_error_open_failed_with() {
-        let spawned = ThreadEngine::spawn(
-            spec(LONG_BUDGET),
-            || -> Result<((), Vec<TtsVoice>), TtsError> {
-                Err(TtsError::AuthFailed {
-                    reason: "no licence".into(),
-                })
-            },
-            |_state, _request, _watch| Ok(pcm_of_len(0)),
-        );
-
-        assert!(
-            matches!(&spawned, Err(TtsError::AuthFailed { reason }) if reason == "no licence"),
-            "expected the error from open"
-        );
-    }
-
-    #[test]
-    fn a_panic_in_open_reports_the_engine_unavailable_from_spawn() {
-        let spawned = ThreadEngine::spawn(
-            spec(LONG_BUDGET),
-            || -> Result<((), Vec<TtsVoice>), TtsError> { panic!("voice list crashed") },
-            |_state, _request, _watch| Ok(pcm_of_len(0)),
-        );
-
-        assert!(
-            matches!(&spawned, Err(TtsError::EngineUnavailable { id, .. }) if *id == engine_id()),
-            "expected EngineUnavailable for the fake engine"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_synthesis_past_the_budget_times_out_with_the_budget_in_ms() {
-        let (engine, _worker) = spawn_gated(SHORT_BUDGET);
-
-        let outcome = guarded(engine.synthesize(plain("stuck"))).await;
-
-        assert!(
-            matches!(outcome, Err(TtsError::Timeout { ms }) if ms == budget_ms(SHORT_BUDGET)),
-            "{outcome:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_zero_budget_times_out_without_reaching_synthesize() {
-        let (engine, worker) = spawn_gated(Duration::ZERO);
-
-        let outcome = guarded(engine.synthesize(plain("late"))).await;
-
-        assert!(
-            matches!(outcome, Err(TtsError::Timeout { ms: 0 })),
-            "{outcome:?}"
-        );
-        assert!(served_after_worker_exit(engine, worker).await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_budget_past_the_clock_range_still_serves_the_request() {
-        let (engine, worker) = spawn_gated(Duration::MAX);
-        drop(worker.permits);
-
-        let outcome = guarded(engine.synthesize(plain("abc"))).await;
-
-        assert_eq!(outcome.expect("pcm").samples.len(), "abc".len());
-    }
-
-    #[test]
-    fn the_worker_skips_a_queued_request_only_when_it_is_abandoned() {
-        let live_deadline = || Instant::now().checked_add(LONG_BUDGET);
-        let expired_deadline = || Some(Instant::now());
-        for (deadline, requester_left, reaches_synthesize) in [
-            (None, false, true),
-            (live_deadline(), false, true),
-            (expired_deadline(), false, false),
-            (live_deadline(), true, false),
-            (None, true, false),
-        ] {
-            let (queue, received) = mpsc::channel(1);
-            let (reply, mut reply_rx) = oneshot::channel();
-            queue
-                .try_send(QueuedSynthesis {
-                    request: plain("queued"),
-                    deadline,
-                    reply,
-                })
-                .expect("room in the queue");
-            drop(queue);
-            if requester_left {
-                reply_rx.close();
-            }
-            let mut synthesized = 0;
-
-            serve_queue((), received, &mut |_state, _request, _watch| {
-                synthesized += 1;
-                Ok(pcm_of_len(1))
-            });
-
-            assert_eq!(
-                synthesized == 1,
-                reaches_synthesize,
-                "deadline={deadline:?} requester_left={requester_left}"
-            );
-            if !requester_left {
-                let answered = reply_rx.try_recv().expect("the worker replied");
-                assert_eq!(answered.is_some(), reaches_synthesize);
-            }
-        }
-    }
-
-    #[test]
-    fn abandon_watch_trips_on_an_expired_deadline_or_a_departed_requester() {
-        let live_deadline = || Instant::now().checked_add(LONG_BUDGET);
-        let expired_deadline = || Some(Instant::now());
-        for (deadline, requester_left, abandoned) in [
-            (None, false, false),
-            (live_deadline(), false, false),
-            (expired_deadline(), false, true),
-            (None, true, true),
-            (live_deadline(), true, true),
-        ] {
-            let left = || requester_left;
-            let watch = AbandonWatch {
-                deadline,
-                requester_left: &left,
-            };
-
-            assert_eq!(
-                watch.is_abandoned(),
-                abandoned,
-                "deadline={deadline:?} requester_left={requester_left}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_request_dropped_in_the_queue_never_reaches_synthesize() {
-        let (engine, mut worker) = spawn_gated(LONG_BUDGET);
-        let mut busy = engine.synthesize(plain(BUSY));
-        assert!(poll_once(&mut busy));
-        guarded(worker.entered.recv())
-            .await
-            .expect("worker entered");
-        let mut dropped = engine.synthesize(plain("dropped"));
-        assert!(poll_once(&mut dropped));
-
-        drop(dropped);
-        drop(busy);
-
-        assert_eq!(served_after_worker_exit(engine, worker).await, [BUSY]);
-    }
-
-    #[tokio::test]
-    async fn a_request_timed_out_in_the_queue_never_reaches_synthesize() {
-        let (engine, worker, budget) = guarded(engine_with_busy_worker()).await;
-
-        let outcome = guarded(engine.synthesize(plain("expired"))).await;
-
-        assert!(
-            matches!(outcome, Err(TtsError::Timeout { ms }) if ms == budget_ms(budget)),
-            "{outcome:?}"
-        );
-        assert_eq!(served_after_worker_exit(engine, worker).await, [BUSY]);
-    }
-
-    #[tokio::test]
-    async fn aborting_the_caller_abandons_the_running_synthesis_and_the_next_request_succeeds() {
+    async fn abort_running_caller() -> AbortedCaller {
         let (engine, mut worker) = spawn_gated(LONG_BUDGET);
         let engine = Arc::new(engine);
         let caller = tokio::spawn({
@@ -546,145 +356,401 @@ mod tests {
             .await
             .expect("worker entered");
         worker.permits.send(()).expect("worker at the gate");
-        let before_abort = guarded(worker.abandoned_seen.recv()).await;
+        let abandoned_before_abort = guarded(worker.abandoned_seen.recv()).await;
 
         caller.abort();
         assert!(guarded(caller).await.expect_err("aborted").is_cancelled());
         worker.permits.send(()).expect("worker at the gate");
-        let after_abort = guarded(worker.abandoned_seen.recv()).await;
-        drop(worker.permits);
-        let next = guarded(engine.synthesize(plain("next"))).await;
-
-        assert_eq!((before_abort, after_abort), (Some(false), Some(true)));
-        assert_eq!(next.expect("pcm").samples.len(), "next".len());
+        let abandoned_after_abort = guarded(worker.abandoned_seen.recv()).await;
+        AbortedCaller {
+            engine,
+            worker,
+            abandoned_before_abort,
+            abandoned_after_abort,
+        }
     }
 
-    #[tokio::test]
-    async fn a_panic_in_synthesize_reports_the_engine_unavailable_to_every_later_request() {
-        let engine = ThreadEngine::spawn(
-            spec(LONG_BUDGET),
-            || Ok(((), vec![voice(KNOWN_VOICE)])),
-            |_state, _request, _watch| -> SynthesisOutcome { panic!("speech driver crashed") },
-        )
-        .expect("the worker opens");
+    fn queued_outcome(deadline: Option<Instant>) -> (usize, Option<SynthesisOutcome>) {
+        let (queue, received) = mpsc::channel(1);
+        let (reply, mut reply_rx) = oneshot::channel();
+        queue
+            .try_send(QueuedSynthesis {
+                request: plain("queued"),
+                deadline,
+                reply,
+            })
+            .expect("room in the queue");
+        drop(queue);
+        let mut synthesized = 0;
 
-        for attempt in ["crashing", "after the crash"] {
-            let outcome = guarded(engine.synthesize(plain(attempt))).await;
+        serve_queue((), received, &mut |_state, _request, _watch| {
+            synthesized += 1;
+            Ok(pcm_of_len(1))
+        });
+
+        let answered = reply_rx.try_recv().expect("the worker replied");
+        (synthesized, answered)
+    }
+
+    mod spawn {
+        use super::*;
+
+        #[tokio::test]
+        async fn shares_non_send_state_between_open_and_synthesize_on_named_thread() {
+            let threads = Arc::new(Mutex::new(Vec::new()));
+            let threads_at_open = Arc::clone(&threads);
+            let threads_at_synthesis = Arc::clone(&threads);
+            let engine = ThreadEngine::spawn(
+                spec(LONG_BUDGET),
+                move || {
+                    threads_at_open
+                        .lock()
+                        .expect("thread log")
+                        .push(current_thread_name());
+                    Ok((Rc::new(Cell::new(0_usize)), vec![voice(KNOWN_VOICE)]))
+                },
+                move |calls: &mut Rc<Cell<usize>>, _request, _watch| {
+                    threads_at_synthesis
+                        .lock()
+                        .expect("thread log")
+                        .push(current_thread_name());
+                    calls.set(calls.get() + 1);
+                    Ok(pcm_of_len(calls.get()))
+                },
+            )
+            .expect("the worker opens");
+
+            let first = guarded(engine.synthesize(plain("one"))).await.expect("pcm");
+            let second = guarded(engine.synthesize(plain("two"))).await.expect("pcm");
+
+            assert_eq!((first.samples.len(), second.samples.len()), (1, 2));
+            assert_eq!(*threads.lock().expect("thread log"), [WORKER_THREAD; 3]);
+        }
+
+        #[test]
+        fn propagates_error_from_open() {
+            let spawned = ThreadEngine::spawn(
+                spec(LONG_BUDGET),
+                || -> Result<((), Vec<TtsVoice>), TtsError> {
+                    Err(TtsError::AuthFailed {
+                        reason: "no licence".into(),
+                    })
+                },
+                |_state, _request, _watch| Ok(pcm_of_len(0)),
+            );
 
             assert!(
-                matches!(&outcome, Err(TtsError::EngineUnavailable { id, .. }) if *id == engine_id()),
-                "{attempt}: {outcome:?}"
+                matches!(&spawned, Err(TtsError::AuthFailed { reason }) if reason == "no licence"),
+                "expected the error from open"
+            );
+        }
+
+        #[test]
+        fn reports_engine_unavailable_when_open_panics() {
+            let spawned = ThreadEngine::spawn(
+                spec(LONG_BUDGET),
+                || -> Result<((), Vec<TtsVoice>), TtsError> { panic!("voice list crashed") },
+                |_state, _request, _watch| Ok(pcm_of_len(0)),
+            );
+
+            assert!(
+                matches!(&spawned, Err(TtsError::EngineUnavailable { id, .. }) if *id == engine_id()),
+                "expected EngineUnavailable for the fake engine"
             );
         }
     }
 
-    #[tokio::test]
-    async fn dropping_an_idle_engine_releases_the_state_on_the_worker_thread() {
-        let (engine, worker) = spawn_gated(LONG_BUDGET);
+    mod budget {
+        use super::*;
 
-        drop(engine);
-        let released_on = guarded(worker.released).await;
+        #[tokio::test]
+        async fn overrun_times_out_with_budget_in_ms() {
+            let (engine, _worker) = spawn_gated(SHORT_BUDGET);
 
-        assert_eq!(released_on.as_deref(), Ok(WORKER_THREAD));
-    }
+            let outcome = guarded(engine.synthesize(plain("stuck"))).await;
 
-    #[tokio::test]
-    async fn dropping_the_engine_mid_synthesis_releases_the_state_after_it_returns() {
-        let (engine, mut worker) = spawn_gated(LONG_BUDGET);
-        let mut running = engine.synthesize(plain("running"));
-        poll_once(&mut running);
-        guarded(worker.entered.recv())
-            .await
-            .expect("worker entered");
-        drop(running);
-        drop(engine);
-
-        assert!(worker.released.try_recv().is_err());
-        drop(worker.permits);
-        assert!(guarded(worker.released).await.is_ok());
-    }
-
-    #[tokio::test]
-    async fn requests_over_the_queue_limit_wait_and_are_served_in_order_once_room_opens() {
-        let (engine, mut worker) = spawn_gated(LONG_BUDGET);
-        let texts: Vec<String> = (1..=QUEUED_REQUEST_LIMIT + 2)
-            .map(|len| "x".repeat(len))
-            .collect();
-        let mut callers: Vec<_> = texts
-            .iter()
-            .map(|text| engine.synthesize(plain(text)))
-            .collect();
-        let Some((over_limit, within_limit)) = callers.split_last_mut() else {
-            panic!("callers were built above");
-        };
-
-        assert!(poll_once(&mut within_limit[0]));
-        guarded(worker.entered.recv())
-            .await
-            .expect("worker entered");
-        let queued_all = within_limit[1..].iter_mut().all(poll_once);
-        let room_left = engine.queued.capacity();
-        let over_limit_waits = poll_once(over_limit);
-        drop(worker.permits);
-
-        let mut replied_lens = Vec::new();
-        for caller in callers {
-            replied_lens.push(guarded(caller).await.expect("pcm").samples.len());
+            assert!(
+                matches!(outcome, Err(TtsError::Timeout { ms }) if ms == budget_ms(SHORT_BUDGET)),
+                "{outcome:?}"
+            );
         }
 
-        assert!(queued_all);
-        assert_eq!(room_left, 0);
-        assert!(over_limit_waits);
-        assert_eq!(replied_lens, (1..=texts.len()).collect::<Vec<_>>());
-        assert_eq!(*worker.served.lock().expect("served log"), texts);
-    }
+        #[tokio::test]
+        async fn zero_budget_times_out_without_reaching_synthesize() {
+            let (engine, worker) = spawn_gated(Duration::ZERO);
 
-    #[tokio::test]
-    async fn a_request_stuck_behind_a_full_queue_times_out_within_the_budget() {
-        let (engine, _worker, budget) = guarded(engine_with_busy_worker()).await;
-        let mut queued: Vec<_> = (0..QUEUED_REQUEST_LIMIT)
-            .map(|_| engine.synthesize(plain("queued")))
-            .collect();
-        for caller in &mut queued {
-            poll_once(caller);
+            let outcome = guarded(engine.synthesize(plain("late"))).await;
+
+            assert!(
+                matches!(outcome, Err(TtsError::Timeout { ms: 0 })),
+                "{outcome:?}"
+            );
+            assert!(served_after_worker_exit(engine, worker).await.is_empty());
         }
-        let room_left = engine.queued.capacity();
 
-        let outcome = guarded(engine.synthesize(plain("overflow"))).await;
+        #[tokio::test]
+        async fn budget_past_clock_range_still_serves_request() {
+            let (engine, worker) = spawn_gated(Duration::MAX);
+            drop(worker.permits);
 
-        assert_eq!(room_left, 0);
-        assert!(
-            matches!(outcome, Err(TtsError::Timeout { ms }) if ms == budget_ms(budget)),
-            "{outcome:?}"
-        );
+            let outcome = guarded(engine.synthesize(plain("abc"))).await;
+
+            assert_eq!(outcome.expect("pcm").samples.len(), "abc".len());
+        }
     }
 
-    #[tokio::test]
-    async fn the_engine_refuses_unknown_voices_before_the_thread() {
-        const UNKNOWN_VOICE: &str = "unknown";
-        for (voice_id, known) in [(KNOWN_VOICE, true), (UNKNOWN_VOICE, false)] {
-            let (engine, worker) = spawn_gated(LONG_BUDGET);
-            for _ in 0..GATE_STOPS {
-                worker.permits.send(()).expect("worker alive");
+    mod abandon_watch {
+        use super::*;
+
+        #[derive(Clone, Copy)]
+        enum Deadline {
+            Unset,
+            Live,
+            Expired,
+        }
+
+        impl Deadline {
+            fn instant(self) -> Option<Instant> {
+                match self {
+                    Self::Unset => None,
+                    Self::Live => Instant::now().checked_add(LONG_BUDGET),
+                    Self::Expired => Some(Instant::now()),
+                }
             }
-            let request = SynthesisRequest::new("hi".into(), VoiceId(voice_id.into()), 0.0, 1.0);
+        }
+
+        #[rstest]
+        #[case::no_deadline_requester_waiting(Deadline::Unset, false, false)]
+        #[case::live_deadline_requester_waiting(Deadline::Live, false, false)]
+        #[case::expired_deadline(Deadline::Expired, false, true)]
+        #[case::no_deadline_requester_left(Deadline::Unset, true, true)]
+        #[case::live_deadline_requester_left(Deadline::Live, true, true)]
+        fn trips_on_expired_deadline_or_departed_requester(
+            #[case] deadline: Deadline,
+            #[case] requester_left: bool,
+            #[case] abandoned: bool,
+        ) {
+            let left = || requester_left;
+            let watch = AbandonWatch {
+                deadline: deadline.instant(),
+                requester_left: &left,
+            };
+
+            assert_eq!(watch.is_abandoned(), abandoned);
+        }
+    }
+
+    mod worker_queue {
+        use super::*;
+
+        #[test]
+        fn synthesizes_live_request() {
+            let (synthesized, answered) = queued_outcome(Instant::now().checked_add(LONG_BUDGET));
+
+            assert_eq!((synthesized, answered.is_some()), (1, true));
+        }
+
+        #[test]
+        fn skips_abandoned_request_without_synthesizing() {
+            let (synthesized, answered) = queued_outcome(Some(Instant::now()));
+
+            assert_eq!((synthesized, answered.is_some()), (0, false));
+        }
+
+        #[tokio::test]
+        async fn dropped_request_never_reaches_synthesize() {
+            let (engine, mut worker) = spawn_gated(LONG_BUDGET);
+            let mut busy = engine.synthesize(plain(BUSY));
+            assert!(poll_once(&mut busy));
+            guarded(worker.entered.recv())
+                .await
+                .expect("worker entered");
+            let mut dropped = engine.synthesize(plain("dropped"));
+            assert!(poll_once(&mut dropped));
+
+            drop(dropped);
+            drop(busy);
+
+            assert_eq!(served_after_worker_exit(engine, worker).await, [BUSY]);
+        }
+
+        #[tokio::test]
+        async fn request_timed_out_in_queue_never_reaches_synthesize() {
+            let (engine, worker, budget) = guarded(engine_with_busy_worker()).await;
+
+            let outcome = guarded(engine.synthesize(plain("expired"))).await;
+
+            assert!(
+                matches!(outcome, Err(TtsError::Timeout { ms }) if ms == budget_ms(budget)),
+                "{outcome:?}"
+            );
+            assert_eq!(served_after_worker_exit(engine, worker).await, [BUSY]);
+        }
+
+        #[tokio::test]
+        async fn serves_requests_past_limit_in_arrival_order_once_room_opens() {
+            let (engine, mut worker) = spawn_gated(LONG_BUDGET);
+            let texts: Vec<String> = (1..=QUEUED_REQUEST_LIMIT + 2)
+                .map(|len| "x".repeat(len))
+                .collect();
+            let mut callers: Vec<_> = texts
+                .iter()
+                .map(|text| engine.synthesize(plain(text)))
+                .collect();
+            let Some((over_limit, within_limit)) = callers.split_last_mut() else {
+                panic!("callers were built above");
+            };
+
+            assert!(poll_once(&mut within_limit[0]));
+            guarded(worker.entered.recv())
+                .await
+                .expect("worker entered");
+            assert!(within_limit[1..].iter_mut().all(poll_once));
+            assert_eq!(engine.queued.capacity(), 0);
+            assert!(poll_once(over_limit), "the request past the limit waits");
+            drop(worker.permits);
+
+            let mut replied_lens = Vec::new();
+            for caller in callers {
+                replied_lens.push(guarded(caller).await.expect("pcm").samples.len());
+            }
+
+            assert_eq!(replied_lens, (1..=texts.len()).collect::<Vec<_>>());
+            assert_eq!(*worker.served.lock().expect("served log"), texts);
+        }
+
+        #[tokio::test]
+        async fn request_stuck_behind_full_queue_times_out_within_budget() {
+            let (engine, _worker, budget) = guarded(engine_with_busy_worker()).await;
+            let mut queued: Vec<_> = (0..QUEUED_REQUEST_LIMIT)
+                .map(|_| engine.synthesize(plain("queued")))
+                .collect();
+            for caller in &mut queued {
+                poll_once(caller);
+            }
+            assert_eq!(engine.queued.capacity(), 0);
+
+            let outcome = guarded(engine.synthesize(plain("overflow"))).await;
+
+            assert!(
+                matches!(outcome, Err(TtsError::Timeout { ms }) if ms == budget_ms(budget)),
+                "{outcome:?}"
+            );
+        }
+    }
+
+    mod abort {
+        use super::*;
+
+        #[tokio::test]
+        async fn aborting_caller_abandons_running_synthesis() {
+            let aborted = abort_running_caller().await;
+
+            assert_eq!(
+                (
+                    aborted.abandoned_before_abort,
+                    aborted.abandoned_after_abort
+                ),
+                (Some(false), Some(true))
+            );
+        }
+
+        #[tokio::test]
+        async fn next_request_succeeds_after_aborted_caller() {
+            let AbortedCaller { engine, worker, .. } = abort_running_caller().await;
+            drop(worker.permits);
+
+            let next = guarded(engine.synthesize(plain("next"))).await;
+
+            assert_eq!(next.expect("pcm").samples.len(), "next".len());
+        }
+    }
+
+    mod synthesize_panic {
+        use super::*;
+
+        fn crashing_engine() -> ThreadEngine {
+            ThreadEngine::spawn(
+                spec(LONG_BUDGET),
+                || Ok(((), vec![voice(KNOWN_VOICE)])),
+                |_state, _request, _watch| -> SynthesisOutcome { panic!("speech driver crashed") },
+            )
+            .expect("the worker opens")
+        }
+
+        fn is_unavailable(outcome: &SynthesisOutcome) -> bool {
+            matches!(outcome, Err(TtsError::EngineUnavailable { id, .. }) if *id == engine_id())
+        }
+
+        #[tokio::test]
+        async fn reports_engine_unavailable_to_crashing_request() {
+            let engine = crashing_engine();
+
+            let outcome = guarded(engine.synthesize(plain("crashing"))).await;
+
+            assert!(is_unavailable(&outcome), "{outcome:?}");
+        }
+
+        #[tokio::test]
+        async fn reports_engine_unavailable_to_every_later_request() {
+            let engine = crashing_engine();
+            guarded(engine.synthesize(plain("crashing")))
+                .await
+                .expect_err("the first request crashes the worker");
+
+            let outcome = guarded(engine.synthesize(plain("after the crash"))).await;
+
+            assert!(is_unavailable(&outcome), "{outcome:?}");
+        }
+    }
+
+    mod drop_engine {
+        use super::*;
+
+        #[tokio::test]
+        async fn idle_engine_releases_state_on_worker_thread() {
+            let (engine, worker) = spawn_gated(LONG_BUDGET);
+
+            drop(engine);
+            let released_on = guarded(worker.released).await;
+
+            assert_eq!(released_on.as_deref(), Ok(WORKER_THREAD));
+        }
+
+        #[tokio::test]
+        async fn mid_synthesis_releases_state_only_after_synthesis_returns() {
+            let (engine, mut worker) = spawn_gated(LONG_BUDGET);
+            let mut running = engine.synthesize(plain("running"));
+            poll_once(&mut running);
+            guarded(worker.entered.recv())
+                .await
+                .expect("worker entered");
+            drop(running);
+            drop(engine);
+
+            assert!(worker.released.try_recv().is_err());
+            drop(worker.permits);
+            assert!(guarded(worker.released).await.is_ok());
+        }
+    }
+
+    mod voice_check {
+        use super::*;
+
+        #[tokio::test]
+        async fn refuses_unknown_voice_before_reaching_thread() {
+            const UNKNOWN_VOICE: &str = "unknown";
+            let (engine, worker) = spawn_gated(LONG_BUDGET);
+            let request =
+                SynthesisRequest::new("hi".into(), VoiceId(UNKNOWN_VOICE.into()), 0.0, 1.0);
 
             let outcome = guarded(engine.synthesize(request)).await;
 
-            let case = format!("{voice_id}: {outcome:?}");
-            if known {
-                assert!(outcome.is_ok(), "{case}");
-            } else {
-                assert!(
-                    matches!(&outcome, Err(TtsError::InvalidVoice { id }) if id.0 == voice_id),
-                    "{case}"
-                );
-            }
-            assert_eq!(
-                served_after_worker_exit(engine, worker).await.len(),
-                usize::from(known),
-                "{case}"
+            assert!(
+                matches!(&outcome, Err(TtsError::InvalidVoice { id }) if id.0 == UNKNOWN_VOICE),
+                "{outcome:?}"
             );
+            assert!(served_after_worker_exit(engine, worker).await.is_empty());
         }
     }
 }

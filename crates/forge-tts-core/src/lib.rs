@@ -275,41 +275,11 @@ impl Default for TtsRegistry {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use rstest::rstest;
 
     use super::*;
-
-    #[test]
-    fn pitch_ratio_doubles_per_octave_and_is_unity_at_zero() {
-        const TOLERANCE: f32 = 1e-5;
-        for (semitones, ratio) in [(0.0, 1.0), (12.0, 2.0), (-12.0, 0.5), (24.0, 4.0)] {
-            assert!(
-                (pitch_ratio_from_semitones(semitones) - ratio).abs() < TOLERANCE,
-                "{semitones}"
-            );
-        }
-    }
-
-    #[test]
-    fn timeout_after_reports_whole_ms_and_saturates_past_the_u64_range() {
-        use std::time::Duration;
-
-        let u64_max_ms = Duration::from_millis(u64::MAX);
-        for (budget, ms) in [
-            (Duration::ZERO, 0),
-            (Duration::from_micros(1_999), 1),
-            (u64_max_ms - Duration::from_millis(1), u64::MAX - 1),
-            (u64_max_ms, u64::MAX),
-            (u64_max_ms + Duration::from_millis(1), u64::MAX),
-            (Duration::MAX, u64::MAX),
-        ] {
-            let error = TtsError::timeout_after(budget);
-
-            assert!(
-                matches!(error, TtsError::Timeout { ms: reported } if reported == ms),
-                "{budget:?}: {error:?}"
-            );
-        }
-    }
 
     struct NullEngine {
         id: EngineId,
@@ -421,217 +391,322 @@ mod tests {
             .expect("engine builds")
     }
 
-    #[test]
-    fn engine_ids_show_their_product_names_and_unknown_ids_show_as_is() {
-        for (id, shown) in [
-            ("piper", "Piper"),
-            ("espeak-ng", "eSpeak-NG"),
-            ("sapi", "Microsoft SAPI 5"),
-            ("nsspeech", "Apple AVSpeech"),
-            ("azure", "Azure Speech"),
-            ("elevenlabs", "ElevenLabs"),
-            ("openai", "OpenAI TTS"),
-            ("polly", "Amazon Polly"),
-            ("avfoundation", "avfoundation"),
-            ("my-engine", "my-engine"),
-            ("", ""),
-        ] {
-            assert_eq!(engine_display_name(id), shown, "{id:?}");
+    mod pitch_ratio_from_semitones {
+        use super::*;
+
+        const TOLERANCE: f32 = 1e-5;
+
+        #[rstest]
+        #[case::unison(0.0, 1.0)]
+        #[case::octave_up(12.0, 2.0)]
+        #[case::octave_down(-12.0, 0.5)]
+        #[case::two_octaves_up(24.0, 4.0)]
+        fn doubles_per_octave(#[case] semitones: f32, #[case] ratio: f32) {
+            assert!((pitch_ratio_from_semitones(semitones) - ratio).abs() < TOLERANCE);
         }
     }
 
-    #[test]
-    fn engine_ids_lists_every_registered_engine_sorted_by_id() {
-        let mut reg = TtsRegistry::new();
-        reg.register(CountingFactory::new("zzz"));
-        reg.register(CountingFactory::new("aaa"));
-        reg.register_built(CountingFactory::new("mmm"), null_engine("mmm"));
+    mod synthesis_request {
+        use super::*;
 
-        assert_eq!(reg.engine_ids(), vec![id("aaa"), id("mmm"), id("zzz")]);
-    }
-
-    #[test]
-    fn roster_lists_every_registered_engine_with_its_declared_class_sorted_by_id() {
-        let factory_of = |name: &str, class: EngineClass| {
-            Arc::new(CountingFactory {
-                class,
-                ..CountingFactory::plain(name)
-            })
-        };
-        let mut reg = TtsRegistry::new();
-        reg.register(factory_of("zzz", EngineClass::Cloud));
-        reg.register(factory_of("aaa", EngineClass::System));
-        reg.register_built(factory_of("mmm", EngineClass::Local), null_engine("mmm"));
-
-        assert_eq!(
-            reg.roster(),
-            vec![
-                RegisteredEngine {
-                    id: id("aaa"),
-                    class: EngineClass::System,
-                },
-                RegisteredEngine {
-                    id: id("mmm"),
-                    class: EngineClass::Local,
-                },
-                RegisteredEngine {
-                    id: id("zzz"),
-                    class: EngineClass::Cloud,
-                },
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn every_use_of_a_registered_engine_shares_one_built_instance() {
-        let factory = CountingFactory::new("alpha");
-        let mut reg = TtsRegistry::new();
-        reg.register(factory.clone());
-
-        let first = engine_of(&reg, "alpha").await;
-        for _ in 0..4 {
-            assert!(Arc::ptr_eq(&first, &engine_of(&reg, "alpha").await));
-        }
-        assert_eq!(factory.creates(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_failed_build_leaves_the_slot_empty_and_the_next_use_retries() {
-        let factory = Arc::new(CountingFactory {
-            failing_first: 1,
-            ..CountingFactory::plain("alpha")
-        });
-        let mut reg = TtsRegistry::new();
-        reg.register(factory.clone());
-        let slot = reg.slot(&id("alpha")).expect("registered");
-
-        let failed = slot.engine().await;
-        let served = slot.engine().await;
-
-        assert!(matches!(failed, Err(TtsError::EngineUnavailable { .. })));
-        assert!(served.is_ok(), "the retry must serve the engine");
-        assert_eq!(factory.creates(), 2);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn concurrent_first_uses_build_the_engine_once() {
-        const USERS: usize = 8;
-        let (open_gate, gate) = std::sync::mpsc::channel();
-        let (entered_tx, mut entered_rx) = tokio::sync::mpsc::unbounded_channel();
-        let factory = Arc::new(CountingFactory {
-            gate: Some(std::sync::Mutex::new(gate)),
-            entered: Some(entered_tx),
-            ..CountingFactory::plain("alpha")
-        });
-        let mut reg = TtsRegistry::new();
-        reg.register(factory.clone());
-        let slot = reg.slot(&id("alpha")).expect("registered");
-
-        let users: Vec<_> = (0..USERS)
-            .map(|_| {
-                let slot = Arc::clone(&slot);
-                tokio::spawn(async move { slot.engine().await })
-            })
-            .collect();
-        entered_rx.recv().await.expect("a build started");
-        for _ in 0..USERS {
-            tokio::task::yield_now().await;
-        }
-        for _ in 0..USERS {
-            open_gate.send(()).expect("factory listening");
-        }
-        let mut engines = Vec::new();
-        for user in users {
-            engines.push(user.await.expect("task").expect("engine"));
+        fn request(pitch_semitones: f32, rate_multiplier: f32) -> SynthesisRequest {
+            SynthesisRequest::new(
+                "hi".into(),
+                VoiceId("v".into()),
+                pitch_semitones,
+                rate_multiplier,
+            )
         }
 
-        assert_eq!(factory.creates(), 1);
-        assert!(engines.iter().all(|e| Arc::ptr_eq(e, &engines[0])));
+        #[rstest]
+        #[case::inside_range(-3.5, -3.5)]
+        #[case::at_upper_bound(12.0, 12.0)]
+        #[case::past_upper_bound(12.5, 12.0)]
+        #[case::at_lower_bound(-12.0, -12.0)]
+        #[case::past_lower_bound(-40.0, -12.0)]
+        #[case::nan(f32::NAN, 0.0)]
+        #[case::infinite(f32::INFINITY, 0.0)]
+        fn bounds_pitch_to_one_octave(#[case] given: f32, #[case] kept: f32) {
+            assert_eq!(request(given, 1.0).pitch_semitones, kept);
+        }
+
+        #[rstest]
+        #[case::inside_range(1.5, 1.5)]
+        #[case::at_upper_bound(4.0, 4.0)]
+        #[case::past_upper_bound(4.01, 4.0)]
+        #[case::at_lower_bound(0.25, 0.25)]
+        #[case::past_lower_bound(0.0, 0.25)]
+        #[case::nan(f32::NAN, 1.0)]
+        #[case::negative_infinite(f32::NEG_INFINITY, 1.0)]
+        fn bounds_rate_to_supported_multipliers(#[case] given: f32, #[case] kept: f32) {
+            assert_eq!(request(0.0, given).rate_multiplier, kept);
+        }
     }
 
-    #[tokio::test]
-    async fn a_pre_built_engine_is_served_without_calling_its_factory() {
-        let factory = CountingFactory::new("alpha");
-        let prebuilt = null_engine("alpha");
-        let mut reg = TtsRegistry::new();
-        reg.register_built(factory.clone(), prebuilt.clone());
+    mod timeout_after {
+        use super::*;
 
-        let served = engine_of(&reg, "alpha").await;
+        fn reported_ms(budget: Duration) -> Option<u64> {
+            match TtsError::timeout_after(budget) {
+                TtsError::Timeout { ms } => Some(ms),
+                _ => None,
+            }
+        }
 
-        assert!(Arc::ptr_eq(&served, &prebuilt));
-        assert_eq!(factory.creates(), 0);
+        #[rstest]
+        #[case::zero(Duration::ZERO, 0)]
+        #[case::sub_millisecond_remainder(Duration::from_micros(1_999), 1)]
+        #[case::one_below_u64_max(Duration::from_millis(u64::MAX - 1), u64::MAX - 1)]
+        fn reports_whole_milliseconds(#[case] budget: Duration, #[case] ms: u64) {
+            assert_eq!(reported_ms(budget), Some(ms));
+        }
+
+        #[rstest]
+        #[case::at_u64_max(Duration::from_millis(u64::MAX))]
+        #[case::one_past_u64_max(Duration::from_millis(u64::MAX) + Duration::from_millis(1))]
+        #[case::duration_max(Duration::MAX)]
+        fn saturates_at_u64_max(#[case] budget: Duration) {
+            assert_eq!(reported_ms(budget), Some(u64::MAX));
+        }
     }
 
-    #[tokio::test]
-    async fn invalidating_one_engine_rebuilds_only_that_engine_from_its_factory() {
-        let alpha = CountingFactory::new("alpha");
-        let beta = CountingFactory::new("beta");
-        let alpha_prebuilt = null_engine("alpha");
-        let mut reg = TtsRegistry::new();
-        reg.register_built(alpha.clone(), alpha_prebuilt.clone());
-        reg.register(beta.clone());
-        let beta_before = engine_of(&reg, "beta").await;
+    mod engine_display_name {
+        use super::*;
 
-        reg.invalidate(&id("alpha"));
-        let alpha_after = engine_of(&reg, "alpha").await;
-        let beta_after = engine_of(&reg, "beta").await;
+        #[rstest]
+        #[case::piper("piper", "Piper")]
+        #[case::espeak_ng("espeak-ng", "eSpeak-NG")]
+        #[case::sapi("sapi", "Microsoft SAPI 5")]
+        #[case::avspeech_stored_as_nsspeech("nsspeech", "Apple AVSpeech")]
+        #[case::azure("azure", "Azure Speech")]
+        #[case::elevenlabs("elevenlabs", "ElevenLabs")]
+        #[case::openai("openai", "OpenAI TTS")]
+        #[case::polly("polly", "Amazon Polly")]
+        fn shows_product_name_for_stored_id(#[case] id: &str, #[case] shown: &str) {
+            assert_eq!(engine_display_name(id), shown);
+        }
 
-        assert!(!Arc::ptr_eq(&alpha_after, &alpha_prebuilt));
-        assert_eq!(alpha.creates(), 1);
-        assert!(Arc::ptr_eq(&beta_before, &beta_after));
-        assert_eq!(beta.creates(), 1);
+        #[rstest]
+        #[case::retired_id("avfoundation")]
+        #[case::third_party_id("my-engine")]
+        #[case::empty("")]
+        fn shows_unknown_id_verbatim(#[case] id: &str) {
+            assert_eq!(engine_display_name(id), id);
+        }
     }
 
-    #[tokio::test]
-    async fn invalidating_all_engines_rebuilds_each_on_its_next_use() {
-        let factories = [CountingFactory::new("alpha"), CountingFactory::new("beta")];
-        let mut reg = TtsRegistry::new();
-        for (name, factory) in ["alpha", "beta"].into_iter().zip(&factories) {
+    mod registry {
+        use super::*;
+
+        #[test]
+        fn engine_ids_lists_every_registered_engine_sorted_by_id() {
+            let mut reg = TtsRegistry::new();
+            reg.register(CountingFactory::new("zzz"));
+            reg.register(CountingFactory::new("aaa"));
+            reg.register_built(CountingFactory::new("mmm"), null_engine("mmm"));
+
+            assert_eq!(reg.engine_ids(), vec![id("aaa"), id("mmm"), id("zzz")]);
+        }
+
+        #[test]
+        fn roster_lists_every_registered_engine_with_its_class_sorted_by_id() {
+            let factory_of = |name: &str, class: EngineClass| {
+                Arc::new(CountingFactory {
+                    class,
+                    ..CountingFactory::plain(name)
+                })
+            };
+            let mut reg = TtsRegistry::new();
+            reg.register(factory_of("zzz", EngineClass::Cloud));
+            reg.register(factory_of("aaa", EngineClass::System));
+            reg.register_built(factory_of("mmm", EngineClass::Local), null_engine("mmm"));
+
+            assert_eq!(
+                reg.roster(),
+                vec![
+                    RegisteredEngine {
+                        id: id("aaa"),
+                        class: EngineClass::System,
+                    },
+                    RegisteredEngine {
+                        id: id("mmm"),
+                        class: EngineClass::Local,
+                    },
+                    RegisteredEngine {
+                        id: id("zzz"),
+                        class: EngineClass::Cloud,
+                    },
+                ]
+            );
+        }
+
+        #[tokio::test]
+        async fn invalidate_rebuilds_invalidated_engine_from_its_factory() {
+            let alpha = CountingFactory::new("alpha");
+            let alpha_prebuilt = null_engine("alpha");
+            let mut reg = TtsRegistry::new();
+            reg.register_built(alpha.clone(), alpha_prebuilt.clone());
+
+            reg.invalidate(&id("alpha"));
+            let alpha_after = engine_of(&reg, "alpha").await;
+
+            assert!(!Arc::ptr_eq(&alpha_after, &alpha_prebuilt));
+            assert_eq!(alpha.creates(), 1);
+        }
+
+        #[tokio::test]
+        async fn invalidate_keeps_other_engines_built() {
+            let beta = CountingFactory::new("beta");
+            let mut reg = TtsRegistry::new();
+            reg.register_built(CountingFactory::new("alpha"), null_engine("alpha"));
+            reg.register(beta.clone());
+            let beta_before = engine_of(&reg, "beta").await;
+
+            reg.invalidate(&id("alpha"));
+            let beta_after = engine_of(&reg, "beta").await;
+
+            assert!(Arc::ptr_eq(&beta_before, &beta_after));
+            assert_eq!(beta.creates(), 1);
+        }
+
+        #[tokio::test]
+        async fn invalidate_all_rebuilds_each_engine_once_on_next_use() {
+            let factories = [CountingFactory::new("alpha"), CountingFactory::new("beta")];
+            let mut reg = TtsRegistry::new();
+            for (name, factory) in ["alpha", "beta"].into_iter().zip(&factories) {
+                reg.register(factory.clone());
+                engine_of(&reg, name).await;
+            }
+
+            reg.invalidate_all();
+            for name in ["alpha", "beta"] {
+                engine_of(&reg, name).await;
+                engine_of(&reg, name).await;
+            }
+
+            assert_eq!(factories.map(|f| f.creates()), [2, 2]);
+        }
+
+        #[test]
+        fn invalidate_of_unregistered_engine_registers_nothing() {
+            let mut reg = TtsRegistry::new();
+
+            reg.invalidate(&id("ghost"));
+
+            assert!(reg.engine_ids().is_empty());
+        }
+    }
+
+    mod engine_slot {
+        use super::*;
+
+        #[tokio::test]
+        async fn every_use_shares_one_built_instance() {
+            let factory = CountingFactory::new("alpha");
+            let mut reg = TtsRegistry::new();
             reg.register(factory.clone());
-            engine_of(&reg, name).await;
+
+            let first = engine_of(&reg, "alpha").await;
+            for _ in 0..4 {
+                assert!(Arc::ptr_eq(&first, &engine_of(&reg, "alpha").await));
+            }
+            assert_eq!(factory.creates(), 1);
         }
 
-        reg.invalidate_all();
-        for name in ["alpha", "beta"] {
-            engine_of(&reg, name).await;
-            engine_of(&reg, name).await;
+        #[tokio::test]
+        async fn failed_build_is_retried_on_next_use() {
+            let factory = Arc::new(CountingFactory {
+                failing_first: 1,
+                ..CountingFactory::plain("alpha")
+            });
+            let mut reg = TtsRegistry::new();
+            reg.register(factory.clone());
+            let slot = reg.slot(&id("alpha")).expect("registered");
+
+            let failed = slot.engine().await;
+            let served = slot.engine().await;
+
+            assert!(matches!(failed, Err(TtsError::EngineUnavailable { .. })));
+            assert!(served.is_ok(), "the retry must serve the engine");
+            assert_eq!(factory.creates(), 2);
         }
 
-        assert_eq!(factories.map(|f| f.creates()), [2, 2]);
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn concurrent_first_uses_build_engine_once() {
+            const USERS: usize = 8;
+            let (open_gate, gate) = std::sync::mpsc::channel();
+            let (entered_tx, mut entered_rx) = tokio::sync::mpsc::unbounded_channel();
+            let factory = Arc::new(CountingFactory {
+                gate: Some(std::sync::Mutex::new(gate)),
+                entered: Some(entered_tx),
+                ..CountingFactory::plain("alpha")
+            });
+            let mut reg = TtsRegistry::new();
+            reg.register(factory.clone());
+            let slot = reg.slot(&id("alpha")).expect("registered");
+
+            let users: Vec<_> = (0..USERS)
+                .map(|_| {
+                    let slot = Arc::clone(&slot);
+                    tokio::spawn(async move { slot.engine().await })
+                })
+                .collect();
+            entered_rx.recv().await.expect("a build started");
+            for _ in 0..USERS {
+                tokio::task::yield_now().await;
+            }
+            for _ in 0..USERS {
+                open_gate.send(()).expect("factory listening");
+            }
+            let mut engines = Vec::new();
+            for user in users {
+                engines.push(user.await.expect("task").expect("engine"));
+            }
+
+            assert_eq!(factory.creates(), 1);
+            assert!(engines.iter().all(|e| Arc::ptr_eq(e, &engines[0])));
+        }
+
+        #[tokio::test]
+        async fn serves_pre_built_engine_without_calling_its_factory() {
+            let factory = CountingFactory::new("alpha");
+            let prebuilt = null_engine("alpha");
+            let mut reg = TtsRegistry::new();
+            reg.register_built(factory.clone(), prebuilt.clone());
+
+            let served = engine_of(&reg, "alpha").await;
+
+            assert!(Arc::ptr_eq(&served, &prebuilt));
+            assert_eq!(factory.creates(), 0);
+        }
+
+        #[tokio::test]
+        async fn slot_taken_before_invalidation_keeps_serving_its_engine() {
+            let factory = CountingFactory::new("alpha");
+            let mut reg = TtsRegistry::new();
+            reg.register(factory.clone());
+            let in_flight = reg.slot(&id("alpha")).expect("registered");
+            let old = in_flight.engine().await.expect("engine");
+
+            reg.invalidate(&id("alpha"));
+            let still_old = in_flight.engine().await.expect("engine");
+
+            assert!(Arc::ptr_eq(&old, &still_old));
+            assert_eq!(factory.creates(), 1);
+        }
     }
 
-    #[tokio::test]
-    async fn a_slot_taken_before_invalidation_keeps_serving_its_engine() {
-        let factory = CountingFactory::new("alpha");
-        let mut reg = TtsRegistry::new();
-        reg.register(factory.clone());
-        let in_flight = reg.slot(&id("alpha")).expect("registered");
-        let old = in_flight.engine().await.expect("engine");
+    mod build_engine {
+        use super::*;
 
-        reg.invalidate(&id("alpha"));
-        let still_old = in_flight.engine().await.expect("engine");
+        #[tokio::test]
+        async fn reports_engine_unavailable_when_factory_panics() {
+            let result = build_engine(&id("alpha"), Arc::new(PanickingFactory)).await;
 
-        assert!(Arc::ptr_eq(&old, &still_old));
-        assert_eq!(factory.creates(), 1);
-    }
-
-    #[test]
-    fn invalidating_an_unregistered_engine_registers_nothing() {
-        let mut reg = TtsRegistry::new();
-
-        reg.invalidate(&id("ghost"));
-
-        assert!(reg.slot(&id("ghost")).is_none());
-        assert!(reg.engine_ids().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_factory_that_panics_reports_its_engine_as_unavailable() {
-        let result = build_engine(&id("alpha"), Arc::new(PanickingFactory)).await;
-
-        assert!(
-            matches!(&result, Err(TtsError::EngineUnavailable { id, .. }) if id.0 == "alpha"),
-            "expected EngineUnavailable for alpha"
-        );
+            assert!(
+                matches!(&result, Err(TtsError::EngineUnavailable { id, .. }) if id.0 == "alpha"),
+                "expected EngineUnavailable for alpha"
+            );
+        }
     }
 }

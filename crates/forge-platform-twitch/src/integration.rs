@@ -50,3 +50,19 @@ pub const TWITCH_CHAT_LIMITS: ChatLimits = ChatLimits {
     ban_list: BanListScope::WholeChannel,
     echo: ChatEchoBounds::over_gateway(CHAT_ECHO_BOUND),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sign_in_describes_the_device_flow_and_explains_missing_client_configuration() {
+        assert_eq!(
+            TWITCH_INTEGRATION.sign_in_texts,
+            Some(SignInTexts {
+                description: SIGN_IN_DESCRIPTION,
+                credentials_missing: CREDENTIALS_MISSING,
+            })
+        );
+    }
+}

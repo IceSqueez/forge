@@ -33,3 +33,76 @@ impl TwitchError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bot_sign_in_failure_names_each_refusal_and_wraps_any_other_cause() {
+        for (error, expected) in [
+            (TwitchError::BotLoginCancelled, None),
+            (
+                TwitchError::SameAsBroadcaster,
+                Some(messages::bot_sign_in_same_account()),
+            ),
+            (
+                TwitchError::BotLoginDenied,
+                Some(messages::bot_sign_in_denied()),
+            ),
+            (
+                TwitchError::BotLoginExpired,
+                Some(messages::bot_sign_in_expired()),
+            ),
+            (
+                TwitchError::ReauthRequired,
+                Some(messages::bot_sign_in_failed(messages::reauth_required())),
+            ),
+        ] {
+            assert_eq!(error.bot_sign_in_failure(), expected, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn bot_sign_out_failure_carries_the_cause() {
+        let error = TwitchError::Transport("connection reset".to_owned());
+
+        assert_eq!(
+            error.bot_sign_out_failure(),
+            messages::bot_sign_out_failed(messages::request_failed("connection reset"))
+        );
+    }
+
+    #[test]
+    fn moderator_change_failure_names_each_blocker_and_reports_anything_else_as_unavailable() {
+        for (error, expected) in [
+            (
+                TwitchError::BotNotSignedIn,
+                messages::moderator_change_no_bot(),
+            ),
+            (
+                TwitchError::BroadcasterReauthRequired,
+                messages::moderator_change_streamer_reauth(),
+            ),
+            (
+                TwitchError::BotBanned,
+                messages::moderator_change_bot_banned(),
+            ),
+            (TwitchError::BotIsVip, messages::moderator_change_bot_vip()),
+            (
+                TwitchError::ModeratorRefused("already a moderator".to_owned()),
+                messages::moderator_change_refused("already a moderator"),
+            ),
+            (
+                TwitchError::ModeratorUnavailable("service down".to_owned()),
+                messages::moderator_change_unavailable(VerbatimText::new("service down").into()),
+            ),
+            (
+                TwitchError::RateLimited,
+                messages::moderator_change_unavailable(messages::rate_limited().into()),
+            ),
+        ] {
+            assert_eq!(error.moderator_change_failure(), expected, "{error:?}");
+        }
+    }
+}

@@ -70,3 +70,57 @@ pub const KICK_CHAT_LIMITS: ChatLimits = ChatLimits {
     ban_list: BanListScope::SeenByForge,
     echo: ChatEchoBounds::over_gateway(CHAT_ECHO_BOUND),
 };
+
+#[cfg(test)]
+mod tests {
+    use forge_types::MessageCode;
+
+    use super::*;
+
+    #[test]
+    fn sign_in_describes_the_flow_and_explains_missing_client_configuration() {
+        assert_eq!(
+            KICK_INTEGRATION.sign_in_texts,
+            Some(SignInTexts {
+                description: SIGN_IN_DESCRIPTION,
+                credentials_missing: SIGN_IN_CREDENTIALS_MISSING,
+            })
+        );
+    }
+
+    fn notice_bodies_on(surface: NoticeSurface) -> Vec<MessageCode> {
+        KICK_INTEGRATION
+            .notices
+            .iter()
+            .filter(|notice| notice.applies_to(surface))
+            .flat_map(|notice| notice.body)
+            .filter_map(|segment| match segment {
+                NoticeSegment::Text(code) => Some(code.clone()),
+                NoticeSegment::Link { .. } => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_unofficial_chat_notice_stays_on_detail_and_the_transport_note_on_sign_in() {
+        assert_eq!(
+            (
+                notice_bodies_on(NoticeSurface::Detail),
+                notice_bodies_on(NoticeSurface::SignIn)
+            ),
+            (vec![UNOFFICIAL_CHAT_NOTICE], vec![KICK_COMMUNITY_NOTE])
+        );
+    }
+
+    #[test]
+    fn the_sign_in_transport_note_is_headed_as_the_hybrid_transport() {
+        let headlines: Vec<Option<MessageCode>> = KICK_INTEGRATION
+            .notices
+            .iter()
+            .filter(|notice| notice.applies_to(NoticeSurface::SignIn))
+            .map(|notice| notice.headline.clone())
+            .collect();
+
+        assert_eq!(headlines, vec![Some(HYBRID_TRANSPORT_HEADLINE)]);
+    }
+}

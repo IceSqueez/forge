@@ -260,7 +260,7 @@ mod tests {
     fn only_kick_declares_a_detail_notice() {
         let declared: Vec<_> = declarations()
             .into_iter()
-            .filter(|declaration| detail_notice_of(&declaration.id).is_some())
+            .filter(|declaration| detail_warning_of(&declaration.id).is_some())
             .map(|declaration| declaration.id.to_string())
             .collect();
         assert_eq!(declared, ["kick"]);
@@ -316,6 +316,6 @@ mod tests {
             (None, Icon::Plug, palette.text_muted)
         );
         assert_eq!(chat_platform_of(&unknown), None);
-        assert_eq!(detail_notice_of(&unknown), None);
+        assert_eq!(detail_warning_of(&unknown), None);
     }
 }

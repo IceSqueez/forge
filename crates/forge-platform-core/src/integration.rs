@@ -201,6 +201,7 @@ mod tests {
         surfaces: &'static [NoticeSurface],
     ) -> IntegrationNotice {
         IntegrationNotice {
+            kind: crate::integration_notice::NoticeKind::Warning,
             surfaces,
             headline: Some(MessageCode::from_static("notice-test", name)),
             summary: None,

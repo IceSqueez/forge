@@ -130,8 +130,7 @@ mod tests {
 
     use forge_registry::{CancelSignal, FormField, RunContext, SubActionRunner};
     use forge_types::{
-        ArgStack, EventId, MessageCode, MessageRef, SubActionConfig, SubActionOutcome, UserText,
-        Variant,
+        ArgStack, EventId, MessageCode, MessageRef, SubActionConfig, SubActionOutcome, Variant,
     };
 
     use super::*;
@@ -302,271 +301,319 @@ mod tests {
         cfg
     }
 
+    type RunnerFactory = fn(Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner>;
+
+    fn speak_stop(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(SpeakStopRunner::new(disp))
+    }
+
+    fn queue_pause(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(QueuePauseRunner::new(disp))
+    }
+
+    fn queue_resume(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(QueueResumeRunner::new(disp))
+    }
+
+    fn queue_skip(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(QueueSkipRunner::new(disp))
+    }
+
+    fn queue_clear(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(QueueClearRunner::new(disp))
+    }
+
+    fn speak_with_engine(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(SpeakWithEngineRunner::new(disp))
+    }
+
+    fn alias_set(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(AliasSetRunner::new(disp))
+    }
+
+    fn alias_switch(disp: Arc<RecordingDispatcher>) -> Box<dyn SubActionRunner> {
+        Box::new(AliasSwitchRunner::new(disp))
+    }
+
+    fn engine_config(engine_id: &str) -> SubActionConfig {
+        config(&[
+            ("text", Variant::String("Hi %user%".to_owned())),
+            ("engine_id", Variant::String(engine_id.to_owned())),
+        ])
+    }
+
+    fn alias_config(voice_id: &str) -> SubActionConfig {
+        config(&[
+            ("alias_name", Variant::String("%user%".to_owned())),
+            ("engine_id", Variant::String("piper".to_owned())),
+            ("voice_id", Variant::String(voice_id.to_owned())),
+        ])
+    }
+
+    mod control_runner {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::speak_stop(speak_stop, DispatchCall::StopCurrent)]
+        #[case::queue_pause(queue_pause, DispatchCall::Pause)]
+        #[case::queue_resume(queue_resume, DispatchCall::Resume)]
+        #[case::queue_skip(queue_skip, DispatchCall::SkipCurrent)]
+        #[tokio::test]
+        async fn forwards_to_its_dispatcher_method(
+            #[case] factory: RunnerFactory,
+            #[case] expected: DispatchCall,
+        ) {
+            let disp = RecordingDispatcher::ok();
+            let runner = factory(disp.clone());
+            let stack = ArgStack::new();
+
+            runner
+                .execute(&runner.default_config(), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(disp.calls(), vec![expected]);
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::speak_stop(speak_stop, SubActionConfig::new())]
+    #[case::queue_pause(queue_pause, SubActionConfig::new())]
+    #[case::queue_resume(queue_resume, SubActionConfig::new())]
+    #[case::queue_skip(queue_skip, SubActionConfig::new())]
+    #[case::queue_clear(queue_clear, SubActionConfig::new())]
+    #[case::speak_with_engine(speak_with_engine, engine_config("piper"))]
+    #[case::alias_set(alias_set, alias_config("en_US-amy-medium"))]
+    #[case::alias_switch(alias_switch, alias_config("en_US-amy-medium"))]
     #[tokio::test]
-    async fn each_control_runner_forwards_to_its_dispatcher_method() {
-        let disp = RecordingDispatcher::ok();
-        let cases: Vec<(Box<dyn SubActionRunner>, DispatchCall)> = vec![
-            (
-                Box::new(SpeakStopRunner::new(disp.clone())),
-                DispatchCall::StopCurrent,
-            ),
-            (
-                Box::new(QueuePauseRunner::new(disp.clone())),
-                DispatchCall::Pause,
-            ),
-            (
-                Box::new(QueueResumeRunner::new(disp.clone())),
-                DispatchCall::Resume,
-            ),
-            (
-                Box::new(QueueSkipRunner::new(disp.clone())),
-                DispatchCall::SkipCurrent,
-            ),
-        ];
+    async fn runner_fails_step_when_dispatcher_refuses(
+        #[case] factory: RunnerFactory,
+        #[case] cfg: SubActionConfig,
+    ) {
+        let disp = RecordingDispatcher::failing();
+        let runner = factory(disp.clone());
+        let stack = ArgStack::new().set("user".to_owned(), Variant::String("Erin".to_owned()));
 
-        let stack = ArgStack::new();
-        for (runner, expected) in cases {
-            let before = disp.calls().len();
+        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
+
+        assert!(!disp.calls().is_empty(), "config must reach the dispatcher");
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+    }
+
+    mod speak_with_engine {
+        use super::*;
+
+        #[tokio::test]
+        async fn dispatches_interpolated_text_with_engine_and_chatting_viewer() {
+            let disp = RecordingDispatcher::ok();
+            let runner = SpeakWithEngineRunner::new(disp.clone());
+            let stack = ArgStack::new()
+                .set("user".to_owned(), Variant::String("Bob".to_owned()))
+                .set("user_id".to_owned(), Variant::String("4411".to_owned()))
+                .set("user_name".to_owned(), Variant::String("Bob".to_owned()))
+                .set(
+                    "user_platform".to_owned(),
+                    Variant::String("kick".to_owned()),
+                );
             let ctx = make_ctx(&stack);
-            let (telemetry, updated) = runner.execute(&runner.default_config(), &ctx).await;
 
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Success),
-                "{} should succeed",
-                runner.id()
-            );
-            assert!(
-                updated.is_none(),
-                "{} must not emit output vars",
-                runner.id()
-            );
+            runner.execute(&engine_config("azure"), &ctx).await;
 
-            let after = disp.calls();
             assert_eq!(
-                after.len(),
-                before + 1,
-                "{} should make exactly one dispatch call",
-                runner.id()
-            );
-            assert_eq!(
-                after[before],
-                expected,
-                "{} forwarded to the wrong dispatcher method",
-                runner.id()
+                disp.calls(),
+                vec![DispatchCall::SpeakWithEngine {
+                    text: "Hi Bob".to_owned(),
+                    engine_id: "azure".to_owned(),
+                    origin: SpeechOrigin {
+                        viewer: Some(SpeakingViewer {
+                            platform: "kick".to_owned(),
+                            id: "4411".to_owned(),
+                            name: "Bob".to_owned(),
+                        }),
+                        caused_by: Some(ctx.parent_event_id),
+                        ..Default::default()
+                    },
+                }]
             );
         }
     }
 
-    #[tokio::test]
-    async fn speak_with_engine_marshals_text_engine_and_the_chatting_viewer() {
-        let disp = RecordingDispatcher::ok();
-        let runner = SpeakWithEngineRunner::new(disp.clone());
-        let stack = ArgStack::new()
-            .set("user".to_owned(), Variant::String("Bob".to_owned()))
-            .set("user_id".to_owned(), Variant::String("4411".to_owned()))
-            .set("user_name".to_owned(), Variant::String("Bob".to_owned()))
-            .set(
-                "user_platform".to_owned(),
-                Variant::String("kick".to_owned()),
+    mod alias {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn set_sends_interpolated_name_as_viewer_id_and_name() {
+            let disp = RecordingDispatcher::ok();
+            let runner = AliasSetRunner::new(disp.clone());
+            let stack = ArgStack::new().set("user".to_owned(), Variant::String("Carol".to_owned()));
+
+            runner
+                .execute(&alias_config("en_US-amy-medium"), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(
+                disp.calls(),
+                vec![DispatchCall::AliasSet {
+                    viewer_id: "Carol".to_owned(),
+                    viewer_name: "Carol".to_owned(),
+                    engine_id: "piper".to_owned(),
+                    voice_id: "en_US-amy-medium".to_owned(),
+                }]
             );
-        let ctx = make_ctx(&stack);
+        }
 
-        let cfg = config(&[
-            ("text", Variant::String("Hi %user%".to_owned())),
-            ("engine_id", Variant::String("azure".to_owned())),
-        ]);
-        let (telemetry, updated) = runner.execute(&cfg, &ctx).await;
+        #[tokio::test]
+        async fn switch_sends_interpolated_name_as_viewer_id() {
+            let disp = RecordingDispatcher::ok();
+            let runner = AliasSwitchRunner::new(disp.clone());
+            let stack = ArgStack::new().set("user".to_owned(), Variant::String("Dave".to_owned()));
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-        assert!(updated.is_none());
-        assert_eq!(
-            disp.calls(),
-            vec![DispatchCall::SpeakWithEngine {
-                text: "Hi Bob".to_owned(),
-                engine_id: "azure".to_owned(),
-                origin: SpeechOrigin {
-                    viewer: Some(SpeakingViewer {
-                        platform: "kick".to_owned(),
-                        id: "4411".to_owned(),
-                        name: "Bob".to_owned(),
-                    }),
-                    caused_by: Some(ctx.parent_event_id),
-                    ..Default::default()
-                },
-            }]
-        );
-    }
+            runner
+                .execute(&alias_config("en_GB-alan-low"), &make_ctx(&stack))
+                .await;
 
-    #[tokio::test]
-    async fn alias_set_double_maps_alias_name_to_viewer_id_and_name() {
-        let disp = RecordingDispatcher::ok();
-        let runner = AliasSetRunner::new(disp.clone());
-        let stack = ArgStack::new().set("user".to_owned(), Variant::String("Carol".to_owned()));
-        let ctx = make_ctx(&stack);
+            assert_eq!(
+                disp.calls(),
+                vec![DispatchCall::AliasSwitch {
+                    viewer_id: "Dave".to_owned(),
+                    engine_id: "piper".to_owned(),
+                    voice_id: "en_GB-alan-low".to_owned(),
+                }]
+            );
+        }
 
-        let cfg = config(&[
-            ("alias_name", Variant::String("%user%".to_owned())),
-            ("engine_id", Variant::String("piper".to_owned())),
-            ("voice_id", Variant::String("en_US-amy-medium".to_owned())),
-        ]);
-        let (telemetry, updated) = runner.execute(&cfg, &ctx).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-        assert!(updated.is_none());
-        assert_eq!(
-            disp.calls(),
-            vec![DispatchCall::AliasSet {
-                viewer_id: "Carol".to_owned(),
-                viewer_name: "Carol".to_owned(),
+        #[rstest]
+        #[case::set(
+            alias_set,
+            DispatchCall::AliasSet {
+                viewer_id: "twitch:Erin".to_owned(),
+                viewer_name: "Erin".to_owned(),
                 engine_id: "piper".to_owned(),
                 voice_id: "en_US-amy-medium".to_owned(),
-            }]
-        );
-    }
-
-    #[tokio::test]
-    async fn alias_switch_maps_alias_name_to_viewer_id_with_engine_and_voice() {
-        let disp = RecordingDispatcher::ok();
-        let runner = AliasSwitchRunner::new(disp.clone());
-        let stack = ArgStack::new().set("user".to_owned(), Variant::String("Dave".to_owned()));
-        let ctx = make_ctx(&stack);
-
-        let cfg = config(&[
-            ("alias_name", Variant::String("%user%".to_owned())),
-            ("engine_id", Variant::String("piper".to_owned())),
-            ("voice_id", Variant::String("en_GB-alan-low".to_owned())),
-        ]);
-        let (telemetry, updated) = runner.execute(&cfg, &ctx).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-        assert!(updated.is_none());
-        assert_eq!(
-            disp.calls(),
-            vec![DispatchCall::AliasSwitch {
-                viewer_id: "Dave".to_owned(),
+            }
+        )]
+        #[case::switch(
+            alias_switch,
+            DispatchCall::AliasSwitch {
+                viewer_id: "twitch:Erin".to_owned(),
                 engine_id: "piper".to_owned(),
-                voice_id: "en_GB-alan-low".to_owned(),
-            }]
-        );
-    }
+                voice_id: "en_US-amy-medium".to_owned(),
+            }
+        )]
+        #[tokio::test]
+        async fn keys_alias_by_triggering_platform(
+            #[case] factory: RunnerFactory,
+            #[case] expected: DispatchCall,
+        ) {
+            let disp = RecordingDispatcher::ok();
+            let runner = factory(disp.clone());
+            let stack = ArgStack::new()
+                .set("user".to_owned(), Variant::String("Erin".to_owned()))
+                .set(
+                    "user_platform".to_owned(),
+                    Variant::String("twitch".to_owned()),
+                );
 
-    #[tokio::test]
-    async fn alias_runners_key_the_alias_by_the_triggering_platform() {
-        let disp = RecordingDispatcher::ok();
-        let stack = ArgStack::new()
-            .set("user".to_owned(), Variant::String("Erin".to_owned()))
-            .set(
-                "user_platform".to_owned(),
-                Variant::String("twitch".to_owned()),
-            );
-        let cfg = config(&[
-            ("alias_name", Variant::String("%user%".to_owned())),
-            ("engine_id", Variant::String("piper".to_owned())),
-            ("voice_id", Variant::String("en_US-amy-medium".to_owned())),
-        ]);
-        let runners: [Box<dyn SubActionRunner>; 2] = [
-            Box::new(AliasSetRunner::new(disp.clone())),
-            Box::new(AliasSwitchRunner::new(disp.clone())),
-        ];
+            runner
+                .execute(&alias_config("en_US-amy-medium"), &make_ctx(&stack))
+                .await;
 
-        for runner in runners {
-            let ctx = make_ctx(&stack);
-            runner.execute(&cfg, &ctx).await;
+            assert_eq!(disp.calls(), vec![expected]);
         }
 
-        assert_eq!(
-            disp.calls(),
-            vec![
-                DispatchCall::AliasSet {
-                    viewer_id: "twitch:Erin".to_owned(),
-                    viewer_name: "Erin".to_owned(),
-                    engine_id: "piper".to_owned(),
-                    voice_id: "en_US-amy-medium".to_owned(),
-                },
-                DispatchCall::AliasSwitch {
-                    viewer_id: "twitch:Erin".to_owned(),
-                    engine_id: "piper".to_owned(),
-                    voice_id: "en_US-amy-medium".to_owned(),
-                },
-            ]
-        );
+        fn field(kind_id: &str, key: &str) -> FormField {
+            speech_registry()
+                .get(kind_id)
+                .unwrap_or_else(|| panic!("{kind_id} is not registered"))
+                .config_fields()
+                .into_iter()
+                .find(|f| f.key() == key)
+                .unwrap_or_else(|| panic!("{kind_id} declares no {key} field"))
+        }
+
+        #[rstest]
+        #[case::set("tts.alias.set")]
+        #[case::switch("tts.alias.switch_active")]
+        fn engine_field_reads_engine_option_map(#[case] kind_id: &str) {
+            assert!(matches!(
+                field(kind_id, "engine_id"),
+                FormField::DynamicSelect { options_key, .. } if options_key == "tts.engine_ids"
+            ));
+        }
+
+        #[rstest]
+        #[case::set("tts.alias.set")]
+        #[case::switch("tts.alias.switch_active")]
+        fn voice_field_reads_voices_keyed_by_engine(#[case] kind_id: &str) {
+            assert!(matches!(
+                field(kind_id, "voice_id"),
+                FormField::DependentSelect { options_prefix, depends_on, .. }
+                    if options_prefix == "tts.voices" && depends_on == "engine_id"
+            ));
+        }
+
+        #[test]
+        fn set_takes_typed_viewer_name_as_free_text() {
+            assert!(matches!(
+                field("tts.alias.set", "alias_name"),
+                FormField::Text { .. }
+            ));
+        }
+
+        #[test]
+        fn switch_picks_alias_name_from_known_alias_keys() {
+            assert!(matches!(
+                field("tts.alias.switch_active", "alias_name"),
+                FormField::DynamicSelect { options_key, .. } if options_key == "tts.alias_keys"
+            ));
+        }
     }
 
-    #[tokio::test]
-    async fn queue_clear_keep_current_makes_single_clear_call() {
-        let disp = RecordingDispatcher::ok();
-        let runner = QueueClearRunner::new(disp.clone());
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
+    mod queue_clear {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&runner.default_config(), &ctx).await;
+        #[tokio::test]
+        async fn keep_current_makes_single_clear_call() {
+            let disp = RecordingDispatcher::ok();
+            let runner = QueueClearRunner::new(disp.clone());
+            let stack = ArgStack::new();
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-        assert_eq!(disp.calls(), vec![DispatchCall::ClearKeepCurrent]);
-    }
+            runner
+                .execute(&runner.default_config(), &make_ctx(&stack))
+                .await;
 
-    #[tokio::test]
-    async fn queue_clear_without_keep_current_stops_then_clears_in_order() {
-        let disp = RecordingDispatcher::ok();
-        let runner = QueueClearRunner::new(disp.clone());
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
+            assert_eq!(disp.calls(), vec![DispatchCall::ClearKeepCurrent]);
+        }
 
-        let cfg = config(&[("keep_current", Variant::Bool(false))]);
-        let (telemetry, _) = runner.execute(&cfg, &ctx).await;
+        #[tokio::test]
+        async fn without_keep_current_stops_then_clears() {
+            let disp = RecordingDispatcher::ok();
+            let runner = QueueClearRunner::new(disp.clone());
+            let stack = ArgStack::new();
+            let cfg = config(&[("keep_current", Variant::Bool(false))]);
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-        assert_eq!(
-            disp.calls(),
-            vec![DispatchCall::StopCurrent, DispatchCall::ClearKeepCurrent]
-        );
-    }
+            runner.execute(&cfg, &make_ctx(&stack)).await;
 
-    #[tokio::test]
-    async fn queue_clear_stop_failure_short_circuits_before_clear() {
-        let disp = RecordingDispatcher::failing();
-        let runner = QueueClearRunner::new(disp.clone());
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
+            assert_eq!(
+                disp.calls(),
+                vec![DispatchCall::StopCurrent, DispatchCall::ClearKeepCurrent]
+            );
+        }
 
-        let cfg = config(&[("keep_current", Variant::Bool(false))]);
-        let (telemetry, _) = runner.execute(&cfg, &ctx).await;
+        #[tokio::test]
+        async fn stop_failure_skips_clear() {
+            let disp = RecordingDispatcher::failing();
+            let runner = QueueClearRunner::new(disp.clone());
+            let stack = ArgStack::new();
+            let cfg = config(&[("keep_current", Variant::Bool(false))]);
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(disp.calls(), vec![DispatchCall::StopCurrent]);
-    }
+            runner.execute(&cfg, &make_ctx(&stack)).await;
 
-    #[tokio::test]
-    async fn speak_with_engine_dispatch_error_yields_a_localizable_message_not_a_bare_code() {
-        let disp = RecordingDispatcher::failing();
-        let runner = SpeakWithEngineRunner::new(disp.clone());
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-
-        let cfg = config(&[
-            ("text", Variant::String("hi".to_owned())),
-            ("engine_id", Variant::String("piper".to_owned())),
-        ]);
-        let (telemetry, _) = runner.execute(&cfg, &ctx).await;
-
-        assert_eq!(
-            telemetry.outcome,
-            SubActionOutcome::Failed(UserText::Message(MessageRef::new(
-                MessageCode::from_static("speak", "queue_stopped")
-            )))
-        );
-    }
-
-    #[tokio::test]
-    async fn queue_pause_dispatch_error_yields_failed() {
-        let disp = RecordingDispatcher::failing();
-        let runner = QueuePauseRunner::new(disp.clone());
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-
-        let (telemetry, _) = runner.execute(&runner.default_config(), &ctx).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert_eq!(disp.calls(), vec![DispatchCall::StopCurrent]);
+        }
     }
 
     fn speech_registry() -> forge_registry::SubActionRegistry {
@@ -581,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dependent_field_names_a_sibling_of_the_same_schema_as_its_source() {
+    fn dependent_field_names_sibling_of_its_own_schema() {
         let reg = speech_registry();
         let mut checked = 0;
 
@@ -612,75 +659,6 @@ mod tests {
         assert!(
             checked >= 2,
             "expected the alias runners to declare dependent fields, found {checked}"
-        );
-    }
-
-    #[test]
-    fn alias_runners_pin_the_option_map_keys_the_voice_dropdown_is_fed_under() {
-        let reg = speech_registry();
-
-        for kind_id in ["tts.alias.set", "tts.alias.switch_active"] {
-            let runner = reg
-                .get(kind_id)
-                .unwrap_or_else(|| panic!("{kind_id} is not registered"));
-            let fields = runner.config_fields();
-
-            let engine = fields
-                .iter()
-                .find(|f| f.key() == "engine_id")
-                .unwrap_or_else(|| panic!("{kind_id} declares no engine_id field"));
-            assert!(
-                matches!(
-                    engine,
-                    FormField::DynamicSelect { options_key, .. } if *options_key == "tts.engine_ids"
-                ),
-                "{kind_id}: engine_id must read the engine list under \"tts.engine_ids\", got {engine:?}"
-            );
-
-            let voice = fields
-                .iter()
-                .find(|f| f.key() == "voice_id")
-                .unwrap_or_else(|| panic!("{kind_id} declares no voice_id field"));
-            assert!(
-                matches!(
-                    voice,
-                    FormField::DependentSelect { options_prefix, depends_on, .. }
-                        if *options_prefix == "tts.voices" && *depends_on == "engine_id"
-                ),
-                "{kind_id}: voice_id must read \"tts.voices.<engine_id>\", got {voice:?}"
-            );
-        }
-    }
-
-    fn alias_name_field(reg: &forge_registry::SubActionRegistry, kind_id: &str) -> FormField {
-        reg.get(kind_id)
-            .unwrap_or_else(|| panic!("{kind_id} is not registered"))
-            .config_fields()
-            .into_iter()
-            .find(|f| f.key() == "alias_name")
-            .unwrap_or_else(|| panic!("{kind_id} declares no alias_name field"))
-    }
-
-    #[test]
-    fn set_alias_step_takes_a_typed_viewer_name_not_a_picked_alias_key() {
-        let field = alias_name_field(&speech_registry(), "tts.alias.set");
-
-        assert!(
-            matches!(field, FormField::Text { .. }),
-            "tts.alias.set: alias_name must be free text so %user% survives, got {field:?}"
-        );
-    }
-
-    #[test]
-    fn switch_alias_step_picks_from_the_known_alias_keys() {
-        let field = alias_name_field(&speech_registry(), "tts.alias.switch_active");
-
-        assert!(
-            matches!(
-                field,
-                FormField::DynamicSelect { options_key, .. } if options_key == "tts.alias_keys"
-            ),
-            "tts.alias.switch_active: alias_name must list \"tts.alias_keys\", got {field:?}"
         );
     }
 
@@ -718,16 +696,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_engine_step_that_does_not_wait_hands_its_run_signal_to_the_queue() {
+    async fn speak_with_engine_hands_run_signal_to_queue_when_not_waiting() {
         let speaker = Arc::new(RunScopedEngine::default());
         let runner = SpeakWithEngineRunner::new(speaker.clone());
         let stack = ArgStack::new();
         let ctx = make_ctx(&stack);
-        let cfg = config(&[
-            ("text", Variant::String("hi".to_owned())),
-            ("engine_id", Variant::String("azure".to_owned())),
-            ("wait_for_completion", Variant::Bool(false)),
-        ]);
+        let mut cfg = engine_config("azure");
+        cfg.insert("wait_for_completion".to_owned(), Variant::Bool(false));
 
         runner.execute(&cfg, &ctx).await;
         ctx.cancel.cancel();

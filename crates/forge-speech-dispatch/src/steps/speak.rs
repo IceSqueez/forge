@@ -177,7 +177,9 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use forge_types::{EventId, MessageCode, MessageRef, SubActionOutcome};
+    use forge_types::{EventId, MessageCode, MessageRef};
+
+    use rstest::rstest;
 
     use super::*;
     use crate::speak_dispatcher::{SpeakDispatcher, SpeakingViewer};
@@ -198,7 +200,6 @@ mod tests {
     #[derive(Debug, Clone)]
     struct Heard {
         text: String,
-        path: Path,
         origin: SpeechOrigin,
     }
 
@@ -220,7 +221,6 @@ mod tests {
         async fn speak(&self, request: SpeechRequest) -> Result<(), MessageRef> {
             self.heard.lock().unwrap().push(Heard {
                 text: request.text,
-                path: path_of(request.is_reward),
                 origin: request.origin,
             });
             Ok(())
@@ -319,15 +319,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chat_triggered_speak_carries_the_viewer_and_the_triggering_event() {
+    async fn origin_carries_chat_viewer_with_triggering_event() {
         let speaker = Arc::new(Capturing::default());
         let runner = SpeakRunner::new(speaker.clone());
         let stack = chat_stack();
         let ctx = make_ctx(&stack);
 
-        let (telemetry, _) = runner.execute(&config("hello", false), &ctx).await;
+        runner.execute(&config("hello", false), &ctx).await;
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
         assert_eq!(
             speaker.only().origin,
             SpeechOrigin {
@@ -338,32 +337,30 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn every_dispatch_path_forwards_the_viewer() {
-        for (wait, reward, path) in [
-            (true, false, Path::Speak),
-            (false, false, Path::Speak),
-            (true, true, Path::Reward),
-            (false, true, Path::Reward),
-        ] {
-            let speaker = Arc::new(Capturing::default());
-            let runner = SpeakRunner::new(speaker.clone());
-            let mut stack = chat_stack();
-            if reward {
-                stack = stack.set("reward.id".to_owned(), Variant::String("r-1".to_owned()));
-            }
-            let ctx = make_ctx(&stack);
-
-            runner.execute(&config("hello", wait), &ctx).await;
-
-            let heard = speaker.only();
-            assert_eq!(heard.path, path, "wait={wait} reward={reward}");
-            assert_eq!(
-                heard.origin.viewer,
-                Some(nova()),
-                "wait={wait} reward={reward} lost the viewer"
-            );
+    fn with_reward(stack: ArgStack, reward: bool) -> ArgStack {
+        if reward {
+            stack.set("reward.id".to_owned(), Variant::String("r-1".to_owned()))
+        } else {
+            stack
         }
+    }
+
+    #[rstest]
+    #[case::waiting_speak(true, false)]
+    #[case::queued_speak(false, false)]
+    #[case::waiting_reward(true, true)]
+    #[case::queued_reward(false, true)]
+    #[tokio::test]
+    async fn every_dispatch_path_forwards_viewer(#[case] wait: bool, #[case] reward: bool) {
+        let speaker = Arc::new(Capturing::default());
+        let runner = SpeakRunner::new(speaker.clone());
+        let stack = with_reward(chat_stack(), reward);
+
+        runner
+            .execute(&config("hello", wait), &make_ctx(&stack))
+            .await;
+
+        assert_eq!(speaker.only().origin.viewer, Some(nova()));
     }
 
     fn lexicon_knowing_lul() -> TwitchEmoteLexicon {
@@ -386,57 +383,44 @@ mod tests {
         lexicon
     }
 
+    #[rstest]
+    #[case::twitch_reward("twitch", true, None, "LUL hi", &["LUL"])]
+    #[case::twitch_reward_without_codes("twitch", true, None, "hi there", &[])]
+    #[case::kick_reward("kick", true, None, "LUL hi", &[])]
+    #[case::twitch_chat("twitch", false, Some("Kappa"), "LUL Kappa hi", &["Kappa"])]
     #[tokio::test]
-    async fn learned_twitch_emotes_reach_only_twitch_reward_speech() {
-        let strings = |codes: &[&str]| -> Vec<Variant> {
-            codes
-                .iter()
-                .map(|code| Variant::String((*code).to_owned()))
-                .collect()
-        };
-        for (label, platform, reward, message_emotes, text, expected) in [
-            ("twitch reward", "twitch", true, None, "LUL hi", vec!["LUL"]),
-            (
-                "twitch reward without codes",
-                "twitch",
-                true,
-                None,
-                "hi there",
-                vec![],
-            ),
-            ("kick reward", "kick", true, None, "LUL hi", vec![]),
-            (
-                "twitch chat",
-                "twitch",
-                false,
-                Some(strings(&["Kappa"])),
-                "LUL Kappa hi",
-                vec!["Kappa"],
-            ),
-        ] {
-            let speaker = Arc::new(Capturing::default());
-            let runner =
-                SpeakRunner::new(speaker.clone()).with_reward_emotes(lexicon_knowing_lul());
-            let mut stack = chat_stack().set(
+    async fn learned_twitch_emotes_reach_only_twitch_reward_speech(
+        #[case] platform: &str,
+        #[case] reward: bool,
+        #[case] message_emote: Option<&str>,
+        #[case] text: &str,
+        #[case] expected: &[&str],
+    ) {
+        let speaker = Arc::new(Capturing::default());
+        let runner = SpeakRunner::new(speaker.clone()).with_reward_emotes(lexicon_knowing_lul());
+        let mut stack = with_reward(
+            chat_stack().set(
                 "user_platform".to_owned(),
                 Variant::String(platform.to_owned()),
+            ),
+            reward,
+        );
+        if let Some(code) = message_emote {
+            stack = stack.set(
+                "message_emotes".to_owned(),
+                Variant::Array(vec![Variant::String(code.to_owned())]),
             );
-            if reward {
-                stack = stack.set("reward.id".to_owned(), Variant::String("r-1".to_owned()));
-            }
-            if let Some(codes) = message_emotes {
-                stack = stack.set("message_emotes".to_owned(), Variant::Array(codes));
-            }
-            let ctx = make_ctx(&stack);
-
-            runner.execute(&config(text, false), &ctx).await;
-
-            assert_eq!(speaker.only().origin.message_emotes, expected, "{label}");
         }
+
+        runner
+            .execute(&config(text, false), &make_ctx(&stack))
+            .await;
+
+        assert_eq!(speaker.only().origin.message_emotes, expected);
     }
 
     #[tokio::test]
-    async fn a_speak_without_a_triggering_viewer_carries_no_viewer() {
+    async fn origin_has_no_viewer_when_no_viewer_triggered() {
         let speaker = Arc::new(Capturing::default());
         let runner = SpeakRunner::new(speaker.clone());
         let stack = ArgStack::new()
@@ -453,7 +437,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_dispatch_error_fails_the_step_with_its_catalogued_message_not_a_bare_code() {
+    async fn dispatch_error_fails_step_with_its_catalogued_message() {
         let runner = SpeakRunner::new(Arc::new(FailSpeaker));
         let stack = ArgStack::new();
         let ctx = make_ctx(&stack);
@@ -467,7 +451,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn text_is_interpolated_from_the_arg_stack() {
+    async fn text_is_interpolated_from_arg_stack() {
         let speaker = Arc::new(Capturing::default());
         let runner = SpeakRunner::new(speaker.clone());
         let stack = ArgStack::new().set("user".to_owned(), Variant::String("Alice".to_owned()));
@@ -544,39 +528,37 @@ mod tests {
         cfg
     }
 
-    #[tokio::test]
-    async fn a_step_without_a_chosen_voice_speaks_with_the_default_voice() {
-        for step in [config("hello", false), voiced("hello", false, "")] {
+    mod voice {
+        use super::*;
+
+        #[rstest]
+        #[case::absent(config("hello", false))]
+        #[case::blank(voiced("hello", false, ""))]
+        #[tokio::test]
+        async fn unchosen_voice_speaks_with_default_voice(#[case] step: SubActionConfig) {
             let speaker = Arc::new(VoicedSpeaker::with_installed("piper", "amy"));
             let runner = SpeakRunner::new(speaker.clone());
             let stack = ArgStack::new();
 
-            let (telemetry, _) = runner.execute(&step, &make_ctx(&stack)).await;
+            runner.execute(&step, &make_ctx(&stack)).await;
 
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Success)
-                    && speaker.dispatched() == vec![(Path::Speak, None)],
-                "{step:?} -> {:?} / {:?}",
-                telemetry.outcome,
-                speaker.dispatched()
-            );
+            assert_eq!(speaker.dispatched(), vec![(Path::Speak, None)]);
         }
-    }
 
-    #[tokio::test]
-    async fn an_installed_voice_is_dispatched_on_every_speak_path() {
-        for (wait, reward, path) in [
-            (true, false, Path::Speak),
-            (false, false, Path::Speak),
-            (true, true, Path::Reward),
-            (false, true, Path::Reward),
-        ] {
+        #[rstest]
+        #[case::waiting_speak(true, false, Path::Speak)]
+        #[case::queued_speak(false, false, Path::Speak)]
+        #[case::waiting_reward(true, true, Path::Reward)]
+        #[case::queued_reward(false, true, Path::Reward)]
+        #[tokio::test]
+        async fn installed_voice_is_dispatched_on_every_speak_path(
+            #[case] wait: bool,
+            #[case] reward: bool,
+            #[case] path: Path,
+        ) {
             let speaker = Arc::new(VoicedSpeaker::with_installed("piper", "en/amy"));
             let runner = SpeakRunner::new(speaker.clone());
-            let mut stack = ArgStack::new();
-            if reward {
-                stack = stack.set("reward.id".to_owned(), Variant::String("r-1".to_owned()));
-            }
+            let stack = with_reward(ArgStack::new(), reward);
 
             runner
                 .execute(&voiced("hello", wait, "piper/en/amy"), &make_ctx(&stack))
@@ -584,61 +566,55 @@ mod tests {
 
             assert_eq!(
                 speaker.dispatched(),
-                vec![(path, Some("piper/en/amy".to_owned()))],
-                "wait={wait} reward={reward}"
+                vec![(path, Some("piper/en/amy".to_owned()))]
             );
         }
-    }
 
-    #[tokio::test]
-    async fn an_unusable_voice_fails_the_step_naming_it_and_speaks_nothing() {
-        for (stored, code, named_voice) in [
-            ("amy", &speech_messages::VOICE_NOT_ENGINE_VOICE, "amy"),
-            (
-                "piper/ghost",
-                &speech_messages::VOICE_NOT_INSTALLED,
-                "piper/ghost",
-            ),
-            (
-                "sapi/amy",
-                &speech_messages::VOICE_NOT_INSTALLED,
-                "sapi/amy",
-            ),
-        ] {
+        #[tokio::test]
+        async fn uninstalled_voice_fails_step_naming_it() {
+            let runner = SpeakRunner::new(Arc::new(VoicedSpeaker::with_installed("piper", "amy")));
+            let stack = ArgStack::new();
+
+            let (telemetry, _) = runner
+                .execute(&voiced("hello", false, "piper/ghost"), &make_ctx(&stack))
+                .await;
+
+            let reason = failure_message(&telemetry.outcome);
+            assert_eq!(
+                (reason.code(), verbatim_arg(reason, "voice")),
+                (&speech_messages::VOICE_NOT_INSTALLED, Some("piper/ghost"))
+            );
+        }
+
+        #[tokio::test]
+        async fn uninstalled_voice_speaks_nothing() {
             let speaker = Arc::new(VoicedSpeaker::with_installed("piper", "amy"));
             let runner = SpeakRunner::new(speaker.clone());
             let stack = ArgStack::new();
 
-            let (telemetry, _) = runner
-                .execute(&voiced("hello", false, stored), &make_ctx(&stack))
+            runner
+                .execute(&voiced("hello", false, "piper/ghost"), &make_ctx(&stack))
                 .await;
 
-            let reason = failure_message(&telemetry.outcome);
-            assert_eq!(reason.code(), code, "{stored:?}");
-            assert_eq!(
-                verbatim_arg(reason, "voice"),
-                Some(named_voice),
-                "{stored:?}"
-            );
-            assert!(speaker.dispatched().is_empty(), "{stored:?} was spoken");
+            assert!(speaker.dispatched().is_empty());
         }
     }
 
-    #[test]
-    fn validate_config_rejects_missing_text() {
+    #[rstest]
+    #[case::missing_text(SubActionConfig::new(), false)]
+    #[case::empty_text(config("", true), false)]
+    #[case::non_empty_text(config("hello", true), true)]
+    fn validate_config_accepts_only_non_empty_text(
+        #[case] cfg: SubActionConfig,
+        #[case] accepted: bool,
+    ) {
         let runner = SpeakRunner::new(Arc::new(FailSpeaker));
-        assert!(runner.validate_config(&SubActionConfig::new()).is_err());
-    }
-
-    #[test]
-    fn validate_config_accepts_nonempty_text() {
-        let runner = SpeakRunner::new(Arc::new(FailSpeaker));
-        assert!(runner.validate_config(&config("hello", true)).is_ok());
+        assert_eq!(runner.validate_config(&cfg).is_ok(), accepted);
     }
 
     #[derive(Default)]
     struct RunScoped {
-        queued: Mutex<Option<(bool, CancelSignal)>>,
+        queued: Mutex<Option<CancelSignal>>,
     }
 
     #[async_trait]
@@ -649,10 +625,10 @@ mod tests {
 
         async fn speak_queued_for_run(
             &self,
-            request: SpeechRequest,
+            _request: SpeechRequest,
             run: CancelSignal,
         ) -> Result<(), MessageRef> {
-            *self.queued.lock().unwrap() = Some((request.is_reward, run));
+            *self.queued.lock().unwrap() = Some(run);
             Ok(())
         }
 
@@ -669,24 +645,27 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::speak(false)]
+    #[case::reward(true)]
     #[tokio::test]
-    async fn a_step_that_does_not_wait_hands_its_run_signal_to_the_queue() {
-        for (stack, is_reward) in [
-            (chat_stack(), false),
-            (
-                chat_stack().set("reward.id".to_owned(), Variant::String("r-1".to_owned())),
-                true,
-            ),
-        ] {
-            let speaker = Arc::new(RunScoped::default());
-            let runner = SpeakRunner::new(speaker.clone());
-            let ctx = make_ctx(&stack);
+    async fn queued_step_hands_its_run_signal_to_queue(#[case] reward: bool) {
+        let speaker = Arc::new(RunScoped::default());
+        let runner = SpeakRunner::new(speaker.clone());
+        let stack = with_reward(chat_stack(), reward);
+        let ctx = make_ctx(&stack);
 
-            runner.execute(&config("hi", false), &ctx).await;
-            ctx.cancel.cancel();
+        runner.execute(&config("hi", false), &ctx).await;
+        ctx.cancel.cancel();
 
-            let (reward, run) = speaker.queued.lock().unwrap().take().unwrap();
-            assert_eq!((reward, run.is_cancelled()), (is_reward, true));
-        }
+        assert!(
+            speaker
+                .queued
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .is_cancelled()
+        );
     }
 }

@@ -239,6 +239,7 @@ impl SpeechPorts {
 #[cfg(test)]
 mod tests {
     use forge_types::MessageCode;
+    use rstest::rstest;
 
     use super::*;
 
@@ -256,105 +257,93 @@ mod tests {
         })
     }
 
-    #[test]
-    fn principal_viewer_fills_missing_slots_from_the_login() {
-        for (label, pairs, expected) in [
-            (
-                "all slots",
-                vec![
-                    ("user_id", "77"),
-                    ("user_name", "Aurora"),
-                    ("user_login", "aurora"),
-                    ("user_platform", "kick"),
-                ],
-                viewer("kick", "77", "Aurora"),
-            ),
-            (
-                "login only",
-                vec![("user_login", "aurora")],
-                viewer("", "aurora", "aurora"),
-            ),
-            (
-                "id and login, no name",
-                vec![("user_id", "77"), ("user_login", "aurora")],
-                viewer("", "77", "aurora"),
-            ),
-            ("id only", vec![("user_id", "77")], viewer("", "77", "77")),
-            (
-                "blank id and name fall back to the login",
-                vec![
-                    ("user_id", "  "),
-                    ("user_name", " "),
-                    ("user_login", "aurora"),
-                ],
-                viewer("", "aurora", "aurora"),
-            ),
-            (
-                "padded values are trimmed",
-                vec![("user_id", " 77 "), ("user_name", " Aurora ")],
-                viewer("", "77", "Aurora"),
-            ),
-            (
-                "Unicode display name",
-                vec![("user_id", "9"), ("user_name", "Зірка")],
-                viewer("", "9", "Зірка"),
-            ),
-        ] {
-            let origin = SpeechOrigin::from_args(&stack(&pairs), None);
+    mod principal_viewer {
+        use super::*;
 
-            assert_eq!(origin.viewer, expected, "{label}");
+        #[rstest]
+        #[case::all_slots(
+            &[("user_id", "77"), ("user_name", "Aurora"), ("user_login", "aurora"), ("user_platform", "kick")],
+            viewer("kick", "77", "Aurora")
+        )]
+        #[case::login_only(&[("user_login", "aurora")], viewer("", "aurora", "aurora"))]
+        #[case::id_and_login_without_name(
+            &[("user_id", "77"), ("user_login", "aurora")],
+            viewer("", "77", "aurora")
+        )]
+        #[case::id_only(&[("user_id", "77")], viewer("", "77", "77"))]
+        #[case::blank_id_and_name(
+            &[("user_id", "  "), ("user_name", " "), ("user_login", "aurora")],
+            viewer("", "aurora", "aurora")
+        )]
+        #[case::padded_values(
+            &[("user_id", " 77 "), ("user_name", " Aurora ")],
+            viewer("", "77", "Aurora")
+        )]
+        #[case::unicode_name(&[("user_id", "9"), ("user_name", "Зірка")], viewer("", "9", "Зірка"))]
+        fn fills_missing_slots_from_login(
+            #[case] pairs: &[(&str, &str)],
+            #[case] expected: Option<SpeakingViewer>,
+        ) {
+            assert_eq!(
+                SpeechOrigin::from_args(&stack(pairs), None).viewer,
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::no_args(&[])]
+        #[case::name_and_platform_only(&[("user_name", "Aurora"), ("user_platform", "kick")])]
+        #[case::blank_id_and_login(&[("user_id", ""), ("user_login", "   ")])]
+        #[case::legacy_user_only(&[("user", "Aurora")])]
+        fn is_absent_without_id_or_login(#[case] pairs: &[(&str, &str)]) {
+            assert_eq!(SpeechOrigin::from_args(&stack(pairs), None).viewer, None);
         }
     }
 
-    #[test]
-    fn no_viewer_without_an_id_or_login() {
-        for pairs in [
-            vec![],
-            vec![("user_name", "Aurora"), ("user_platform", "kick")],
-            vec![("user_id", ""), ("user_login", "   ")],
-            vec![("user", "Aurora")],
-        ] {
-            let origin = SpeechOrigin::from_args(&stack(&pairs), None);
+    mod platform_scoped_alias_key {
+        use super::*;
 
-            assert_eq!(origin.viewer, None, "{pairs:?}");
+        #[rstest]
+        #[case::twitch(&[("user_platform", "twitch")], "twitch:Alice")]
+        #[case::padded_platform(&[("user_platform", " kick ")], "kick:Alice")]
+        fn prefixes_triggering_platform(#[case] pairs: &[(&str, &str)], #[case] expected: &str) {
+            assert_eq!(platform_scoped_alias_key(&stack(pairs), "Alice"), expected);
+        }
+
+        #[rstest]
+        #[case::no_platform(&[])]
+        #[case::blank_platform(&[("user_platform", "   ")])]
+        fn keeps_name_without_triggering_platform(#[case] pairs: &[(&str, &str)]) {
+            assert_eq!(platform_scoped_alias_key(&stack(pairs), "Alice"), "Alice");
+        }
+
+        #[rstest]
+        #[case::other_platform(&[("user_platform", "twitch")], "youtube:Alice")]
+        #[case::no_platform(&[], "kick:Alice")]
+        fn keeps_already_scoped_name(#[case] pairs: &[(&str, &str)], #[case] name: &str) {
+            assert_eq!(platform_scoped_alias_key(&stack(pairs), name), name);
         }
     }
 
-    #[test]
-    fn alias_key_is_scoped_to_the_triggering_platform_unless_already_scoped() {
-        for (pairs, name, expected) in [
-            (vec![("user_platform", "twitch")], "Alice", "twitch:Alice"),
-            (vec![("user_platform", " kick ")], "Alice", "kick:Alice"),
-            (vec![], "Alice", "Alice"),
-            (vec![("user_platform", "   ")], "Alice", "Alice"),
-            (
-                vec![("user_platform", "twitch")],
-                "youtube:Alice",
-                "youtube:Alice",
-            ),
-            (vec![], "kick:Alice", "kick:Alice"),
-        ] {
-            let key = platform_scoped_alias_key(&stack(&pairs), name);
+    mod dispatch_outcome {
+        use super::*;
 
-            assert_eq!(key, expected, "{pairs:?} / {name:?}");
+        #[test]
+        fn passes_success_through() {
+            assert_eq!(
+                super::super::dispatch_outcome(&Ok(())),
+                SubActionOutcome::Success
+            );
         }
-    }
 
-    fn queue_stopped() -> MessageRef {
-        MessageRef::new(MessageCode::from_static("speak", "queue_stopped"))
-    }
+        #[test]
+        fn wraps_error_message_as_localizable_text() {
+            let queue_stopped = MessageRef::new(MessageCode::from_static("speak", "queue_stopped"));
 
-    #[test]
-    fn dispatch_outcome_wraps_the_error_message_as_localizable_text_and_passes_success_through() {
-        assert_eq!(
-            (
-                dispatch_outcome(&Ok(())),
-                dispatch_outcome::<()>(&Err(queue_stopped())),
-            ),
-            (
-                SubActionOutcome::Success,
-                SubActionOutcome::Failed(UserText::Message(queue_stopped())),
-            )
-        );
+            assert_eq!(
+                super::super::dispatch_outcome::<()>(&Err(queue_stopped.clone())),
+                SubActionOutcome::Failed(UserText::Message(queue_stopped))
+            );
+        }
     }
 }

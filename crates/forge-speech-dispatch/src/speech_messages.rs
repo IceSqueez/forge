@@ -34,7 +34,7 @@ mod tests {
     use forge_test_support::assert_localizes_exactly;
 
     #[test]
-    fn the_speech_catalog_localizes_exactly_its_constructors_with_their_variables() {
+    fn catalog_localizes_exactly_its_constructors_with_their_variables() {
         assert_localizes_exactly(
             &SPEECH_MESSAGES,
             &[voice_not_engine_voice("v"), voice_not_installed("v")],

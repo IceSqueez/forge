@@ -59,6 +59,11 @@ const NOTHING_TO_EDIT: MessageCode = MessageCode::from_static(INTEGRATION_ID, "n
 const FILE_NOT_UPLOADABLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "file_not_uploadable");
 
+const TEST_POSTED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "test_posted");
+const UNKNOWN_COLLECTION: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "unknown_collection");
+const UNKNOWN_TOGGLE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "unknown_toggle");
+
 const SECONDS_ARG: &str = "seconds";
 const MILLIS_ARG: &str = "millis";
 const SPAN_ARG: &str = "span";
@@ -134,6 +139,22 @@ pub const DISCORD_MESSAGES: MessageCatalog = MessageCatalog {
         FILE_PATH_PARENT,
         FILE_PATH_ESCAPES,
         FILES_FOLDER_UNAVAILABLE,
+        TEST_POSTED,
+        UNKNOWN_COLLECTION,
+        UNKNOWN_TOGGLE,
+        labels::BIND_CHANNEL,
+        labels::CHANNEL_BINDINGS,
+        labels::BINDINGS_EMPTY,
+        labels::DELETE_WEBHOOK_BODY,
+        labels::DELETE_WEBHOOK_TITLE,
+        labels::EDIT_BINDING,
+        labels::NAME,
+        labels::NAME_LOCKED,
+        labels::TEST_POST,
+        labels::TEST_POSTING,
+        labels::WEBHOOK_STORAGE_NOTE,
+        labels::WEBHOOK_URL,
+        labels::WEBHOOK_URL_HINT,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),
@@ -281,6 +302,18 @@ pub(crate) fn file_unreadable(path: &str, text: &str) -> MessageRef {
     MessageRef::new(FILE_UNREADABLE)
         .with_arg(PATH_ARG, VerbatimText::new(path))
         .with_detail(detail(text))
+}
+
+pub(crate) fn test_posted() -> MessageRef {
+    MessageRef::new(TEST_POSTED)
+}
+
+pub(crate) fn unknown_collection() -> MessageRef {
+    MessageRef::new(UNKNOWN_COLLECTION)
+}
+
+pub(crate) fn unknown_toggle() -> MessageRef {
+    MessageRef::new(UNKNOWN_TOGGLE)
 }
 
 #[cfg(test)]

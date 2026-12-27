@@ -37,10 +37,10 @@ impl DiscordClient {
             .collect();
         names.sort_unstable();
 
-        let mut snap = self.content_state().lock_recover();
-        snap.registry.replace(&names);
-        drop(snap);
-        self.status_signal().bump();
+        let changed = self.content_state().lock_recover().registry.replace(&names);
+        if changed {
+            self.status_signal().bump();
+        }
 
         Ok(names)
     }

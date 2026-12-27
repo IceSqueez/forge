@@ -17,3 +17,28 @@ pub(crate) const RECENT_POSTS: MessageCode =
 pub(crate) const TEST_WEBHOOK: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "label_test_webhook");
 pub(crate) const WEBHOOKS: MessageCode = MessageCode::from_static(INTEGRATION_ID, "label_webhooks");
+pub(crate) const BIND_CHANNEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_bind_channel");
+pub(crate) const CHANNEL_BINDINGS: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_channel_bindings");
+pub(crate) const BINDINGS_EMPTY: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_bindings_empty");
+pub(crate) const DELETE_WEBHOOK_BODY: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_delete_webhook_body");
+pub(crate) const DELETE_WEBHOOK_TITLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_delete_webhook_title");
+pub(crate) const EDIT_BINDING: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_edit_binding");
+pub(crate) const NAME: MessageCode = MessageCode::from_static(INTEGRATION_ID, "label_name");
+pub(crate) const NAME_LOCKED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_name_locked");
+pub(crate) const TEST_POST: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_test_post");
+pub(crate) const TEST_POSTING: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_test_posting");
+pub(crate) const WEBHOOK_STORAGE_NOTE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_webhook_storage_note");
+pub(crate) const WEBHOOK_URL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_webhook_url");
+pub(crate) const WEBHOOK_URL_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_webhook_url_hint");

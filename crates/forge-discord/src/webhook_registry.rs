@@ -27,8 +27,12 @@ impl WebhookRegistry {
         self.last_ok.get(name).copied()
     }
 
-    pub(crate) fn replace(&mut self, names: &[String]) {
+    pub(crate) fn replace(&mut self, names: &[String]) -> bool {
+        if self.names == names {
+            return false;
+        }
         self.names = names.to_vec();
+        true
     }
 
     pub(crate) fn insert(&mut self, name: &str) {

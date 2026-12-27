@@ -772,8 +772,11 @@ impl IntegrationFactory<BuiltinObject> for DiscordFactory {
 
     async fn start(&self) -> Result<RunningIntegration<BuiltinObject>, IntegrationStartError> {
         let client = Arc::clone(&self.client);
-        Ok(RunningIntegration::idle()
-            .with_object(BuiltinObject::of(client.clone()).with_option_source(client)))
+        Ok(RunningIntegration::idle().with_object(
+            BuiltinObject::of(client.clone())
+                .with_option_source(client.clone())
+                .with_collections(client),
+        ))
     }
 }
 

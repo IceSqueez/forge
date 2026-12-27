@@ -1,3 +1,4 @@
+pub(crate) mod collection_keys;
 pub(crate) mod config_keys;
 pub mod event_kinds;
 pub mod fields;

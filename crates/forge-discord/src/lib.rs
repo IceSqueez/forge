@@ -16,6 +16,7 @@ mod runners;
 mod sink;
 mod status;
 pub mod vocabulary;
+mod webhook_collection;
 mod webhook_registry;
 mod webhooks;
 

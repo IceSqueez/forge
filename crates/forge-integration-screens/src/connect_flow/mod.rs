@@ -1,5 +1,7 @@
 use forge_components::design_rems;
-use forge_integration_presence::{platform_color, platform_letter};
+use forge_integration_presence::{identity_of, sign_in_texts_of, tint_color};
+use forge_types::MessageRef;
+use forge_ui_base::resolve_message;
 use gpui::Rems;
 mod device_code;
 mod local_callback;
@@ -147,7 +149,7 @@ impl Render for ConnectFlow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
         let density = cx.density();
-        let accent = platform_color(self.platform, &palette);
+        let accent = sign_in_accent(self.platform, &palette);
         let (letter, desc) = connect_copy(self.platform);
         let hero = platform_hero(letter, accent, self.display_name.clone(), desc, &palette)
             .density(density);
@@ -167,21 +169,27 @@ impl Render for ConnectFlow {
     }
 }
 
+fn sign_in_accent(platform: PlatformId, palette: &ForgePalette) -> Rgba {
+    identity_of(&platform.integration_id()).map_or(palette.text_muted, |identity| {
+        tint_color(identity.accent, palette)
+    })
+}
+
 fn connect_copy(platform: PlatformId) -> (&'static str, String) {
-    let description = match platform {
-        PlatformId::Twitch => tr!("twitch_description"),
-        PlatformId::Kick => tr!("kick_description"),
-        PlatformId::YouTube => tr!("youtube_description"),
-    };
-    (platform_letter(platform), description)
+    let letter = identity_of(&platform.integration_id()).map_or("", |identity| identity.monogram);
+    let description = sign_in_texts_of(&platform.integration_id())
+        .map_or_else(String::new, |texts| declared_text(texts.description));
+    (letter, description)
 }
 
 fn credentials_missing(platform: PlatformId) -> String {
-    match platform {
-        PlatformId::Twitch => tr!("auth_error_credentials_missing_twitch"),
-        PlatformId::YouTube => tr!("auth_error_credentials_missing_youtube"),
-        PlatformId::Kick => tr!("auth_error_credentials_missing_kick"),
-    }
+    sign_in_texts_of(&platform.integration_id()).map_or_else(String::new, |texts| {
+        declared_text(texts.credentials_missing)
+    })
+}
+
+fn declared_text(code: forge_types::MessageCode) -> String {
+    resolve_message(&MessageRef::from(code)).primary
 }
 
 fn status_dot(color: Rgba) -> impl IntoElement {

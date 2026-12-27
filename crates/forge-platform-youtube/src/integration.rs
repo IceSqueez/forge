@@ -3,8 +3,8 @@ use std::time::Duration;
 use forge_platform_core::{
     BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
-    IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeSegment, NoticeSurface,
-    SignInRoute, SignInTexts, TileMark,
+    IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeKind, NoticeSegment,
+    NoticeSurface, SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
@@ -43,7 +43,8 @@ pub const YOUTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
         credentials_missing: SIGN_IN_CREDENTIALS_MISSING,
     }),
     notices: &[IntegrationNotice {
-        surfaces: &[NoticeSurface::SignIn],
+        kind: NoticeKind::Disclosure,
+        surfaces: &[NoticeSurface::Detail, NoticeSurface::SignIn],
         headline: None,
         summary: None,
         body: &[

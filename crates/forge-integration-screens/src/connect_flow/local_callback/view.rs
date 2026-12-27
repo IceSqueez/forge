@@ -1,6 +1,8 @@
 use super::*;
-use crate::youtube_consent::{PolicyLink, youtube_consent_line};
+use crate::notice_line::notice_line;
 use forge_components::design_rems;
+use forge_integration_presence::{notice_text, notices_of};
+use forge_platform_core::{IntegrationNotice, NoticeKind, NoticeSurface};
 use gpui::Rems;
 
 const ICON_INLINE: Rems = design_rems(13.0);
@@ -37,7 +39,7 @@ impl ConnectFlow {
         density: Density,
         cx: &App,
     ) -> AnyElement {
-        let accent = forge_integration_presence::platform_color(self.platform, palette);
+        let accent = super::super::sign_in_accent(self.platform, palette);
         let (indicator, label, color): (AnyElement, String, Rgba) = match self.phase() {
             LocalCallbackFlowPhase::Starting | LocalCallbackFlowPhase::Waiting => (
                 spinner(Icon::Loader2, SPINNER_SIZE, accent).into_any_element(),
@@ -77,12 +79,7 @@ impl ConnectFlow {
         density: Density,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let disclaimer = matches!(self.platform, PlatformId::Kick).then(|| {
-            self.connect_disclaimer(palette, density, cx)
-                .into_any_element()
-        });
-        let consent = matches!(self.platform, PlatformId::YouTube)
-            .then(|| self.youtube_consent(palette, density, cx));
+        let notices = self.sign_in_notices(palette, density, cx);
         let progress = matches!(
             self.phase(),
             LocalCallbackFlowPhase::Starting | LocalCallbackFlowPhase::Waiting
@@ -99,8 +96,7 @@ impl ConnectFlow {
             .flex()
             .flex_col()
             .child(self.oauth_explainer(palette, density, cx))
-            .children(disclaimer)
-            .children(consent)
+            .children(notices)
             .child(self.oauth_steps_card(accent, palette, density, cx))
             .children(progress)
             .children(done)
@@ -109,23 +105,46 @@ impl ConnectFlow {
             .into_any_element()
     }
 
-    fn youtube_consent(
+    fn sign_in_notices(
         &self,
         palette: &ForgePalette,
         density: Density,
         cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        notices_of(&self.platform.integration_id(), NoticeSurface::SignIn)
+            .iter()
+            .enumerate()
+            .map(|(index, notice)| match notice.kind {
+                NoticeKind::Warning => self
+                    .warning_notice(notice, palette, density, cx)
+                    .into_any_element(),
+                NoticeKind::Disclosure => {
+                    self.disclosure_notice(index, notice, palette, density, cx)
+                }
+            })
+            .collect()
+    }
+
+    fn disclosure_notice(
+        &self,
+        index: usize,
+        notice: &IntegrationNotice,
+        palette: &ForgePalette,
+        density: Density,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let on_open = cx.listener(|this, link: &PolicyLink, _, cx| {
-            this.open_url(link.url().to_owned(), cx);
+        let on_open = cx.listener(|this, url: &&'static str, _, cx| {
+            this.open_url((*url).to_owned(), cx);
         });
         div()
             .w_full()
             .mb(spacing(Spacing::Md, density))
-            .child(youtube_consent_line(
-                "oauth-youtube-consent",
+            .child(notice_line(
+                ("oauth-disclosure", index),
+                notice,
                 palette,
                 cx,
-                on_open,
+                move |url, window, cx| on_open(&url, window, cx),
             ))
             .into_any_element()
     }
@@ -658,33 +677,33 @@ impl ConnectFlow {
             .into_any_element()
     }
 
-    fn connect_disclaimer(
+    fn warning_notice(
         &self,
+        notice: &IntegrationNotice,
         palette: &ForgePalette,
         density: Density,
         cx: &App,
     ) -> impl IntoElement {
+        let headline = notice.headline.as_ref().map(|headline| {
+            div()
+                .font_family(cx.body_family())
+                .text_size(FONT_XS)
+                .text_color(palette.text_primary)
+                .child(resolve_message(&headline.clone().into()).primary)
+        });
         let text_col = div()
             .flex_1()
             .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap(spacing(Spacing::Xxs, density))
-            .child(
-                div()
-                    .font_family(cx.body_family())
-                    .text_size(FONT_XS)
-                    .text_color(palette.text_primary)
-                    .child(tr!("oauth_kick_hybrid_title")),
-            )
+            .children(headline)
             .child(
                 div()
                     .font_family(cx.body_family())
                     .text_size(FONT_XXS)
                     .text_color(palette.text_muted)
-                    .child(
-                        resolve_message(&forge_platform_kick::KICK_COMMUNITY_NOTE.into()).primary,
-                    ),
+                    .child(notice_text(notice)),
             );
         div()
             .w_full()

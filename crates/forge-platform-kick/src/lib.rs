@@ -60,4 +60,3 @@ pub use api::rewards::UpdateRewardParams;
 pub use auth::KICK_AUTHORIZE_ENDPOINT;
 pub use auth::LoopbackCode;
 pub use pusher::chatroom_lookup::KickChannelInfo;
-pub use vocabulary::messages::KICK_COMMUNITY_NOTE;

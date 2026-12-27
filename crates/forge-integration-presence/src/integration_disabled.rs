@@ -25,7 +25,7 @@ use gpui::{
 
 use crate::hub_card::card_status_badge;
 use crate::hub_card::hub_tile;
-use crate::integration_catalog::{detail_notice_of, look_of, notice_text};
+use crate::integration_catalog::{detail_warning_of, look_of, notice_text};
 use crate::integration_lifecycle::{CardStatus, IntegrationLifecycle};
 use crate::integration_references::load_references;
 use forge_components::grow_cell;
@@ -328,7 +328,7 @@ pub fn disclaimer_line(
     density: Density,
     cx: &App,
 ) -> Option<AnyElement> {
-    let notice = detail_notice_of(id)?;
+    let notice = detail_warning_of(id)?;
     Some(
         div()
             .flex()

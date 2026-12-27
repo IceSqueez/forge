@@ -83,7 +83,7 @@ pub use integration::{
     IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationIdentity,
     IntegrationTint, SignInRoute, SignInTexts, TileMark,
 };
-pub use integration_notice::{IntegrationNotice, NoticeSegment, NoticeSurface};
+pub use integration_notice::{IntegrationNotice, NoticeKind, NoticeSegment, NoticeSurface};
 pub use live_viewers::{LiveViewerSource, StreamOutputSignal, ViewerReport, ViewerReportStream};
 pub use option_source::{
     BuiltinOptionSource, OptionEntry, OptionHint, OptionListId, OptionListMetadata,

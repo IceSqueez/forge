@@ -165,7 +165,7 @@ impl IntegrationDetail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let header_card = self.header_card(palette, density, cx);
-        let policy_links = self.policy_links(palette, cx);
+        let disclosures = self.disclosure_lines(palette, cx);
         let reconnecting = matches!(
             self.shown.connection,
             ConnectionState::Connecting | ConnectionState::Reconnecting
@@ -208,7 +208,7 @@ impl IntegrationDetail {
             .children(state_banner)
             .children(limitation_banners)
             .child(header_card)
-            .children(policy_links)
+            .children(disclosures)
             .child(health)
             .child(content)
             .children(twitch_bot)

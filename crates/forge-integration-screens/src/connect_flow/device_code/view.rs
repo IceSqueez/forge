@@ -40,7 +40,7 @@ impl ConnectFlow {
         density: Density,
         cx: &App,
     ) -> AnyElement {
-        let accent = forge_integration_presence::platform_color(PlatformId::Twitch, palette);
+        let accent = super::super::sign_in_accent(self.platform, palette);
         let phase = self
             .device()
             .map_or(TwitchDevicePhase::Starting, |d| d.phase);

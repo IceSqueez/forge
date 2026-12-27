@@ -1,17 +1,16 @@
 use super::IntegrationDetail;
 use crate::health_text::connection_label;
 use crate::integration_quick_actions::outline_icon_button;
-use crate::youtube_consent::{PolicyLink, youtube_consent_line};
+use crate::notice_line::notice_line;
 use forge_components::design_rems;
 use forge_components::{
     ActivePresentation, Density, FONT_XS, ForgePalette, Icon, Radius, Spacing, badge,
     platform_hero, radius, scaled, spacing, status_dot, tr,
 };
 use forge_events::ConnectionState;
-use forge_integration_presence::chat_platform_of;
-use forge_integration_presence::{identity_of, tint_color};
-use forge_platform_core::{HeaderAction, HeroBadge, HeroBadgeTone};
-use forge_types::{IntegrationId, PlatformId};
+use forge_integration_presence::{identity_of, notices_of, tint_color};
+use forge_platform_core::{HeaderAction, HeroBadge, HeroBadgeTone, NoticeKind, NoticeSurface};
+use forge_types::IntegrationId;
 use forge_ui_base::ErrorSink;
 use forge_ui_base::user_text_string;
 use gpui::Rems;
@@ -192,27 +191,35 @@ impl IntegrationDetail {
             .into_any_element()
     }
 
-    pub(super) fn policy_links(
+    pub(super) fn disclosure_lines(
         &self,
         palette: &ForgePalette,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if chat_platform_of(self.ports.status.id()) != Some(PlatformId::YouTube) {
-            return None;
-        }
-        let on_open = cx.listener(|this, link: &PolicyLink, _, cx| {
-            forge_ui_base::open_external(
-                &this.services.rt_handle,
-                link.url(),
-                ErrorSink::Toast,
-                tr!("integration_open_url_failed"),
-                cx,
-            );
-        });
-        Some(
-            youtube_consent_line("integration-youtube-consent", palette, cx, on_open)
-                .into_any_element(),
-        )
+    ) -> Vec<AnyElement> {
+        notices_of(self.ports.status.id(), NoticeSurface::Detail)
+            .iter()
+            .filter(|notice| notice.kind == NoticeKind::Disclosure)
+            .enumerate()
+            .map(|(index, notice)| {
+                let on_open = cx.listener(|this, url: &&'static str, _, cx| {
+                    forge_ui_base::open_external(
+                        &this.services.rt_handle,
+                        *url,
+                        ErrorSink::Toast,
+                        tr!("integration_open_url_failed"),
+                        cx,
+                    );
+                });
+                notice_line(
+                    ("integration-disclosure", index),
+                    notice,
+                    palette,
+                    cx,
+                    move |url, window, cx| on_open(&url, window, cx),
+                )
+                .into_any_element()
+            })
+            .collect()
     }
 
     fn action_button(

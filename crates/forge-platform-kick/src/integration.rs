@@ -3,8 +3,8 @@ use std::time::Duration;
 use forge_platform_core::{
     BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
-    IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeSegment, NoticeSurface,
-    SignInRoute, SignInTexts, TileMark,
+    IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeKind, NoticeSegment,
+    NoticeSurface, SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
@@ -43,12 +43,14 @@ pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     }),
     notices: &[
         IntegrationNotice {
+            kind: NoticeKind::Warning,
             surfaces: &[NoticeSurface::Detail],
             headline: None,
             summary: Some(UNOFFICIAL_CHAT_NOTICE_SUMMARY),
             body: &[NoticeSegment::Text(UNOFFICIAL_CHAT_NOTICE)],
         },
         IntegrationNotice {
+            kind: NoticeKind::Warning,
             surfaces: &[NoticeSurface::SignIn],
             headline: Some(HYBRID_TRANSPORT_HEADLINE),
             summary: None,

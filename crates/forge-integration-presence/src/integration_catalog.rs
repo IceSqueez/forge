@@ -3,7 +3,7 @@ use forge_components::{ForgePalette, Icon, tr};
 use forge_host::{declaration_of, declarations};
 use forge_platform_core::{
     CatalogLabel, ConnectionStripMark, IntegrationCategory, IntegrationIdentity, IntegrationNotice,
-    IntegrationTint, NoticeSurface, TileMark,
+    IntegrationTint, NoticeKind, NoticeSurface, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, MessageCode, MessageRef, PlatformId};
 use forge_ui_base::resolve_message;
@@ -131,11 +131,20 @@ pub fn look_of(id: &IntegrationId, palette: &ForgePalette) -> IntegrationLook {
     }
 }
 
-pub fn detail_notice_of(id: &IntegrationId) -> Option<IntegrationNotice> {
-    declaration_of(id)?
-        .notices_on(NoticeSurface::Detail)
-        .next()
-        .cloned()
+pub fn detail_warning_of(id: &IntegrationId) -> Option<IntegrationNotice> {
+    notices_of(id, NoticeSurface::Detail)
+        .into_iter()
+        .find(|notice| notice.kind == NoticeKind::Warning)
+}
+
+pub fn notices_of(id: &IntegrationId, surface: NoticeSurface) -> Vec<IntegrationNotice> {
+    declaration_of(id).map_or_else(Vec::new, |declaration| {
+        declaration.notices_on(surface).cloned().collect()
+    })
+}
+
+pub fn sign_in_texts_of(id: &IntegrationId) -> Option<SignInTexts> {
+    declaration_of(id)?.sign_in_texts
 }
 
 pub fn notice_text(notice: &IntegrationNotice) -> String {

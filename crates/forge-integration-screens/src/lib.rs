@@ -20,6 +20,7 @@ mod integration_quick_action_modal;
 mod integration_quick_actions;
 mod integrations_hub;
 mod locale_fragment;
+mod notice_line;
 mod obs_connect;
 mod obs_credentials_form;
 mod obs_settings_modal;
@@ -32,7 +33,6 @@ mod twitch_bot_section;
 mod vtube_connect;
 mod vtube_connect_form;
 mod vtube_disconnect;
-mod youtube_consent;
 
 pub use detail_route::{DetailRoute, is_detail_of};
 pub use discord_screen::DiscordScreenView;

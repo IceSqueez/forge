@@ -6,6 +6,12 @@ pub enum NoticeSurface {
     SignIn,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    Warning,
+    Disclosure,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoticeSegment {
     Text(MessageCode),
@@ -26,6 +32,7 @@ impl NoticeSegment {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegrationNotice {
+    pub kind: NoticeKind,
     pub surfaces: &'static [NoticeSurface],
     pub headline: Option<MessageCode>,
     pub summary: Option<MessageCode>,

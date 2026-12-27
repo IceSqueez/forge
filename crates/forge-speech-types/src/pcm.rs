@@ -60,100 +60,118 @@ impl PcmBuffer {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
-
-    #[test]
-    fn from_s16le_decodes_little_endian_pairs_in_order_and_drops_a_trailing_odd_byte() {
-        let cases: [(&[u8], &[i16]); 4] = [
-            (&[], &[]),
-            (&[0x7f], &[]),
-            (&[0x34, 0x12, 0xff, 0xff], &[0x1234, -1]),
-            (&[0x00, 0x80, 0xff, 0x7f, 0x7f], &[i16::MIN, i16::MAX]),
-        ];
-        for (bytes, samples) in cases {
-            let buffer = PcmBuffer::from_s16le(bytes, 24_000, 2);
-            assert_eq!(buffer.samples, samples, "{bytes:?}");
-            assert_eq!(buffer.sample_rate, 24_000);
-            assert_eq!(buffer.channels, 2);
-        }
-    }
-
-    #[test]
-    fn frame_count_divides_interleaved_samples_by_channel_count() {
-        for (channels, expected) in [(2u16, 50usize), (1, 100), (0, 0)] {
-            let buf = PcmBuffer::new(vec![0; 100], 44_100, channels);
-            assert_eq!(buf.frame_count(), expected, "channels={channels}");
-        }
-    }
-
-    #[test]
-    fn duration_ms_counts_frames_at_the_sample_rate_and_is_zero_without_a_rate() {
-        for (samples, sample_rate, channels, expected) in [
-            (88_200, 44_100_u32, 2_u16, 1_000_u64),
-            (44_100, 44_100, 1, 1_000),
-            (100, 0, 2, 0),
-            (100, 44_100, 0, 0),
-        ] {
-            let buf = PcmBuffer::new(vec![0; samples], sample_rate, channels);
-            assert_eq!(buf.duration_ms(), expected, "{samples} at {sample_rate}");
-        }
-    }
-
-    #[test]
-    fn apply_gain_saturates_at_the_i16_range_instead_of_wrapping() {
-        let mut buf = PcmBuffer::new(vec![20_000, -20_000, 100], 8_000, 1);
-        buf.apply_gain(2.0);
-        assert_eq!(buf.samples, vec![i16::MAX, i16::MIN, 200]);
-    }
 
     fn ramp(len: usize, sample_rate: u32, channels: u16) -> PcmBuffer {
         PcmBuffer::new((0..len).map(|i| i as i16).collect(), sample_rate, channels)
     }
 
-    #[test]
-    fn truncate_to_secs_cuts_at_the_cap_counting_every_interleaved_channel() {
-        for (channels, initial, cap, expected) in [
-            (1u16, 16_000usize, 1u32, 8_000usize),
-            (1, 16_000, 2, 16_000),
-            (1, 16_000, 3, 16_000),
-            (1, 16_000, u32::MAX, 16_000),
-            (2, 32_000, 1, 16_000),
-            (2, 32_000, 2, 32_000),
-            (2, 32_000, 3, 32_000),
-            (2, 32_000, u32::MAX, 32_000),
-        ] {
-            let mut buf = ramp(initial, 8_000, channels);
-            buf.truncate_to_secs(cap);
+    mod from_s16le {
+        use super::*;
+
+        #[rstest]
+        #[case::empty(&[], &[])]
+        #[case::ordered_pairs(&[0x34, 0x12, 0xff, 0xff], &[0x1234, -1])]
+        #[case::range_extremes(&[0x00, 0x80, 0xff, 0x7f], &[i16::MIN, i16::MAX])]
+        fn decodes_little_endian_pairs(#[case] bytes: &[u8], #[case] samples: &[i16]) {
             assert_eq!(
-                buf.samples.len(),
-                expected,
-                "cap {cap}s on a 2 s {channels}-channel buffer"
+                PcmBuffer::from_s16le(bytes, 24_000, 2),
+                PcmBuffer::new(samples.to_vec(), 24_000, 2)
             );
+        }
+
+        #[rstest]
+        #[case::lone_byte(&[0x7f], &[])]
+        #[case::after_pairs(&[0x00, 0x80, 0xff, 0x7f, 0x7f], &[i16::MIN, i16::MAX])]
+        fn drops_trailing_odd_byte(#[case] bytes: &[u8], #[case] samples: &[i16]) {
+            assert_eq!(PcmBuffer::from_s16le(bytes, 24_000, 1).samples, samples);
+        }
+    }
+
+    #[rstest]
+    #[case::stereo(2, 50)]
+    #[case::mono(1, 100)]
+    #[case::no_channels(0, 0)]
+    fn frame_count_divides_interleaved_samples_by_channel_count(
+        #[case] channels: u16,
+        #[case] expected: usize,
+    ) {
+        assert_eq!(
+            PcmBuffer::new(vec![0; 100], 44_100, channels).frame_count(),
+            expected
+        );
+    }
+
+    mod duration_ms {
+        use super::*;
+
+        #[rstest]
+        #[case::stereo(88_200, 2)]
+        #[case::mono(44_100, 1)]
+        fn counts_frames_at_sample_rate(#[case] samples: usize, #[case] channels: u16) {
             assert_eq!(
-                buf.samples.last(),
-                Some(&((expected - 1) as i16)),
-                "cap {cap}s on {channels} channels must keep the head of the clip, not its tail"
+                PcmBuffer::new(vec![0; samples], 44_100, channels).duration_ms(),
+                1_000
+            );
+        }
+
+        #[rstest]
+        #[case::no_rate(0, 2)]
+        #[case::no_channels(44_100, 0)]
+        fn is_zero_without_frame_geometry(#[case] sample_rate: u32, #[case] channels: u16) {
+            assert_eq!(
+                PcmBuffer::new(vec![0; 100], sample_rate, channels).duration_ms(),
+                0
             );
         }
     }
 
     #[test]
-    fn truncate_to_secs_zero_leaves_the_buffer_intact() {
-        let mut buf = ramp(16_000, 8_000, 1);
-        buf.truncate_to_secs(0);
-        assert_eq!(buf.samples.len(), 16_000);
+    fn apply_gain_saturates_at_i16_range_instead_of_wrapping() {
+        let mut buf = PcmBuffer::new(vec![20_000, -20_000, 100], 8_000, 1);
+        buf.apply_gain(2.0);
+        assert_eq!(buf.samples, vec![i16::MAX, i16::MIN, 200]);
     }
 
-    #[test]
-    fn truncate_to_secs_without_a_usable_rate_or_channel_count_is_a_noop() {
-        for (sample_rate, channels) in [(0u32, 2u16), (8_000, 0)] {
+    mod truncate_to_secs {
+        use super::*;
+
+        #[rstest]
+        #[case::mono_under_length(1, 16_000, 1, 8_000)]
+        #[case::mono_at_length(1, 16_000, 2, 16_000)]
+        #[case::mono_over_length(1, 16_000, 3, 16_000)]
+        #[case::mono_max_cap(1, 16_000, u32::MAX, 16_000)]
+        #[case::stereo_under_length(2, 32_000, 1, 16_000)]
+        #[case::stereo_at_length(2, 32_000, 2, 32_000)]
+        #[case::stereo_over_length(2, 32_000, 3, 32_000)]
+        #[case::stereo_max_cap(2, 32_000, u32::MAX, 32_000)]
+        fn keeps_head_up_to_cap_counting_every_channel(
+            #[case] channels: u16,
+            #[case] initial: usize,
+            #[case] cap: u32,
+            #[case] expected: usize,
+        ) {
+            let mut buf = ramp(initial, 8_000, channels);
+            buf.truncate_to_secs(cap);
+            assert_eq!(buf.samples, ramp(expected, 8_000, channels).samples);
+        }
+
+        #[test]
+        fn zero_cap_leaves_buffer_intact() {
+            let mut buf = ramp(16_000, 8_000, 1);
+            buf.truncate_to_secs(0);
+            assert_eq!(buf.samples.len(), 16_000);
+        }
+
+        #[rstest]
+        #[case::no_rate(0, 2)]
+        #[case::no_channels(8_000, 0)]
+        fn is_noop_without_frame_geometry(#[case] sample_rate: u32, #[case] channels: u16) {
             let mut buf = ramp(500, sample_rate, channels);
             buf.truncate_to_secs(1);
-            assert_eq!(
-                buf.samples.len(),
-                500,
-                "rate={sample_rate} channels={channels} carries no frame size to cut on"
-            );
+            assert_eq!(buf.samples.len(), 500);
         }
     }
 }

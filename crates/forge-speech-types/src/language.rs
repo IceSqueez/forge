@@ -34,34 +34,43 @@ impl fmt::Debug for LanguageCode {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn from_locale_keeps_the_primary_subtag_lowercased_across_every_shape_engines_emit() {
-        for (locale, expected) in [
-            ("uk-UA", "uk"),
-            ("en_US", "en"),
-            ("en-gb", "en"),
-            ("zh-Hans-CN", "zh"),
-            ("EN", "en"),
-            ("Ru", "ru"),
-            ("ja", "ja"),
-        ] {
-            let parsed = LanguageCode::from_locale(locale)
-                .unwrap_or_else(|| panic!("{locale} must yield a language code"));
-            assert_eq!(parsed.to_string(), expected, "locale {locale}");
-        }
-    }
+    mod from_locale {
+        use super::*;
 
-    #[test]
-    fn from_locale_rejects_anything_without_a_two_letter_primary_subtag() {
-        for locale in [
-            "", "und", "0409", "fil-PH", "eng", "e", "e1", "1e", "-", "_US", " en", "en ",
-        ] {
-            assert!(
-                LanguageCode::from_locale(locale).is_none(),
-                "locale {locale:?} must not resolve to a language"
+        #[rstest]
+        #[case::hyphen_region("uk-UA", "uk")]
+        #[case::underscore_region("en_US", "en")]
+        #[case::lowercase_region("en-gb", "en")]
+        #[case::script_and_region("zh-Hans-CN", "zh")]
+        #[case::uppercase_bare("EN", "en")]
+        #[case::mixed_case_bare("Ru", "ru")]
+        #[case::bare("ja", "ja")]
+        fn keeps_primary_subtag_lowercased(#[case] locale: &str, #[case] expected: &str) {
+            assert_eq!(
+                LanguageCode::from_locale(locale).map(|code| code.to_string()),
+                Some(expected.to_owned())
             );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::undetermined("und")]
+        #[case::numeric_lcid("0409")]
+        #[case::three_letter_with_region("fil-PH")]
+        #[case::three_letter("eng")]
+        #[case::one_letter("e")]
+        #[case::letter_then_digit("e1")]
+        #[case::digit_then_letter("1e")]
+        #[case::lone_separator("-")]
+        #[case::region_only("_US")]
+        #[case::leading_space(" en")]
+        #[case::trailing_space("en ")]
+        fn rejects_locale_without_two_letter_primary_subtag(#[case] locale: &str) {
+            assert!(LanguageCode::from_locale(locale).is_none());
         }
     }
 }

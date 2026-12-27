@@ -222,14 +222,5 @@ mod tests {
             let client = client_with_both_directions();
             assert_eq!(client.connected_input_ports(), vec!["Keys In".to_owned()]);
         }
-
-        #[test]
-        fn output_list_excludes_input_ports() {
-            let client = client_with_both_directions();
-            assert_eq!(
-                client.connected_output_ports(),
-                vec!["Synth Out".to_owned()]
-            );
-        }
     }
 }

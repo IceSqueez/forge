@@ -273,6 +273,25 @@ mod tests {
         }
     }
 
+    mod config_fields {
+        use super::*;
+
+        #[test]
+        fn interval_keeps_minute_base_with_one_through_one_day_bounds() {
+            let bounds = TimerTickDescriptor
+                .config_fields()
+                .into_iter()
+                .find_map(|field| match field {
+                    FormField::Duration { key, bounds, .. } if key == INTERVAL_MINUTES_KEY => {
+                        Some(bounds)
+                    }
+                    _ => None,
+                });
+
+            assert_eq!(bounds, Some(DurationBounds::in_minutes(1, 1_440)));
+        }
+    }
+
     mod synthesis {
         use super::*;
 

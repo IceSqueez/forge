@@ -40,16 +40,36 @@ fn port_publishing_to(
     )
 }
 
-#[tokio::test]
-async fn failed_write_returns_storage_error() {
-    let port = port_over(seeded(&prior_state()));
+mod failed_write {
+    use super::*;
 
-    let refused = port.increment("ghost", 1, EventId::new()).await;
+    #[tokio::test]
+    async fn returns_storage_error() {
+        let port = port_over(seeded(&prior_state()));
 
-    assert!(
-        matches!(refused, Err(ScriptError::Storage(_))),
-        "{refused:?}"
-    );
+        let refused = port.increment("ghost", 1, EventId::new()).await;
+
+        assert!(
+            matches!(refused, Err(ScriptError::Storage(_))),
+            "{refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn publishes_nothing() {
+        let globals = seeded(&prior_state());
+        let publisher = Arc::new(CapturingPublisher::default());
+        let port = port_publishing_to(&globals, &publisher);
+
+        let refused = port.increment("ghost", 1, EventId::new()).await;
+
+        assert_eq!(
+            (refused.is_err(), publisher.events().len()),
+            (true, 0),
+            "{:?}",
+            publisher.events()
+        );
+    }
 }
 
 mod replaced_value {

@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::under_a_minute(59)]
+    #[case::under_one_minute(59)]
     #[case::not_whole_minutes(90)]
     fn interval_label_counts_seconds_when_not_whole_minutes(#[case] secs: i64) {
         install_language(forge_storage::Language::En);

@@ -510,30 +510,34 @@ mod tests {
         }
     }
 
-    #[test]
-    fn actions_of_one_group_fold_into_one_section_in_first_seen_order_with_ungrouped_last() {
-        let actions = [
-            action(None),
-            action(Some(group("Polls"))),
-            action(Some(group("Chat"))),
-            action(Some(group("Polls"))),
-            action(None),
-            action(Some(group("Chat"))),
-        ];
-        let matches: Vec<(usize, &QuickAction)> = actions.iter().enumerate().collect();
+    mod group_order {
+        use super::*;
 
-        assert_eq!(
-            group_order(&matches),
-            vec![Some(&group("Polls")), Some(&group("Chat")), None]
-        );
-    }
+        #[test]
+        fn folds_group_into_one_section_in_first_seen_order_with_ungrouped_last() {
+            let actions = [
+                action(None),
+                action(Some(group("Polls"))),
+                action(Some(group("Chat"))),
+                action(Some(group("Polls"))),
+                action(None),
+                action(Some(group("Chat"))),
+            ];
+            let matches: Vec<(usize, &QuickAction)> = actions.iter().enumerate().collect();
 
-    #[test]
-    fn a_list_without_groups_has_a_single_ungrouped_section() {
-        let actions = [action(None), action(None)];
-        let matches: Vec<(usize, &QuickAction)> = actions.iter().enumerate().collect();
+            assert_eq!(
+                group_order(&matches),
+                vec![Some(&group("Polls")), Some(&group("Chat")), None]
+            );
+        }
 
-        assert_eq!(group_order(&matches), vec![None]);
+        #[test]
+        fn ungrouped_list_has_single_ungrouped_section() {
+            let actions = [action(None), action(None)];
+            let matches: Vec<(usize, &QuickAction)> = actions.iter().enumerate().collect();
+
+            assert_eq!(group_order(&matches), vec![None]);
+        }
     }
 
     mod collection_manager_events {

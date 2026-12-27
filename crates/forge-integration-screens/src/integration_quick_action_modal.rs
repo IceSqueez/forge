@@ -690,8 +690,9 @@ mod tests {
 
     use super::*;
     use crate::quick_action_controls::OpenChoice;
-    use crate::test_support::runtime;
+    use crate::test_support::{in_test_app, runtime};
     use crate::test_support::{install_language, message_in};
+    use rstest::rstest;
 
     type Resolved = CollectionOutcome<Vec<OptionEntry>>;
     type ResolveCall = (String, BTreeMap<String, QuickActionFieldValue>);
@@ -1042,634 +1043,12 @@ mod tests {
         OptionEntry::new(value, value)
     }
 
+    const ONE_CURRENT: &[(&str, bool)] = &[("Main", false), ("BRB", true), ("Ending", false)];
+    const NO_CURRENT: &[(&str, bool)] = &[("Main", false), ("BRB", false)];
+    const TWO_CURRENT: &[(&str, bool)] = &[("Main", true), ("BRB", true)];
+
     fn values_of(selected: Option<SharedString>) -> Option<String> {
         selected.map(|value| value.to_string())
-    }
-
-    #[test]
-    fn preselect_prefers_a_kept_selection_then_the_single_current_entry_then_a_listed_default() {
-        let one_current = vec![entry("Main"), entry("BRB").as_current(), entry("Ending")];
-        let no_current = vec![entry("Main"), entry("BRB")];
-        let two_current = vec![entry("Main").as_current(), entry("BRB").as_current()];
-        for (entries, previous, default, expected) in [
-            (&one_current, Some("Ending"), Some("Main"), Some("Ending")),
-            (&one_current, Some("Gone"), Some("Main"), Some("BRB")),
-            (&one_current, None, None, Some("BRB")),
-            (&no_current, Some("Gone"), Some("Main"), Some("Main")),
-            (&no_current, None, Some("Gone"), None),
-            (&no_current, None, None, None),
-            (&two_current, None, None, None),
-            (&two_current, None, Some("Main"), Some("Main")),
-            (&Vec::new(), Some("Main"), Some("Main"), None),
-        ] {
-            let previous = previous.map(SharedString::from);
-            let default = default.map(SharedString::from);
-
-            assert_eq!(
-                values_of(option_preselect(
-                    entries,
-                    previous.as_ref(),
-                    default.as_ref()
-                )),
-                expected.map(str::to_owned),
-                "previous {previous:?} default {default:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn an_option_entry_keeps_its_label_verbatim_and_translates_only_its_hint() {
-        install_language(Language::Uk);
-        let entry = OptionEntry::new("scene-1", "option_hint_live")
-            .with_hint(OptionHint::new("option_hint_current_scene").arg("scene", "Main"));
-
-        let item = option_item(&entry);
-
-        assert_eq!(
-            (
-                item.id.to_string(),
-                item.label.to_string(),
-                item.sublabel
-                    .map(|hint| hint.replace(crate::test_support::FORMAT_ISOLATES, "")),
-            ),
-            (
-                "scene-1".to_owned(),
-                "option_hint_live".to_owned(),
-                Some("Зараз: Main (В ЕФІРІ)".to_owned()),
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn run_stays_disabled_while_the_list_loads_and_enables_once_a_preselected_list_arrives(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::new(vec![list("scenes")], true);
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![option_field("scene", "scenes", Some("Main"))],
-        );
-        let while_loading = harness.can_run(cx);
-
-        fake.release(0, Ok(vec![entry("Main"), entry("BRB")]));
-        harness.settle(cx);
-
-        assert_eq!((while_loading, harness.can_run(cx)), (false, true));
-    }
-
-    #[gpui::test]
-    fn run_stays_disabled_when_the_ready_list_has_nothing_to_preselect(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::answering(
-            vec![list("scenes")],
-            vec![("scenes", Ok(vec![entry("Main"), entry("BRB")]))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(fake),
-            vec![option_field("scene", "scenes", Some("Gone"))],
-        );
-
-        assert_eq!(
-            (harness.seen(cx, 0), harness.can_run(cx)),
-            (
-                Seen::Ready(vec!["Main".to_owned(), "BRB".to_owned()]),
-                false
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn an_empty_list_with_no_parent_reads_as_empty_and_blocks_run(cx: &mut TestAppContext) {
-        let fake =
-            FakeOptionSource::answering(vec![list("polls")], vec![("polls", Ok(Vec::new()))]);
-        let harness = Harness::open(cx, Some(fake), vec![option_field("poll", "polls", None)]);
-
-        assert_eq!(
-            (
-                harness.seen(cx, 0),
-                harness.awaits_parent(cx, 0),
-                harness.can_run(cx)
-            ),
-            (Seen::Ready(Vec::new()), false, false)
-        );
-    }
-
-    #[gpui::test]
-    fn a_dependent_list_awaits_its_unset_parent_and_blocks_run(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::answering(
-            vec![list("rewards"), list("redemptions").depending_on("reward")],
-            vec![("rewards", Ok(vec![entry("Hydrate"), entry("Stretch")]))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(fake),
-            vec![
-                option_field("reward", "rewards", None),
-                option_field("redemption", "redemptions", None),
-            ],
-        );
-
-        assert_eq!(
-            (
-                harness.seen(cx, 1),
-                harness.awaits_parent(cx, 1),
-                harness.can_run(cx)
-            ),
-            (Seen::Ready(Vec::new()), true, false)
-        );
-    }
-
-    #[gpui::test]
-    fn choosing_the_parent_turns_an_awaiting_list_into_an_empty_one_that_still_blocks_run(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::answering(
-            vec![list("rewards"), list("redemptions").depending_on("reward")],
-            vec![("rewards", Ok(vec![entry("Hydrate"), entry("Stretch")]))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(fake),
-            vec![
-                option_field("reward", "rewards", None),
-                option_field("redemption", "redemptions", None),
-            ],
-        );
-
-        harness.pick(cx, 0, "Hydrate");
-
-        assert_eq!(
-            (
-                harness.seen(cx, 1),
-                harness.awaits_parent(cx, 1),
-                harness.can_run(cx)
-            ),
-            (Seen::Ready(Vec::new()), false, false)
-        );
-    }
-
-    #[gpui::test]
-    fn only_a_choice_parent_can_hold_a_list_back_not_a_blank_text_field(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::answering(
-            vec![list("sources").depending_on("filter")],
-            vec![("sources", Ok(Vec::new()))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(fake),
-            vec![
-                text_field("filter"),
-                option_field("source", "sources", None),
-            ],
-        );
-
-        assert!(!harness.awaits_parent(cx, 1));
-    }
-
-    #[gpui::test]
-    fn a_list_that_empties_under_an_open_picker_closes_the_picker(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::answering(
-            vec![list("redemptions")],
-            vec![("redemptions", Ok(vec![entry("Nova"), entry("Mira")]))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![option_field("redemption", "redemptions", None)],
-        );
-        harness.modal.update(cx, |modal, cx| {
-            let labels = PickerLabels {
-                placeholder: "".into(),
-                empty: "".into(),
-            };
-            let picker = cx.new(|cx| Picker::new(labels, Vec::new(), cx));
-            let sub = cx.subscribe(&picker, |_, _, _: &PickerEvent, _| {});
-            modal.controls.open_choice = Some(OpenChoice {
-                index: 0,
-                picker,
-                _sub: sub,
-            });
-        });
-        fake.answer("redemptions", Ok(Vec::new()));
-
-        fake.signal.bump();
-        harness.settle(cx);
-
-        assert!(
-            harness
-                .modal
-                .read_with(cx, |modal, _| modal.controls.open_choice.is_none())
-        );
-    }
-
-    #[gpui::test]
-    fn run_is_disabled_while_a_dependent_list_reloads_even_though_its_selection_is_kept(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::new(
-            vec![list("scenes"), list("sources").depending_on("scene")],
-            true,
-        );
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                option_field("scene", "scenes", None),
-                option_field("source", "sources", None),
-            ],
-        );
-        fake.release_latest("scenes", Ok(vec![entry("Main").as_current(), entry("BRB")]));
-        harness.settle(cx);
-        fake.release_latest("sources", Ok(vec![entry("Camera").as_current()]));
-        harness.settle(cx);
-        let before_change = harness.can_run(cx);
-
-        harness.pick(cx, 0, "BRB");
-
-        assert_eq!(
-            (
-                before_change,
-                harness.seen(cx, 1),
-                harness.selected(cx, 1),
-                harness.can_run(cx)
-            ),
-            (true, Seen::Loading, Some("Camera".to_owned()), false)
-        );
-    }
-
-    #[gpui::test]
-    fn a_list_the_source_does_not_declare_renders_unavailable_without_resolving(
-        cx: &mut TestAppContext,
-    ) {
-        for source in [
-            Some(FakeOptionSource::new(vec![list("scenes")], false)),
-            None,
-        ] {
-            let harness = Harness::open(
-                cx,
-                source.clone(),
-                vec![option_field("source", "sources", None)],
-            );
-
-            assert_eq!(
-                harness.seen(cx, 0),
-                Seen::Failed(message_in(Language::Uk, "integration_qa_field_unavailable"))
-            );
-            assert!(source.is_none_or(|fake| fake.take_calls().is_empty()));
-        }
-    }
-
-    #[gpui::test]
-    fn a_failed_resolve_shows_the_forge_failure_text_and_blocks_run(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::answering(
-            vec![list("scenes")],
-            vec![("scenes", Err(CollectionFailure::RateLimited))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(fake),
-            vec![option_field("scene", "scenes", Some("Main"))],
-        );
-
-        assert_eq!(
-            (harness.seen(cx, 0), harness.can_run(cx)),
-            (
-                Seen::Failed(message_in(
-                    Language::Uk,
-                    "integration_qa_options_rate_limited"
-                )),
-                false
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn a_late_result_from_a_superseded_resolve_is_dropped(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::new(vec![list("scenes")], true);
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![option_field("scene", "scenes", None)],
-        );
-        harness.retry(cx, 0);
-
-        fake.release(1, Ok(vec![entry("Fresh")]));
-        harness.settle(cx);
-        fake.release(0, Ok(vec![entry("Stale")]));
-        harness.settle(cx);
-
-        assert_eq!(harness.seen(cx, 0), Seen::Ready(vec!["Fresh".to_owned()]));
-    }
-
-    #[gpui::test]
-    fn changing_a_dependency_re_resolves_only_the_dependent_list_with_the_new_value(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::answering(
-            vec![
-                list("scenes"),
-                list("sources").depending_on("scene"),
-                list("devices"),
-            ],
-            vec![
-                ("scenes", Ok(vec![entry("Main").as_current(), entry("BRB")])),
-                ("sources", Ok(vec![entry("Camera")])),
-                ("devices", Ok(vec![entry("Mic")])),
-            ],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                option_field("scene", "scenes", None),
-                option_field("source", "sources", None),
-                option_field("device", "devices", None),
-            ],
-        );
-        fake.take_calls();
-
-        harness.pick(cx, 0, "BRB");
-
-        assert_eq!(
-            fake.take_calls(),
-            vec![(
-                "sources".to_owned(),
-                BTreeMap::from([(
-                    "scene".to_owned(),
-                    QuickActionFieldValue::Text("BRB".to_owned())
-                )]),
-            )]
-        );
-    }
-
-    #[gpui::test]
-    fn picking_the_already_selected_value_does_not_re_resolve_dependents(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::answering(
-            vec![list("scenes"), list("sources").depending_on("scene")],
-            vec![("scenes", Ok(vec![entry("Main").as_current()]))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                option_field("scene", "scenes", None),
-                option_field("source", "sources", None),
-            ],
-        );
-        fake.take_calls();
-
-        harness.pick(cx, 0, "Main");
-
-        assert!(fake.take_calls().is_empty());
-    }
-
-    #[gpui::test]
-    fn a_keystroke_burst_in_a_text_dependency_re_resolves_once_with_the_final_text_after_the_quiet_period(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::new(vec![list("channels").depending_on("query")], false);
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                text_field("query"),
-                option_field("channel", "channels", None),
-            ],
-        );
-        fake.take_calls();
-        let gap = TEXT_DEPENDENCY_DEBOUNCE / 2;
-        let just_short = TEXT_DEPENDENCY_DEBOUNCE - Duration::from_millis(1);
-
-        for key in ["a", "b", "c"] {
-            harness.type_text(cx, 0, key);
-            harness.wait(cx, gap);
-        }
-        harness.wait(cx, just_short - gap);
-        let inside_the_window = fake.take_calls();
-        harness.wait(cx, Duration::from_millis(1));
-        let after_the_window = fake.take_calls();
-        harness.wait(cx, TEXT_DEPENDENCY_DEBOUNCE * 4);
-
-        assert_eq!(
-            (inside_the_window, after_the_window, fake.take_calls()),
-            (
-                Vec::new(),
-                vec![text_call("channels", "query", "abc")],
-                Vec::new()
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn run_is_disabled_from_a_text_dependency_edit_until_the_re_resolved_list_lands(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::new(vec![list("channels").depending_on("query")], true);
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                text_field("query"),
-                option_field("channel", "channels", None),
-            ],
-        );
-        fake.release_latest("channels", Ok(vec![entry("Lobby").as_current()]));
-        harness.settle(cx);
-        let before_typing = harness.can_run(cx);
-
-        harness.type_text(cx, 0, "forge");
-        let right_after_typing = harness.can_run(cx);
-        harness.wait(cx, TEXT_DEPENDENCY_DEBOUNCE - Duration::from_millis(1));
-        let inside_the_window = harness.can_run(cx);
-        harness.wait(cx, Duration::from_millis(1));
-        let while_reloading = (harness.seen(cx, 1), harness.can_run(cx));
-        fake.release_latest("channels", Ok(vec![entry("Forge").as_current()]));
-        harness.settle(cx);
-
-        assert_eq!(
-            (
-                before_typing,
-                right_after_typing,
-                inside_the_window,
-                while_reloading,
-                harness.can_run(cx)
-            ),
-            (true, false, false, (Seen::Loading, false), true)
-        );
-    }
-
-    #[gpui::test]
-    fn edits_to_two_text_dependencies_in_one_window_re_resolve_each_dependent_once(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::new(
-            vec![
-                list("channels").depending_on("query"),
-                list("games").depending_on("genre"),
-            ],
-            false,
-        );
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                text_field("query"),
-                text_field("genre"),
-                option_field("channel", "channels", None),
-                option_field("game", "games", None),
-            ],
-        );
-        fake.take_calls();
-
-        harness.type_text(cx, 0, "forge");
-        harness.type_text(cx, 1, "rpg");
-        harness.type_text(cx, 0, "!");
-        harness.wait(cx, TEXT_DEPENDENCY_DEBOUNCE);
-        let mut calls = fake.take_calls();
-        calls.sort_by(|left, right| left.0.cmp(&right.0));
-
-        assert_eq!(
-            calls,
-            vec![
-                text_call("channels", "query", "forge!"),
-                text_call("games", "genre", "rpg"),
-            ]
-        );
-    }
-
-    #[gpui::test]
-    fn flipping_a_toggle_dependency_re_resolves_its_dependent_without_waiting(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::new(vec![list("rewards").depending_on("paused")], false);
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                toggle_field("paused"),
-                option_field("reward", "rewards", None),
-            ],
-        );
-        fake.take_calls();
-
-        harness.toggle(cx, 0);
-
-        assert_eq!(
-            fake.take_calls(),
-            vec![(
-                "rewards".to_owned(),
-                BTreeMap::from([("paused".to_owned(), QuickActionFieldValue::Toggle(true))]),
-            )]
-        );
-    }
-
-    #[gpui::test]
-    fn picking_a_choice_dependency_while_a_text_edit_waits_re_resolves_at_once(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::answering(
-            vec![
-                list("scenes"),
-                list("sources").depending_on("scene"),
-                list("channels").depending_on("query"),
-            ],
-            vec![("scenes", Ok(vec![entry("Main").as_current(), entry("BRB")]))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![
-                text_field("query"),
-                option_field("scene", "scenes", None),
-                option_field("source", "sources", None),
-                option_field("channel", "channels", None),
-            ],
-        );
-        harness.type_text(cx, 0, "forge");
-        fake.take_calls();
-
-        harness.pick(cx, 1, "BRB");
-
-        assert_eq!(
-            fake.take_calls(),
-            vec![text_call("sources", "scene", "BRB")]
-        );
-    }
-
-    #[gpui::test]
-    fn a_revision_bump_re_resolves_the_open_modal_with_the_new_entries(cx: &mut TestAppContext) {
-        let fake = FakeOptionSource::answering(
-            vec![list("scenes")],
-            vec![("scenes", Ok(vec![entry("Main")]))],
-        );
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![option_field("scene", "scenes", None)],
-        );
-        fake.answer("scenes", Ok(vec![entry("Main"), entry("Live")]));
-
-        fake.signal.bump();
-        harness.settle(cx);
-
-        assert_eq!(
-            harness.seen(cx, 0),
-            Seen::Ready(vec!["Main".to_owned(), "Live".to_owned()])
-        );
-    }
-
-    #[gpui::test]
-    fn a_revision_refresh_keeps_the_ready_list_and_selection_until_the_new_result_lands(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::new(vec![list("scenes")], true);
-        let harness = Harness::open(
-            cx,
-            Some(Arc::clone(&fake)),
-            vec![option_field("scene", "scenes", None)],
-        );
-        fake.release(0, Ok(vec![entry("Main").as_current()]));
-        harness.settle(cx);
-
-        fake.signal.bump();
-        harness.settle(cx);
-
-        assert_eq!(
-            (
-                harness.seen(cx, 0),
-                harness.selected(cx, 0),
-                harness.can_run(cx),
-                fake.take_calls().len()
-            ),
-            (
-                Seen::Ready(vec!["Main".to_owned()]),
-                Some("Main".to_owned()),
-                true,
-                2
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn the_picked_option_is_merged_into_the_step_config_under_the_field_key(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeOptionSource::answering(
-            vec![list("scenes")],
-            vec![(
-                "scenes",
-                Ok(vec![entry("Main").as_current(), entry("Gameplay")]),
-            )],
-        );
-        let harness = Harness::open(cx, Some(fake), vec![option_field("scene", "scenes", None)]);
-
-        harness.pick(cx, 0, "Gameplay");
-
-        assert_eq!(
-            harness.step_config(cx, "scene"),
-            Some(Variant::String("Gameplay".to_owned()))
-        );
     }
 
     type ReadValues = BTreeMap<String, QuickActionFieldValue>;
@@ -1755,324 +1134,981 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn opening_reads_once_with_only_the_keys_of_the_readable_fields(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![
-                reads_current(text_field("title")),
-                toggle_field("notify"),
-                reads_current(text_field("category")),
-            ],
-        );
+    mod option_preselect {
+        use super::*;
 
-        assert_eq!(
-            reader.reads(),
-            vec![vec!["title".to_owned(), "category".to_owned()]]
-        );
+        #[rstest]
+        #[case::kept_selection_over_current(
+            ONE_CURRENT,
+            Some("Ending"),
+            Some("Main"),
+            Some("Ending")
+        )]
+        #[case::vanished_selection_falls_to_current(
+            ONE_CURRENT,
+            Some("Gone"),
+            Some("Main"),
+            Some("BRB")
+        )]
+        #[case::single_current_without_default(ONE_CURRENT, None, None, Some("BRB"))]
+        #[case::listed_default_without_current(
+            NO_CURRENT,
+            Some("Gone"),
+            Some("Main"),
+            Some("Main")
+        )]
+        #[case::unlisted_default(NO_CURRENT, None, Some("Gone"), None)]
+        #[case::nothing_to_prefer(NO_CURRENT, None, None, None)]
+        #[case::two_current_without_default(TWO_CURRENT, None, None, None)]
+        #[case::two_current_with_default(TWO_CURRENT, None, Some("Main"), Some("Main"))]
+        #[case::empty_list(&[], Some("Main"), Some("Main"), None)]
+        fn prefers_kept_selection_then_single_current_then_listed_default(
+            #[case] entries: &[(&str, bool)],
+            #[case] previous: Option<&str>,
+            #[case] default: Option<&str>,
+            #[case] expected: Option<&str>,
+        ) {
+            let entries: Vec<OptionEntry> = entries
+                .iter()
+                .map(|(value, current)| {
+                    if *current {
+                        entry(value).as_current()
+                    } else {
+                        entry(value)
+                    }
+                })
+                .collect();
+            let previous = previous.map(SharedString::from);
+            let default = default.map(SharedString::from);
+
+            assert_eq!(
+                values_of(option_preselect(
+                    &entries,
+                    previous.as_ref(),
+                    default.as_ref()
+                )),
+                expected.map(str::to_owned)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn a_reader_is_not_asked_when_no_field_reads_its_current_value(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![text_field("title"), toggle_field("notify")],
-        );
+    mod option_item {
+        use super::*;
 
-        assert_eq!(
-            (reader.reads(), harness.can_run(cx)),
-            (Vec::<Vec<String>>::new(), true)
-        );
+        #[test]
+        fn keeps_label_verbatim_and_translates_only_hint() {
+            install_language(Language::Uk);
+            let entry = OptionEntry::new("scene-1", "option_hint_live")
+                .with_hint(OptionHint::new("option_hint_current_scene").arg("scene", "Main"));
+
+            let item = option_item(&entry);
+
+            assert_eq!(
+                (
+                    item.id.to_string(),
+                    item.label.to_string(),
+                    item.sublabel
+                        .map(|hint| hint.replace(crate::test_support::FORMAT_ISOLATES, "")),
+                ),
+                (
+                    "scene-1".to_owned(),
+                    "option_hint_live".to_owned(),
+                    Some("Зараз: Main (В ЕФІРІ)".to_owned()),
+                )
+            );
+        }
     }
 
-    #[gpui::test]
-    fn readable_fields_without_a_reader_never_hold_run_back(cx: &mut TestAppContext) {
-        let harness = Harness::reading(cx, None, None, vec![reads_current(text_field("title"))]);
+    mod option_lists {
+        use super::*;
 
-        assert_eq!(
-            (harness.awaiting(cx), harness.can_run(cx)),
-            (vec![false], true)
-        );
+        #[gpui::test]
+        fn run_enables_once_preselected_list_arrives(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(vec![list("scenes")], true);
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![option_field("scene", "scenes", Some("Main"))],
+            );
+            let while_loading = harness.can_run(cx);
+
+            fake.release(0, Ok(vec![entry("Main"), entry("BRB")]));
+            harness.settle(cx);
+
+            assert_eq!((while_loading, harness.can_run(cx)), (false, true));
+        }
+
+        #[gpui::test]
+        fn run_stays_disabled_when_ready_list_has_nothing_to_preselect(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("scenes")],
+                vec![("scenes", Ok(vec![entry("Main"), entry("BRB")]))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(fake),
+                vec![option_field("scene", "scenes", Some("Gone"))],
+            );
+
+            assert_eq!(
+                (harness.seen(cx, 0), harness.can_run(cx)),
+                (
+                    Seen::Ready(vec!["Main".to_owned(), "BRB".to_owned()]),
+                    false
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn empty_list_without_parent_blocks_run(cx: &mut TestAppContext) {
+            let fake =
+                FakeOptionSource::answering(vec![list("polls")], vec![("polls", Ok(Vec::new()))]);
+            let harness = Harness::open(cx, Some(fake), vec![option_field("poll", "polls", None)]);
+
+            assert_eq!(
+                (
+                    harness.seen(cx, 0),
+                    harness.awaits_parent(cx, 0),
+                    harness.can_run(cx)
+                ),
+                (Seen::Ready(Vec::new()), false, false)
+            );
+        }
+
+        #[gpui::test]
+        fn dependent_list_awaits_unset_parent(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("rewards"), list("redemptions").depending_on("reward")],
+                vec![("rewards", Ok(vec![entry("Hydrate"), entry("Stretch")]))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(fake),
+                vec![
+                    option_field("reward", "rewards", None),
+                    option_field("redemption", "redemptions", None),
+                ],
+            );
+
+            assert_eq!(
+                (
+                    harness.seen(cx, 1),
+                    harness.awaits_parent(cx, 1),
+                    harness.can_run(cx)
+                ),
+                (Seen::Ready(Vec::new()), true, false)
+            );
+        }
+
+        #[gpui::test]
+        fn choosing_parent_leaves_empty_dependent_list_blocking_run(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("rewards"), list("redemptions").depending_on("reward")],
+                vec![("rewards", Ok(vec![entry("Hydrate"), entry("Stretch")]))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(fake),
+                vec![
+                    option_field("reward", "rewards", None),
+                    option_field("redemption", "redemptions", None),
+                ],
+            );
+
+            harness.pick(cx, 0, "Hydrate");
+
+            assert_eq!(
+                (
+                    harness.seen(cx, 1),
+                    harness.awaits_parent(cx, 1),
+                    harness.can_run(cx)
+                ),
+                (Seen::Ready(Vec::new()), false, false)
+            );
+        }
+
+        #[gpui::test]
+        fn blank_text_parent_never_holds_list_back(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("sources").depending_on("filter")],
+                vec![("sources", Ok(Vec::new()))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(fake),
+                vec![
+                    text_field("filter"),
+                    option_field("source", "sources", None),
+                ],
+            );
+
+            assert!(!harness.awaits_parent(cx, 1));
+        }
+
+        #[gpui::test]
+        fn emptied_list_closes_open_picker(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("redemptions")],
+                vec![("redemptions", Ok(vec![entry("Nova"), entry("Mira")]))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![option_field("redemption", "redemptions", None)],
+            );
+            harness.modal.update(cx, |modal, cx| {
+                let labels = PickerLabels {
+                    placeholder: "".into(),
+                    empty: "".into(),
+                };
+                let picker = cx.new(|cx| Picker::new(labels, Vec::new(), cx));
+                let sub = cx.subscribe(&picker, |_, _, _: &PickerEvent, _| {});
+                modal.controls.open_choice = Some(OpenChoice {
+                    index: 0,
+                    picker,
+                    _sub: sub,
+                });
+            });
+            fake.answer("redemptions", Ok(Vec::new()));
+
+            fake.signal.bump();
+            harness.settle(cx);
+
+            assert!(
+                harness
+                    .modal
+                    .read_with(cx, |modal, _| modal.controls.open_choice.is_none())
+            );
+        }
+
+        #[gpui::test]
+        fn run_disabled_while_dependent_list_reloads_with_kept_selection(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(
+                vec![list("scenes"), list("sources").depending_on("scene")],
+                true,
+            );
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    option_field("scene", "scenes", None),
+                    option_field("source", "sources", None),
+                ],
+            );
+            fake.release_latest("scenes", Ok(vec![entry("Main").as_current(), entry("BRB")]));
+            harness.settle(cx);
+            fake.release_latest("sources", Ok(vec![entry("Camera").as_current()]));
+            harness.settle(cx);
+            let before_change = harness.can_run(cx);
+
+            harness.pick(cx, 0, "BRB");
+
+            assert_eq!(
+                (
+                    before_change,
+                    harness.seen(cx, 1),
+                    harness.selected(cx, 1),
+                    harness.can_run(cx)
+                ),
+                (true, Seen::Loading, Some("Camera".to_owned()), false)
+            );
+        }
+
+        #[rstest]
+        #[case::other_list_declared(Some(vec![list("scenes")]))]
+        #[case::no_option_source(None)]
+        fn undeclared_list_renders_unavailable(#[case] declared: Option<Vec<OptionListMetadata>>) {
+            in_test_app(move |cx| {
+                let source = declared.map(|lists| FakeOptionSource::new(lists, false));
+                let harness =
+                    Harness::open(cx, source, vec![option_field("source", "sources", None)]);
+
+                assert_eq!(
+                    harness.seen(cx, 0),
+                    Seen::Failed(message_in(Language::Uk, "integration_qa_field_unavailable"))
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn undeclared_list_is_never_resolved(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(vec![list("scenes")], false);
+            Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![option_field("source", "sources", None)],
+            );
+
+            assert!(fake.take_calls().is_empty());
+        }
+
+        #[gpui::test]
+        fn failed_resolve_blocks_run_with_failure_text(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("scenes")],
+                vec![("scenes", Err(CollectionFailure::RateLimited))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(fake),
+                vec![option_field("scene", "scenes", Some("Main"))],
+            );
+
+            assert_eq!(
+                (harness.seen(cx, 0), harness.can_run(cx)),
+                (
+                    Seen::Failed(message_in(
+                        Language::Uk,
+                        "integration_qa_options_rate_limited"
+                    )),
+                    false
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn superseded_resolve_result_is_dropped(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(vec![list("scenes")], true);
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![option_field("scene", "scenes", None)],
+            );
+            harness.retry(cx, 0);
+
+            fake.release(1, Ok(vec![entry("Fresh")]));
+            harness.settle(cx);
+            fake.release(0, Ok(vec![entry("Stale")]));
+            harness.settle(cx);
+
+            assert_eq!(harness.seen(cx, 0), Seen::Ready(vec!["Fresh".to_owned()]));
+        }
     }
 
-    #[gpui::test]
-    fn run_stays_disabled_while_the_read_is_pending_and_enables_once_it_lands(
-        cx: &mut TestAppContext,
-    ) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![reads_current(text_field("title"))],
-        );
-        let while_reading = harness.can_run(cx);
+    mod dependency_resolve {
+        use super::*;
 
-        reader.answer(vec![("title", text("Live now"))]);
-        harness.settle(cx);
+        #[gpui::test]
+        fn changed_dependency_re_resolves_only_dependent_list(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![
+                    list("scenes"),
+                    list("sources").depending_on("scene"),
+                    list("devices"),
+                ],
+                vec![
+                    ("scenes", Ok(vec![entry("Main").as_current(), entry("BRB")])),
+                    ("sources", Ok(vec![entry("Camera")])),
+                    ("devices", Ok(vec![entry("Mic")])),
+                ],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    option_field("scene", "scenes", None),
+                    option_field("source", "sources", None),
+                    option_field("device", "devices", None),
+                ],
+            );
+            fake.take_calls();
 
-        assert_eq!((while_reading, harness.can_run(cx)), (false, true));
+            harness.pick(cx, 0, "BRB");
+
+            assert_eq!(
+                fake.take_calls(),
+                vec![(
+                    "sources".to_owned(),
+                    BTreeMap::from([(
+                        "scene".to_owned(),
+                        QuickActionFieldValue::Text("BRB".to_owned())
+                    )]),
+                )]
+            );
+        }
+
+        #[gpui::test]
+        fn picking_selected_value_skips_re_resolve(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("scenes"), list("sources").depending_on("scene")],
+                vec![("scenes", Ok(vec![entry("Main").as_current()]))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    option_field("scene", "scenes", None),
+                    option_field("source", "sources", None),
+                ],
+            );
+            fake.take_calls();
+
+            harness.pick(cx, 0, "Main");
+
+            assert!(fake.take_calls().is_empty());
+        }
+
+        #[gpui::test]
+        fn text_burst_re_resolves_once_after_quiet_period(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(vec![list("channels").depending_on("query")], false);
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    text_field("query"),
+                    option_field("channel", "channels", None),
+                ],
+            );
+            fake.take_calls();
+            let gap = TEXT_DEPENDENCY_DEBOUNCE / 2;
+            let just_short = TEXT_DEPENDENCY_DEBOUNCE - Duration::from_millis(1);
+
+            for key in ["a", "b", "c"] {
+                harness.type_text(cx, 0, key);
+                harness.wait(cx, gap);
+            }
+            harness.wait(cx, just_short - gap);
+            let inside_the_window = fake.take_calls();
+            harness.wait(cx, Duration::from_millis(1));
+            let after_the_window = fake.take_calls();
+            harness.wait(cx, TEXT_DEPENDENCY_DEBOUNCE * 4);
+
+            assert_eq!(
+                (inside_the_window, after_the_window, fake.take_calls()),
+                (
+                    Vec::new(),
+                    vec![text_call("channels", "query", "abc")],
+                    Vec::new()
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn run_disabled_from_text_edit_until_re_resolved_list_lands(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(vec![list("channels").depending_on("query")], true);
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    text_field("query"),
+                    option_field("channel", "channels", None),
+                ],
+            );
+            fake.release_latest("channels", Ok(vec![entry("Lobby").as_current()]));
+            harness.settle(cx);
+            let before_typing = harness.can_run(cx);
+
+            harness.type_text(cx, 0, "forge");
+            let right_after_typing = harness.can_run(cx);
+            harness.wait(cx, TEXT_DEPENDENCY_DEBOUNCE - Duration::from_millis(1));
+            let inside_the_window = harness.can_run(cx);
+            harness.wait(cx, Duration::from_millis(1));
+            let while_reloading = (harness.seen(cx, 1), harness.can_run(cx));
+            fake.release_latest("channels", Ok(vec![entry("Forge").as_current()]));
+            harness.settle(cx);
+
+            assert_eq!(
+                (
+                    before_typing,
+                    right_after_typing,
+                    inside_the_window,
+                    while_reloading,
+                    harness.can_run(cx)
+                ),
+                (true, false, false, (Seen::Loading, false), true)
+            );
+        }
+
+        #[gpui::test]
+        fn two_text_dependencies_in_one_window_re_resolve_each_once(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(
+                vec![
+                    list("channels").depending_on("query"),
+                    list("games").depending_on("genre"),
+                ],
+                false,
+            );
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    text_field("query"),
+                    text_field("genre"),
+                    option_field("channel", "channels", None),
+                    option_field("game", "games", None),
+                ],
+            );
+            fake.take_calls();
+
+            harness.type_text(cx, 0, "forge");
+            harness.type_text(cx, 1, "rpg");
+            harness.type_text(cx, 0, "!");
+            harness.wait(cx, TEXT_DEPENDENCY_DEBOUNCE);
+            let mut calls = fake.take_calls();
+            calls.sort_by(|left, right| left.0.cmp(&right.0));
+
+            assert_eq!(
+                calls,
+                vec![
+                    text_call("channels", "query", "forge!"),
+                    text_call("games", "genre", "rpg"),
+                ]
+            );
+        }
+
+        #[gpui::test]
+        fn toggle_dependency_re_resolves_at_once(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(vec![list("rewards").depending_on("paused")], false);
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    toggle_field("paused"),
+                    option_field("reward", "rewards", None),
+                ],
+            );
+            fake.take_calls();
+
+            harness.toggle(cx, 0);
+
+            assert_eq!(
+                fake.take_calls(),
+                vec![(
+                    "rewards".to_owned(),
+                    BTreeMap::from([("paused".to_owned(), QuickActionFieldValue::Toggle(true))]),
+                )]
+            );
+        }
+
+        #[gpui::test]
+        fn choice_pick_during_text_wait_re_resolves_at_once(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![
+                    list("scenes"),
+                    list("sources").depending_on("scene"),
+                    list("channels").depending_on("query"),
+                ],
+                vec![("scenes", Ok(vec![entry("Main").as_current(), entry("BRB")]))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![
+                    text_field("query"),
+                    option_field("scene", "scenes", None),
+                    option_field("source", "sources", None),
+                    option_field("channel", "channels", None),
+                ],
+            );
+            harness.type_text(cx, 0, "forge");
+            fake.take_calls();
+
+            harness.pick(cx, 1, "BRB");
+
+            assert_eq!(
+                fake.take_calls(),
+                vec![text_call("sources", "scene", "BRB")]
+            );
+        }
     }
 
-    #[gpui::test]
-    fn an_empty_answer_releases_run_and_keeps_the_static_default(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![reads_current(defaulted_text_field("title", "Default"))],
-        );
+    mod revision {
+        use super::*;
 
-        reader.answer(Vec::new());
-        harness.settle(cx);
+        #[gpui::test]
+        fn bump_re_resolves_open_modal_with_new_entries(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("scenes")],
+                vec![("scenes", Ok(vec![entry("Main")]))],
+            );
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![option_field("scene", "scenes", None)],
+            );
+            fake.answer("scenes", Ok(vec![entry("Main"), entry("Live")]));
 
-        assert_eq!(
-            (harness.can_run(cx), harness.entry_text(cx, 0)),
-            (true, "Default".to_owned())
-        );
+            fake.signal.bump();
+            harness.settle(cx);
+
+            assert_eq!(
+                harness.seen(cx, 0),
+                Seen::Ready(vec!["Main".to_owned(), "Live".to_owned()])
+            );
+        }
+
+        #[gpui::test]
+        fn refresh_keeps_ready_list_and_selection_until_result_lands(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::new(vec![list("scenes")], true);
+            let harness = Harness::open(
+                cx,
+                Some(Arc::clone(&fake)),
+                vec![option_field("scene", "scenes", None)],
+            );
+            fake.release(0, Ok(vec![entry("Main").as_current()]));
+            harness.settle(cx);
+
+            fake.signal.bump();
+            harness.settle(cx);
+
+            assert_eq!(
+                (
+                    harness.seen(cx, 0),
+                    harness.selected(cx, 0),
+                    harness.can_run(cx),
+                    fake.take_calls().len()
+                ),
+                (
+                    Seen::Ready(vec!["Main".to_owned()]),
+                    Some("Main".to_owned()),
+                    true,
+                    2
+                )
+            );
+        }
     }
 
-    #[gpui::test]
-    fn a_read_that_never_answers_holds_run_until_the_deadline_then_releases_it(
-        cx: &mut TestAppContext,
-    ) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![reads_current(defaulted_text_field("title", "Default"))],
-        );
-        let margin = Duration::from_millis(5);
+    mod step_config {
+        use super::*;
 
-        harness.advance_runtime_clock(cx, CURRENT_VALUE_READ_DEADLINE - margin);
-        let just_before = harness.can_run(cx);
-        harness.advance_runtime_clock(cx, margin * 2);
+        #[gpui::test]
+        fn merges_picked_option_under_field_key(cx: &mut TestAppContext) {
+            let fake = FakeOptionSource::answering(
+                vec![list("scenes")],
+                vec![(
+                    "scenes",
+                    Ok(vec![entry("Main").as_current(), entry("Gameplay")]),
+                )],
+            );
+            let harness =
+                Harness::open(cx, Some(fake), vec![option_field("scene", "scenes", None)]);
 
-        assert_eq!(
-            (just_before, harness.can_run(cx), harness.entry_text(cx, 0)),
-            (false, true, "Default".to_owned())
-        );
+            harness.pick(cx, 0, "Gameplay");
+
+            assert_eq!(
+                harness.step_config(cx, "scene"),
+                Some(Variant::String("Gameplay".to_owned()))
+            );
+        }
     }
 
-    #[gpui::test]
-    fn untouched_fields_of_every_entry_kind_take_the_read_value(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![
-                reads_current(defaulted_text_field("title", "Old title")),
-                reads_current(toggle_field("mature")),
-                reads_current(int_field("delay", 0, 10, 3)),
-            ],
-        );
+    mod current_values {
+        use super::*;
 
-        reader.answer(vec![
-            ("title", text("Current title")),
-            ("mature", QuickActionFieldValue::Toggle(true)),
-            ("delay", QuickActionFieldValue::Int(7)),
-        ]);
-        harness.settle(cx);
+        #[gpui::test]
+        fn opening_reads_once_with_readable_keys_only(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![
+                    reads_current(text_field("title")),
+                    toggle_field("notify"),
+                    reads_current(text_field("category")),
+                ],
+            );
 
-        assert_eq!(
-            (
-                harness.step_config(cx, "title"),
-                harness.step_config(cx, "mature"),
-                harness.step_config(cx, "delay"),
-            ),
-            (
-                Some(Variant::String("Current title".to_owned())),
-                Some(Variant::Bool(true)),
-                Some(Variant::Int(7)),
-            )
-        );
-    }
+            assert_eq!(
+                reader.reads(),
+                vec![vec!["title".to_owned(), "category".to_owned()]]
+            );
+        }
 
-    #[gpui::test]
-    fn fields_the_user_changed_before_the_answer_keep_the_users_value(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![
-                reads_current(text_field("title")),
-                reads_current(toggle_field("mature")),
-                reads_current(static_choice_field(
+        #[gpui::test]
+        fn reader_not_asked_without_readable_fields(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![text_field("title"), toggle_field("notify")],
+            );
+
+            assert_eq!(
+                (reader.reads(), harness.can_run(cx)),
+                (Vec::<Vec<String>>::new(), true)
+            );
+        }
+
+        #[gpui::test]
+        fn readable_fields_without_reader_never_hold_run(cx: &mut TestAppContext) {
+            let harness =
+                Harness::reading(cx, None, None, vec![reads_current(text_field("title"))]);
+
+            assert_eq!(
+                (harness.awaiting(cx), harness.can_run(cx)),
+                (vec![false], true)
+            );
+        }
+
+        #[gpui::test]
+        fn run_enables_once_read_lands(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![reads_current(text_field("title"))],
+            );
+            let while_reading = harness.can_run(cx);
+
+            reader.answer(vec![("title", text("Live now"))]);
+            harness.settle(cx);
+
+            assert_eq!((while_reading, harness.can_run(cx)), (false, true));
+        }
+
+        #[gpui::test]
+        fn empty_answer_keeps_static_default(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![reads_current(defaulted_text_field("title", "Default"))],
+            );
+
+            reader.answer(Vec::new());
+            harness.settle(cx);
+
+            assert_eq!(
+                (harness.can_run(cx), harness.entry_text(cx, 0)),
+                (true, "Default".to_owned())
+            );
+        }
+
+        #[gpui::test]
+        fn unanswered_read_releases_run_at_deadline(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![reads_current(defaulted_text_field("title", "Default"))],
+            );
+            let margin = Duration::from_millis(5);
+
+            harness.advance_runtime_clock(cx, CURRENT_VALUE_READ_DEADLINE - margin);
+            let just_before = harness.can_run(cx);
+            harness.advance_runtime_clock(cx, margin * 2);
+
+            assert_eq!(
+                (just_before, harness.can_run(cx), harness.entry_text(cx, 0)),
+                (false, true, "Default".to_owned())
+            );
+        }
+
+        #[gpui::test]
+        fn untouched_fields_take_read_value(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![
+                    reads_current(defaulted_text_field("title", "Old title")),
+                    reads_current(toggle_field("mature")),
+                    reads_current(int_field("delay", 0, 10, 3)),
+                ],
+            );
+
+            reader.answer(vec![
+                ("title", text("Current title")),
+                ("mature", QuickActionFieldValue::Toggle(true)),
+                ("delay", QuickActionFieldValue::Int(7)),
+            ]);
+            harness.settle(cx);
+
+            assert_eq!(
+                (
+                    harness.step_config(cx, "title"),
+                    harness.step_config(cx, "mature"),
+                    harness.step_config(cx, "delay"),
+                ),
+                (
+                    Some(Variant::String("Current title".to_owned())),
+                    Some(Variant::Bool(true)),
+                    Some(Variant::Int(7)),
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn user_changed_fields_keep_user_value(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![
+                    reads_current(text_field("title")),
+                    reads_current(toggle_field("mature")),
+                    reads_current(static_choice_field(
+                        "privacy",
+                        &["public", "unlisted", "private"],
+                        "public",
+                    )),
+                ],
+            );
+            harness.type_text(cx, 0, "Mine");
+            harness.toggle(cx, 1);
+            harness.toggle(cx, 1);
+            harness.pick(cx, 2, "private");
+
+            reader.answer(vec![
+                ("title", text("Theirs")),
+                ("mature", QuickActionFieldValue::Toggle(true)),
+                ("privacy", text("unlisted")),
+            ]);
+            harness.settle(cx);
+
+            assert_eq!(
+                (
+                    harness.step_config(cx, "title"),
+                    harness.step_config(cx, "mature"),
+                    harness.step_config(cx, "privacy"),
+                ),
+                (
+                    Some(Variant::String("Mine".to_owned())),
+                    Some(Variant::Bool(false)),
+                    Some(Variant::String("private".to_owned())),
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn unaccepted_read_value_is_dropped(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![reads_current(int_field("delay", 0, 10, 3))],
+            );
+
+            reader.answer(vec![("delay", QuickActionFieldValue::Int(11))]);
+            harness.settle(cx);
+
+            assert_eq!(
+                (harness.entry_text(cx, 0), harness.can_run(cx)),
+                ("3".to_owned(), true)
+            );
+        }
+
+        #[gpui::test]
+        fn static_choice_selects_read_value(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![reads_current(static_choice_field(
                     "privacy",
                     &["public", "unlisted", "private"],
                     "public",
-                )),
-            ],
-        );
-        harness.type_text(cx, 0, "Mine");
-        harness.toggle(cx, 1);
-        harness.toggle(cx, 1);
-        harness.pick(cx, 2, "private");
+                ))],
+            );
 
-        reader.answer(vec![
-            ("title", text("Theirs")),
-            ("mature", QuickActionFieldValue::Toggle(true)),
-            ("privacy", text("unlisted")),
-        ]);
-        harness.settle(cx);
+            reader.answer(vec![("privacy", text("unlisted"))]);
+            harness.settle(cx);
 
-        assert_eq!(
-            (
-                harness.step_config(cx, "title"),
-                harness.step_config(cx, "mature"),
-                harness.step_config(cx, "privacy"),
-            ),
-            (
-                Some(Variant::String("Mine".to_owned())),
-                Some(Variant::Bool(false)),
-                Some(Variant::String("private".to_owned())),
-            )
-        );
-    }
+            assert_eq!(harness.selected(cx, 0), Some("unlisted".to_owned()));
+        }
 
-    #[gpui::test]
-    fn a_read_value_the_field_kind_does_not_accept_is_dropped(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![reads_current(int_field("delay", 0, 10, 3))],
-        );
+        #[gpui::test]
+        fn list_choice_preselects_read_value_once_list_loads(cx: &mut TestAppContext) {
+            let lists = FakeOptionSource::new(vec![list("categories")], true);
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                Some(Arc::clone(&lists)),
+                Some(Arc::clone(&reader)),
+                vec![reads_current(option_field(
+                    "category",
+                    "categories",
+                    Some("20"),
+                ))],
+            );
 
-        reader.answer(vec![("delay", QuickActionFieldValue::Int(11))]);
-        harness.settle(cx);
+            reader.answer(vec![("category", text("22"))]);
+            harness.settle(cx);
+            lists.release(0, Ok(vec![entry("20"), entry("22"), entry("24")]));
+            harness.settle(cx);
 
-        assert_eq!(
-            (harness.entry_text(cx, 0), harness.can_run(cx)),
-            ("3".to_owned(), true)
-        );
-    }
+            assert_eq!(harness.selected(cx, 0), Some("22".to_owned()));
+        }
 
-    #[gpui::test]
-    fn a_static_choice_selects_the_read_value(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![reads_current(static_choice_field(
-                "privacy",
-                &["public", "unlisted", "private"],
-                "public",
-            ))],
-        );
+        #[gpui::test]
+        fn read_value_re_resolves_dependent_lists(cx: &mut TestAppContext) {
+            let lists = FakeOptionSource::new(vec![list("titles").depending_on("game")], false);
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                Some(Arc::clone(&lists)),
+                Some(Arc::clone(&reader)),
+                vec![
+                    reads_current(text_field("game")),
+                    option_field("title", "titles", None),
+                ],
+            );
+            lists.take_calls();
 
-        reader.answer(vec![("privacy", text("unlisted"))]);
-        harness.settle(cx);
+            reader.answer(vec![("game", text("Chess"))]);
+            harness.settle(cx);
 
-        assert_eq!(harness.selected(cx, 0), Some("unlisted".to_owned()));
-    }
+            assert_eq!(
+                lists.take_calls(),
+                vec![text_call("titles", "game", "Chess")]
+            );
+        }
 
-    #[gpui::test]
-    fn a_list_backed_choice_preselects_the_read_value_once_its_list_loads(cx: &mut TestAppContext) {
-        let lists = FakeOptionSource::new(vec![list("categories")], true);
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            Some(Arc::clone(&lists)),
-            Some(Arc::clone(&reader)),
-            vec![reads_current(option_field(
-                "category",
-                "categories",
-                Some("20"),
-            ))],
-        );
+        #[gpui::test]
+        fn answer_clears_every_awaiting_flag(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let harness = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![
+                    reads_current(text_field("title")),
+                    reads_current(text_field("tags")),
+                    reads_current(int_field("delay", 0, 10, 3)),
+                ],
+            );
+            let while_reading = harness.awaiting(cx);
+            harness.type_text(cx, 0, "Mine");
 
-        reader.answer(vec![("category", text("22"))]);
-        harness.settle(cx);
-        lists.release(0, Ok(vec![entry("20"), entry("22"), entry("24")]));
-        harness.settle(cx);
+            reader.answer(vec![("delay", QuickActionFieldValue::Int(99))]);
+            harness.settle(cx);
 
-        assert_eq!(harness.selected(cx, 0), Some("22".to_owned()));
-    }
+            assert_eq!(
+                (while_reading, harness.awaiting(cx)),
+                (vec![true, true, true], vec![false, false, false])
+            );
+        }
 
-    #[gpui::test]
-    fn a_read_value_re_resolves_the_lists_that_depend_on_its_field(cx: &mut TestAppContext) {
-        let lists = FakeOptionSource::new(vec![list("titles").depending_on("game")], false);
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            Some(Arc::clone(&lists)),
-            Some(Arc::clone(&reader)),
-            vec![
-                reads_current(text_field("game")),
-                option_field("title", "titles", None),
-            ],
-        );
-        lists.take_calls();
+        #[gpui::test]
+        fn late_answer_after_drop_is_discarded(cx: &mut TestAppContext) {
+            let reader = FakeCurrentValues::held();
+            let Harness { modal, rt, .. } = Harness::reading(
+                cx,
+                None,
+                Some(Arc::clone(&reader)),
+                vec![reads_current(text_field("title"))],
+            );
+            let released = modal.downgrade();
+            drop(modal);
+            cx.run_until_parked();
+            let released_while_reading = released.upgrade().is_none();
 
-        reader.answer(vec![("game", text("Chess"))]);
-        harness.settle(cx);
+            reader.answer(vec![("title", text("Late"))]);
+            crate::test_support::settle_until_tasks_drain_to(cx, &rt, 0);
 
-        assert_eq!(
-            lists.take_calls(),
-            vec![text_call("titles", "game", "Chess")]
-        );
-    }
-
-    #[gpui::test]
-    fn every_awaiting_flag_clears_when_the_answer_lands(cx: &mut TestAppContext) {
-        let reader = FakeCurrentValues::held();
-        let harness = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![
-                reads_current(text_field("title")),
-                reads_current(text_field("tags")),
-                reads_current(int_field("delay", 0, 10, 3)),
-            ],
-        );
-        let while_reading = harness.awaiting(cx);
-        harness.type_text(cx, 0, "Mine");
-
-        reader.answer(vec![("delay", QuickActionFieldValue::Int(99))]);
-        harness.settle(cx);
-
-        assert_eq!(
-            (while_reading, harness.awaiting(cx)),
-            (vec![true, true, true], vec![false, false, false])
-        );
-    }
-
-    #[gpui::test]
-    fn an_answer_landing_after_the_modal_is_dropped_is_discarded_with_the_modal(
-        cx: &mut TestAppContext,
-    ) {
-        let reader = FakeCurrentValues::held();
-        let Harness { modal, rt, .. } = Harness::reading(
-            cx,
-            None,
-            Some(Arc::clone(&reader)),
-            vec![reads_current(text_field("title"))],
-        );
-        let released = modal.downgrade();
-        drop(modal);
-        cx.run_until_parked();
-        let released_while_reading = released.upgrade().is_none();
-
-        reader.answer(vec![("title", text("Late"))]);
-        crate::test_support::settle_until_tasks_drain_to(cx, &rt, 0);
-
-        assert_eq!(
-            (released_while_reading, released.upgrade().is_none()),
-            (true, true)
-        );
+            assert_eq!(
+                (released_while_reading, released.upgrade().is_none()),
+                (true, true)
+            );
+        }
     }
 }

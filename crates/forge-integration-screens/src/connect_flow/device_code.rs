@@ -483,47 +483,52 @@ impl ConnectFlow {
 mod tests {
     use super::*;
 
-    #[rstest::rstest]
-    #[case::cancelled(DeviceAuthEnd::Cancelled, DeviceWaitError::Cancelled)]
-    #[case::denied(DeviceAuthEnd::Denied, DeviceWaitError::Denied)]
-    #[case::expired(DeviceAuthEnd::Expired, DeviceWaitError::Expired)]
-    #[case::refused(DeviceAuthEnd::Refused, DeviceWaitError::Refused)]
-    fn ended_device_flow_maps_to_its_own_wait_failure(
-        #[case] end: DeviceAuthEnd,
-        #[case] expected: DeviceWaitError,
-    ) {
-        assert_eq!(
-            std::mem::discriminant(&wait_failure(PlatformError::DeviceAuthEnded(end))),
-            std::mem::discriminant(&expected)
-        );
+    mod wait_failure {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::cancelled(DeviceAuthEnd::Cancelled, DeviceWaitError::Cancelled)]
+        #[case::denied(DeviceAuthEnd::Denied, DeviceWaitError::Denied)]
+        #[case::expired(DeviceAuthEnd::Expired, DeviceWaitError::Expired)]
+        #[case::refused(DeviceAuthEnd::Refused, DeviceWaitError::Refused)]
+        fn maps_ended_flow_to_its_own_failure(
+            #[case] end: DeviceAuthEnd,
+            #[case] expected: DeviceWaitError,
+        ) {
+            assert_eq!(
+                std::mem::discriminant(&wait_failure(PlatformError::DeviceAuthEnded(end))),
+                std::mem::discriminant(&expected)
+            );
+        }
+
+        #[test]
+        fn maps_other_platform_error_to_other_failure() {
+            assert!(matches!(
+                wait_failure(PlatformError::Auth {
+                    reason: "refused".into(),
+                }),
+                DeviceWaitError::Other(_)
+            ));
+        }
     }
 
-    #[test]
-    fn other_platform_error_maps_to_other_wait_failure() {
-        assert!(matches!(
-            wait_failure(PlatformError::Auth {
-                reason: "refused".into(),
-            }),
-            DeviceWaitError::Other(_)
-        ));
-    }
+    mod is_secure_web_link {
+        use super::*;
 
-    #[test]
-    fn only_an_https_link_with_a_destination_counts_as_a_secure_web_link() {
-        for (uri, secure) in [
-            ("https://www.twitch.tv/activate", true),
-            ("HTTPS://www.twitch.tv/activate", true),
-            ("HtTpS://x", true),
-            ("http://www.twitch.tv/activate", false),
-            ("javascript:alert(1)", false),
-            ("file:///etc/passwd", false),
-            ("", false),
-            ("https://", false),
-            ("https:/", false),
-            (" https://www.twitch.tv/activate", false),
-            ("https:/\u{e9}x", false),
-        ] {
-            assert_eq!(is_secure_web_link(uri), secure, "{uri:?}");
+        #[rstest::rstest]
+        #[case::https("https://www.twitch.tv/activate", true)]
+        #[case::upper_case_scheme("HTTPS://www.twitch.tv/activate", true)]
+        #[case::mixed_case_scheme("HtTpS://x", true)]
+        #[case::plain_http("http://www.twitch.tv/activate", false)]
+        #[case::javascript("javascript:alert(1)", false)]
+        #[case::file("file:///etc/passwd", false)]
+        #[case::empty("", false)]
+        #[case::scheme_without_destination("https://", false)]
+        #[case::single_slash("https:/", false)]
+        #[case::leading_space(" https://www.twitch.tv/activate", false)]
+        #[case::single_slash_unicode("https:/\u{e9}x", false)]
+        fn accepts_only_https_with_destination(#[case] uri: &str, #[case] secure: bool) {
+            assert_eq!(is_secure_web_link(uri), secure);
         }
     }
 
@@ -599,16 +604,72 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_device_code_arriving_for_a_cancelled_attempt_leaves_the_newer_one_alone(
+    const GRANTED_POLL: Duration = Duration::from_secs(5);
+    const RAISED_POLL: Duration = Duration::from_secs(10);
+
+    fn poll_interval_after_raise(
+        stale_only: bool,
         cx: &mut gpui::TestAppContext,
-    ) {
-        for late in [Ok(device_code()), Err(DesktopError::TaskStopped)] {
+    ) -> Option<Duration> {
+        let mounted = mounted_flow(cx);
+        let stale = CancellationToken::new();
+        stale.cancel();
+
+        mounted.flow.update(cx, |this, cx| {
+            let mut device = DeviceAttemptState::starting();
+            device.code = Some(DeviceCodeData {
+                user_code: "ABCD-EFGH".to_owned(),
+                verification_uri: "https://example.invalid/activate".to_owned(),
+                expires_at: std::time::SystemTime::UNIX_EPOCH,
+                poll_interval: GRANTED_POLL,
+                requested_scopes: &[],
+            });
+            let live = device.cancel.clone();
+            this.set_device(Some(device));
+
+            let target = if stale_only { stale } else { live };
+            this.apply_poll_interval(&target, RAISED_POLL, cx);
+            this.device()
+                .and_then(|device| device.code.as_ref())
+                .map(|code| code.poll_interval)
+        })
+    }
+
+    mod cancelled_attempt {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::code(Ok(device_code()))]
+        #[case::failure(Err(DesktopError::TaskStopped))]
+        fn late_device_code_leaves_newer_attempt_alone(
+            #[case] late: Result<DeviceCodePrompt, DesktopError>,
+        ) {
+            let mut cx = gpui::TestAppContext::single();
+            let mounted = mounted_flow(&mut cx);
+            let stale = newer_attempt_after_cancelling_one(&mounted.flow, &mut cx);
+
+            mounted.flow.update(&mut cx, |this, cx| {
+                this.on_device_start(no_flow(), stale, late, cx);
+            });
+
+            assert_eq!(
+                device_state(&mounted.flow, &mut cx),
+                (DevicePhase::Starting, None, false)
+            );
+        }
+
+        #[gpui::test]
+        fn raised_poll_interval_is_ignored(cx: &mut gpui::TestAppContext) {
+            assert_eq!(poll_interval_after_raise(true, cx), Some(GRANTED_POLL));
+        }
+
+        #[gpui::test]
+        fn sign_in_result_is_dropped(cx: &mut gpui::TestAppContext) {
             let mounted = mounted_flow(cx);
             let stale = newer_attempt_after_cancelling_one(&mounted.flow, cx);
 
             mounted.flow.update(cx, |this, cx| {
-                this.on_device_start(no_flow(), stale, late, cx);
+                this.on_device_wait(&stale, Err(DeviceWaitError::Denied), cx);
             });
 
             assert_eq!(
@@ -618,98 +679,54 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_raised_poll_interval_reaches_the_live_attempt_only(cx: &mut gpui::TestAppContext) {
-        const GRANTED: Duration = Duration::from_secs(5);
-        const RAISED: Duration = Duration::from_secs(10);
-        let mounted = mounted_flow(cx);
-        let stale = CancellationToken::new();
-        stale.cancel();
+    mod live_attempt {
+        use super::*;
 
-        let (ignored, shown) = mounted.flow.update(cx, |this, cx| {
-            let mut device = DeviceAttemptState::starting();
-            device.code = Some(DeviceCodeData {
-                user_code: "ABCD-EFGH".to_owned(),
-                verification_uri: "https://example.invalid/activate".to_owned(),
-                expires_at: std::time::SystemTime::UNIX_EPOCH,
-                poll_interval: GRANTED,
-                requested_scopes: &[],
+        #[gpui::test]
+        fn raised_poll_interval_is_applied(cx: &mut gpui::TestAppContext) {
+            assert_eq!(poll_interval_after_raise(false, cx), Some(RAISED_POLL));
+        }
+
+        #[gpui::test]
+        fn device_code_failure_shows_on_screen(cx: &mut gpui::TestAppContext) {
+            let mounted = mounted_flow(cx);
+            let live = CancellationToken::new();
+            mounted.flow.update(cx, |this, cx| {
+                this.set_device(Some(DeviceAttemptState::starting()));
+                this.on_device_start(no_flow(), live, Err(DesktopError::TaskStopped), cx);
             });
-            let live = device.cancel.clone();
-            this.set_device(Some(device));
-            let interval = |this: &ConnectFlow| {
-                this.device()
-                    .and_then(|device| device.code.as_ref())
-                    .map(|code| code.poll_interval)
-            };
 
-            this.apply_poll_interval(&stale, RAISED, cx);
-            let ignored = interval(this);
-            this.apply_poll_interval(&live, RAISED, cx);
-            (ignored, interval(this))
-        });
+            assert_eq!(
+                device_state(&mounted.flow, cx),
+                (
+                    DevicePhase::Failed,
+                    Some(DesktopError::TaskStopped.user_message()),
+                    false
+                )
+            );
+        }
 
-        assert_eq!(ignored, Some(GRANTED));
-        assert_eq!(shown, Some(RAISED));
-    }
+        #[gpui::test]
+        fn authorized_sign_in_without_install_seed_fails_with_credentials_missing(
+            cx: &mut gpui::TestAppContext,
+        ) {
+            let Mounted { flow, _runtime } = mounted_flow(cx);
+            let _runtime_context = _runtime.enter();
+            let (phase, error) = flow.update(cx, |this, cx| {
+                this.set_device(Some(DeviceAttemptState::starting()));
+                this.activate_signed_in(cx);
+                let dev = this.device().unwrap();
+                (dev.phase, dev.error.clone())
+            });
 
-    #[gpui::test]
-    fn a_device_code_failure_for_the_live_attempt_shows_on_the_screen(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let mounted = mounted_flow(cx);
-        let live = CancellationToken::new();
-        mounted.flow.update(cx, |this, cx| {
-            this.set_device(Some(DeviceAttemptState::starting()));
-            this.on_device_start(no_flow(), live, Err(DesktopError::TaskStopped), cx);
-        });
-
-        assert_eq!(
-            device_state(&mounted.flow, cx),
-            (
-                DevicePhase::Failed,
-                Some(DesktopError::TaskStopped.user_message()),
-                false
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn a_sign_in_result_for_a_cancelled_attempt_is_dropped(cx: &mut gpui::TestAppContext) {
-        let mounted = mounted_flow(cx);
-        let stale = newer_attempt_after_cancelling_one(&mounted.flow, cx);
-
-        mounted.flow.update(cx, |this, cx| {
-            this.on_device_wait(&stale, Err(DeviceWaitError::Denied), cx);
-        });
-
-        assert_eq!(
-            device_state(&mounted.flow, cx),
-            (DevicePhase::Starting, None, false)
-        );
-    }
-
-    #[gpui::test]
-    fn authorized_sign_in_without_an_install_seed_fails_with_credentials_missing(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let Mounted { flow, _runtime } = mounted_flow(cx);
-        let _runtime_context = _runtime.enter();
-        let (phase, error) = flow.update(cx, |this, cx| {
-            this.set_device(Some(DeviceAttemptState::starting()));
-            this.activate_signed_in(cx);
-            let dev = this.device().unwrap();
-            (dev.phase, dev.error.clone())
-        });
-
-        assert_eq!(
-            (phase, error),
-            (
-                DevicePhase::Failed,
-                Some(credentials_missing(PlatformId::Twitch))
-            ),
-            "a sign-in with no install seed must fail visibly instead of building a bundle"
-        );
+            assert_eq!(
+                (phase, error),
+                (
+                    DevicePhase::Failed,
+                    Some(credentials_missing(PlatformId::Twitch))
+                )
+            );
+        }
     }
 
     mod account_role_target {

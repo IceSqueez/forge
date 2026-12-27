@@ -435,13 +435,19 @@ mod tests {
         }
 
         #[gpui::test]
-        fn new_form_blocks_until_required_title_is_typed(cx: &mut TestAppContext) {
+        fn new_form_blocks_without_required_title(cx: &mut TestAppContext) {
             let form = open(cx, None);
-            let before = can_submit(cx, &form);
+
+            assert!(!can_submit(cx, &form));
+        }
+
+        #[gpui::test]
+        fn new_form_accepts_once_required_title_is_typed(cx: &mut TestAppContext) {
+            let form = open(cx, None);
 
             type_into(cx, &form, 0, "Hydrate");
 
-            assert_eq!((before, can_submit(cx, &form)), (false, true));
+            assert!(can_submit(cx, &form));
         }
 
         #[gpui::test]
@@ -511,37 +517,41 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn typed_reward_labels_render_in_ukrainian(cx: &mut TestAppContext) {
-        crate::test_support::install_language(forge_storage::Language::Uk);
-        let code = |name| forge_types::MessageCode::from_static("twitch", name);
-        let schema = vec![
-            editable(
-                QuickActionField {
-                    label: code("label_title").into(),
-                    ..field(TITLE, QuickActionFieldKind::Text, true)
-                },
-                None,
-            ),
-            editable(
-                QuickActionField {
-                    label: code("label_require_viewer_input").into(),
-                    ..field(INPUT, QuickActionFieldKind::Toggle, false)
-                },
-                None,
-            ),
-        ];
-        let form = open_over(cx, &schema, None);
+    mod labels {
+        use super::*;
 
-        let labels = cx.update(|cx| {
-            form.read(cx)
-                .controls
-                .fields
-                .iter()
-                .map(|field| field.label.clone())
-                .collect::<Vec<_>>()
-        });
+        #[gpui::test]
+        fn resolve_declared_codes_in_installed_language(cx: &mut TestAppContext) {
+            crate::test_support::install_language(forge_storage::Language::Uk);
+            let code = |name| forge_types::MessageCode::from_static("twitch", name);
+            let schema = vec![
+                editable(
+                    QuickActionField {
+                        label: code("label_title").into(),
+                        ..field(TITLE, QuickActionFieldKind::Text, true)
+                    },
+                    None,
+                ),
+                editable(
+                    QuickActionField {
+                        label: code("label_require_viewer_input").into(),
+                        ..field(INPUT, QuickActionFieldKind::Toggle, false)
+                    },
+                    None,
+                ),
+            ];
+            let form = open_over(cx, &schema, None);
 
-        assert_eq!(labels, ["Назва", "Вимагати введення від глядача"]);
+            let labels = cx.update(|cx| {
+                form.read(cx)
+                    .controls
+                    .fields
+                    .iter()
+                    .map(|field| field.label.clone())
+                    .collect::<Vec<_>>()
+            });
+
+            assert_eq!(labels, ["Назва", "Вимагати введення від глядача"]);
+        }
     }
 }

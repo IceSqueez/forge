@@ -529,7 +529,7 @@ mod rendering {
     #[case::detail(role_text(BOT, "reauth detail"))]
     #[case::fallback(FALLBACK.to_owned())]
     #[case::action(role_text(BOT, "reauth action"))]
-    fn reauth_required_role_explains_fallback_and_offers_sign_in(#[case] text: String) {
+    fn reauth_required_role_shows_recovery_card(#[case] text: String) {
         let shown = shown(
             || signing_in_roles(DeviceCodeEnding::AwaitingCancel),
             |mounted, cx| mounted.publish(cx, role_status(reauth_required(Some(FALLBACK)))),

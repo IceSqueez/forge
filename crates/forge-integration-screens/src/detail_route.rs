@@ -31,57 +31,51 @@ pub fn is_detail_of(current: &Screen, id: &IntegrationId) -> bool {
 mod tests {
     use super::*;
     use forge_integration_lifecycle::LifecycleStates;
+    use rstest::rstest;
 
-    #[test]
-    fn the_detail_route_follows_the_integration_lifecycle_state() {
-        let cases = [
-            ("disabled", LifecycleState::Disabled, DetailRoute::Disabled),
-            ("stopping", LifecycleState::Stopping, DetailRoute::Disabled),
-            (
-                "failed",
-                LifecycleState::Failed(crate::test_support::start_failure("token revoked")),
-                DetailRoute::Failed,
-            ),
-            ("starting", LifecycleState::Starting, DetailRoute::Live),
-            ("running", LifecycleState::Running, DetailRoute::Live),
-        ];
-        let lifecycle = IntegrationLifecycle::new(
-            cases
-                .iter()
-                .map(|(id, state, _)| (IntegrationId::new(*id), state.clone()))
-                .collect::<LifecycleStates>(),
-        );
+    mod resolve {
+        use super::*;
 
-        for (id, state, expected) in cases {
+        #[rstest]
+        #[case::disabled(LifecycleState::Disabled, DetailRoute::Disabled)]
+        #[case::stopping(LifecycleState::Stopping, DetailRoute::Disabled)]
+        #[case::failed(
+            LifecycleState::Failed(crate::test_support::start_failure("token revoked")),
+            DetailRoute::Failed
+        )]
+        #[case::starting(LifecycleState::Starting, DetailRoute::Live)]
+        #[case::running(LifecycleState::Running, DetailRoute::Live)]
+        fn follows_lifecycle_state(#[case] state: LifecycleState, #[case] expected: DetailRoute) {
+            let id = IntegrationId::new("obs");
+            let lifecycle = IntegrationLifecycle::new(
+                [(id.clone(), state)]
+                    .into_iter()
+                    .collect::<LifecycleStates>(),
+            );
+
+            assert_eq!(DetailRoute::resolve(&lifecycle, &id), expected);
+        }
+
+        #[test]
+        fn routes_unknown_integration_to_live_detail() {
+            let lifecycle = IntegrationLifecycle::new(LifecycleStates::new());
+
             assert_eq!(
-                DetailRoute::resolve(&lifecycle, &IntegrationId::new(id)),
-                expected,
-                "{state:?}"
+                DetailRoute::resolve(&lifecycle, &IntegrationId::new("plugin")),
+                DetailRoute::Live
             );
         }
     }
 
-    #[test]
-    fn an_integration_the_lifecycle_does_not_know_routes_to_the_live_detail() {
-        let lifecycle = IntegrationLifecycle::new(LifecycleStates::new());
+    mod is_detail_of {
+        use super::*;
 
-        assert_eq!(
-            DetailRoute::resolve(&lifecycle, &IntegrationId::new("plugin")),
-            DetailRoute::Live
-        );
-    }
-
-    #[test]
-    fn only_the_detail_screen_of_the_same_integration_counts_as_its_detail() {
-        let obs = IntegrationId::new("obs");
-
-        assert_eq!(
-            [
-                is_detail_of(&Screen::BuiltinDetail(obs.clone()), &obs),
-                is_detail_of(&Screen::BuiltinDetail(IntegrationId::new("kick")), &obs),
-                is_detail_of(&Screen::Integrations(None), &obs),
-            ],
-            [true, false, false]
-        );
+        #[rstest]
+        #[case::same_integration(Screen::BuiltinDetail(IntegrationId::new("obs")), true)]
+        #[case::other_integration(Screen::BuiltinDetail(IntegrationId::new("kick")), false)]
+        #[case::hub(Screen::Integrations(None), false)]
+        fn matches_only_same_integration_detail(#[case] current: Screen, #[case] expected: bool) {
+            assert_eq!(is_detail_of(&current, &IntegrationId::new("obs")), expected);
+        }
     }
 }

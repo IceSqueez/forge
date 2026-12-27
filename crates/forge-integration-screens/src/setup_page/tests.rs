@@ -559,7 +559,7 @@ mod gating {
     #[case::stored_token_not_reusable(token_declaration(false), stored_token(), "", false)]
     #[case::nothing_stored_or_pasted(token_declaration(true), StoredSetup::default(), "", false)]
     #[case::whitespace_token(token_declaration(false), StoredSetup::default(), "  ", false)]
-    fn test_needs_typed_or_reusable_secret(
+    fn probe_needs_typed_or_reusable_secret(
         #[case] declaration: SetupDeclaration,
         #[case] stored: StoredSetup,
         #[case] token: &str,
@@ -597,7 +597,7 @@ mod gating {
     }
 
     #[gpui::test]
-    fn nothing_can_be_tested_or_committed_while_test_runs(cx: &mut TestAppContext) {
+    fn running_probe_blocks_probe_and_commit(cx: &mut TestAppContext) {
         let mounted = mounted(cx, ScriptedSetup::declaring(token_declaration(false)));
         typed(cx, &mounted, TOKEN, PASTED);
 

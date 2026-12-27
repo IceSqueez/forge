@@ -119,222 +119,204 @@ pub fn mirror_status_connectivity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_types::PlatformId;
+    use rstest::rstest;
 
-    #[test]
-    fn the_connected_tally_counts_only_enabled_integrations() {
-        let mut connectivity = PlatformConnectivity::default();
-        connectivity.set_connected(&PlatformId::Twitch.integration_id(), true);
-        connectivity.set_connected(&IntegrationId::from_static("obs"), true);
-        let enabled = |on: Vec<IntegrationId>| move |integ: &IntegrationId| on.contains(integ);
-
-        for (on, expected, case) in [
-            (&[][..], (0, 0), "everything switched off"),
-            (
-                &[
-                    PlatformId::Twitch.integration_id(),
-                    PlatformId::Kick.integration_id(),
-                ][..],
-                (1, 2),
-                "one of two enabled is connected",
-            ),
-            (
-                &[PlatformId::Kick.integration_id()][..],
-                (0, 1),
-                "a connected integration that is switched off is not counted",
-            ),
-        ] {
-            assert_eq!(
-                connectivity.tally_enabled(enabled(on.to_vec())),
-                expected,
-                "{case}"
-            );
-        }
+    fn ids(raw: &[&'static str]) -> Vec<IntegrationId> {
+        raw.iter()
+            .map(|id| IntegrationId::from_static(id))
+            .collect()
     }
 
     fn off_roster() -> IntegrationId {
         IntegrationId::new("not-on-the-roster")
     }
 
-    #[test]
-    fn the_tally_counts_every_enabled_external_integration() {
-        let twitch = PlatformId::Twitch.integration_id();
-        let youtube = PlatformId::YouTube.integration_id();
-        let kick = PlatformId::Kick.integration_id();
-        let obs = IntegrationId::from_static("obs");
-        let vtube = IntegrationId::from_static("vtube");
-        let donatello = IntegrationId::from_static("donatello");
-        let monobank = IntegrationId::from_static("monobank");
-        let discord = IntegrationId::from_static("discord");
-        let midi = IntegrationId::from_static("midi");
-        let hotkey = IntegrationId::from_static("hotkey");
-        let everything = vec![
-            twitch.clone(),
-            youtube.clone(),
-            kick,
-            donatello.clone(),
-            monobank.clone(),
-            obs.clone(),
-            vtube,
-            discord.clone(),
-            midi,
-            hotkey,
-        ];
-        let usual_six = vec![
-            twitch.clone(),
-            youtube.clone(),
-            obs.clone(),
-            donatello.clone(),
-            monobank.clone(),
-            discord.clone(),
-        ];
-        let first_four = vec![twitch.clone(), youtube, obs, donatello];
+    const EVERYTHING: &[&str] = &[
+        "twitch",
+        "youtube",
+        "kick",
+        "donatello",
+        "monobank",
+        "obs",
+        "vtube",
+        "discord",
+        "midi",
+        "hotkey",
+    ];
+    const USUAL_SIX: &[&str] = &[
+        "twitch",
+        "youtube",
+        "obs",
+        "donatello",
+        "monobank",
+        "discord",
+    ];
+    const FIRST_FOUR: &[&str] = &["twitch", "youtube", "obs", "donatello"];
 
-        for (enabled, connected, expected, case) in [
-            (
-                usual_six.clone(),
-                first_four.clone(),
-                (4, 6),
-                "six enabled, four connected",
-            ),
-            (
-                usual_six.clone(),
-                vec![twitch.clone(), monobank, discord],
-                (3, 6),
-                "donations and discord count as connected",
-            ),
-            (
-                vec![twitch],
-                first_four,
-                (1, 1),
-                "a connected integration that is switched off stays out",
-            ),
-            (
-                everything.clone(),
-                everything,
-                (8, 8),
-                "midi and hotkeys never join the roster",
-            ),
-            (usual_six, Vec::new(), (0, 6), "nothing connected yet"),
-        ] {
+    mod tally_enabled {
+        use super::*;
+
+        #[rstest]
+        #[case::everything_switched_off(&[], &["twitch", "obs"], (0, 0))]
+        #[case::one_of_two_enabled_connected(&["twitch", "kick"], &["twitch", "obs"], (1, 2))]
+        #[case::connected_but_switched_off(&["kick"], &["twitch", "obs"], (0, 1))]
+        #[case::six_enabled_four_connected(USUAL_SIX, FIRST_FOUR, (4, 6))]
+        #[case::donations_and_discord_connected(
+            USUAL_SIX,
+            &["twitch", "monobank", "discord"],
+            (3, 6)
+        )]
+        #[case::midi_and_hotkeys_off_roster(EVERYTHING, EVERYTHING, (8, 8))]
+        #[case::nothing_connected_yet(USUAL_SIX, &[], (0, 6))]
+        fn counts_connected_among_enabled(
+            #[case] enabled: &[&'static str],
+            #[case] connected: &[&'static str],
+            #[case] expected: (usize, usize),
+        ) {
+            let enabled = ids(enabled);
             let mut connectivity = PlatformConnectivity::default();
-            for id in &connected {
-                connectivity.set_connected(id, true);
+            for id in ids(connected) {
+                connectivity.set_connected(&id, true);
             }
 
             assert_eq!(
                 connectivity.tally_enabled(|id| enabled.contains(id)),
-                expected,
-                "{case}"
+                expected
             );
         }
     }
 
-    #[test]
-    fn a_service_reports_a_change_only_when_its_connection_flips() {
-        let mut connectivity = PlatformConnectivity::default();
+    mod set_connected {
+        use super::*;
 
-        let steps = [
-            (
-                false,
-                false,
-                "first sighting while offline changes nothing visible",
-            ),
-            (true, true, "coming online is a change"),
-            (true, false, "repeating the same state is not a change"),
-            (false, true, "dropping offline is a change"),
-            (false, false, "staying offline is not a change"),
-        ];
+        #[rstest]
+        #[case::first_sighting_offline(None, false, false)]
+        #[case::first_sighting_online(None, true, true)]
+        #[case::coming_online(Some(false), true, true)]
+        #[case::repeating_online(Some(true), true, false)]
+        #[case::dropping_offline(Some(true), false, true)]
+        #[case::staying_offline(Some(false), false, false)]
+        fn reports_change_only_when_connection_flips(
+            #[case] before: Option<bool>,
+            #[case] connected: bool,
+            #[case] changed: bool,
+        ) {
+            let mut connectivity = PlatformConnectivity::default();
+            if let Some(before) = before {
+                connectivity.set_connected(&off_roster(), before);
+            }
 
-        for (connected, changed, case) in steps {
             assert_eq!(
                 connectivity.set_connected(&off_roster(), connected),
-                changed,
-                "{case}"
+                changed
             );
-            assert_eq!(
-                connectivity.is_connected(&off_roster()),
-                connected,
-                "{case}"
-            );
+        }
+
+        #[rstest]
+        fn reads_back_last_reported_state(#[values(true, false)] connected: bool) {
+            let mut connectivity = PlatformConnectivity::default();
+            connectivity.set_connected(&off_roster(), !connected);
+
+            connectivity.set_connected(&off_roster(), connected);
+
+            assert_eq!(connectivity.is_connected(&off_roster()), connected);
+        }
+
+        #[test]
+        fn unreported_service_counts_as_offline() {
+            let mut connectivity = PlatformConnectivity::default();
+            connectivity.set_connected(&IntegrationId::new("also-not-on-the-roster"), true);
+
+            assert!(!connectivity.is_connected(&off_roster()));
+        }
+
+        #[test]
+        fn service_outside_roster_stays_off_connection_strip() {
+            let mut connectivity = PlatformConnectivity::default();
+            let roster: Vec<IntegrationId> = connectivity
+                .connections()
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect();
+
+            connectivity.set_connected(&off_roster(), true);
+
+            let shown: Vec<IntegrationId> = connectivity
+                .connections()
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect();
+            assert_eq!(shown, roster);
         }
     }
 
-    #[test]
-    fn a_first_sighting_while_online_is_reported_as_a_change() {
-        let mut connectivity = PlatformConnectivity::default();
+    mod apply_event {
+        use super::*;
 
-        assert!(connectivity.set_connected(&off_roster(), true));
-    }
-
-    #[test]
-    fn a_service_never_reported_counts_as_offline() {
-        let mut connectivity = PlatformConnectivity::default();
-        connectivity.set_connected(&IntegrationId::new("also-not-on-the-roster"), true);
-
-        assert!(!connectivity.is_connected(&off_roster()));
-    }
-
-    #[test]
-    fn a_service_outside_the_roster_stays_off_the_connection_strip() {
-        let mut connectivity = PlatformConnectivity::default();
-        let roster: Vec<IntegrationId> = connectivity
-            .connections()
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect();
-
-        connectivity.set_connected(&off_roster(), true);
-
-        let shown: Vec<IntegrationId> = connectivity
-            .connections()
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect();
-        assert_eq!(shown, roster);
-        assert!(connectivity.is_connected(&off_roster()));
-    }
-
-    fn connection_event(platform_id: &str, state: ConnectionState) -> Event {
-        PlatformConnectionChanged {
-            platform_id: platform_id.to_owned(),
-            state,
-            expected: false,
+        fn connection_event(platform_id: &str, state: ConnectionState) -> Event {
+            PlatformConnectionChanged {
+                platform_id: platform_id.to_owned(),
+                state,
+                expected: false,
+            }
+            .into_event(forge_events::EventSource::Core, None)
         }
-        .into_event(forge_events::EventSource::Core, None)
-    }
 
-    #[test]
-    fn a_roster_connection_event_always_reports_a_change_so_a_new_failure_reason_repaints() {
-        let mut connectivity = PlatformConnectivity::default();
+        #[rstest]
+        #[case::unchanged_offline(None, ConnectionState::Disconnected)]
+        #[case::offline_to_retrying(None, ConnectionState::Reconnecting)]
+        #[case::coming_online(None, ConnectionState::Connected)]
+        #[case::unchanged_online(Some(ConnectionState::Connected), ConnectionState::Connected)]
+        fn roster_event_always_reports_change(
+            #[case] before: Option<ConnectionState>,
+            #[case] state: ConnectionState,
+        ) {
+            let mut connectivity = PlatformConnectivity::default();
+            if let Some(before) = before {
+                connectivity.apply_event(&connection_event("obs", before));
+            }
 
-        for (state, connected, case) in [
-            (ConnectionState::Disconnected, false, "unchanged offline"),
-            (ConnectionState::Reconnecting, false, "offline to retrying"),
-            (ConnectionState::Connected, true, "coming online"),
-            (ConnectionState::Connected, true, "unchanged online"),
-        ] {
-            let changed = connectivity.apply_event(&connection_event("obs", state));
+            assert!(connectivity.apply_event(&connection_event("obs", state)));
+        }
 
-            assert!(changed, "{case}");
+        #[rstest]
+        #[case::disconnected(ConnectionState::Disconnected, false)]
+        #[case::reconnecting(ConnectionState::Reconnecting, false)]
+        #[case::connected(ConnectionState::Connected, true)]
+        fn roster_event_sets_connected_only_when_connected(
+            #[case] state: ConnectionState,
+            #[case] connected: bool,
+        ) {
+            let mut connectivity = PlatformConnectivity::default();
+
+            connectivity.apply_event(&connection_event("obs", state));
+
             assert_eq!(
                 connectivity.is_connected(&IntegrationId::from_static("obs")),
-                connected,
-                "{case}"
+                connected
             );
         }
-    }
 
-    #[test]
-    fn a_connection_event_for_a_platform_outside_the_roster_changes_nothing() {
-        let mut connectivity = PlatformConnectivity::default();
+        #[test]
+        fn event_outside_roster_reports_no_change() {
+            let mut connectivity = PlatformConnectivity::default();
 
-        let changed = connectivity.apply_event(&connection_event(
-            off_roster().as_str(),
-            ConnectionState::Connected,
-        ));
+            assert!(!connectivity.apply_event(&connection_event(
+                off_roster().as_str(),
+                ConnectionState::Connected,
+            )));
+        }
 
-        assert!(!changed);
-        assert!(!connectivity.is_connected(&off_roster()));
+        #[test]
+        fn event_outside_roster_leaves_service_offline() {
+            let mut connectivity = PlatformConnectivity::default();
+
+            connectivity.apply_event(&connection_event(
+                off_roster().as_str(),
+                ConnectionState::Connected,
+            ));
+
+            assert!(!connectivity.is_connected(&off_roster()));
+        }
     }
 }

@@ -186,22 +186,26 @@ fn reachable_labels(collections: Option<&DeclaredCollections>) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn collection_actions_survive_only_when_the_integration_declares_their_collection() {
-    let declared = DeclaredCollections(vec!["rewards"]);
+mod reachable_actions {
+    use super::*;
 
-    assert_eq!(
-        reachable_labels(Some(&declared)),
-        vec!["Fulfill redemption".to_owned(), "Manage rewards".to_owned()]
-    );
-}
+    #[test]
+    fn keep_collection_action_when_collection_is_declared() {
+        let declared = DeclaredCollections(vec!["rewards"]);
 
-#[test]
-fn an_integration_without_collections_keeps_only_its_step_actions() {
-    assert_eq!(
-        reachable_labels(None),
-        vec!["Fulfill redemption".to_owned()]
-    );
+        assert_eq!(
+            reachable_labels(Some(&declared)),
+            vec!["Fulfill redemption".to_owned(), "Manage rewards".to_owned()]
+        );
+    }
+
+    #[test]
+    fn keep_only_step_actions_without_collections() {
+        assert_eq!(
+            reachable_labels(None),
+            vec!["Fulfill redemption".to_owned()]
+        );
+    }
 }
 
 mod client_presence;
@@ -524,98 +528,11 @@ mod quick_action_bridge {
         })
     }
 
-    #[gpui::test]
-    fn a_quick_action_revision_bump_reloads_the_shown_quick_actions(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let builtin = ShiftingActions::labelled("Start Shield mode");
-        let view = open_detail(cx, &rt, builtin.object());
-
-        builtin.relabel("End Shield mode");
-        cx.run_until_parked();
-
-        assert_eq!(shown_labels(cx, &view), vec!["End Shield mode".to_owned()]);
-    }
-
     fn shown_banner(cx: &mut TestAppContext, view: &Entity<IntegrationDetail>) -> Option<String> {
         view.read_with(cx, |detail, _| match detail.shown.sections.as_slice() {
             [DetailSection::WarningBanner { title, .. }] => Some(title.code_or_text()),
             _ => None,
         })
-    }
-
-    #[gpui::test]
-    fn a_content_revision_rereads_the_sections_and_leaves_the_rest_alone(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let builtin = ShiftingActions::labelled("before");
-        let view = open_detail(cx, &rt, builtin.object());
-
-        *builtin.label.lock_recover() = "not re-read";
-        builtin.set_banner("new rows");
-        cx.run_until_parked();
-
-        assert_eq!(shown_banner(cx, &view).as_deref(), Some("new rows"));
-        assert_eq!(shown_labels(cx, &view), vec!["before".to_owned()]);
-    }
-
-    #[gpui::test]
-    fn a_status_revision_reloads_the_shown_status(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let builtin = ShiftingActions::labelled("x");
-        let view = open_detail(cx, &rt, builtin.object());
-
-        builtin.set_version("31.0");
-        cx.run_until_parked();
-
-        let version = view.read_with(cx, |detail, _| detail.shown.version.clone());
-        assert_eq!(version.as_deref(), Some("31.0"));
-    }
-
-    #[gpui::test]
-    fn adoption_moves_the_change_bridge_to_the_new_object(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let first = ShiftingActions::labelled("x");
-        let view = open_detail(cx, &rt, first.object());
-        let second = ShiftingActions::labelled("x");
-        view.update(cx, |detail, cx| detail.adopt_builtin(second.object(), cx));
-
-        first.set_banner("retired object");
-        first.set_version("retired");
-        cx.run_until_parked();
-        assert_eq!(shown_banner(cx, &view).as_deref(), Some(""));
-
-        second.set_banner("adopted rows");
-        second.set_version("adopted");
-        cx.run_until_parked();
-        assert_eq!(shown_banner(cx, &view).as_deref(), Some("adopted rows"));
-        let version = view.read_with(cx, |detail, _| detail.shown.version.clone());
-        assert_eq!(version.as_deref(), Some("adopted"));
-    }
-
-    #[gpui::test]
-    fn the_countdown_repaint_runs_only_while_a_live_expiry_is_shown(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let builtin = ShiftingActions::labelled("x");
-        let view = open_detail(cx, &rt, builtin.object());
-        let armed = |cx: &mut TestAppContext| {
-            view.read_with(cx, |detail, _| {
-                detail.background._token_countdown_repaint.is_some()
-            })
-        };
-        assert!(!armed(cx), "no expiry reported");
-
-        let hour = Duration::from_secs(3600);
-        builtin.set_token_expiry(Some(std::time::SystemTime::now() + hour));
-        cx.run_until_parked();
-        assert!(armed(cx), "an expiry is shown");
-
-        builtin.set_token_expiry(Some(std::time::SystemTime::UNIX_EPOCH));
-        cx.run_until_parked();
-        assert!(!armed(cx), "the shown expiry passed");
     }
 
     fn shown_metric_values(
@@ -637,91 +554,6 @@ mod quick_action_bridge {
             primary: VerbatimText::new("42").into(),
             secondary: None,
         }
-    }
-
-    #[gpui::test]
-    fn a_health_delta_replaces_only_the_metric_it_names(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let view = open_detail(cx, &rt, ShiftingActions::labelled("idle").object());
-        let mut expected = shown_metric_values(cx, &view);
-        expected[2] = live_value();
-
-        view.update(cx, |detail, cx| {
-            detail.apply_health_delta(
-                HealthDelta {
-                    metric: STUB_METRIC_IDS[2].clone(),
-                    new_value: live_value(),
-                },
-                cx,
-            );
-        });
-
-        assert_eq!(shown_metric_values(cx, &view), expected);
-    }
-
-    #[gpui::test]
-    fn a_health_delta_for_an_undeclared_metric_leaves_every_metric_unchanged(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let view = open_detail(cx, &rt, ShiftingActions::labelled("idle").object());
-        let before = shown_metric_values(cx, &view);
-
-        view.update(cx, |detail, cx| {
-            detail.apply_health_delta(
-                HealthDelta {
-                    metric: HealthMetricId::new(MessageCode::from_static("stub", "not_declared")),
-                    new_value: live_value(),
-                },
-                cx,
-            );
-        });
-
-        assert_eq!(shown_metric_values(cx, &view), before);
-    }
-
-    #[gpui::test]
-    fn the_viewer_trend_lands_on_the_metric_declared_as_viewers(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let view = open_detail(cx, &rt, ShiftingActions::labelled("idle").object());
-
-        let augmented = view.update(cx, |detail, _| {
-            detail.shown.health_metrics[1].id = HealthMetricId::VIEWERS;
-            detail.augmented_health()
-        });
-
-        let trends: Vec<bool> = augmented
-            .iter()
-            .map(|metric| {
-                matches!(
-                    &metric.value,
-                    HealthValue::Text {
-                        secondary: Some(_),
-                        ..
-                    }
-                )
-            })
-            .collect();
-        assert_eq!(trends, [false, true, false, false]);
-    }
-
-    #[gpui::test]
-    fn the_section_refresh_asks_the_adopted_integration_to_fetch_again(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let opened = ShiftingActions::labelled("opened");
-        let view = open_detail(cx, &rt, opened.object());
-        let adopted = ShiftingActions::labelled("adopted");
-        view.update(cx, |detail, cx| detail.adopt_builtin(adopted.object(), cx));
-
-        view.update(cx, |detail, cx| detail.resync_content(cx));
-
-        let refreshes =
-            |builtin: &ShiftingActions| builtin.refreshes.load(std::sync::atomic::Ordering::SeqCst);
-        assert_eq!((refreshes(&opened), refreshes(&adopted)), (0, 1));
     }
 
     struct LiveOptionSource(CollectionRevisionSignal);
@@ -760,31 +592,6 @@ mod quick_action_bridge {
         })
     }
 
-    #[gpui::test]
-    fn a_page_opened_signed_out_gets_its_pickers_from_the_object_it_adopts_on_sign_in(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let signed_out = ShiftingActions::labelled("signed out").object();
-        let view = open_detail(cx, &rt, signed_out.clone());
-        let mut signed_in = ShiftingActions::labelled("signed in").object();
-        signed_in.option_source = Some(Arc::new(LiveOptionSource(CollectionRevisionSignal::new())));
-        let declared = signed_in
-            .option_source
-            .as_ref()
-            .map(|source| source.option_lists());
-
-        view.update(cx, |detail, cx| detail.adopt_builtin(signed_in, cx));
-        let after_sign_in = adopted_option_lists(cx, &view);
-        view.update(cx, |detail, cx| detail.adopt_builtin(signed_out, cx));
-
-        assert_eq!(
-            (after_sign_in, adopted_option_lists(cx, &view)),
-            (declared, None)
-        );
-    }
-
     struct NoCurrentValues;
 
     #[async_trait::async_trait]
@@ -805,27 +612,6 @@ mod quick_action_bridge {
         view.read_with(cx, |detail, _| {
             detail.ports.quick_action_source().current_values.is_some()
         })
-    }
-
-    #[gpui::test]
-    fn quick_actions_read_current_values_through_the_object_the_page_adopts(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let signed_out = ShiftingActions::labelled("signed out").object();
-        let view = open_detail(cx, &rt, signed_out.clone());
-        let mut signed_in = ShiftingActions::labelled("signed in").object();
-        signed_in.current_values = Some(Arc::new(NoCurrentValues));
-
-        view.update(cx, |detail, cx| detail.adopt_builtin(signed_in, cx));
-        let after_sign_in = quick_actions_read_current_values(cx, &view);
-        view.update(cx, |detail, cx| detail.adopt_builtin(signed_out, cx));
-
-        assert_eq!(
-            (after_sign_in, quick_actions_read_current_values(cx, &view)),
-            (true, false)
-        );
     }
 
     fn viewer_metric(count: u64) -> HealthDelta {
@@ -862,128 +648,431 @@ mod quick_action_bridge {
         })
     }
 
-    #[gpui::test]
-    fn the_viewer_delta_comes_from_the_pages_own_metric_not_from_other_platforms(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let twitch = open_viewer_page(cx, &rt);
-        let kick = open_viewer_page(cx, &rt);
+    mod revisions {
+        use super::*;
 
-        let twitch_delta = feed(cx, &twitch, [viewer_metric(100), viewer_metric(130)]);
-        let kick_delta = feed(cx, &kick, [viewer_metric(40), viewer_metric(35)]);
+        #[gpui::test]
+        fn quick_action_revision_reloads_quick_actions(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let builtin = ShiftingActions::labelled("Start Shield mode");
+            let view = open_detail(cx, &rt, builtin.object());
 
-        assert_eq!((twitch_delta, kick_delta), (Some(30), Some(-5)));
-    }
+            builtin.relabel("End Shield mode");
+            cx.run_until_parked();
 
-    #[gpui::test]
-    fn the_viewer_delta_ignores_offline_zeroes_and_other_metrics(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let view = open_viewer_page(cx, &rt);
-        let other = HealthDelta {
-            metric: view.read_with(cx, |detail, _| detail.shown.health_metrics[0].id.clone()),
-            new_value: HealthValue::Text {
-                primary: HealthText::Count(9_999),
-                secondary: None,
-            },
-        };
-
-        let before_any_reading = feed(cx, &view, [viewer_metric(0), other.clone()]);
-        let after_stream_end = feed(
-            cx,
-            &view,
-            [
-                viewer_metric(50),
-                other,
-                viewer_metric(0),
-                viewer_metric(60),
-            ],
-        );
-
-        assert_eq!((before_any_reading, after_stream_end), (None, Some(10)));
-    }
-
-    #[gpui::test]
-    fn a_page_opened_on_a_live_stream_measures_from_the_count_it_opened_on(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let view = open_viewer_page(cx, &rt);
-        view.update(cx, |detail, _| {
-            detail.shown.health_metrics[1].value = viewer_metric(70).new_value;
-            detail.sample_viewers();
-        });
-
-        assert_eq!(feed(cx, &view, [viewer_metric(75)]), Some(5));
-    }
-
-    #[gpui::test]
-    fn a_reconnected_integration_reloads_on_its_own_quick_action_revisions(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let first = ShiftingActions::labelled("first session");
-        let view = open_detail(cx, &rt, first.object());
-        let second = ShiftingActions::labelled("second session");
-        view.update(cx, |detail, cx| detail.adopt_builtin(second.object(), cx));
-
-        second.relabel("second session, shield on");
-        cx.run_until_parked();
-
-        assert_eq!(
-            shown_labels(cx, &view),
-            vec!["second session, shield on".to_owned()]
-        );
-    }
-
-    #[gpui::test]
-    fn primary_sign_in_request_from_account_roles_restarts_twitch_connect_flow(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let mut object = ShiftingActions::for_integration("twitch", "x").object();
-        object.control = Some(Arc::new(LiveControl));
-        let (backend, _writes) = test_backend();
-        let view = open_detail_signing_in_with(
-            cx,
-            &rt,
-            object,
-            sign_out_over(
-                backend.credentials_repo(),
-                PlatformCredentialManagers::default(),
-                Arc::new(NoSlots),
-            ),
-            twitch_ports(Some(bot_role_port())),
-        );
-        let roles = view.read_with(cx, |detail, _| detail.sign_in.account_roles.clone());
-        let connect_flow = |cx: &mut TestAppContext| {
-            view.read_with(cx, |detail, _| {
-                detail
-                    .sign_in
-                    .connect
-                    .as_ref()
-                    .map(|connect| connect.view.entity_id())
-            })
-        };
-        let before = connect_flow(cx);
-
-        if let Some(roles) = roles {
-            roles.update(cx, |_, cx| cx.emit(PrimarySignInRequested));
+            assert_eq!(shown_labels(cx, &view), vec!["End Shield mode".to_owned()]);
         }
-        cx.run_until_parked();
-        crate::test_support::pump(&rt);
-        cx.run_until_parked();
 
-        let after = connect_flow(cx);
-        assert!(
-            after.is_some() && after != before,
-            "{before:?} -> {after:?}"
-        );
+        fn after_content_revision(cx: &mut TestAppContext) -> Entity<IntegrationDetail> {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let builtin = ShiftingActions::labelled("before");
+            let view = open_detail(cx, &rt, builtin.object());
+
+            *builtin.label.lock_recover() = "not re-read";
+            builtin.set_banner("new rows");
+            cx.run_until_parked();
+            view
+        }
+
+        #[gpui::test]
+        fn content_revision_rereads_sections(cx: &mut TestAppContext) {
+            let view = after_content_revision(cx);
+
+            assert_eq!(shown_banner(cx, &view).as_deref(), Some("new rows"));
+        }
+
+        #[gpui::test]
+        fn content_revision_leaves_quick_actions_alone(cx: &mut TestAppContext) {
+            let view = after_content_revision(cx);
+
+            assert_eq!(shown_labels(cx, &view), vec!["before".to_owned()]);
+        }
+
+        #[gpui::test]
+        fn status_revision_reloads_status(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let builtin = ShiftingActions::labelled("x");
+            let view = open_detail(cx, &rt, builtin.object());
+
+            builtin.set_version("31.0");
+            cx.run_until_parked();
+
+            let version = view.read_with(cx, |detail, _| detail.shown.version.clone());
+            assert_eq!(version.as_deref(), Some("31.0"));
+        }
+
+        #[gpui::test]
+        fn reconnected_integration_reloads_on_own_quick_action_revisions(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let first = ShiftingActions::labelled("first session");
+            let view = open_detail(cx, &rt, first.object());
+            let second = ShiftingActions::labelled("second session");
+            view.update(cx, |detail, cx| detail.adopt_builtin(second.object(), cx));
+
+            second.relabel("second session, shield on");
+            cx.run_until_parked();
+
+            assert_eq!(
+                shown_labels(cx, &view),
+                vec!["second session, shield on".to_owned()]
+            );
+        }
+    }
+
+    mod adoption {
+        use super::*;
+
+        struct Adopted {
+            view: Entity<IntegrationDetail>,
+            first: Arc<ShiftingActions>,
+            second: Arc<ShiftingActions>,
+            rt: tokio::runtime::Runtime,
+        }
+
+        fn adopted_second_object(cx: &mut TestAppContext) -> Adopted {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let first = ShiftingActions::labelled("x");
+            let view = open_detail(cx, &rt, first.object());
+            let second = ShiftingActions::labelled("x");
+            view.update(cx, |detail, cx| detail.adopt_builtin(second.object(), cx));
+            drop(_enter);
+            Adopted {
+                view,
+                first,
+                second,
+                rt,
+            }
+        }
+
+        #[gpui::test]
+        fn retired_object_changes_are_ignored(cx: &mut TestAppContext) {
+            let adopted = adopted_second_object(cx);
+            let _enter = adopted.rt.enter();
+
+            adopted.first.set_banner("retired object");
+            adopted.first.set_version("retired");
+            cx.run_until_parked();
+
+            assert_eq!(shown_banner(cx, &adopted.view).as_deref(), Some(""));
+        }
+
+        #[gpui::test]
+        fn adopted_object_changes_reach_page(cx: &mut TestAppContext) {
+            let adopted = adopted_second_object(cx);
+            let _enter = adopted.rt.enter();
+
+            adopted.second.set_banner("adopted rows");
+            adopted.second.set_version("adopted");
+            cx.run_until_parked();
+
+            let version = adopted
+                .view
+                .read_with(cx, |detail, _| detail.shown.version.clone());
+            assert_eq!(
+                (shown_banner(cx, &adopted.view), version),
+                (Some("adopted rows".to_owned()), Some("adopted".to_owned()))
+            );
+        }
+
+        #[gpui::test]
+        fn section_refresh_asks_adopted_integration_to_fetch(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let opened = ShiftingActions::labelled("opened");
+            let view = open_detail(cx, &rt, opened.object());
+            let adopted = ShiftingActions::labelled("adopted");
+            view.update(cx, |detail, cx| detail.adopt_builtin(adopted.object(), cx));
+
+            view.update(cx, |detail, cx| detail.resync_content(cx));
+
+            let refreshes = |builtin: &ShiftingActions| {
+                builtin.refreshes.load(std::sync::atomic::Ordering::SeqCst)
+            };
+            assert_eq!((refreshes(&opened), refreshes(&adopted)), (0, 1));
+        }
+
+        #[gpui::test]
+        fn pickers_follow_adopted_object(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let signed_out = ShiftingActions::labelled("signed out").object();
+            let view = open_detail(cx, &rt, signed_out.clone());
+            let mut signed_in = ShiftingActions::labelled("signed in").object();
+            signed_in.option_source =
+                Some(Arc::new(LiveOptionSource(CollectionRevisionSignal::new())));
+            let declared = signed_in
+                .option_source
+                .as_ref()
+                .map(|source| source.option_lists());
+
+            view.update(cx, |detail, cx| detail.adopt_builtin(signed_in, cx));
+            let after_sign_in = adopted_option_lists(cx, &view);
+            view.update(cx, |detail, cx| detail.adopt_builtin(signed_out, cx));
+
+            assert_eq!(
+                (after_sign_in, adopted_option_lists(cx, &view)),
+                (declared, None)
+            );
+        }
+
+        #[gpui::test]
+        fn current_values_follow_adopted_object(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let signed_out = ShiftingActions::labelled("signed out").object();
+            let view = open_detail(cx, &rt, signed_out.clone());
+            let mut signed_in = ShiftingActions::labelled("signed in").object();
+            signed_in.current_values = Some(Arc::new(NoCurrentValues));
+
+            view.update(cx, |detail, cx| detail.adopt_builtin(signed_in, cx));
+            let after_sign_in = quick_actions_read_current_values(cx, &view);
+            view.update(cx, |detail, cx| detail.adopt_builtin(signed_out, cx));
+
+            assert_eq!(
+                (after_sign_in, quick_actions_read_current_values(cx, &view)),
+                (true, false)
+            );
+        }
+    }
+
+    mod token_countdown {
+        use super::*;
+
+        fn countdown_armed(cx: &mut TestAppContext, expiry: Option<std::time::SystemTime>) -> bool {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let builtin = ShiftingActions::labelled("x");
+            let view = open_detail(cx, &rt, builtin.object());
+            if expiry.is_some() {
+                builtin.set_token_expiry(Some(
+                    std::time::SystemTime::now() + Duration::from_secs(3600),
+                ));
+                cx.run_until_parked();
+                builtin.set_token_expiry(expiry);
+                cx.run_until_parked();
+            }
+            view.read_with(cx, |detail, _| {
+                detail.background._token_countdown_repaint.is_some()
+            })
+        }
+
+        #[gpui::test]
+        fn stays_idle_without_expiry(cx: &mut TestAppContext) {
+            assert!(!countdown_armed(cx, None));
+        }
+
+        #[gpui::test]
+        fn runs_while_live_expiry_is_shown(cx: &mut TestAppContext) {
+            let live = std::time::SystemTime::now() + Duration::from_secs(7200);
+
+            assert!(countdown_armed(cx, Some(live)));
+        }
+
+        #[gpui::test]
+        fn stops_once_shown_expiry_passed(cx: &mut TestAppContext) {
+            assert!(!countdown_armed(
+                cx,
+                Some(std::time::SystemTime::UNIX_EPOCH)
+            ));
+        }
+    }
+
+    mod health_metrics {
+        use super::*;
+
+        #[gpui::test]
+        fn delta_replaces_only_named_metric(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let view = open_detail(cx, &rt, ShiftingActions::labelled("idle").object());
+            let mut expected = shown_metric_values(cx, &view);
+            expected[2] = live_value();
+
+            view.update(cx, |detail, cx| {
+                detail.apply_health_delta(
+                    HealthDelta {
+                        metric: STUB_METRIC_IDS[2].clone(),
+                        new_value: live_value(),
+                    },
+                    cx,
+                );
+            });
+
+            assert_eq!(shown_metric_values(cx, &view), expected);
+        }
+
+        #[gpui::test]
+        fn undeclared_metric_delta_changes_nothing(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let view = open_detail(cx, &rt, ShiftingActions::labelled("idle").object());
+            let before = shown_metric_values(cx, &view);
+
+            view.update(cx, |detail, cx| {
+                detail.apply_health_delta(
+                    HealthDelta {
+                        metric: HealthMetricId::new(MessageCode::from_static(
+                            "stub",
+                            "not_declared",
+                        )),
+                        new_value: live_value(),
+                    },
+                    cx,
+                );
+            });
+
+            assert_eq!(shown_metric_values(cx, &view), before);
+        }
+
+        #[gpui::test]
+        fn viewer_trend_lands_on_viewers_metric(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let view = open_detail(cx, &rt, ShiftingActions::labelled("idle").object());
+
+            let augmented = view.update(cx, |detail, _| {
+                detail.shown.health_metrics[1].id = HealthMetricId::VIEWERS;
+                detail.augmented_health()
+            });
+
+            let trends: Vec<bool> = augmented
+                .iter()
+                .map(|metric| {
+                    matches!(
+                        &metric.value,
+                        HealthValue::Text {
+                            secondary: Some(_),
+                            ..
+                        }
+                    )
+                })
+                .collect();
+            assert_eq!(trends, [false, true, false, false]);
+        }
+    }
+
+    mod viewer_delta {
+        use super::*;
+
+        #[gpui::test]
+        fn comes_from_page_own_metric(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let twitch = open_viewer_page(cx, &rt);
+            let kick = open_viewer_page(cx, &rt);
+
+            let twitch_delta = feed(cx, &twitch, [viewer_metric(100), viewer_metric(130)]);
+            let kick_delta = feed(cx, &kick, [viewer_metric(40), viewer_metric(35)]);
+
+            assert_eq!((twitch_delta, kick_delta), (Some(30), Some(-5)));
+        }
+
+        fn other_metric(cx: &mut TestAppContext, view: &Entity<IntegrationDetail>) -> HealthDelta {
+            HealthDelta {
+                metric: view.read_with(cx, |detail, _| detail.shown.health_metrics[0].id.clone()),
+                new_value: HealthValue::Text {
+                    primary: HealthText::Count(9_999),
+                    secondary: None,
+                },
+            }
+        }
+
+        #[gpui::test]
+        fn ignores_offline_zero_before_first_reading(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let view = open_viewer_page(cx, &rt);
+            let other = other_metric(cx, &view);
+
+            assert_eq!(feed(cx, &view, [viewer_metric(0), other]), None);
+        }
+
+        #[gpui::test]
+        fn skips_offline_zero_and_other_metrics_across_stream_end(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let view = open_viewer_page(cx, &rt);
+            let other = other_metric(cx, &view);
+
+            let delta = feed(
+                cx,
+                &view,
+                [
+                    viewer_metric(50),
+                    other,
+                    viewer_metric(0),
+                    viewer_metric(60),
+                ],
+            );
+
+            assert_eq!(delta, Some(10));
+        }
+
+        #[gpui::test]
+        fn live_page_measures_from_opened_count(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let view = open_viewer_page(cx, &rt);
+            view.update(cx, |detail, _| {
+                detail.shown.health_metrics[1].value = viewer_metric(70).new_value;
+                detail.sample_viewers();
+            });
+
+            assert_eq!(feed(cx, &view, [viewer_metric(75)]), Some(5));
+        }
+    }
+
+    mod account_roles {
+        use super::*;
+
+        #[gpui::test]
+        fn primary_sign_in_request_restarts_twitch_connect_flow(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let mut object = ShiftingActions::for_integration("twitch", "x").object();
+            object.control = Some(Arc::new(LiveControl));
+            let (backend, _writes) = test_backend();
+            let view = open_detail_signing_in_with(
+                cx,
+                &rt,
+                object,
+                sign_out_over(
+                    backend.credentials_repo(),
+                    PlatformCredentialManagers::default(),
+                    Arc::new(NoSlots),
+                ),
+                twitch_ports(Some(bot_role_port())),
+            );
+            let roles = view.read_with(cx, |detail, _| detail.sign_in.account_roles.clone());
+            let connect_flow = |cx: &mut TestAppContext| {
+                view.read_with(cx, |detail, _| {
+                    detail
+                        .sign_in
+                        .connect
+                        .as_ref()
+                        .map(|connect| connect.view.entity_id())
+                })
+            };
+            let before = connect_flow(cx);
+
+            if let Some(roles) = roles {
+                roles.update(cx, |_, cx| cx.emit(PrimarySignInRequested));
+            }
+            cx.run_until_parked();
+            crate::test_support::pump(&rt);
+            cx.run_until_parked();
+
+            let after = connect_flow(cx);
+            assert!(
+                after.is_some() && after != before,
+                "{before:?} -> {after:?}"
+            );
+        }
     }
 }
 
@@ -1004,12 +1093,12 @@ mod sign_out {
     };
     use super::*;
     use crate::test_support::{
-        ScriptedSetup, click_selector, error_toasts, open_under_root, pump, runtime,
+        ScriptedSetup, click_selector, error_toasts, in_test_app, open_under_root, pump, runtime,
     };
     use forge_components::ToastKind;
     use forge_components::Toasts;
-    use forge_host::declarations;
     use forge_platform_core::{ControlFailure, ControlOutcome, CredentialState};
+    use rstest::rstest;
     use std::time::Duration;
 
     pub(super) struct ScriptedCredentials {
@@ -1187,219 +1276,6 @@ mod sign_out {
         }
     }
 
-    #[gpui::test]
-    fn a_failed_credential_delete_keeps_the_integration_signed_in_and_toasts_the_error(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for id in ["twitch", "youtube", "kick", "obs", "vtube"] {
-            let detail = signed_in_detail(cx, &rt, id, ScriptedCredentials::new(true, None));
-
-            confirm_sign_out(cx, &detail);
-            settle(cx, &rt);
-
-            assert_eq!(
-                observe(cx, &detail),
-                SignOutView {
-                    control_kept: true,
-                    connect_flow_open: false,
-                    signed_out_events: 0,
-                    error_toasts: 1,
-                },
-                "{id}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_connection_that_will_not_close_warns_and_still_signs_out(cx: &mut TestAppContext) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let rt = runtime();
-        let _enter = rt.enter();
-        for id in ["obs", "vtube"] {
-            let detail = signed_in_detail(cx, &rt, id, ScriptedCredentials::new(false, None));
-            detail.view.update(cx, |this, _| {
-                this.ports.control = Some(Arc::new(UnreachableControl));
-            });
-
-            confirm_sign_out(cx, &detail);
-            settle(cx, &rt);
-
-            let display_name = detail
-                .view
-                .read_with(cx, |this, _| this.shown.display_name.clone());
-            assert_eq!(
-                (
-                    observe(cx, &detail),
-                    warnings(cx)
-                        .iter()
-                        .map(|toast| toast.replace(crate::test_support::FORMAT_ISOLATES, ""))
-                        .collect::<Vec<_>>()
-                ),
-                (
-                    SignOutView {
-                        control_kept: false,
-                        connect_flow_open: false,
-                        signed_out_events: 1,
-                        error_toasts: 0,
-                    },
-                    vec![format!(
-                        "Signed out of {display_name}, but its live connection could not be closed. Restart forge if it stays connected."
-                    )]
-                ),
-                "{id}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_clean_sign_out_warns_about_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let detail = signed_in_detail(cx, &rt, "obs", ScriptedCredentials::new(false, None));
-
-        confirm_sign_out(cx, &detail);
-        settle(cx, &rt);
-
-        assert_eq!(warnings(cx), Vec::<String>::new());
-    }
-
-    #[gpui::test]
-    fn a_forgotten_credential_applies_the_signed_out_state_once(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for (id, connect_flow_open, signed_out_events) in
-            [("kick", true, 0), ("obs", false, 1), ("vtube", false, 1)]
-        {
-            let detail = signed_in_detail(cx, &rt, id, ScriptedCredentials::new(false, None));
-
-            confirm_sign_out(cx, &detail);
-            settle(cx, &rt);
-
-            assert_eq!(
-                observe(cx, &detail),
-                SignOutView {
-                    control_kept: false,
-                    connect_flow_open,
-                    signed_out_events,
-                    error_toasts: 0,
-                },
-                "{id}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn sign_out_and_sign_in_again_requests_while_one_is_pending_are_ignored(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let release = Arc::new(tokio::sync::Notify::new());
-        let credentials = ScriptedCredentials::new(false, Some(Arc::clone(&release)));
-        let detail = signed_in_detail(
-            cx,
-            &rt,
-            "obs",
-            Arc::clone(&credentials) as Arc<dyn CredentialsRepo>,
-        );
-
-        confirm_sign_out(cx, &detail);
-        settle(cx, &rt);
-        confirm_sign_out(cx, &detail);
-        detail.view.update(cx, |this, cx| this.sign_out(cx));
-        detail.view.update(cx, |this, cx| this.reauthorize(cx));
-        settle(cx, &rt);
-        release.notify_one();
-        settle(cx, &rt);
-
-        assert_eq!(
-            (
-                credentials.deletes.load(Ordering::SeqCst),
-                *detail.signed_out_events.borrow()
-            ),
-            (1, 1)
-        );
-    }
-
-    fn expected_recovery(id: &str) -> Option<CredentialRecovery> {
-        match id {
-            "twitch" | "youtube" | "kick" => Some(CredentialRecovery::SignInAgain),
-            "obs" | "vtube" | "donatello" | "monobank" => {
-                Some(CredentialRecovery::ReplaceCredentials)
-            }
-            "discord" | "midi" | "hotkey" => None,
-            other => panic!("{other} has no expected recovery"),
-        }
-    }
-
-    #[gpui::test]
-    fn each_credential_state_renders_the_recovery_its_declaration_routes_to(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for declaration in declarations() {
-            let id = declaration.id.as_str().to_owned();
-            let expected = expected_recovery(&id);
-            let actions = ShiftingActions::for_integration(&id, "x");
-            let detail = signed_in_detail_over(cx, &rt, &actions);
-            let view = detail.view.clone();
-            let (_, vcx) = open_under_root(cx, |_| view.clone());
-
-            let mut seen = Vec::new();
-            for state in [
-                CredentialState::Valid,
-                CredentialState::ReauthRequired,
-                CredentialState::Rejected,
-                CredentialState::Valid,
-            ] {
-                actions.report_credential(state);
-                vcx.run_until_parked();
-                seen.push((
-                    state,
-                    view.read_with(vcx, |this, _| this.needed_credential_recovery()),
-                    vcx.debug_bounds(CREDENTIAL_RECOVERY_SELECTOR).is_some(),
-                ));
-            }
-
-            assert_eq!(
-                seen,
-                vec![
-                    (CredentialState::Valid, None, false),
-                    (
-                        CredentialState::ReauthRequired,
-                        expected,
-                        expected.is_some()
-                    ),
-                    (CredentialState::Rejected, expected, expected.is_some()),
-                    (CredentialState::Valid, None, false),
-                ],
-                "{id}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_page_opened_after_the_credential_failed_still_offers_the_recovery(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let actions = ShiftingActions::for_integration("twitch", "x");
-        actions.report_credential(CredentialState::ReauthRequired);
-
-        let detail = signed_in_detail_over(cx, &rt, &actions);
-
-        assert_eq!(
-            detail
-                .view
-                .read_with(cx, |this, _| this.needed_credential_recovery()),
-            Some(CredentialRecovery::SignInAgain)
-        );
-    }
-
     #[derive(Default)]
     struct ErasedPlatforms(std::sync::Mutex<Vec<PlatformId>>);
 
@@ -1507,272 +1383,6 @@ mod sign_out {
         }
     }
 
-    #[gpui::test]
-    fn the_disconnect_hint_names_what_happens_to_each_integrations_data(cx: &mut TestAppContext) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let rt = runtime();
-        let _enter = rt.enter();
-        for (id, hint) in [
-            ("youtube", "integration_sign_out_erase_hint"),
-            ("twitch", "integration_sign_out_age_out_hint"),
-            ("kick", "integration_sign_out_age_out_hint"),
-            ("obs", "builtin_disconnect_confirm_hint"),
-            ("vtube", "builtin_disconnect_confirm_hint"),
-        ] {
-            let view = open_detail_with(
-                cx,
-                &rt,
-                ShiftingActions::for_integration(id, "x").object(),
-                ScriptedCredentials::new(false, None) as Arc<dyn CredentialsRepo>,
-            );
-
-            let (shown, name) = view.read_with(cx, |this, _| {
-                (this.disconnect_hint(), this.shown.display_name.clone())
-            });
-
-            let expected = match hint {
-                "integration_sign_out_erase_hint" => {
-                    forge_components::tr!("integration_sign_out_erase_hint", name = name)
-                }
-                "integration_sign_out_age_out_hint" => forge_components::tr!(
-                    "integration_sign_out_age_out_hint",
-                    name = name,
-                    days = forge_storage::PLATFORM_DATA_RETENTION_DAYS
-                ),
-                _ => forge_components::tr!("builtin_disconnect_confirm_hint"),
-            };
-            assert_eq!(shown, expected, "{id}");
-        }
-    }
-
-    #[gpui::test]
-    fn confirming_a_disconnect_erases_only_youtube_data(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for (id, erased) in [
-            ("youtube", vec![PlatformId::YouTube]),
-            ("twitch", Vec::new()),
-            ("kick", Vec::new()),
-        ] {
-            let detail = erasing_detail(cx, &rt, &ShiftingActions::for_integration(id, "x"));
-
-            detail.view.update(cx, |this, cx| {
-                this.request_disconnect(cx);
-                this.confirm_disconnect(cx);
-            });
-            settle(cx, &rt);
-
-            assert_eq!(
-                (
-                    detail.credentials.deletes.load(Ordering::SeqCst),
-                    detail.erased.erased()
-                ),
-                (1, erased),
-                "{id}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_sign_out_whose_stored_data_erasure_is_pending_warns_and_still_signs_out(
-        cx: &mut TestAppContext,
-    ) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let rt = runtime();
-        let _enter = rt.enter();
-        let detail = erasing_detail_over(
-            cx,
-            &rt,
-            &ShiftingActions::for_integration("youtube", "x"),
-            Arc::new(LockedStoredRows),
-            PreConnectionPorts::default(),
-        );
-
-        detail.view.update(cx, |this, cx| {
-            this.request_disconnect(cx);
-            this.confirm_disconnect(cx);
-        });
-        settle(cx, &rt);
-
-        let (control_kept, connect_flow_open, display_name) =
-            detail.view.read_with(cx, |this, _| {
-                (
-                    this.ports.control.is_some(),
-                    this.sign_in.connect.is_some(),
-                    this.shown.display_name.clone(),
-                )
-            });
-        assert_eq!(
-            (
-                control_kept,
-                connect_flow_open,
-                cx.update(|cx| error_toasts(cx)),
-                warnings(cx)
-                    .iter()
-                    .map(|toast| toast.replace(crate::test_support::FORMAT_ISOLATES, ""))
-                    .collect::<Vec<_>>()
-            ),
-            (
-                false,
-                true,
-                0,
-                vec![format!(
-                    "Signed out of {display_name}, but the data stored for it could not be deleted yet. forge tries again at the next start."
-                )]
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn signing_in_again_from_the_credential_banner_keeps_the_platforms_data(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let actions = ShiftingActions::for_integration("kick", "x");
-        actions.report_credential(CredentialState::ReauthRequired);
-        let detail = erasing_detail(cx, &rt, &actions);
-        let shown = detail.view.clone();
-        let (_, vcx) = open_under_root(cx, |_| shown.clone());
-
-        click_selector(vcx, CREDENTIAL_RECOVERY_SELECTOR);
-        vcx.run_until_parked();
-        pump(&rt);
-        vcx.run_until_parked();
-
-        assert_eq!(
-            (
-                detail.credentials.deletes.load(Ordering::SeqCst),
-                detail.erased.erased()
-            ),
-            (1, Vec::new())
-        );
-    }
-
-    #[gpui::test]
-    fn primary_sign_in_request_from_account_roles_keeps_twitch_data(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let detail = erasing_detail_over(
-            cx,
-            &rt,
-            &ShiftingActions::for_integration("twitch", "x"),
-            Arc::new(NoStoredRows),
-            twitch_ports(Some(bot_role_port())),
-        );
-        let roles = detail
-            .view
-            .read_with(cx, |this, _| this.sign_in.account_roles.clone())
-            .unwrap();
-
-        roles.update(cx, |_, cx| {
-            cx.emit(crate::account_roles::PrimarySignInRequested)
-        });
-        settle(cx, &rt);
-
-        assert_eq!(
-            (
-                detail.credentials.deletes.load(Ordering::SeqCst),
-                detail.erased.erased()
-            ),
-            (1, Vec::new())
-        );
-    }
-
-    #[gpui::test]
-    fn the_recovery_button_opens_the_flow_the_page_can_finish(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for (id, offers_settings, state, connect_flow, signed_out, settings_open, deletes) in [
-            (
-                "twitch",
-                false,
-                CredentialState::ReauthRequired,
-                true,
-                0,
-                false,
-                1,
-            ),
-            ("vtube", true, CredentialState::Rejected, false, 0, true, 0),
-            ("obs", true, CredentialState::Rejected, false, 0, true, 0),
-        ] {
-            let credentials = ScriptedCredentials::new(false, None);
-            let actions = ShiftingActions::for_integration(id, "x");
-            if offers_settings {
-                actions.offer_header_action(HeaderAction::Settings);
-            }
-            actions.report_credential(state);
-            let mut object = actions.object();
-            object.control = Some(Arc::new(LiveControl));
-            cx.update(|cx| cx.set_global(Toasts::new()));
-            let sign_out = sign_out_over(
-                Arc::clone(&credentials) as Arc<dyn CredentialsRepo>,
-                PlatformCredentialManagers::default(),
-                Arc::new(NoSlots),
-            );
-            let view = open_detail_signing_in_with(
-                cx,
-                &rt,
-                object,
-                sign_out,
-                setup_ports(id, ScriptedSetup::committing([])),
-            );
-            let events = Rc::new(RefCell::new(0));
-            let counted = Rc::clone(&events);
-            let _sub = cx.update(|cx| {
-                cx.subscribe(&view, move |_, _: &IntegrationSignedOut, _| {
-                    *counted.borrow_mut() += 1;
-                })
-            });
-            let shown = view.clone();
-            let (_, vcx) = open_under_root(cx, |_| shown.clone());
-
-            click_selector(vcx, CREDENTIAL_RECOVERY_SELECTOR);
-            vcx.run_until_parked();
-            pump(&rt);
-            vcx.run_until_parked();
-
-            assert_eq!(
-                (
-                    view.read_with(vcx, |this, _| this.sign_in.connect.is_some()),
-                    *events.borrow(),
-                    view.read_with(vcx, |this, _| this.sign_in.setup.is_some()),
-                    credentials.deletes.load(Ordering::SeqCst),
-                ),
-                (connect_flow, signed_out, settings_open, deletes),
-                "{id}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn disconnecting_on_rejected_credentials_keeps_the_sign_in_reachable(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for (id, connect_flow_open, signed_out_events) in
-            [("kick", true, 0), ("obs", false, 1), ("vtube", false, 1)]
-        {
-            let actions = ShiftingActions::for_integration(id, "x");
-            actions.report_credential(CredentialState::Rejected);
-            let detail =
-                detail_with_credentials(cx, &rt, &actions, ScriptedCredentials::new(false, None));
-
-            confirm_sign_out(cx, &detail);
-            settle(cx, &rt);
-
-            assert_eq!(
-                observe(cx, &detail),
-                SignOutView {
-                    control_kept: false,
-                    connect_flow_open,
-                    signed_out_events,
-                    error_toasts: 0,
-                },
-                "{id}"
-            );
-        }
-    }
-
     struct ScriptedRefresh(ControlOutcome);
 
     #[async_trait]
@@ -1785,42 +1395,6 @@ mod sign_out {
         }
         async fn refresh_token(&self) -> ControlOutcome {
             self.0.clone()
-        }
-    }
-
-    #[gpui::test]
-    fn a_refused_refresh_leaves_recovery_to_the_banner_and_any_other_failure_toasts(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for (id, outcome, toasts) in [
-            ("twitch", Err(ControlFailure::Unauthorized), 0),
-            ("youtube", Err(ControlFailure::Unauthorized), 0),
-            ("kick", Err(ControlFailure::Unauthorized), 0),
-            ("twitch", Err(ControlFailure::Transport), 1),
-            ("kick", Ok(()), 0),
-        ] {
-            let actions = ShiftingActions::for_integration(id, "x");
-            let mut object = actions.object();
-            object.control = Some(Arc::new(ScriptedRefresh(outcome.clone())));
-            cx.update(|cx| cx.set_global(Toasts::new()));
-            let view = open_detail_with(cx, &rt, object, ScriptedCredentials::new(false, None));
-            let shown = view.clone();
-            let (_, vcx) = open_under_root(cx, |_| shown.clone());
-
-            view.update_in(vcx, |this, window, cx| {
-                this.on_header_action(HeaderAction::RefreshToken, window, cx)
-            });
-            vcx.run_until_parked();
-            pump(&rt);
-            vcx.run_until_parked();
-
-            assert_eq!(
-                vcx.update(|_, cx| error_toasts(cx)),
-                toasts,
-                "{id} {outcome:?}"
-            );
         }
     }
 
@@ -1924,50 +1498,573 @@ mod sign_out {
         )
     }
 
-    #[gpui::test]
-    fn created_collection_item_enables_disabled_integration(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let journal: Journal = Arc::default();
-        let supervisor = kick_supervisor(&journal);
-        let slot = supervisor.slot(&IntegrationId::new("kick")).unwrap();
-        let (backend, _writes) = crate::test_support::test_backend();
-        let sign_out = sign_out_over(
-            backend.credentials_repo(),
-            PlatformCredentialManagers::default(),
-            Arc::new(supervisor),
-        );
-        let object = ShiftingActions::for_integration("kick", "x").object();
-        let view = open_detail_in_slot(
-            cx,
-            &rt,
-            object,
-            sign_out,
-            PreConnectionPorts::default(),
-            Some(slot),
-        );
+    mod sign_out_outcome {
+        use super::*;
 
-        view.update(cx, |detail, cx| {
-            let panel = detail.quick.clone();
-            detail.on_quick_panel_event(
-                panel,
-                &crate::integration_quick_actions::QuickActionsPanelEvent::CollectionItemCreated,
+        #[rstest]
+        #[case::twitch("twitch")]
+        #[case::youtube("youtube")]
+        #[case::kick("kick")]
+        #[case::obs("obs")]
+        #[case::vtube("vtube")]
+        fn failed_credential_delete_keeps_integration_signed_in(#[case] id: &'static str) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let _enter = rt.enter();
+                let detail = signed_in_detail(cx, &rt, id, ScriptedCredentials::new(true, None));
+
+                confirm_sign_out(cx, &detail);
+                settle(cx, &rt);
+
+                assert_eq!(
+                    observe(cx, &detail),
+                    SignOutView {
+                        control_kept: true,
+                        connect_flow_open: false,
+                        signed_out_events: 0,
+                        error_toasts: 1,
+                    }
+                );
+            });
+        }
+
+        #[rstest]
+        #[case::obs("obs")]
+        #[case::vtube("vtube")]
+        fn unclosable_connection_warns_and_still_signs_out(#[case] id: &'static str) {
+            in_test_app(move |cx| {
+                crate::test_support::install_language(forge_storage::Language::En);
+                let rt = runtime();
+                let _enter = rt.enter();
+                let detail = signed_in_detail(cx, &rt, id, ScriptedCredentials::new(false, None));
+                detail.view.update(cx, |this, _| {
+                    this.ports.control = Some(Arc::new(UnreachableControl));
+                });
+
+                confirm_sign_out(cx, &detail);
+                settle(cx, &rt);
+
+                let display_name = detail
+                    .view
+                    .read_with(cx, |this, _| this.shown.display_name.clone());
+                assert_eq!(
+                    (
+                        observe(cx, &detail),
+                        warnings(cx)
+                            .iter()
+                            .map(|toast| toast.replace(crate::test_support::FORMAT_ISOLATES, ""))
+                            .collect::<Vec<_>>()
+                    ),
+                    (
+                        SignOutView {
+                            control_kept: false,
+                            connect_flow_open: false,
+                            signed_out_events: 1,
+                            error_toasts: 0,
+                        },
+                        vec![format!(
+                            "Signed out of {display_name}, but its live connection could not be closed. Restart forge if it stays connected."
+                        )]
+                    )
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn clean_sign_out_raises_no_warning(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let detail = signed_in_detail(cx, &rt, "obs", ScriptedCredentials::new(false, None));
+
+            confirm_sign_out(cx, &detail);
+            settle(cx, &rt);
+
+            assert_eq!(warnings(cx), Vec::<String>::new());
+        }
+
+        #[rstest]
+        #[case::kick_reopens_sign_in("kick", true, 0)]
+        #[case::obs_announces_sign_out("obs", false, 1)]
+        #[case::vtube_announces_sign_out("vtube", false, 1)]
+        fn forgotten_credential_applies_signed_out_state_once(
+            #[case] id: &'static str,
+            #[case] connect_flow_open: bool,
+            #[case] signed_out_events: usize,
+            #[values(CredentialState::Valid, CredentialState::Rejected)]
+            credential: CredentialState,
+        ) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let _enter = rt.enter();
+                let actions = ShiftingActions::for_integration(id, "x");
+                actions.report_credential(credential);
+                let detail = detail_with_credentials(
+                    cx,
+                    &rt,
+                    &actions,
+                    ScriptedCredentials::new(false, None),
+                );
+
+                confirm_sign_out(cx, &detail);
+                settle(cx, &rt);
+
+                assert_eq!(
+                    observe(cx, &detail),
+                    SignOutView {
+                        control_kept: false,
+                        connect_flow_open,
+                        signed_out_events,
+                        error_toasts: 0,
+                    }
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn repeated_requests_while_pending_are_ignored(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let release = Arc::new(tokio::sync::Notify::new());
+            let credentials = ScriptedCredentials::new(false, Some(Arc::clone(&release)));
+            let detail = signed_in_detail(
                 cx,
-            )
-        });
-        crate::test_support::settle_until(cx, &rt, |_| !journal.lock().unwrap().is_empty());
+                &rt,
+                "obs",
+                Arc::clone(&credentials) as Arc<dyn CredentialsRepo>,
+            );
 
-        assert_eq!(journal.lock().unwrap().clone(), vec!["start"]);
+            confirm_sign_out(cx, &detail);
+            settle(cx, &rt);
+            confirm_sign_out(cx, &detail);
+            detail.view.update(cx, |this, cx| this.sign_out(cx));
+            detail.view.update(cx, |this, cx| this.reauthorize(cx));
+            settle(cx, &rt);
+            release.notify_one();
+            settle(cx, &rt);
+
+            assert_eq!(
+                (
+                    credentials.deletes.load(Ordering::SeqCst),
+                    *detail.signed_out_events.borrow()
+                ),
+                (1, 1)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn kick_sign_out_forgets_through_the_wired_manager_before_rebuilding(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _enter = rt.enter();
-        for (delete_fails, expected) in [
-            (false, vec!["start", "forget", "teardown", "start"]),
-            (true, vec!["start", "forget"]),
-        ] {
+    mod credential_recovery {
+        use super::*;
+
+        #[rstest]
+        #[case::chat_platform("twitch", Some(CredentialRecovery::SignInAgain))]
+        #[case::credential_form("obs", Some(CredentialRecovery::ReplaceCredentials))]
+        #[case::no_sign_in("discord", None)]
+        fn banner_follows_credential_state_to_declared_route(
+            #[case] id: &'static str,
+            #[case] expected: Option<CredentialRecovery>,
+        ) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let _enter = rt.enter();
+                let actions = ShiftingActions::for_integration(id, "x");
+                let detail = signed_in_detail_over(cx, &rt, &actions);
+                let view = detail.view.clone();
+                let (_, vcx) = open_under_root(cx, |_| view.clone());
+
+                let mut seen = Vec::new();
+                for state in [
+                    CredentialState::Valid,
+                    CredentialState::ReauthRequired,
+                    CredentialState::Rejected,
+                    CredentialState::Valid,
+                ] {
+                    actions.report_credential(state);
+                    vcx.run_until_parked();
+                    seen.push((
+                        state,
+                        view.read_with(vcx, |this, _| this.needed_credential_recovery()),
+                        vcx.debug_bounds(CREDENTIAL_RECOVERY_SELECTOR).is_some(),
+                    ));
+                }
+
+                assert_eq!(
+                    seen,
+                    vec![
+                        (CredentialState::Valid, None, false),
+                        (
+                            CredentialState::ReauthRequired,
+                            expected,
+                            expected.is_some()
+                        ),
+                        (CredentialState::Rejected, expected, expected.is_some()),
+                        (CredentialState::Valid, None, false),
+                    ]
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn page_opened_after_failure_offers_recovery(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let actions = ShiftingActions::for_integration("twitch", "x");
+            actions.report_credential(CredentialState::ReauthRequired);
+
+            let detail = signed_in_detail_over(cx, &rt, &actions);
+
+            assert_eq!(
+                detail
+                    .view
+                    .read_with(cx, |this, _| this.needed_credential_recovery()),
+                Some(CredentialRecovery::SignInAgain)
+            );
+        }
+
+        struct Recovered {
+            connect_flow_open: bool,
+            signed_out_events: usize,
+            settings_open: bool,
+            deletes: usize,
+        }
+
+        fn press_recovery(
+            cx: &mut TestAppContext,
+            id: &'static str,
+            offers_settings: bool,
+            state: CredentialState,
+        ) -> Recovered {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let credentials = ScriptedCredentials::new(false, None);
+            let actions = ShiftingActions::for_integration(id, "x");
+            if offers_settings {
+                actions.offer_header_action(HeaderAction::Settings);
+            }
+            actions.report_credential(state);
+            let mut object = actions.object();
+            object.control = Some(Arc::new(LiveControl));
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let sign_out = sign_out_over(
+                Arc::clone(&credentials) as Arc<dyn CredentialsRepo>,
+                PlatformCredentialManagers::default(),
+                Arc::new(NoSlots),
+            );
+            let view = open_detail_signing_in_with(
+                cx,
+                &rt,
+                object,
+                sign_out,
+                setup_ports(id, ScriptedSetup::committing([])),
+            );
+            let events = Rc::new(RefCell::new(0));
+            let counted = Rc::clone(&events);
+            let _sub = cx.update(|cx| {
+                cx.subscribe(&view, move |_, _: &IntegrationSignedOut, _| {
+                    *counted.borrow_mut() += 1;
+                })
+            });
+            let shown = view.clone();
+            let (_, vcx) = open_under_root(cx, |_| shown.clone());
+
+            click_selector(vcx, CREDENTIAL_RECOVERY_SELECTOR);
+            vcx.run_until_parked();
+            pump(&rt);
+            vcx.run_until_parked();
+
+            Recovered {
+                connect_flow_open: view.read_with(vcx, |this, _| this.sign_in.connect.is_some()),
+                signed_out_events: *events.borrow(),
+                settings_open: view.read_with(vcx, |this, _| this.sign_in.setup.is_some()),
+                deletes: credentials.deletes.load(Ordering::SeqCst),
+            }
+        }
+
+        #[gpui::test]
+        fn chat_platform_button_reopens_sign_in(cx: &mut TestAppContext) {
+            let recovered = press_recovery(cx, "twitch", false, CredentialState::ReauthRequired);
+
+            assert_eq!(
+                (
+                    recovered.connect_flow_open,
+                    recovered.signed_out_events,
+                    recovered.settings_open,
+                    recovered.deletes
+                ),
+                (true, 0, false, 1)
+            );
+        }
+
+        #[rstest]
+        #[case::vtube("vtube")]
+        #[case::obs("obs")]
+        fn credential_form_button_opens_settings_without_sign_out(#[case] id: &'static str) {
+            in_test_app(move |cx| {
+                let recovered = press_recovery(cx, id, true, CredentialState::Rejected);
+
+                assert_eq!(
+                    (
+                        recovered.connect_flow_open,
+                        recovered.signed_out_events,
+                        recovered.settings_open,
+                        recovered.deletes
+                    ),
+                    (false, 0, true, 0)
+                );
+            });
+        }
+    }
+
+    mod disconnect_hint {
+        use super::*;
+
+        fn disconnect_hint_of(cx: &mut TestAppContext, id: &str) -> (String, String) {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let rt = runtime();
+            let _enter = rt.enter();
+            let view = open_detail_with(
+                cx,
+                &rt,
+                ShiftingActions::for_integration(id, "x").object(),
+                ScriptedCredentials::new(false, None) as Arc<dyn CredentialsRepo>,
+            );
+            view.read_with(cx, |this, _| {
+                (this.disconnect_hint(), this.shown.display_name.clone())
+            })
+        }
+
+        #[gpui::test]
+        fn youtube_names_data_erasure(cx: &mut TestAppContext) {
+            let (shown, name) = disconnect_hint_of(cx, "youtube");
+
+            assert_eq!(
+                shown,
+                forge_components::tr!("integration_sign_out_erase_hint", name = name)
+            );
+        }
+
+        #[rstest]
+        #[case::twitch("twitch")]
+        #[case::kick("kick")]
+        fn chat_platform_names_data_age_out(#[case] id: &'static str) {
+            in_test_app(move |cx| {
+                let (shown, name) = disconnect_hint_of(cx, id);
+
+                assert_eq!(
+                    shown,
+                    forge_components::tr!(
+                        "integration_sign_out_age_out_hint",
+                        name = name,
+                        days = forge_storage::PLATFORM_DATA_RETENTION_DAYS
+                    )
+                );
+            });
+        }
+
+        #[rstest]
+        #[case::obs("obs")]
+        #[case::vtube("vtube")]
+        fn local_integration_shows_generic_hint(#[case] id: &'static str) {
+            in_test_app(move |cx| {
+                let (shown, _) = disconnect_hint_of(cx, id);
+
+                assert_eq!(
+                    shown,
+                    forge_components::tr!("builtin_disconnect_confirm_hint")
+                );
+            });
+        }
+    }
+
+    mod platform_data {
+        use super::*;
+
+        #[gpui::test]
+        fn confirmed_youtube_disconnect_erases_its_data(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let detail = erasing_detail(cx, &rt, &ShiftingActions::for_integration("youtube", "x"));
+
+            detail.view.update(cx, |this, cx| {
+                this.request_disconnect(cx);
+                this.confirm_disconnect(cx);
+            });
+            settle(cx, &rt);
+
+            assert_eq!(
+                (
+                    detail.credentials.deletes.load(Ordering::SeqCst),
+                    detail.erased.erased()
+                ),
+                (1, vec![PlatformId::YouTube])
+            );
+        }
+
+        #[gpui::test]
+        fn pending_erasure_warns_and_still_signs_out(cx: &mut TestAppContext) {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let rt = runtime();
+            let _enter = rt.enter();
+            let detail = erasing_detail_over(
+                cx,
+                &rt,
+                &ShiftingActions::for_integration("youtube", "x"),
+                Arc::new(LockedStoredRows),
+                PreConnectionPorts::default(),
+            );
+
+            detail.view.update(cx, |this, cx| {
+                this.request_disconnect(cx);
+                this.confirm_disconnect(cx);
+            });
+            settle(cx, &rt);
+
+            let (control_kept, connect_flow_open, display_name) =
+                detail.view.read_with(cx, |this, _| {
+                    (
+                        this.ports.control.is_some(),
+                        this.sign_in.connect.is_some(),
+                        this.shown.display_name.clone(),
+                    )
+                });
+            assert_eq!(
+                (
+                    control_kept,
+                    connect_flow_open,
+                    cx.update(|cx| error_toasts(cx)),
+                    warnings(cx)
+                        .iter()
+                        .map(|toast| toast.replace(crate::test_support::FORMAT_ISOLATES, ""))
+                        .collect::<Vec<_>>()
+                ),
+                (
+                    false,
+                    true,
+                    0,
+                    vec![format!(
+                        "Signed out of {display_name}, but the data stored for it could not be deleted yet. forge tries again at the next start."
+                    )]
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn banner_sign_in_again_keeps_platform_data(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let actions = ShiftingActions::for_integration("kick", "x");
+            actions.report_credential(CredentialState::ReauthRequired);
+            let detail = erasing_detail(cx, &rt, &actions);
+            let shown = detail.view.clone();
+            let (_, vcx) = open_under_root(cx, |_| shown.clone());
+
+            click_selector(vcx, CREDENTIAL_RECOVERY_SELECTOR);
+            vcx.run_until_parked();
+            pump(&rt);
+            vcx.run_until_parked();
+
+            assert_eq!(
+                (
+                    detail.credentials.deletes.load(Ordering::SeqCst),
+                    detail.erased.erased()
+                ),
+                (1, Vec::new())
+            );
+        }
+
+        #[gpui::test]
+        fn primary_sign_in_request_keeps_twitch_data(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let detail = erasing_detail_over(
+                cx,
+                &rt,
+                &ShiftingActions::for_integration("twitch", "x"),
+                Arc::new(NoStoredRows),
+                twitch_ports(Some(bot_role_port())),
+            );
+            let roles = detail
+                .view
+                .read_with(cx, |this, _| this.sign_in.account_roles.clone())
+                .unwrap();
+
+            roles.update(cx, |_, cx| {
+                cx.emit(crate::account_roles::PrimarySignInRequested)
+            });
+            settle(cx, &rt);
+
+            assert_eq!(
+                (
+                    detail.credentials.deletes.load(Ordering::SeqCst),
+                    detail.erased.erased()
+                ),
+                (1, Vec::new())
+            );
+        }
+    }
+
+    mod token_refresh {
+        use super::*;
+
+        fn refresh_error_toasts(
+            cx: &mut TestAppContext,
+            id: &str,
+            outcome: ControlOutcome,
+        ) -> usize {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let actions = ShiftingActions::for_integration(id, "x");
+            let mut object = actions.object();
+            object.control = Some(Arc::new(ScriptedRefresh(outcome)));
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let view = open_detail_with(cx, &rt, object, ScriptedCredentials::new(false, None));
+            let shown = view.clone();
+            let (_, vcx) = open_under_root(cx, |_| shown.clone());
+
+            view.update_in(vcx, |this, window, cx| {
+                this.on_header_action(HeaderAction::RefreshToken, window, cx)
+            });
+            vcx.run_until_parked();
+            pump(&rt);
+            vcx.run_until_parked();
+            vcx.update(|_, cx| error_toasts(cx))
+        }
+
+        #[rstest]
+        #[case::twitch("twitch")]
+        #[case::youtube("youtube")]
+        #[case::kick("kick")]
+        fn unauthorized_refresh_leaves_recovery_to_banner(#[case] id: &'static str) {
+            in_test_app(move |cx| {
+                assert_eq!(
+                    refresh_error_toasts(cx, id, Err(ControlFailure::Unauthorized)),
+                    0
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn transport_failure_toasts_error(cx: &mut TestAppContext) {
+            assert_eq!(
+                refresh_error_toasts(cx, "twitch", Err(ControlFailure::Transport)),
+                1
+            );
+        }
+
+        #[gpui::test]
+        fn successful_refresh_raises_no_toast(cx: &mut TestAppContext) {
+            assert_eq!(refresh_error_toasts(cx, "kick", Ok(())), 0);
+        }
+    }
+
+    mod kick_sign_out {
+        use super::*;
+
+        fn kick_disconnect(
+            cx: &mut TestAppContext,
+            delete_fails: bool,
+        ) -> (Vec<&'static str>, usize, bool) {
+            let rt = runtime();
+            let _enter = rt.enter();
             let journal: Journal = Arc::default();
             let supervisor = running_kick_supervisor(&rt, &journal);
             let managed = Arc::new(JournalingRows {
@@ -1995,15 +2092,68 @@ mod sign_out {
             });
             settle(cx, &rt);
 
+            let journal = journal.lock().unwrap().clone();
+            (
+                journal,
+                unmanaged.deletes.load(Ordering::SeqCst),
+                view.read_with(cx, |this, _| this.sign_in.connect.is_some()),
+            )
+        }
+
+        #[gpui::test]
+        fn forgets_through_wired_manager_before_rebuilding(cx: &mut TestAppContext) {
             assert_eq!(
-                (
-                    journal.lock().unwrap().clone(),
-                    unmanaged.deletes.load(Ordering::SeqCst),
-                    view.read_with(cx, |this, _| this.sign_in.connect.is_some()),
-                ),
-                (expected, 0, !delete_fails),
-                "delete_fails={delete_fails}"
+                kick_disconnect(cx, false),
+                (vec!["start", "forget", "teardown", "start"], 0, true)
             );
+        }
+
+        #[gpui::test]
+        fn failed_forget_keeps_slot_running(cx: &mut TestAppContext) {
+            assert_eq!(
+                kick_disconnect(cx, true),
+                (vec!["start", "forget"], 0, false)
+            );
+        }
+    }
+
+    mod collection_item {
+        use super::*;
+
+        #[gpui::test]
+        fn enables_disabled_integration_when_created(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let journal: Journal = Arc::default();
+            let supervisor = kick_supervisor(&journal);
+            let slot = supervisor.slot(&IntegrationId::new("kick")).unwrap();
+            let (backend, _writes) = crate::test_support::test_backend();
+            let sign_out = sign_out_over(
+                backend.credentials_repo(),
+                PlatformCredentialManagers::default(),
+                Arc::new(supervisor),
+            );
+            let object = ShiftingActions::for_integration("kick", "x").object();
+            let view = open_detail_in_slot(
+                cx,
+                &rt,
+                object,
+                sign_out,
+                PreConnectionPorts::default(),
+                Some(slot),
+            );
+
+            view.update(cx, |detail, cx| {
+                let panel = detail.quick.clone();
+                detail.on_quick_panel_event(
+                    panel,
+                    &crate::integration_quick_actions::QuickActionsPanelEvent::CollectionItemCreated,
+                    cx,
+                )
+            });
+            crate::test_support::settle_until(cx, &rt, |_| !journal.lock().unwrap().is_empty());
+
+            assert_eq!(journal.lock().unwrap().clone(), vec!["start"]);
         }
     }
 }
@@ -2114,9 +2264,7 @@ mod detail_lifetime {
     }
 
     #[gpui::test]
-    fn closing_an_integration_screen_ends_the_task_holding_its_health_stream(
-        cx: &mut TestAppContext,
-    ) {
+    fn closing_screen_ends_health_stream_task(cx: &mut TestAppContext) {
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         });

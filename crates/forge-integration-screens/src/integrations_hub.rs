@@ -768,10 +768,10 @@ mod tests {
     use super::*;
     use crate::test_support::{
         ClickArea, SettingWrite, action_running, alive_tasks, click_grid, error_toasts,
-        idle_supervisor, install_presentation, link, nav_log, owned_sub_actions, owned_triggers,
-        pump, pump_until, runtime, sandboxed_provider, seed_action, seed_trigger, settle_until,
-        settle_until_tasks_drain_to, test_backend, test_backend_with_actions_and_triggers,
-        toggled_step, trigger_of,
+        idle_supervisor, in_test_app, install_presentation, link, nav_log, owned_sub_actions,
+        owned_triggers, pump, pump_until, runtime, sandboxed_provider, seed_action, seed_trigger,
+        settle_until, settle_until_tasks_drain_to, test_backend,
+        test_backend_with_actions_and_triggers, toggled_step, trigger_of,
     };
     use crate::test_support::{LaidOutText, shown_texts};
     use forge_components::Toasts;
@@ -779,6 +779,7 @@ mod tests {
     use forge_host::{ObsInstallSeed, VTubeInstallSeed};
     use forge_integration_lifecycle::LifecycleStates;
     use forge_types::MessageCode;
+    use rstest::rstest;
 
     const OBS_SCENE: &str = "obs.scene.set";
     const TWITCH_CHAT: &str = "twitch.chat";
@@ -874,233 +875,254 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn disabling_an_integration_something_references_waits_for_confirmation(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let mut hub = mount(cx, &rt);
+    mod disable_request {
+        use super::*;
 
-        for (id, case) in [
-            (twitch(), "referenced only by a wired trigger"),
-            (obs(), "referenced only by an action step"),
-        ] {
+        #[rstest]
+        #[case::wired_trigger(twitch())]
+        #[case::action_step(obs())]
+        fn referenced_integration_waits_for_confirmation(#[case] id: IntegrationId) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let mut hub = mount(cx, &rt);
+
+                hub.view
+                    .update(cx, |view, cx| view.request_enabled(id.clone(), false, cx));
+
+                assert_eq!(
+                    (hub.pending(cx), hub.drain_writes(&rt)),
+                    (Some(id), Vec::new())
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn unreferenced_integration_applies_at_once(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut hub = mount(cx, &rt);
+
             hub.view
-                .update(cx, |view, cx| view.request_enabled(id.clone(), false, cx));
+                .update(cx, |view, cx| view.request_enabled(kick(), false, cx));
 
-            assert_eq!(hub.pending(cx), Some(id), "{case}");
-            assert_eq!(hub.drain_writes(&rt), Vec::new(), "{case}");
-            hub.view.update(cx, |view, cx| view.cancel_disable(cx));
+            assert_eq!(
+                (hub.pending(cx), hub.drain_writes(&rt)),
+                (None, vec![enabled_write(&kick(), false)])
+            );
+        }
+
+        #[gpui::test]
+        fn waits_for_confirmation_before_references_are_counted(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut hub = open_uncounted(cx, &rt, false);
+
+            hub.view
+                .update(cx, |view, cx| view.request_enabled(kick(), false, cx));
+
+            assert_eq!(
+                (hub.pending(cx), hub.drain_writes(&rt)),
+                (Some(kick()), Vec::new())
+            );
+        }
+
+        #[gpui::test]
+        fn waits_for_confirmation_after_failed_count(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let hub = open_uncounted(cx, &rt, false);
+
+            hub.view.update(cx, |view, cx| {
+                view.apply_refresh(None, HashMap::new());
+                view.request_enabled(kick(), false, cx);
+            });
+
+            assert_eq!(hub.pending(cx), Some(kick()));
+        }
+
+        #[gpui::test]
+        fn welcome_hub_disables_referenced_integration_without_asking(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut hub = mount_as(cx, &rt, true);
+
+            hub.view
+                .update(cx, |view, cx| view.request_enabled(obs(), false, cx));
+
+            assert_eq!(
+                (hub.pending(cx), hub.drain_writes(&rt)),
+                (None, vec![enabled_write(&obs(), false)])
+            );
         }
     }
 
-    #[gpui::test]
-    fn disabling_an_unreferenced_integration_applies_at_once(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut hub = mount(cx, &rt);
+    mod enable_request {
+        use super::*;
 
-        hub.view
-            .update(cx, |view, cx| view.request_enabled(kick(), false, cx));
+        #[gpui::test]
+        fn referenced_integration_applies_without_asking(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut hub = mount(cx, &rt);
 
-        assert_eq!(hub.pending(cx), None);
-        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&kick(), false)]);
-    }
-
-    #[gpui::test]
-    fn disabling_before_the_references_are_counted_waits_for_confirmation(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut hub = open_uncounted(cx, &rt, false);
-
-        hub.view
-            .update(cx, |view, cx| view.request_enabled(kick(), false, cx));
-
-        assert_eq!(
-            (hub.pending(cx), hub.drain_writes(&rt)),
-            (Some(kick()), Vec::new())
-        );
-    }
-
-    #[gpui::test]
-    fn a_failed_count_leaves_disabling_behind_the_confirmation(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let hub = open_uncounted(cx, &rt, false);
-
-        hub.view.update(cx, |view, cx| {
-            view.apply_refresh(None, HashMap::new());
-            view.request_enabled(kick(), false, cx);
-        });
-
-        assert_eq!(hub.pending(cx), Some(kick()));
-    }
-
-    #[gpui::test]
-    fn a_refresh_overtaken_by_a_newer_one_leaves_the_counts_alone(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let actions = Arc::new(Mutex::new(vec![action_running(
-            "Scene",
-            vec![toggled_step(OBS_SCENE, true)],
-        )]));
-        let chat = trigger_of(TWITCH_CHAT);
-        let mut action_repo = MockActionRepo::new();
-        let listed = Arc::clone(&actions);
-        action_repo
-            .expect_list()
-            .returning(move || Ok(listed.lock().unwrap().clone()));
-        let mut trigger_repo = MockTriggerInstanceRepo::new();
-        let chat_id = chat.id;
-        trigger_repo
-            .expect_list_all()
-            .returning(move || Ok(vec![chat.clone()]));
-        trigger_repo
-            .expect_actions_by_instance()
-            .returning(move || Ok(HashMap::from([(chat_id, Vec::new())])));
-        let backend: Arc<dyn DataProvider> =
-            test_backend_with_actions_and_triggers(Arc::new(action_repo), Arc::new(trigger_repo));
-        let storage = (
-            backend,
-            tempfile::tempdir().expect("a temporary media root"),
-        );
-        let mut hub = open_over(cx, &rt, false, storage);
-        settle_until(cx, &rt, |cx| {
             hub.view
-                .read_with(cx, |view, _| view.references_of(&obs()).total() > 0)
-        });
-        hub.drain_writes(&rt);
-        let counted = hub
-            .view
-            .read_with(cx, |view, _| view.references_of(&obs()).total());
-        actions.lock().unwrap().push(action_running(
-            "Second scene",
-            vec![toggled_step(OBS_SCENE, true)],
-        ));
-        let background_tasks = alive_tasks(&rt);
+                .update(cx, |view, cx| view.request_enabled(obs(), true, cx));
 
-        hub.view.update(cx, |view, cx| {
-            view.refresh(cx);
-            view.refresh_gen.next();
-        });
-        settle_until_tasks_drain_to(cx, &rt, background_tasks);
-
-        assert_eq!(
-            hub.view
-                .read_with(cx, |view, _| view.references_of(&obs()).total()),
-            counted
-        );
-    }
-
-    #[gpui::test]
-    fn confirming_the_prompt_disables_the_integration_and_closes_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut hub = mount(cx, &rt);
-        hub.view
-            .update(cx, |view, cx| view.request_enabled(twitch(), false, cx));
-
-        hub.view.update(cx, |view, cx| view.confirm_disable(cx));
-
-        assert_eq!(hub.pending(cx), None);
-        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&twitch(), false)]);
-    }
-
-    #[gpui::test]
-    fn cancelling_the_prompt_keeps_the_integration_enabled(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut hub = mount(cx, &rt);
-        hub.view
-            .update(cx, |view, cx| view.request_enabled(twitch(), false, cx));
-
-        hub.view.update(cx, |view, cx| view.cancel_disable(cx));
-
-        assert_eq!(hub.pending(cx), None);
-        assert_eq!(hub.drain_writes(&rt), Vec::new());
-    }
-
-    #[gpui::test]
-    fn confirming_with_no_prompt_open_disables_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut hub = mount(cx, &rt);
-
-        hub.view.update(cx, |view, cx| view.confirm_disable(cx));
-
-        assert_eq!(hub.drain_writes(&rt), Vec::new());
-    }
-
-    #[gpui::test]
-    fn enabling_a_referenced_integration_never_asks(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut hub = mount(cx, &rt);
-
-        hub.view
-            .update(cx, |view, cx| view.request_enabled(obs(), true, cx));
-
-        assert_eq!(hub.pending(cx), None);
-        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&obs(), true)]);
-    }
-
-    #[gpui::test]
-    fn the_welcome_hub_disables_a_referenced_integration_without_asking(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut hub = mount_as(cx, &rt, true);
-
-        hub.view
-            .update(cx, |view, cx| view.request_enabled(obs(), false, cx));
-
-        assert_eq!(hub.pending(cx), None);
-        assert_eq!(hub.drain_writes(&rt), vec![enabled_write(&obs(), false)]);
-    }
-
-    #[test]
-    fn connect_follow_up_depends_on_the_direction_and_the_failure() {
-        let cases = [
-            (true, Ok(()), ConnectFollowUp::Done),
-            (
-                true,
-                Err(ControlFailure::NotConnected),
-                ConnectFollowUp::OpenSignIn,
-            ),
-            (
-                true,
-                Err(ControlFailure::Unauthorized),
-                ConnectFollowUp::Report,
-            ),
-            (
-                true,
-                Err(ControlFailure::Transport),
-                ConnectFollowUp::Report,
-            ),
-            (
-                true,
-                Err(ControlFailure::Unsupported),
-                ConnectFollowUp::Report,
-            ),
-            (false, Ok(()), ConnectFollowUp::Done),
-            (
-                false,
-                Err(ControlFailure::NotConnected),
-                ConnectFollowUp::Done,
-            ),
-            (
-                false,
-                Err(ControlFailure::Unauthorized),
-                ConnectFollowUp::Report,
-            ),
-            (
-                false,
-                Err(ControlFailure::Transport),
-                ConnectFollowUp::Report,
-            ),
-            (
-                false,
-                Err(ControlFailure::Unsupported),
-                ConnectFollowUp::Report,
-            ),
-        ];
-
-        for (connect, outcome, expected) in cases {
             assert_eq!(
-                ConnectFollowUp::resolve(connect, &outcome),
-                expected,
-                "connect={connect} outcome={outcome:?}"
+                (hub.pending(cx), hub.drain_writes(&rt)),
+                (None, vec![enabled_write(&obs(), true)])
             );
+        }
+    }
+
+    mod disable_prompt {
+        use super::*;
+
+        fn prompted(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime) -> Hub {
+            let hub = mount(cx, rt);
+            hub.view
+                .update(cx, |view, cx| view.request_enabled(twitch(), false, cx));
+            hub
+        }
+
+        #[gpui::test]
+        fn confirming_disables_integration_and_closes(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut hub = prompted(cx, &rt);
+
+            hub.view.update(cx, |view, cx| view.confirm_disable(cx));
+
+            assert_eq!(
+                (hub.pending(cx), hub.drain_writes(&rt)),
+                (None, vec![enabled_write(&twitch(), false)])
+            );
+        }
+
+        #[gpui::test]
+        fn cancelling_keeps_integration_enabled(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut hub = prompted(cx, &rt);
+
+            hub.view.update(cx, |view, cx| view.cancel_disable(cx));
+
+            assert_eq!((hub.pending(cx), hub.drain_writes(&rt)), (None, Vec::new()));
+        }
+
+        #[gpui::test]
+        fn confirming_without_open_prompt_disables_nothing(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut hub = mount(cx, &rt);
+
+            hub.view.update(cx, |view, cx| view.confirm_disable(cx));
+
+            assert_eq!(hub.drain_writes(&rt), Vec::new());
+        }
+    }
+
+    mod reference_refresh {
+        use super::*;
+
+        #[gpui::test]
+        fn overtaken_refresh_leaves_counts_alone(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let actions = Arc::new(Mutex::new(vec![action_running(
+                "Scene",
+                vec![toggled_step(OBS_SCENE, true)],
+            )]));
+            let chat = trigger_of(TWITCH_CHAT);
+            let mut action_repo = MockActionRepo::new();
+            let listed = Arc::clone(&actions);
+            action_repo
+                .expect_list()
+                .returning(move || Ok(listed.lock().unwrap().clone()));
+            let mut trigger_repo = MockTriggerInstanceRepo::new();
+            let chat_id = chat.id;
+            trigger_repo
+                .expect_list_all()
+                .returning(move || Ok(vec![chat.clone()]));
+            trigger_repo
+                .expect_actions_by_instance()
+                .returning(move || Ok(HashMap::from([(chat_id, Vec::new())])));
+            let backend: Arc<dyn DataProvider> = test_backend_with_actions_and_triggers(
+                Arc::new(action_repo),
+                Arc::new(trigger_repo),
+            );
+            let storage = (
+                backend,
+                tempfile::tempdir().expect("a temporary media root"),
+            );
+            let mut hub = open_over(cx, &rt, false, storage);
+            settle_until(cx, &rt, |cx| {
+                hub.view
+                    .read_with(cx, |view, _| view.references_of(&obs()).total() > 0)
+            });
+            hub.drain_writes(&rt);
+            let counted = hub
+                .view
+                .read_with(cx, |view, _| view.references_of(&obs()).total());
+            actions.lock().unwrap().push(action_running(
+                "Second scene",
+                vec![toggled_step(OBS_SCENE, true)],
+            ));
+            let background_tasks = alive_tasks(&rt);
+
+            hub.view.update(cx, |view, cx| {
+                view.refresh(cx);
+                view.refresh_gen.next();
+            });
+            settle_until_tasks_drain_to(cx, &rt, background_tasks);
+
+            assert_eq!(
+                hub.view
+                    .read_with(cx, |view, _| view.references_of(&obs()).total()),
+                counted
+            );
+        }
+    }
+
+    mod connect_follow_up {
+        use super::*;
+
+        #[rstest]
+        #[case::connect_ok(true, Ok(()), ConnectFollowUp::Done)]
+        #[case::connect_not_connected(
+            true,
+            Err(ControlFailure::NotConnected),
+            ConnectFollowUp::OpenSignIn
+        )]
+        #[case::connect_unauthorized(
+            true,
+            Err(ControlFailure::Unauthorized),
+            ConnectFollowUp::Report
+        )]
+        #[case::connect_transport(true, Err(ControlFailure::Transport), ConnectFollowUp::Report)]
+        #[case::connect_unsupported(
+            true,
+            Err(ControlFailure::Unsupported),
+            ConnectFollowUp::Report
+        )]
+        #[case::disconnect_ok(false, Ok(()), ConnectFollowUp::Done)]
+        #[case::disconnect_not_connected(
+            false,
+            Err(ControlFailure::NotConnected),
+            ConnectFollowUp::Done
+        )]
+        #[case::disconnect_unauthorized(
+            false,
+            Err(ControlFailure::Unauthorized),
+            ConnectFollowUp::Report
+        )]
+        #[case::disconnect_transport(
+            false,
+            Err(ControlFailure::Transport),
+            ConnectFollowUp::Report
+        )]
+        #[case::disconnect_unsupported(
+            false,
+            Err(ControlFailure::Unsupported),
+            ConnectFollowUp::Report
+        )]
+        fn follows_direction_and_failure(
+            #[case] connect: bool,
+            #[case] outcome: ControlOutcome,
+            #[case] expected: ConnectFollowUp,
+        ) {
+            assert_eq!(ConnectFollowUp::resolve(connect, &outcome), expected);
         }
     }
 
@@ -1126,54 +1148,60 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_connect_refused_for_want_of_sign_in_opens_the_integration_page(cx: &mut TestAppContext) {
-        let rt = runtime();
-        for welcome in [false, true] {
-            let hub = mount_as(cx, &rt, welcome);
+    mod connect_outcome {
+        use super::*;
 
-            let applied = apply(cx, &hub, true, Err(ControlFailure::NotConnected));
+        #[rstest]
+        #[case::hub(false)]
+        #[case::welcome(true)]
+        fn missing_sign_in_opens_integration_page(#[case] welcome: bool) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let hub = mount_as(cx, &rt, welcome);
 
-            assert_eq!(
-                applied.screens,
-                vec![Screen::BuiltinDetail(kick())],
-                "welcome={welcome}"
-            );
-            assert_eq!(applied.error_toasts, 0, "welcome={welcome}");
+                let applied = apply(cx, &hub, true, Err(ControlFailure::NotConnected));
+
+                assert_eq!(
+                    (applied.screens, applied.error_toasts),
+                    (vec![Screen::BuiltinDetail(kick())], 0)
+                );
+            });
         }
-    }
 
-    #[gpui::test]
-    fn a_failed_connection_change_raises_an_error_toast_and_stays_put(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let hub = mount(cx, &rt);
+        #[rstest]
+        #[case::connect_transport(true, ControlFailure::Transport)]
+        #[case::connect_unauthorized(true, ControlFailure::Unauthorized)]
+        #[case::disconnect_transport(false, ControlFailure::Transport)]
+        fn failure_toasts_error_and_stays_put(
+            #[case] connect: bool,
+            #[case] failure: ControlFailure,
+        ) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let hub = mount(cx, &rt);
 
-        for (connect, failure) in [
-            (true, ControlFailure::Transport),
-            (true, ControlFailure::Unauthorized),
-            (false, ControlFailure::Transport),
-        ] {
-            let applied = apply(cx, &hub, connect, Err(failure.clone()));
+                let applied = apply(cx, &hub, connect, Err(failure));
 
-            assert_eq!(applied.error_toasts, 1, "connect={connect} {failure:?}");
-            assert_eq!(applied.screens, Vec::new(), "connect={connect} {failure:?}");
+                assert_eq!((applied.screens, applied.error_toasts), (Vec::new(), 1));
+            });
         }
-    }
 
-    #[gpui::test]
-    fn a_settled_connection_change_neither_navigates_nor_toasts(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let hub = mount(cx, &rt);
+        #[rstest]
+        #[case::connected(true, Ok(()))]
+        #[case::disconnected(false, Ok(()))]
+        #[case::disconnect_while_not_connected(false, Err(ControlFailure::NotConnected))]
+        fn settled_change_neither_navigates_nor_toasts(
+            #[case] connect: bool,
+            #[case] outcome: ControlOutcome,
+        ) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let hub = mount(cx, &rt);
 
-        for (connect, outcome) in [
-            (true, Ok(())),
-            (false, Ok(())),
-            (false, Err(ControlFailure::NotConnected)),
-        ] {
-            let applied = apply(cx, &hub, connect, outcome.clone());
+                let applied = apply(cx, &hub, connect, outcome);
 
-            assert_eq!(applied.error_toasts, 0, "connect={connect} {outcome:?}");
-            assert_eq!(applied.screens, Vec::new(), "connect={connect} {outcome:?}");
+                assert_eq!((applied.screens, applied.error_toasts), (Vec::new(), 0));
+            });
         }
     }
 
@@ -1184,7 +1212,7 @@ mod tests {
     const CARD_SCAN_STEP_Y: f32 = 6.0;
 
     #[gpui::test]
-    fn a_failed_card_offers_retry_with_and_without_a_disclaimer(cx: &mut TestAppContext) {
+    fn failed_cards_retry_with_or_without_disclaimer(cx: &mut TestAppContext) {
         let rt = runtime();
         let storage = rt.block_on(sandboxed_provider());
         let (settings, mut writes) = test_backend();
@@ -1314,10 +1342,16 @@ mod tests {
         })
     }
 
-    #[test]
-    fn connect_failure_without_live_object_shows_on_own_card_only() {
-        for (obs_refused, vtube_refused) in [(true, false), (false, true), (false, false)] {
+    mod connect_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::obs_refused(true, false)]
+        #[case::vtube_refused(false, true)]
+        #[case::none_refused(false, false)]
+        fn shows_on_own_card_only(#[case] obs_refused: bool, #[case] vtube_refused: bool) {
             let shown = shown_hub(obs_refused, vtube_refused);
+
             assert_eq!(
                 (shown.shows(OBS_REFUSED), shown.shows(VTUBE_REFUSED)),
                 (obs_refused, vtube_refused),

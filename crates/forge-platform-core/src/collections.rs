@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use forge_types::{MessageRef, UserText};
+use forge_types::{MessageRef, NamesLanguage, UserText};
 
 use crate::builtin::{QuickActionField, QuickActionFieldValue, SectionIcon};
 use crate::option_source::OptionListId;
@@ -262,8 +262,9 @@ pub trait BuiltinCollections: Send + Sync {
         collection: &CollectionId,
         operation: &str,
         subject: CollectionSubject,
+        language: NamesLanguage,
     ) -> CollectionOutcome<UserText> {
-        let _ = (collection, operation, subject);
+        let _ = (collection, operation, subject, language);
         Err(CollectionFailure::Unsupported)
     }
 }

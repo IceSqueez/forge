@@ -50,6 +50,7 @@ msg-discord-label_recent_posts = Останні дописи
 msg-discord-label_test_webhook = Перевірити вебхук
 msg-discord-label_webhooks = Вебхуки
 msg-discord-test_posted = Тестове повідомлення надіслано
+msg-discord-test_post_content = Тестове повідомлення з forge.
 msg-discord-unknown_collection = Невідома колекція
 msg-discord-unknown_toggle = Невідомий перемикач вебхука
 msg-discord-label_bind_channel = Прив'язати канал

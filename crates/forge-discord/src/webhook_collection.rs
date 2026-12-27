@@ -8,7 +8,7 @@ use forge_platform_core::{
     CollectionSubject, CollectionTexts, OptionListId, QuickActionField, QuickActionFieldValue,
     SecretReveal, SectionIcon, SetupActionText, SetupSecret,
 };
-use forge_types::{MessageRef, UserText, VerbatimText};
+use forge_types::{MessageRef, NamesLanguage, UserText, VerbatimText};
 
 use crate::client::DiscordClient;
 use crate::error::{DiscordError, ValidationFault};
@@ -19,7 +19,6 @@ use crate::vocabulary::collection_keys::{
 use crate::vocabulary::picker_keys::WEBHOOK_NAMES;
 use crate::vocabulary::{labels, messages};
 
-const TEST_POST_CONTENT: &str = "Test message from forge.";
 const NAME_PLACEHOLDER: &str = "go-live";
 const URL_PLACEHOLDER: &str = "https://discord.com/api/webhooks/...";
 
@@ -137,17 +136,22 @@ impl DiscordClient {
         Ok(webhook_item(name, stored.url.expose()))
     }
 
-    async fn run_test(&self, subject: CollectionSubject) -> Result<String, DiscordError> {
+    async fn run_test(
+        &self,
+        subject: CollectionSubject,
+        language: NamesLanguage,
+    ) -> Result<String, DiscordError> {
+        let content = messages::test_post_content(language);
         match subject {
             CollectionSubject::Saved(item) => {
-                self.post_text(item.as_str(), TEST_POST_CONTENT, MentionPolicy::default())
+                self.post_text(item.as_str(), &content, MentionPolicy::default())
                     .await
             }
             CollectionSubject::Draft { editing, values } => {
                 let name = editing
                     .as_ref()
                     .map_or_else(|| text_value(&values, NAME_FIELD), CollectionItemId::as_str);
-                self.post_test(name, text_value(&values, URL_FIELD), TEST_POST_CONTENT)
+                self.post_test(name, text_value(&values, URL_FIELD), &content)
                     .await
             }
         }
@@ -233,12 +237,13 @@ impl BuiltinCollections for DiscordClient {
         collection: &CollectionId,
         operation: &str,
         subject: CollectionSubject,
+        language: NamesLanguage,
     ) -> CollectionOutcome<UserText> {
         webhooks_only(collection)?;
         if operation != TEST_OPERATION {
             return Err(CollectionFailure::Unsupported);
         }
-        self.run_test(subject)
+        self.run_test(subject, language)
             .await
             .map_err(|error| collection_failure(&error))?;
         Ok(messages::test_posted().into())

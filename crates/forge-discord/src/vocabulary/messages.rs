@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use forge_types::{MessageCatalog, MessageCode, MessageRef, UpstreamDetail, VerbatimText};
+use forge_types::{
+    MessageCatalog, MessageCode, MessageRef, NamesLanguage, UpstreamDetail, VerbatimText,
+};
 
 use crate::vocabulary::INTEGRATION_ID;
 use crate::vocabulary::labels;
@@ -60,6 +62,8 @@ const FILE_NOT_UPLOADABLE: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "file_not_uploadable");
 
 const TEST_POSTED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "test_posted");
+const TEST_POST_CONTENT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "test_post_content");
 const UNKNOWN_COLLECTION: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "unknown_collection");
 const UNKNOWN_TOGGLE: MessageCode = MessageCode::from_static(INTEGRATION_ID, "unknown_toggle");
@@ -140,6 +144,7 @@ pub const DISCORD_MESSAGES: MessageCatalog = MessageCatalog {
         FILE_PATH_ESCAPES,
         FILES_FOLDER_UNAVAILABLE,
         TEST_POSTED,
+        TEST_POST_CONTENT,
         UNKNOWN_COLLECTION,
         UNKNOWN_TOGGLE,
         labels::BIND_CHANNEL,
@@ -159,6 +164,13 @@ pub const DISCORD_MESSAGES: MessageCatalog = MessageCatalog {
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),
 };
+
+pub(crate) fn test_post_content(language: NamesLanguage) -> String {
+    DISCORD_MESSAGES
+        .plain_text(&TEST_POST_CONTENT, language)
+        .or_else(|| DISCORD_MESSAGES.plain_text(&TEST_POST_CONTENT, NamesLanguage::default()))
+        .unwrap_or_default()
+}
 
 fn detail(text: &str) -> UpstreamDetail {
     UpstreamDetail::from_redacted(text)

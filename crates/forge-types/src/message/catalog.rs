@@ -1,7 +1,10 @@
+use crate::NamesLanguage;
 use crate::error::TypesError;
 use std::collections::BTreeSet;
 
 use crate::message::code::{MessageCode, is_code_segment};
+
+const FTL_ASSIGNMENT: char = '=';
 
 #[derive(Debug, Clone, Copy)]
 pub struct MessageCatalog {
@@ -32,6 +35,23 @@ impl MessageCatalog {
             }
         }
         Ok(())
+    }
+
+    pub fn plain_text(&self, code: &MessageCode, language: NamesLanguage) -> Option<String> {
+        let ftl = match language {
+            NamesLanguage::En => self.en_ftl,
+            NamesLanguage::Uk => self.uk_ftl,
+        };
+        let key = code.ftl_key();
+        ftl.lines()
+            .find_map(|line| {
+                line.strip_prefix(key.as_str())?
+                    .trim_start()
+                    .strip_prefix(FTL_ASSIGNMENT)
+            })
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
     }
 
     #[cfg(feature = "test-support")]

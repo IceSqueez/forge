@@ -49,6 +49,7 @@ msg-discord-label_recent_posts = Recent Posts
 msg-discord-label_test_webhook = Test Webhook
 msg-discord-label_webhooks = Webhooks
 msg-discord-test_posted = Test message posted
+msg-discord-test_post_content = Test message from forge.
 msg-discord-unknown_collection = Unknown collection
 msg-discord-unknown_toggle = Unknown webhook toggle
 msg-discord-label_bind_channel = Bind channel

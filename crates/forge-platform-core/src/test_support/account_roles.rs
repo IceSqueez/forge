@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -16,8 +17,8 @@ use crate::{
 
 pub const SCRIPTED_USER_CODE: &str = "WDJBMKHT";
 pub const SCRIPTED_VERIFICATION_URI: &str = "https://example.invalid/activate";
-const SCRIPTED_CODE_LIFETIME: Duration = Duration::from_secs(1800);
-const SCRIPTED_POLL_INTERVAL: Duration = Duration::from_secs(5);
+pub const SCRIPTED_CODE_LIFETIME: Duration = Duration::from_secs(1800);
+pub const SCRIPTED_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
 pub fn role_text(role: &str, field: &str) -> String {
     format!("{role} {field}")
@@ -187,34 +188,73 @@ pub enum DeviceCodeEnding {
 
 pub struct ScriptedDeviceCodeSignIn {
     ending: DeviceCodeEnding,
-    denied: MessageRef,
+    user_codes: Vec<String>,
+    verification_uri: String,
+    end_texts: DeviceCodeEndTexts,
+    attempts: AtomicUsize,
 }
 
 impl ScriptedDeviceCodeSignIn {
-    pub fn ending(ending: DeviceCodeEnding) -> Arc<Self> {
-        Arc::new(Self {
+    pub fn ending(ending: DeviceCodeEnding) -> Self {
+        let denied = MessageRef::new(MessageCode::from_static("scripted", "sign_in_denied"));
+        Self {
             ending,
-            denied: MessageRef::new(MessageCode::from_static("scripted", "sign_in_denied")),
-        })
+            user_codes: vec![SCRIPTED_USER_CODE.to_owned()],
+            verification_uri: SCRIPTED_VERIFICATION_URI.to_owned(),
+            end_texts: DeviceCodeEndTexts {
+                denied: denied.clone(),
+                unsafe_link: denied,
+            },
+            attempts: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn issuing_codes<const N: usize>(mut self, codes: [&str; N]) -> Self {
+        self.user_codes = codes.into_iter().map(str::to_owned).collect();
+        self
+    }
+
+    pub fn linking_to(mut self, verification_uri: &str) -> Self {
+        verification_uri.clone_into(&mut self.verification_uri);
+        self
+    }
+
+    pub fn with_end_texts(mut self, end_texts: DeviceCodeEndTexts) -> Self {
+        self.end_texts = end_texts;
+        self
+    }
+
+    pub fn shared(self) -> Arc<Self> {
+        Arc::new(self)
+    }
+
+    fn next_user_code(&self) -> String {
+        let attempt = self.attempts.fetch_add(1, Ordering::Relaxed);
+        self.user_codes
+            .get(attempt)
+            .or(self.user_codes.last())
+            .cloned()
+            .unwrap_or_default()
     }
 }
 
 struct ScriptedDeviceCodeAttempt {
     ending: DeviceCodeEnding,
+    user_code: String,
+    verification_uri: String,
 }
 
 impl DeviceCodeSignIn for ScriptedDeviceCodeSignIn {
     fn attempt(&self) -> Box<dyn DeviceCodeAttempt> {
         Box::new(ScriptedDeviceCodeAttempt {
             ending: self.ending,
+            user_code: self.next_user_code(),
+            verification_uri: self.verification_uri.clone(),
         })
     }
 
     fn end_texts(&self) -> DeviceCodeEndTexts {
-        DeviceCodeEndTexts {
-            denied: self.denied.clone(),
-            unsafe_link: self.denied.clone(),
-        }
+        self.end_texts.clone()
     }
 }
 
@@ -222,8 +262,8 @@ impl DeviceCodeSignIn for ScriptedDeviceCodeSignIn {
 impl DeviceCodeAttempt for ScriptedDeviceCodeAttempt {
     async fn start(&mut self) -> Result<DeviceCodePrompt, PlatformError> {
         Ok(DeviceCodePrompt {
-            user_code: SCRIPTED_USER_CODE.to_owned(),
-            verification_uri: SCRIPTED_VERIFICATION_URI.to_owned(),
+            user_code: self.user_code.clone(),
+            verification_uri: self.verification_uri.clone(),
             expires_at: SystemTime::now() + SCRIPTED_CODE_LIFETIME,
             poll_cadence: PollCadence::fixed(SCRIPTED_POLL_INTERVAL),
             requested_scopes: &[],

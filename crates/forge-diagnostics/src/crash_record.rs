@@ -212,6 +212,8 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
+    use rstest::rstest;
+
     use super::{
         CrashRecord, capped, crash_file_name, is_crash_file_name, latest_pending_crash,
         mark_crashes_handled, without_panic_machinery, write_crash,
@@ -256,111 +258,6 @@ mod tests {
         names
     }
 
-    #[test]
-    fn scrubbed_redacts_identities_in_every_text_field() {
-        let scrubber = IdentityScrubber::new(["/home/alice".to_owned(), "alicebox".to_owned()]);
-        let crash = CrashRecord {
-            message: "cannot open /home/alice/.local/share/forge/forge.db".to_owned(),
-            location: Some("/home/alice/src/forge/root.rs:1:1".to_owned()),
-            thread: Some("alicebox-worker".to_owned()),
-            backtrace: "   0: forge::main\n             at /home/alice/src/forge/main.rs:9:5"
-                .to_owned(),
-            system_info: Some("Host: ALICEBOX".to_owned()),
-            ..record("", OTHER_PROCESS)
-        }
-        .scrubbed(&scrubber);
-        let serialized = serde_json::to_string(&crash).unwrap().to_lowercase();
-        assert!(!serialized.contains("alice"), "{serialized}");
-    }
-
-    #[test]
-    fn summary_is_the_trimmed_first_message_line() {
-        let crash = record("  index out of bounds  \nsecond line", OTHER_PROCESS);
-        assert_eq!(crash.summary(), "index out of bounds");
-    }
-
-    #[test]
-    fn summary_caps_a_long_first_line() {
-        let crash = record(&"x".repeat(200), OTHER_PROCESS);
-        assert_eq!(crash.summary(), format!("{}...", "x".repeat(80)));
-    }
-
-    #[test]
-    fn summary_of_an_empty_message_is_empty() {
-        assert_eq!(record("", OTHER_PROCESS).summary(), "");
-    }
-
-    #[test]
-    fn capped_keeps_text_at_the_limit_and_cuts_one_over_counting_characters() {
-        for (label, at_limit, over_limit, cut) in [
-            (
-                "capped_keeps_text_at_the_limit_and_cuts_one_over",
-                "abcd",
-                "abcde",
-                "abcd...",
-            ),
-            (
-                "capped_counts_characters_not_bytes",
-                "ґґґґ",
-                "ґґґґ🎙",
-                "ґґґґ...",
-            ),
-        ] {
-            assert_eq!(capped(at_limit, 4), at_limit, "{label}");
-            assert_eq!(capped(over_limit, 4), cut, "{label}");
-        }
-    }
-
-    #[test]
-    fn details_text_caps_the_message_while_to_text_keeps_it_whole() {
-        let message = "m".repeat(1500);
-        let crash = record(&message, OTHER_PROCESS);
-        assert!(
-            crash
-                .details_text()
-                .contains(&format!("Message: {}...\n", "m".repeat(1000)))
-        );
-        assert!(crash.to_text().contains(&format!("Message: {message}\n")));
-    }
-
-    #[test]
-    fn details_text_reports_unknown_location_and_thread() {
-        let crash = CrashRecord {
-            location: None,
-            thread: None,
-            ..record("boom", OTHER_PROCESS)
-        };
-        let details = crash.details_text();
-        assert!(details.contains("Location: unknown"), "{details}");
-        assert!(details.contains("Thread: unknown"), "{details}");
-    }
-
-    #[test]
-    fn to_text_carries_version_crash_time_system_info_and_backtrace() {
-        let text = record("boom", OTHER_PROCESS).to_text();
-        for expected in [
-            "forge v0.6.2 (abc1234)",
-            "Time: 2026-10-16T10:00:00Z",
-            "OS: Arch Linux",
-            "  10: forge::root::Root::render\n  11: main",
-        ] {
-            assert!(text.contains(expected), "missing {expected:?} in {text}");
-        }
-    }
-
-    #[test]
-    fn to_text_reports_unknown_when_no_system_info_was_captured() {
-        let crash = CrashRecord {
-            system_info: None,
-            ..record("boom", OTHER_PROCESS)
-        };
-        assert!(
-            crash
-                .to_text()
-                .contains("System info at crash time:\nunknown\n")
-        );
-    }
-
     const CAPTURED_BACKTRACE: &str = "   0: std::backtrace_rs::backtrace::libunwind::trace
              at /rustc/abc/library/std/src/../../backtrace/src/backtrace/libunwind.rs:116:5
    1: std::backtrace::Backtrace::force_capture
@@ -377,221 +274,405 @@ mod tests {
   11: std::panicking::try
   12: main";
 
-    #[test]
-    fn without_panic_machinery_starts_at_the_first_app_frame() {
-        let trimmed = without_panic_machinery(CAPTURED_BACKTRACE);
-        assert!(
-            trimmed.starts_with("  10: forge::root::Root::render\n"),
-            "{trimmed}"
-        );
+    fn write_torn(dir: &Path, unix_millis: u128, process_id: u32) {
+        fs::write(dir.join(crash_file_name(unix_millis, process_id)), "{ torn").unwrap();
     }
 
-    #[test]
-    fn without_panic_machinery_keeps_std_frames_after_the_first_app_frame() {
-        let trimmed = without_panic_machinery(CAPTURED_BACKTRACE);
-        assert!(
-            trimmed.ends_with("  11: std::panicking::try\n  12: main"),
-            "{trimmed}"
-        );
+    mod scrubbed {
+        use super::*;
+
+        #[test]
+        fn redacts_identities_in_every_field() {
+            let scrubber = IdentityScrubber::new(["/home/alice".to_owned(), "alicebox".to_owned()]);
+            let crash = CrashRecord {
+                message: "cannot open /home/alice/.local/share/forge/forge.db".to_owned(),
+                location: Some("/home/alice/src/forge/root.rs:1:1".to_owned()),
+                thread: Some("alicebox-worker".to_owned()),
+                backtrace: "   0: forge::main\n             at /home/alice/src/forge/main.rs:9:5"
+                    .to_owned(),
+                system_info: Some("Host: ALICEBOX".to_owned()),
+                ..record("", OTHER_PROCESS)
+            }
+            .scrubbed(&scrubber);
+
+            let serialized = serde_json::to_string(&crash).unwrap().to_lowercase();
+            assert!(!serialized.contains("alice"), "{serialized}");
+        }
     }
 
-    #[test]
-    fn without_panic_machinery_returns_input_without_an_app_frame() {
-        let machinery_only = "   0: std::panicking::begin_panic\n   1: core::panicking::panic_fmt";
-        for backtrace in ["", "disabled backtrace", machinery_only] {
+    mod summary {
+        use super::*;
+
+        #[test]
+        fn trims_first_message_line() {
+            let crash = record("  index out of bounds  \nsecond line", OTHER_PROCESS);
+
+            assert_eq!(crash.summary(), "index out of bounds");
+        }
+
+        #[test]
+        fn caps_long_first_line() {
+            let crash = record(&"x".repeat(200), OTHER_PROCESS);
+
+            assert_eq!(crash.summary(), format!("{}...", "x".repeat(80)));
+        }
+
+        #[test]
+        fn empty_when_message_empty() {
+            assert_eq!(record("", OTHER_PROCESS).summary(), "");
+        }
+    }
+
+    mod capped {
+        use super::*;
+
+        #[rstest]
+        #[case::keeps_text_at_limit("abcd", "abcd")]
+        #[case::cuts_one_over_limit("abcde", "abcd...")]
+        #[case::keeps_multibyte_text_at_limit("ґґґґ", "ґґґґ")]
+        #[case::counts_characters_not_bytes("ґґґґ🎙", "ґґґґ...")]
+        fn limits_to_four_characters(#[case] text: &str, #[case] expected: &str) {
+            assert_eq!(capped(text, 4), expected);
+        }
+    }
+
+    mod details_text {
+        use super::*;
+
+        #[test]
+        fn caps_message() {
+            let crash = record(&"m".repeat(1500), OTHER_PROCESS);
+
+            assert!(
+                crash
+                    .details_text()
+                    .contains(&format!("Message: {}...\n", "m".repeat(1000)))
+            );
+        }
+
+        #[rstest]
+        #[case::location("Location: unknown")]
+        #[case::thread("Thread: unknown")]
+        fn reports_unknown(#[case] expected: &str) {
+            let crash = CrashRecord {
+                location: None,
+                thread: None,
+                ..record("boom", OTHER_PROCESS)
+            };
+
+            let details = crash.details_text();
+
+            assert!(details.contains(expected), "{details}");
+        }
+    }
+
+    mod to_text {
+        use super::*;
+
+        #[test]
+        fn keeps_whole_message() {
+            let message = "m".repeat(1500);
+            let crash = record(&message, OTHER_PROCESS);
+
+            assert!(crash.to_text().contains(&format!("Message: {message}\n")));
+        }
+
+        #[rstest]
+        #[case::version("forge v0.6.2 (abc1234)")]
+        #[case::crash_time("Time: 2026-10-16T10:00:00Z")]
+        #[case::system_info("OS: Arch Linux")]
+        #[case::backtrace("  10: forge::root::Root::render\n  11: main")]
+        fn carries(#[case] expected: &str) {
+            let text = record("boom", OTHER_PROCESS).to_text();
+
+            assert!(text.contains(expected), "missing {expected:?} in {text}");
+        }
+
+        #[test]
+        fn unknown_without_system_info() {
+            let crash = CrashRecord {
+                system_info: None,
+                ..record("boom", OTHER_PROCESS)
+            };
+
+            assert!(
+                crash
+                    .to_text()
+                    .contains("System info at crash time:\nunknown\n")
+            );
+        }
+    }
+
+    mod without_panic_machinery {
+        use super::*;
+
+        #[test]
+        fn starts_at_first_app_frame() {
+            let trimmed = without_panic_machinery(CAPTURED_BACKTRACE);
+
+            assert!(
+                trimmed.starts_with("  10: forge::root::Root::render\n"),
+                "{trimmed}"
+            );
+        }
+
+        #[test]
+        fn keeps_std_frames_after_app_frame() {
+            let trimmed = without_panic_machinery(CAPTURED_BACKTRACE);
+
+            assert!(
+                trimmed.ends_with("  11: std::panicking::try\n  12: main"),
+                "{trimmed}"
+            );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::disabled("disabled backtrace")]
+        #[case::machinery_only(
+            "   0: std::panicking::begin_panic\n   1: core::panicking::panic_fmt"
+        )]
+        fn returns_input_without_app_frame(#[case] backtrace: &str) {
             assert_eq!(without_panic_machinery(backtrace), backtrace);
         }
     }
 
-    #[test]
-    fn crash_file_names_are_recognised() {
-        assert!(is_crash_file_name(&crash_file_name(1_760_000_000_000, 42)));
-    }
+    mod crash_file_name {
+        use super::*;
 
-    #[test]
-    fn crash_file_names_sort_in_time_order_across_digit_counts() {
-        assert!(crash_file_name(9, 7) < crash_file_name(10, 7));
-    }
-
-    #[test]
-    fn is_crash_file_name_rejects_other_files() {
-        for name in [
-            "crash-00000000000000000001-2.txt",
-            "crash-00000000000000000001-2.json.tmp",
-            "crash-00000000000000000001-2",
-            "Crash-00000000000000000001-2.json",
-            "report-00000000000000000001-2.json",
-            "forge.json",
-        ] {
-            assert!(!is_crash_file_name(name), "accepted {name}");
+        #[test]
+        fn sorts_in_time_order() {
+            assert!(crash_file_name(9, 7) < crash_file_name(10, 7));
         }
     }
 
-    #[test]
-    fn latest_pending_is_none_for_a_missing_directory() {
-        let temp = tempfile::tempdir().unwrap();
-        assert!(latest_pending_crash(&temp.path().join("crashes"), CURRENT_PROCESS).is_none());
+    mod is_crash_file_name {
+        use super::*;
+
+        #[test]
+        fn accepts_generated_name() {
+            assert!(is_crash_file_name(&crash_file_name(1_760_000_000_000, 42)));
+        }
+
+        #[rstest]
+        #[case::txt("crash-00000000000000000001-2.txt")]
+        #[case::tmp("crash-00000000000000000001-2.json.tmp")]
+        #[case::no_extension("crash-00000000000000000001-2")]
+        #[case::capitalised("Crash-00000000000000000001-2.json")]
+        #[case::report_prefix("report-00000000000000000001-2.json")]
+        #[case::other_json("forge.json")]
+        fn rejects(#[case] name: &str) {
+            assert!(!is_crash_file_name(name));
+        }
     }
 
-    #[test]
-    fn latest_pending_returns_the_newest_earlier_crash() {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join("crashes");
-        write(&dir, 10, OTHER_PROCESS, "older");
-        write(&dir, 9, OTHER_PROCESS + 1, "oldest");
-        write(&dir, 11, OTHER_PROCESS + 2, "newest");
-        let pending = latest_pending_crash(&dir, CURRENT_PROCESS).unwrap();
-        assert_eq!(pending, record("newest", OTHER_PROCESS + 2));
-    }
+    mod latest_pending_crash {
+        use super::*;
 
-    #[test]
-    fn latest_pending_skips_crashes_of_the_running_process() {
-        let temp = tempfile::tempdir().unwrap();
-        write(temp.path(), 1, OTHER_PROCESS, "previous run");
-        write(temp.path(), 2, CURRENT_PROCESS, "this run");
-        let pending = latest_pending_crash(temp.path(), CURRENT_PROCESS).unwrap();
-        assert_eq!(pending.message, "previous run");
-    }
+        #[test]
+        fn none_for_missing_directory() {
+            let temp = tempfile::tempdir().unwrap();
 
-    #[test]
-    fn latest_pending_is_none_when_only_the_running_process_crashed() {
-        let temp = tempfile::tempdir().unwrap();
-        write(temp.path(), 1, CURRENT_PROCESS, "this run");
-        assert!(latest_pending_crash(temp.path(), CURRENT_PROCESS).is_none());
-    }
+            assert!(latest_pending_crash(&temp.path().join("crashes"), CURRENT_PROCESS).is_none());
+        }
 
-    #[test]
-    fn latest_pending_ignores_files_that_are_not_crash_files() {
-        let temp = tempfile::tempdir().unwrap();
-        write_crash(temp.path(), "notes.json", &record("stray", OTHER_PROCESS)).unwrap();
-        assert!(latest_pending_crash(temp.path(), CURRENT_PROCESS).is_none());
-    }
+        #[test]
+        fn returns_newest_earlier_crash() {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path().join("crashes");
+            write(&dir, 10, OTHER_PROCESS, "older");
+            write(&dir, 9, OTHER_PROCESS + 1, "oldest");
+            write(&dir, 11, OTHER_PROCESS + 2, "newest");
 
-    #[test]
-    fn latest_pending_falls_back_past_an_unreadable_newer_crash() {
-        let temp = tempfile::tempdir().unwrap();
-        write(temp.path(), 1, OTHER_PROCESS, "readable");
-        fs::write(
-            temp.path().join(crash_file_name(2, OTHER_PROCESS)),
-            "{ torn",
-        )
-        .unwrap();
-        let pending = latest_pending_crash(temp.path(), CURRENT_PROCESS).unwrap();
-        assert_eq!(pending.message, "readable");
-    }
+            let pending = latest_pending_crash(&dir, CURRENT_PROCESS).unwrap();
 
-    #[test]
-    fn mark_handled_moves_earlier_crashes_and_leaves_the_running_process_crash() {
-        let temp = tempfile::tempdir().unwrap();
-        write(temp.path(), 1, OTHER_PROCESS, "previous run");
-        fs::write(
-            temp.path().join(crash_file_name(2, OTHER_PROCESS)),
-            "{ torn",
-        )
-        .unwrap();
-        write(temp.path(), 3, CURRENT_PROCESS, "this run");
-        mark_crashes_handled(temp.path(), CURRENT_PROCESS).unwrap();
-        assert_eq!(
-            file_names(temp.path()),
-            vec![crash_file_name(3, CURRENT_PROCESS)]
-        );
-        assert_eq!(
-            file_names(&temp.path().join("handled")),
-            vec![
-                crash_file_name(1, OTHER_PROCESS),
-                crash_file_name(2, OTHER_PROCESS)
-            ]
-        );
-    }
+            assert_eq!(pending, record("newest", OTHER_PROCESS + 2));
+        }
 
-    #[test]
-    fn a_failed_write_leaves_the_crash_already_on_disk_whole() {
-        let temp = tempfile::tempdir().unwrap();
-        write(temp.path(), 1, OTHER_PROCESS, "the first record");
-        let name = crash_file_name(1, OTHER_PROCESS);
-        fs::create_dir(temp.path().join(format!("{name}.tmp"))).unwrap();
+        #[test]
+        fn skips_running_process() {
+            let temp = tempfile::tempdir().unwrap();
+            write(temp.path(), 1, OTHER_PROCESS, "previous run");
+            write(temp.path(), 2, CURRENT_PROCESS, "this run");
 
-        let replaced = write_crash(temp.path(), &name, &record("replacement", OTHER_PROCESS));
+            let pending = latest_pending_crash(temp.path(), CURRENT_PROCESS).unwrap();
 
-        let kept = latest_pending_crash(temp.path(), CURRENT_PROCESS).unwrap();
-        assert_eq!(
-            (replaced.is_err(), kept.message.as_str()),
-            (true, "the first record")
-        );
-    }
+            assert_eq!(pending.message, "previous run");
+        }
 
-    #[test]
-    fn a_torn_write_is_never_offered_as_a_pending_crash() {
-        let temp = tempfile::tempdir().unwrap();
-        fs::write(
-            temp.path()
-                .join(format!("{}.tmp", crash_file_name(1, OTHER_PROCESS))),
-            "{ torn",
-        )
-        .unwrap();
+        #[test]
+        fn none_when_only_running_process_crashed() {
+            let temp = tempfile::tempdir().unwrap();
+            write(temp.path(), 1, CURRENT_PROCESS, "this run");
 
-        assert!(latest_pending_crash(temp.path(), CURRENT_PROCESS).is_none());
-    }
+            assert!(latest_pending_crash(temp.path(), CURRENT_PROCESS).is_none());
+        }
 
-    #[test]
-    fn a_crash_that_cannot_move_does_not_strand_the_ones_after_it() {
-        let temp = tempfile::tempdir().unwrap();
-        write(temp.path(), 1, OTHER_PROCESS, "blocked");
-        write(temp.path(), 2, OTHER_PROCESS, "movable");
-        let blocker = temp
-            .path()
-            .join("handled")
-            .join(crash_file_name(1, OTHER_PROCESS));
-        fs::create_dir_all(blocker.join("occupied")).unwrap();
+        #[test]
+        fn ignores_foreign_files() {
+            let temp = tempfile::tempdir().unwrap();
+            write_crash(temp.path(), "notes.json", &record("stray", OTHER_PROCESS)).unwrap();
 
-        let outcome = mark_crashes_handled(temp.path(), CURRENT_PROCESS);
+            assert!(latest_pending_crash(temp.path(), CURRENT_PROCESS).is_none());
+        }
 
-        assert_eq!(
-            (
-                outcome.is_err(),
-                file_names(temp.path()),
-                file_names(&temp.path().join("handled")),
-            ),
-            (
-                true,
-                vec![crash_file_name(1, OTHER_PROCESS)],
-                vec![crash_file_name(2, OTHER_PROCESS)],
+        #[test]
+        fn skips_unreadable_newer_crash() {
+            let temp = tempfile::tempdir().unwrap();
+            write(temp.path(), 1, OTHER_PROCESS, "readable");
+            write_torn(temp.path(), 2, OTHER_PROCESS);
+
+            let pending = latest_pending_crash(temp.path(), CURRENT_PROCESS).unwrap();
+
+            assert_eq!(pending.message, "readable");
+        }
+
+        #[test]
+        fn ignores_torn_tmp_write() {
+            let temp = tempfile::tempdir().unwrap();
+            fs::write(
+                temp.path()
+                    .join(format!("{}.tmp", crash_file_name(1, OTHER_PROCESS))),
+                "{ torn",
             )
-        );
-    }
+            .unwrap();
 
-    #[test]
-    fn mark_handled_clears_the_pending_notice() {
-        let temp = tempfile::tempdir().unwrap();
-        write(temp.path(), 1, OTHER_PROCESS, "previous run");
-        mark_crashes_handled(temp.path(), CURRENT_PROCESS).unwrap();
-        assert!(latest_pending_crash(temp.path(), CURRENT_PROCESS).is_none());
-    }
-
-    #[test]
-    fn mark_handled_keeps_every_handled_crash_at_the_limit() {
-        let temp = tempfile::tempdir().unwrap();
-        let handled = temp.path().join("handled");
-        for millis in 1..KEPT_HANDLED as u128 {
-            write(&handled, millis, OTHER_PROCESS, "handled");
+            assert!(latest_pending_crash(temp.path(), CURRENT_PROCESS).is_none());
         }
-        write(temp.path(), KEPT_HANDLED as u128, OTHER_PROCESS, "pending");
-        mark_crashes_handled(temp.path(), CURRENT_PROCESS).unwrap();
-        assert_eq!(file_names(&handled).len(), KEPT_HANDLED);
     }
 
-    #[test]
-    fn mark_handled_drops_the_oldest_handled_crash_one_over_the_limit() {
-        let temp = tempfile::tempdir().unwrap();
-        let handled = temp.path().join("handled");
-        for millis in 1..=KEPT_HANDLED as u128 {
-            write(&handled, millis, OTHER_PROCESS, "handled");
+    mod write_crash {
+        use super::*;
+
+        fn blocked_rewrite(dir: &Path) -> std::io::Result<std::path::PathBuf> {
+            write(dir, 1, OTHER_PROCESS, "the first record");
+            let name = crash_file_name(1, OTHER_PROCESS);
+            fs::create_dir(dir.join(format!("{name}.tmp"))).unwrap();
+            write_crash(dir, &name, &record("replacement", OTHER_PROCESS))
         }
-        write(temp.path(), 100, OTHER_PROCESS, "pending");
-        mark_crashes_handled(temp.path(), CURRENT_PROCESS).unwrap();
-        let names = file_names(&handled);
-        assert_eq!(names.len(), KEPT_HANDLED);
-        assert!(!names.contains(&crash_file_name(1, OTHER_PROCESS)));
-        assert!(names.contains(&crash_file_name(100, OTHER_PROCESS)));
+
+        #[test]
+        fn returns_error_when_staging_blocked() {
+            let temp = tempfile::tempdir().unwrap();
+
+            assert!(blocked_rewrite(temp.path()).is_err());
+        }
+
+        #[test]
+        fn failure_keeps_existing_record() {
+            let temp = tempfile::tempdir().unwrap();
+
+            blocked_rewrite(temp.path()).unwrap_err();
+
+            let kept = latest_pending_crash(temp.path(), CURRENT_PROCESS).unwrap();
+            assert_eq!(kept.message, "the first record");
+        }
+    }
+
+    mod mark_crashes_handled {
+        use super::*;
+
+        fn marked_with_running_crash(dir: &Path) {
+            write(dir, 1, OTHER_PROCESS, "previous run");
+            write_torn(dir, 2, OTHER_PROCESS);
+            write(dir, 3, CURRENT_PROCESS, "this run");
+            mark_crashes_handled(dir, CURRENT_PROCESS).unwrap();
+        }
+
+        fn with_unmovable_crash(dir: &Path) -> std::io::Result<()> {
+            write(dir, 1, OTHER_PROCESS, "blocked");
+            write(dir, 2, OTHER_PROCESS, "movable");
+            let blocker = dir.join("handled").join(crash_file_name(1, OTHER_PROCESS));
+            fs::create_dir_all(blocker.join("occupied")).unwrap();
+            mark_crashes_handled(dir, CURRENT_PROCESS)
+        }
+
+        #[test]
+        fn moves_earlier_crashes() {
+            let temp = tempfile::tempdir().unwrap();
+
+            marked_with_running_crash(temp.path());
+
+            assert_eq!(
+                file_names(&temp.path().join("handled")),
+                vec![
+                    crash_file_name(1, OTHER_PROCESS),
+                    crash_file_name(2, OTHER_PROCESS)
+                ]
+            );
+        }
+
+        #[test]
+        fn keeps_running_process_crash() {
+            let temp = tempfile::tempdir().unwrap();
+
+            marked_with_running_crash(temp.path());
+
+            assert_eq!(
+                file_names(temp.path()),
+                vec![crash_file_name(3, CURRENT_PROCESS)]
+            );
+        }
+
+        #[test]
+        fn reports_error_for_unmovable_crash() {
+            let temp = tempfile::tempdir().unwrap();
+
+            assert!(with_unmovable_crash(temp.path()).is_err());
+        }
+
+        #[test]
+        fn continues_past_unmovable_crash() {
+            let temp = tempfile::tempdir().unwrap();
+
+            with_unmovable_crash(temp.path()).unwrap_err();
+
+            assert_eq!(
+                (
+                    file_names(temp.path()),
+                    file_names(&temp.path().join("handled")),
+                ),
+                (
+                    vec![crash_file_name(1, OTHER_PROCESS)],
+                    vec![crash_file_name(2, OTHER_PROCESS)],
+                )
+            );
+        }
+
+        mod prune {
+            use super::*;
+
+            #[test]
+            fn keeps_all_at_limit() {
+                let temp = tempfile::tempdir().unwrap();
+                let handled = temp.path().join("handled");
+                for millis in 1..KEPT_HANDLED as u128 {
+                    write(&handled, millis, OTHER_PROCESS, "handled");
+                }
+                write(temp.path(), KEPT_HANDLED as u128, OTHER_PROCESS, "pending");
+
+                mark_crashes_handled(temp.path(), CURRENT_PROCESS).unwrap();
+
+                assert_eq!(file_names(&handled).len(), KEPT_HANDLED);
+            }
+
+            #[test]
+            fn drops_oldest_over_limit() {
+                let temp = tempfile::tempdir().unwrap();
+                let handled = temp.path().join("handled");
+                for millis in 1..=KEPT_HANDLED as u128 {
+                    write(&handled, millis, OTHER_PROCESS, "handled");
+                }
+                write(temp.path(), 100, OTHER_PROCESS, "pending");
+
+                mark_crashes_handled(temp.path(), CURRENT_PROCESS).unwrap();
+
+                let mut expected: Vec<String> = (2..=KEPT_HANDLED as u128)
+                    .map(|millis| crash_file_name(millis, OTHER_PROCESS))
+                    .collect();
+                expected.push(crash_file_name(100, OTHER_PROCESS));
+                assert_eq!(file_names(&handled), expected);
+            }
+        }
     }
 }

@@ -199,6 +199,7 @@ mod tests {
     use std::path::Path;
 
     use percent_encoding::percent_decode_str;
+    use rstest::rstest;
 
     use super::{
         CRASH_REPORT_FILE_NAME, FIELD_BACKTRACE, FIELD_CRASH, FIELD_SYSTEM_INFO, FIELD_VERSION,
@@ -264,109 +265,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn every_prefilled_field_id_exists_in_its_issue_template() {
-        let forms = [
-            IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux"),
-            IssueForm::problem("v0.6.2 (abc1234)".to_owned(), "OS: Linux"),
-        ];
-        for form in forms {
-            let ids = template_field_ids(form.template);
-            for field in &form.fields {
-                assert!(
-                    ids.iter().any(|id| id == field.id),
-                    "{} has no field with id {}",
-                    form.template,
-                    field.id
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn url_round_trips_reserved_characters_newlines_and_unicode() {
-        let tricky = "a&b=c#d+e%f?g/h\nline two\r\nУкраїна 🎙";
-        let url = IssueForm::problem("v0.6.2 (abc1234)".to_owned(), tricky).url(REPO);
-        assert_eq!(
-            query(&url),
-            vec![
-                ("template".to_owned(), "bug_report.yml".to_owned()),
-                ("version".to_owned(), "v0.6.2 (abc1234)".to_owned()),
-                ("system-info".to_owned(), tricky.to_owned()),
-            ]
-        );
-    }
-
-    #[test]
-    fn url_targets_the_new_issue_page_even_with_a_trailing_slash() {
-        let url = IssueForm::problem("v1".to_owned(), "").url(&format!("{REPO}/"));
-        assert!(url.starts_with(&format!("{REPO}/issues/new?")), "{url}");
-    }
-
-    #[test]
-    fn crash_url_carries_the_summary_as_title() {
-        let form = IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux");
-        let pairs = query(&form.url(REPO));
-        assert!(pairs.contains(&("title".to_owned(), "Crash: boom".to_owned())));
-    }
-
-    #[test]
-    fn problem_url_leaves_the_title_to_the_template() {
-        let pairs = query(&IssueForm::problem("v1".to_owned(), "").url(REPO));
-        assert!(pairs.iter().all(|(key, _)| key != "title"));
-    }
-
-    #[test]
-    fn fitted_leaves_a_form_under_the_cap_untouched() {
-        let form = IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux");
-        assert_eq!(form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES), form);
-    }
-
-    #[test]
-    fn fitted_brings_an_oversized_crash_url_under_the_cap() {
-        let form = IssueForm::crash(&crash_record(long_backtrace()), "OS: Linux");
-        assert!(form.url(REPO).len() > ISSUE_URL_MAX_BYTES);
-        let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
-        assert!(fitted.url(REPO).len() <= ISSUE_URL_MAX_BYTES);
-    }
-
-    #[test]
-    fn fitted_keeps_whole_leading_backtrace_lines_then_the_marker() {
-        let backtrace = long_backtrace();
-        let form = IssueForm::crash(&crash_record(backtrace.clone()), "OS: Linux");
-        let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
-        let trimmed = value(&fitted, FIELD_BACKTRACE);
-        let kept = trimmed
-            .strip_suffix(&backtrace_truncated_marker())
-            .unwrap()
-            .trim_end_matches('\n');
-        assert!(!kept.is_empty());
-        assert!(backtrace.starts_with(&format!("{kept}\n")), "{kept}");
-    }
-
-    #[test]
-    fn fitted_keeps_as_many_backtrace_lines_as_the_cap_allows() {
-        let backtrace = long_backtrace();
-        let form = IssueForm::crash(&crash_record(backtrace.clone()), "OS: Linux");
-        let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
-        let kept_lines = value(&fitted, FIELD_BACKTRACE).lines().count() - 1;
-        let next_line = backtrace.lines().nth(kept_lines).unwrap();
-        let grown = fitted.url(REPO).len() + encode(&format!("{next_line}\n")).len();
-        assert!(grown > ISSUE_URL_MAX_BYTES);
-    }
-
-    #[test]
-    fn fitted_trims_nothing_but_the_backtrace() {
-        let form = IssueForm::crash(&crash_record(long_backtrace()), "OS: Linux");
-        let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
-        let without_backtrace = |form: &IssueForm| {
-            let mut form = form.clone();
-            form.fields.retain(|field| field.id != FIELD_BACKTRACE);
-            form
-        };
-        assert_eq!(without_backtrace(&fitted), without_backtrace(&form));
-    }
-
     fn emoji_cyrillic_message() -> String {
         "\u{1F399}\u{439}".repeat(500)
     }
@@ -395,115 +293,250 @@ mod tests {
         );
     }
 
-    #[test]
-    fn fitted_trims_a_long_emoji_cyrillic_crash_message_with_the_crash_marker() {
-        let form = oversized_crash_form("OS: Linux");
-        assert!(form.url(REPO).len() > ISSUE_URL_MAX_BYTES);
-        let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
-        assert_url_is_valid_utf8_within_cap(&fitted);
-        assert!(
-            value(&fitted, FIELD_CRASH).ends_with(&field_truncated_marker(CRASH_REPORT_FILE_NAME))
-        );
-        assert_header_unchanged(&fitted, &form);
+    mod issue_form {
+        use super::*;
+
+        #[rstest]
+        #[case::crash(IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux"))]
+        #[case::problem(IssueForm::problem("v0.6.2 (abc1234)".to_owned(), "OS: Linux"))]
+        fn field_ids_exist_in_template(#[case] form: IssueForm) {
+            let ids = template_field_ids(form.template);
+
+            for field in &form.fields {
+                assert!(
+                    ids.iter().any(|id| id == field.id),
+                    "{} has no field with id {}",
+                    form.template,
+                    field.id
+                );
+            }
+        }
     }
 
-    #[test]
-    fn fitted_trims_only_system_info_when_the_crash_text_already_fits() {
-        let form = IssueForm::crash(
-            &crash_record(backtrace_truncated_marker()),
-            &"\u{e9}".repeat(5000),
-        );
-        let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
-        assert_url_is_valid_utf8_within_cap(&fitted);
-        let system_info = value(&fitted, FIELD_SYSTEM_INFO);
-        let kept = system_info
-            .strip_suffix(&field_truncated_marker(SYSTEM_INFO_FILE_NAME))
-            .unwrap();
-        assert!(!kept.is_empty());
-        assert!(value(&form, FIELD_SYSTEM_INFO).starts_with(kept));
-        assert_eq!(value(&fitted, FIELD_CRASH), value(&form, FIELD_CRASH));
-        assert_eq!(
-            value(&fitted, FIELD_BACKTRACE),
-            backtrace_truncated_marker()
-        );
-        assert_header_unchanged(&fitted, &form);
+    mod url {
+        use super::*;
+
+        #[test]
+        fn round_trips_reserved_text() {
+            let tricky = "a&b=c#d+e%f?g/h\nline two\r\nУкраїна 🎙";
+            let url = IssueForm::problem("v0.6.2 (abc1234)".to_owned(), tricky).url(REPO);
+            assert_eq!(
+                query(&url),
+                vec![
+                    ("template".to_owned(), "bug_report.yml".to_owned()),
+                    ("version".to_owned(), "v0.6.2 (abc1234)".to_owned()),
+                    ("system-info".to_owned(), tricky.to_owned()),
+                ]
+            );
+        }
+
+        #[test]
+        fn targets_new_issue_with_trailing_slash() {
+            let url = IssueForm::problem("v1".to_owned(), "").url(&format!("{REPO}/"));
+            assert!(url.starts_with(&format!("{REPO}/issues/new?")), "{url}");
+        }
+
+        #[test]
+        fn crash_title_is_summary() {
+            let form = IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux");
+            let pairs = query(&form.url(REPO));
+            assert!(pairs.contains(&("title".to_owned(), "Crash: boom".to_owned())));
+        }
+
+        #[test]
+        fn problem_has_no_title() {
+            let pairs = query(&IssueForm::problem("v1".to_owned(), "").url(REPO));
+            assert!(pairs.iter().all(|(key, _)| key != "title"));
+        }
     }
 
-    #[test]
-    fn fitted_trims_the_crash_after_system_info_alone_cannot_free_enough() {
-        let form = oversized_crash_form(&"\u{e9}".repeat(5000));
-        let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
-        assert_url_is_valid_utf8_within_cap(&fitted);
-        assert_eq!(
-            value(&fitted, FIELD_SYSTEM_INFO),
-            field_truncated_marker(SYSTEM_INFO_FILE_NAME)
-        );
-        assert!(
-            value(&fitted, FIELD_CRASH).ends_with(&field_truncated_marker(CRASH_REPORT_FILE_NAME))
-        );
-        assert_header_unchanged(&fitted, &form);
+    mod fitted {
+        use super::*;
+
+        #[test]
+        fn keeps_form_under_cap() {
+            let form = IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux");
+            assert_eq!(form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES), form);
+        }
+
+        #[test]
+        fn brings_crash_url_under_cap() {
+            let form = IssueForm::crash(&crash_record(long_backtrace()), "OS: Linux");
+            assert!(form.url(REPO).len() > ISSUE_URL_MAX_BYTES);
+            let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
+            assert!(fitted.url(REPO).len() <= ISSUE_URL_MAX_BYTES);
+        }
+
+        #[test]
+        fn keeps_whole_leading_backtrace_lines() {
+            let backtrace = long_backtrace();
+            let form = IssueForm::crash(&crash_record(backtrace.clone()), "OS: Linux");
+            let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
+            let trimmed = value(&fitted, FIELD_BACKTRACE);
+            let kept = trimmed
+                .strip_suffix(&backtrace_truncated_marker())
+                .unwrap()
+                .trim_end_matches('\n');
+            assert!(!kept.is_empty());
+            assert!(backtrace.starts_with(&format!("{kept}\n")), "{kept}");
+        }
+
+        #[test]
+        fn keeps_max_backtrace_lines() {
+            let backtrace = long_backtrace();
+            let form = IssueForm::crash(&crash_record(backtrace.clone()), "OS: Linux");
+            let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
+            let kept_lines = value(&fitted, FIELD_BACKTRACE).lines().count() - 1;
+            let next_line = backtrace.lines().nth(kept_lines).unwrap();
+            let grown = fitted.url(REPO).len() + encode(&format!("{next_line}\n")).len();
+            assert!(grown > ISSUE_URL_MAX_BYTES);
+        }
+
+        #[test]
+        fn trims_only_backtrace() {
+            let form = IssueForm::crash(&crash_record(long_backtrace()), "OS: Linux");
+            let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
+            let without_backtrace = |form: &IssueForm| {
+                let mut form = form.clone();
+                form.fields.retain(|field| field.id != FIELD_BACKTRACE);
+                form
+            };
+            assert_eq!(without_backtrace(&fitted), without_backtrace(&form));
+        }
+
+        #[test]
+        fn trims_long_crash_message_with_marker() {
+            let form = oversized_crash_form("OS: Linux");
+            assert!(form.url(REPO).len() > ISSUE_URL_MAX_BYTES);
+            let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
+            assert_url_is_valid_utf8_within_cap(&fitted);
+            assert!(
+                value(&fitted, FIELD_CRASH)
+                    .ends_with(&field_truncated_marker(CRASH_REPORT_FILE_NAME))
+            );
+            assert_header_unchanged(&fitted, &form);
+        }
+
+        #[test]
+        fn trims_only_system_info_when_crash_fits() {
+            let form = IssueForm::crash(
+                &crash_record(backtrace_truncated_marker()),
+                &"\u{e9}".repeat(5000),
+            );
+            let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
+            assert_url_is_valid_utf8_within_cap(&fitted);
+            let system_info = value(&fitted, FIELD_SYSTEM_INFO);
+            let kept = system_info
+                .strip_suffix(&field_truncated_marker(SYSTEM_INFO_FILE_NAME))
+                .unwrap();
+            assert!(!kept.is_empty());
+            assert!(value(&form, FIELD_SYSTEM_INFO).starts_with(kept));
+            assert_eq!(value(&fitted, FIELD_CRASH), value(&form, FIELD_CRASH));
+            assert_eq!(
+                value(&fitted, FIELD_BACKTRACE),
+                backtrace_truncated_marker()
+            );
+            assert_header_unchanged(&fitted, &form);
+        }
+
+        #[test]
+        fn trims_crash_after_system_info() {
+            let form = oversized_crash_form(&"\u{e9}".repeat(5000));
+            let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
+            assert_url_is_valid_utf8_within_cap(&fitted);
+            assert_eq!(
+                value(&fitted, FIELD_SYSTEM_INFO),
+                field_truncated_marker(SYSTEM_INFO_FILE_NAME)
+            );
+            assert!(
+                value(&fitted, FIELD_CRASH)
+                    .ends_with(&field_truncated_marker(CRASH_REPORT_FILE_NAME))
+            );
+            assert_header_unchanged(&fitted, &form);
+        }
+
+        #[test]
+        fn problem_marker_names_system_info() {
+            let form = IssueForm::problem("v0.6.2 (abc1234)".to_owned(), &"\u{e9}".repeat(5000));
+            let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
+            assert_url_is_valid_utf8_within_cap(&fitted);
+            let system_info = value(&fitted, FIELD_SYSTEM_INFO);
+            assert!(system_info.ends_with(&field_truncated_marker(SYSTEM_INFO_FILE_NAME)));
+            assert!(!system_info.contains(CRASH_REPORT_FILE_NAME));
+            assert_header_unchanged(&fitted, &form);
+        }
+
+        #[test]
+        fn cuts_on_char_boundaries() {
+            let original = "\u{1F399}".repeat(2000);
+            let form = IssueForm::problem("v1".to_owned(), &original);
+            let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
+            assert_url_is_valid_utf8_within_cap(&fitted);
+            let kept = value(&fitted, FIELD_SYSTEM_INFO)
+                .strip_suffix(&field_truncated_marker(SYSTEM_INFO_FILE_NAME))
+                .unwrap();
+            assert!(!kept.is_empty());
+            assert!(original.starts_with(kept));
+        }
+
+        #[rstest]
+        #[case::problem_system_info(
+            || IssueForm::problem("v1".to_owned(), &"x".repeat(50)),
+            FIELD_SYSTEM_INFO,
+            SYSTEM_INFO_FILE_NAME
+        )]
+        #[case::crash_system_info(
+            || oversized_crash_form(&"x".repeat(50)),
+            FIELD_SYSTEM_INFO,
+            SYSTEM_INFO_FILE_NAME
+        )]
+        #[case::crash_message(
+            || oversized_crash_form(&"x".repeat(50)),
+            FIELD_CRASH,
+            CRASH_REPORT_FILE_NAME
+        )]
+        fn only_marker_under_tight_cap(
+            #[case] form: fn() -> IssueForm,
+            #[case] field: &str,
+            #[case] full_file: &str,
+        ) {
+            let fitted = form().fitted(REPO, 10);
+
+            assert_eq!(value(&fitted, field), field_truncated_marker(full_file));
+        }
     }
 
-    #[test]
-    fn fitted_problem_form_names_system_info_in_its_marker_never_crash() {
-        let form = IssueForm::problem("v0.6.2 (abc1234)".to_owned(), &"\u{e9}".repeat(5000));
-        let fitted = form.clone().fitted(REPO, ISSUE_URL_MAX_BYTES);
-        assert_url_is_valid_utf8_within_cap(&fitted);
-        let system_info = value(&fitted, FIELD_SYSTEM_INFO);
-        assert!(system_info.ends_with(&field_truncated_marker(SYSTEM_INFO_FILE_NAME)));
-        assert!(!system_info.contains(CRASH_REPORT_FILE_NAME));
-        assert_header_unchanged(&fitted, &form);
-    }
+    mod preview_text {
+        use super::*;
 
-    #[test]
-    fn fitted_cuts_four_byte_system_info_on_character_boundaries() {
-        let original = "\u{1F399}".repeat(2000);
-        let form = IssueForm::problem("v1".to_owned(), &original);
-        let fitted = form.fitted(REPO, ISSUE_URL_MAX_BYTES);
-        assert_url_is_valid_utf8_within_cap(&fitted);
-        let kept = value(&fitted, FIELD_SYSTEM_INFO)
-            .strip_suffix(&field_truncated_marker(SYSTEM_INFO_FILE_NAME))
-            .unwrap();
-        assert!(!kept.is_empty());
-        assert!(original.starts_with(kept));
-    }
+        #[test]
+        fn lists_fields_without_title() {
+            let form = IssueForm::problem("v1".to_owned(), "OS: Linux");
+            assert_eq!(
+                form.preview_text(),
+                "version:\nv1\n\nsystem-info:\nOS: Linux"
+            );
+        }
 
-    #[test]
-    fn fitted_leaves_only_the_marker_when_the_cap_consumes_the_whole_field() {
-        let tight = 10;
-        let problem = IssueForm::problem("v1".to_owned(), &"x".repeat(50)).fitted(REPO, tight);
-        assert_eq!(
-            value(&problem, FIELD_SYSTEM_INFO),
-            field_truncated_marker(SYSTEM_INFO_FILE_NAME)
-        );
-        let crash = oversized_crash_form(&"x".repeat(50)).fitted(REPO, tight);
-        assert_eq!(
-            value(&crash, FIELD_SYSTEM_INFO),
-            field_truncated_marker(SYSTEM_INFO_FILE_NAME)
-        );
-        assert_eq!(
-            value(&crash, FIELD_CRASH),
-            field_truncated_marker(CRASH_REPORT_FILE_NAME)
-        );
-    }
+        fn crash_preview() -> String {
+            IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux").preview_text()
+        }
 
-    #[test]
-    fn preview_lists_every_field_in_form_order_without_a_title() {
-        let form = IssueForm::problem("v1".to_owned(), "OS: Linux");
-        assert_eq!(
-            form.preview_text(),
-            "version:\nv1\n\nsystem-info:\nOS: Linux"
-        );
-    }
+        #[test]
+        fn crash_title_first() {
+            let preview = crash_preview();
 
-    #[test]
-    fn preview_puts_the_crash_title_first_and_the_backtrace_last() {
-        let preview =
-            IssueForm::crash(&crash_record("  0: main".to_owned()), "OS: Linux").preview_text();
-        assert!(
-            preview.starts_with("title:\nCrash: boom\n\nversion:\n"),
-            "{preview}"
-        );
-        assert!(preview.ends_with("\n\nbacktrace:\n  0: main"), "{preview}");
+            assert!(
+                preview.starts_with("title:\nCrash: boom\n\nversion:\n"),
+                "{preview}"
+            );
+        }
+
+        #[test]
+        fn backtrace_last() {
+            let preview = crash_preview();
+
+            assert!(preview.ends_with("\n\nbacktrace:\n  0: main"), "{preview}");
+        }
     }
 }

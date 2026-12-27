@@ -88,18 +88,24 @@ mod tests {
     use std::collections::BTreeSet;
 
     use forge_types::LogLevel;
+    use rstest::rstest;
 
     use super::{SYMPHONIA_TARGETS, filter_for};
 
-    #[test]
-    fn every_selectable_level_composes_into_that_level_plus_capped_decoder_demotions() {
-        for (level, word, demotion) in [
-            (LogLevel::Trace, "trace", "warn"),
-            (LogLevel::Debug, "debug", "warn"),
-            (LogLevel::Info, "info", "warn"),
-            (LogLevel::Warn, "warn", "warn"),
-            (LogLevel::Error, "error", "error"),
-        ] {
+    mod filter_for {
+        use super::*;
+
+        #[rstest]
+        #[case::trace(LogLevel::Trace, "trace", "warn")]
+        #[case::debug(LogLevel::Debug, "debug", "warn")]
+        #[case::info(LogLevel::Info, "info", "warn")]
+        #[case::warn(LogLevel::Warn, "warn", "warn")]
+        #[case::error(LogLevel::Error, "error", "error")]
+        fn caps_decoder_targets(
+            #[case] level: LogLevel,
+            #[case] word: &str,
+            #[case] demotion: &str,
+        ) {
             let mut expected: BTreeSet<String> = SYMPHONIA_TARGETS
                 .iter()
                 .map(|target| format!("{target}={demotion}"))
@@ -109,7 +115,7 @@ mod tests {
             let rendered = filter_for(&level).to_string();
             let parsed: BTreeSet<String> = rendered.split(',').map(str::to_owned).collect();
 
-            assert_eq!(parsed, expected, "unexpected filter for {level:?}");
+            assert_eq!(parsed, expected);
         }
     }
 }

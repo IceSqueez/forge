@@ -31,4 +31,5 @@ test-support = []
 
 [dev-dependencies]
 forge-test-support = { path = "../forge-test-support" }
+rstest = { workspace = true }
 tempfile = { workspace = true }

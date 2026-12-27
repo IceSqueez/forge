@@ -198,6 +198,7 @@ mod tests {
     use std::io::Write as _;
     use std::sync::{Arc, Mutex};
 
+    use rstest::rstest;
     use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
@@ -304,181 +305,238 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_rule_redacts_its_secret_with_a_placeholder_naming_the_class_it_removed() {
-        for (raw, expected) in ONE_SAMPLE_PER_RULE {
-            assert_eq!(scrub(raw), expected, "input {raw:?}");
+    mod vocabulary {
+        use super::*;
+
+        #[test]
+        fn sample_matches_its_rule() {
+            for ((pattern, _), (raw, _)) in VOCABULARY.iter().zip(ONE_SAMPLE_PER_RULE) {
+                let rule = Regex::new(pattern).unwrap();
+                assert!(rule.is_match(raw), "{pattern:?} does not match {raw:?}");
+            }
         }
     }
 
-    #[test]
-    fn every_rule_in_the_vocabulary_is_the_one_its_sample_exercises() {
-        for ((pattern, _), (raw, _)) in VOCABULARY.iter().zip(ONE_SAMPLE_PER_RULE) {
-            let rule = Regex::new(pattern).unwrap();
-            assert!(rule.is_match(raw), "{pattern:?} does not match {raw:?}");
-        }
-    }
+    mod scrub {
+        use super::*;
 
-    #[test]
-    fn a_third_party_source_path_collapses_to_one_marker_wherever_it_sits() {
-        for (raw, expected) in [
-            (
-                "panicked at /Users/amy/.cargo/git/checkouts/gpui-abc/src/app.rs:10:5: boom",
-                "panicked at <dependency> boom",
-            ),
-            (
-                "C:\\Users\\amy\\.rustup\\toolchains\\stable\\lib\\rustlib\\src\\panic.rs:1",
-                "<dependency>",
-            ),
-            (
-                "C:\\Users\\Jane Doe\\.cargo\\registry\\src\\a.rs:3",
-                "~ <dependency>",
-            ),
-            (
-                "/rustc/05f9846f893b09a1be1fc8560e33fc3c815cfecb/library/core/src/panic.rs:70",
-                "<dependency>",
-            ),
-            (
-                "file=\"/home/bob/.cargo/registry/src/a/b.rs\" line=3",
-                "file=\"<dependency>\" line=3",
-            ),
-            ("src=/home/bob/.cargo/a.rs", "src=<dependency>"),
-            ("(/home/bob/.cargo/a.rs)", "(<dependency>)"),
-        ] {
-            assert_eq!(scrub(raw), expected, "input {raw:?}");
-        }
-    }
+        #[rstest]
+        #[case::bridge_fields(0)]
+        #[case::dependency_path(1)]
+        #[case::jwt(2)]
+        #[case::bearer(3)]
+        #[case::irc_oauth(4)]
+        #[case::github_token(5)]
+        #[case::url_query(6)]
+        #[case::client_secret(7)]
+        #[case::unix_home(8)]
+        #[case::windows_home(9)]
+        #[case::email(10)]
+        fn redacts_rule(#[case] rule: usize) {
+            let (raw, expected) = ONE_SAMPLE_PER_RULE[rule];
 
-    #[test]
-    fn scrubbing_rewrites_home_paths_and_quoted_or_named_credentials() {
-        for (label, input, expected) in [
-            (
-                "a_path_in_the_users_own_checkout_keeps_everything_after_the_home_directory",
-                "panicked at /home/bob/Source/forge/crates/app/src/main.rs:1:2",
-                "panicked at ~/Source/forge/crates/app/src/main.rs:1:2",
-            ),
-            (
-                "a_quoted_credential_value_is_redacted_together_with_its_quotes",
-                "{\"refresh_token\": \"abcdef123456\"}",
-                "{\"refresh_token\": <redacted:token>}",
-            ),
-        ] {
-            assert_eq!(scrub(input), expected, "{label}");
+            assert_eq!(scrub(raw), expected);
         }
-    }
 
-    #[test]
-    fn every_field_of_the_log_bridge_leaves_no_trace_or_stray_space() {
-        for (raw, expected) in [
-            ("a log.file=\"C:\\a b\\c.rs\" b", "a b"),
-            ("a log.file=src/lib.rs b", "a b"),
-            ("a log.line=12 b", "a b"),
-            ("a log.module_path=hyper::client b", "a b"),
-            ("a log.target=hyper b", "a b"),
-            ("a\tlog.target=hyper", "a"),
-            ("a log.target=hyper\nb log.line=1\n", "a\nb\n"),
-        ] {
-            assert_eq!(scrub(raw), expected, "input {raw:?}");
+        #[rstest]
+        #[case::macos_git_checkout(
+            "panicked at /Users/amy/.cargo/git/checkouts/gpui-abc/src/app.rs:10:5: boom",
+            "panicked at <dependency> boom"
+        )]
+        #[case::windows_rustup(
+            "C:\\Users\\amy\\.rustup\\toolchains\\stable\\lib\\rustlib\\src\\panic.rs:1",
+            "<dependency>"
+        )]
+        #[case::windows_home_with_space(
+            "C:\\Users\\Jane Doe\\.cargo\\registry\\src\\a.rs:3",
+            "~ <dependency>"
+        )]
+        #[case::rustc_hash(
+            "/rustc/05f9846f893b09a1be1fc8560e33fc3c815cfecb/library/core/src/panic.rs:70",
+            "<dependency>"
+        )]
+        #[case::quoted_field(
+            "file=\"/home/bob/.cargo/registry/src/a/b.rs\" line=3",
+            "file=\"<dependency>\" line=3"
+        )]
+        #[case::equals_field("src=/home/bob/.cargo/a.rs", "src=<dependency>")]
+        #[case::parenthesised("(/home/bob/.cargo/a.rs)", "(<dependency>)")]
+        fn collapses_dependency_path(#[case] raw: &str, #[case] expected: &str) {
+            assert_eq!(scrub(raw), expected);
         }
-    }
 
-    #[test]
-    fn every_vendor_key_shape_in_the_vocabulary_is_redacted() {
-        for key in VENDOR_KEY_SHAPES {
+        #[test]
+        fn keeps_path_after_home_in_own_checkout() {
+            assert_eq!(
+                scrub("panicked at /home/bob/Source/forge/crates/app/src/main.rs:1:2"),
+                "panicked at ~/Source/forge/crates/app/src/main.rs:1:2"
+            );
+        }
+
+        #[test]
+        fn redacts_quoted_credential_with_quotes() {
+            assert_eq!(
+                scrub("{\"refresh_token\": \"abcdef123456\"}"),
+                "{\"refresh_token\": <redacted:token>}"
+            );
+        }
+
+        #[rstest]
+        #[case::quoted_file("a log.file=\"C:\\a b\\c.rs\" b", "a b")]
+        #[case::file("a log.file=src/lib.rs b", "a b")]
+        #[case::line("a log.line=12 b", "a b")]
+        #[case::module_path("a log.module_path=hyper::client b", "a b")]
+        #[case::target("a log.target=hyper b", "a b")]
+        #[case::tab_separated("a\tlog.target=hyper", "a")]
+        #[case::multi_line("a log.target=hyper\nb log.line=1\n", "a\nb\n")]
+        fn removes_bridge_field(#[case] raw: &str, #[case] expected: &str) {
+            assert_eq!(scrub(raw), expected);
+        }
+
+        #[rstest]
+        #[case::openai(0)]
+        #[case::stripe(1)]
+        #[case::slack(2)]
+        #[case::google(3)]
+        #[case::github_oauth(4)]
+        #[case::github_pat(5)]
+        #[case::aws(6)]
+        fn redacts_vendor_key(#[case] shape: usize) {
+            let key = VENDOR_KEY_SHAPES[shape];
+
             assert_eq!(
                 scrub(&format!("loaded {key} from env")),
-                "loaded <redacted:token> from env",
-                "vendor key {key:?}",
+                "loaded <redacted:token> from env"
             );
         }
-    }
 
-    #[test]
-    fn ordinary_diagnostics_pass_through_untouched() {
-        for line in DIAGNOSTICS_THAT_MUST_SURVIVE {
-            assert_eq!(scrub(line), line, "diagnostic must survive scrubbing");
+        #[rstest]
+        #[case::sha256_digest(0)]
+        #[case::sha256_field(1)]
+        #[case::ulid(2)]
+        #[case::token_count_field(3)]
+        #[case::level_field(4)]
+        #[case::loopback_ws_url(5)]
+        #[case::log_file_name(6)]
+        #[case::tmp_path(7)]
+        #[case::chat_mention(8)]
+        #[case::numeric_fields(9)]
+        #[case::own_panic_location(10)]
+        #[case::tmp_dot_cargo_file(11)]
+        #[case::dotted_field_name(12)]
+        #[case::logger_field(13)]
+        #[case::log_level_field(14)]
+        #[case::rustc_short_hash(15)]
+        #[case::rustc_non_hex_segment(16)]
+        fn keeps_diagnostic(#[case] diagnostic: usize) {
+            let line = DIAGNOSTICS_THAT_MUST_SURVIVE[diagnostic];
+
+            assert_eq!(scrub(line), line);
+        }
+
+        #[test]
+        fn redacts_any_value_after_credential_name() {
+            assert_eq!(scrub("token: expired"), "token: <redacted:token>");
+        }
+
+        #[test]
+        fn is_idempotent() {
+            let corpus = ONE_SAMPLE_PER_RULE
+                .iter()
+                .map(|(raw, _)| (*raw).to_owned())
+                .chain(VENDOR_KEY_SHAPES.iter().map(|key| format!("loaded {key}")))
+                .chain(
+                    DIAGNOSTICS_THAT_MUST_SURVIVE
+                        .iter()
+                        .map(|line| (*line).to_owned()),
+                );
+
+            for raw in corpus {
+                let once = scrub(&raw).into_owned();
+                assert_eq!(scrub(&once), once, "input {raw:?}");
+            }
         }
     }
 
-    #[test]
-    fn a_credential_name_before_a_separator_redacts_even_a_harmless_value() {
-        assert_eq!(scrub("token: expired"), "token: <redacted:token>");
-    }
+    mod scrubbing_writer {
+        use super::*;
 
-    #[test]
-    fn scrubbing_already_scrubbed_output_changes_nothing() {
-        let corpus = ONE_SAMPLE_PER_RULE
-            .iter()
-            .map(|(raw, _)| (*raw).to_owned())
-            .chain(VENDOR_KEY_SHAPES.iter().map(|key| format!("loaded {key}")))
-            .chain(
-                DIAGNOSTICS_THAT_MUST_SURVIVE
-                    .iter()
-                    .map(|line| (*line).to_owned()),
+        #[test]
+        fn holds_partial_line() {
+            let sink = Sink::default();
+            let mut writer = ScrubbingWriter::new(sink.clone());
+
+            writer.write_all(b"login token=abcd").unwrap();
+
+            assert_eq!(sink.written(), "");
+        }
+
+        #[test]
+        fn scrubs_line_completed_by_later_write() {
+            let sink = Sink::default();
+            let mut writer = ScrubbingWriter::new(sink.clone());
+            writer.write_all(b"login token=abcd").unwrap();
+
+            writer.write_all(b"ef123456 ok\n").unwrap();
+
+            assert_eq!(sink.written(), "login token=<redacted:token> ok\n");
+        }
+
+        #[test]
+        fn scrubs_each_complete_line() {
+            let sink = Sink::default();
+            let mut writer = ScrubbingWriter::new(sink.clone());
+
+            writer
+                .write_all(b"a token=aaaaaaaa\nb password=bbbbbbbb\n")
+                .unwrap();
+
+            assert_eq!(
+                sink.written(),
+                "a token=<redacted:token>\nb password=<redacted:token>\n",
             );
+        }
 
-        for raw in corpus {
-            let once = scrub(&raw).into_owned();
-            assert_eq!(scrub(&once), once, "input {raw:?}");
+        #[test]
+        fn buffers_trailing_partial_line() {
+            let sink = Sink::default();
+            let mut writer = ScrubbingWriter::new(sink.clone());
+
+            writer.write_all(b"done\ntrailing").unwrap();
+
+            assert_eq!(sink.written(), "done\n");
+        }
+
+        #[test]
+        fn flush_emits_unterminated_line() {
+            let sink = Sink::default();
+            let mut writer = ScrubbingWriter::new(sink.clone());
+
+            writer.write_all(b"tail token=abcdef123456").unwrap();
+            writer.flush().unwrap();
+
+            assert_eq!(sink.written(), "tail token=<redacted:token>");
+        }
+
+        #[test]
+        fn drop_emits_buffered_tail() {
+            let sink = Sink::default();
+            let mut writer = ScrubbingWriter::new(sink.clone());
+
+            writer.write_all(b"tail token=abcdef123456").unwrap();
+            drop(writer);
+
+            assert_eq!(sink.written(), "tail token=<redacted:token>");
         }
     }
 
-    #[test]
-    fn a_secret_split_across_two_writes_is_held_back_until_the_line_can_be_scrubbed() {
-        let sink = Sink::default();
-        let mut writer = ScrubbingWriter::new(sink.clone());
+    mod scrubbed_writer {
+        use super::*;
 
-        writer.write_all(b"login token=abcd").unwrap();
-        assert_eq!(
-            sink.written(),
-            "",
-            "a half-written line must not escape before the scrubber can see it whole",
-        );
-
-        writer.write_all(b"ef123456 ok\n").unwrap();
-        assert_eq!(sink.written(), "login token=<redacted:token> ok\n");
-    }
-
-    #[test]
-    fn every_line_of_a_multi_line_write_is_scrubbed_and_the_remainder_stays_buffered() {
-        let sink = Sink::default();
-        let mut writer = ScrubbingWriter::new(sink.clone());
-
-        writer
-            .write_all(b"a token=aaaaaaaa\nb password=bbbbbbbb\ntrailing")
-            .unwrap();
-
-        assert_eq!(
-            sink.written(),
-            "a token=<redacted:token>\nb password=<redacted:token>\n",
-        );
-    }
-
-    #[test]
-    fn flush_emits_a_trailing_line_that_never_got_a_newline() {
-        let sink = Sink::default();
-        let mut writer = ScrubbingWriter::new(sink.clone());
-
-        writer.write_all(b"tail token=abcdef123456").unwrap();
-        writer.flush().unwrap();
-
-        assert_eq!(sink.written(), "tail token=<redacted:token>");
-    }
-
-    #[test]
-    fn dropping_the_writer_without_flushing_still_emits_the_buffered_tail() {
-        let sink = Sink::default();
-        let mut writer = ScrubbingWriter::new(sink.clone());
-
-        writer.write_all(b"tail token=abcdef123456").unwrap();
-        drop(writer);
-
-        assert_eq!(sink.written(), "tail token=<redacted:token>");
-    }
-
-    #[test]
-    fn a_secret_field_never_reaches_the_sink_whether_the_layer_colours_its_output_or_not() {
-        for ansi in [false, true] {
+        #[rstest]
+        #[case::plain(false)]
+        #[case::ansi(true)]
+        fn hides_secret_field(#[case] ansi: bool) {
             let sink = Sink::default();
             let subscriber = tracing_subscriber::registry().with(
                 tracing_subscriber::fmt::layer()
@@ -489,11 +547,7 @@ mod tests {
                 tracing::info!(token = "abcdef123456", "auth refreshed");
             });
 
-            assert!(
-                !sink.written().contains("abcdef123456"),
-                "secret survived with_ansi({ansi}): {:?}",
-                sink.written(),
-            );
+            assert!(!sink.written().contains("abcdef123456"));
         }
     }
 }

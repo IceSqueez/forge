@@ -503,11 +503,12 @@ fn directory_size(root: &Path) -> Option<u64> {
 mod tests {
     use std::collections::HashSet;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use forge_audio::{DeviceId, DeviceInfo};
     use forge_types::OutputDevice;
     use forge_update::{InstallKind, InstallLayout, ManualReason, UpdatableInstall};
+    use rstest::rstest;
 
     use super::{
         AudioOutputs, GpuFacts, HostFacts, IdentityScrubber, InfoField, SpeechOutput, WindowFacts,
@@ -541,471 +542,479 @@ mod tests {
             .expect("report has a line for the label")
     }
 
-    #[test]
-    fn format_bytes_switches_units_at_each_power_of_1024() {
-        for (bytes, expected) in [
-            (0, "0 B"),
-            (1, "1 B"),
-            (KIB - 1, "1023 B"),
-            (KIB, "1.0 KiB"),
-            (KIB + KIB / 2, "1.5 KiB"),
-            (MIB, "1.0 MiB"),
-            (GIB, "1.0 GiB"),
-            (5 * GIB / 2, "2.5 GiB"),
-            (TIB, "1.0 TiB"),
-        ] {
-            assert_eq!(format_bytes(bytes), expected, "{bytes}");
+    fn by_id(id: &str) -> Option<OutputDevice> {
+        Some(OutputDevice::ById { id: id.to_owned() })
+    }
+
+    fn by_name(name: &str) -> Option<OutputDevice> {
+        Some(OutputDevice::ByName {
+            name: name.to_owned(),
+        })
+    }
+
+    fn speakers() -> Option<String> {
+        Some("Speakers".to_owned())
+    }
+
+    fn host_with_speech(device_count: usize, speech: SpeechOutput) -> HostFacts {
+        HostFacts {
+            audio_outputs: Some(AudioOutputs {
+                device_count,
+                speech,
+            }),
+            ..full_host()
         }
     }
 
-    #[test]
-    fn format_bytes_moves_to_the_next_unit_when_rounding_reaches_1024() {
-        for (bytes, expected) in [
-            (1_048_524, "1023.9 KiB"),
-            (1_048_525, "1.0 MiB"),
-            (MIB - 1, "1.0 MiB"),
-            (GIB - 1, "1.0 GiB"),
-            (TIB - 1, "1.0 TiB"),
-        ] {
-            assert_eq!(format_bytes(bytes), expected, "{bytes}");
+    mod format_bytes {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0, "0 B")]
+        #[case::one_byte(1, "1 B")]
+        #[case::one_below_kib(KIB - 1, "1023 B")]
+        #[case::one_kib(KIB, "1.0 KiB")]
+        #[case::one_and_half_kib(KIB + KIB / 2, "1.5 KiB")]
+        #[case::one_mib(MIB, "1.0 MiB")]
+        #[case::one_gib(GIB, "1.0 GiB")]
+        #[case::two_and_half_gib(5 * GIB / 2, "2.5 GiB")]
+        #[case::one_tib(TIB, "1.0 TiB")]
+        fn switches_unit(#[case] bytes: u64, #[case] expected: &str) {
+            assert_eq!(format_bytes(bytes), expected);
+        }
+
+        #[rstest]
+        #[case::below_rounding_boundary(1_048_524, "1023.9 KiB")]
+        #[case::at_rounding_boundary(1_048_525, "1.0 MiB")]
+        #[case::one_below_mib(MIB - 1, "1.0 MiB")]
+        #[case::one_below_gib(GIB - 1, "1.0 GiB")]
+        #[case::one_below_tib(TIB - 1, "1.0 TiB")]
+        fn rounds_into_next_unit(#[case] bytes: u64, #[case] expected: &str) {
+            assert_eq!(format_bytes(bytes), expected);
+        }
+
+        #[rstest]
+        #[case::two_thousand_tib(2048 * TIB, "2048.0 TiB")]
+        #[case::max(u64::MAX, "16777216.0 TiB")]
+        fn stays_in_tib(#[case] bytes: u64, #[case] expected: &str) {
+            assert_eq!(format_bytes(bytes), expected);
         }
     }
 
-    #[test]
-    fn format_bytes_stays_in_tib_above_the_largest_unit() {
-        assert_eq!(format_bytes(2048 * TIB), "2048.0 TiB");
-        assert_eq!(format_bytes(u64::MAX), "16777216.0 TiB");
-    }
+    mod directory_size {
+        use super::*;
 
-    #[test]
-    fn directory_size_sums_files_in_every_nested_directory() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let nested = root.path().join("a").join("b");
-        fs::create_dir_all(&nested).expect("nested dirs");
-        fs::create_dir(root.path().join("empty")).expect("empty dir");
-        fs::write(root.path().join("top.db"), [0u8; 100]).expect("top file");
-        fs::write(root.path().join("a").join("mid.log"), [0u8; 20]).expect("mid file");
-        fs::write(nested.join("deep.bin"), [0u8; 3]).expect("deep file");
+        #[test]
+        fn sums_nested_files() {
+            let root = tempfile::tempdir().expect("tempdir");
+            let nested = root.path().join("a").join("b");
+            fs::create_dir_all(&nested).expect("nested dirs");
+            fs::create_dir(root.path().join("empty")).expect("empty dir");
+            fs::write(root.path().join("top.db"), [0u8; 100]).expect("top file");
+            fs::write(root.path().join("a").join("mid.log"), [0u8; 20]).expect("mid file");
+            fs::write(nested.join("deep.bin"), [0u8; 3]).expect("deep file");
 
-        assert_eq!(directory_size(root.path()), Some(123));
-    }
+            assert_eq!(directory_size(root.path()), Some(123));
+        }
 
-    #[test]
-    fn directory_size_of_an_empty_directory_is_zero() {
-        let root = tempfile::tempdir().expect("tempdir");
+        #[test]
+        fn zero_for_empty_directory() {
+            let root = tempfile::tempdir().expect("tempdir");
 
-        assert_eq!(directory_size(root.path()), Some(0));
-    }
+            assert_eq!(directory_size(root.path()), Some(0));
+        }
 
-    #[test]
-    fn directory_size_is_unknown_for_a_missing_or_file_root() {
-        let root = tempfile::tempdir().expect("tempdir");
-        let file = root.path().join("forge.db");
-        fs::write(&file, [0u8; 10]).expect("file");
+        #[rstest]
+        #[case::missing(|dir: &Path| dir.join("missing"))]
+        #[case::file(|dir: &Path| {
+            let file = dir.join("forge.db");
+            fs::write(&file, [0u8; 10]).expect("file");
+            file
+        })]
+        fn unknown_for_non_directory_root(#[case] make_root: fn(&Path) -> PathBuf) {
+            let dir = tempfile::tempdir().expect("tempdir");
 
-        assert_eq!(directory_size(&root.path().join("missing")), None);
-        assert_eq!(directory_size(&file), None);
-    }
+            let root = make_root(dir.path());
 
-    #[cfg(unix)]
-    #[test]
-    fn directory_size_does_not_follow_symlinks_inside_the_tree() {
-        let outside = tempfile::tempdir().expect("outside");
-        fs::write(outside.path().join("huge.bin"), [0u8; 500]).expect("outside file");
-        let root = tempfile::tempdir().expect("tempdir");
-        fs::write(root.path().join("own.db"), [0u8; 7]).expect("own file");
-        std::os::unix::fs::symlink(outside.path(), root.path().join("linked_dir"))
-            .expect("dir symlink");
-        std::os::unix::fs::symlink(
-            outside.path().join("huge.bin"),
-            root.path().join("linked_file"),
-        )
-        .expect("file symlink");
+            assert_eq!(directory_size(&root), None);
+        }
 
-        assert_eq!(directory_size(root.path()), Some(7));
-    }
+        #[cfg(unix)]
+        #[test]
+        fn ignores_inner_symlinks() {
+            let outside = tempfile::tempdir().expect("outside");
+            fs::write(outside.path().join("huge.bin"), [0u8; 500]).expect("outside file");
+            let root = tempfile::tempdir().expect("tempdir");
+            fs::write(root.path().join("own.db"), [0u8; 7]).expect("own file");
+            std::os::unix::fs::symlink(outside.path(), root.path().join("linked_dir"))
+                .expect("dir symlink");
+            std::os::unix::fs::symlink(
+                outside.path().join("huge.bin"),
+                root.path().join("linked_file"),
+            )
+            .expect("file symlink");
 
-    #[cfg(unix)]
-    #[test]
-    fn directory_size_follows_a_root_symlink_to_its_target_directory() {
-        let target = tempfile::tempdir().expect("target");
-        fs::write(target.path().join("forge.db"), [0u8; 9]).expect("target file");
-        let parent = tempfile::tempdir().expect("parent");
-        let link = parent.path().join("data");
-        std::os::unix::fs::symlink(target.path(), &link).expect("root symlink");
+            assert_eq!(directory_size(root.path()), Some(7));
+        }
 
-        assert_eq!(directory_size(&link), Some(9));
-    }
+        #[cfg(unix)]
+        #[test]
+        fn follows_root_symlink() {
+            let target = tempfile::tempdir().expect("target");
+            fs::write(target.path().join("forge.db"), [0u8; 9]).expect("target file");
+            let parent = tempfile::tempdir().expect("parent");
+            let link = parent.path().join("data");
+            std::os::unix::fs::symlink(target.path(), &link).expect("root symlink");
 
-    #[cfg(unix)]
-    #[test]
-    fn directory_size_survives_a_symlink_loop() {
-        let root = tempfile::tempdir().expect("tempdir");
-        fs::write(root.path().join("own.db"), [0u8; 4]).expect("own file");
-        std::os::unix::fs::symlink(root.path(), root.path().join("loop")).expect("loop symlink");
+            assert_eq!(directory_size(&link), Some(9));
+        }
 
-        assert_eq!(directory_size(root.path()), Some(4));
-    }
+        #[cfg(unix)]
+        #[test]
+        fn survives_symlink_loop() {
+            let root = tempfile::tempdir().expect("tempdir");
+            fs::write(root.path().join("own.db"), [0u8; 4]).expect("own file");
+            std::os::unix::fs::symlink(root.path(), root.path().join("loop"))
+                .expect("loop symlink");
 
-    #[test]
-    fn scrubber_redacts_identities_as_each_case_expects() {
-        for (label, identities, text, expected) in [
-            (
-                "scrubber_redacts_every_occurrence_regardless_of_case",
-                "Alice",
-                "ALICE met alice and aLiCe",
-                "[redacted] met [redacted] and [redacted]",
-            ),
-            (
-                "scrubber_leaves_non_ascii_text_around_a_hit_intact",
-                "alice",
-                "Динамік alice ünïcode 🎧",
-                "Динамік [redacted] ünïcode 🎧",
-            ),
-        ] {
-            let scrubber = scrubber(&[identities]);
-
-            assert_eq!(scrubber.scrub(text), expected, "{label}");
+            assert_eq!(directory_size(root.path()), Some(4));
         }
     }
 
-    #[test]
-    fn scrubber_ignores_identities_shorter_than_three_characters_after_trimming() {
-        let scrubber = scrubber(&["ab", "  xy  ", "", "abc"]);
+    mod identity_scrubber {
+        use super::*;
 
-        assert_eq!(scrubber.scrub("ab xy abcd"), "ab xy [redacted]d");
-    }
+        #[rstest]
+        #[case::every_occurrence_any_case(
+            "Alice",
+            "ALICE met alice and aLiCe",
+            "[redacted] met [redacted] and [redacted]"
+        )]
+        #[case::keeps_non_ascii_around_hit(
+            "alice",
+            "Динамік alice ünïcode 🎧",
+            "Динамік [redacted] ünïcode 🎧"
+        )]
+        #[case::cyrillic_upper_text(
+            "Олександр",
+            "ОЛЕКСАНДР і олександр",
+            "[redacted] і [redacted]"
+        )]
+        #[case::cyrillic_upper_identity(
+            "ОЛЕКСАНДР",
+            "/home/Олександр/.config",
+            "/home/[redacted]/.config"
+        )]
+        #[case::hyphenated_cyrillic("Ґанна-Єва", "ґАННА-єВА пише", "[redacted] пише")]
+        #[case::dotted_capital_i("İpek", "x İPEK/y", "x [redacted]/y")]
+        #[case::combining_dot("İpek", "İpek i\u{307}pek", "[redacted] [redacted]")]
+        #[case::hit_after_growing_lowercase("alice", "İİİ ALICE ẞ", "İİİ [redacted] ẞ")]
+        fn redacts_identity(#[case] identity: &str, #[case] text: &str, #[case] expected: &str) {
+            assert_eq!(scrubber(&[identity]).scrub(text), expected);
+        }
 
-    #[test]
-    fn scrubber_prefers_the_longer_overlapping_identity_whatever_the_input_order() {
-        for identities in [["alice", "/home/alice"], ["/home/alice", "alice"]] {
+        #[test]
+        fn ignores_short_identities() {
+            let scrubber = scrubber(&["ab", "  xy  ", "", "abc"]);
+
+            assert_eq!(scrubber.scrub("ab xy abcd"), "ab xy [redacted]d");
+        }
+
+        #[rstest]
+        #[case::short_first(["alice", "/home/alice"])]
+        #[case::long_first(["/home/alice", "alice"])]
+        fn prefers_longer_overlap(#[case] identities: [&str; 2]) {
             let scrubber = scrubber(&identities);
 
             assert_eq!(
                 scrubber.scrub("/home/alice/.local/share/forge"),
                 "[redacted]/.local/share/forge",
-                "{identities:?}",
             );
         }
-    }
 
-    #[test]
-    fn scrubber_does_not_rescan_an_inserted_marker_for_a_shorter_identity() {
-        let scrubber = scrubber(&["ted", "/home/ted"]);
+        #[test]
+        fn skips_inserted_marker() {
+            let scrubber = scrubber(&["ted", "/home/ted"]);
 
-        assert_eq!(
-            scrubber.scrub("/home/ted/x and Ted"),
-            "[redacted]/x and [redacted]",
-        );
-    }
-
-    #[test]
-    fn scrubber_keeps_markers_intact_when_an_identity_is_part_of_the_marker() {
-        let scrubber = scrubber(&["red", "alice"]);
-
-        assert_eq!(scrubber.scrub("alice red"), "[redacted] [redacted]");
-    }
-
-    #[test]
-    fn scrubber_redacts_cyrillic_and_dotted_capital_identities_written_in_another_case() {
-        for (identity, text, expected) in [
-            (
-                "Олександр",
-                "ОЛЕКСАНДР і олександр",
-                "[redacted] і [redacted]",
-            ),
-            (
-                "ОЛЕКСАНДР",
-                "/home/Олександр/.config",
-                "/home/[redacted]/.config",
-            ),
-            ("Ґанна-Єва", "ґАННА-єВА пише", "[redacted] пише"),
-            ("İpek", "x İPEK/y", "x [redacted]/y"),
-            ("İpek", "İpek i\u{307}pek", "[redacted] [redacted]"),
-        ] {
             assert_eq!(
-                scrubber(&[identity]).scrub(text),
-                expected,
-                "{identity} in {text}"
+                scrubber.scrub("/home/ted/x and Ted"),
+                "[redacted]/x and [redacted]",
             );
+        }
+
+        #[test]
+        fn keeps_marker_containing_identity() {
+            let scrubber = scrubber(&["red", "alice"]);
+
+            assert_eq!(scrubber.scrub("alice red"), "[redacted] [redacted]");
+        }
+
+        #[rstest]
+        #[case::different_cyrillic_name("Олександр", "Олексій")]
+        #[case::cyrillic_prefix("Олександр", "оле")]
+        #[case::dotted_capital_in_text("ali", "alİ")]
+        #[case::plain_i_for_dotted_identity("İpek", "ipek")]
+        fn keeps_partial_match(#[case] identity: &str, #[case] text: &str) {
+            assert_eq!(scrubber(&[identity]).scrub(text), text);
+        }
+
+        #[rstest]
+        #[case::default(IdentityScrubber::default())]
+        #[case::empty(scrubber(&[]))]
+        fn unchanged_without_identities(#[case] scrubber: IdentityScrubber) {
+            let text = "Arch Linux rolling (x86_64)";
+
+            assert_eq!(scrubber.scrub(text), text);
         }
     }
 
-    #[test]
-    fn scrubber_finds_a_hit_after_text_whose_lowercase_form_is_longer() {
-        assert_eq!(
-            scrubber(&["alice"]).scrub("İİİ ALICE ẞ"),
-            "İİİ [redacted] ẞ",
-        );
-    }
+    mod install_label {
+        use super::*;
 
-    #[test]
-    fn scrubber_keeps_text_that_only_partly_matches_a_folded_identity() {
-        for (identity, text) in [
-            ("Олександр", "Олексій"),
-            ("Олександр", "оле"),
-            ("ali", "alİ"),
-            ("İpek", "ipek"),
-        ] {
-            assert_eq!(
-                scrubber(&[identity]).scrub(text),
-                text,
-                "{identity} in {text}"
-            );
+        #[test]
+        fn distinct_per_kind() {
+            let updatable = [
+                InstallLayout::MacAppBundle,
+                InstallLayout::WindowsPerUserMsi,
+                InstallLayout::WindowsPortable,
+                InstallLayout::LinuxAppImage,
+            ]
+            .map(|layout| {
+                InstallKind::Updatable(UpdatableInstall {
+                    layout,
+                    target: PathBuf::from("/opt/forge"),
+                })
+            });
+            let manual = [
+                ManualReason::NotReleaseBuild,
+                ManualReason::UnsupportedPlatform,
+                ManualReason::UnknownExecutable,
+                ManualReason::MacTranslocated,
+                ManualReason::ReadOnlyLocation,
+                ManualReason::WindowsMachineWideInstall,
+                ManualReason::LinuxPackageManaged,
+            ]
+            .map(InstallKind::ManualOnly);
+            let kinds: Vec<InstallKind> = updatable.into_iter().chain(manual).collect();
+
+            let labels: HashSet<&str> = kinds.iter().map(install_label).collect();
+
+            assert_eq!(labels.len(), kinds.len(), "{labels:?}");
+            assert!(labels.iter().all(|label| !label.trim().is_empty()));
         }
     }
 
-    #[test]
-    fn scrubber_without_identities_returns_text_unchanged() {
-        let text = "Arch Linux rolling (x86_64)";
+    mod report {
+        use super::*;
 
-        assert_eq!(IdentityScrubber::default().scrub(text), text);
-        assert_eq!(scrubber(&[]).scrub(text), text);
-    }
+        #[test]
+        fn lists_formatted_fields_in_order() {
+            let info = info(full_window(), full_host());
+            let backend = info.value(InfoField::GpuBackend).expect("backend");
+            let arch = std::env::consts::ARCH;
 
-    #[test]
-    fn install_label_names_every_install_kind_distinctly() {
-        let updatable = [
-            InstallLayout::MacAppBundle,
-            InstallLayout::WindowsPerUserMsi,
-            InstallLayout::WindowsPortable,
-            InstallLayout::LinuxAppImage,
-        ]
-        .map(|layout| {
-            InstallKind::Updatable(UpdatableInstall {
-                layout,
-                target: PathBuf::from("/opt/forge"),
-            })
-        });
-        let manual = [
-            ManualReason::NotReleaseBuild,
-            ManualReason::UnsupportedPlatform,
-            ManualReason::UnknownExecutable,
-            ManualReason::MacTranslocated,
-            ManualReason::ReadOnlyLocation,
-            ManualReason::WindowsMachineWideInstall,
-            ManualReason::LinuxPackageManaged,
-        ]
-        .map(InstallKind::ManualOnly);
-        let kinds: Vec<InstallKind> = updatable.into_iter().chain(manual).collect();
+            let expected = [
+                "forge: v0.9.0 (abc1234)".to_owned(),
+                "Build: release, AppImage".to_owned(),
+                format!("OS: Arch Linux rolling ({arch})"),
+                "Kernel: 6.17.1".to_owned(),
+                "CPU: Ryzen 9, 32 logical cores".to_owned(),
+                "Memory: 64.0 GiB".to_owned(),
+                "GPU: Radeon RX (radv Mesa 25.2)".to_owned(),
+                format!("GPU backend: {backend}"),
+                "Displays: 2: 2560x1440, 1920x1080 (window scale 1.5)".to_owned(),
+                "Audio outputs: 2 devices; forge uses: system default (Speakers)".to_owned(),
+                "Data folder size: 1.5 MiB".to_owned(),
+            ]
+            .join("\n");
 
-        let labels: HashSet<&str> = kinds.iter().map(install_label).collect();
+            assert_eq!(info.to_report_text(), expected);
+        }
 
-        assert_eq!(labels.len(), kinds.len(), "{labels:?}");
-        assert!(labels.iter().all(|label| !label.trim().is_empty()));
-    }
+        #[test]
+        fn labels_follow_info_field_order() {
+            let report = info(WindowFacts::default(), HostFacts::default()).to_report_text();
 
-    #[test]
-    fn report_lists_every_field_in_order_with_its_formatted_value() {
-        let info = info(full_window(), full_host());
-        let backend = info.value(InfoField::GpuBackend).expect("backend");
-        let arch = std::env::consts::ARCH;
+            let labels: Vec<&str> = report
+                .lines()
+                .map(|line| line.split_once(':').map_or(line, |(label, _)| label))
+                .collect();
+            let expected: Vec<&str> = InfoField::ALL
+                .iter()
+                .map(|field| field.report_label())
+                .collect();
 
-        let expected = [
-            "forge: v0.9.0 (abc1234)".to_owned(),
-            "Build: release, AppImage".to_owned(),
-            format!("OS: Arch Linux rolling ({arch})"),
-            "Kernel: 6.17.1".to_owned(),
-            "CPU: Ryzen 9, 32 logical cores".to_owned(),
-            "Memory: 64.0 GiB".to_owned(),
-            "GPU: Radeon RX (radv Mesa 25.2)".to_owned(),
-            format!("GPU backend: {backend}"),
-            "Displays: 2: 2560x1440, 1920x1080 (window scale 1.5)".to_owned(),
-            "Audio outputs: 2 devices; forge uses: system default (Speakers)".to_owned(),
-            "Data folder size: 1.5 MiB".to_owned(),
-        ]
-        .join("\n");
+            assert_eq!(labels, expected);
+        }
 
-        assert_eq!(info.to_report_text(), expected);
-    }
+        #[rstest]
+        #[case::os(InfoField::Os)]
+        #[case::kernel(InfoField::Kernel)]
+        #[case::cpu(InfoField::Cpu)]
+        #[case::memory(InfoField::Memory)]
+        #[case::gpu(InfoField::Gpu)]
+        #[case::displays(InfoField::Displays)]
+        #[case::audio_outputs(InfoField::AudioOutputs)]
+        #[case::data_dir(InfoField::DataDir)]
+        fn marks_missing_fact_unknown(#[case] field: InfoField) {
+            let report = info(WindowFacts::default(), HostFacts::default()).to_report_text();
 
-    #[test]
-    fn report_labels_follow_info_field_order() {
-        let report = info(WindowFacts::default(), HostFacts::default()).to_report_text();
-
-        let labels: Vec<&str> = report
-            .lines()
-            .map(|line| line.split_once(':').map_or(line, |(label, _)| label))
-            .collect();
-        let expected: Vec<&str> = InfoField::ALL
-            .iter()
-            .map(|field| field.report_label())
-            .collect();
-
-        assert_eq!(labels, expected);
-    }
-
-    #[test]
-    fn report_marks_every_missing_fact_unknown() {
-        let report = info(WindowFacts::default(), HostFacts::default()).to_report_text();
-
-        for field in [
-            InfoField::Os,
-            InfoField::Kernel,
-            InfoField::Cpu,
-            InfoField::Memory,
-            InfoField::Gpu,
-            InfoField::Displays,
-            InfoField::AudioOutputs,
-            InfoField::DataDir,
-        ] {
             let label = field.report_label();
             assert_eq!(report_line(&report, label), format!("{label}: unknown"));
         }
-    }
 
-    #[test]
-    fn report_says_none_without_devices_and_uses_singular_for_one_device() {
-        let headset = SpeechOutput::Chosen {
-            device: "Headset".to_owned(),
-        };
-        for (device_count, expected) in [
-            (0, "Audio outputs: none"),
-            (1, "Audio outputs: 1 device; forge uses: Headset"),
-        ] {
-            let host = HostFacts {
-                audio_outputs: Some(AudioOutputs {
-                    device_count,
-                    speech: headset.clone(),
-                }),
-                ..full_host()
+        #[rstest]
+        #[case::none(0, "Audio outputs: none")]
+        #[case::singular(1, "Audio outputs: 1 device; forge uses: Headset")]
+        fn counts_audio_outputs(#[case] device_count: usize, #[case] expected: &str) {
+            let headset = SpeechOutput::Chosen {
+                device: "Headset".to_owned(),
             };
-            let report = info(full_window(), host).to_report_text();
+            let report =
+                info(full_window(), host_with_speech(device_count, headset)).to_report_text();
 
             assert_eq!(report_line(&report, "Audio outputs"), expected);
         }
-    }
 
-    #[test]
-    fn report_describes_the_speech_output_for_every_resolution() {
-        for (speech, expected) in [
-            (
-                SpeechOutput::SystemDefault {
-                    device: Some("Speakers".to_owned()),
-                },
-                "system default (Speakers)",
-            ),
-            (
-                SpeechOutput::SystemDefault { device: None },
-                "system default",
-            ),
-            (
-                SpeechOutput::Chosen {
-                    device: "Headset".to_owned(),
-                },
-                "Headset",
-            ),
-            (
-                SpeechOutput::ChosenMissing {
-                    fallback: Some("Speakers".to_owned()),
-                },
-                "system default (Speakers) - chosen device not connected",
-            ),
-            (
-                SpeechOutput::ChosenMissing { fallback: None },
-                "system default - chosen device not connected",
-            ),
-            (SpeechOutput::Unknown, "unknown"),
-        ] {
-            let host = HostFacts {
-                audio_outputs: Some(AudioOutputs {
-                    device_count: 2,
-                    speech,
-                }),
-                ..full_host()
-            };
-            let report = info(full_window(), host).to_report_text();
+        #[rstest]
+        #[case::default_named(SpeechOutput::SystemDefault { device: speakers() }, "system default (Speakers)")]
+        #[case::default_unnamed(SpeechOutput::SystemDefault { device: None }, "system default")]
+        #[case::chosen(SpeechOutput::Chosen { device: "Headset".to_owned() }, "Headset")]
+        #[case::missing_with_fallback(
+            SpeechOutput::ChosenMissing { fallback: speakers() },
+            "system default (Speakers) - chosen device not connected"
+        )]
+        #[case::missing_without_fallback(
+            SpeechOutput::ChosenMissing { fallback: None },
+            "system default - chosen device not connected"
+        )]
+        #[case::unknown(SpeechOutput::Unknown, "unknown")]
+        fn describes_speech_output(#[case] speech: SpeechOutput, #[case] expected: &str) {
+            let report = info(full_window(), host_with_speech(2, speech)).to_report_text();
 
             assert_eq!(
                 report_line(&report, "Audio outputs"),
                 format!("Audio outputs: 2 devices; forge uses: {expected}"),
             );
         }
+
+        #[test]
+        fn redacts_identities() {
+            let leak = "BoxOfAlice";
+            let mut info = info(
+                WindowFacts {
+                    gpu: Some(GpuFacts {
+                        device: format!("{leak} GPU"),
+                        driver: format!("{leak}-driver"),
+                        driver_info: format!("/home/{leak}/mesa"),
+                        software_emulated: false,
+                    }),
+                    ..full_window()
+                },
+                HostFacts {
+                    os_name: Some(format!("{leak} OS")),
+                    os_version: Some(format!("{leak}-1")),
+                    kernel: Some(format!("6.1-{leak}")),
+                    cpu_model: Some(format!("{leak} CPU")),
+                    audio_outputs: Some(AudioOutputs {
+                        device_count: 2,
+                        speech: SpeechOutput::Chosen {
+                            device: format!("{leak}'s headset"),
+                        },
+                    }),
+                    identity: scrubber(&["boxofalice"]),
+                    ..full_host()
+                },
+            );
+            info.forge_version = format!("0.9.0-{leak}");
+            info.build_commit = format!("{leak}-commit");
+
+            let report = info.to_report_text();
+
+            assert!(
+                !report.to_ascii_lowercase().contains("boxofalice"),
+                "{report}"
+            );
+            assert_eq!(report.matches("[redacted]").count(), 10, "{report}");
+        }
     }
 
-    #[test]
-    fn speech_output_resolves_the_preference_against_connected_devices() {
-        let speakers = || Some("Speakers".to_owned());
-        let by_id = |id: &str| OutputDevice::ById { id: id.to_owned() };
-        let by_name = |name: &str| OutputDevice::ByName {
-            name: name.to_owned(),
-        };
-        for (preference, devices, expected) in [
-            (None, speakers_and_hdmi(), SpeechOutput::Unknown),
-            (
-                Some(OutputDevice::Default),
-                speakers_and_hdmi(),
-                SpeechOutput::SystemDefault { device: speakers() },
-            ),
-            (
-                Some(OutputDevice::Default),
-                Vec::new(),
-                SpeechOutput::SystemDefault { device: None },
-            ),
-            (
-                Some(by_id("hw:1")),
-                speakers_and_hdmi(),
-                SpeechOutput::Chosen {
-                    device: "HDMI".to_owned(),
-                },
-            ),
-            (
-                Some(by_id("hw:9")),
-                speakers_and_hdmi(),
-                SpeechOutput::ChosenMissing {
-                    fallback: speakers(),
-                },
-            ),
-            (
-                Some(by_id("HDMI")),
-                speakers_and_hdmi(),
-                SpeechOutput::ChosenMissing {
-                    fallback: speakers(),
-                },
-            ),
-            (
-                Some(by_name("HDMI")),
-                speakers_and_hdmi(),
-                SpeechOutput::Chosen {
-                    device: "HDMI".to_owned(),
-                },
-            ),
-            (
-                Some(by_name("USB Headset")),
-                speakers_and_hdmi(),
-                SpeechOutput::ChosenMissing {
-                    fallback: speakers(),
-                },
-            ),
-            (
-                Some(by_id("hw:1")),
-                Vec::new(),
-                SpeechOutput::ChosenMissing { fallback: None },
-            ),
-            (None, Vec::new(), SpeechOutput::Unknown),
-        ] {
+    mod speech_output {
+        use super::*;
+
+        #[rstest]
+        #[case::no_preference(None, speakers_and_hdmi(), SpeechOutput::Unknown)]
+        #[case::no_preference_without_devices(None, Vec::new(), SpeechOutput::Unknown)]
+        #[case::default_with_devices(
+            Some(OutputDevice::Default),
+            speakers_and_hdmi(),
+            SpeechOutput::SystemDefault { device: speakers() }
+        )]
+        #[case::default_without_devices(
+            Some(OutputDevice::Default),
+            Vec::new(),
+            SpeechOutput::SystemDefault { device: None }
+        )]
+        #[case::id_connected(
+            by_id("hw:1"),
+            speakers_and_hdmi(),
+            SpeechOutput::Chosen { device: "HDMI".to_owned() }
+        )]
+        #[case::id_missing(
+            by_id("hw:9"),
+            speakers_and_hdmi(),
+            SpeechOutput::ChosenMissing { fallback: speakers() }
+        )]
+        #[case::id_matching_only_name(
+            by_id("HDMI"),
+            speakers_and_hdmi(),
+            SpeechOutput::ChosenMissing { fallback: speakers() }
+        )]
+        #[case::id_without_devices(
+            by_id("hw:1"),
+            Vec::new(),
+            SpeechOutput::ChosenMissing { fallback: None }
+        )]
+        #[case::name_connected(
+            by_name("HDMI"),
+            speakers_and_hdmi(),
+            SpeechOutput::Chosen { device: "HDMI".to_owned() }
+        )]
+        #[case::name_missing(
+            by_name("USB Headset"),
+            speakers_and_hdmi(),
+            SpeechOutput::ChosenMissing { fallback: speakers() }
+        )]
+        fn resolves_preference(
+            #[case] preference: Option<OutputDevice>,
+            #[case] devices: Vec<DeviceInfo>,
+            #[case] expected: SpeechOutput,
+        ) {
             assert_eq!(
                 SpeechOutput::resolve(preference.as_ref(), &devices),
-                expected,
-                "{preference:?} with {} devices",
-                devices.len(),
+                expected
             );
         }
     }
 
-    #[test]
-    fn build_value_reports_dev_or_release_with_the_install_label() {
-        for (release_build, install, expected) in [
-            (false, Some(appimage()), "dev"),
-            (false, None, "dev"),
-            (true, Some(appimage()), "release, AppImage"),
-            (
-                true,
-                Some(InstallKind::ManualOnly(ManualReason::LinuxPackageManaged)),
-                "release, system package",
-            ),
-            (true, None, "release"),
-        ] {
+    mod info_value {
+        use super::*;
+
+        #[rstest]
+        #[case::dev_appimage(false, Some(appimage()), "dev")]
+        #[case::dev_unknown_install(false, None, "dev")]
+        #[case::release_appimage(true, Some(appimage()), "release, AppImage")]
+        #[case::release_package(
+            true,
+            Some(InstallKind::ManualOnly(ManualReason::LinuxPackageManaged)),
+            "release, system package"
+        )]
+        #[case::release_unknown_install(true, None, "release")]
+        fn build(
+            #[case] release_build: bool,
+            #[case] install: Option<InstallKind>,
+            #[case] expected: &str,
+        ) {
             let mut info = info(
                 WindowFacts::default(),
                 HostFacts {
@@ -1017,18 +1026,20 @@ mod tests {
 
             assert_eq!(info.value(InfoField::Build).as_deref(), Some(expected));
         }
-    }
 
-    #[test]
-    fn gpu_value_joins_present_driver_parts_and_flags_software_rendering() {
-        for (driver, driver_info, software_emulated, expected) in [
-            ("radv", "Mesa 25.2", false, "Radeon RX (radv Mesa 25.2)"),
-            (" radv ", "  ", false, "Radeon RX (radv)"),
-            ("", "Mesa 25.2", false, "Radeon RX (Mesa 25.2)"),
-            ("", " ", false, "Radeon RX"),
-            ("llvmpipe", "", true, "Radeon RX (llvmpipe) [software]"),
-            ("", "", true, "Radeon RX [software]"),
-        ] {
+        #[rstest]
+        #[case::both_parts("radv", "Mesa 25.2", false, "Radeon RX (radv Mesa 25.2)")]
+        #[case::driver_only(" radv ", "  ", false, "Radeon RX (radv)")]
+        #[case::info_only("", "Mesa 25.2", false, "Radeon RX (Mesa 25.2)")]
+        #[case::no_parts("", " ", false, "Radeon RX")]
+        #[case::software_with_driver("llvmpipe", "", true, "Radeon RX (llvmpipe) [software]")]
+        #[case::software_only("", "", true, "Radeon RX [software]")]
+        fn gpu(
+            #[case] driver: &str,
+            #[case] driver_info: &str,
+            #[case] software_emulated: bool,
+            #[case] expected: &str,
+        ) {
             let window = WindowFacts {
                 gpu: Some(GpuFacts {
                     device: "Radeon RX".to_owned(),
@@ -1046,70 +1057,23 @@ mod tests {
                 Some(expected),
             );
         }
-    }
 
-    #[test]
-    fn partial_os_cpu_and_display_facts_omit_only_the_missing_part() {
-        let arch = std::env::consts::ARCH;
-        let host = HostFacts {
-            os_version: None,
-            logical_cores: None,
-            ..full_host()
-        };
-        let window = WindowFacts {
-            scale_factor: None,
-            ..full_window()
-        };
-        let info = info(window, host);
-
-        assert_eq!(
-            info.value(InfoField::Os),
-            Some(format!("Arch Linux ({arch})"))
-        );
-        assert_eq!(info.value(InfoField::Cpu).as_deref(), Some("Ryzen 9"));
-        assert_eq!(
-            info.value(InfoField::Displays).as_deref(),
-            Some("2: 2560x1440, 1920x1080"),
-        );
-    }
-
-    #[test]
-    fn report_redacts_identities_from_every_value() {
-        let leak = "BoxOfAlice";
-        let mut info = info(
-            WindowFacts {
-                gpu: Some(GpuFacts {
-                    device: format!("{leak} GPU"),
-                    driver: format!("{leak}-driver"),
-                    driver_info: format!("/home/{leak}/mesa"),
-                    software_emulated: false,
-                }),
-                ..full_window()
-            },
-            HostFacts {
-                os_name: Some(format!("{leak} OS")),
-                os_version: Some(format!("{leak}-1")),
-                kernel: Some(format!("6.1-{leak}")),
-                cpu_model: Some(format!("{leak} CPU")),
-                audio_outputs: Some(AudioOutputs {
-                    device_count: 2,
-                    speech: SpeechOutput::Chosen {
-                        device: format!("{leak}'s headset"),
-                    },
-                }),
-                identity: scrubber(&["boxofalice"]),
+        #[rstest]
+        #[case::os(InfoField::Os, format!("Arch Linux ({})", std::env::consts::ARCH))]
+        #[case::cpu(InfoField::Cpu, "Ryzen 9".to_owned())]
+        #[case::displays(InfoField::Displays, "2: 2560x1440, 1920x1080".to_owned())]
+        fn omits_missing_part(#[case] field: InfoField, #[case] expected: String) {
+            let host = HostFacts {
+                os_version: None,
+                logical_cores: None,
                 ..full_host()
-            },
-        );
-        info.forge_version = format!("0.9.0-{leak}");
-        info.build_commit = format!("{leak}-commit");
+            };
+            let window = WindowFacts {
+                scale_factor: None,
+                ..full_window()
+            };
 
-        let report = info.to_report_text();
-
-        assert!(
-            !report.to_ascii_lowercase().contains("boxofalice"),
-            "{report}"
-        );
-        assert_eq!(report.matches("[redacted]").count(), 10, "{report}");
+            assert_eq!(info(window, host).value(field), Some(expected));
+        }
     }
 }

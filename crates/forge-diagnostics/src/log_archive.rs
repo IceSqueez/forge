@@ -141,6 +141,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
 
+    use rstest::rstest;
     use tracing_subscriber::layer::SubscriberExt;
 
     use super::*;
@@ -193,110 +194,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn files_lists_only_forge_log_regular_files_oldest_first() {
-        let dir = ScratchDir::new("files");
-        dir.write("forge.log.2026-08-01", b"newest");
-        dir.write("other.txt", b"unrelated");
-        dir.write("forge.log", b"undated");
-        dir.write("app.log", b"a foreign log");
-        dir.write("forge.log.2026-01-05", b"oldest");
-        fs::create_dir(dir.path().join("forge.log.archive")).expect("create decoy directory");
-
-        assert_eq!(
-            file_names(dir.path()),
-            vec![
-                "forge.log".to_owned(),
-                "forge.log.2026-01-05".to_owned(),
-                "forge.log.2026-08-01".to_owned(),
-            ],
-        );
-    }
-
-    #[test]
-    fn files_is_empty_for_a_missing_or_empty_directory() {
-        let dir = ScratchDir::new("empty");
-
-        for probe in [dir.path().to_owned(), dir.absent_child()] {
-            assert_eq!(
-                files(&probe).expect("listing must not fail"),
-                Vec::<PathBuf>::new(),
-                "probe {}",
-                probe.display(),
-            );
-        }
-    }
-
-    #[test]
-    fn corpus_attributes_each_log_file_to_its_name_oldest_first() {
-        let dir = ScratchDir::new("bundle");
-        dir.write("forge.log.2026-08-01", b"newest-marker");
-        dir.write("forge.log.2026-01-05", b"oldest-marker");
-        dir.write("other.txt", b"unrelated-marker");
-
-        let out = log_corpus(dir.path(), usize::MAX).expect("corpus").text;
-        let at = |needle: &str| {
-            out.find(needle)
-                .unwrap_or_else(|| panic!("missing {needle}"))
-        };
-
-        assert!(
-            at("forge.log.2026-01-05") < at("oldest-marker")
-                && at("oldest-marker") < at("forge.log.2026-08-01")
-                && at("forge.log.2026-08-01") < at("newest-marker"),
-            "each file's name must precede its own contents, oldest first:\n{out}",
-        );
-        assert!(
-            !out.contains("unrelated-marker"),
-            "a non-log file must not be pulled into the corpus:\n{out}",
-        );
-    }
-
-    #[test]
-    fn corpus_names_each_file_without_disclosing_the_directory_holding_it() {
-        let dir = ScratchDir::new("nova_the_broadcaster");
-        dir.write("forge.log.2026-08-01", b"body\n");
-
-        let out = log_corpus(dir.path(), usize::MAX).expect("corpus").text;
-
-        assert!(
-            out.contains("forge.log.2026-08-01"),
-            "the file name still attributes its lines:\n{out}",
-        );
-        assert!(
-            !out.contains("nova_the_broadcaster"),
-            "the enclosing directory reached the corpus:\n{out}",
-        );
-    }
-
-    #[test]
-    fn corpus_marks_an_unreadable_file_inline_and_keeps_the_remaining_ones() {
-        let dir = ScratchDir::new("unreadable");
-        dir.write("forge.log.2026-01-05", &[0xff, 0xfe, 0x00, 0xff]);
-        dir.write("forge.log.2026-08-01", b"still-included");
-
-        let out = log_corpus(dir.path(), usize::MAX)
-            .expect("an unreadable file must not fail the whole corpus")
-            .text;
-
-        assert!(out.contains("<unreadable:"), "no inline marker:\n{out}");
-        assert!(
-            out.contains("still-included"),
-            "the readable file must survive an unreadable neighbour:\n{out}",
-        );
-    }
-
-    #[test]
-    fn corpus_of_a_missing_directory_matches_the_corpus_of_an_empty_one() {
-        let dir = ScratchDir::new("bundle_missing");
-
-        assert_eq!(
-            log_corpus(&dir.absent_child(), usize::MAX)
-                .expect("a missing log directory is not an error"),
-            log_corpus(dir.path(), usize::MAX).expect("corpus of an empty directory"),
-        );
-    }
-
     fn framing_len(dir: &ScratchDir, bodies: usize) -> usize {
         log_corpus(dir.path(), usize::MAX)
             .expect("corpus")
@@ -305,92 +202,9 @@ mod tests {
             - bodies
     }
 
-    #[test]
-    fn corpus_fills_the_budget_from_the_newest_file_backwards() {
-        let dir = ScratchDir::new("budget_newest");
-        let old = "old-line\n";
-        let new = "new-line\n";
-        dir.write("forge.log.2026-01-05", old.as_bytes());
-        dir.write("forge.log.2026-08-01", new.as_bytes());
-        let framing = framing_len(&dir, old.len() + new.len());
-
-        let out = log_corpus(dir.path(), framing + new.len()).expect("corpus");
-
-        assert!(
-            out.text.contains("new-line"),
-            "newest body dropped:\n{out:?}"
-        );
-        assert!(
-            !out.text.contains("old-line"),
-            "the oldest body must be the one left out:\n{out:?}",
-        );
-        assert_eq!(out.files_kept, 1);
-        assert_eq!(out.elided_bytes, old.len() as u64);
-    }
-
     const OLD_LINES: &str = "WARN hyper at /home/bob/.cargo/registry/src/a/conn.rs:1 log.line=3\nINFO forge token=abcdef123456 ok\n";
     const SCRUBBED_LINES: &str =
         "WARN hyper at <dependency>\nINFO forge token=<redacted:token> ok\n";
-
-    #[test]
-    fn corpus_scrubs_a_file_written_before_the_current_rules_line_by_line() {
-        let dir = ScratchDir::new("scrubbed");
-        dir.write("forge.log.2026-01-05", OLD_LINES.as_bytes());
-
-        let out = log_corpus(dir.path(), usize::MAX).expect("corpus");
-
-        assert!(
-            out.text.ends_with(SCRUBBED_LINES),
-            "unscrubbed body:\n{}",
-            out.text,
-        );
-    }
-
-    #[test]
-    fn corpus_measures_the_budget_on_the_scrubbed_text() {
-        let dir = ScratchDir::new("scrubbed_budget");
-        dir.write("forge.log.2026-01-05", OLD_LINES.as_bytes());
-        let budget = framing_len(&dir, SCRUBBED_LINES.len()) + SCRUBBED_LINES.len();
-
-        let out = log_corpus(dir.path(), budget).expect("corpus");
-
-        assert_eq!(out.elided_bytes, 0, "{out:?}");
-        assert!(out.text.ends_with(SCRUBBED_LINES), "{out:?}");
-    }
-
-    #[test]
-    fn corpus_cuts_a_partial_file_on_a_line_start_past_a_multibyte_character() {
-        let dir = ScratchDir::new("budget_multibyte");
-        let body = "a\nПривіт\nz\n";
-        dir.write("forge.log.2026-08-01", body.as_bytes());
-        let framing = framing_len(&dir, body.len());
-
-        let out = log_corpus(dir.path(), framing + 12).expect("corpus");
-
-        assert!(out.text.ends_with("z\n"), "tail lost:\n{out:?}");
-        assert!(
-            !out.text.contains('П') && !out.text.contains('и'),
-            "a partially-cut line survived:\n{out:?}",
-        );
-        assert_eq!(
-            out.elided_bytes,
-            (body.len() - "z\n".len()) as u64,
-            "elided bytes must count everything before the surviving line",
-        );
-        assert_eq!(out.files_kept, 1);
-    }
-
-    #[test]
-    fn corpus_of_a_budget_too_small_for_any_framing_keeps_no_file() {
-        let dir = ScratchDir::new("budget_zero");
-        dir.write("forge.log.2026-08-01", b"body\n");
-
-        let out = log_corpus(dir.path(), 0).expect("corpus");
-
-        assert_eq!(out.text, "");
-        assert_eq!(out.files_kept, 0);
-        assert_eq!(out.elided_bytes, 5);
-    }
 
     #[cfg(unix)]
     fn deny_reads(path: &Path) {
@@ -402,68 +216,268 @@ mod tests {
     #[cfg(not(unix))]
     fn deny_reads(_: &Path) {}
 
-    #[test]
-    fn corpus_counts_a_file_past_the_budget_from_its_metadata_without_reading_it() {
-        let dir = ScratchDir::new("budget_metadata");
-        let newest = "new-line\n";
-        dir.write("forge.log.2026-08-01", newest.as_bytes());
-        let budget = framing_len(&dir, newest.len()) + newest.len();
-        let skipped = "forge.log.2026-01-05";
-        let undecodable = [0xff_u8; 4096];
-        dir.write(skipped, &undecodable);
-        deny_reads(&dir.path().join(skipped));
+    mod files {
+        use super::*;
 
-        let out = log_corpus(dir.path(), budget).expect("corpus");
-
-        assert_eq!(out.elided_bytes, undecodable.len() as u64);
-        assert_eq!(out.files_kept, 1);
-    }
-
-    #[test]
-    fn clear_truncates_the_active_log_and_deletes_the_rotated_ones() {
-        let (dir, active) = loop {
-            let dir = ScratchDir::new("clear_logs");
-            let active = active_file_name();
-            dir.write(&active, b"today's entries");
-            dir.write("forge.log.2026-01-05", b"rotated");
+        #[test]
+        fn lists_forge_logs_oldest_first() {
+            let dir = ScratchDir::new("files");
+            dir.write("forge.log.2026-08-01", b"newest");
+            dir.write("other.txt", b"unrelated");
             dir.write("forge.log", b"undated");
+            dir.write("app.log", b"a foreign log");
+            dir.write("forge.log.2026-01-05", b"oldest");
+            fs::create_dir(dir.path().join("forge.log.archive")).expect("create decoy directory");
 
-            clear_log_archive(dir.path()).expect("clear");
-            if active_file_name() == active {
-                break (dir, active);
-            }
-        };
+            assert_eq!(
+                file_names(dir.path()),
+                vec![
+                    "forge.log".to_owned(),
+                    "forge.log.2026-01-05".to_owned(),
+                    "forge.log.2026-08-01".to_owned(),
+                ],
+            );
+        }
 
-        assert_eq!(
-            fs::read_to_string(dir.path().join(&active)).expect(
-                "the appender still holds the active log open - it must be truncated, not unlinked"
-            ),
-            "",
-        );
-        assert_eq!(file_names(dir.path()), vec![active]);
-    }
+        #[rstest]
+        #[case::missing_dir(true)]
+        #[case::empty_dir(false)]
+        fn empty_without_logs(#[case] missing: bool) {
+            let dir = ScratchDir::new("empty");
+            let probe = if missing {
+                dir.absent_child()
+            } else {
+                dir.path().to_owned()
+            };
 
-    #[test]
-    fn clear_leaves_files_outside_the_forge_log_family_untouched() {
-        let dir = ScratchDir::new("clear_foreign");
-        dir.write("app.log", b"a foreign log");
-        dir.write("other.txt", b"unrelated");
-
-        clear_log_archive(dir.path()).expect("clear");
-
-        for name in ["app.log", "other.txt"] {
-            assert!(
-                fs::read(dir.path().join(name)).is_ok(),
-                "{name} was removed by clear",
+            assert_eq!(
+                files(&probe).expect("listing must not fail"),
+                Vec::<PathBuf>::new(),
             );
         }
     }
 
-    #[test]
-    fn clear_on_a_missing_directory_succeeds() {
-        let dir = ScratchDir::new("clear_missing");
+    mod log_corpus {
+        use super::*;
 
-        assert!(clear_log_archive(&dir.absent_child()).is_ok());
+        fn mixed_corpus() -> String {
+            let dir = ScratchDir::new("bundle");
+            dir.write("forge.log.2026-08-01", b"newest-marker");
+            dir.write("forge.log.2026-01-05", b"oldest-marker");
+            dir.write("other.txt", b"unrelated-marker");
+            log_corpus(dir.path(), usize::MAX).expect("corpus").text
+        }
+
+        fn corpus_with_unreadable_file() -> String {
+            let dir = ScratchDir::new("unreadable");
+            dir.write("forge.log.2026-01-05", &[0xff, 0xfe, 0x00, 0xff]);
+            dir.write("forge.log.2026-08-01", b"still-included");
+            log_corpus(dir.path(), usize::MAX)
+                .expect("an unreadable file must not fail the whole corpus")
+                .text
+        }
+
+        #[test]
+        fn attributes_files_oldest_first() {
+            let out = mixed_corpus();
+            let at = |needle: &str| {
+                out.find(needle)
+                    .unwrap_or_else(|| panic!("missing {needle}"))
+            };
+
+            assert!(
+                at("forge.log.2026-01-05") < at("oldest-marker")
+                    && at("oldest-marker") < at("forge.log.2026-08-01")
+                    && at("forge.log.2026-08-01") < at("newest-marker"),
+                "{out}",
+            );
+        }
+
+        #[test]
+        fn excludes_foreign_files() {
+            let out = mixed_corpus();
+
+            assert!(!out.contains("unrelated-marker"), "{out}");
+        }
+
+        #[test]
+        fn hides_directory() {
+            let dir = ScratchDir::new("nova_the_broadcaster");
+            dir.write("forge.log.2026-08-01", b"body\n");
+
+            let out = log_corpus(dir.path(), usize::MAX).expect("corpus").text;
+
+            assert!(out.contains("forge.log.2026-08-01"), "{out}");
+            assert!(!out.contains("nova_the_broadcaster"), "{out}");
+        }
+
+        #[test]
+        fn marks_unreadable_file() {
+            let out = corpus_with_unreadable_file();
+
+            assert!(out.contains("<unreadable:"), "{out}");
+        }
+
+        #[test]
+        fn keeps_readable_neighbours() {
+            let out = corpus_with_unreadable_file();
+
+            assert!(out.contains("still-included"), "{out}");
+        }
+
+        #[test]
+        fn missing_directory_equals_empty() {
+            let dir = ScratchDir::new("bundle_missing");
+
+            assert_eq!(
+                log_corpus(&dir.absent_child(), usize::MAX)
+                    .expect("a missing log directory is not an error"),
+                log_corpus(dir.path(), usize::MAX).expect("corpus of an empty directory"),
+            );
+        }
+
+        #[test]
+        fn fills_budget_newest_first() {
+            let dir = ScratchDir::new("budget_newest");
+            let old = "old-line\n";
+            let new = "new-line\n";
+            dir.write("forge.log.2026-01-05", old.as_bytes());
+            dir.write("forge.log.2026-08-01", new.as_bytes());
+            let framing = framing_len(&dir, old.len() + new.len());
+
+            let out = log_corpus(dir.path(), framing + new.len()).expect("corpus");
+
+            assert!(out.text.contains("new-line"), "{out:?}");
+            assert!(!out.text.contains("old-line"), "{out:?}");
+            assert_eq!(out.files_kept, 1);
+            assert_eq!(out.elided_bytes, old.len() as u64);
+        }
+
+        #[test]
+        fn scrubs_old_files() {
+            let dir = ScratchDir::new("scrubbed");
+            dir.write("forge.log.2026-01-05", OLD_LINES.as_bytes());
+
+            let out = log_corpus(dir.path(), usize::MAX).expect("corpus");
+
+            assert!(out.text.ends_with(SCRUBBED_LINES), "{}", out.text);
+        }
+
+        #[test]
+        fn budgets_scrubbed_text() {
+            let dir = ScratchDir::new("scrubbed_budget");
+            dir.write("forge.log.2026-01-05", OLD_LINES.as_bytes());
+            let budget = framing_len(&dir, SCRUBBED_LINES.len()) + SCRUBBED_LINES.len();
+
+            let out = log_corpus(dir.path(), budget).expect("corpus");
+
+            assert_eq!(out.elided_bytes, 0, "{out:?}");
+            assert!(out.text.ends_with(SCRUBBED_LINES), "{out:?}");
+        }
+
+        #[test]
+        fn cuts_on_line_start() {
+            let dir = ScratchDir::new("budget_multibyte");
+            let body = "a\nПривіт\nz\n";
+            dir.write("forge.log.2026-08-01", body.as_bytes());
+            let framing = framing_len(&dir, body.len());
+
+            let out = log_corpus(dir.path(), framing + 12).expect("corpus");
+
+            assert!(out.text.ends_with("z\n"), "{out:?}");
+            assert!(
+                !out.text.contains('П') && !out.text.contains('и'),
+                "{out:?}"
+            );
+            assert_eq!(out.elided_bytes, (body.len() - "z\n".len()) as u64);
+            assert_eq!(out.files_kept, 1);
+        }
+
+        #[test]
+        fn keeps_nothing_under_framing_budget() {
+            let dir = ScratchDir::new("budget_zero");
+            dir.write("forge.log.2026-08-01", b"body\n");
+
+            let out = log_corpus(dir.path(), 0).expect("corpus");
+
+            assert_eq!(out.text, "");
+            assert_eq!(out.files_kept, 0);
+            assert_eq!(out.elided_bytes, 5);
+        }
+
+        #[test]
+        fn counts_skipped_file_from_metadata() {
+            let dir = ScratchDir::new("budget_metadata");
+            let newest = "new-line\n";
+            dir.write("forge.log.2026-08-01", newest.as_bytes());
+            let budget = framing_len(&dir, newest.len()) + newest.len();
+            let skipped = "forge.log.2026-01-05";
+            let undecodable = [0xff_u8; 4096];
+            dir.write(skipped, &undecodable);
+            deny_reads(&dir.path().join(skipped));
+
+            let out = log_corpus(dir.path(), budget).expect("corpus");
+
+            assert_eq!(out.elided_bytes, undecodable.len() as u64);
+            assert_eq!(out.files_kept, 1);
+        }
+    }
+
+    mod clear_log_archive {
+        use super::*;
+
+        fn cleared_logs() -> (ScratchDir, String) {
+            loop {
+                let dir = ScratchDir::new("clear_logs");
+                let active = active_file_name();
+                dir.write(&active, b"today's entries");
+                dir.write("forge.log.2026-01-05", b"rotated");
+                dir.write("forge.log", b"undated");
+
+                clear_log_archive(dir.path()).expect("clear");
+                if active_file_name() == active {
+                    return (dir, active);
+                }
+            }
+        }
+
+        #[test]
+        fn truncates_active_log() {
+            let (dir, active) = cleared_logs();
+
+            assert_eq!(
+                fs::read_to_string(dir.path().join(&active))
+                    .expect("the active log is truncated, not unlinked"),
+                "",
+            );
+        }
+
+        #[test]
+        fn deletes_rotated_logs() {
+            let (dir, active) = cleared_logs();
+
+            assert_eq!(file_names(dir.path()), vec![active]);
+        }
+
+        #[test]
+        fn keeps_foreign_files() {
+            let dir = ScratchDir::new("clear_foreign");
+            dir.write("app.log", b"a foreign log");
+            dir.write("other.txt", b"unrelated");
+
+            clear_log_archive(dir.path()).expect("clear");
+
+            for name in ["app.log", "other.txt"] {
+                assert!(fs::read(dir.path().join(name)).is_ok(), "{name} removed");
+            }
+        }
+
+        #[test]
+        fn succeeds_on_missing_directory() {
+            let dir = ScratchDir::new("clear_missing");
+
+            assert!(clear_log_archive(&dir.absent_child()).is_ok());
+        }
     }
 
     #[derive(Clone, Default)]
@@ -480,23 +494,46 @@ mod tests {
         }
     }
 
-    #[test]
-    fn line_target_reads_what_the_production_file_layer_writes() {
-        const TARGET: &str = "forge::probe";
-        forge_test_support::install_tracing_interest_floor();
-        let captured = CapturedLines::default();
-        let writer = captured.clone();
-        let subscriber =
-            tracing_subscriber::registry().with(log_file_layer(move || writer.clone()));
+    mod log_line_target {
+        use super::*;
 
-        tracing::subscriber::with_default(subscriber, || {
-            tracing::callsite::rebuild_interest_cache();
-            tracing::info!(target: TARGET, message = "from a script");
-        });
+        fn line(target: &str, message: &str) -> String {
+            format!("2026-09-06T20:55:20.123456Z  INFO {target} {message}")
+        }
 
-        let bytes = captured.0.lock().unwrap().clone();
-        let text = String::from_utf8(bytes).unwrap();
-        let line = text.lines().next().expect("the layer wrote one line");
-        assert_eq!(log_line_target(line), Some(TARGET), "line {line:?}");
+        #[test]
+        fn reads_file_layer_output() {
+            const TARGET: &str = "forge::probe";
+            forge_test_support::install_tracing_interest_floor();
+            let captured = CapturedLines::default();
+            let writer = captured.clone();
+            let subscriber =
+                tracing_subscriber::registry().with(log_file_layer(move || writer.clone()));
+
+            tracing::subscriber::with_default(subscriber, || {
+                tracing::callsite::rebuild_interest_cache();
+                tracing::info!(target: TARGET, message = "from a script");
+            });
+
+            let bytes = captured.0.lock().unwrap().clone();
+            let text = String::from_utf8(bytes).unwrap();
+            let line = text.lines().next().expect("the layer wrote one line");
+            assert_eq!(log_line_target(line), Some(TARGET), "line {line:?}");
+        }
+
+        #[test]
+        fn ignores_target_quoted_in_message() {
+            let quoting = line("forge_desktop:", "saw forge::action: in the text");
+
+            assert_eq!(log_line_target(&quoting), Some("forge_desktop"));
+        }
+
+        #[rstest]
+        #[case::missing_colon(line("no_colon_here", "x"))]
+        #[case::two_fields("two fields".to_owned())]
+        #[case::empty(String::new())]
+        fn none_without_target_field(#[case] input: String) {
+            assert_eq!(log_line_target(&input), None);
+        }
     }
 }

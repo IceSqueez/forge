@@ -130,6 +130,7 @@ impl Visit for LineVisitor {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use tracing_subscriber::layer::SubscriberExt;
 
     use super::*;
@@ -147,6 +148,14 @@ mod tests {
         tail.snapshot().into_iter().map(|l| l.message).collect()
     }
 
+    fn filled(pushes: usize) -> LogTail {
+        let tail = LogTail::default();
+        for i in 0..pushes {
+            tail.push(line(&format!("line {i}")));
+        }
+        tail
+    }
+
     fn capture(emit: impl FnOnce()) -> Vec<LogLine> {
         forge_test_support::install_tracing_interest_floor();
         let tail = LogTail::default();
@@ -158,161 +167,179 @@ mod tests {
         tail.snapshot()
     }
 
-    #[test]
-    fn the_buffer_keeps_the_newest_lines_and_drops_the_oldest_past_capacity() {
-        for (pushes, first_kept, last_kept) in [
-            (CAPACITY - 1, 0, CAPACITY - 2),
-            (CAPACITY, 0, CAPACITY - 1),
-            (CAPACITY + 1, 1, CAPACITY),
-            (CAPACITY + 2, 2, CAPACITY + 1),
-        ] {
-            let tail = LogTail::default();
-            for i in 0..pushes {
-                tail.push(line(&format!("line {i}")));
-            }
+    fn captured_messages(emit: impl FnOnce()) -> Vec<String> {
+        capture(emit).into_iter().map(|l| l.message).collect()
+    }
+
+    mod push {
+        use super::*;
+
+        #[rstest]
+        #[case::below_capacity(CAPACITY - 1, 0, CAPACITY - 2)]
+        #[case::at_capacity(CAPACITY, 0, CAPACITY - 1)]
+        #[case::one_over(CAPACITY + 1, 1, CAPACITY)]
+        #[case::two_over(CAPACITY + 2, 2, CAPACITY + 1)]
+        fn keeps_newest_lines(
+            #[case] pushes: usize,
+            #[case] first_kept: usize,
+            #[case] last_kept: usize,
+        ) {
+            let tail = filled(pushes);
 
             let expected: Vec<String> = (first_kept..=last_kept)
                 .map(|i| format!("line {i}"))
                 .collect();
-            assert_eq!(messages(&tail), expected, "after {pushes} pushes");
+            assert_eq!(messages(&tail), expected);
         }
     }
 
-    #[test]
-    fn clear_empties_the_buffer_shared_with_every_clone_and_leaves_it_capturing() {
-        let tail = LogTail::default();
-        let clone = tail.clone();
-        for i in 0..3 {
-            tail.push(line(&format!("stale {i}")));
+    mod clear {
+        use super::*;
+
+        #[test]
+        fn empties_buffer_shared_with_clones() {
+            let tail = filled(3);
+
+            tail.clone().clear();
+
+            assert!(messages(&tail).is_empty());
         }
 
-        clone.clear();
-        assert!(
-            messages(&tail).is_empty(),
-            "clearing through a clone must empty the one shared buffer",
-        );
+        #[test]
+        fn keeps_capturing() {
+            let tail = filled(3);
+            let clone = tail.clone();
+            clone.clear();
 
-        tail.push(line("fresh"));
-        assert_eq!(messages(&clone), vec!["fresh".to_owned()]);
+            tail.push(line("fresh"));
+
+            assert_eq!(messages(&clone), vec!["fresh".to_owned()]);
+        }
     }
 
-    #[test]
-    fn a_captured_line_records_the_level_target_and_message_in_emission_order() {
-        let captured = capture(|| {
-            tracing::info!(target: "qa_probe", "first");
-            tracing::warn!(target: "qa_probe", "second");
-            tracing::error!(target: "qa_other", "third");
-        });
+    mod revision {
+        use super::*;
 
-        let seen: Vec<(Level, String, String)> = captured
-            .into_iter()
-            .map(|l| (l.level, l.target.into_owned(), l.message))
-            .collect();
-        assert_eq!(
-            seen,
-            vec![
-                (Level::INFO, "qa_probe".to_owned(), "first".to_owned()),
-                (Level::WARN, "qa_probe".to_owned(), "second".to_owned()),
-                (Level::ERROR, "qa_other".to_owned(), "third".to_owned()),
-            ],
-        );
+        fn push_line(tail: &LogTail) {
+            tail.push(line("change"));
+        }
+
+        #[rstest]
+        #[case::push(0, push_line)]
+        #[case::evicting_push(CAPACITY, push_line)]
+        #[case::clear(CAPACITY, LogTail::clear)]
+        fn advances_on_every_clone(#[case] prefill: usize, #[case] change: fn(&LogTail)) {
+            let tail = filled(prefill);
+            let clone = tail.clone();
+            let before = clone.revision();
+
+            change(&tail);
+
+            assert_eq!(clone.revision(), before + 1);
+        }
     }
 
-    #[test]
-    fn events_without_a_message_field_are_skipped() {
-        let captured = capture(|| {
-            tracing::info!(target: "qa_probe", counter = 7);
-            tracing::info!(target: "qa_probe", counter = 8, "carries a message");
-        });
+    mod layer {
+        use super::*;
 
-        let seen: Vec<String> = captured.into_iter().map(|l| l.message).collect();
-        assert_eq!(seen, vec!["carries a message counter=8".to_owned()]);
-    }
-
-    #[test]
-    fn a_captured_line_appends_each_structured_field_after_the_message() {
-        let captured = capture(|| {
-            tracing::warn!(
-                target: "qa_probe",
-                error = "disk full",
-                attempt = 3,
-                retried = true,
-                "save failed"
-            );
-        });
-
-        let seen: Vec<String> = captured.into_iter().map(|l| l.message).collect();
-        assert_eq!(
-            seen,
-            vec!["save failed error=disk full attempt=3 retried=true".to_owned()]
-        );
-    }
-
-    #[test]
-    fn a_bridged_line_shows_the_crate_that_logged_it_and_none_of_the_bridge_fields() {
-        let captured = capture(|| {
-            tracing::event!(target: "log", Level::WARN, {
-                log.target = "hyper::client",
-                log.module_path = "hyper::client::pool",
-                log.file = "/home/bob/.cargo/registry/src/pool.rs",
-                log.line = 12_u32,
-                retried = true,
-                message = "connection closed",
+        fn bridged_line() -> LogLine {
+            let mut captured = capture(|| {
+                tracing::event!(target: "log", Level::WARN, {
+                    log.target = "hyper::client",
+                    log.module_path = "hyper::client::pool",
+                    log.file = "/home/bob/.cargo/registry/src/pool.rs",
+                    log.line = 12_u32,
+                    retried = true,
+                    message = "connection closed",
+                });
             });
-        });
-
-        let seen: Vec<(String, String)> = captured
-            .into_iter()
-            .map(|l| (l.target.into_owned(), l.message))
-            .collect();
-        assert_eq!(
-            seen,
-            vec![(
-                "hyper::client".to_owned(),
-                "connection closed retried=true".to_owned()
-            )],
-        );
-    }
-
-    #[test]
-    fn a_field_that_only_starts_like_the_bridge_prefix_stays_on_the_line() {
-        let captured = capture(|| {
-            tracing::info!(target: "qa_probe", logger = "main", "started");
-        });
-
-        let seen: Vec<(String, String)> = captured
-            .into_iter()
-            .map(|l| (l.target.into_owned(), l.message))
-            .collect();
-        assert_eq!(
-            seen,
-            vec![("qa_probe".to_owned(), "started logger=main".to_owned())],
-        );
-    }
-
-    #[test]
-    fn a_secret_in_a_field_is_scrubbed_before_the_line_reaches_the_tail() {
-        let captured = capture(|| {
-            tracing::info!(target: "qa_probe", token = "abcdef123456", "refreshed");
-        });
-
-        let seen: Vec<String> = captured.into_iter().map(|l| l.message).collect();
-        assert_eq!(seen, vec!["refreshed token=<redacted:token>".to_owned()]);
-    }
-
-    #[test]
-    fn the_revision_moves_on_every_change_even_at_capacity_and_on_every_clone() {
-        let tail = LogTail::default();
-        let clone = tail.clone();
-        for i in 0..CAPACITY {
-            tail.push(line(&format!("line {i}")));
+            assert_eq!(captured.len(), 1);
+            captured.remove(0)
         }
-        assert_eq!(clone.revision(), CAPACITY as u64);
 
-        tail.push(line("evicts the oldest"));
-        assert_eq!(clone.revision(), CAPACITY as u64 + 1);
+        #[test]
+        fn records_level_target_message_in_order() {
+            let captured = capture(|| {
+                tracing::info!(target: "qa_probe", "first");
+                tracing::warn!(target: "qa_probe", "second");
+                tracing::error!(target: "qa_other", "third");
+            });
 
-        tail.clear();
-        assert_eq!(clone.revision(), CAPACITY as u64 + 2);
+            let seen: Vec<(Level, String, String)> = captured
+                .into_iter()
+                .map(|l| (l.level, l.target.into_owned(), l.message))
+                .collect();
+            assert_eq!(
+                seen,
+                vec![
+                    (Level::INFO, "qa_probe".to_owned(), "first".to_owned()),
+                    (Level::WARN, "qa_probe".to_owned(), "second".to_owned()),
+                    (Level::ERROR, "qa_other".to_owned(), "third".to_owned()),
+                ],
+            );
+        }
+
+        #[test]
+        fn skips_events_without_message() {
+            let seen = captured_messages(|| {
+                tracing::info!(target: "qa_probe", counter = 7);
+                tracing::info!(target: "qa_probe", counter = 8, "carries a message");
+            });
+
+            assert_eq!(seen, vec!["carries a message counter=8".to_owned()]);
+        }
+
+        #[test]
+        fn appends_fields_after_message() {
+            let seen = captured_messages(|| {
+                tracing::warn!(
+                    target: "qa_probe",
+                    error = "disk full",
+                    attempt = 3,
+                    retried = true,
+                    "save failed"
+                );
+            });
+
+            assert_eq!(
+                seen,
+                vec!["save failed error=disk full attempt=3 retried=true".to_owned()]
+            );
+        }
+
+        #[test]
+        fn bridged_line_uses_log_target() {
+            assert_eq!(bridged_line().target, "hyper::client");
+        }
+
+        #[test]
+        fn bridged_line_drops_bridge_fields() {
+            assert_eq!(bridged_line().message, "connection closed retried=true");
+        }
+
+        #[test]
+        fn keeps_field_resembling_bridge_prefix() {
+            let captured = capture(|| {
+                tracing::info!(target: "qa_probe", logger = "main", "started");
+            });
+
+            let seen: Vec<(String, String)> = captured
+                .into_iter()
+                .map(|l| (l.target.into_owned(), l.message))
+                .collect();
+            assert_eq!(
+                seen,
+                vec![("qa_probe".to_owned(), "started logger=main".to_owned())],
+            );
+        }
+
+        #[test]
+        fn scrubs_secret_fields() {
+            let seen = captured_messages(|| {
+                tracing::info!(target: "qa_probe", token = "abcdef123456", "refreshed");
+            });
+
+            assert_eq!(seen, vec!["refreshed token=<redacted:token>".to_owned()]);
+        }
     }
 }

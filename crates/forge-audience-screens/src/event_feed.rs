@@ -1628,4 +1628,29 @@ mod tests {
             );
         }
     }
+
+    mod step_count_copy {
+        use super::*;
+
+        #[rstest]
+        #[case::en_zero(Language::En, 0, "0 steps")]
+        #[case::en_one(Language::En, 1, "1 step")]
+        #[case::en_two(Language::En, 2, "2 steps")]
+        #[case::en_twenty_one(Language::En, 21, "21 steps")]
+        #[case::uk_zero(Language::Uk, 0, "0 кроків")]
+        #[case::uk_one(Language::Uk, 1, "1 крок")]
+        #[case::uk_few(Language::Uk, 2, "2 кроки")]
+        #[case::uk_many(Language::Uk, 5, "5 кроків")]
+        #[case::uk_teen(Language::Uk, 11, "11 кроків")]
+        #[case::uk_twenty_one(Language::Uk, 21, "21 крок")]
+        fn picks_plural_form(#[case] lang: Language, #[case] count: i64, #[case] expected: &str) {
+            install_language(lang);
+            let args = forge_components::TrArgs::new().set("count", count);
+
+            let shown = tr_lookup("event_feed_step_count", Some(&args))
+                .replace(crate::test_support::FORMAT_ISOLATES, "");
+
+            assert_eq!(shown, expected);
+        }
+    }
 }

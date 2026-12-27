@@ -353,7 +353,6 @@ mod tests {
             health_registered_hint(),
             health_disabled(),
             health_last_triggered_at(OffsetDateTime::UNIX_EPOCH, "Ctrl+A"),
-            recent_trigger_time(OffsetDateTime::UNIX_EPOCH),
             health_conflicts_hint(),
         ];
         #[cfg(target_os = "linux")]

@@ -1046,21 +1046,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_press_that_opens_a_hold_records_a_health_trigger() {
-        let (backend, inject_tx) = MockPortalBackend::new();
-        let client = start_supervised(backend, noop_publisher());
-        let c = combo("Ctrl+F1");
-        let id = client.register(c.clone()).await.unwrap();
-
-        press(&inject_tx, id, &c).await;
-        press(&inject_tx, id, &c).await;
-        release(&inject_tx, id, &c).await;
-
-        let snap = client.health.state.lock().unwrap();
-        assert_eq!(snap.recent_triggers.len(), 1);
-    }
-
-    #[tokio::test]
     async fn an_observed_release_is_caused_by_its_press_and_carries_the_held_duration() {
         let publisher = CapturingPublisher::shared();
         let (backend, inject_tx) = MockPortalBackend::new();

@@ -38,7 +38,12 @@ pub fn decide_start(
 }
 
 fn regular_start(data_dir: &Path) -> StartDecision {
-    match pending_start_action(data_dir, CURRENT_VERSION) {
+    match pending_start_action(
+        data_dir,
+        CURRENT_VERSION,
+        &forge_types::SystemMonotonicClock,
+        SupervisorSettings::default(),
+    ) {
         Ok(StartAction::Continue) => StartDecision::Boot {
             deferred_error: None,
         },

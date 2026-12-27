@@ -1,15 +1,15 @@
 use std::path::Path;
 
-use super::{DEFAULT_FILE_RETRY_ATTEMPTS, DEFAULT_FILE_RETRY_DELAY};
+use super::{SupervisorSettings, file_retry};
 use crate::UpdateError;
-use crate::apply::files::{FileRetry, failed_build_path, path_exists, remove_path};
+use crate::apply::files::{failed_build_path, path_exists, remove_path};
 use crate::apply_state::{ApplyPhase, ApplyState};
 use crate::health::{clear_health_marker, same_version};
 use crate::journal::UpdateJournal;
 use crate::leftovers::sweep_leftovers;
 use crate::report::{ApplyFailure, UpdateReport, outcome_recorded, record_outcome};
 use crate::supervisor_lock::SupervisorLock;
-use forge_types::SystemMonotonicClock;
+use forge_types::MonotonicClock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartAction {
@@ -21,6 +21,8 @@ pub enum StartAction {
 pub fn pending_start_action(
     data_dir: &Path,
     running_version: &str,
+    clock: &dyn MonotonicClock,
+    settings: SupervisorSettings,
 ) -> Result<StartAction, UpdateError> {
     if SupervisorLock::is_held(data_dir)? {
         return Ok(StartAction::SupervisorRunning);
@@ -42,7 +44,7 @@ pub fn pending_start_action(
         state.write(data_dir)?;
         return Ok(StartAction::HandOff);
     }
-    abandon_interrupted_update(data_dir, &journal, &state)?;
+    abandon_interrupted_update(data_dir, &journal, &state, clock, settings)?;
     sweep_leftovers_quietly(data_dir);
     Ok(StartAction::Continue)
 }
@@ -57,12 +59,10 @@ fn abandon_interrupted_update(
     data_dir: &Path,
     journal: &UpdateJournal,
     state: &ApplyState,
+    clock: &dyn MonotonicClock,
+    settings: SupervisorSettings,
 ) -> Result<(), UpdateError> {
-    let retry = FileRetry {
-        clock: &SystemMonotonicClock,
-        attempts: DEFAULT_FILE_RETRY_ATTEMPTS,
-        delay: DEFAULT_FILE_RETRY_DELAY,
-    };
+    let retry = file_retry(clock, settings);
     if !path_exists(&journal.install_target) && path_exists(&journal.previous_build) {
         retry.rename(&journal.previous_build, &journal.install_target)?;
     }

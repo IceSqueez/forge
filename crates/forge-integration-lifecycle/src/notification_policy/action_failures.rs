@@ -107,6 +107,8 @@ impl ActionFailureGate {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -153,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_failures_of_one_action_notify_only_the_first() {
+    fn repeated_failures_of_one_action_notify_once() {
         let t0 = Instant::now();
         let mut gate = ActionFailureGate::default();
         let action = ActionId::new();
@@ -167,23 +169,23 @@ mod tests {
         );
     }
 
-    #[test]
-    fn silenced_action_rearms_exactly_when_the_rearm_window_elapses() {
-        for (offset, notifies_again) in [
-            (ACTION_FAILURE_REARM - SECOND, false),
-            (ACTION_FAILURE_REARM, true),
-        ] {
-            let t0 = Instant::now();
-            let mut gate = ActionFailureGate::default();
-            let action = ActionId::new();
-            fail(&mut gate, action, t0);
-            let again = fail(&mut gate, action, t0 + offset);
-            assert_eq!(shown(&again) == 1, notifies_again, "offset {offset:?}");
-        }
+    #[rstest]
+    #[case::one_second_short(ACTION_FAILURE_REARM - SECOND, false)]
+    #[case::at_window(ACTION_FAILURE_REARM, true)]
+    fn silenced_action_rearms_at_rearm_window(
+        #[case] offset: Duration,
+        #[case] notifies_again: bool,
+    ) {
+        let t0 = Instant::now();
+        let mut gate = ActionFailureGate::default();
+        let action = ActionId::new();
+        fail(&mut gate, action, t0);
+        let again = fail(&mut gate, action, t0 + offset);
+        assert_eq!(shown(&again) == 1, notifies_again);
     }
 
     #[test]
-    fn success_rearms_the_action_for_its_next_failure() {
+    fn success_rearms_action_for_next_failure() {
         let t0 = Instant::now();
         let mut gate = ActionFailureGate::default();
         let action = ActionId::new();
@@ -193,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn success_of_another_action_keeps_the_failing_action_silenced() {
+    fn success_of_other_action_keeps_failing_one_silenced() {
         let t0 = Instant::now();
         let mut gate = ActionFailureGate::default();
         let action = ActionId::new();
@@ -202,58 +204,80 @@ mod tests {
         assert!(fail(&mut gate, action, t0 + SECOND).is_empty());
     }
 
-    #[test]
-    fn burst_cap_shows_three_notices_and_folds_the_rest_at_window_close() {
-        for (failures, folded) in [(3, None), (4, Some(1)), (7, Some(4))] {
+    mod burst_cap {
+        use super::*;
+
+        #[rstest]
+        #[case::exactly_three(3)]
+        #[case::four(4)]
+        #[case::seven(7)]
+        fn shows_three_notices(#[case] failures: usize) {
+            let mut gate = ActionFailureGate::default();
+            let intents = fail_distinct(&mut gate, failures, Instant::now());
+            assert_eq!(shown(&intents), 3);
+        }
+
+        #[rstest]
+        #[case::exactly_three(3, None)]
+        #[case::four(4, Some(1))]
+        #[case::seven(7, Some(4))]
+        fn folds_rest_at_window_close(#[case] failures: usize, #[case] folded: Option<u32>) {
             let t0 = Instant::now();
             let mut gate = ActionFailureGate::default();
-            let intents = fail_distinct(&mut gate, failures, t0);
-            assert_eq!(shown(&intents), 3, "{failures} failures");
+            fail_distinct(&mut gate, failures, t0);
             let summary = flush(&mut gate, t0 + ACTION_NOTICE_WINDOW);
             let expected: Vec<_> = folded
                 .map(|count| NotificationIntent::ActionFailuresFolded { count })
                 .into_iter()
                 .collect();
-            assert_eq!(summary, expected, "{failures} failures");
+            assert_eq!(summary, expected);
+        }
+    }
+
+    mod deadline {
+        use super::*;
+
+        #[test]
+        fn is_none_while_nothing_is_folded() {
+            let mut gate = ActionFailureGate::default();
+            fail_distinct(&mut gate, 3, Instant::now());
+            assert_eq!(gate.deadline(), None);
+        }
+
+        #[test]
+        fn is_window_close_once_failure_is_folded() {
+            let t0 = Instant::now();
+            let mut gate = ActionFailureGate::default();
+            fail_distinct(&mut gate, 4, t0);
+            assert_eq!(gate.deadline(), Some(t0 + ACTION_NOTICE_WINDOW));
         }
     }
 
     #[test]
-    fn deadline_is_set_only_while_failures_are_folded() {
-        let t0 = Instant::now();
-        let mut gate = ActionFailureGate::default();
-        fail_distinct(&mut gate, 3, t0);
-        assert_eq!(gate.deadline(), None);
-        fail_distinct(&mut gate, 1, t0);
-        assert_eq!(gate.deadline(), Some(t0 + ACTION_NOTICE_WINDOW));
-    }
-
-    #[test]
-    fn folded_summary_is_held_until_the_window_closes() {
+    fn folded_summary_is_held_until_window_closes() {
         let t0 = Instant::now();
         let mut gate = ActionFailureGate::default();
         fail_distinct(&mut gate, 4, t0);
         let early = flush(&mut gate, t0 + ACTION_NOTICE_WINDOW - SECOND);
         assert!(early.is_empty());
-        assert_eq!(gate.deadline(), Some(t0 + ACTION_NOTICE_WINDOW));
+    }
+
+    #[rstest]
+    #[case::one_second_short(ACTION_NOTICE_WINDOW - SECOND, false)]
+    #[case::at_close(ACTION_NOTICE_WINDOW, true)]
+    fn failure_opens_fresh_window_at_window_close(
+        #[case] offset: Duration,
+        #[case] notifies: bool,
+    ) {
+        let t0 = Instant::now();
+        let mut gate = ActionFailureGate::default();
+        fail_distinct(&mut gate, 3, t0);
+        let next = fail_distinct(&mut gate, 1, t0 + offset);
+        assert_eq!(shown(&next) == 1, notifies);
     }
 
     #[test]
-    fn failure_at_window_close_opens_a_fresh_window() {
-        for (offset, notifies) in [
-            (ACTION_NOTICE_WINDOW - SECOND, false),
-            (ACTION_NOTICE_WINDOW, true),
-        ] {
-            let t0 = Instant::now();
-            let mut gate = ActionFailureGate::default();
-            fail_distinct(&mut gate, 3, t0);
-            let next = fail_distinct(&mut gate, 1, t0 + offset);
-            assert_eq!(shown(&next) == 1, notifies, "offset {offset:?}");
-        }
-    }
-
-    #[test]
-    fn folded_summary_counts_against_the_next_window_cap() {
+    fn folded_summary_counts_against_next_window_cap() {
         let t0 = Instant::now();
         let mut gate = ActionFailureGate::default();
         fail_distinct(&mut gate, 4, t0);
@@ -264,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn folded_action_stays_silenced_after_the_summary() {
+    fn folded_action_stays_silenced_after_summary() {
         let t0 = Instant::now();
         let mut gate = ActionFailureGate::default();
         fail_distinct(&mut gate, 3, t0);

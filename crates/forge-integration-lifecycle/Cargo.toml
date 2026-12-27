@@ -29,6 +29,7 @@ tracing = { workspace = true }
 test-support = []
 
 [dev-dependencies]
+rstest = { workspace = true }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }

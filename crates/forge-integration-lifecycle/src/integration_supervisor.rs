@@ -516,6 +516,7 @@ mod tests {
     use super::*;
     use forge_audience_state::spawn_live_viewer_aggregator;
     use forge_bus::TaskGroup;
+    use rstest::rstest;
 
     const FAKE_GRACE: Duration = Duration::from_secs(3);
 
@@ -718,193 +719,6 @@ mod tests {
         done()
     }
 
-    #[tokio::test]
-    async fn a_launched_integration_stays_stopped_with_its_steps_gated_until_enabled() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-
-        let harness = Harness::launch(&factory);
-
-        assert_eq!(
-            harness.supervisor.state_of(&factory.id),
-            LifecycleState::Disabled
-        );
-        assert!(harness.gate.is_disabled(&factory.id));
-        assert_eq!(factory.starts(), 0);
-    }
-
-    #[tokio::test]
-    async fn an_undeclared_integration_has_no_slot() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-
-        assert!(
-            harness
-                .supervisor
-                .slot(&IntegrationId::from_static("obs"))
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
-    async fn boot_starts_only_integrations_resolved_as_enabled() {
-        for (stored, configured, expect_running) in [
-            (None, true, true),
-            (None, false, false),
-            (Some(false), true, false),
-            (Some(true), false, true),
-        ] {
-            let factory = FakeFactory::new(
-                "twitch",
-                Behaviour {
-                    configured,
-                    ..Behaviour::default()
-                },
-            );
-            let harness = Harness::launch(&factory);
-            if let Some(value) = stored {
-                harness
-                    .settings
-                    .seed_family(&INTEGRATION_ENABLED, factory.id.as_str(), &value)
-                    .unwrap();
-            }
-
-            harness.supervisor.boot().await;
-
-            let case = format!("stored {stored:?}, configured {configured}");
-            assert_eq!(
-                harness.supervisor.state_of(&factory.id) == LifecycleState::Running,
-                expect_running,
-                "{case}"
-            );
-            assert_eq!(factory.starts(), usize::from(expect_running), "{case}");
-            assert_eq!(
-                stored_value(&harness.settings, &factory.id).as_deref(),
-                Some(if expect_running { "true" } else { "false" }),
-                "{case}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn enabling_starts_installs_and_opens_the_gate_and_disabling_reverses_all_of_it() {
-        let factory = FakeFactory::new(
-            "discord",
-            Behaviour {
-                installs_object: true,
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-
-        let enabled = slot.set_enabled(true).await.unwrap();
-
-        assert_eq!(enabled, LifecycleState::Running);
-        assert!(!harness.gate.is_disabled(&factory.id));
-        assert!(harness.objects.get(&factory.id).is_some());
-        assert_eq!(
-            stored_value(&harness.settings, &factory.id).as_deref(),
-            Some("true")
-        );
-
-        let disabled = slot.set_enabled(false).await.unwrap();
-
-        assert_eq!(disabled, LifecycleState::Disabled);
-        assert!(harness.gate.is_disabled(&factory.id));
-        assert!(harness.objects.get(&factory.id).is_none());
-        assert_eq!(factory.teardowns(), 1);
-        assert_eq!(
-            stored_value(&harness.settings, &factory.id).as_deref(),
-            Some("false")
-        );
-    }
-
-    #[tokio::test]
-    async fn enabling_an_already_running_integration_does_not_restart_it() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-
-        slot.set_enabled(true).await.unwrap();
-        let again = slot.set_enabled(true).await.unwrap();
-
-        assert_eq!(again, LifecycleState::Running);
-        assert_eq!(factory.starts(), 1);
-        assert_eq!(factory.teardowns(), 0);
-    }
-
-    #[tokio::test]
-    async fn disabling_a_stopped_integration_runs_no_teardown() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-
-        let state = harness.slot(&factory).set_enabled(false).await.unwrap();
-
-        assert_eq!(state, LifecycleState::Disabled);
-        assert_eq!(factory.teardowns(), 0);
-    }
-
-    #[tokio::test]
-    async fn rebuilding_a_running_integration_tears_down_and_starts_a_fresh_instance() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        slot.set_enabled(true).await.unwrap();
-
-        let state = slot.rebuild().await;
-
-        assert_eq!(state, LifecycleState::Running);
-        assert_eq!((factory.starts(), factory.teardowns()), (2, 1));
-        assert!(settle_tasks(|| factory.live_tasks() == 1).await);
-    }
-
-    #[tokio::test]
-    async fn rebuilding_a_disabled_integration_leaves_it_stopped() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-
-        let state = harness.slot(&factory).rebuild().await;
-
-        assert_eq!(state, LifecycleState::Disabled);
-        assert_eq!(factory.starts(), 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_rebuild_reports_stopping_during_teardown_then_starting_then_running() {
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                teardown_delay: Some(Duration::from_secs(1)),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        slot.set_enabled(true).await.unwrap();
-        let (release, hold) = oneshot::channel();
-        factory.behaviour.lock().unwrap().hold_start = Some(hold);
-
-        let rebuilding = tokio::spawn({
-            let slot = slot.clone();
-            async move { slot.rebuild().await }
-        });
-        assert!(settle_tasks(|| factory.teardowns() == 1).await);
-        let during_teardown = slot.state();
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let during_start = slot.state();
-        release.send(()).unwrap();
-        let settled = rebuilding.await.unwrap();
-
-        assert_eq!(
-            (during_teardown, during_start, settled),
-            (
-                LifecycleState::Stopping,
-                LifecycleState::Starting,
-                LifecycleState::Running
-            )
-        );
-    }
-
     async fn toggle_while_starting(final_enabled: bool) -> (Arc<FakeFactory>, Harness) {
         let (release, hold) = oneshot::channel();
         let factory = FakeFactory::new(
@@ -946,347 +760,6 @@ mod tests {
         (factory, harness)
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn until_all_settled_waits_out_a_start_in_progress() {
-        let (release, hold) = oneshot::channel();
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                hold_start: Some(hold),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        let starting = tokio::spawn(async move { slot.set_enabled(true).await });
-        assert!(
-            settle_tasks(|| factory.starts() == 1).await,
-            "start never began"
-        );
-        let settled = tokio::spawn(harness.supervisor.watch().until_all_settled());
-        let waited_while_starting = !settle_tasks(|| settled.is_finished()).await;
-
-        release.send(()).unwrap();
-        starting.await.unwrap().unwrap();
-
-        let resolved = tokio::time::timeout(forge_test_support::HANG_GUARD, settled)
-            .await
-            .is_ok();
-        assert_eq!((waited_while_starting, resolved), (true, true));
-    }
-
-    #[tokio::test]
-    async fn rapid_toggles_during_a_start_coalesce_to_the_last_wish_without_restarting() {
-        let (factory, harness) = toggle_while_starting(true).await;
-
-        assert_eq!(
-            harness.supervisor.state_of(&factory.id),
-            LifecycleState::Running
-        );
-        assert_eq!(factory.starts(), 1);
-        assert_eq!(factory.teardowns(), 0);
-        assert!(!harness.gate.is_disabled(&factory.id));
-    }
-
-    #[tokio::test]
-    async fn disabling_during_a_start_tears_the_fresh_instance_down_once_it_is_up() {
-        let (factory, harness) = toggle_while_starting(false).await;
-
-        assert_eq!(
-            harness.supervisor.state_of(&factory.id),
-            LifecycleState::Disabled
-        );
-        assert_eq!(factory.starts(), 1);
-        assert_eq!(factory.teardowns(), 1);
-        assert!(harness.gate.is_disabled(&factory.id));
-        assert!(settle_tasks(|| factory.live_tasks() == 0).await);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_teardown_that_never_finishes_is_abandoned_at_the_factory_grace_plus_margin() {
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                teardown_hangs: true,
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        slot.set_enabled(true).await.unwrap();
-        let bound = FAKE_GRACE + TEARDOWN_MARGIN;
-        let began = tokio::time::Instant::now();
-
-        let state = tokio::time::timeout(bound * 2, slot.set_enabled(false))
-            .await
-            .expect("disable must settle once the teardown bound passes")
-            .unwrap();
-
-        assert_eq!(state, LifecycleState::Disabled);
-        assert_eq!(began.elapsed(), bound);
-        assert!(harness.gate.is_disabled(&factory.id));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_overrunning_teardown_is_aborted_and_releases_what_it_held() {
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                teardown_hangs: true,
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        slot.set_enabled(true).await.unwrap();
-
-        slot.set_enabled(false).await.unwrap();
-
-        assert!(
-            settle_tasks(|| factory.live_teardowns() == 0).await,
-            "the overrunning teardown is still alive after the bound"
-        );
-        assert_eq!(factory.finished_teardowns(), 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_teardown_overrunning_its_grace_but_within_the_margin_is_allowed_to_finish() {
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                teardown_delay: Some(FAKE_GRACE + Duration::from_millis(1)),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        slot.set_enabled(true).await.unwrap();
-
-        slot.set_enabled(false).await.unwrap();
-
-        assert_eq!(factory.finished_teardowns(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_teardown_one_tick_past_grace_plus_margin_is_aborted() {
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                teardown_delay: Some(FAKE_GRACE + TEARDOWN_MARGIN + Duration::from_millis(1)),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        slot.set_enabled(true).await.unwrap();
-
-        slot.set_enabled(false).await.unwrap();
-        tokio::time::sleep(Duration::from_secs(1)).await;
-
-        assert_eq!(factory.finished_teardowns(), 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_start_that_never_completes_fails_at_the_start_bound_with_the_gate_closed() {
-        let (_never_released, hold) = oneshot::channel();
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                hold_start: Some(hold),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let began = tokio::time::Instant::now();
-
-        let state = harness.slot(&factory).set_enabled(true).await.unwrap();
-
-        assert!(matches!(state, LifecycleState::Failed(_)), "{state:?}");
-        assert_eq!(began.elapsed(), START_BOUND);
-        assert!(harness.gate.is_disabled(&factory.id));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_start_past_the_start_bound_reports_an_unreachable_timeout_naming_the_integration() {
-        let (_never_released, hold) = oneshot::channel();
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                hold_start: Some(hold),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-
-        let state = harness.slot(&factory).set_enabled(true).await.unwrap();
-
-        let LifecycleState::Failed(error) = state else {
-            panic!("expected a failed start, got {state:?}");
-        };
-        assert_eq!(
-            (
-                error.category(),
-                error.message().code(),
-                error.message().arg(INTEGRATION_ARG),
-                error.message().arg(SECONDS_ARG),
-            ),
-            (
-                StartFailureCategory::Unreachable,
-                &START_TIMED_OUT,
-                Some(&forge_types::MessageArg::Integration(factory.id.clone())),
-                Some(&forge_types::MessageArg::Int(
-                    i64::try_from(START_BOUND.as_secs()).unwrap()
-                )),
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn an_enable_that_cannot_save_its_state_fails_without_starting_the_integration() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let settings = MemorySettings::new();
-        settings.fail_writes(true);
-        let supervisor = IntegrationSupervisor::launch(
-            vec![Arc::clone(&factory) as Arc<dyn IntegrationFactory<FakeObject>>],
-            Arc::new(settings) as Arc<dyn SettingsRepo>,
-            IntegrationGate::new(),
-            Arc::new(FakeObjects::default()) as Arc<dyn IntegrationObjects<FakeObject>>,
-            spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
-        );
-        let slot = supervisor.slot(&factory.id).expect("declared slot");
-
-        let error = slot.set_enabled(true).await.unwrap_err();
-
-        assert_eq!(
-            (error.category(), error.message().code(), factory.starts()),
-            (StartFailureCategory::Internal, &STATE_NOT_SAVED, 0)
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_disable_requested_during_a_hung_start_applies_once_the_start_bound_passes() {
-        let (_never_released, hold) = oneshot::channel();
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                hold_start: Some(hold),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        let enabling = tokio::spawn({
-            let slot = slot.clone();
-            async move { slot.set_enabled(true).await }
-        });
-        assert!(
-            settle_tasks(|| factory.starts() == 1).await,
-            "start never began"
-        );
-
-        let state = slot.set_enabled(false).await.unwrap();
-
-        assert_eq!(state, LifecycleState::Disabled);
-        enabling.await.unwrap().unwrap();
-    }
-
-    #[tokio::test]
-    async fn repeated_enable_disable_cycles_leave_no_integration_task_alive() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-
-        for cycle in 0..3 {
-            slot.set_enabled(true).await.unwrap();
-            assert!(
-                settle_tasks(|| factory.live_tasks() == 1).await,
-                "cycle {cycle}: the running instance owns exactly one task"
-            );
-            slot.set_enabled(false).await.unwrap();
-            assert!(
-                settle_tasks(|| factory.live_tasks() == 0).await,
-                "cycle {cycle}: {} task(s) survived the disable",
-                factory.live_tasks()
-            );
-        }
-        assert_eq!((factory.starts(), factory.teardowns()), (3, 3));
-    }
-
-    #[tokio::test]
-    async fn a_failed_start_keeps_the_gate_closed_and_a_later_enable_retries() {
-        let factory = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                fail_once: Some(token_rejected()),
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-
-        let failed = slot.set_enabled(true).await.unwrap();
-
-        assert_eq!(failed, LifecycleState::Failed(token_rejected()));
-        assert!(harness.gate.is_disabled(&factory.id));
-
-        let retried = slot.set_enabled(true).await.unwrap();
-
-        assert_eq!(retried, LifecycleState::Running);
-        assert_eq!(factory.starts(), 2);
-        assert!(!harness.gate.is_disabled(&factory.id));
-    }
-
-    #[tokio::test]
-    async fn activating_a_running_integration_rebuilds_it_and_hands_back_the_new_object() {
-        let factory = FakeFactory::new(
-            "discord",
-            Behaviour {
-                installs_object: true,
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-        let slot = harness.slot(&factory);
-        slot.set_enabled(true).await.unwrap();
-
-        let object = slot.activate().await.unwrap();
-
-        assert_eq!(object.generation, 2);
-        assert_eq!((factory.starts(), factory.teardowns()), (2, 1));
-        assert!(settle_tasks(|| factory.live_tasks() == 1).await);
-    }
-
-    #[tokio::test]
-    async fn activating_an_integration_that_starts_without_an_object_reports_an_error() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-
-        let result = harness.slot(&factory).activate().await;
-
-        assert!(result.is_err());
-        assert_eq!(
-            harness.supervisor.state_of(&factory.id),
-            LifecycleState::Running
-        );
-    }
-
-    #[tokio::test]
-    async fn activating_an_integration_whose_start_fails_returns_the_failure_reason() {
-        let factory = FakeFactory::new(
-            "discord",
-            Behaviour {
-                fail_once: Some(token_rejected()),
-                installs_object: true,
-                ..Behaviour::default()
-            },
-        );
-        let harness = Harness::launch(&factory);
-
-        let result = harness.slot(&factory).activate().await;
-
-        assert_eq!(result, Err(token_rejected()));
-    }
-
     fn launch_all(factories: &[&Arc<FakeFactory>]) -> Harness {
         let settings = Arc::new(MemorySettings::new());
         let gate = IntegrationGate::new();
@@ -1322,54 +795,6 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn shutdown_retires_every_running_slot_through_its_teardown() {
-        let (first, second, idle) = (installing("twitch"), installing("kick"), installing("obs"));
-        let harness = launch_all(&[&first, &second, &idle]);
-        for factory in [&first, &second] {
-            harness.slot(factory).set_enabled(true).await.unwrap();
-        }
-
-        harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
-
-        for factory in [&first, &second] {
-            assert_eq!(
-                harness.supervisor.state_of(&factory.id),
-                LifecycleState::Disabled
-            );
-            assert_eq!(factory.finished_teardowns(), 1);
-            assert!(harness.gate.is_disabled(&factory.id));
-            assert!(harness.objects.get(&factory.id).is_none());
-        }
-        assert_eq!(idle.teardowns(), 0);
-    }
-
-    #[tokio::test]
-    async fn shutdown_leaves_the_stored_enabled_choice_for_the_next_launch() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-        harness.slot(&factory).set_enabled(true).await.unwrap();
-
-        harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
-
-        assert_eq!(
-            stored_value(&harness.settings, &factory.id).as_deref(),
-            Some("true")
-        );
-    }
-
-    #[tokio::test]
-    async fn a_second_shutdown_runs_no_second_teardown() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let harness = Harness::launch(&factory);
-        harness.slot(&factory).set_enabled(true).await.unwrap();
-
-        harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
-        harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
-
-        assert_eq!(factory.teardowns(), 1);
-    }
-
     fn paused_runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -1386,89 +811,39 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_shutdown_outrun_by_a_teardown_returns_at_its_budget_naming_the_slot_still_stopping() {
-        let hung = FakeFactory::new(
-            "twitch",
-            Behaviour {
-                teardown_hangs: true,
-                ..Behaviour::default()
-            },
-        );
-        let clean = FakeFactory::new("kick", Behaviour::default());
-        let runtime = paused_runtime();
-
-        let (_, lines) = forge_test_support::log_capture::capture(tracing::Level::WARN, || {
-            runtime.block_on(async {
-                let harness = launch_all(&[&hung, &clean]);
-                harness.slot(&hung).set_enabled(true).await.unwrap();
-                harness.slot(&clean).set_enabled(true).await.unwrap();
-                let began = tokio::time::Instant::now();
-
-                harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
-
-                assert_eq!(began.elapsed(), SHUTDOWN_BUDGET);
-                assert_eq!(
-                    harness.supervisor.state_of(&hung.id),
-                    LifecycleState::Stopping
-                );
-            });
-        });
-
-        let overruns = overrun_lines(&lines);
-        assert!(
-            matches!(
-                overruns.as_slice(),
-                [unfinished] if unfinished.contains("twitch") && !unfinished.contains("kick")
-            ),
-            "got {overruns:?}"
-        );
-    }
-
-    #[test]
-    fn a_shutdown_finishing_inside_its_budget_logs_no_overrun() {
-        let factory = FakeFactory::new("twitch", Behaviour::default());
-        let runtime = paused_runtime();
-
-        let (_, lines) = forge_test_support::log_capture::capture(tracing::Level::WARN, || {
-            runtime.block_on(async {
-                let harness = Harness::launch(&factory);
-                harness.slot(&factory).set_enabled(true).await.unwrap();
-
-                harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
-            });
-        });
-
-        assert!(overrun_lines(&lines).is_empty());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_teardown_outliving_the_shutdown_budget_still_settles_at_its_own_bound() {
+    async fn boot_with(stored: Option<bool>, configured: bool) -> (Arc<FakeFactory>, Harness) {
         let factory = FakeFactory::new(
             "twitch",
             Behaviour {
-                teardown_hangs: true,
+                configured,
                 ..Behaviour::default()
             },
         );
         let harness = Harness::launch(&factory);
-        harness.slot(&factory).set_enabled(true).await.unwrap();
-        let mut states = harness.supervisor.watch();
-        harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
-
-        tokio::time::timeout(FAKE_GRACE * 4, async {
-            while states.current().get(&factory.id) != Some(&LifecycleState::Disabled) {
-                states.changed().await;
-            }
-        })
-        .await
-        .expect("the teardown bound must settle the slot after shutdown gave up waiting");
-
-        assert_eq!(factory.live_teardowns(), 0);
+        if let Some(value) = stored {
+            harness
+                .settings
+                .seed_family(&INTEGRATION_ENABLED, factory.id.as_str(), &value)
+                .unwrap();
+        }
+        harness.supervisor.boot().await;
+        (factory, harness)
     }
 
+    #[tokio::test]
+    async fn undeclared_integration_has_no_slot() {
+        let factory = FakeFactory::new("twitch", Behaviour::default());
+        let harness = Harness::launch(&factory);
+
+        assert!(
+            harness
+                .supervisor
+                .slot(&IntegrationId::from_static("obs"))
+                .is_none()
+        );
+    }
     #[tokio::test(start_paused = true)]
-    async fn a_start_in_flight_at_shutdown_is_torn_down_once_it_comes_up() {
+    async fn until_all_settled_waits_for_start_in_progress() {
         let (release, hold) = oneshot::channel();
         let factory = FakeFactory::new(
             "twitch",
@@ -1479,20 +854,729 @@ mod tests {
         );
         let harness = Harness::launch(&factory);
         let slot = harness.slot(&factory);
-        let enabling = tokio::spawn(async move { slot.set_enabled(true).await });
+        let starting = tokio::spawn(async move { slot.set_enabled(true).await });
         assert!(
             settle_tasks(|| factory.starts() == 1).await,
             "start never began"
         );
-        let mut states = harness.supervisor.watch();
+        let settled = tokio::spawn(harness.supervisor.watch().until_all_settled());
+        let waited_while_starting = !settle_tasks(|| settled.is_finished()).await;
 
-        harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
         release.send(()).unwrap();
-        enabling.await.unwrap().unwrap();
+        starting.await.unwrap().unwrap();
 
-        while states.current().get(&factory.id) != Some(&LifecycleState::Disabled) {
-            states.changed().await;
+        let resolved = tokio::time::timeout(forge_test_support::HANG_GUARD, settled)
+            .await
+            .is_ok();
+        assert_eq!((waited_while_starting, resolved), (true, true));
+    }
+    #[tokio::test]
+    async fn repeated_enable_disable_cycles_leave_no_task_alive() {
+        let factory = FakeFactory::new("twitch", Behaviour::default());
+        let harness = Harness::launch(&factory);
+        let slot = harness.slot(&factory);
+
+        for cycle in 0..3 {
+            slot.set_enabled(true).await.unwrap();
+            assert!(
+                settle_tasks(|| factory.live_tasks() == 1).await,
+                "cycle {cycle}: the running instance owns exactly one task"
+            );
+            slot.set_enabled(false).await.unwrap();
+            assert!(
+                settle_tasks(|| factory.live_tasks() == 0).await,
+                "cycle {cycle}: {} task(s) survived the disable",
+                factory.live_tasks()
+            );
         }
-        assert_eq!(factory.teardowns(), 1);
+        assert_eq!((factory.starts(), factory.teardowns()), (3, 3));
+    }
+
+    mod launch {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_integration_disabled_with_steps_gated() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+
+            let harness = Harness::launch(&factory);
+
+            assert_eq!(
+                harness.supervisor.state_of(&factory.id),
+                LifecycleState::Disabled
+            );
+            assert!(harness.gate.is_disabled(&factory.id));
+            assert_eq!(factory.starts(), 0);
+        }
+    }
+
+    mod boot {
+        use super::*;
+
+        #[rstest]
+        #[case::unset_configured(None, true, true)]
+        #[case::unset_unconfigured(None, false, false)]
+        #[case::stored_off_configured(Some(false), true, false)]
+        #[case::stored_on_unconfigured(Some(true), false, true)]
+        #[tokio::test]
+        async fn starts_only_when_resolved_enabled(
+            #[case] stored: Option<bool>,
+            #[case] configured: bool,
+            #[case] expect_running: bool,
+        ) {
+            let (factory, harness) = boot_with(stored, configured).await;
+
+            assert_eq!(
+                harness.supervisor.state_of(&factory.id) == LifecycleState::Running,
+                expect_running
+            );
+            assert_eq!(factory.starts(), usize::from(expect_running));
+        }
+
+        #[rstest]
+        #[case::unset_configured(None, true, "true")]
+        #[case::unset_unconfigured(None, false, "false")]
+        #[case::stored_off_configured(Some(false), true, "false")]
+        #[case::stored_on_unconfigured(Some(true), false, "true")]
+        #[tokio::test]
+        async fn stores_resolved_choice(
+            #[case] stored: Option<bool>,
+            #[case] configured: bool,
+            #[case] expected: &str,
+        ) {
+            let (factory, harness) = boot_with(stored, configured).await;
+
+            assert_eq!(
+                stored_value(&harness.settings, &factory.id).as_deref(),
+                Some(expected)
+            );
+        }
+    }
+
+    mod enable {
+        use super::*;
+
+        #[tokio::test]
+        async fn does_not_restart_running_integration() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+
+            slot.set_enabled(true).await.unwrap();
+            let again = slot.set_enabled(true).await.unwrap();
+
+            assert_eq!(again, LifecycleState::Running);
+            assert_eq!(factory.starts(), 1);
+            assert_eq!(factory.teardowns(), 0);
+        }
+
+        #[tokio::test]
+        async fn fails_without_starting_when_state_not_saved() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let settings = MemorySettings::new();
+            settings.fail_writes(true);
+            let supervisor = IntegrationSupervisor::launch(
+                vec![Arc::clone(&factory) as Arc<dyn IntegrationFactory<FakeObject>>],
+                Arc::new(settings) as Arc<dyn SettingsRepo>,
+                IntegrationGate::new(),
+                Arc::new(FakeObjects::default()) as Arc<dyn IntegrationObjects<FakeObject>>,
+                spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
+            );
+            let slot = supervisor.slot(&factory.id).expect("declared slot");
+
+            let error = slot.set_enabled(true).await.unwrap_err();
+
+            assert_eq!(
+                (error.category(), error.message().code(), factory.starts()),
+                (StartFailureCategory::Internal, &STATE_NOT_SAVED, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn runs_with_object_installed_behind_open_gate() {
+            let factory = installing("discord");
+            let harness = Harness::launch(&factory);
+
+            let state = harness.slot(&factory).set_enabled(true).await.unwrap();
+
+            assert_eq!(state, LifecycleState::Running);
+            assert!(!harness.gate.is_disabled(&factory.id));
+            assert!(harness.objects.get(&factory.id).is_some());
+        }
+
+        #[tokio::test]
+        async fn stores_enabled_choice() {
+            let factory = installing("discord");
+            let harness = Harness::launch(&factory);
+
+            harness.slot(&factory).set_enabled(true).await.unwrap();
+
+            assert_eq!(
+                stored_value(&harness.settings, &factory.id).as_deref(),
+                Some("true")
+            );
+        }
+    }
+
+    mod disable {
+        use super::*;
+
+        #[tokio::test]
+        async fn runs_no_teardown_when_stopped() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let harness = Harness::launch(&factory);
+
+            let state = harness.slot(&factory).set_enabled(false).await.unwrap();
+
+            assert_eq!(state, LifecycleState::Disabled);
+            assert_eq!(factory.teardowns(), 0);
+        }
+
+        #[tokio::test]
+        async fn tears_down_removing_object_behind_closed_gate() {
+            let factory = installing("discord");
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+
+            let state = slot.set_enabled(false).await.unwrap();
+
+            assert_eq!(state, LifecycleState::Disabled);
+            assert!(harness.gate.is_disabled(&factory.id));
+            assert!(harness.objects.get(&factory.id).is_none());
+            assert_eq!(factory.teardowns(), 1);
+        }
+
+        #[tokio::test]
+        async fn stores_disabled_choice() {
+            let factory = installing("discord");
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+
+            slot.set_enabled(false).await.unwrap();
+
+            assert_eq!(
+                stored_value(&harness.settings, &factory.id).as_deref(),
+                Some("false")
+            );
+        }
+    }
+
+    mod rebuild {
+        use super::*;
+
+        #[tokio::test]
+        async fn replaces_running_instance() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+
+            let state = slot.rebuild().await;
+
+            assert_eq!(state, LifecycleState::Running);
+            assert_eq!((factory.starts(), factory.teardowns()), (2, 1));
+            assert!(settle_tasks(|| factory.live_tasks() == 1).await);
+        }
+
+        #[tokio::test]
+        async fn leaves_disabled_integration_stopped() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let harness = Harness::launch(&factory);
+
+            let state = harness.slot(&factory).rebuild().await;
+
+            assert_eq!(state, LifecycleState::Disabled);
+            assert_eq!(factory.starts(), 0);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn reports_stopping_then_starting_then_running() {
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    teardown_delay: Some(Duration::from_secs(1)),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+            let (release, hold) = oneshot::channel();
+            factory.behaviour.lock().unwrap().hold_start = Some(hold);
+
+            let rebuilding = tokio::spawn({
+                let slot = slot.clone();
+                async move { slot.rebuild().await }
+            });
+            assert!(settle_tasks(|| factory.teardowns() == 1).await);
+            let during_teardown = slot.state();
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let during_start = slot.state();
+            release.send(()).unwrap();
+            let settled = rebuilding.await.unwrap();
+
+            assert_eq!(
+                (during_teardown, during_start, settled),
+                (
+                    LifecycleState::Stopping,
+                    LifecycleState::Starting,
+                    LifecycleState::Running
+                )
+            );
+        }
+    }
+
+    mod toggle_during_start {
+        use super::*;
+
+        #[tokio::test]
+        async fn coalesces_to_last_wish_without_restart() {
+            let (factory, harness) = toggle_while_starting(true).await;
+
+            assert_eq!(
+                harness.supervisor.state_of(&factory.id),
+                LifecycleState::Running
+            );
+            assert_eq!(factory.starts(), 1);
+            assert_eq!(factory.teardowns(), 0);
+            assert!(!harness.gate.is_disabled(&factory.id));
+        }
+
+        #[tokio::test]
+        async fn disable_tears_fresh_instance_down_once_up() {
+            let (factory, harness) = toggle_while_starting(false).await;
+
+            assert_eq!(
+                harness.supervisor.state_of(&factory.id),
+                LifecycleState::Disabled
+            );
+            assert_eq!(factory.starts(), 1);
+            assert_eq!(factory.teardowns(), 1);
+            assert!(harness.gate.is_disabled(&factory.id));
+            assert!(settle_tasks(|| factory.live_tasks() == 0).await);
+        }
+    }
+
+    mod teardown {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn hung_one_is_abandoned_at_grace_plus_margin() {
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    teardown_hangs: true,
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+            let bound = FAKE_GRACE + TEARDOWN_MARGIN;
+            let began = tokio::time::Instant::now();
+
+            let state = tokio::time::timeout(bound * 2, slot.set_enabled(false))
+                .await
+                .expect("disable must settle once the teardown bound passes")
+                .unwrap();
+
+            assert_eq!(state, LifecycleState::Disabled);
+            assert_eq!(began.elapsed(), bound);
+            assert!(harness.gate.is_disabled(&factory.id));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn finishes_when_within_grace_margin() {
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    teardown_delay: Some(FAKE_GRACE + Duration::from_millis(1)),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+
+            slot.set_enabled(false).await.unwrap();
+
+            assert_eq!(factory.finished_teardowns(), 1);
+        }
+
+        #[rstest]
+        #[case::hung(Behaviour { teardown_hangs: true, ..Behaviour::default() })]
+        #[case::one_tick_past(Behaviour {
+            teardown_delay: Some(FAKE_GRACE + TEARDOWN_MARGIN + Duration::from_millis(1)),
+            ..Behaviour::default()
+        })]
+        #[tokio::test(start_paused = true)]
+        async fn is_aborted_past_grace_plus_margin(#[case] behaviour: Behaviour) {
+            let factory = FakeFactory::new("twitch", behaviour);
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+
+            slot.set_enabled(false).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+
+            assert!(settle_tasks(|| factory.live_teardowns() == 0).await);
+            assert_eq!(factory.finished_teardowns(), 0);
+        }
+    }
+
+    mod start_bound {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn fails_hung_start_with_gate_closed() {
+            let (_never_released, hold) = oneshot::channel();
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    hold_start: Some(hold),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let began = tokio::time::Instant::now();
+
+            let state = harness.slot(&factory).set_enabled(true).await.unwrap();
+
+            assert!(matches!(state, LifecycleState::Failed(_)), "{state:?}");
+            assert_eq!(began.elapsed(), START_BOUND);
+            assert!(harness.gate.is_disabled(&factory.id));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn reports_unreachable_timeout_naming_integration() {
+            let (_never_released, hold) = oneshot::channel();
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    hold_start: Some(hold),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+
+            let state = harness.slot(&factory).set_enabled(true).await.unwrap();
+
+            let LifecycleState::Failed(error) = state else {
+                panic!("expected a failed start, got {state:?}");
+            };
+            assert_eq!(
+                (
+                    error.category(),
+                    error.message().code(),
+                    error.message().arg(INTEGRATION_ARG),
+                    error.message().arg(SECONDS_ARG),
+                ),
+                (
+                    StartFailureCategory::Unreachable,
+                    &START_TIMED_OUT,
+                    Some(&forge_types::MessageArg::Integration(factory.id.clone())),
+                    Some(&forge_types::MessageArg::Int(
+                        i64::try_from(START_BOUND.as_secs()).unwrap()
+                    )),
+                )
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn disable_during_hung_start_applies_after_bound() {
+            let (_never_released, hold) = oneshot::channel();
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    hold_start: Some(hold),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            let enabling = tokio::spawn({
+                let slot = slot.clone();
+                async move { slot.set_enabled(true).await }
+            });
+            assert!(
+                settle_tasks(|| factory.starts() == 1).await,
+                "start never began"
+            );
+
+            let state = slot.set_enabled(false).await.unwrap();
+
+            assert_eq!(state, LifecycleState::Disabled);
+            enabling.await.unwrap().unwrap();
+        }
+    }
+
+    mod failed_start {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_gate_closed() {
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    fail_once: Some(token_rejected()),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+
+            let failed = harness.slot(&factory).set_enabled(true).await.unwrap();
+
+            assert_eq!(failed, LifecycleState::Failed(token_rejected()));
+            assert!(harness.gate.is_disabled(&factory.id));
+        }
+
+        #[tokio::test]
+        async fn is_retried_by_later_enable() {
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    fail_once: Some(token_rejected()),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+
+            let retried = slot.set_enabled(true).await.unwrap();
+
+            assert_eq!(retried, LifecycleState::Running);
+            assert_eq!(factory.starts(), 2);
+            assert!(!harness.gate.is_disabled(&factory.id));
+        }
+    }
+
+    mod activate {
+        use super::*;
+
+        #[tokio::test]
+        async fn rebuilds_running_integration_returning_new_object() {
+            let factory = FakeFactory::new(
+                "discord",
+                Behaviour {
+                    installs_object: true,
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            slot.set_enabled(true).await.unwrap();
+
+            let object = slot.activate().await.unwrap();
+
+            assert_eq!(object.generation, 2);
+            assert_eq!((factory.starts(), factory.teardowns()), (2, 1));
+            assert!(settle_tasks(|| factory.live_tasks() == 1).await);
+        }
+
+        #[tokio::test]
+        async fn errors_when_start_installs_no_object() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let harness = Harness::launch(&factory);
+
+            let result = harness.slot(&factory).activate().await;
+
+            assert!(result.is_err());
+            assert_eq!(
+                harness.supervisor.state_of(&factory.id),
+                LifecycleState::Running
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_start_failure_reason() {
+            let factory = FakeFactory::new(
+                "discord",
+                Behaviour {
+                    fail_once: Some(token_rejected()),
+                    installs_object: true,
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+
+            let result = harness.slot(&factory).activate().await;
+
+            assert_eq!(result, Err(token_rejected()));
+        }
+    }
+
+    mod shutdown {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_stored_enabled_choice() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let harness = Harness::launch(&factory);
+            harness.slot(&factory).set_enabled(true).await.unwrap();
+
+            harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
+
+            assert_eq!(
+                stored_value(&harness.settings, &factory.id).as_deref(),
+                Some("true")
+            );
+        }
+
+        #[tokio::test]
+        async fn second_call_runs_no_teardown() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let harness = Harness::launch(&factory);
+            harness.slot(&factory).set_enabled(true).await.unwrap();
+
+            harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
+            harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
+
+            assert_eq!(factory.teardowns(), 1);
+        }
+
+        #[test]
+        fn returns_at_budget_naming_slot_still_stopping() {
+            let hung = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    teardown_hangs: true,
+                    ..Behaviour::default()
+                },
+            );
+            let clean = FakeFactory::new("kick", Behaviour::default());
+            let runtime = paused_runtime();
+
+            let (_, lines) = forge_test_support::log_capture::capture(tracing::Level::WARN, || {
+                runtime.block_on(async {
+                    let harness = launch_all(&[&hung, &clean]);
+                    harness.slot(&hung).set_enabled(true).await.unwrap();
+                    harness.slot(&clean).set_enabled(true).await.unwrap();
+                    let began = tokio::time::Instant::now();
+
+                    harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
+
+                    assert_eq!(began.elapsed(), SHUTDOWN_BUDGET);
+                    assert_eq!(
+                        harness.supervisor.state_of(&hung.id),
+                        LifecycleState::Stopping
+                    );
+                });
+            });
+
+            let overruns = overrun_lines(&lines);
+            assert!(
+                matches!(
+                    overruns.as_slice(),
+                    [unfinished] if unfinished.contains("twitch") && !unfinished.contains("kick")
+                ),
+                "got {overruns:?}"
+            );
+        }
+
+        #[test]
+        fn logs_no_overrun_within_budget() {
+            let factory = FakeFactory::new("twitch", Behaviour::default());
+            let runtime = paused_runtime();
+
+            let (_, lines) = forge_test_support::log_capture::capture(tracing::Level::WARN, || {
+                runtime.block_on(async {
+                    let harness = Harness::launch(&factory);
+                    harness.slot(&factory).set_enabled(true).await.unwrap();
+
+                    harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
+                });
+            });
+
+            assert!(overrun_lines(&lines).is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn outliving_teardown_settles_at_own_bound() {
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    teardown_hangs: true,
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            harness.slot(&factory).set_enabled(true).await.unwrap();
+            let mut states = harness.supervisor.watch();
+            harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
+
+            tokio::time::timeout(FAKE_GRACE * 4, async {
+                while states.current().get(&factory.id) != Some(&LifecycleState::Disabled) {
+                    states.changed().await;
+                }
+            })
+            .await
+            .expect("the teardown bound must settle the slot after shutdown gave up waiting");
+
+            assert_eq!(factory.live_teardowns(), 0);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn tears_down_in_flight_start_once_up() {
+            let (release, hold) = oneshot::channel();
+            let factory = FakeFactory::new(
+                "twitch",
+                Behaviour {
+                    hold_start: Some(hold),
+                    ..Behaviour::default()
+                },
+            );
+            let harness = Harness::launch(&factory);
+            let slot = harness.slot(&factory);
+            let enabling = tokio::spawn(async move { slot.set_enabled(true).await });
+            assert!(
+                settle_tasks(|| factory.starts() == 1).await,
+                "start never began"
+            );
+            let mut states = harness.supervisor.watch();
+
+            harness.supervisor.shutdown(SHUTDOWN_BUDGET).await;
+            release.send(()).unwrap();
+            enabling.await.unwrap().unwrap();
+
+            while states.current().get(&factory.id) != Some(&LifecycleState::Disabled) {
+                states.changed().await;
+            }
+            assert_eq!(factory.teardowns(), 1);
+        }
+
+        #[tokio::test]
+        async fn retires_every_running_slot() {
+            let (first, second) = (installing("twitch"), installing("kick"));
+            let harness = launch_all(&[&first, &second]);
+            for factory in [&first, &second] {
+                harness.slot(factory).set_enabled(true).await.unwrap();
+            }
+
+            harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
+
+            for factory in [&first, &second] {
+                assert_eq!(
+                    harness.supervisor.state_of(&factory.id),
+                    LifecycleState::Disabled
+                );
+                assert_eq!(factory.finished_teardowns(), 1);
+                assert!(harness.gate.is_disabled(&factory.id));
+                assert!(harness.objects.get(&factory.id).is_none());
+            }
+        }
+
+        #[tokio::test]
+        async fn runs_no_teardown_for_stopped_slot() {
+            let (running, idle) = (installing("twitch"), installing("obs"));
+            let harness = launch_all(&[&running, &idle]);
+            harness.slot(&running).set_enabled(true).await.unwrap();
+
+            harness.supervisor.shutdown(AMPLE_SHUTDOWN_BUDGET).await;
+
+            assert_eq!(idle.teardowns(), 0);
+        }
     }
 }

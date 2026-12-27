@@ -108,6 +108,8 @@ impl ConnectionLossGate {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -134,25 +136,18 @@ mod tests {
         gate
     }
 
-    #[test]
-    fn unexpected_loss_cues_exactly_when_the_grace_period_ends() {
-        for (wait, cues) in [
-            (CONNECTION_LOSS_GRACE - Duration::from_millis(1), false),
-            (CONNECTION_LOSS_GRACE, true),
-        ] {
-            let t0 = Instant::now();
-            let mut gate = connected_gate(&[TWITCH], t0);
-            gate.disconnected(TWITCH, false, t0);
-            assert_eq!(
-                flush(&mut gate, t0 + wait) == cue(&[TWITCH]),
-                cues,
-                "wait {wait:?}"
-            );
-        }
+    #[rstest]
+    #[case::just_before_grace_end(CONNECTION_LOSS_GRACE - Duration::from_millis(1), false)]
+    #[case::at_grace_end(CONNECTION_LOSS_GRACE, true)]
+    fn unexpected_loss_cues_only_at_grace_end(#[case] wait: Duration, #[case] cues: bool) {
+        let t0 = Instant::now();
+        let mut gate = connected_gate(&[TWITCH], t0);
+        gate.disconnected(TWITCH, false, t0);
+        assert_eq!(flush(&mut gate, t0 + wait) == cue(&[TWITCH]), cues);
     }
 
     #[test]
-    fn deadline_tracks_the_end_of_the_grace_period() {
+    fn deadline_is_grace_end_after_drop() {
         let t0 = Instant::now();
         let mut gate = connected_gate(&[TWITCH], t0);
         gate.disconnected(TWITCH, false, t0 + SECOND);
@@ -160,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_within_grace_cancels_the_cue() {
+    fn recovery_within_grace_cancels_cue() {
         let t0 = Instant::now();
         let mut gate = connected_gate(&[TWITCH], t0);
         gate.disconnected(TWITCH, false, t0);
@@ -178,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn expected_drop_during_grace_cancels_the_pending_cue() {
+    fn expected_drop_during_grace_cancels_pending_cue() {
         let t0 = Instant::now();
         let mut gate = connected_gate(&[TWITCH], t0);
         gate.disconnected(TWITCH, false, t0);
@@ -187,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn drop_of_a_never_connected_link_is_ignored() {
+    fn drop_of_never_connected_link_arms_no_deadline() {
         let t0 = Instant::now();
         let mut gate = ConnectionLossGate::default();
         gate.disconnected(TWITCH, false, t0);
@@ -195,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_down_states_measure_grace_from_the_first_drop() {
+    fn repeated_down_states_measure_grace_from_first_drop() {
         let t0 = Instant::now();
         let mut gate = connected_gate(&[TWITCH], t0);
         gate.disconnected(TWITCH, false, t0);
@@ -203,27 +198,23 @@ mod tests {
         assert_eq!(flush(&mut gate, t0 + CONNECTION_LOSS_GRACE), cue(&[TWITCH]));
     }
 
-    #[test]
-    fn link_rearms_only_after_staying_connected_for_the_stability_window() {
-        for (stable_for, cues_again) in [
-            (CONNECTION_STABLE_REARM - SECOND, false),
-            (CONNECTION_STABLE_REARM, true),
-        ] {
-            let t0 = Instant::now();
-            let mut gate = connected_gate(&[TWITCH], t0);
-            gate.disconnected(TWITCH, false, t0);
-            flush(&mut gate, t0 + CONNECTION_LOSS_GRACE);
-            let back = t0 + CONNECTION_LOSS_GRACE + SECOND;
-            gate.connected(TWITCH.to_owned(), back);
-            let second_drop = back + stable_for;
-            gate.disconnected(TWITCH, false, second_drop);
-            let second = flush(&mut gate, second_drop + CONNECTION_LOSS_GRACE);
-            assert_eq!(
-                second == cue(&[TWITCH]),
-                cues_again,
-                "stable for {stable_for:?}"
-            );
-        }
+    #[rstest]
+    #[case::one_second_short(CONNECTION_STABLE_REARM - SECOND, false)]
+    #[case::full_window(CONNECTION_STABLE_REARM, true)]
+    fn link_rearms_only_after_stability_window(
+        #[case] stable_for: Duration,
+        #[case] cues_again: bool,
+    ) {
+        let t0 = Instant::now();
+        let mut gate = connected_gate(&[TWITCH], t0);
+        gate.disconnected(TWITCH, false, t0);
+        flush(&mut gate, t0 + CONNECTION_LOSS_GRACE);
+        let back = t0 + CONNECTION_LOSS_GRACE + SECOND;
+        gate.connected(TWITCH.to_owned(), back);
+        let second_drop = back + stable_for;
+        gate.disconnected(TWITCH, false, second_drop);
+        let second = flush(&mut gate, second_drop + CONNECTION_LOSS_GRACE);
+        assert_eq!(second == cue(&[TWITCH]), cues_again);
     }
 
     #[test]
@@ -254,21 +245,17 @@ mod tests {
         );
     }
 
-    #[test]
-    fn cues_are_spaced_by_the_minimum_cue_spacing() {
-        for (gap, cues) in [(MIN_CUE_SPACING - SECOND, false), (MIN_CUE_SPACING, true)] {
-            let t0 = Instant::now();
-            let mut gate = connected_gate(&[TWITCH, KICK], t0);
-            gate.disconnected(TWITCH, false, t0);
-            let first_cue = t0 + CONNECTION_LOSS_GRACE;
-            flush(&mut gate, first_cue);
-            gate.disconnected(KICK, false, first_cue + gap - CONNECTION_LOSS_GRACE);
-            assert_eq!(
-                flush(&mut gate, first_cue + gap) == cue(&[KICK]),
-                cues,
-                "gap {gap:?}"
-            );
-        }
+    #[rstest]
+    #[case::one_second_short(MIN_CUE_SPACING - SECOND, false)]
+    #[case::at_spacing(MIN_CUE_SPACING, true)]
+    fn second_cue_waits_for_minimum_spacing(#[case] gap: Duration, #[case] cues: bool) {
+        let t0 = Instant::now();
+        let mut gate = connected_gate(&[TWITCH, KICK], t0);
+        gate.disconnected(TWITCH, false, t0);
+        let first_cue = t0 + CONNECTION_LOSS_GRACE;
+        flush(&mut gate, first_cue);
+        gate.disconnected(KICK, false, first_cue + gap - CONNECTION_LOSS_GRACE);
+        assert_eq!(flush(&mut gate, first_cue + gap) == cue(&[KICK]), cues);
     }
 
     #[test]
@@ -282,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn discarded_loss_leaves_the_link_armed_for_the_next_loss() {
+    fn discarded_loss_leaves_link_armed() {
         let t0 = Instant::now();
         let mut gate = connected_gate(&[TWITCH], t0);
         gate.disconnected(TWITCH, false, t0);
@@ -297,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn discarded_loss_does_not_start_the_cue_spacing() {
+    fn discarded_loss_does_not_start_cue_spacing() {
         let t0 = Instant::now();
         let mut gate = connected_gate(&[TWITCH, KICK], t0);
         gate.disconnected(TWITCH, false, t0);

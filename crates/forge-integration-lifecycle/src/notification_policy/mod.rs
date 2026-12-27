@@ -198,6 +198,7 @@ mod tests {
     use super::connection_loss::{CONNECTION_LOSS_GRACE, MIN_CUE_SPACING};
     use super::*;
     use forge_bus::NullEventLogRepo;
+    use rstest::rstest;
 
     const TWITCH: &str = "twitch";
     const RUNTIME_IDLE_TICK: Duration = Duration::from_millis(1);
@@ -287,145 +288,6 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn failed_run_delivers_a_notice_with_name_and_reason() {
-        let mut rig = rig(ALL_ON).await;
-        let action_id = ActionId::new();
-        let intents = rig.publish(failed(action_id)).await;
-        assert_eq!(
-            intents,
-            vec![NotificationIntent::ActionFailed(ActionFailureNotice {
-                action_id,
-                action_name: "Shoutout".to_owned(),
-                reason: Some(forge_types::VerbatimText::new("step 2 failed").into()),
-            })]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn non_notifying_action_done_events_deliver_nothing() {
-        let action_id = ActionId::new();
-        let mut replayed = failed(action_id);
-        replayed.replay = true;
-        let mut bad_id = failed(action_id);
-        bad_id.payload["action_id"] = json!("not-an-id");
-        let mut cancelled = failed(action_id);
-        cancelled.payload["outcome"] = json!("cancelled");
-        for (label, event) in [
-            (
-                "manual test",
-                action_done(action_id, RunOutcome::Failed, true),
-            ),
-            ("replayed", replayed),
-            (
-                "skipped",
-                action_done(action_id, RunOutcome::Skipped, false),
-            ),
-            ("cancelled", cancelled),
-            ("malformed action id", bad_id),
-        ] {
-            let mut rig = rig(ALL_ON).await;
-            assert!(rig.publish(event).await.is_empty(), "{label}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn successful_run_on_the_bus_rearms_the_failure_notice() {
-        let mut rig = rig(ALL_ON).await;
-        let action_id = ActionId::new();
-        rig.publish(failed(action_id)).await;
-        rig.publish(action_done(action_id, RunOutcome::Success, false))
-            .await;
-        assert_eq!(rig.publish(failed(action_id)).await.len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn folded_summary_arrives_when_the_window_closes_without_further_events() {
-        let mut rig = rig(ALL_ON).await;
-        for _ in 0..4 {
-            rig.publish(failed(ActionId::new())).await;
-        }
-        assert!(rig.elapse(ACTION_NOTICE_WINDOW - SECOND).await.is_empty());
-        assert_eq!(
-            rig.elapse(SECOND).await,
-            vec![NotificationIntent::ActionFailuresFolded { count: 1 }]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn connection_loss_cue_fires_once_the_grace_period_elapses() {
-        let mut rig = rig(ALL_ON).await;
-        rig.lose_twitch().await;
-        assert!(rig.elapse(CONNECTION_LOSS_GRACE - SECOND).await.is_empty());
-        assert_eq!(
-            rig.elapse(SECOND).await,
-            vec![NotificationIntent::ConnectionLossCue {
-                platform_ids: vec![TWITCH.to_owned()],
-            }]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn expected_reconnect_on_the_bus_delivers_no_cue() {
-        let mut rig = rig(ALL_ON).await;
-        rig.publish(link(
-            ConnectionState::Connected,
-            ConnectionTransition::Unexpected,
-        ))
-        .await;
-        rig.publish(link(
-            ConnectionState::Reconnecting,
-            ConnectionTransition::Expected,
-        ))
-        .await;
-        assert!(rig.elapse(2 * CONNECTION_LOSS_GRACE).await.is_empty());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn replayed_connection_loss_delivers_no_cue() {
-        let mut rig = rig(ALL_ON).await;
-        rig.publish(link(
-            ConnectionState::Connected,
-            ConnectionTransition::Unexpected,
-        ))
-        .await;
-        let mut replayed = link(
-            ConnectionState::Disconnected,
-            ConnectionTransition::Unexpected,
-        );
-        replayed.replay = true;
-        rig.publish(replayed).await;
-        assert!(rig.elapse(2 * CONNECTION_LOSS_GRACE).await.is_empty());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn disabled_preferences_deliver_no_intents() {
-        let mut rig = rig(ALL_OFF).await;
-        rig.publish(failed(ActionId::new())).await;
-        rig.lose_twitch().await;
-        assert!(rig.elapse(2 * CONNECTION_LOSS_GRACE).await.is_empty());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn enabling_failure_notices_applies_to_the_next_failure() {
-        let mut rig = rig(ALL_OFF).await;
-        let action_id = ActionId::new();
-        assert!(rig.publish(failed(action_id)).await.is_empty());
-        rig.policy.set_preferences(ALL_ON);
-        assert_eq!(rig.publish(failed(action_id)).await.len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn disabling_the_cue_during_grace_suppresses_the_pending_cue() {
-        let mut rig = rig(ALL_ON).await;
-        rig.lose_twitch().await;
-        rig.policy.set_preferences(NotificationPreferences {
-            connection_loss_cue: false,
-            ..ALL_ON
-        });
-        assert!(rig.elapse(CONNECTION_LOSS_GRACE).await.is_empty());
-    }
-
     const KICK: &str = "kick";
     const YOUTUBE: &str = "youtube";
     const MILLI: Duration = Duration::from_millis(1);
@@ -475,70 +337,258 @@ mod tests {
         .saturating_sub(RUNTIME_IDLE_TICK.saturating_mul(RIG_IDLE_TICKS_BEFORE_THE_CHECK))
         .saturating_sub(MILLI);
 
-    #[tokio::test(start_paused = true)]
-    async fn loss_held_by_cue_spacing_cues_exactly_when_spacing_ends() {
-        let mut rig = rig_after_twitch_cue(&[KICK]).await;
-        rig.elapse(HELD_DROP_AFTER_CUE).await;
-        drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
-        assert!(rig.elapse(LAST_QUIET_MOMENT).await.is_empty());
-        assert_eq!(rig.elapse(MILLI).await, loss_cue(&[KICK]));
+    fn manual_test_failure(action_id: ActionId) -> Event {
+        action_done(action_id, RunOutcome::Failed, true)
+    }
+
+    fn replayed_failure(action_id: ActionId) -> Event {
+        let mut event = failed(action_id);
+        event.replay = true;
+        event
+    }
+
+    fn skipped_run(action_id: ActionId) -> Event {
+        action_done(action_id, RunOutcome::Skipped, false)
+    }
+
+    fn cancelled_run(action_id: ActionId) -> Event {
+        let mut event = failed(action_id);
+        event.payload["outcome"] = json!("cancelled");
+        event
+    }
+
+    fn malformed_action_id(action_id: ActionId) -> Event {
+        let mut event = failed(action_id);
+        event.payload["action_id"] = json!("not-an-id");
+        event
+    }
+
+    mod action_failure {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn failed_run_delivers_named_notice_with_reason() {
+            let mut rig = rig(ALL_ON).await;
+            let action_id = ActionId::new();
+            let intents = rig.publish(failed(action_id)).await;
+            assert_eq!(
+                intents,
+                vec![NotificationIntent::ActionFailed(ActionFailureNotice {
+                    action_id,
+                    action_name: "Shoutout".to_owned(),
+                    reason: Some(forge_types::VerbatimText::new("step 2 failed").into()),
+                })]
+            );
+        }
+
+        #[rstest]
+        #[case::manual_test(manual_test_failure)]
+        #[case::replayed(replayed_failure)]
+        #[case::skipped(skipped_run)]
+        #[case::cancelled(cancelled_run)]
+        #[case::malformed_action_id(malformed_action_id)]
+        #[tokio::test(start_paused = true)]
+        async fn delivers_nothing_for_non_notifying_run(#[case] event: fn(ActionId) -> Event) {
+            let mut rig = rig(ALL_ON).await;
+            assert!(rig.publish(event(ActionId::new())).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn success_event_rearms_notice() {
+            let mut rig = rig(ALL_ON).await;
+            let action_id = ActionId::new();
+            rig.publish(failed(action_id)).await;
+            rig.publish(action_done(action_id, RunOutcome::Success, false))
+                .await;
+            assert_eq!(rig.publish(failed(action_id)).await.len(), 1);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn folded_summary_is_quiet_before_window_closes() {
+            let mut rig = rig(ALL_ON).await;
+            for _ in 0..4 {
+                rig.publish(failed(ActionId::new())).await;
+            }
+            assert!(rig.elapse(ACTION_NOTICE_WINDOW - SECOND).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn folded_summary_arrives_when_window_closes() {
+            let mut rig = rig(ALL_ON).await;
+            for _ in 0..4 {
+                rig.publish(failed(ActionId::new())).await;
+            }
+            assert_eq!(
+                rig.elapse(ACTION_NOTICE_WINDOW).await,
+                vec![NotificationIntent::ActionFailuresFolded { count: 1 }]
+            );
+        }
+    }
+
+    mod connection_loss {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn no_cue_before_grace_elapses() {
+            let mut rig = rig(ALL_ON).await;
+            rig.lose_twitch().await;
+            assert!(rig.elapse(CONNECTION_LOSS_GRACE - SECOND).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn cue_fires_when_grace_elapses() {
+            let mut rig = rig(ALL_ON).await;
+            rig.lose_twitch().await;
+            assert_eq!(rig.elapse(CONNECTION_LOSS_GRACE).await, loss_cue(&[TWITCH]));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn no_cue_when_reconnect_is_expected() {
+            let mut rig = rig(ALL_ON).await;
+            rig.publish(link(
+                ConnectionState::Connected,
+                ConnectionTransition::Unexpected,
+            ))
+            .await;
+            rig.publish(link(
+                ConnectionState::Reconnecting,
+                ConnectionTransition::Expected,
+            ))
+            .await;
+            assert!(rig.elapse(2 * CONNECTION_LOSS_GRACE).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn no_cue_when_loss_is_replayed() {
+            let mut rig = rig(ALL_ON).await;
+            rig.publish(link(
+                ConnectionState::Connected,
+                ConnectionTransition::Unexpected,
+            ))
+            .await;
+            let mut replayed = link(
+                ConnectionState::Disconnected,
+                ConnectionTransition::Unexpected,
+            );
+            replayed.replay = true;
+            rig.publish(replayed).await;
+            assert!(rig.elapse(2 * CONNECTION_LOSS_GRACE).await.is_empty());
+        }
+    }
+
+    mod preferences {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn off_delivers_no_failure_notice() {
+            let mut rig = rig(ALL_OFF).await;
+            assert!(rig.publish(failed(ActionId::new())).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn off_delivers_no_loss_cue() {
+            let mut rig = rig(ALL_OFF).await;
+            rig.lose_twitch().await;
+            assert!(rig.elapse(2 * CONNECTION_LOSS_GRACE).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn enabling_failure_notice_applies_to_next_failure() {
+            let mut rig = rig(ALL_OFF).await;
+            let action_id = ActionId::new();
+            rig.publish(failed(action_id)).await;
+            rig.policy.set_preferences(ALL_ON);
+            assert_eq!(rig.publish(failed(action_id)).await.len(), 1);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn disabling_cue_during_grace_suppresses_pending_cue() {
+            let mut rig = rig(ALL_ON).await;
+            rig.lose_twitch().await;
+            rig.policy.set_preferences(NotificationPreferences {
+                connection_loss_cue: false,
+                ..ALL_ON
+            });
+            assert!(rig.elapse(CONNECTION_LOSS_GRACE).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn reenabled_cue_sounds_for_first_loss_after_discarded_one() {
+            let cue_off = NotificationPreferences {
+                connection_loss_cue: false,
+                ..ALL_ON
+            };
+            let mut rig = rig(cue_off).await;
+            rig.lose_twitch().await;
+            rig.elapse(CONNECTION_LOSS_GRACE).await;
+            rig.policy.set_preferences(ALL_ON);
+            rig.lose_twitch().await;
+            assert_eq!(rig.elapse(CONNECTION_LOSS_GRACE).await, loss_cue(&[TWITCH]));
+        }
+    }
+
+    mod cue_spacing {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn held_loss_is_quiet_until_spacing_ends() {
+            let mut rig = rig_after_twitch_cue(&[KICK]).await;
+            rig.elapse(HELD_DROP_AFTER_CUE).await;
+            drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
+            assert!(rig.elapse(LAST_QUIET_MOMENT).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn held_loss_cues_when_spacing_ends() {
+            let mut rig = rig_after_twitch_cue(&[KICK]).await;
+            rig.elapse(HELD_DROP_AFTER_CUE).await;
+            drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
+            rig.elapse(LAST_QUIET_MOMENT).await;
+            assert_eq!(rig.elapse(MILLI).await, loss_cue(&[KICK]));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn held_loss_recovered_before_spacing_end_never_cues() {
+            let mut rig = rig_after_twitch_cue(&[KICK]).await;
+            rig.elapse(HELD_DROP_AFTER_CUE).await;
+            drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
+            rig.elapse(LAST_QUIET_MOMENT).await;
+            rig.publish(link_of(
+                KICK,
+                ConnectionState::Connected,
+                ConnectionTransition::Unexpected,
+            ))
+            .await;
+            assert!(rig.elapse(MIN_CUE_SPACING).await.is_empty());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn held_losses_fold_into_one_sorted_cue() {
+            let mut rig = rig_after_twitch_cue(&[YOUTUBE, KICK]).await;
+            rig.elapse(HELD_DROP_AFTER_CUE).await;
+            drop_link(&mut rig, YOUTUBE, ConnectionTransition::Unexpected).await;
+            rig.elapse(SECOND).await;
+            drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
+            assert_eq!(
+                rig.elapse(UNTIL_SPACING_ENDS - SECOND).await,
+                loss_cue(&[KICK, YOUTUBE])
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn expected_drop_while_held_is_excluded() {
+            let mut rig = rig_after_twitch_cue(&[KICK]).await;
+            rig.elapse(HELD_DROP_AFTER_CUE).await;
+            drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
+            rig.elapse(UNTIL_SPACING_ENDS - SECOND).await;
+            drop_link(&mut rig, KICK, ConnectionTransition::Expected).await;
+            assert!(rig.elapse(MIN_CUE_SPACING).await.is_empty());
+        }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn held_loss_that_recovers_before_spacing_ends_never_cues() {
-        let mut rig = rig_after_twitch_cue(&[KICK]).await;
-        rig.elapse(HELD_DROP_AFTER_CUE).await;
-        drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
-        rig.elapse(LAST_QUIET_MOMENT).await;
-        rig.publish(link_of(
-            KICK,
-            ConnectionState::Connected,
-            ConnectionTransition::Unexpected,
-        ))
-        .await;
-        assert!(rig.elapse(MIN_CUE_SPACING).await.is_empty());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn held_losses_fold_into_one_sorted_cue_when_spacing_ends() {
-        let mut rig = rig_after_twitch_cue(&[YOUTUBE, KICK]).await;
-        rig.elapse(HELD_DROP_AFTER_CUE).await;
-        drop_link(&mut rig, YOUTUBE, ConnectionTransition::Unexpected).await;
-        rig.elapse(SECOND).await;
-        drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
-        assert_eq!(
-            rig.elapse(UNTIL_SPACING_ENDS - SECOND).await,
-            loss_cue(&[KICK, YOUTUBE])
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn expected_drop_while_held_is_excluded_from_the_cue() {
-        let mut rig = rig_after_twitch_cue(&[KICK]).await;
-        rig.elapse(HELD_DROP_AFTER_CUE).await;
-        drop_link(&mut rig, KICK, ConnectionTransition::Unexpected).await;
-        rig.elapse(UNTIL_SPACING_ENDS - SECOND).await;
-        drop_link(&mut rig, KICK, ConnectionTransition::Expected).await;
-        assert!(rig.elapse(MIN_CUE_SPACING).await.is_empty());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn intents_have_a_single_consumer() {
+    async fn take_intents_returns_none_on_second_call() {
         let rig = rig(ALL_ON).await;
         assert!(rig.policy.take_intents().is_none());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn reenabled_cue_sounds_for_the_first_loss_after_a_discarded_one() {
-        let cue_off = NotificationPreferences {
-            connection_loss_cue: false,
-            ..ALL_ON
-        };
-        let mut rig = rig(cue_off).await;
-        rig.lose_twitch().await;
-        assert!(rig.elapse(CONNECTION_LOSS_GRACE).await.is_empty());
-        rig.policy.set_preferences(ALL_ON);
-        rig.lose_twitch().await;
-        assert_eq!(rig.elapse(CONNECTION_LOSS_GRACE).await, loss_cue(&[TWITCH]));
     }
 }

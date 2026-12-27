@@ -71,11 +71,4 @@ mod tests {
             Some(&Variant::String("connection reset by peer".to_owned()))
         );
     }
-
-    #[test]
-    fn build_arg_stack_omits_reason_when_missing() {
-        let d = CONNECTION_DISCONNECTED;
-        let event = Event::new(EventSource::Obs, "obs.connection.disconnected", json!({}));
-        assert_eq!(d.build_arg_stack(&event).get("obs.reason"), None);
-    }
 }

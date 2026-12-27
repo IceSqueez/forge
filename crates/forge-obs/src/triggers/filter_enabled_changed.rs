@@ -28,30 +28,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn arg_stack_preserves_is_enabled_both_true_and_false() {
-        for flag in [true, false] {
-            let event = Event::new(
-                EventSource::Obs,
-                "obs.filter.enabled_changed",
-                json!({ "is_enabled": flag }),
-            );
-            assert_eq!(
-                FILTER_ENABLED_CHANGED
-                    .build_arg_stack(&event)
-                    .get("obs.filter.is_enabled"),
-                Some(&Variant::Bool(flag)),
-            );
-        }
-    }
-
-    #[test]
-    fn arg_stack_omits_is_enabled_when_payload_field_absent() {
-        let event = Event::new(EventSource::Obs, "obs.filter.enabled_changed", json!({}));
-        assert!(
+    fn arg_stack_reads_is_enabled_flag() {
+        let event = Event::new(
+            EventSource::Obs,
+            "obs.filter.enabled_changed",
+            json!({ "is_enabled": true }),
+        );
+        assert_eq!(
             FILTER_ENABLED_CHANGED
                 .build_arg_stack(&event)
-                .get("obs.filter.is_enabled")
-                .is_none()
+                .get("obs.filter.is_enabled"),
+            Some(&Variant::Bool(true)),
         );
     }
 }

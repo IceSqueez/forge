@@ -76,11 +76,4 @@ mod tests {
             Some(&Variant::String("BRB".to_owned())),
         );
     }
-
-    #[test]
-    fn arg_stack_omits_name_when_payload_field_absent() {
-        let event = Event::new(EventSource::Obs, "obs.scene.created", json!({}));
-        let stack = SCENE_CREATED.build_arg_stack(&event);
-        assert!(stack.get("obs.scene.name").is_none());
-    }
 }

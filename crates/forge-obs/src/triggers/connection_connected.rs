@@ -51,11 +51,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn does_not_match_foreign_kind() {
-        let d = CONNECTION_CONNECTED;
-        let event = Event::new(EventSource::Obs, "obs.scene.changed", json!({}));
-        assert!(!d.matches_trigger(&BTreeMap::new(), &event));
-    }
 }

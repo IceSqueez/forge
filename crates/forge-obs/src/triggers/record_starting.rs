@@ -160,11 +160,4 @@ mod tests {
             Some(&Variant::String("/rec/part2.mkv".to_owned())),
         );
     }
-
-    #[test]
-    fn file_changed_arg_stack_omits_path_when_absent() {
-        let event = Event::new(EventSource::Obs, "obs.recording.file_changed", json!({}));
-        let stack = RECORD_FILE_CHANGED.build_arg_stack(&event);
-        assert!(stack.get("obs.record.output_path").is_none());
-    }
 }

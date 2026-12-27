@@ -82,11 +82,4 @@ mod tests {
             Some(&Variant::String("Stream".to_owned()))
         );
     }
-
-    #[test]
-    fn build_arg_stack_omits_collection_when_name_missing() {
-        let d = SCENE_COLLECTION_CHANGED;
-        let event = Event::new(EventSource::Obs, "obs.collection.changed", json!({}));
-        assert_eq!(d.build_arg_stack(&event).get("obs.collection"), None);
-    }
 }

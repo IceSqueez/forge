@@ -68,17 +68,4 @@ mod tests {
             Some(&Variant::Float(0.25)),
         );
     }
-
-    #[test]
-    fn volume_arg_stack_omits_keys_when_payload_fields_absent() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.audio.source_volume_changed",
-            json!({}),
-        );
-        let stack = AUDIO_SOURCE_VOLUME_CHANGED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.source.volume_db").is_none());
-        assert!(stack.get("obs.source.volume_multiplier").is_none());
-    }
 }

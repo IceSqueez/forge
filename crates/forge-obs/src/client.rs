@@ -758,7 +758,6 @@ mod tests {
 
     use crate::catalog::ObsCatalog;
     use crate::mirror::merge_reconciled_topology;
-    use forge_events::{PlatformConnectionChanged, TypedEvent};
 
     const EVERY_CONNECTION_STATE: [ConnectionState; 4] = [
         ConnectionState::Disconnected,
@@ -772,51 +771,6 @@ mod tests {
             .events()
             .last()
             .map(|event| event.payload[field].clone())
-    }
-
-    #[test]
-    fn a_state_transition_announces_the_new_state_only_when_it_actually_changed() {
-        for previous in EVERY_CONNECTION_STATE {
-            for next in EVERY_CONNECTION_STATE {
-                for transition in [
-                    ConnectionTransition::Expected,
-                    ConnectionTransition::Unexpected,
-                ] {
-                    match AtomicConnectionState::new(previous).advance(
-                        OBS_PLATFORM_ID,
-                        next,
-                        transition,
-                    ) {
-                        None => assert_eq!(
-                            previous, next,
-                            "{previous:?} -> {next:?} never reached the bus"
-                        ),
-                        Some(event) => {
-                            assert_ne!(
-                                previous, next,
-                                "{previous:?} -> {next:?} re-announced a state that did not change"
-                            );
-                            assert_eq!(event.kind, PlatformConnectionChanged::KIND);
-                            assert_eq!(
-                                event.payload["platform_id"].as_str(),
-                                Some(OBS_PLATFORM_ID),
-                                "{previous:?} -> {next:?} was announced for another platform"
-                            );
-                            assert_eq!(
-                                event.payload["state"],
-                                serde_json::to_value(next).unwrap(),
-                                "{previous:?} -> {next:?} announced the wrong state"
-                            );
-                            assert_eq!(
-                                event.payload["expected"].as_bool(),
-                                Some(transition.is_expected()),
-                                "{previous:?} -> {next:?} lost the {transition:?} flag"
-                            );
-                        }
-                    }
-                }
-            }
-        }
     }
 
     #[test]

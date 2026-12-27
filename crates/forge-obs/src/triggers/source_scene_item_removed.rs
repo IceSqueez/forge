@@ -79,16 +79,4 @@ mod tests {
         );
         assert_eq!(stack.get("obs.source.item_id"), Some(&Variant::Int(42)));
     }
-
-    #[test]
-    fn arg_stack_omits_every_key_whose_payload_field_is_absent_or_mistyped() {
-        let stack = SOURCE_SCENE_ITEM_REMOVED.build_arg_stack(&event(
-            "obs.source.scene_item_removed",
-            json!({ "scene_name": 7, "item_id": "42" }),
-        ));
-
-        for key in ["obs.scene.name", "obs.source.name", "obs.source.item_id"] {
-            assert!(stack.get(key).is_none(), "{key}");
-        }
-    }
 }

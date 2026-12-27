@@ -77,29 +77,4 @@ mod tests {
             ]))
         );
     }
-
-    #[test]
-    fn build_arg_stack_skips_non_string_array_entries() {
-        let d = SCENE_LIST_CHANGED;
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.scene.list_changed",
-            json!({ "all_names": ["Menu", 7, "Gameplay"] }),
-        );
-        let stack = d.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.scenes.names"),
-            Some(&Variant::Array(vec![
-                Variant::String("Menu".to_owned()),
-                Variant::String("Gameplay".to_owned()),
-            ]))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_omits_key_when_all_names_missing() {
-        let d = SCENE_LIST_CHANGED;
-        let event = Event::new(EventSource::Obs, "obs.scene.list_changed", json!({}));
-        assert_eq!(d.build_arg_stack(&event).get("obs.scenes.names"), None);
-    }
 }

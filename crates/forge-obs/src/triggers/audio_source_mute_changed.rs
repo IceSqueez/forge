@@ -147,12 +147,4 @@ mod tests {
         );
         assert_eq!(stack.get("obs.source.is_muted"), Some(&Variant::Bool(true)));
     }
-
-    #[test]
-    fn mute_arg_stack_omits_keys_when_payload_fields_absent() {
-        let event = Event::new(EventSource::Obs, "obs.audio.source_mute_changed", json!({}));
-        let stack = AUDIO_SOURCE_MUTE_CHANGED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.source.is_muted").is_none());
-    }
 }

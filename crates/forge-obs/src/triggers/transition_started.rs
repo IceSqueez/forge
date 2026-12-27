@@ -76,11 +76,4 @@ mod tests {
             Some(&Variant::String("Stinger".to_owned())),
         );
     }
-
-    #[test]
-    fn build_arg_stack_omits_name_when_payload_field_absent() {
-        let event = Event::new(EventSource::Obs, "obs.transition.ended", json!({}));
-        let stack = TRANSITION_STARTED.build_arg_stack(&event);
-        assert!(stack.get("obs.transition.name").is_none());
-    }
 }

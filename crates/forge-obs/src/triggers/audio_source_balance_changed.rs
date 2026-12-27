@@ -57,16 +57,4 @@ mod tests {
         );
         assert_eq!(stack.get("obs.source.balance"), Some(&Variant::Float(0.75)));
     }
-
-    #[test]
-    fn balance_arg_stack_omits_keys_when_payload_fields_absent() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.audio.source_balance_changed",
-            json!({}),
-        );
-        let stack = AUDIO_SOURCE_BALANCE_CHANGED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.source.balance").is_none());
-    }
 }

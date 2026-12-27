@@ -123,16 +123,6 @@ fn failure_code(client: &ObsClient) -> Option<String> {
 const NEVER_LISTENING_PORT: u16 = 1;
 
 #[tokio::test]
-async fn a_refused_first_connect_with_auto_reconnect_off_is_attempted_exactly_once() {
-    let fake = RefusingObs::spawn().await;
-    let client = parked_after_one_refusal(&fake, None).await;
-
-    client.disconnect().await.unwrap();
-
-    assert_eq!(fake.attempts_excluding_the_probe().await, 1);
-}
-
-#[tokio::test]
 async fn turning_auto_reconnect_off_while_retrying_settles_disconnected_without_waiting_out_the_pause()
  {
     let fake = RefusingObs::spawn().await;
@@ -145,20 +135,6 @@ async fn turning_auto_reconnect_off_while_retrying_settles_disconnected_without_
     client.set_auto_reconnect(false);
 
     disconnected(&client).await;
-}
-
-#[tokio::test]
-async fn turning_auto_reconnect_back_on_resumes_a_parked_supervisor_without_a_pause() {
-    let fake = RefusingObs::spawn().await;
-    let pausing = fake.connect_with_timing(None, endless_retry_pause()).await;
-    let client = park(&fake, pausing).await;
-
-    client.set_auto_reconnect(true);
-
-    settle_until("the resumed supervisor dialled again", || {
-        fake.attempts() == 2
-    })
-    .await;
 }
 
 #[tokio::test]

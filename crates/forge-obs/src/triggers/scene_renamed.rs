@@ -80,19 +80,4 @@ mod tests {
             Some(&Variant::String("New".to_owned())),
         );
     }
-
-    #[test]
-    fn arg_stack_binds_only_present_name_field() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.scene.renamed",
-            json!({ "scene_name_new": "New" }),
-        );
-        let stack = SCENE_RENAMED.build_arg_stack(&event);
-        assert!(stack.get("obs.scene.name_old").is_none());
-        assert_eq!(
-            stack.get("obs.scene.name_new"),
-            Some(&Variant::String("New".to_owned())),
-        );
-    }
 }

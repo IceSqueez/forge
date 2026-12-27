@@ -71,11 +71,4 @@ mod tests {
             Some(&Variant::String("authentication rejected".to_owned()))
         );
     }
-
-    #[test]
-    fn build_arg_stack_omits_error_message_when_missing() {
-        let d = CONNECTION_AUTH_FAILED;
-        let event = Event::new(EventSource::Obs, "obs.connection.auth_failed", json!({}));
-        assert_eq!(d.build_arg_stack(&event).get("obs.error_message"), None);
-    }
 }

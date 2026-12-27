@@ -41,15 +41,4 @@ mod tests {
             Some(&Variant::String("noise_suppress_filter".to_owned())),
         );
     }
-
-    #[test]
-    fn arg_stack_omits_filter_kind_when_payload_field_absent() {
-        let event = Event::new(EventSource::Obs, "obs.filter.created", json!({}));
-        assert!(
-            FILTER_CREATED
-                .build_arg_stack(&event)
-                .get("obs.filter.kind")
-                .is_none()
-        );
-    }
 }

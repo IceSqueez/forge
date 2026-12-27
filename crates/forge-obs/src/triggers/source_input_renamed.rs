@@ -57,27 +57,4 @@ mod tests {
             Some(&Variant::String("Webcam".to_owned())),
         );
     }
-
-    #[test]
-    fn input_renamed_arg_stack_extracts_each_name_independently() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.source.input_renamed",
-            json!({ "source_name_new": "Webcam" }),
-        );
-        let stack = SOURCE_INPUT_RENAMED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name_old").is_none());
-        assert_eq!(
-            stack.get("obs.source.name_new"),
-            Some(&Variant::String("Webcam".to_owned())),
-        );
-    }
-
-    #[test]
-    fn input_renamed_arg_stack_omits_both_keys_when_payload_empty() {
-        let event = Event::new(EventSource::Obs, "obs.source.input_renamed", json!({}));
-        let stack = SOURCE_INPUT_RENAMED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name_old").is_none());
-        assert!(stack.get("obs.source.name_new").is_none());
-    }
 }

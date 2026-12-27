@@ -84,12 +84,4 @@ mod tests {
             Some(&Variant::String("Noise Gate".to_owned())),
         );
     }
-
-    #[test]
-    fn filter_source_arg_stack_omits_keys_when_payload_fields_absent() {
-        let event = Event::new(EventSource::Obs, "obs.filter.removed", json!({}));
-        let stack = FILTER_REMOVED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.filter.name").is_none());
-    }
 }

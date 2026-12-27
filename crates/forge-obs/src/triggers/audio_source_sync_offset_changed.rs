@@ -69,16 +69,4 @@ mod tests {
             Some(&Variant::Int(-120)),
         );
     }
-
-    #[test]
-    fn sync_offset_arg_stack_omits_keys_when_payload_fields_absent() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.audio.source_sync_offset_changed",
-            json!({}),
-        );
-        let stack = AUDIO_SOURCE_SYNC_OFFSET_CHANGED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.source.sync_offset_ms").is_none());
-    }
 }

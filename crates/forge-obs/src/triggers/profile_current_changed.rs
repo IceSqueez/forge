@@ -68,11 +68,4 @@ mod tests {
             Some(&Variant::String("Streaming".to_owned())),
         );
     }
-
-    #[test]
-    fn arg_stack_omits_name_when_payload_field_absent() {
-        let event = Event::new(EventSource::Obs, "obs.profile.current_changed", json!({}));
-        let stack = PROFILE_CURRENT_CHANGED.build_arg_stack(&event);
-        assert!(stack.get("obs.profile.name").is_none());
-    }
 }

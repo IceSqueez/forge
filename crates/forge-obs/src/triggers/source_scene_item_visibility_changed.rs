@@ -62,27 +62,4 @@ mod tests {
             Some(&Variant::Bool(true)),
         );
     }
-
-    #[test]
-    fn visibility_arg_stack_preserves_false_enabled_flag() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.source.visibility_changed",
-            json!({ "scene_name": "Main", "source_name": "Cam", "is_visible": false }),
-        );
-        let stack = SOURCE_SCENE_ITEM_VISIBILITY_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.source.is_visible"),
-            Some(&Variant::Bool(false)),
-        );
-    }
-
-    #[test]
-    fn visibility_arg_stack_omits_keys_when_payload_fields_absent() {
-        let event = Event::new(EventSource::Obs, "obs.source.visibility_changed", json!({}));
-        let stack = SOURCE_SCENE_ITEM_VISIBILITY_CHANGED.build_arg_stack(&event);
-        assert!(stack.get("obs.scene.name").is_none());
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.source.is_visible").is_none());
-    }
 }

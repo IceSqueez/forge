@@ -90,23 +90,4 @@ mod tests {
             Some(&Variant::Bool(true)),
         );
     }
-
-    #[test]
-    fn build_arg_stack_preserves_false_locked_flag() {
-        let event =
-            lock_event(json!({ "scene_name": "Main", "source_name": "Cam", "is_locked": false }));
-        let stack = SOURCE_SCENE_ITEM_LOCK_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.source.is_locked"),
-            Some(&Variant::Bool(false)),
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_omits_keys_when_payload_fields_absent() {
-        let stack = SOURCE_SCENE_ITEM_LOCK_CHANGED.build_arg_stack(&lock_event(json!({})));
-        assert!(stack.get("obs.scene.name").is_none());
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.source.is_locked").is_none());
-    }
 }

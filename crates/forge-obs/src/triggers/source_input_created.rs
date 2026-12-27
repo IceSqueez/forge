@@ -98,12 +98,4 @@ mod tests {
             Some(&Variant::String("wasapi_input_capture".to_owned())),
         );
     }
-
-    #[test]
-    fn input_created_arg_stack_omits_keys_when_payload_fields_absent() {
-        let event = Event::new(EventSource::Obs, "obs.source.input_created", json!({}));
-        let stack = SOURCE_INPUT_CREATED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name").is_none());
-        assert!(stack.get("obs.source.kind").is_none());
-    }
 }

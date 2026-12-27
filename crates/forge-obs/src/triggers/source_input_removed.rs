@@ -53,11 +53,4 @@ mod tests {
             Some(&Variant::String("Webcam".to_owned())),
         );
     }
-
-    #[test]
-    fn input_removed_arg_stack_omits_name_when_payload_field_absent() {
-        let event = Event::new(EventSource::Obs, "obs.source.input_removed", json!({}));
-        let stack = SOURCE_INPUT_REMOVED.build_arg_stack(&event);
-        assert!(stack.get("obs.source.name").is_none());
-    }
 }

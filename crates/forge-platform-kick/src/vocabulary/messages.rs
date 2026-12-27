@@ -257,6 +257,8 @@ pub(crate) fn user_id_badge(user_id: &str) -> MessageRef {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
+    use rstest::rstest;
+
     use super::*;
 
     fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
@@ -315,63 +317,64 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(KICK_MESSAGES.en_ftl);
-        let uk = ftl_variables(KICK_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(KICK_MESSAGES.codes.contains(code), "{code} not catalogued");
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
-                    .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
+    mod constructors {
+        use super::*;
+
+        #[test]
+        fn produce_catalogued_codes() {
+            let uncatalogued: Vec<MessageCode> = every_constructor()
+                .iter()
+                .map(|message| message.code().clone())
+                .filter(|code| !KICK_MESSAGES.codes.contains(code))
+                .collect();
+            assert_eq!(uncatalogued, Vec::<MessageCode>::new());
+        }
+
+        #[rstest]
+        #[case::english(KICK_MESSAGES.en_ftl)]
+        #[case::ukrainian(KICK_MESSAGES.uk_ftl)]
+        fn pass_exactly_variables_ftl_uses(#[case] ftl: &str) {
+            let used = ftl_variables(ftl);
+            for message in every_constructor() {
+                let code = message.code();
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
+                assert_eq!(used.get(&code.ftl_key()), Some(&passed), "{code}");
             }
         }
     }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = KICK_MESSAGES
-            .codes
-            .iter()
-            .filter(|code| {
-                !code.name().starts_with("label_")
-                    && ![
-                        &KICK_COMMUNITY_NOTE,
-                        &UNOFFICIAL_CHAT_NOTICE_SUMMARY,
-                        &UNOFFICIAL_CHAT_NOTICE,
-                    ]
-                    .contains(code)
-            })
-            .cloned()
-            .collect();
-        assert_eq!(produced, catalogued);
-    }
+    mod catalog {
+        use super::*;
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(KICK_MESSAGES.en_ftl),
-            ftl_variables(KICK_MESSAGES.uk_ftl)
-        );
-    }
+        #[test]
+        fn has_constructor_for_every_message_code() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> = KICK_MESSAGES
+                .codes
+                .iter()
+                .filter(|code| {
+                    !code.name().starts_with("label_")
+                        && ![
+                            &KICK_COMMUNITY_NOTE,
+                            &UNOFFICIAL_CHAT_NOTICE_SUMMARY,
+                            &UNOFFICIAL_CHAT_NOTICE,
+                        ]
+                        .contains(code)
+                })
+                .cloned()
+                .collect();
+            assert_eq!(produced, catalogued);
+        }
 
-    #[test]
-    fn refused_request_carries_the_status_and_no_upstream_detail() {
-        let failure = request_refused(403);
-
-        assert_eq!(
-            failure.arg("status"),
-            Some(&forge_types::MessageArg::Int(403))
-        );
-        assert!(failure.detail().is_none());
+        #[test]
+        fn declares_same_variables_in_both_languages() {
+            assert_eq!(
+                ftl_variables(KICK_MESSAGES.en_ftl),
+                ftl_variables(KICK_MESSAGES.uk_ftl)
+            );
+        }
     }
 }

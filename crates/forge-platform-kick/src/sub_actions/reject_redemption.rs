@@ -87,6 +87,7 @@ mod tests {
     use super::*;
     use crate::test_support::{make_ctx, token_source};
 
+    use forge_registry::{ConfigProblem, ConfigReason};
     use forge_types::Variant;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
@@ -106,8 +107,7 @@ mod tests {
         serde_json::from_slice(&reqs.last().unwrap().body).unwrap()
     }
 
-    #[tokio::test]
-    async fn execute_with_single_interpolated_id_reaches_reject_endpoint() {
+    async fn rejecting_server() -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/channels/rewards/redemptions/reject"))
@@ -115,64 +115,64 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-
-        let stack = ArgStack::new().set(
-            "redemption_id".to_owned(),
-            Variant::String("rd_7".to_owned()),
-        );
-        let (telemetry, _) = runner_on(&server)
-            .execute(&config("%redemption_id%"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(last_body(&server).await["ids"], serde_json::json!(["rd_7"]));
+        server
     }
 
-    #[tokio::test]
-    async fn execute_with_comma_separated_batch_sends_all_parsed_ids() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards/redemptions/reject"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner_on(&server)
-            .execute(&config("a, b, c"), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn posts_interpolated_id_to_reject_endpoint() {
+            let server = rejecting_server().await;
+            let stack = ArgStack::new().set(
+                "redemption_id".to_owned(),
+                Variant::String("rd_7".to_owned()),
+            );
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let body = last_body(&server).await;
-        assert_eq!(body["ids"], serde_json::json!(["a", "b", "c"]));
-    }
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%redemption_id%"), &make_ctx(&stack))
+                .await;
 
-    #[tokio::test]
-    async fn execute_empty_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(last_body(&server).await["ids"], serde_json::json!(["rd_7"]));
+        }
 
-        let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
-        let (telemetry, _) = runner_on(&server)
-            .execute(&config("%x%"), &make_ctx(&stack))
-            .await;
+        #[tokio::test]
+        async fn posts_every_listed_id() {
+            let server = rejecting_server().await;
 
-        assert_eq!(
-            telemetry.outcome,
-            SubActionOutcome::Failed(crate::test_support::step_problem(
-                "kick.reward.redemption_reject",
-                &forge_registry::ConfigProblem::field(
-                    "redemption_ids",
-                    forge_registry::ConfigReason::Required
-                )
-            ))
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "empty resolved redemption_ids must not reach the transport"
-        );
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("a, b, c"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(
+                last_body(&server).await["ids"],
+                serde_json::json!(["a", "b", "c"])
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_ids_resolve_empty() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%x%"), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(
+                telemetry.outcome,
+                SubActionOutcome::Failed(crate::test_support::step_problem(
+                    "kick.reward.redemption_reject",
+                    &ConfigProblem::field("redemption_ids", ConfigReason::Required)
+                ))
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
     }
 }

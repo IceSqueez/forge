@@ -109,6 +109,7 @@ mod tests {
     use super::*;
     use crate::test_support::{make_ctx, token_source};
     use forge_types::SubActionOutcome;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -118,25 +119,11 @@ mod tests {
         LookupStreamStatsRunner::new(Arc::new(channel), token_source())
     }
 
-    #[tokio::test]
-    async fn stats_of_the_authorized_channel_land_in_the_arg_stack() {
+    async fn lookup(response: ResponseTemplate) -> (SubActionOutcome, Option<ArgStack>) {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [{
-                        "broadcaster_user_id": 1,
-                        "stream_title": "Marathon",
-                        "category": {"id": 9, "name": "Retro"},
-                        "stream": {
-                            "is_live": true,
-                            "viewer_count": 1200,
-                            "start_time": "2026-07-25T09:00:00Z"
-                        }
-                    }]
-                })),
-            )
+            .respond_with(response)
             .mount(&server)
             .await;
 
@@ -144,178 +131,121 @@ mod tests {
         let (telemetry, produced) = runner_on(&server)
             .execute(&BTreeMap::new(), &make_ctx(&stack))
             .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let produced = produced.expect("a successful lookup must return an arg stack");
-        assert_eq!(
-            produced.get("kick.stream.is_live"),
-            Some(&Variant::Bool(true))
-        );
-        assert_eq!(
-            produced.get("kick.stream.viewer_count"),
-            Some(&Variant::Int(1200))
-        );
-        assert_eq!(
-            produced.get("kick.stream.started_at"),
-            Some(&Variant::Datetime(forge_test_support::instant(
-                "2026-07-25T09:00:00Z"
-            )))
-        );
-        assert_eq!(
-            produced.get("kick.stream.category_id"),
-            Some(&Variant::Int(9))
-        );
+        (telemetry.outcome, produced)
     }
 
-    #[tokio::test]
-    async fn an_offline_channel_still_reports_success_with_a_false_live_flag() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [{ "broadcaster_user_id": 1, "stream_title": "Offline" }]
-                })),
-            )
-            .mount(&server)
-            .await;
-
-        let stack = ArgStack::new();
-        let (telemetry, produced) = runner_on(&server)
-            .execute(&BTreeMap::new(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            produced.unwrap().get("kick.stream.is_live"),
-            Some(&Variant::Bool(false))
-        );
+    async fn lookup_row(row: serde_json::Value) -> ArgStack {
+        let (outcome, produced) = lookup(
+            ResponseTemplate::new(reqwest::StatusCode::OK)
+                .set_body_json(serde_json::json!({ "data": [row] })),
+        )
+        .await;
+        assert_eq!(outcome, SubActionOutcome::Success);
+        produced.unwrap()
     }
 
-    #[tokio::test]
-    async fn a_null_blank_absent_or_unreadable_start_time_omits_only_the_started_at_variable() {
-        for (stream, is_live, viewers, what) in [
-            (
-                serde_json::json!({ "is_live": true, "viewer_count": 5, "start_time": null }),
-                true,
-                5,
-                "null",
-            ),
-            (
-                serde_json::json!({ "is_live": false, "viewer_count": 0, "start_time": "" }),
-                false,
-                0,
-                "offline blank",
-            ),
-            (
-                serde_json::json!({ "is_live": true, "viewer_count": 5 }),
-                true,
-                5,
-                "absent key",
-            ),
-            (
-                serde_json::json!({ "is_live": true, "viewer_count": 5, "start_time": "soon" }),
-                true,
-                5,
-                "garbage",
-            ),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/channels"))
-                .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
-                        serde_json::json!({
-                            "data": [{
-                            "broadcaster_user_id": 1,
-                                "stream_title": "t",
-                                "category": {"id": 9, "name": "Retro"},
-                                "stream": stream
-                            }]
-                        }),
-                    ),
-                )
-                .mount(&server)
-                .await;
+    mod execute {
+        use super::*;
 
-            let stack = ArgStack::new();
-            let (telemetry, produced) = runner_on(&server)
-                .execute(&BTreeMap::new(), &make_ctx(&stack))
-                .await;
+        #[tokio::test]
+        async fn publishes_channel_stats() {
+            let produced = lookup_row(serde_json::json!({
+                "broadcaster_user_id": 1,
+                "stream_title": "Marathon",
+                "category": {"id": 9, "name": "Retro"},
+                "stream": {
+                    "is_live": true,
+                    "viewer_count": 1200,
+                    "start_time": "2026-07-25T09:00:00Z"
+                }
+            }))
+            .await;
 
-            assert_eq!(telemetry.outcome, SubActionOutcome::Success, "{what}");
-            let produced = produced.unwrap();
-            assert_eq!(produced.get("kick.stream.started_at"), None, "{what}");
             assert_eq!(
-                produced.get("kick.stream.is_live"),
-                Some(&Variant::Bool(is_live)),
-                "{what}"
-            );
-            assert_eq!(
-                produced.get("kick.stream.viewer_count"),
-                Some(&Variant::Int(viewers)),
-                "{what}"
-            );
-            assert_eq!(
-                produced.get("kick.stream.category_id"),
-                Some(&Variant::Int(9)),
-                "{what}"
+                [
+                    produced.get("kick.stream.is_live"),
+                    produced.get("kick.stream.viewer_count"),
+                    produced.get("kick.stream.started_at"),
+                    produced.get("kick.stream.category_id"),
+                ],
+                [
+                    Some(&Variant::Bool(true)),
+                    Some(&Variant::Int(1200)),
+                    Some(&Variant::Datetime(forge_test_support::instant(
+                        "2026-07-25T09:00:00Z"
+                    ))),
+                    Some(&Variant::Int(9)),
+                ]
             );
         }
-    }
 
-    #[tokio::test]
-    async fn upstream_failure_is_reported_without_an_arg_stack() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
+        #[tokio::test]
+        async fn publishes_false_live_flag_when_offline() {
+            let produced = lookup_row(
+                serde_json::json!({ "broadcaster_user_id": 1, "stream_title": "Offline" }),
+            )
+            .await;
+
+            assert_eq!(
+                produced.get("kick.stream.is_live"),
+                Some(&Variant::Bool(false))
+            );
+        }
+
+        #[rstest]
+        #[case::null(serde_json::json!({ "is_live": true, "viewer_count": 5, "start_time": null }))]
+        #[case::offline_blank(serde_json::json!({ "is_live": false, "viewer_count": 0, "start_time": "" }))]
+        #[case::absent(serde_json::json!({ "is_live": true, "viewer_count": 5 }))]
+        #[case::unreadable(serde_json::json!({ "is_live": true, "viewer_count": 5, "start_time": "soon" }))]
+        #[tokio::test]
+        async fn omits_only_started_at_when_start_time_is_unusable(
+            #[case] stream: serde_json::Value,
+        ) {
+            let produced = lookup_row(serde_json::json!({
+                "broadcaster_user_id": 1,
+                "stream_title": "t",
+                "category": {"id": 9, "name": "Retro"},
+                "stream": stream
+            }))
+            .await;
+
+            assert_eq!(
+                (
+                    produced.get("kick.stream.started_at"),
+                    produced.get("kick.stream.category_id")
+                ),
+                (None, Some(&Variant::Int(9)))
+            );
+        }
+
+        #[rstest]
+        #[case::missing(serde_json::json!({"name": "Retro"}))]
+        #[case::null(serde_json::json!({"id": null, "name": "Retro"}))]
+        #[tokio::test]
+        async fn omits_only_category_id_when_id_is_absent(#[case] category: serde_json::Value) {
+            let produced =
+                lookup_row(serde_json::json!({ "broadcaster_user_id": 1, "category": category }))
+                    .await;
+
+            assert_eq!(
+                (
+                    produced.get("kick.stream.category_id"),
+                    produced.get("kick.stream.category_name")
+                ),
+                (None, Some(&Variant::String("Retro".to_owned())))
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_arg_stack_on_upstream_error() {
+            let (outcome, produced) = lookup(
                 ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
                     .set_body_string("boom"),
             )
-            .mount(&server)
             .await;
 
-        let stack = ArgStack::new();
-        let (telemetry, produced) = runner_on(&server)
-            .execute(&BTreeMap::new(), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(produced.is_none());
-    }
-
-    #[tokio::test]
-    async fn a_category_without_an_id_leaves_the_id_variable_unset_and_keeps_the_name() {
-        for category in [
-            serde_json::json!({"name": "Retro"}),
-            serde_json::json!({"id": null, "name": "Retro"}),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/channels"))
-                .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
-                        serde_json::json!({
-                            "data": [{ "broadcaster_user_id": 1, "category": category }]
-                        }),
-                    ),
-                )
-                .mount(&server)
-                .await;
-
-            let stack = ArgStack::new();
-            let (telemetry, produced) = runner_on(&server)
-                .execute(&BTreeMap::new(), &make_ctx(&stack))
-                .await;
-
-            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-            let produced = produced.expect("a successful lookup must return an arg stack");
-            assert_eq!(produced.get("kick.stream.category_id"), None);
-            assert_eq!(
-                produced.get("kick.stream.category_name"),
-                Some(&Variant::String("Retro".to_owned()))
-            );
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+            assert!(produced.is_none());
         }
     }
 }

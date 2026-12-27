@@ -243,135 +243,139 @@ mod tests {
         ids
     }
 
-    #[tokio::test]
-    async fn list_bans_pages_every_active_broadcaster_row_as_unbannable() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let issued = row(
-            PlatformId::Kick,
-            "42",
-            "100",
-            None,
-            BanOrigin::IssuedByForge,
-        );
-        let observed = row(
-            PlatformId::Kick,
-            "42",
-            "200",
-            Some(Duration::hours(1)),
-            BanOrigin::Observed,
-        );
-        ledger.seed(issued.clone());
-        ledger.seed(observed.clone());
-        ledger.seed(row(
-            PlatformId::Kick,
-            "43",
-            "300",
-            None,
-            BanOrigin::Observed,
-        ));
-        ledger.seed(row(
-            PlatformId::Twitch,
-            "42",
-            "400",
-            None,
-            BanOrigin::Observed,
-        ));
-        ledger.seed(row(
-            PlatformId::Kick,
-            "42",
-            "500",
-            Some(Duration::minutes(-1)),
-            BanOrigin::Observed,
-        ));
-        let bundle = bundle_over(credentials(StoredCredentials::Broadcaster(42)), ledger);
-
-        let BanListOutcome::Page(mut page) = bundle.list_bans(None).await else {
-            panic!("expected a page");
-        };
-
-        page.entries.sort_by(|a, b| a.viewer_id.cmp(&b.viewer_id));
-        assert_eq!(
-            page,
-            BanPage {
-                entries: vec![
-                    BanEntry {
-                        viewer_id: "100".to_owned(),
-                        name: "name-100".to_owned(),
-                        reason: Some("reason-100".to_owned()),
-                        moderator: None,
-                        created_at: Some(issued.banned_at),
-                        duration: BanDuration::Permanent,
-                        unban: UnbanAbility::Allowed,
-                    },
-                    BanEntry {
-                        viewer_id: "200".to_owned(),
-                        name: "name-200".to_owned(),
-                        reason: Some("reason-200".to_owned()),
-                        moderator: None,
-                        created_at: Some(observed.banned_at),
-                        duration: BanDuration::Until(observed.expires_at.unwrap()),
-                        unban: UnbanAbility::Allowed,
-                    },
-                ],
-                next: None,
-            }
-        );
+    fn viewer_ids(raw: &[&str]) -> Vec<String> {
+        raw.iter().map(|id| (*id).to_owned()).collect()
     }
 
-    #[tokio::test]
-    async fn list_bans_follows_an_account_switch() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        ledger.seed(row(
-            PlatformId::Kick,
-            "42",
-            "100",
+    mod list_bans {
+        use super::*;
+
+        use rstest::rstest;
+
+        #[tokio::test]
+        async fn pages_active_broadcaster_rows_as_unbannable() {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let issued = row(
+                PlatformId::Kick,
+                "42",
+                "100",
+                None,
+                BanOrigin::IssuedByForge,
+            );
+            let observed = row(
+                PlatformId::Kick,
+                "42",
+                "200",
+                Some(Duration::hours(1)),
+                BanOrigin::Observed,
+            );
+            ledger.seed(issued.clone());
+            ledger.seed(observed.clone());
+            ledger.seed(row(
+                PlatformId::Kick,
+                "43",
+                "300",
+                None,
+                BanOrigin::Observed,
+            ));
+            ledger.seed(row(
+                PlatformId::Twitch,
+                "42",
+                "400",
+                None,
+                BanOrigin::Observed,
+            ));
+            ledger.seed(row(
+                PlatformId::Kick,
+                "42",
+                "500",
+                Some(Duration::minutes(-1)),
+                BanOrigin::Observed,
+            ));
+            let bundle = bundle_over(credentials(StoredCredentials::Broadcaster(42)), ledger);
+
+            let BanListOutcome::Page(mut page) = bundle.list_bans(None).await else {
+                panic!("expected a page");
+            };
+
+            page.entries.sort_by(|a, b| a.viewer_id.cmp(&b.viewer_id));
+            assert_eq!(
+                page,
+                BanPage {
+                    entries: vec![
+                        BanEntry {
+                            viewer_id: "100".to_owned(),
+                            name: "name-100".to_owned(),
+                            reason: Some("reason-100".to_owned()),
+                            moderator: None,
+                            created_at: Some(issued.banned_at),
+                            duration: BanDuration::Permanent,
+                            unban: UnbanAbility::Allowed,
+                        },
+                        BanEntry {
+                            viewer_id: "200".to_owned(),
+                            name: "name-200".to_owned(),
+                            reason: Some("reason-200".to_owned()),
+                            moderator: None,
+                            created_at: Some(observed.banned_at),
+                            duration: BanDuration::Until(observed.expires_at.unwrap()),
+                            unban: UnbanAbility::Allowed,
+                        },
+                    ],
+                    next: None,
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn follows_account_switch() {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            ledger.seed(row(
+                PlatformId::Kick,
+                "42",
+                "100",
+                None,
+                BanOrigin::Observed,
+            ));
+            ledger.seed(row(
+                PlatformId::Kick,
+                "43",
+                "300",
+                None,
+                BanOrigin::Observed,
+            ));
+            let stored = credentials(StoredCredentials::Broadcaster(42));
+            let bundle = bundle_over(Arc::clone(&stored), ledger);
+            assert_eq!(listed_viewer_ids(&bundle).await, ["100"]);
+
+            stored.switch_to(StoredCredentials::Broadcaster(43));
+
+            assert_eq!(listed_viewer_ids(&bundle).await, ["300"]);
+        }
+
+        #[rstest]
+        #[case::signed_out(StoredCredentials::Absent, None, BanListUnavailable::NotConnected)]
+        #[case::credentials_store_offline(
+            StoredCredentials::Unreadable,
             None,
-            BanOrigin::Observed,
-        ));
-        ledger.seed(row(
-            PlatformId::Kick,
-            "43",
-            "300",
+            BanListUnavailable::Transport
+        )]
+        #[case::corrupt_credentials(
+            StoredCredentials::Corrupt,
             None,
-            BanOrigin::Observed,
-        ));
-        let stored = credentials(StoredCredentials::Broadcaster(42));
-        let bundle = bundle_over(Arc::clone(&stored), ledger);
-        assert_eq!(listed_viewer_ids(&bundle).await, ["100"]);
-
-        stored.switch_to(StoredCredentials::Broadcaster(43));
-
-        assert_eq!(listed_viewer_ids(&bundle).await, ["300"]);
-    }
-
-    #[tokio::test]
-    async fn list_bans_is_unavailable_without_readable_credentials_or_ledger() {
-        for (label, stored, failing, expected) in [
-            (
-                "signed out",
-                StoredCredentials::Absent,
-                None,
-                BanListUnavailable::NotConnected,
-            ),
-            (
-                "credentials store offline",
-                StoredCredentials::Unreadable,
-                None,
-                BanListUnavailable::Transport,
-            ),
-            (
-                "corrupt credentials",
-                StoredCredentials::Corrupt,
-                None,
-                BanListUnavailable::Transport,
-            ),
-            (
-                "ledger offline",
-                StoredCredentials::Broadcaster(42),
-                Some(LedgerOp::List),
-                BanListUnavailable::Transport,
-            ),
-        ] {
+            BanListUnavailable::Transport
+        )]
+        #[case::ledger_offline(
+            StoredCredentials::Broadcaster(42),
+            Some(LedgerOp::List),
+            BanListUnavailable::Transport
+        )]
+        #[tokio::test]
+        async fn is_unavailable_without_readable_credentials_or_ledger(
+            #[case] stored: StoredCredentials,
+            #[case] failing: Option<LedgerOp>,
+            #[case] expected: BanListUnavailable,
+        ) {
             let ledger = Arc::new(
                 failing.map_or_else(MemoryBanLedger::default, MemoryBanLedger::failing_on),
             );
@@ -386,106 +390,101 @@ mod tests {
 
             assert_eq!(
                 bundle.list_bans(None).await,
-                BanListOutcome::Unavailable(expected),
-                "case: {label}"
+                BanListOutcome::Unavailable(expected)
             );
         }
     }
 
-    fn viewer_ids(raw: &[&str]) -> Vec<String> {
-        raw.iter().map(|id| (*id).to_owned()).collect()
-    }
+    mod restriction_status {
+        use super::*;
 
-    #[tokio::test]
-    async fn restriction_status_reports_only_active_rows_of_this_broadcaster_in_asked_order() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let timed = row(
-            PlatformId::Kick,
-            "42",
-            "200",
-            Some(Duration::hours(1)),
-            BanOrigin::Observed,
-        );
-        ledger.seed(timed.clone());
-        ledger.seed(row(
-            PlatformId::Kick,
-            "42",
-            "100",
-            None,
-            BanOrigin::IssuedByForge,
-        ));
-        ledger.seed(row(
-            PlatformId::Kick,
-            "42",
-            "500",
-            Some(Duration::hours(-1)),
-            BanOrigin::Observed,
-        ));
-        ledger.seed(row(
-            PlatformId::Kick,
-            "43",
-            "300",
-            None,
-            BanOrigin::Observed,
-        ));
-        ledger.seed(row(
-            PlatformId::Twitch,
-            "42",
-            "400",
-            None,
-            BanOrigin::Observed,
-        ));
-        let bundle = bundle_over(credentials(StoredCredentials::Broadcaster(42)), ledger);
+        use rstest::rstest;
 
-        let outcome = bundle
-            .restriction_status(&viewer_ids(&["200", "300", "400", "500", "999", "100"]))
-            .await;
-
-        assert_eq!(
-            outcome,
-            RestrictionStatusOutcome::Restricted(vec![
-                ViewerRestriction {
-                    viewer_id: "200".to_owned(),
-                    duration: BanDuration::Until(timed.expires_at.unwrap()),
-                    unban: UnbanAbility::Allowed,
-                },
-                ViewerRestriction {
-                    viewer_id: "100".to_owned(),
-                    duration: BanDuration::Permanent,
-                    unban: UnbanAbility::Allowed,
-                },
-            ])
-        );
-    }
-
-    #[tokio::test]
-    async fn restriction_status_is_unavailable_without_readable_credentials_or_ledger() {
-        for (label, stored, failing, expected) in [
-            (
-                "signed out",
-                StoredCredentials::Absent,
+        #[tokio::test]
+        async fn reports_active_rows_of_broadcaster_in_asked_order() {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let timed = row(
+                PlatformId::Kick,
+                "42",
+                "200",
+                Some(Duration::hours(1)),
+                BanOrigin::Observed,
+            );
+            ledger.seed(timed.clone());
+            ledger.seed(row(
+                PlatformId::Kick,
+                "42",
+                "100",
                 None,
-                BanListUnavailable::NotConnected,
-            ),
-            (
-                "credentials store offline",
-                StoredCredentials::Unreadable,
+                BanOrigin::IssuedByForge,
+            ));
+            ledger.seed(row(
+                PlatformId::Kick,
+                "42",
+                "500",
+                Some(Duration::hours(-1)),
+                BanOrigin::Observed,
+            ));
+            ledger.seed(row(
+                PlatformId::Kick,
+                "43",
+                "300",
                 None,
-                BanListUnavailable::Transport,
-            ),
-            (
-                "corrupt credentials",
-                StoredCredentials::Corrupt,
+                BanOrigin::Observed,
+            ));
+            ledger.seed(row(
+                PlatformId::Twitch,
+                "42",
+                "400",
                 None,
-                BanListUnavailable::Transport,
-            ),
-            (
-                "ledger offline",
-                StoredCredentials::Broadcaster(42),
-                Some(LedgerOp::Get),
-                BanListUnavailable::Transport,
-            ),
-        ] {
+                BanOrigin::Observed,
+            ));
+            let bundle = bundle_over(credentials(StoredCredentials::Broadcaster(42)), ledger);
+
+            let outcome = bundle
+                .restriction_status(&viewer_ids(&["200", "300", "400", "500", "999", "100"]))
+                .await;
+
+            assert_eq!(
+                outcome,
+                RestrictionStatusOutcome::Restricted(vec![
+                    ViewerRestriction {
+                        viewer_id: "200".to_owned(),
+                        duration: BanDuration::Until(timed.expires_at.unwrap()),
+                        unban: UnbanAbility::Allowed,
+                    },
+                    ViewerRestriction {
+                        viewer_id: "100".to_owned(),
+                        duration: BanDuration::Permanent,
+                        unban: UnbanAbility::Allowed,
+                    },
+                ])
+            );
+        }
+
+        #[rstest]
+        #[case::signed_out(StoredCredentials::Absent, None, BanListUnavailable::NotConnected)]
+        #[case::credentials_store_offline(
+            StoredCredentials::Unreadable,
+            None,
+            BanListUnavailable::Transport
+        )]
+        #[case::corrupt_credentials(
+            StoredCredentials::Corrupt,
+            None,
+            BanListUnavailable::Transport
+        )]
+        #[case::ledger_offline(
+            StoredCredentials::Broadcaster(42),
+            Some(LedgerOp::Get),
+            BanListUnavailable::Transport
+        )]
+        #[tokio::test]
+        async fn is_unavailable_without_readable_credentials_or_ledger(
+            #[case] stored: StoredCredentials,
+            #[case] failing: Option<LedgerOp>,
+            #[case] expected: BanListUnavailable,
+        ) {
             let ledger = Arc::new(
                 failing.map_or_else(MemoryBanLedger::default, MemoryBanLedger::failing_on),
             );
@@ -500,46 +499,45 @@ mod tests {
 
             assert_eq!(
                 bundle.restriction_status(&viewer_ids(&["100"])).await,
-                RestrictionStatusOutcome::Unavailable(expected),
-                "case: {label}"
+                RestrictionStatusOutcome::Unavailable(expected)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn restriction_status_answers_once_for_an_id_asked_twice_or_padded() {
-        let ledger = Arc::new(MemoryBanLedger::default());
-        ledger.seed(row(
-            PlatformId::Kick,
-            "42",
-            "100",
-            None,
-            BanOrigin::IssuedByForge,
-        ));
-        ledger.seed(row(
-            PlatformId::Kick,
-            "42",
-            "200",
-            None,
-            BanOrigin::IssuedByForge,
-        ));
-        let bundle = bundle_over(credentials(StoredCredentials::Broadcaster(42)), ledger);
+        #[tokio::test]
+        async fn answers_once_per_distinct_id() {
+            let ledger = Arc::new(MemoryBanLedger::default());
+            ledger.seed(row(
+                PlatformId::Kick,
+                "42",
+                "100",
+                None,
+                BanOrigin::IssuedByForge,
+            ));
+            ledger.seed(row(
+                PlatformId::Kick,
+                "42",
+                "200",
+                None,
+                BanOrigin::IssuedByForge,
+            ));
+            let bundle = bundle_over(credentials(StoredCredentials::Broadcaster(42)), ledger);
 
-        let outcome = bundle
-            .restriction_status(&viewer_ids(&["100", "100", " 200 ", ""]))
-            .await;
+            let outcome = bundle
+                .restriction_status(&viewer_ids(&["100", "100", " 200 ", ""]))
+                .await;
 
-        assert_eq!(
-            outcome,
-            RestrictionStatusOutcome::Restricted(
-                ["100", "200"]
-                    .map(|viewer_id| ViewerRestriction {
-                        viewer_id: viewer_id.to_owned(),
-                        duration: BanDuration::Permanent,
-                        unban: UnbanAbility::Allowed,
-                    })
-                    .to_vec()
-            )
-        );
+            assert_eq!(
+                outcome,
+                RestrictionStatusOutcome::Restricted(
+                    ["100", "200"]
+                        .map(|viewer_id| ViewerRestriction {
+                            viewer_id: viewer_id.to_owned(),
+                            duration: BanDuration::Permanent,
+                            unban: UnbanAbility::Allowed,
+                        })
+                        .to_vec()
+                )
+            );
+        }
     }
 }

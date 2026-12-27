@@ -172,270 +172,240 @@ mod tests {
         KickChannel::new(crate::test_support::api_at(&server.uri()))
     }
 
-    async fn last_body(server: &MockServer) -> serde_json::Value {
-        let reqs = server.received_requests().await.unwrap();
-        let body = reqs.last().unwrap().body.clone();
-        serde_json::from_slice(&body).unwrap()
-    }
+    mod update_info {
+        use super::*;
 
-    #[tokio::test]
-    async fn partial_update_with_only_title_omits_unset_keys_from_body() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .and(path("/channels"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
+        async fn patched_body(
+            title: Option<&str>,
+            category_id: Option<u64>,
+            tags: Option<Vec<String>>,
+        ) -> serde_json::Value {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .and(path("/channels"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        let result = channel_on(&server)
-            .update_info("tok", Some("New Title".to_owned()), None, None)
-            .await;
-        assert!(result.is_ok());
+            channel_on(&server)
+                .update_info("tok", title.map(str::to_owned), category_id, tags)
+                .await
+                .unwrap();
 
-        let body = last_body(&server).await;
-        assert_eq!(body["stream_title"], "New Title");
-        assert!(
-            body.get("category_id").is_none(),
-            "unset category_id must be skipped from the body"
-        );
-        assert!(
-            body.get("custom_tags").is_none(),
-            "unset tags must be skipped from the body"
-        );
-    }
+            let reqs = server.received_requests().await.unwrap();
+            serde_json::from_slice(&reqs.last().unwrap().body).unwrap()
+        }
 
-    #[tokio::test]
-    async fn full_update_carries_title_category_and_tags() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .and(path("/channels"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
+        #[tokio::test]
+        async fn body_omits_unset_fields() {
+            let body = patched_body(Some("New Title"), None, None).await;
 
-        let result = channel_on(&server)
-            .update_info(
-                "tok",
-                Some("Title".to_owned()),
+            assert_eq!(body, serde_json::json!({ "stream_title": "New Title" }));
+        }
+
+        #[tokio::test]
+        async fn body_carries_every_set_field() {
+            let body = patched_body(
+                Some("Title"),
                 Some(42),
                 Some(vec!["speedrun".to_owned(), "rust".to_owned()]),
             )
             .await;
-        assert!(result.is_ok());
 
-        let body = last_body(&server).await;
-        assert_eq!(body["stream_title"], "Title");
-        assert_eq!(body["category_id"], 42);
-        assert_eq!(body["custom_tags"], serde_json::json!(["speedrun", "rust"]));
-    }
-
-    #[tokio::test]
-    async fn get_channel_maps_first_data_element_onto_snapshot_fields() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                "data": [{
-                    "broadcaster_user_id": 42,
-                    "slug": "a-streamer",
-                    "stream_title": "Speedrun Night",
-                    "category": { "id": 77, "name": "Just Chatting" },
-                    "stream": { "is_live": true, "viewer_count": 1234, "start_time": "2026-07-24T10:00:00Z" }
-                }]
-            })))
-            .mount(&server)
-            .await;
-
-        let snapshot = channel_on(&server).get_channel("tok").await.unwrap();
-        assert_eq!(snapshot.broadcaster_user_id, 42);
-        assert_eq!(snapshot.slug, "a-streamer");
-        assert!(snapshot.is_live);
-        assert_eq!(snapshot.stream_title, "Speedrun Night");
-        assert_eq!(snapshot.category_id, Some(77));
-        assert_eq!(snapshot.category_name, "Just Chatting");
-        assert_eq!(snapshot.viewer_count, 1234);
-    }
-
-    #[tokio::test]
-    async fn stream_start_time_maps_to_started_at_without_dropping_live_stats() {
-        for (stream, expected, what) in [
-            (
-                serde_json::json!({ "is_live": true, "viewer_count": 31, "start_time": null }),
-                None,
-                "null",
-            ),
-            (
-                serde_json::json!({ "is_live": true, "viewer_count": 31 }),
-                None,
-                "missing key",
-            ),
-            (
-                serde_json::json!({ "is_live": true, "viewer_count": 31, "start_time": "" }),
-                None,
-                "empty string",
-            ),
-            (
+            assert_eq!(
+                body,
                 serde_json::json!({
-                    "is_live": true,
-                    "viewer_count": 31,
-                    "start_time": "2026-07-24T10:00:00+02:00"
-                }),
-                Some(forge_test_support::instant("2026-07-24T08:00:00Z")),
-                "rfc 3339 with offset",
-            ),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/channels"))
-                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [{ "broadcaster_user_id": 1, "stream_title": "t", "stream": stream }]
-                })))
-                .mount(&server)
-                .await;
-
-            let snapshot = channel_on(&server)
-                .get_channel("tok")
-                .await
-                .unwrap_or_else(|err| panic!("{what}: lookup must succeed, got {err:?}"));
-            assert_eq!(snapshot.started_at, expected, "{what}");
-            assert!(snapshot.is_live, "{what}");
-            assert_eq!(snapshot.viewer_count, 31, "{what}");
+                    "stream_title": "Title",
+                    "category_id": 42,
+                    "custom_tags": ["speedrun", "rust"],
+                })
+            );
         }
     }
 
-    #[tokio::test]
-    async fn get_channel_empty_data_maps_to_http_status_zero_no_data_guard() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": []
-                })),
-            )
-            .mount(&server)
-            .await;
+    mod get_channel {
+        use rstest::rstest;
 
-        let result = channel_on(&server).get_channel("tok").await;
-        assert!(matches!(
-            result,
-            Err(PlatformError::MalformedResponse { .. })
-        ));
-    }
+        use super::*;
 
-    #[tokio::test]
-    async fn get_channel_without_a_broadcaster_id_is_malformed() {
-        for (label, entry) in [
-            ("key absent", serde_json::json!({ "slug": "a-streamer" })),
-            (
-                "explicit null",
-                serde_json::json!({ "broadcaster_user_id": null, "slug": "a-streamer" }),
-            ),
-        ] {
+        async fn serving(template: ResponseTemplate) -> MockServer {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/channels"))
-                .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK)
-                        .set_body_json(serde_json::json!({ "data": [entry] })),
-                )
+                .respond_with(template)
                 .mount(&server)
                 .await;
+            server
+        }
+
+        async fn snapshot_of(data: serde_json::Value) -> ChannelSnapshot {
+            let server = serving(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": data })),
+            )
+            .await;
+            channel_on(&server).get_channel("tok").await.unwrap()
+        }
+
+        #[tokio::test]
+        async fn reads_snapshot_fields() {
+            let snapshot = snapshot_of(serde_json::json!([{
+                "broadcaster_user_id": 42,
+                "slug": "a-streamer",
+                "stream_title": "Speedrun Night",
+                "category": { "id": 77, "name": "Just Chatting" },
+                "stream": { "is_live": true, "viewer_count": 1234, "start_time": "2026-07-24T10:00:00Z" }
+            }]))
+            .await;
+
+            assert_eq!(
+                (
+                    snapshot.broadcaster_user_id,
+                    snapshot.slug.as_str(),
+                    snapshot.is_live,
+                    snapshot.stream_title.as_str(),
+                    snapshot.category_id,
+                    snapshot.category_name.as_str(),
+                    snapshot.viewer_count,
+                ),
+                (
+                    42,
+                    "a-streamer",
+                    true,
+                    "Speedrun Night",
+                    Some(77),
+                    "Just Chatting",
+                    1234
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::null(
+            serde_json::json!({ "is_live": true, "viewer_count": 31, "start_time": null }),
+            None,
+        )]
+        #[case::missing_key(serde_json::json!({ "is_live": true, "viewer_count": 31 }), None)]
+        #[case::empty_text(
+            serde_json::json!({ "is_live": true, "viewer_count": 31, "start_time": "" }),
+            None,
+        )]
+        #[case::rfc3339_with_offset(
+            serde_json::json!({
+                "is_live": true,
+                "viewer_count": 31,
+                "start_time": "2026-07-24T10:00:00+02:00"
+            }),
+            Some(forge_test_support::instant("2026-07-24T08:00:00Z")),
+        )]
+        #[tokio::test]
+        async fn reads_started_at_keeping_live_stats(
+            #[case] stream: serde_json::Value,
+            #[case] expected: Option<OffsetDateTime>,
+        ) {
+            let snapshot = snapshot_of(serde_json::json!([{
+                "broadcaster_user_id": 1,
+                "stream_title": "t",
+                "stream": stream
+            }]))
+            .await;
+
+            assert_eq!(
+                (snapshot.started_at, snapshot.is_live, snapshot.viewer_count),
+                (expected, true, 31)
+            );
+        }
+
+        #[rstest]
+        #[case::empty_data(
+            ResponseTemplate::new(reqwest::StatusCode::OK)
+                .set_body_json(serde_json::json!({ "data": [] }))
+        )]
+        #[case::no_broadcaster_id(
+            ResponseTemplate::new(reqwest::StatusCode::OK)
+                .set_body_json(serde_json::json!({ "data": [{ "slug": "a-streamer" }] }))
+        )]
+        #[case::null_broadcaster_id(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
+                "data": [{ "broadcaster_user_id": null, "slug": "a-streamer" }]
+            }))
+        )]
+        #[case::undecodable_body(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json")
+        )]
+        #[tokio::test]
+        async fn reports_malformed_response(#[case] template: ResponseTemplate) {
+            let server = serving(template).await;
 
             let result = channel_on(&server).get_channel("tok").await;
 
             assert!(
                 matches!(result, Err(PlatformError::MalformedResponse { .. })),
-                "{label}"
+                "{:?}",
+                result.map(|snapshot| snapshot.slug)
             );
+        }
+
+        #[tokio::test]
+        async fn defaults_missing_optional_objects() {
+            let snapshot = snapshot_of(serde_json::json!([{
+                "broadcaster_user_id": 1,
+                "stream_title": "Offline"
+            }]))
+            .await;
+
+            assert_eq!(
+                (
+                    snapshot.category_id,
+                    snapshot.category_name.as_str(),
+                    snapshot.viewer_count,
+                    snapshot.is_live,
+                    snapshot.started_at,
+                ),
+                (None, "", 0, false, None)
+            );
+        }
+
+        #[tokio::test]
+        async fn reads_live_flag_only_from_stream_object() {
+            let snapshot = snapshot_of(serde_json::json!([{
+                "broadcaster_user_id": 1,
+                "is_live": true,
+                "stream": { "is_live": false, "viewer_count": 0 }
+            }]))
+            .await;
+
+            assert!(!snapshot.is_live);
         }
     }
 
-    #[tokio::test]
-    async fn get_channel_missing_optional_objects_default_to_zero_and_empty() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [{
-                        "broadcaster_user_id": 1,
-                        "stream_title": "Offline"
-                    }]
-                })),
-            )
-            .mount(&server)
-            .await;
+    mod get_channel_by_slug {
+        use super::*;
 
-        let snapshot = channel_on(&server).get_channel("tok").await.unwrap();
-        assert_eq!(snapshot.category_id, None);
-        assert_eq!(snapshot.category_name, "");
-        assert_eq!(snapshot.viewer_count, 0);
-        assert!(!snapshot.is_live);
-        assert_eq!(snapshot.started_at, None);
-    }
+        #[tokio::test]
+        async fn queries_requested_slug() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/channels"))
+                .and(query_param("slug", "other-streamer"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                        serde_json::json!({
+                            "data": [{ "broadcaster_user_id": 1, "slug": "other-streamer" }]
+                        }),
+                    ),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
 
-    #[tokio::test]
-    async fn live_flag_is_read_from_the_nested_stream_object_only() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [{
-                        "broadcaster_user_id": 1,
-                        "is_live": true,
-                        "stream": { "is_live": false, "viewer_count": 0 }
-                    }]
-                })),
-            )
-            .mount(&server)
-            .await;
+            let snapshot = channel_on(&server)
+                .get_channel_by_slug("tok", "other-streamer")
+                .await
+                .unwrap();
 
-        let snapshot = channel_on(&server).get_channel("tok").await.unwrap();
-        assert!(!snapshot.is_live);
-    }
-
-    #[tokio::test]
-    async fn get_channel_by_slug_queries_the_requested_channel() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .and(query_param("slug", "other-streamer"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [{ "broadcaster_user_id": 1, "slug": "other-streamer" }]
-                })),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let snapshot = channel_on(&server)
-            .get_channel_by_slug("tok", "other-streamer")
-            .await
-            .unwrap();
-        assert_eq!(snapshot.slug, "other-streamer");
-    }
-
-    #[tokio::test]
-    async fn get_channel_reports_an_undecodable_success_body_as_malformed() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
-            )
-            .mount(&server)
-            .await;
-
-        let result = channel_on(&server).get_channel("tok").await;
-
-        assert!(matches!(
-            result,
-            Err(PlatformError::MalformedResponse { .. })
-        ));
+            assert_eq!(snapshot.slug, "other-streamer");
+        }
     }
 }

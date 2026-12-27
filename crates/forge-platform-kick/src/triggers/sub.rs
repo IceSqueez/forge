@@ -90,9 +90,10 @@ mod tests {
     use super::*;
     use forge_types::Variant;
 
+    use rstest::rstest;
     use serde_json::json;
 
-    fn a_third_month_subscription() -> Event {
+    fn third_month_subscription() -> Event {
         Event::new(
             EventSource::Kick,
             "kick.channel.subscribed",
@@ -104,24 +105,17 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_subscription_publishes_the_subscriber_beside_the_canonical_tier_and_month_count() {
-        let stack = SubDescriptor.build_arg_stack(&a_third_month_subscription());
-        for (name, value) in [
-            ("user_id", "123"),
-            ("user_login", "new_subscriber"),
-            ("sub_tier", "tier1"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[rstest]
+        #[case::user_id("user_id", Variant::String("123".to_owned()))]
+        #[case::user_login("user_login", Variant::String("new_subscriber".to_owned()))]
+        #[case::sub_tier("sub_tier", Variant::String("tier1".to_owned()))]
+        #[case::sub_cumulative_months("sub_cumulative_months", Variant::Int(3))]
+        fn publishes_subscription_details(#[case] name: &str, #[case] value: Variant) {
+            let stack = SubDescriptor.build_arg_stack(&third_month_subscription());
+            assert_eq!(stack.get(name), Some(&value));
         }
-        assert_eq!(
-            stack.get("sub_cumulative_months"),
-            Some(&Variant::Int(3)),
-            "sub_cumulative_months"
-        );
     }
 }

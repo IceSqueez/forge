@@ -99,44 +99,37 @@ impl TriggerKindDescriptor for LivestreamMetadataDescriptor {
 mod tests {
     use super::*;
 
+    use rstest::rstest;
     use serde_json::json;
 
-    #[test]
-    fn the_title_and_the_nested_category_are_read_from_the_payload() {
-        for (payload, title, category_id, category_name) in [
-            (
-                json!({
-                    "stream_title": "New title",
-                    "category": { "id": 7, "name": "Software & Game Dev" }
-                }),
-                "New title",
-                "7",
-                "Software & Game Dev",
-            ),
-            (
-                json!({ "stream_title": "Title only" }),
-                "Title only",
-                "",
-                "",
-            ),
-            (json!({ "category": { "id": 7 } }), "", "7", ""),
-        ] {
+    mod arg_stack {
+        use super::*;
+
+        #[rstest]
+        #[case::full(
+            json!({
+                "stream_title": "New title",
+                "category": { "id": 7, "name": "Software & Game Dev" }
+            }),
+            ["New title", "7", "Software & Game Dev"],
+        )]
+        #[case::title_only(json!({ "stream_title": "Title only" }), ["Title only", "", ""])]
+        #[case::category_id_only(json!({ "category": { "id": 7 } }), ["", "7", ""])]
+        fn publishes_title_with_nested_category(
+            #[case] payload: serde_json::Value,
+            #[case] expected: [&str; 3],
+        ) {
             let stack = LivestreamMetadataDescriptor.build_arg_stack(&Event::new(
                 EventSource::Kick,
                 "kick.livestream.metadata.updated",
-                payload.clone(),
+                payload,
             ));
-            for (name, value) in [
-                ("stream_title", title),
-                ("category_id", category_id),
-                ("category_name", category_name),
-            ] {
-                assert_eq!(
-                    stack.get(name),
-                    Some(&Variant::String(value.to_owned())),
-                    "'{name}' for {payload}"
-                );
-            }
+            let published = ["stream_title", "category_id", "category_name"]
+                .map(|name| stack.get(name).cloned());
+            assert_eq!(
+                published,
+                expected.map(|value| Some(Variant::String(value.to_owned())))
+            );
         }
     }
 }

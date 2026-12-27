@@ -81,112 +81,119 @@ mod tests {
             .await;
     }
 
-    #[tokio::test]
-    async fn search_passes_the_query_and_maps_id_and_name() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/categories"))
-            .and(query_param("q", "just chatting"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [{"id": 15, "name": "Just Chatting"}]
-                })),
+    mod search {
+        use super::*;
+
+        #[tokio::test]
+        async fn sends_query_returning_matches() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/categories"))
+                .and(query_param("q", "just chatting"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                        serde_json::json!({
+                            "data": [{"id": 15, "name": "Just Chatting"}]
+                        }),
+                    ),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let matches = categories_on(&server)
+                .search("tok", "just chatting")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                matches
+                    .iter()
+                    .map(|m| (m.id, m.name.as_str()))
+                    .collect::<Vec<_>>(),
+                vec![(15, "Just Chatting")]
+            );
+        }
+
+        #[tokio::test]
+        async fn caps_matches_at_limit() {
+            let server = MockServer::start().await;
+            let data: Vec<serde_json::Value> = (0..MAX_MATCHES + 5)
+                .map(|i| serde_json::json!({"id": i, "name": format!("cat {i}")}))
+                .collect();
+            mount_categories(
+                &server,
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": data })),
             )
-            .expect(1)
-            .mount(&server)
             .await;
 
-        let matches = categories_on(&server)
-            .search("tok", "just chatting")
-            .await
-            .unwrap();
+            let matches = categories_on(&server).search("tok", "cat").await.unwrap();
 
-        assert_eq!(
-            matches
-                .iter()
-                .map(|m| (m.id, m.name.as_str()))
-                .collect::<Vec<_>>(),
-            vec![(15, "Just Chatting")]
-        );
-    }
+            assert_eq!(matches.len(), MAX_MATCHES);
+            assert_eq!(matches[MAX_MATCHES - 1].id, (MAX_MATCHES - 1) as u64);
+        }
 
-    #[tokio::test]
-    async fn search_truncates_an_oversized_result_set() {
-        let server = MockServer::start().await;
-        let data: Vec<serde_json::Value> = (0..MAX_MATCHES + 5)
-            .map(|i| serde_json::json!({"id": i, "name": format!("cat {i}")}))
-            .collect();
-        mount_categories(
-            &server,
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(serde_json::json!({ "data": data })),
-        )
-        .await;
+        #[tokio::test]
+        async fn drops_rows_without_id_before_cap() {
+            let server = MockServer::start().await;
+            let mut data = vec![
+                serde_json::json!({"name": "no id"}),
+                serde_json::json!({"id": null, "name": "null id"}),
+            ];
+            data.extend(
+                (1..=MAX_MATCHES + 2)
+                    .map(|i| serde_json::json!({"id": i, "name": format!("cat {i}")})),
+            );
+            mount_categories(
+                &server,
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": data })),
+            )
+            .await;
 
-        let matches = categories_on(&server).search("tok", "cat").await.unwrap();
+            let matches = categories_on(&server).search("tok", "cat").await.unwrap();
 
-        assert_eq!(matches.len(), MAX_MATCHES);
-        assert_eq!(matches[MAX_MATCHES - 1].id, (MAX_MATCHES - 1) as u64);
-    }
+            assert_eq!(
+                matches.iter().map(|m| m.id).collect::<Vec<_>>(),
+                (1..=MAX_MATCHES as u64).collect::<Vec<_>>()
+            );
+        }
 
-    #[tokio::test]
-    async fn search_drops_rows_without_an_id_before_truncating() {
-        let server = MockServer::start().await;
-        let mut data = vec![
-            serde_json::json!({"name": "no id"}),
-            serde_json::json!({"id": null, "name": "null id"}),
-        ];
-        data.extend(
-            (1..=MAX_MATCHES + 2).map(|i| serde_json::json!({"id": i, "name": format!("cat {i}")})),
-        );
-        mount_categories(
-            &server,
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(serde_json::json!({ "data": data })),
-        )
-        .await;
+        #[tokio::test]
+        async fn returns_empty_list_when_nothing_matches() {
+            let server = MockServer::start().await;
+            mount_categories(
+                &server,
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": [] })),
+            )
+            .await;
 
-        let matches = categories_on(&server).search("tok", "cat").await.unwrap();
+            let matches = categories_on(&server)
+                .search("tok", "nothing")
+                .await
+                .unwrap();
 
-        assert_eq!(
-            matches.iter().map(|m| m.id).collect::<Vec<_>>(),
-            (1..=MAX_MATCHES as u64).collect::<Vec<_>>()
-        );
-    }
+            assert!(matches.is_empty());
+        }
 
-    #[tokio::test]
-    async fn search_with_no_results_returns_an_empty_list_not_an_error() {
-        let server = MockServer::start().await;
-        mount_categories(
-            &server,
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(serde_json::json!({ "data": [] })),
-        )
-        .await;
+        #[tokio::test]
+        async fn reports_undecodable_body_as_malformed() {
+            let server = MockServer::start().await;
+            mount_categories(
+                &server,
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("<html>"),
+            )
+            .await;
 
-        let matches = categories_on(&server)
-            .search("tok", "nothing")
-            .await
-            .unwrap();
+            let result = categories_on(&server).search("tok", "q").await;
 
-        assert!(matches.is_empty());
-    }
-
-    #[tokio::test]
-    async fn search_reports_an_undecodable_success_body_as_malformed() {
-        let server = MockServer::start().await;
-        mount_categories(
-            &server,
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("<html>"),
-        )
-        .await;
-
-        let result = categories_on(&server).search("tok", "q").await;
-
-        assert!(
-            matches!(result, Err(PlatformError::MalformedResponse { .. })),
-            "{:?}",
-            result.map(|m| m.len())
-        );
+            assert!(
+                matches!(result, Err(PlatformError::MalformedResponse { .. })),
+                "{:?}",
+                result.map(|m| m.len())
+            );
+        }
     }
 }

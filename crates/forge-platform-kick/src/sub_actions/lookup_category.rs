@@ -136,107 +136,113 @@ mod tests {
         BTreeMap::from([("query".to_owned(), Variant::String(query.to_owned()))])
     }
 
-    #[tokio::test]
-    async fn matches_are_published_as_an_array_of_id_and_name_objects() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/categories"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": [
-                        {"id": 15, "name": "Just Chatting"},
-                        {"id": 21, "name": "Chess"}
-                    ]
-                })),
-            )
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let stack = ArgStack::new();
-        let (telemetry, produced) = runner_on(&server)
-            .execute(&config("chat"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let matches = produced
-            .expect("a successful search must return an arg stack")
-            .get("kick.category.matches")
-            .cloned()
-            .expect("matches variable must be set");
-        assert_eq!(
-            matches,
-            Variant::Array(vec![
-                Variant::Object(BTreeMap::from([
-                    ("id".to_owned(), Variant::Int(15)),
-                    (
-                        "name".to_owned(),
-                        Variant::String("Just Chatting".to_owned())
+        #[tokio::test]
+        async fn publishes_matches_as_id_name_objects() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/categories"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                        serde_json::json!({
+                            "data": [
+                                {"id": 15, "name": "Just Chatting"},
+                                {"id": 21, "name": "Chess"}
+                            ]
+                        }),
                     ),
-                ])),
-                Variant::Object(BTreeMap::from([
-                    ("id".to_owned(), Variant::Int(21)),
-                    ("name".to_owned(), Variant::String("Chess".to_owned())),
-                ])),
-            ])
-        );
-    }
+                )
+                .mount(&server)
+                .await;
 
-    #[tokio::test]
-    async fn a_search_with_no_matches_succeeds_with_an_empty_array() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/categories"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({"data": []})),
-            )
-            .mount(&server)
-            .await;
+            let stack = ArgStack::new();
+            let (telemetry, produced) = runner_on(&server)
+                .execute(&config("chat"), &make_ctx(&stack))
+                .await;
 
-        let stack = ArgStack::new();
-        let (telemetry, produced) = runner_on(&server)
-            .execute(&config("nothing"), &make_ctx(&stack))
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let matches = produced
+                .expect("a successful search must return an arg stack")
+                .get("kick.category.matches")
+                .cloned()
+                .expect("matches variable must be set");
+            assert_eq!(
+                matches,
+                Variant::Array(vec![
+                    Variant::Object(BTreeMap::from([
+                        ("id".to_owned(), Variant::Int(15)),
+                        (
+                            "name".to_owned(),
+                            Variant::String("Just Chatting".to_owned())
+                        ),
+                    ])),
+                    Variant::Object(BTreeMap::from([
+                        ("id".to_owned(), Variant::Int(21)),
+                        ("name".to_owned(), Variant::String("Chess".to_owned())),
+                    ])),
+                ])
+            );
+        }
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            produced.unwrap().get("kick.category.matches"),
-            Some(&Variant::Array(Vec::new()))
-        );
-    }
+        #[tokio::test]
+        async fn publishes_empty_array_without_matches() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/categories"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({"data": []})),
+                )
+                .mount(&server)
+                .await;
 
-    #[tokio::test]
-    async fn empty_query_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        let stack = ArgStack::new().set("q".to_owned(), Variant::String(String::new()));
+            let stack = ArgStack::new();
+            let (telemetry, produced) = runner_on(&server)
+                .execute(&config("nothing"), &make_ctx(&stack))
+                .await;
 
-        let (telemetry, produced) = runner_on(&server)
-            .execute(&config("%q%"), &make_ctx(&stack))
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(
+                produced.unwrap().get("kick.category.matches"),
+                Some(&Variant::Array(Vec::new()))
+            );
+        }
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(produced.is_none());
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
+        #[tokio::test]
+        async fn fails_without_request_when_query_resolves_empty() {
+            let server = MockServer::start().await;
+            let stack = ArgStack::new().set("q".to_owned(), Variant::String(String::new()));
 
-    #[tokio::test]
-    async fn upstream_failure_is_reported_without_an_arg_stack() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/categories"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)
-                    .set_body_string("unauthorized"),
-            )
-            .mount(&server)
-            .await;
+            let (telemetry, produced) = runner_on(&server)
+                .execute(&config("%q%"), &make_ctx(&stack))
+                .await;
 
-        let stack = ArgStack::new();
-        let (telemetry, produced) = runner_on(&server)
-            .execute(&config("chess"), &make_ctx(&stack))
-            .await;
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(produced.is_none());
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(produced.is_none());
+        #[tokio::test]
+        async fn fails_without_arg_stack_on_upstream_error() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/categories"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)
+                        .set_body_string("unauthorized"),
+                )
+                .mount(&server)
+                .await;
+
+            let stack = ArgStack::new();
+            let (telemetry, produced) = runner_on(&server)
+                .execute(&config("chess"), &make_ctx(&stack))
+                .await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(produced.is_none());
+        }
     }
 }

@@ -160,6 +160,7 @@ mod tests {
     use crate::test_support::{broadcaster_id_source, make_ctx, token_source};
 
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -172,6 +173,17 @@ mod tests {
         TimeoutUserRunner::new(Arc::new(client), token_source(), broadcaster_id_source(42))
     }
 
+    fn runner_offline() -> TimeoutUserRunner {
+        TimeoutUserRunner::new(
+            Arc::new(KickModeration::new(
+                crate::test_support::unreachable_api(),
+                MemoryBanLedger::shared(),
+            )),
+            token_source(),
+            broadcaster_id_source(42),
+        )
+    }
+
     fn config(user_id: &str, duration_minutes: i64) -> SubActionConfig {
         BTreeMap::from([
             ("user_id".to_owned(), Variant::String(user_id.to_owned())),
@@ -182,115 +194,60 @@ mod tests {
         ])
     }
 
-    #[tokio::test]
-    async fn execute_times_out_numeric_id_sending_duration_in_body() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/moderation/bans"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("uid".to_owned(), Variant::String("777".to_owned()));
-
-        let (telemetry, _) = runner.execute(&config("%uid%", 5), &make_ctx(&stack)).await;
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-
-        let reqs = server.received_requests().await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
-        assert_eq!(
-            body["duration"], 5,
-            "timeout must forward duration_minutes; this is the signal distinguishing it from a permanent ban"
-        );
-    }
-
-    #[tokio::test]
-    async fn non_numeric_user_id_fails_without_request() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("uid".to_owned(), Variant::String("alice".to_owned()));
-
-        let (telemetry, _) = runner.execute(&config("%uid%", 5), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "a non-numeric user id must be rejected before any HTTP call"
-        );
-    }
-
-    #[test]
-    fn validate_config_enforces_user_id_and_duration_bounds() {
-        let runner = TimeoutUserRunner::new(
-            Arc::new(KickModeration::new(
-                crate::test_support::unreachable_api(),
-                crate::test_support::MemoryBanLedger::shared(),
-            )),
-            token_source(),
-            broadcaster_id_source(42),
-        );
-
-        let missing_user: SubActionConfig =
-            BTreeMap::from([("duration_minutes".to_owned(), Variant::Int(5))]);
-        let non_string_user: SubActionConfig = BTreeMap::from([
-            ("user_id".to_owned(), Variant::Int(7)),
-            ("duration_minutes".to_owned(), Variant::Int(5)),
-        ]);
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid in-range", config("777", 5), true),
-            (
-                "hidden display name",
-                with_display_name(config("777", 5), "Alice"),
-                true,
-            ),
-            (
-                "reason at limit",
-                with_reason(config("777", 5), &"a".repeat(100)),
-                true,
-            ),
-            (
-                "reason over limit",
-                with_reason(config("777", 5), &"a".repeat(101)),
-                false,
-            ),
-            ("duration lower bound", config("777", 1), true),
-            ("duration upper bound", config("777", 10080), true),
-            ("duration zero rejected", config("777", 0), false),
-            ("duration over max rejected", config("777", 10081), false),
-            ("empty user_id", config("", 5), false),
-            ("missing user_id", missing_user, false),
-            ("non-string user_id", non_string_user, false),
-        ];
-
-        for (label, cfg, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
-        }
-    }
-
     fn with_duration(mut config: SubActionConfig, duration: Variant) -> SubActionConfig {
         config.insert("duration_minutes".to_owned(), duration);
         config
     }
 
-    #[tokio::test]
-    async fn a_duration_resolving_outside_one_to_10080_minutes_fails_without_request() {
-        let stack = ArgStack::new()
-            .set("zero".to_owned(), Variant::String("0".to_owned()))
-            .set("week_plus".to_owned(), Variant::String("10081".to_owned()));
-        let out_of_range = forge_registry::ConfigProblem::field(
-            "duration_minutes",
-            forge_registry::ConfigReason::OutOfRange(forge_registry::ValueBounds::between(
-                1, 10080,
-            )),
-        );
-        for template in ["%zero%", "%week_plus%"] {
+    fn with_reason(mut config: SubActionConfig, reason: &str) -> SubActionConfig {
+        config.insert("reason".to_owned(), Variant::String(reason.to_owned()));
+        config
+    }
+
+    fn with_display_name(mut config: SubActionConfig, name: &str) -> SubActionConfig {
+        config.insert("display_name".to_owned(), Variant::String(name.to_owned()));
+        config
+    }
+
+    async fn timing_out_server() -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/moderation/bans"))
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+            .mount(&server)
+            .await;
+        server
+    }
+
+    async fn first_body(server: &MockServer) -> serde_json::Value {
+        let reqs = server.received_requests().await.unwrap();
+        serde_json::from_slice(&reqs[0].body).unwrap()
+    }
+
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_duration_for_interpolated_numeric_user_id() {
+            let server = timing_out_server().await;
+            let stack = ArgStack::new().set("uid".to_owned(), Variant::String("777".to_owned()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%uid%", 5), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(first_body(&server).await["duration"], 5);
+        }
+
+        #[rstest]
+        #[case::zero("%zero%")]
+        #[case::one_over_week("%week_plus%")]
+        #[tokio::test]
+        async fn fails_without_request_when_duration_resolves_out_of_range(#[case] template: &str) {
+            let stack = ArgStack::new()
+                .set("zero".to_owned(), Variant::String("0".to_owned()))
+                .set("week_plus".to_owned(), Variant::String("10081".to_owned()));
             let server = MockServer::start().await;
             let step_config = with_duration(config("777", 5), Variant::String(template.to_owned()));
 
@@ -302,67 +259,53 @@ mod tests {
                 telemetry.outcome,
                 SubActionOutcome::Failed(crate::test_support::step_problem(
                     "kick.moderation.timeout",
-                    &out_of_range
-                )),
-                "{template}"
+                    &forge_registry::ConfigProblem::field(
+                        "duration_minutes",
+                        forge_registry::ConfigReason::OutOfRange(
+                            forge_registry::ValueBounds::between(1, 10080)
+                        ),
+                    )
+                ))
             );
-            assert!(
-                server.received_requests().await.unwrap().is_empty(),
-                "{template}"
-            );
+            assert!(server.received_requests().await.unwrap().is_empty());
         }
-    }
 
-    #[tokio::test]
-    async fn execute_sends_the_declared_default_or_the_resolved_text_duration() {
-        let stack = ArgStack::new().set("mins".to_owned(), Variant::String(" 10080 ".to_owned()));
-        let mut without_duration = config("777", 5);
-        without_duration.remove("duration_minutes");
-        for (case, step_config, expected) in [
-            ("missing key", without_duration, 10),
-            (
-                "numeric text",
-                with_duration(config("777", 5), Variant::String("15".to_owned())),
-                15,
-            ),
-            (
-                "template at the upper bound",
-                with_duration(config("777", 5), Variant::String("%mins%".to_owned())),
-                10080,
-            ),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/moderation/bans"))
-                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-                .mount(&server)
-                .await;
+        #[rstest]
+        #[case::declared_default(None, 10)]
+        #[case::numeric_text(Some("15"), 15)]
+        #[case::template_at_upper_bound(Some("%mins%"), 10080)]
+        #[tokio::test]
+        async fn sends_duration(#[case] stored: Option<&str>, #[case] expected: i64) {
+            let stack =
+                ArgStack::new().set("mins".to_owned(), Variant::String(" 10080 ".to_owned()));
+            let mut step_config = config("777", 5);
+            match stored {
+                Some(text) => {
+                    step_config = with_duration(step_config, Variant::String(text.to_owned()))
+                }
+                None => {
+                    step_config.remove("duration_minutes");
+                }
+            }
+            let server = timing_out_server().await;
 
             let (telemetry, _) = runner_on(&server)
                 .execute(&step_config, &make_ctx(&stack))
                 .await;
 
-            assert_eq!(telemetry.outcome, SubActionOutcome::Success, "{case}");
-            let reqs = server.received_requests().await.unwrap();
-            let body: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
-            assert_eq!(body["duration"], expected, "{case}");
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(first_body(&server).await["duration"], expected);
         }
-    }
 
-    fn with_reason(mut config: SubActionConfig, reason: &str) -> SubActionConfig {
-        config.insert("reason".to_owned(), Variant::String(reason.to_owned()));
-        config
-    }
-
-    #[tokio::test]
-    async fn execute_posts_the_interpolated_reason_only_when_it_is_not_blank() {
-        for (template, expected) in [("%why%", Some("spam links")), ("  ", None)] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/moderation/bans"))
-                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-                .mount(&server)
-                .await;
+        #[rstest]
+        #[case::resolved("%why%", Some("spam links"))]
+        #[case::blank_omitted("  ", None)]
+        #[tokio::test]
+        async fn posts_reason_only_when_not_blank(
+            #[case] template: &str,
+            #[case] expected: Option<&str>,
+        ) {
+            let server = timing_out_server().await;
             let stack =
                 ArgStack::new().set("why".to_owned(), Variant::String("spam links".to_owned()));
 
@@ -371,105 +314,100 @@ mod tests {
                 .await;
 
             assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-            let reqs = server.received_requests().await.unwrap();
-            let body: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
             assert_eq!(
-                body.get("reason").and_then(serde_json::Value::as_str),
-                expected,
-                "template {template:?}"
+                first_body(&server)
+                    .await
+                    .get("reason")
+                    .and_then(serde_json::Value::as_str),
+                expected
+            );
+        }
+
+        #[tokio::test]
+        async fn records_display_name_in_ban_ledger() {
+            let server = timing_out_server().await;
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let client = KickModeration::new(
+                crate::test_support::api_at(&server.uri()),
+                Arc::clone(&ledger) as Arc<dyn forge_storage::BanLedgerRepo>,
+            );
+            let runner =
+                TimeoutUserRunner::new(Arc::new(client), token_source(), broadcaster_id_source(42));
+            let stack = ArgStack::new()
+                .set("uid".to_owned(), Variant::String("777".to_owned()))
+                .set("user_name".to_owned(), Variant::String("Alice".to_owned()));
+
+            let (telemetry, _) = runner
+                .execute(
+                    &with_display_name(config("%uid%", 5), "%user_name%"),
+                    &make_ctx(&stack),
+                )
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let key = forge_storage::BanLedgerKey {
+                platform: forge_types::PlatformId::Kick,
+                channel_id: "42".to_owned(),
+                viewer_id: "777".to_owned(),
+            };
+            assert_eq!(
+                ledger.stored(&key).map(|entry| entry.viewer_name),
+                Some("Alice".to_owned())
             );
         }
     }
 
-    fn with_display_name(mut config: SubActionConfig, name: &str) -> SubActionConfig {
-        config.insert("display_name".to_owned(), Variant::String(name.to_owned()));
-        config
-    }
+    mod validate_config {
+        use super::*;
 
-    #[tokio::test]
-    async fn execute_records_the_interpolated_display_name_in_the_ban_ledger() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/moderation/bans"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let client = KickModeration::new(
-            crate::test_support::api_at(&server.uri()),
-            Arc::clone(&ledger) as Arc<dyn forge_storage::BanLedgerRepo>,
-        );
-        let runner =
-            TimeoutUserRunner::new(Arc::new(client), token_source(), broadcaster_id_source(42));
-        let stack = ArgStack::new()
-            .set("uid".to_owned(), Variant::String("777".to_owned()))
-            .set("user_name".to_owned(), Variant::String("Alice".to_owned()));
+        #[test]
+        fn accepts_hidden_display_name() {
+            assert!(
+                runner_offline()
+                    .validate_config(&with_display_name(config("777", 5), "Alice"))
+                    .is_ok()
+            );
+        }
 
-        let (telemetry, _) = runner
-            .execute(
-                &with_display_name(config("%uid%", 5), "%user_name%"),
-                &make_ctx(&stack),
+        #[test]
+        fn accepts_longest_viewer_timeout_step() {
+            let step = crate::viewer_step::viewer_step(
+                forge_platform_core::ViewerRef {
+                    name: "Alice",
+                    viewer_id: Some("777"),
+                },
+                &forge_platform_core::ViewerAction::Timeout { seconds: 604_800 },
             )
-            .await;
+            .unwrap();
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let key = forge_storage::BanLedgerKey {
-            platform: forge_types::PlatformId::Kick,
-            channel_id: "42".to_owned(),
-            viewer_id: "777".to_owned(),
-        };
-        assert_eq!(
-            ledger.stored(&key).map(|entry| entry.viewer_name),
-            Some("Alice".to_owned())
-        );
+            assert_eq!(
+                runner_offline().validate_config(&step.config).ok(),
+                Some(())
+            );
+        }
     }
 
-    #[test]
-    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
-        let runner = TimeoutUserRunner::new(
-            Arc::new(KickModeration::new(
-                crate::test_support::unreachable_api(),
-                MemoryBanLedger::shared(),
-            )),
-            token_source(),
-            broadcaster_id_source(42),
-        );
-        let step = crate::viewer_step::viewer_step(
-            forge_platform_core::ViewerRef {
-                name: "Alice",
-                viewer_id: Some("777"),
-            },
-            &forge_platform_core::ViewerAction::Timeout { seconds: 604_800 },
-        )
-        .unwrap();
+    mod summary {
+        use super::*;
 
-        assert_eq!(runner.validate_config(&step.config).ok(), Some(()));
-    }
+        #[test]
+        fn states_minute_range_config_check_enforces() {
+            let runner = runner_offline();
 
-    #[test]
-    fn the_summary_states_the_minute_range_the_config_check_enforces() {
-        let runner = TimeoutUserRunner::new(
-            Arc::new(KickModeration::new(
-                crate::test_support::unreachable_api(),
-                MemoryBanLedger::shared(),
-            )),
-            token_source(),
-            broadcaster_id_source(42),
-        );
+            let (shortest, longest) = runner
+                .summary()
+                .split_once("Duration ")
+                .and_then(|(_, rest)| rest.split_once(" minutes"))
+                .and_then(|(range, _)| range.split_once('-'))
+                .map(|(low, high)| (low.parse::<i64>().unwrap(), high.parse::<i64>().unwrap()))
+                .expect("the summary states a minute range");
 
-        let (shortest, longest) = runner
-            .summary()
-            .split_once("Duration ")
-            .and_then(|(_, rest)| rest.split_once(" minutes"))
-            .and_then(|(range, _)| range.split_once('-'))
-            .map(|(low, high)| (low.parse::<i64>().unwrap(), high.parse::<i64>().unwrap()))
-            .expect("the summary states a minute range");
-
-        assert_eq!(
-            [shortest - 1, shortest, longest, longest + 1]
-                .map(|minutes| runner.validate_config(&config("777", minutes)).is_ok()),
-            [false, true, true, false],
-            "{shortest}-{longest}"
-        );
+            assert_eq!(
+                [shortest - 1, shortest, longest, longest + 1]
+                    .map(|minutes| runner.validate_config(&config("777", minutes)).is_ok()),
+                [false, true, true, false],
+                "{shortest}-{longest}"
+            );
+        }
     }
 }

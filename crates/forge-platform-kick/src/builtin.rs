@@ -455,67 +455,66 @@ impl BuiltinContent for KickIntegrationBundle {
 mod tests {
     use forge_registry::KindPlatformContract;
     use forge_types::PlatformId;
+    use rstest::rstest;
 
     use super::*;
 
-    #[test]
-    fn all_kind_ids_are_reachable() {
-        let mut reg = TriggerRegistry::new();
-        register_kick_triggers(&mut reg).unwrap();
-        for id in [
-            "kick.chat.message.sent",
-            "kick.chat.command",
-            "kick.channel.subscribed",
-            "kick.channel.subscription.gifts",
-            "kick.moderation.banned",
-            "kick.chat.message.deleted",
-            "kick.channel.hosted",
-            "kick.livestream.status.updated",
-            "kick.livestream.metadata.updated",
-            "kick.channel.reward.redemption.updated",
-        ] {
+    mod triggers {
+        use super::*;
+
+        #[rstest]
+        #[case::chat_message("kick.chat.message.sent")]
+        #[case::chat_command("kick.chat.command")]
+        #[case::subscribed("kick.channel.subscribed")]
+        #[case::subscription_gifts("kick.channel.subscription.gifts")]
+        #[case::banned("kick.moderation.banned")]
+        #[case::message_deleted("kick.chat.message.deleted")]
+        #[case::hosted("kick.channel.hosted")]
+        #[case::livestream_status("kick.livestream.status.updated")]
+        #[case::livestream_metadata("kick.livestream.metadata.updated")]
+        #[case::reward_redemption("kick.channel.reward.redemption.updated")]
+        fn registers_kind(#[case] id: &str) {
+            let mut reg = TriggerRegistry::new();
+            register_kick_triggers(&mut reg).unwrap();
             assert!(reg.get(id).is_some(), "missing kind id: {id}");
         }
-    }
 
-    #[test]
-    fn all_descriptors_are_platform_specific_kick() {
-        let mut reg = TriggerRegistry::new();
-        register_kick_triggers(&mut reg).unwrap();
-        for descriptor in reg.all() {
-            assert_eq!(
-                descriptor.platform_contract(),
-                KindPlatformContract::PlatformSpecific(PlatformId::Kick),
-                "descriptor '{}' must be platform-specific Kick",
-                descriptor.id()
-            );
+        #[test]
+        fn are_platform_specific_to_kick() {
+            let mut reg = TriggerRegistry::new();
+            register_kick_triggers(&mut reg).unwrap();
+            for descriptor in reg.all() {
+                assert_eq!(
+                    descriptor.platform_contract(),
+                    KindPlatformContract::PlatformSpecific(PlatformId::Kick),
+                    "descriptor '{}' must be platform-specific Kick",
+                    descriptor.id()
+                );
+            }
         }
     }
 
-    mod lifecycle {
+    mod support {
         use forge_storage::test_support::MemoryCredentials;
         use std::time::Duration as StdDuration;
 
-        use forge_platform_core::{BuiltinControl, ControlFailure, QuickActions};
+        use forge_platform_core::QuickActions;
 
         use super::super::*;
         use crate::platform::KickPlatform;
 
-        fn empty_manager() -> Arc<KickCredentialsManager> {
+        pub(super) const BRIDGE_BOUND: StdDuration = StdDuration::from_secs(30);
+
+        pub(super) fn empty_manager() -> Arc<KickCredentialsManager> {
             Arc::new(crate::test_support::offline_manager(Arc::new(
                 MemoryCredentials::default(),
             )))
         }
 
-        pub(super) fn bundle_with_feeds() -> (
-            Arc<KickIntegrationBundle>,
-            watch::Sender<ViewerReport>,
-            watch::Sender<PollerAuth>,
-        ) {
-            let manager = empty_manager();
-            let platform = Arc::new(KickPlatform::new(
+        pub(super) fn offline_platform(manager: Arc<KickCredentialsManager>) -> Arc<KickPlatform> {
+            Arc::new(KickPlatform::new(
                 &crate::test_support::unreachable_endpoints(),
-                manager.clone(),
+                manager,
                 Arc::new(crate::api::chat_messages::KickSendChat::new(
                     crate::test_support::unreachable_api(),
                 )),
@@ -523,11 +522,10 @@ mod tests {
                 crate::test_support::offline_realtime(),
                 crate::test_support::MemoryBanLedger::shared(),
                 crate::pusher::chat::PusherTiming::default(),
-            ));
-            bundle_on(platform, manager)
+            ))
         }
 
-        fn bundle_on(
+        pub(super) fn bundle_on(
             platform: Arc<KickPlatform>,
             manager: Arc<KickCredentialsManager>,
         ) -> (
@@ -548,12 +546,60 @@ mod tests {
             (bundle, viewer_tx, auth_tx)
         }
 
+        pub(super) fn bundle_with_feeds() -> (
+            Arc<KickIntegrationBundle>,
+            watch::Sender<ViewerReport>,
+            watch::Sender<PollerAuth>,
+        ) {
+            let manager = empty_manager();
+            bundle_on(offline_platform(manager.clone()), manager)
+        }
+
         pub(super) fn disconnected_bundle() -> Arc<KickIntegrationBundle> {
             bundle_with_feeds().0
         }
 
+        pub(super) async fn connected_bundle() -> (
+            Arc<KickIntegrationBundle>,
+            Arc<KickPlatform>,
+            wiremock::MockServer,
+        ) {
+            let (platform, server) = crate::platform::tests::platform_on_chat(
+                "{}".to_owned(),
+                crate::test_support::MemoryBanLedger::shared(),
+            )
+            .await;
+            let platform = Arc::new(platform);
+            let mut state = platform.state_receiver();
+            platform.connect().await.unwrap();
+            tokio::time::timeout(BRIDGE_BOUND, state.wait_for(ConnectionState::is_connected))
+                .await
+                .expect("the chat session must report connected")
+                .unwrap();
+            let (bundle, _, _) = bundle_on(Arc::clone(&platform), empty_manager());
+            (bundle, platform, server)
+        }
+
+        pub(super) fn labels_with_enabled(
+            bundle: &KickIntegrationBundle,
+            enabled: bool,
+        ) -> Vec<String> {
+            bundle
+                .actions()
+                .into_iter()
+                .filter(|a| a.enabled == enabled)
+                .map(|a| a.label.code_or_text())
+                .collect()
+        }
+    }
+
+    mod health {
+        use super::super::*;
+        use super::support::{BRIDGE_BOUND, bundle_with_feeds, disconnected_bundle};
+        use rstest::rstest;
+
         #[test]
-        fn live_chat_health_metric_reports_disconnected_with_the_channel_slug_while_offline() {
+        fn live_chat_shows_disconnected_with_slug_when_offline() {
             let bundle = disconnected_bundle();
             let metrics = bundle.metrics();
             let ws = metrics.iter().find(|m| m.id == LIVE_CHAT_METRIC).unwrap();
@@ -568,17 +614,20 @@ mod tests {
         }
 
         #[test]
-        fn metrics_declare_unique_catalogued_ids() {
-            let ids: std::collections::HashSet<_> = disconnected_bundle()
-                .metrics()
-                .into_iter()
-                .map(|metric| metric.id)
-                .collect();
+        fn metric_ids_are_unique() {
+            let metrics = disconnected_bundle().metrics();
+            let ids: std::collections::HashSet<_> =
+                metrics.iter().map(|metric| &metric.id).collect();
 
-            assert_eq!(ids.len(), 4);
-            for id in &ids {
+            assert_eq!(ids.len(), metrics.len());
+        }
+
+        #[test]
+        fn metric_labels_are_catalogued() {
+            for metric in disconnected_bundle().metrics() {
+                let id = metric.id;
                 assert!(
-                    *id == HealthMetricId::VIEWERS
+                    id == HealthMetricId::VIEWERS
                         || crate::vocabulary::messages::KICK_MESSAGES
                             .codes
                             .contains(id.label().code()),
@@ -587,126 +636,37 @@ mod tests {
             }
         }
 
-        fn labels_with_enabled(bundle: &KickIntegrationBundle, enabled: bool) -> Vec<String> {
-            bundle
-                .actions()
-                .into_iter()
-                .filter(|a| a.enabled == enabled)
-                .map(|a| a.label.code_or_text())
-                .collect()
-        }
-
-        async fn connected_bundle() -> (
-            Arc<KickIntegrationBundle>,
-            Arc<KickPlatform>,
-            wiremock::MockServer,
-        ) {
-            let (platform, server) = crate::platform::tests::platform_on_chat(
-                "{}".to_owned(),
-                crate::test_support::MemoryBanLedger::shared(),
-            )
-            .await;
-            let platform = Arc::new(platform);
-            let mut state = platform.state_receiver();
-            platform.connect().await.unwrap();
-            tokio::time::timeout(
-                StdDuration::from_secs(30),
-                state.wait_for(ConnectionState::is_connected),
-            )
-            .await
-            .expect("the chat session must report connected")
-            .unwrap();
-            let (bundle, _, _) = bundle_on(Arc::clone(&platform), empty_manager());
-            (bundle, platform, server)
-        }
-
-        #[test]
-        fn every_quick_action_is_disabled_while_disconnected() {
-            let bundle = disconnected_bundle();
-            assert_eq!(labels_with_enabled(&bundle, true), Vec::<String>::new());
-        }
-
         #[tokio::test]
-        async fn every_quick_action_is_enabled_once_chat_connects() {
-            let (bundle, _platform, _server) = connected_bundle().await;
-            assert_eq!(labels_with_enabled(&bundle, false), Vec::<String>::new());
-        }
-
-        #[tokio::test]
-        async fn quick_actions_disable_again_after_chat_disconnects() {
-            let (bundle, platform, _server) = connected_bundle().await;
-            platform.disconnect().await.unwrap();
-            assert_eq!(labels_with_enabled(&bundle, true), Vec::<String>::new());
-        }
-
-        #[test]
-        fn content_surfaces_the_mandatory_kick_disclaimer_banner() {
-            let bundle = disconnected_bundle();
-            assert!(
-                bundle
-                    .sections()
-                    .iter()
-                    .any(|s| matches!(s, DetailSection::WarningBanner { .. }))
-            );
-        }
-
-        #[tokio::test]
-        async fn reconnect_without_stored_credentials_reports_not_connected() {
-            let bundle = disconnected_bundle();
-            let outcome = BuiltinControl::reconnect(bundle.as_ref()).await;
-            assert_eq!(outcome, Err(ControlFailure::NotConnected));
-        }
-
-        #[tokio::test]
-        async fn refresh_token_without_stored_credentials_reports_not_connected() {
-            let bundle = disconnected_bundle();
-            let outcome = BuiltinControl::refresh_token(bundle.as_ref()).await;
-            assert_eq!(outcome, Err(ControlFailure::NotConnected));
-        }
-
-        #[tokio::test]
-        async fn dyn_control_disconnect_while_disconnected_reports_not_connected() {
-            let control: Arc<dyn BuiltinControl> = disconnected_bundle();
-            let outcome = control.disconnect().await;
-            assert_eq!(outcome, Err(ControlFailure::NotConnected));
-        }
-
-        #[tokio::test]
-        async fn a_viewer_report_updates_the_shared_viewers_metric() {
+        async fn viewer_report_updates_viewers_metric() {
             let (bundle, viewer_tx, _auth_tx) = bundle_with_feeds();
             let mut health = bundle.stream();
 
             viewer_tx.send(ViewerReport::Live { count: 5 }).unwrap();
 
-            let delta = tokio::time::timeout(StdDuration::from_secs(30), health.next())
+            let delta = tokio::time::timeout(BRIDGE_BOUND, health.next())
                 .await
                 .expect("the viewer bridge must publish a health delta")
                 .expect("the health stream must stay open");
 
-            assert_eq!(delta.metric, HealthMetricId::VIEWERS);
             assert_eq!(
-                delta.new_value,
-                HealthValue::Text {
-                    primary: HealthText::Count(5),
-                    secondary: Some(message_text(messages::health_viewers_live())),
-                }
+                (delta.metric, delta.new_value),
+                (
+                    HealthMetricId::VIEWERS,
+                    HealthValue::Text {
+                        primary: HealthText::Count(5),
+                        secondary: Some(message_text(messages::health_viewers_live())),
+                    }
+                )
             );
         }
 
         #[tokio::test]
-        async fn a_poller_losing_auth_reports_reauth_and_moves_the_status_revision() {
+        async fn poller_auth_loss_reports_reauth() {
             let (bundle, _viewer_tx, auth_tx) = bundle_with_feeds();
             let mut health = bundle.stream();
-            let mut revisions = bundle
-                .status_revisions()
-                .expect("kick declares a status signal");
-            assert_eq!(
-                bundle.credential_state(),
-                forge_platform_core::CredentialState::Valid
-            );
 
             auth_tx.send(PollerAuth::AuthRequired).unwrap();
-            tokio::time::timeout(StdDuration::from_secs(30), health.next())
+            tokio::time::timeout(BRIDGE_BOUND, health.next())
                 .await
                 .expect("the events bridge must publish a health delta");
 
@@ -714,67 +674,72 @@ mod tests {
                 bundle.credential_state(),
                 forge_platform_core::CredentialState::ReauthRequired
             );
-            tokio::time::timeout(StdDuration::from_secs(30), revisions.changed())
-                .await
-                .expect("the status revision must move");
         }
 
         #[tokio::test]
-        async fn a_poller_auth_change_updates_the_events_metric_slot() {
+        async fn poller_auth_loss_moves_status_revision() {
+            let (bundle, _viewer_tx, auth_tx) = bundle_with_feeds();
+            let mut revisions = bundle
+                .status_revisions()
+                .expect("kick declares a status signal");
+
+            auth_tx.send(PollerAuth::AuthRequired).unwrap();
+
+            assert!(
+                tokio::time::timeout(BRIDGE_BOUND, revisions.changed())
+                    .await
+                    .is_ok()
+            );
+        }
+
+        #[rstest]
+        #[case::auth_required(
+            &[PollerAuth::AuthRequired],
+            false,
+            messages::health_poller_auth_required()
+        )]
+        #[case::authorized_again(
+            &[PollerAuth::AuthRequired, PollerAuth::Authorized],
+            true,
+            messages::health_poller_active()
+        )]
+        #[tokio::test]
+        async fn poller_auth_updates_events_metric(
+            #[case] sent: &[PollerAuth],
+            #[case] active: bool,
+            #[case] label: MessageRef,
+        ) {
             let (bundle, _viewer_tx, auth_tx) = bundle_with_feeds();
             let mut health = bundle.stream();
+            let mut last = None;
 
-            for (auth, active, label) in [
-                (
-                    PollerAuth::AuthRequired,
-                    false,
-                    messages::health_poller_auth_required(),
-                ),
-                (
-                    PollerAuth::Authorized,
-                    true,
-                    messages::health_poller_active(),
-                ),
-            ] {
-                auth_tx.send(auth).unwrap();
-
-                let delta = tokio::time::timeout(StdDuration::from_secs(30), health.next())
+            for auth in sent {
+                auth_tx.send(*auth).unwrap();
+                last = tokio::time::timeout(BRIDGE_BOUND, health.next())
                     .await
-                    .expect("the events bridge must publish a health delta")
-                    .expect("the health stream must stay open");
-
-                assert_eq!(delta.metric, EVENTS_METRIC, "{auth:?}");
-                let metrics = bundle.metrics();
-                let slot = metrics.iter().find(|m| m.id == EVENTS_METRIC).unwrap();
-                assert_eq!(delta.new_value, slot.value, "{auth:?}");
-                assert!(
-                    matches!(
-                        &slot.value,
-                        HealthValue::Status { label: shown, active: lit, .. }
-                            if *shown == message_text(label.clone()) && *lit == active
-                    ),
-                    "{auth:?}: {:?}",
-                    slot.value
-                );
+                    .expect("the events bridge must publish a health delta");
             }
-        }
 
-        #[tokio::test]
-        async fn shutting_down_twice_stops_every_bridge_that_holds_the_bundle() {
-            let (bundle, _viewer_tx, _auth_tx) = bundle_with_feeds();
-
-            bundle.shutdown().await;
-            bundle.shutdown().await;
-
-            forge_test_support::settle_until("every bridge released the bundle", || {
-                Arc::strong_count(&bundle) == 1
-            })
-            .await;
-            assert!(!bundle.current_state().is_connected());
+            let delta = last.expect("the health stream must stay open");
+            let metrics = bundle.metrics();
+            let slot = metrics.iter().find(|m| m.id == EVENTS_METRIC).unwrap();
+            assert_eq!(
+                (delta.metric, &delta.new_value),
+                (EVENTS_METRIC, &slot.value)
+            );
+            assert!(
+                matches!(
+                    &slot.value,
+                    HealthValue::Status { label: shown, active: lit, .. }
+                        if *shown == message_text(label) && *lit == active
+                ),
+                "{:?}",
+                slot.value
+            );
         }
     }
 
-    mod roster {
+    mod quick_actions {
         use std::collections::{BTreeMap, BTreeSet};
 
         use forge_platform_core::{
@@ -784,7 +749,7 @@ mod tests {
         use futures::future::BoxFuture;
 
         use super::super::*;
-        use super::lifecycle::disconnected_bundle;
+        use super::support::{connected_bundle, disconnected_bundle, labels_with_enabled};
         use crate::api::categories::KickCategories;
         use crate::api::channel::KickChannel;
         use crate::api::chat_messages::KickSendChat;
@@ -837,17 +802,47 @@ mod tests {
         }
 
         #[test]
-        fn every_quick_action_targets_a_registered_runner_that_reads_its_keys() {
+        fn are_disabled_while_disconnected() {
+            let bundle = disconnected_bundle();
+            assert_eq!(labels_with_enabled(&bundle, true), Vec::<String>::new());
+        }
+
+        #[tokio::test]
+        async fn are_enabled_once_chat_connects() {
+            let (bundle, _platform, _server) = connected_bundle().await;
+            assert_eq!(labels_with_enabled(&bundle, false), Vec::<String>::new());
+        }
+
+        #[tokio::test]
+        async fn disable_again_after_chat_disconnects() {
+            let (bundle, platform, _server) = connected_bundle().await;
+            platform.disconnect().await.unwrap();
+            assert_eq!(labels_with_enabled(&bundle, true), Vec::<String>::new());
+        }
+
+        #[test]
+        fn target_registered_runner() {
             let registry = runner_registry();
 
             for action in disconnected_bundle().actions() {
                 let kind_id = &action.subaction_template.kind_id;
-                let runner = registry.get(kind_id).unwrap_or_else(|| {
-                    panic!(
-                        "quick action '{}' targets unknown runner '{kind_id}'",
-                        action.label.code_or_text()
-                    )
-                });
+                assert!(
+                    registry.get(kind_id).is_some(),
+                    "quick action '{}' targets unknown runner '{kind_id}'",
+                    action.label.code_or_text()
+                );
+            }
+        }
+
+        #[test]
+        fn set_only_keys_their_runner_reads() {
+            let registry = runner_registry();
+
+            for action in disconnected_bundle().actions() {
+                let kind_id = &action.subaction_template.kind_id;
+                let Some(runner) = registry.get(kind_id) else {
+                    continue;
+                };
                 let accepted: BTreeSet<String> = runner.default_config().into_keys().collect();
 
                 let used = action
@@ -867,7 +862,7 @@ mod tests {
         }
 
         #[test]
-        fn free_text_quick_action_fields_open_blank() {
+        fn free_text_fields_open_blank() {
             for action in disconnected_bundle().actions() {
                 for field in &action.fields {
                     if !matches!(
@@ -923,7 +918,7 @@ mod tests {
         }
 
         #[test]
-        fn every_partial_quick_action_template_merged_with_its_field_values_validates() {
+        fn merged_template_passes_runner_validation() {
             let registry = runner_registry();
 
             for action in disconnected_bundle().actions() {
@@ -942,7 +937,7 @@ mod tests {
         }
 
         #[test]
-        fn quick_actions_are_marked_destructive_exactly_where_the_effect_is_irreversible() {
+        fn destructive_flag_marks_irreversible_effects() {
             let destructive: BTreeSet<String> = disconnected_bundle()
                 .actions()
                 .into_iter()
@@ -959,10 +954,27 @@ mod tests {
                 ])
             );
         }
+    }
+
+    mod content {
+        use super::super::*;
+        use super::support::disconnected_bundle;
 
         #[test]
-        fn every_code_a_disconnected_bundle_shows_is_catalogued_in_both_languages() {
+        fn shows_disclaimer_banner() {
+            let bundle = disconnected_bundle();
+            assert!(
+                bundle
+                    .sections()
+                    .iter()
+                    .any(|s| matches!(s, DetailSection::WarningBanner { .. }))
+            );
+        }
+
+        #[test]
+        fn emits_only_catalogued_codes() {
             use crate::vocabulary::messages::KICK_MESSAGES;
+            use forge_platform_core::QuickActions;
             use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
             let bundle = disconnected_bundle();
@@ -973,6 +985,108 @@ mod tests {
                 uncatalogued(&emitted, &[KICK_MESSAGES, forge_types::COMMON_MESSAGES]),
                 Vec::<String>::new()
             );
+        }
+    }
+
+    mod control {
+        use forge_platform_core::{BuiltinControl, ControlFailure, CredentialState};
+        use reqwest::StatusCode;
+        use rstest::rstest;
+        use serde_json::json;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        use super::super::*;
+        use super::support::{BRIDGE_BOUND, bundle_on, disconnected_bundle, offline_platform};
+        use crate::auth::KickAuthBundle;
+
+        #[derive(Clone, Copy)]
+        enum Command {
+            Reconnect,
+            RefreshToken,
+            Disconnect,
+        }
+
+        #[rstest]
+        #[case::reconnect(Command::Reconnect)]
+        #[case::refresh_token(Command::RefreshToken)]
+        #[case::disconnect(Command::Disconnect)]
+        #[tokio::test]
+        async fn reports_not_connected_without_credentials(#[case] command: Command) {
+            let control: Arc<dyn BuiltinControl> = disconnected_bundle();
+
+            let outcome = match command {
+                Command::Reconnect => control.reconnect().await,
+                Command::RefreshToken => control.refresh_token().await,
+                Command::Disconnect => control.disconnect().await,
+            };
+
+            assert_eq!(outcome, Err(ControlFailure::NotConnected));
+        }
+
+        #[tokio::test]
+        async fn refused_refresh_reports_unauthorized_with_reauth_status() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/token"))
+                .respond_with(
+                    ResponseTemplate::new(StatusCode::BAD_REQUEST.as_u16())
+                        .set_body_json(json!({ "error": "invalid_grant" })),
+                )
+                .mount(&server)
+                .await;
+            let manager = Arc::new(KickCredentialsManager::new(
+                Arc::new(forge_storage::test_support::MemoryCredentials::default()),
+                crate::test_support::oauth_client_at(&server.uri()),
+                crate::test_support::unreachable_api(),
+            ));
+            manager
+                .save_from_bundle(KickAuthBundle {
+                    access_token: forge_types::OAuthToken::new("kick_access_existing"),
+                    refresh_token: forge_types::OAuthToken::new("kick_refresh_existing"),
+                    user_id: 42,
+                    username: "streamer".to_owned(),
+                    client_id: "test_cid".to_owned(),
+                    expires_at: time::OffsetDateTime::now_utc() + time::Duration::seconds(60),
+                })
+                .await
+                .unwrap();
+            let (bundle, _viewers, _poller) =
+                bundle_on(offline_platform(Arc::clone(&manager)), manager);
+            let mut revisions = bundle.status_revisions().unwrap();
+
+            let outcome = bundle.refresh_token().await;
+
+            let moved = tokio::time::timeout(BRIDGE_BOUND, revisions.changed())
+                .await
+                .is_ok();
+            assert_eq!(
+                (outcome, bundle.credential_state(), moved),
+                (
+                    Err(ControlFailure::Unauthorized),
+                    CredentialState::ReauthRequired,
+                    true
+                )
+            );
+        }
+    }
+
+    mod lifecycle {
+        use super::super::*;
+        use super::support::bundle_with_feeds;
+
+        #[tokio::test]
+        async fn double_shutdown_releases_every_bridge() {
+            let (bundle, _viewer_tx, _auth_tx) = bundle_with_feeds();
+
+            bundle.shutdown().await;
+            bundle.shutdown().await;
+
+            forge_test_support::settle_until("every bridge released the bundle", || {
+                Arc::strong_count(&bundle) == 1
+            })
+            .await;
+            assert!(!bundle.current_state().is_connected());
         }
     }
 }

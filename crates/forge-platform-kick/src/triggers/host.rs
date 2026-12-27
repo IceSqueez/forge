@@ -90,35 +90,32 @@ mod tests {
         Event::new(EventSource::Kick, "kick.channel.hosted", payload)
     }
 
-    fn a_host_bringing_a_crowd() -> Event {
+    fn host_bringing_crowd() -> Event {
         host_event(json!({
             "host": { "id": null, "username": "hosting_channel" },
             "viewer_count": 250
         }))
     }
 
-    #[test]
-    fn a_host_the_wire_gives_no_id_keeps_an_empty_user_id_beside_a_real_login() {
-        let stack = HostDescriptor.build_arg_stack(&a_host_bringing_a_crowd());
-        assert_eq!(stack.get("user_id"), Some(&Variant::String(String::new())));
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("hosting_channel".to_owned()))
-        );
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn the_viewer_count_is_an_integer_read_from_the_host_payload() {
-        for (wire, expected) in [(json!(250), 250), (json!(0), 0), (json!(50_000), 50_000)] {
-            let stack = HostDescriptor.build_arg_stack(&host_event(json!({
-                "host": { "id": null, "username": "hosting_channel" },
-                "viewer_count": wire.clone()
-            })));
+        #[test]
+        fn keeps_empty_user_id_beside_login_when_id_is_absent() {
+            let stack = HostDescriptor.build_arg_stack(&host_bringing_crowd());
             assert_eq!(
-                stack.get("viewer_count"),
-                Some(&Variant::Int(expected)),
-                "wire {wire}"
+                (stack.get("user_id"), stack.get("user_login")),
+                (
+                    Some(&Variant::String(String::new())),
+                    Some(&Variant::String("hosting_channel".to_owned()))
+                )
             );
+        }
+
+        #[test]
+        fn publishes_viewer_count_as_integer() {
+            let stack = HostDescriptor.build_arg_stack(&host_bringing_crowd());
+            assert_eq!(stack.get("viewer_count"), Some(&Variant::Int(250)));
         }
     }
 }

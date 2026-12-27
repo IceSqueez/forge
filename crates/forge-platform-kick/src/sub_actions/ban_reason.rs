@@ -62,6 +62,7 @@ mod tests {
 
     use forge_registry::{ConfigProblem, Interpolation};
     use forge_types::{ArgStack, SubActionConfig};
+    use rstest::rstest;
 
     use super::*;
 
@@ -73,80 +74,89 @@ mod tests {
         reason_config(Variant::String(reason.to_owned()))
     }
 
-    fn edit_time_check(config: &SubActionConfig) -> Result<(), ConfigProblem> {
-        REASON.peek(config, Interpolation::Deferred).map(|_| ())
-    }
+    mod edit_check {
+        use super::*;
 
-    #[test]
-    fn stored_reasons_up_to_one_hundred_characters_pass_the_edit_time_check() {
-        for (label, config) in [
-            ("absent", BTreeMap::new()),
-            ("blank", text("")),
-            ("at limit", text(&"a".repeat(100))),
-            ("multibyte at limit", text(&"ї".repeat(100))),
-            ("template", text("%reason%")),
-        ] {
-            assert_eq!(edit_time_check(&config), Ok(()), "case: {label}");
+        fn check(config: &SubActionConfig) -> Result<(), ConfigProblem> {
+            REASON.peek(config, Interpolation::Deferred).map(|_| ())
         }
-    }
 
-    #[test]
-    fn an_over_long_or_non_text_stored_reason_is_rejected_on_the_reason_key() {
-        let too_long = ConfigReason::LengthOutOfRange(ValueBounds::at_most(REASON_MAX_CHARS));
-        for (label, config, reason) in [
-            ("one over limit", text(&"a".repeat(101)), too_long.clone()),
-            ("multibyte one over limit", text(&"ї".repeat(101)), too_long),
-            (
-                "integer",
-                reason_config(Variant::Int(7)),
-                ConfigReason::NotText,
-            ),
-            (
-                "bool",
-                reason_config(Variant::Bool(true)),
-                ConfigReason::NotText,
-            ),
-        ] {
+        #[rstest]
+        #[case::absent(BTreeMap::new())]
+        #[case::blank(text(""))]
+        #[case::at_limit(text(&"a".repeat(100)))]
+        #[case::multibyte_at_limit(text(&"ї".repeat(100)))]
+        #[case::template(text("%reason%"))]
+        fn accepts_reason(#[case] config: SubActionConfig) {
+            assert_eq!(check(&config), Ok(()));
+        }
+
+        #[rstest]
+        #[case::one_over_limit(text(&"a".repeat(101)))]
+        #[case::multibyte_one_over_limit(text(&"ї".repeat(101)))]
+        fn rejects_over_long_reason(#[case] config: SubActionConfig) {
             assert_eq!(
-                edit_time_check(&config),
-                Err(ConfigProblem::field(config_keys::REASON, reason)),
-                "case: {label}"
+                check(&config),
+                Err(ConfigProblem::field(
+                    config_keys::REASON,
+                    ConfigReason::LengthOutOfRange(ValueBounds::at_most(REASON_MAX_CHARS))
+                ))
+            );
+        }
+
+        #[rstest]
+        #[case::integer(Variant::Int(7))]
+        #[case::bool(Variant::Bool(true))]
+        fn rejects_non_text_reason(#[case] reason: Variant) {
+            assert_eq!(
+                check(&reason_config(reason)),
+                Err(ConfigProblem::field(
+                    config_keys::REASON,
+                    ConfigReason::NotText
+                ))
             );
         }
     }
 
-    #[test]
-    fn read_interpolates_trims_and_drops_blank_reasons() {
-        let stack = ArgStack::new()
-            .set(
-                "why".to_owned(),
-                Variant::String("  spam links ".to_owned()),
-            )
-            .set("nothing".to_owned(), Variant::String("   ".to_owned()));
+    mod read {
+        use super::*;
 
-        for (config, expected) in [
-            (text("%why%"), Some("spam links")),
-            (text("rule 3: %why%"), Some("rule 3:   spam links")),
-            (text("  plain  "), Some("plain")),
-            (text("%nothing%"), None),
-            (text("   "), None),
-            (text(""), None),
-            (BTreeMap::new(), None),
-        ] {
+        fn stack() -> ArgStack {
+            ArgStack::new()
+                .set(
+                    "why".to_owned(),
+                    Variant::String("  spam links ".to_owned()),
+                )
+                .set("nothing".to_owned(), Variant::String("   ".to_owned()))
+        }
+
+        #[rstest]
+        #[case::template(text("%why%"), "spam links")]
+        #[case::text_around_template(text("rule 3: %why%"), "rule 3:   spam links")]
+        #[case::padded_plain(text("  plain  "), "plain")]
+        fn trims_resolved_reason(#[case] config: SubActionConfig, #[case] expected: &str) {
             assert_eq!(
-                REASON.read(&config, &stack).unwrap().as_deref(),
-                expected,
-                "config {config:?}"
+                REASON.read(&config, &stack()).unwrap().as_deref(),
+                Some(expected)
             );
         }
-    }
 
-    #[test]
-    fn a_template_that_resolves_past_the_limit_is_cut_to_one_hundred_characters() {
-        let stack = ArgStack::new().set("why".to_owned(), Variant::String("ї".repeat(150)));
+        #[rstest]
+        #[case::blank_template(text("%nothing%"))]
+        #[case::whitespace(text("   "))]
+        #[case::empty(text(""))]
+        #[case::absent(BTreeMap::new())]
+        fn drops_blank_reason(#[case] config: SubActionConfig) {
+            assert_eq!(REASON.read(&config, &stack()).unwrap(), None);
+        }
 
-        let reason = REASON.read(&text("%why%"), &stack).unwrap();
+        #[test]
+        fn truncates_resolved_reason_to_limit() {
+            let stack = ArgStack::new().set("why".to_owned(), Variant::String("ї".repeat(150)));
 
-        assert_eq!(reason, Some("ї".repeat(100)));
+            let reason = REASON.read(&text("%why%"), &stack).unwrap();
+
+            assert_eq!(reason, Some("ї".repeat(100)));
+        }
     }
 }

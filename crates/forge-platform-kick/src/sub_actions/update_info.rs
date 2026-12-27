@@ -164,8 +164,8 @@ mod tests {
     use crate::test_support::{make_ctx, token_source};
 
     use forge_registry::RegistryError;
-
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -191,99 +191,6 @@ mod tests {
         ])
     }
 
-    #[tokio::test]
-    async fn execute_with_only_interpolated_title_reaches_server_and_succeeds() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .and(path("/channels"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("g".to_owned(), Variant::String("Rust".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&config("Live %g%", "", ""), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let requests = server.received_requests().await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        assert_eq!(body["stream_title"], "Live Rust");
-    }
-
-    #[tokio::test]
-    async fn non_numeric_category_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("", "not-a-number", ""), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "a non-numeric category id must fail before any HTTP call"
-        );
-    }
-
-    #[tokio::test]
-    async fn eleven_tags_at_runtime_fail_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new();
-        let eleven = tags(11);
-
-        let (telemetry, _) = runner
-            .execute(&config("", "", &eleven), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "the runtime tag-overflow guard must short-circuit before any HTTP call"
-        );
-    }
-
-    #[tokio::test]
-    async fn all_fields_empty_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner
-            .execute(&config("%x%", "%x%", "%x%"), &make_ctx(&stack))
-            .await;
-
-        assert!(
-            matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
-                if reason.code_or_text() == "kick.nothing_to_update")
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "an all-empty resolved config must not reach the transport"
-        );
-    }
-
     fn tags(count: usize) -> String {
         (1..=count)
             .map(|n| format!("t{n}"))
@@ -291,37 +198,146 @@ mod tests {
             .join(",")
     }
 
-    #[test]
-    fn validate_config_asks_for_any_field_as_a_whole_and_keys_the_tag_cap_to_tags() {
-        let runner = runner_offline();
-        let none_set = forge_registry::ConfigProblem::whole(ConfigReason::any_of([
-            "title",
-            "category_id",
-            "tags",
-        ]));
-        let too_many_tags = forge_registry::ConfigProblem::field(
-            "tags",
-            ConfigReason::CountOutOfRange(ValueBounds::at_most(10)),
-        );
-        for (label, cfg, expected) in [
-            ("all empty", config("", "", ""), Some(none_set)),
-            ("only title", config("t", "", ""), None),
-            ("only category", config("", "1", ""), None),
-            ("only tags", config("", "", "a,b"), None),
-            ("ten tags", config("", "", &tags(10)), None),
-            (
-                "eleven tags",
-                config("", "", &tags(11)),
-                Some(too_many_tags),
-            ),
-        ] {
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn patches_interpolated_title_only() {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .and(path("/channels"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let runner = runner_on(&server);
+            let stack = ArgStack::new().set("g".to_owned(), Variant::String("Rust".to_owned()));
+
+            let (telemetry, _) = runner
+                .execute(&config("Live %g%", "", ""), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let requests = server.received_requests().await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+            assert_eq!(body["stream_title"], "Live Rust");
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_for_non_numeric_category() {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+
+            let runner = runner_on(&server);
+            let stack = ArgStack::new();
+
+            let (telemetry, _) = runner
+                .execute(&config("", "not-a-number", ""), &make_ctx(&stack))
+                .await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "a non-numeric category id must fail before any HTTP call"
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_tags_exceed_cap() {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+
+            let runner = runner_on(&server);
+            let stack = ArgStack::new();
+            let eleven = tags(11);
+
+            let (telemetry, _) = runner
+                .execute(&config("", "", &eleven), &make_ctx(&stack))
+                .await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "the runtime tag-overflow guard must short-circuit before any HTTP call"
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_with_nothing_to_update_when_all_fields_resolve_empty() {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+
+            let runner = runner_on(&server);
+            let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner
+                .execute(&config("%x%", "%x%", "%x%"), &make_ctx(&stack))
+                .await;
+
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
+                if reason.code_or_text() == "kick.nothing_to_update")
+            );
+            assert!(
+                server.received_requests().await.unwrap().is_empty(),
+                "an all-empty resolved config must not reach the transport"
+            );
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        #[test]
+        fn asks_for_any_field_when_all_are_empty() {
             assert_eq!(
-                runner
-                    .validate_config(&cfg)
+                runner_offline()
+                    .validate_config(&config("", "", ""))
                     .err()
                     .map(RegistryError::into_config_problem),
-                expected,
-                "case: {label}"
+                Some(forge_registry::ConfigProblem::whole(ConfigReason::any_of(
+                    ["title", "category_id", "tags",]
+                )))
+            );
+        }
+
+        #[rstest]
+        #[case::only_title(config("t", "", ""))]
+        #[case::only_category(config("", "1", ""))]
+        #[case::only_tags(config("", "", "a,b"))]
+        fn accepts_single_field(#[case] cfg: SubActionConfig) {
+            assert!(runner_offline().validate_config(&cfg).is_ok());
+        }
+
+        #[rstest]
+        #[case::at_limit(10, None)]
+        #[case::one_over_limit(
+            11,
+            Some(forge_registry::ConfigProblem::field(
+                "tags",
+                ConfigReason::CountOutOfRange(ValueBounds::at_most(10)),
+            ))
+        )]
+        fn caps_tags_at_limit(
+            #[case] count: usize,
+            #[case] expected: Option<forge_registry::ConfigProblem>,
+        ) {
+            assert_eq!(
+                runner_offline()
+                    .validate_config(&config("", "", &tags(count)))
+                    .err()
+                    .map(RegistryError::into_config_problem),
+                expected
             );
         }
     }

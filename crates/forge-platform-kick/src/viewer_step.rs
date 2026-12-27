@@ -48,25 +48,31 @@ pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<Viewe
 mod tests {
     use super::*;
 
-    #[test]
-    fn timeout_rounds_seconds_up_to_whole_minutes_within_one_week() {
-        let viewer = ViewerRef {
-            name: "Alice",
-            viewer_id: Some("777"),
-        };
-        for (seconds, expected_minutes) in [
-            (-60, None),
-            (0, None),
-            (1, Some(1)),
-            (60, Some(1)),
-            (61, Some(2)),
-            (604_799, Some(10_080)),
-            (604_800, Some(10_080)),
-            (604_801, None),
-        ] {
+    mod timeout {
+        use super::*;
+
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::negative(-60, None)]
+        #[case::zero(0, None)]
+        #[case::one_second(1, Some(1))]
+        #[case::one_minute(60, Some(1))]
+        #[case::one_minute_one_second(61, Some(2))]
+        #[case::week_minus_one(604_799, Some(10_080))]
+        #[case::week(604_800, Some(10_080))]
+        #[case::week_plus_one(604_801, None)]
+        fn rounds_seconds_up_to_minutes_within_week(
+            #[case] seconds: i64,
+            #[case] expected_minutes: Option<i64>,
+        ) {
+            let viewer = ViewerRef {
+                name: "Alice",
+                viewer_id: Some("777"),
+            };
             let duration = viewer_step(viewer, &ViewerAction::Timeout { seconds })
                 .map(|step| step.config[config_keys::DURATION_MINUTES].clone());
-            assert_eq!(duration, expected_minutes.map(Variant::Int), "{seconds}");
+            assert_eq!(duration, expected_minutes.map(Variant::Int));
         }
     }
 }

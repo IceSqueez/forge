@@ -177,6 +177,7 @@ mod tests {
 
     use forge_registry::{ConfigProblem, Interpolation};
     use forge_types::ArgStack;
+    use rstest::rstest;
 
     use super::*;
 
@@ -225,176 +226,175 @@ mod tests {
             .set("pair".to_owned(), Variant::String("x, y".to_owned()))
     }
 
-    #[test]
-    fn whole_number_reads_trimmed_digits_inside_its_bounds() {
-        for (raw, expected) in [("1", 1), (" 5 ", 5), ("%three%", 3)] {
-            assert_eq!(AMOUNT.read(&text(raw), &args()), Ok(expected), "{raw:?}");
-        }
-    }
+    mod whole_number {
+        use super::*;
 
-    #[test]
-    fn whole_number_rejects_blank_non_numeric_out_of_range_and_non_text_values() {
-        let out_of_range = ConfigReason::OutOfRange(AMOUNT.bounds);
-        for (label, config, reason) in [
-            ("empty", text(""), ConfigReason::Required),
-            ("whitespace", text(" \t "), ConfigReason::Required),
-            ("missing key", BTreeMap::new(), ConfigReason::Required),
-            ("word", text("lots"), ConfigReason::NotANumber),
-            ("negative", text("-1"), ConfigReason::NotANumber),
-            ("fraction", text("2.5"), ConfigReason::NotANumber),
-            ("below min", text("0"), out_of_range.clone()),
-            ("above max", text("6"), out_of_range),
-            (
-                "integer variant",
-                stored(Variant::Int(3)),
-                ConfigReason::NotText,
-            ),
-            ("template to blank", text("%blank%"), ConfigReason::Required),
-            ("template to word", text("%word%"), ConfigReason::NotANumber),
-        ] {
+        #[rstest]
+        #[case::min("1", 1)]
+        #[case::padded_max(" 5 ", 5)]
+        #[case::template("%three%", 3)]
+        fn reads_trimmed_digits(#[case] raw: &str, #[case] expected: u64) {
+            assert_eq!(AMOUNT.read(&text(raw), &args()), Ok(expected));
+        }
+
+        #[rstest]
+        #[case::empty(text(""))]
+        #[case::whitespace(text(" \t "))]
+        #[case::missing_key(BTreeMap::new())]
+        #[case::template_to_blank(text("%blank%"))]
+        fn rejects_blank_as_required(#[case] config: SubActionConfig) {
             assert_eq!(
                 AMOUNT.read(&config, &args()),
-                Err(rejected(reason)),
-                "case: {label}"
+                Err(rejected(ConfigReason::Required))
             );
         }
-    }
 
-    #[test]
-    fn whole_number_defers_a_template_at_edit_time() {
-        assert_eq!(
-            AMOUNT.peek(&text("%word%"), Interpolation::Deferred),
-            Ok(None)
-        );
-    }
-
-    #[test]
-    fn blankable_keeps_current_when_stored_or_resolved_blank() {
-        for (label, config) in [
-            ("missing key", BTreeMap::new()),
-            ("empty", text("")),
-            ("whitespace", text("   ")),
-            ("template to blank", text("%blank%")),
-        ] {
+        #[rstest]
+        #[case::word("lots")]
+        #[case::negative("-1")]
+        #[case::fraction("2.5")]
+        #[case::template_to_word("%word%")]
+        fn rejects_non_digits_as_not_number(#[case] raw: &str) {
             assert_eq!(
-                OPTIONAL_AMOUNT.read(&config, &args()),
-                Ok(None),
-                "case: {label}"
+                AMOUNT.read(&text(raw), &args()),
+                Err(rejected(ConfigReason::NotANumber))
             );
         }
-    }
 
-    #[test]
-    fn blankable_parses_a_present_value_with_the_wrapped_field_rules() {
-        for (label, config, expected) in [
-            ("literal", text("4"), Ok(Some(4))),
-            ("template", text("%three%"), Ok(Some(3))),
-            (
-                "word",
-                text("lots"),
-                Err(rejected(ConfigReason::NotANumber)),
-            ),
-            (
-                "above max",
-                text("9"),
-                Err(rejected(ConfigReason::OutOfRange(AMOUNT.bounds))),
-            ),
-            (
-                "integer variant",
-                stored(Variant::Int(3)),
-                Err(rejected(ConfigReason::NotText)),
-            ),
-        ] {
+        #[rstest]
+        #[case::below_min("0")]
+        #[case::above_max("6")]
+        fn rejects_out_of_bounds(#[case] raw: &str) {
             assert_eq!(
-                OPTIONAL_AMOUNT.read(&config, &args()),
-                expected,
-                "case: {label}"
+                AMOUNT.read(&text(raw), &args()),
+                Err(rejected(ConfigReason::OutOfRange(AMOUNT.bounds)))
+            );
+        }
+
+        #[test]
+        fn rejects_integer_variant_as_not_text() {
+            assert_eq!(
+                AMOUNT.read(&stored(Variant::Int(3)), &args()),
+                Err(rejected(ConfigReason::NotText))
+            );
+        }
+
+        #[test]
+        fn defers_template_at_edit_time() {
+            assert_eq!(
+                AMOUNT.peek(&text("%word%"), Interpolation::Deferred),
+                Ok(None)
             );
         }
     }
 
-    #[test]
-    fn comma_list_splits_trims_and_drops_empty_items() {
-        for (raw, expected) in [
-            ("a", vec!["a"]),
-            (" a , b ,c ", vec!["a", "b", "c"]),
-            ("a,,b,", vec!["a", "b"]),
-            ("ґанок, ї", vec!["ґанок", "ї"]),
-            ("%pair%", vec!["x", "y"]),
-        ] {
+    mod blankable {
+        use super::*;
+
+        #[rstest]
+        #[case::missing_key(BTreeMap::new())]
+        #[case::empty(text(""))]
+        #[case::whitespace(text("   "))]
+        #[case::template_to_blank(text("%blank%"))]
+        fn keeps_current_when_blank(#[case] config: SubActionConfig) {
+            assert_eq!(OPTIONAL_AMOUNT.read(&config, &args()), Ok(None));
+        }
+
+        #[rstest]
+        #[case::literal("4", 4)]
+        #[case::template("%three%", 3)]
+        fn reads_present_value_through_wrapped_field(#[case] raw: &str, #[case] expected: u64) {
+            assert_eq!(
+                OPTIONAL_AMOUNT.read(&text(raw), &args()),
+                Ok(Some(expected))
+            );
+        }
+
+        #[test]
+        fn passes_wrapped_field_refusal_through() {
+            assert_eq!(
+                OPTIONAL_AMOUNT.read(&text("lots"), &args()),
+                Err(rejected(ConfigReason::NotANumber))
+            );
+        }
+    }
+
+    mod comma_list {
+        use super::*;
+
+        #[rstest]
+        #[case::single("a", &["a"])]
+        #[case::padded(" a , b ,c ", &["a", "b", "c"])]
+        #[case::empty_items("a,,b,", &["a", "b"])]
+        #[case::unicode("ґанок, ї", &["ґанок", "ї"])]
+        #[case::template("%pair%", &["x", "y"])]
+        fn splits_trimmed_items(#[case] raw: &str, #[case] expected: &[&str]) {
             assert_eq!(
                 items(true).read(&text(raw), &args()),
-                Ok(expected.iter().map(|item| (*item).to_owned()).collect()),
-                "{raw:?}"
+                Ok(expected.iter().map(|item| (*item).to_owned()).collect())
             );
         }
-    }
 
-    #[test]
-    fn comma_list_rejects_over_capacity_non_text_and_required_empty_lists() {
-        let over = ConfigReason::CountOutOfRange(ValueBounds::at_most(3));
-        for (label, field, config, reason) in [
-            (
-                "required empty",
-                items(true),
-                text(""),
-                ConfigReason::Required,
-            ),
-            (
-                "required separators only",
-                items(true),
-                text(" , ,"),
-                ConfigReason::Required,
-            ),
-            (
-                "required missing key",
-                items(true),
-                BTreeMap::new(),
-                ConfigReason::Required,
-            ),
-            (
-                "required template to blank",
-                items(true),
-                text("%blank%"),
-                ConfigReason::Required,
-            ),
-            ("one over capacity", items(false), text("a,b,c,d"), over),
-            (
-                "integer variant",
-                items(false),
-                stored(Variant::Int(1)),
-                ConfigReason::NotText,
-            ),
-        ] {
+        #[rstest]
+        #[case::empty(text(""))]
+        #[case::separators_only(text(" , ,"))]
+        #[case::missing_key(BTreeMap::new())]
+        #[case::template_to_blank(text("%blank%"))]
+        fn rejects_empty_required_list(#[case] config: SubActionConfig) {
             assert_eq!(
-                field.read(&config, &args()),
-                Err(rejected(reason)),
-                "case: {label}"
+                items(true).read(&config, &args()),
+                Err(rejected(ConfigReason::Required))
             );
+        }
+
+        #[test]
+        fn rejects_one_over_capacity() {
+            assert_eq!(
+                items(false).read(&text("a,b,c,d"), &args()),
+                Err(rejected(ConfigReason::CountOutOfRange(
+                    ValueBounds::at_most(3)
+                )))
+            );
+        }
+
+        #[test]
+        fn accepts_exactly_capacity() {
+            assert_eq!(
+                items(false).read(&text("a,b,c"), &args()).map(|l| l.len()),
+                Ok(3)
+            );
+        }
+
+        #[test]
+        fn rejects_integer_variant_as_not_text() {
+            assert_eq!(
+                items(false).read(&stored(Variant::Int(1)), &args()),
+                Err(rejected(ConfigReason::NotText))
+            );
+        }
+
+        #[test]
+        fn reads_empty_optional_list_as_no_items() {
+            assert_eq!(items(false).read(&text(" , "), &args()), Ok(Vec::new()));
         }
     }
 
-    #[test]
-    fn comma_list_accepts_exactly_capacity_and_an_optional_empty_list() {
-        assert_eq!(
-            items(false).read(&text("a,b,c"), &args()).map(|l| l.len()),
-            Ok(3)
-        );
-        assert_eq!(items(false).read(&text(" , "), &args()), Ok(Vec::new()));
-    }
+    mod stores_blank {
+        use super::*;
 
-    #[test]
-    fn stores_blank_is_true_only_for_a_missing_or_whitespace_string() {
-        for (label, config, expected) in [
-            ("missing key", BTreeMap::new(), true),
-            ("empty", text(""), true),
-            ("whitespace", text(" \t"), true),
-            ("text", text("x"), false),
-            ("template", text("%x%"), false),
-            ("zero integer", stored(Variant::Int(0)), false),
-            ("false bool", stored(Variant::Bool(false)), false),
-        ] {
-            assert_eq!(stores_blank(&config, KEY), expected, "case: {label}");
+        #[rstest]
+        #[case::missing_key(BTreeMap::new(), true)]
+        #[case::empty(text(""), true)]
+        #[case::whitespace(text(" \t"), true)]
+        #[case::text(text("x"), false)]
+        #[case::template(text("%x%"), false)]
+        #[case::zero_integer(stored(Variant::Int(0)), false)]
+        #[case::false_bool(stored(Variant::Bool(false)), false)]
+        fn is_true_only_for_missing_or_whitespace_string(
+            #[case] config: SubActionConfig,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(stores_blank(&config, KEY), expected);
         }
     }
 }

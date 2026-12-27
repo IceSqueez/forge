@@ -98,41 +98,47 @@ mod tests {
         observed_ban(&event.payload, 42, banned_at())
     }
 
-    #[test]
-    fn observed_ban_records_viewer_moderator_and_reason_under_the_broadcaster() {
-        let entry = observed_from_wire(json!({
-            "user": { "id": 77, "username": "Troll" },
-            "banned_by": { "id": 2, "username": "ModAlice" },
-            "permanent_ban_reason": "spam"
-        }));
+    mod observed_ban {
+        use super::*;
 
-        assert_eq!(
-            entry,
-            Some(BanLedgerEntry {
-                key: BanLedgerKey {
-                    platform: PlatformId::Kick,
-                    channel_id: "42".to_owned(),
-                    viewer_id: "77".to_owned(),
-                },
-                viewer_name: "Troll".to_owned(),
-                reason: Some("spam".to_owned()),
-                moderator: Some("ModAlice".to_owned()),
-                banned_at: banned_at(),
-                expires_at: None,
-                platform_ban_id: None,
-                origin: BanOrigin::Observed,
-            })
-        );
-    }
+        use rstest::rstest;
 
-    #[test]
-    fn observed_ban_expiry_is_the_ban_time_plus_the_duration_in_seconds() {
-        for (duration, expected) in [
-            (None, None),
-            (Some(1), Some(banned_at() + Duration::seconds(1))),
-            (Some(300), Some(banned_at() + Duration::minutes(5))),
-            (Some(604_800), Some(banned_at() + Duration::days(7))),
-        ] {
+        #[test]
+        fn records_full_entry_under_broadcaster() {
+            let entry = observed_from_wire(json!({
+                "user": { "id": 77, "username": "Troll" },
+                "banned_by": { "id": 2, "username": "ModAlice" },
+                "permanent_ban_reason": "spam"
+            }));
+
+            assert_eq!(
+                entry,
+                Some(BanLedgerEntry {
+                    key: BanLedgerKey {
+                        platform: PlatformId::Kick,
+                        channel_id: "42".to_owned(),
+                        viewer_id: "77".to_owned(),
+                    },
+                    viewer_name: "Troll".to_owned(),
+                    reason: Some("spam".to_owned()),
+                    moderator: Some("ModAlice".to_owned()),
+                    banned_at: banned_at(),
+                    expires_at: None,
+                    platform_ban_id: None,
+                    origin: BanOrigin::Observed,
+                })
+            );
+        }
+
+        #[rstest]
+        #[case::permanent(None, None)]
+        #[case::one_second(Some(1), Some(Duration::seconds(1)))]
+        #[case::five_minutes(Some(300), Some(Duration::minutes(5)))]
+        #[case::one_week(Some(604_800), Some(Duration::days(7)))]
+        fn expires_duration_seconds_after_ban(
+            #[case] duration: Option<i64>,
+            #[case] expected_after: Option<Duration>,
+        ) {
             let mut raw = json!({ "user": { "id": 77, "username": "Troll" } });
             if let Some(seconds) = duration {
                 raw["duration"] = json!(seconds);
@@ -140,33 +146,38 @@ mod tests {
 
             let entry = observed_from_wire(raw).unwrap();
 
-            assert_eq!(entry.expires_at, expected, "duration {duration:?}");
+            assert_eq!(
+                entry.expires_at,
+                expected_after.map(|after| banned_at() + after)
+            );
         }
-    }
 
-    #[test]
-    fn observed_ban_falls_back_to_the_viewer_id_and_drops_empty_fields() {
-        let entry = observed_from_wire(json!({
-            "user": { "id": 77, "username": "" },
-            "banned_by": { "id": 2, "username": "" },
-            "permanent_ban_reason": ""
-        }))
-        .unwrap();
+        fn ban_with_blank_names() -> BanLedgerEntry {
+            observed_from_wire(json!({
+                "user": { "id": 77, "username": "" },
+                "banned_by": { "id": 2, "username": "" },
+                "permanent_ban_reason": ""
+            }))
+            .unwrap()
+        }
 
-        assert_eq!(
-            (entry.viewer_name.as_str(), entry.moderator, entry.reason),
-            ("77", None, None)
-        );
-    }
+        #[test]
+        fn name_falls_back_to_viewer_id() {
+            assert_eq!(ban_with_blank_names().viewer_name, "77");
+        }
 
-    #[test]
-    fn observed_ban_without_a_numeric_viewer_id_is_not_recorded() {
-        for raw in [
-            json!({ "user": { "username": "Troll" } }),
-            json!({ "user": { "id": "77", "username": "Troll" } }),
-            json!({ "banned_by": { "id": 2, "username": "ModAlice" } }),
-        ] {
-            assert_eq!(observed_from_wire(raw.clone()), None, "payload {raw}");
+        #[test]
+        fn drops_empty_moderator_with_reason() {
+            let entry = ban_with_blank_names();
+            assert_eq!((entry.moderator, entry.reason), (None, None));
+        }
+
+        #[rstest]
+        #[case::missing_id(json!({ "user": { "username": "Troll" } }))]
+        #[case::string_id(json!({ "user": { "id": "77", "username": "Troll" } }))]
+        #[case::no_user(json!({ "banned_by": { "id": 2, "username": "ModAlice" } }))]
+        fn is_skipped_without_numeric_viewer_id(#[case] raw: Value) {
+            assert_eq!(observed_from_wire(raw), None);
         }
     }
 }

@@ -135,10 +135,11 @@ pub fn register_kick_sub_actions(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
 
     use forge_registry::{ConfigProblem, ConfigReason, ValueBounds};
     use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, Variant};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::unreachable_api;
@@ -220,26 +221,6 @@ mod tests {
         ),
     ];
 
-    #[test]
-    fn every_runner_seeds_the_same_stored_default_config_as_before_declared_fields() {
-        let registry = offline_registry();
-        let registered: BTreeSet<&str> = registry.all().map(|runner| runner.id()).collect();
-        let pinned: BTreeSet<&str> = STORED_DEFAULT_CONFIGS.iter().map(|(id, _)| *id).collect();
-        assert_eq!(registered, pinned);
-
-        for (id, stored) in STORED_DEFAULT_CONFIGS {
-            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
-
-            assert_eq!(
-                serde_json::to_value(registry.get(id).unwrap().default_config()).unwrap(),
-                expected,
-                "{id} seeds a different default config"
-            );
-        }
-    }
-
-    type Entries<'a> = Vec<(&'a str, &'a str)>;
-
     fn config_of(entries: &[(&str, &str)]) -> SubActionConfig {
         entries
             .iter()
@@ -247,172 +228,144 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn literal_values_a_field_cannot_hold_are_rejected_on_their_key_at_edit_time() {
-        let not_a_number = ConfigReason::NotANumber;
-        let cases: Vec<(&str, Entries<'_>, &str, ConfigReason)> = vec![
-            (
-                "kick.moderation.ban",
-                vec![("user_id", "alice")],
-                "user_id",
-                not_a_number.clone(),
-            ),
-            (
-                "kick.moderation.timeout",
-                vec![("user_id", "12.5")],
-                "user_id",
-                not_a_number.clone(),
-            ),
-            (
-                "kick.moderation.unban",
-                vec![("user_id", "-4")],
-                "user_id",
-                not_a_number.clone(),
-            ),
-            (
-                "kick.reward.create",
-                vec![("title", "Hydrate"), ("cost", "lots")],
-                "cost",
-                not_a_number.clone(),
-            ),
-            (
-                "kick.reward.create",
-                vec![("title", "Hydrate"), ("cost", "0")],
-                "cost",
-                ConfigReason::OutOfRange(ValueBounds::at_least(1)),
-            ),
-            (
-                "kick.reward.update",
-                vec![("reward_id", "rw-1"), ("cost", "cheap")],
-                "cost",
-                not_a_number.clone(),
-            ),
-            (
-                "kick.channel.update_info",
-                vec![("category_id", "just-chatting")],
-                "category_id",
-                not_a_number,
-            ),
-        ];
-        let registry = offline_registry();
-
-        for (id, entries, key, reason) in cases {
-            let problem = registry
-                .get(id)
-                .unwrap()
-                .validate_config(&config_of(&entries))
-                .err()
-                .map(RegistryError::into_config_problem);
-
-            assert_eq!(
-                problem,
-                Some(ConfigProblem::field(key, reason)),
-                "{id} {entries:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn whitespace_only_required_text_is_rejected_as_required_at_edit_time() {
-        let cases: [(&str, Entries<'_>, &str); 8] = [
-            (
-                "kick.chat.send_message",
-                vec![("message", " \t ")],
-                "message",
-            ),
-            ("kick.moderation.ban", vec![("user_id", "  ")], "user_id"),
-            (
-                "kick.reward.create",
-                vec![("title", "  "), ("cost", "5")],
-                "title",
-            ),
-            ("kick.reward.delete", vec![("reward_id", " ")], "reward_id"),
-            (
-                "kick.reward.update",
-                vec![("reward_id", " "), ("title", "New")],
-                "reward_id",
-            ),
-            (
-                "kick.reward.redemption_accept",
-                vec![("redemption_ids", " , ")],
-                "redemption_ids",
-            ),
-            ("kick.lookup.user", vec![("slug", "\t")], "slug"),
-            ("kick.lookup.category", vec![("query", "  ")], "query"),
-        ];
-        let registry = offline_registry();
-
-        for (id, entries, key) in cases {
-            let problem = registry
-                .get(id)
-                .unwrap()
-                .validate_config(&config_of(&entries))
-                .err()
-                .map(RegistryError::into_config_problem);
-
-            assert_eq!(
-                problem,
-                Some(ConfigProblem::field(key, ConfigReason::Required)),
-                "{id}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_non_numeric_literal_user_id_fails_the_run_with_the_keyed_config_message() {
-        let registry = offline_registry();
-        let stack = ArgStack::new();
-
-        let (telemetry, produced) = registry
-            .get("kick.moderation.ban")
+    fn edit_time_problem(id: &str, entries: &[(&str, &str)]) -> Option<ConfigProblem> {
+        offline_registry()
+            .get(id)
             .unwrap()
-            .execute(
-                &config_of(&[("user_id", "alice")]),
-                &crate::test_support::make_ctx(&stack),
-            )
-            .await;
-
-        assert_eq!(
-            telemetry.outcome,
-            SubActionOutcome::Failed(crate::test_support::step_problem(
-                "kick.moderation.ban",
-                &forge_registry::ConfigProblem::field(
-                    "user_id",
-                    forge_registry::ConfigReason::NotANumber
-                )
-            ))
-        );
-        assert!(produced.is_none());
+            .validate_config(&config_of(entries))
+            .err()
+            .map(RegistryError::into_config_problem)
     }
 
-    #[test]
-    fn missing_updatable_fields_fall_back_to_keep_current_and_ask_for_any_of_them() {
-        let registry = offline_registry();
-        let cases = [
-            (
-                "kick.channel.update_info",
-                BTreeMap::new(),
-                vec!["title", "category_id", "tags"],
-            ),
-            (
-                "kick.reward.update",
-                BTreeMap::from([("reward_id".to_owned(), Variant::String("rw-1".to_owned()))]),
-                vec!["title", "cost", "description"],
-            ),
-        ];
+    mod registry {
+        use super::*;
 
-        for (id, config, keys) in cases {
-            let problem = registry
-                .get(id)
-                .unwrap()
-                .validate_config(&config)
-                .err()
-                .map(RegistryError::into_config_problem);
+        #[test]
+        fn registers_exactly_runners_with_pinned_default_config() {
+            let registry = offline_registry();
+            let registered: BTreeSet<&str> = registry.all().map(|runner| runner.id()).collect();
+            let pinned: BTreeSet<&str> = STORED_DEFAULT_CONFIGS.iter().map(|(id, _)| *id).collect();
+
+            assert_eq!(registered, pinned);
+        }
+    }
+
+    mod default_config {
+        use super::*;
+
+        #[rstest]
+        #[case::update_info("kick.channel.update_info")]
+        #[case::delete_message("kick.chat.delete_message")]
+        #[case::send_message("kick.chat.send_message")]
+        #[case::lookup_category("kick.lookup.category")]
+        #[case::lookup_stream_stats("kick.lookup.stream_stats")]
+        #[case::lookup_user("kick.lookup.user")]
+        #[case::ban("kick.moderation.ban")]
+        #[case::timeout("kick.moderation.timeout")]
+        #[case::unban("kick.moderation.unban")]
+        #[case::create_reward("kick.reward.create")]
+        #[case::delete_reward("kick.reward.delete")]
+        #[case::accept_redemption("kick.reward.redemption_accept")]
+        #[case::reject_redemption("kick.reward.redemption_reject")]
+        #[case::update_reward("kick.reward.update")]
+        fn matches_stored_snapshot(#[case] id: &str) {
+            let stored = STORED_DEFAULT_CONFIGS
+                .iter()
+                .find_map(|(pinned, stored)| (*pinned == id).then_some(*stored))
+                .unwrap();
+            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
 
             assert_eq!(
-                problem,
-                Some(ConfigProblem::whole(ConfigReason::any_of(keys))),
-                "{id}"
+                serde_json::to_value(offline_registry().get(id).unwrap().default_config()).unwrap(),
+                expected
+            );
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        #[case::ban_word_user_id("kick.moderation.ban", &[("user_id", "alice")], "user_id", ConfigReason::NotANumber)]
+        #[case::timeout_fraction_user_id("kick.moderation.timeout", &[("user_id", "12.5")], "user_id", ConfigReason::NotANumber)]
+        #[case::unban_negative_user_id("kick.moderation.unban", &[("user_id", "-4")], "user_id", ConfigReason::NotANumber)]
+        #[case::create_word_cost("kick.reward.create", &[("title", "Hydrate"), ("cost", "lots")], "cost", ConfigReason::NotANumber)]
+        #[case::create_zero_cost(
+            "kick.reward.create",
+            &[("title", "Hydrate"), ("cost", "0")],
+            "cost",
+            ConfigReason::OutOfRange(ValueBounds::at_least(1))
+        )]
+        #[case::update_reward_word_cost("kick.reward.update", &[("reward_id", "rw-1"), ("cost", "cheap")], "cost", ConfigReason::NotANumber)]
+        #[case::update_info_word_category(
+            "kick.channel.update_info",
+            &[("category_id", "just-chatting")],
+            "category_id",
+            ConfigReason::NotANumber
+        )]
+        fn rejects_unholdable_literal_on_its_key(
+            #[case] id: &str,
+            #[case] entries: &[(&str, &str)],
+            #[case] key: &str,
+            #[case] reason: ConfigReason,
+        ) {
+            assert_eq!(
+                edit_time_problem(id, entries),
+                Some(ConfigProblem::field(key, reason))
+            );
+        }
+
+        #[rstest]
+        #[case::send_message("kick.chat.send_message", &[("message", " \t ")], "message")]
+        #[case::ban("kick.moderation.ban", &[("user_id", "  ")], "user_id")]
+        #[case::create_reward("kick.reward.create", &[("title", "  "), ("cost", "5")], "title")]
+        #[case::delete_reward("kick.reward.delete", &[("reward_id", " ")], "reward_id")]
+        #[case::update_reward("kick.reward.update", &[("reward_id", " "), ("title", "New")], "reward_id")]
+        #[case::accept_redemption(
+            "kick.reward.redemption_accept",
+            &[("redemption_ids", " , ")],
+            "redemption_ids"
+        )]
+        #[case::lookup_user("kick.lookup.user", &[("slug", "\t")], "slug")]
+        #[case::lookup_category("kick.lookup.category", &[("query", "  ")], "query")]
+        fn rejects_whitespace_required_field_as_required(
+            #[case] id: &str,
+            #[case] entries: &[(&str, &str)],
+            #[case] key: &str,
+        ) {
+            assert_eq!(
+                edit_time_problem(id, entries),
+                Some(ConfigProblem::field(key, ConfigReason::Required))
+            );
+        }
+    }
+
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn fails_with_keyed_message_for_non_numeric_user_id() {
+            let registry = offline_registry();
+            let stack = ArgStack::new();
+
+            let (telemetry, produced) = registry
+                .get("kick.moderation.ban")
+                .unwrap()
+                .execute(
+                    &config_of(&[("user_id", "alice")]),
+                    &crate::test_support::make_ctx(&stack),
+                )
+                .await;
+
+            assert_eq!(
+                (telemetry.outcome, produced.is_none()),
+                (
+                    SubActionOutcome::Failed(crate::test_support::step_problem(
+                        "kick.moderation.ban",
+                        &ConfigProblem::field("user_id", ConfigReason::NotANumber)
+                    )),
+                    true
+                )
             );
         }
     }

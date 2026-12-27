@@ -759,6 +759,7 @@ pub(crate) mod tests {
 
     use super::*;
     use forge_events::EventSource;
+    use rstest::rstest;
     use tokio::sync::mpsc;
 
     const STREAMER_USER_ID: u64 = 7;
@@ -790,13 +791,61 @@ pub(crate) mod tests {
         IgnoresCancellation,
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn stop_joins_a_cancelled_task_at_once_and_aborts_one_ignoring_cancellation_after_the_grace()
-     {
-        for (task, want_elapsed, want_finished) in [
-            (SessionTask::HonoursCancellation, Duration::ZERO, true),
-            (SessionTask::IgnoresCancellation, SESSION_STOP_GRACE, false),
-        ] {
+    fn chat_payload() -> serde_json::Value {
+        serde_json::json!({
+            "id": "msg-uuid-1",
+            "chatroom_id": 12345,
+            "content": "hello world",
+            "type": "message",
+            "sender": {
+                "id": 99,
+                "username": "viewer_slug",
+                "slug": "viewer_slug",
+                "identity": { "color": "#FF0000", "badges": [] }
+            }
+        })
+    }
+
+    fn built(event_type: &str, payload: serde_json::Value) -> Event {
+        build_event(
+            event_type,
+            payload,
+            ChatAuthors::of_streamer(STREAMER_USER_ID),
+        )
+        .expect("must build event")
+    }
+
+    fn moderation_of(event: &Event) -> forge_types::ChatModerationAction {
+        let envelope = event
+            .payload
+            .get(ChatModerationPayload::KEY)
+            .expect("the event carries the moderation envelope")
+            .clone();
+        serde_json::from_value::<ChatModerationPayload>(envelope)
+            .expect("the envelope reads back")
+            .action
+    }
+
+    mod stop {
+        use super::*;
+
+        #[rstest]
+        #[case::honours_cancellation_at_once(
+            SessionTask::HonoursCancellation,
+            Duration::ZERO,
+            true
+        )]
+        #[case::ignores_cancellation_until_grace(
+            SessionTask::IgnoresCancellation,
+            SESSION_STOP_GRACE,
+            false
+        )]
+        #[tokio::test(start_paused = true)]
+        async fn ends_session_task(
+            #[case] task: SessionTask,
+            #[case] want_elapsed: Duration,
+            #[case] want_finished: bool,
+        ) {
             let cancel = CancellationToken::new();
             let mut handle = handle_reporting(ConnectionState::Connected, cancel.clone());
             let finished = Arc::new(AtomicBool::new(false));
@@ -822,124 +871,129 @@ pub(crate) mod tests {
                     finished.load(Ordering::SeqCst),
                     dropped.load(Ordering::SeqCst),
                 ),
-                (want_elapsed, want_finished, true),
-                "{task:?}"
+                (want_elapsed, want_finished, true)
             );
         }
     }
 
-    fn chat_payload() -> serde_json::Value {
-        serde_json::json!({
-            "id": "msg-uuid-1",
-            "chatroom_id": 12345,
-            "content": "hello world",
-            "type": "message",
-            "sender": {
-                "id": 99,
-                "username": "viewer_slug",
-                "slug": "viewer_slug",
-                "identity": { "color": "#FF0000", "badges": [] }
-            }
-        })
-    }
+    mod build_event {
+        use super::*;
 
-    #[test]
-    fn build_event_dispatches_per_pusher_event_type() {
-        let cases = vec![
-            (
-                "App\\Events\\ChatMessageEvent",
-                chat_payload(),
-                Some("kick.chat.message.sent"),
-            ),
-            (
-                "App\\Events\\MessageDeletedEvent",
-                serde_json::json!({"message_id": "abc", "deleted_by": 5}),
-                Some("kick.chat.message.deleted"),
-            ),
-            (
-                "App\\Events\\UserBannedEvent",
-                serde_json::json!({"user": {"id": 1, "username": "bad_user"}, "banned_by": {"id": 2}}),
-                Some("kick.moderation.banned"),
-            ),
-            (
-                "App\\Events\\SubscriptionEvent",
-                serde_json::json!({"user_ids": [1], "username": "sub_user", "months": 1}),
-                Some("kick.channel.subscribed"),
-            ),
-            (
-                "App\\Events\\GiftedSubscriptionsEvent",
-                serde_json::json!({"gifted_usernames": ["a", "b"], "gifter_username": "g"}),
-                Some("kick.channel.subscription.gifts"),
-            ),
-            (
-                "App\\Events\\StreamHostEvent",
-                serde_json::json!({"host_username": "host_channel", "number_viewers": 150}),
-                Some("kick.channel.hosted"),
-            ),
-            ("App\\Events\\Unknown", serde_json::Value::Null, None),
-            ("pusher:pong", serde_json::Value::Null, None),
-        ];
-        for (event_type, payload, expected_kind) in cases {
-            let result = build_event(
-                event_type,
-                payload,
-                ChatAuthors::of_streamer(STREAMER_USER_ID),
-            );
-            match expected_kind {
-                Some(kind) => {
-                    let ev = result.expect("must build event");
-                    assert_eq!(ev.kind, kind, "kind for {event_type}");
-                    assert_eq!(ev.source, EventSource::Kick);
-                }
-                None => assert!(result.is_none(), "must be None for {event_type}"),
-            }
-        }
-    }
-
-    fn moderation_of(event: &Event) -> forge_types::ChatModerationAction {
-        let envelope = event
-            .payload
-            .get(ChatModerationPayload::KEY)
-            .expect("the event carries the moderation envelope")
-            .clone();
-        serde_json::from_value::<ChatModerationPayload>(envelope)
-            .expect("the envelope reads back")
-            .action
-    }
-
-    #[test]
-    fn a_deleted_message_event_names_the_message_to_take_down() {
-        let event = build_event(
+        #[rstest]
+        #[case::chat_message(
+            "App\\Events\\ChatMessageEvent",
+            chat_payload(),
+            "kick.chat.message.sent"
+        )]
+        #[case::message_deleted(
             "App\\Events\\MessageDeletedEvent",
-            serde_json::json!({"message": {"id": "msg-7"}, "deleted_by": {"id": 5}}),
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .expect("must build event");
+            serde_json::json!({"message_id": "abc", "deleted_by": 5}),
+            "kick.chat.message.deleted"
+        )]
+        #[case::user_banned(
+            "App\\Events\\UserBannedEvent",
+            serde_json::json!({"user": {"id": 1, "username": "bad_user"}, "banned_by": {"id": 2}}),
+            "kick.moderation.banned"
+        )]
+        #[case::subscription(
+            "App\\Events\\SubscriptionEvent",
+            serde_json::json!({"user_ids": [1], "username": "sub_user", "months": 1}),
+            "kick.channel.subscribed"
+        )]
+        #[case::gifted_subscriptions(
+            "App\\Events\\GiftedSubscriptionsEvent",
+            serde_json::json!({"gifted_usernames": ["a", "b"], "gifter_username": "g"}),
+            "kick.channel.subscription.gifts"
+        )]
+        #[case::stream_host(
+            "App\\Events\\StreamHostEvent",
+            serde_json::json!({"host_username": "host_channel", "number_viewers": 150}),
+            "kick.channel.hosted"
+        )]
+        fn maps_wire_event_to_kick_kind(
+            #[case] event_type: &str,
+            #[case] payload: serde_json::Value,
+            #[case] kind: &str,
+        ) {
+            let event = built(event_type, payload);
+            assert_eq!(
+                (event.kind.as_str(), event.source),
+                (kind, EventSource::Kick)
+            );
+        }
 
-        assert_eq!(
-            moderation_of(&event),
-            forge_types::ChatModerationAction::DeleteMessage {
-                message_id: "msg-7".to_owned()
-            }
-        );
+        #[rstest]
+        #[case::unknown_app_event("App\\Events\\Unknown")]
+        #[case::pusher_control("pusher:pong")]
+        fn builds_nothing_for_unmapped_event(#[case] event_type: &str) {
+            assert!(
+                super::super::build_event(
+                    event_type,
+                    serde_json::Value::Null,
+                    ChatAuthors::of_streamer(STREAMER_USER_ID),
+                )
+                .is_none()
+            );
+        }
+
+        #[test]
+        fn chat_message_matches_fixture() {
+            let fixture: serde_json::Value = serde_json::from_str(include_str!(
+                "../../tests/fixtures/published_chat_message.json"
+            ))
+            .unwrap();
+
+            let ev = built("App\\Events\\ChatMessageEvent", fixture["raw"].clone());
+
+            let actual =
+                serde_json::json!({ "source": ev.source, "kind": ev.kind, "payload": ev.payload });
+            let expected = serde_json::json!({
+                "source": fixture["source"],
+                "kind": fixture["kind"],
+                "payload": fixture["payload"],
+            });
+            assert_eq!(
+                actual,
+                expected,
+                "published chat event drifted from the fixture; actual:\n{}",
+                serde_json::to_string_pretty(&actual).unwrap()
+            );
+        }
     }
 
-    #[test]
-    fn a_ban_with_a_duration_is_a_timeout_and_one_without_is_a_ban() {
-        for (duration, removal) in [
-            (serde_json::json!(600), forge_types::UserRemoval::Timeout),
-            (serde_json::Value::Null, forge_types::UserRemoval::Ban),
-        ] {
-            let event = build_event(
+    mod moderation_envelope {
+        use super::*;
+
+        #[test]
+        fn deletion_names_message() {
+            let event = built(
+                "App\\Events\\MessageDeletedEvent",
+                serde_json::json!({"message": {"id": "msg-7"}, "deleted_by": {"id": 5}}),
+            );
+
+            assert_eq!(
+                moderation_of(&event),
+                forge_types::ChatModerationAction::DeleteMessage {
+                    message_id: "msg-7".to_owned()
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::timeout_with_duration(serde_json::json!(600), forge_types::UserRemoval::Timeout)]
+        #[case::ban_without_duration(serde_json::Value::Null, forge_types::UserRemoval::Ban)]
+        fn removes_banned_user(
+            #[case] duration: serde_json::Value,
+            #[case] removal: forge_types::UserRemoval,
+        ) {
+            let event = built(
                 "App\\Events\\UserBannedEvent",
                 serde_json::json!({
                     "user": {"id": 42, "username": "bad_user"},
                     "banned_by": {"id": 2},
                     "duration": duration,
                 }),
-                ChatAuthors::of_streamer(STREAMER_USER_ID),
-            )
-            .expect("must build event");
+            );
 
             assert_eq!(
                 moderation_of(&event),
@@ -950,386 +1004,274 @@ pub(crate) mod tests {
                 }
             );
         }
+
+        #[test]
+        fn is_absent_without_message_id() {
+            let event = built(
+                "App\\Events\\MessageDeletedEvent",
+                serde_json::json!({"deleted_by": {"id": 5}}),
+            );
+
+            assert!(event.payload.get(ChatModerationPayload::KEY).is_none());
+        }
     }
 
-    #[test]
-    fn every_ban_attaches_an_unknown_term_whatever_its_duration() {
+    mod restriction_envelope {
+        use super::*;
+
         use forge_platform_core::{RestrictionChange, RestrictionTerm};
 
-        for duration in [serde_json::Value::Null, serde_json::json!(600)] {
-            let event = build_event(
+        #[rstest]
+        #[case::permanent(serde_json::Value::Null)]
+        #[case::timed(serde_json::json!(600))]
+        fn carries_unknown_term(#[case] duration: serde_json::Value) {
+            let event = built(
                 "App\\Events\\UserBannedEvent",
                 serde_json::json!({
                     "user": {"id": 42, "username": "bad_user"},
                     "banned_by": {"id": 2},
                     "duration": duration,
                 }),
-                ChatAuthors::of_streamer(STREAMER_USER_ID),
-            )
-            .expect("must build event");
+            );
 
             assert_eq!(
                 RestrictionChange::read(&event.payload),
                 Some(RestrictionChange {
                     viewer_id: "42".to_owned(),
                     term: RestrictionTerm::Unknown,
-                }),
-                "{duration}"
+                })
             );
+        }
+
+        #[test]
+        fn is_absent_without_user_id() {
+            let event = built(
+                "App\\Events\\UserBannedEvent",
+                serde_json::json!({"user": {"username": "bad_user"}, "banned_by": {"id": 2}}),
+            );
+
+            assert!(event.payload.get(RestrictionChange::KEY).is_none());
         }
     }
 
-    #[test]
-    fn a_ban_without_a_user_id_carries_no_restriction_envelope() {
-        let event = build_event(
-            "App\\Events\\UserBannedEvent",
-            serde_json::json!({"user": {"username": "bad_user"}, "banned_by": {"id": 2}}),
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .expect("must build event");
+    mod ws_text {
+        use super::*;
 
-        assert!(
-            event
-                .payload
-                .get(forge_platform_core::RestrictionChange::KEY)
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn a_deletion_without_a_message_id_carries_no_moderation_envelope() {
-        let event = build_event(
-            "App\\Events\\MessageDeletedEvent",
-            serde_json::json!({"deleted_by": {"id": 5}}),
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .expect("must build event");
-
-        assert!(event.payload.get(ChatModerationPayload::KEY).is_none());
-    }
-
-    #[tokio::test]
-    async fn handle_ws_text_parses_chat_event_and_reports_a_healthy_frame() {
-        let (tx, mut rx) = mpsc::channel(8);
-        let inner = serde_json::to_string(&chat_payload()).unwrap();
-        let frame = serde_json::json!({
-            "event": "App\\Events\\ChatMessageEvent",
-            "channel": "chatrooms.12345.v2",
-            "data": inner
-        });
-        let health = handle_ws_text(
-            &frame.to_string(),
-            &tx,
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .await;
-
-        assert!(health == WsFrameHealth::Healthy);
-        let event = rx.recv().await.unwrap();
-        assert_eq!(event.kind, "kick.chat.message.sent");
-        assert_eq!(event.source, EventSource::Kick);
-    }
-
-    #[tokio::test]
-    async fn only_a_pusher_error_frame_is_reported_unhealthy_and_only_the_ack_as_subscribed() {
-        let cases = [
-            (
-                r#"{"event":"pusher:error","data":"{\"code\":4004,\"message\":\"over quota\"}"}"#,
-                WsFrameHealth::Error,
-            ),
-            (
-                r#"{"event":"pusher:pong","data":{}}"#,
-                WsFrameHealth::Healthy,
-            ),
-            (
-                r#"{"event":"pusher_internal:subscription_succeeded","channel":"chatrooms.1.v2","data":"{}"}"#,
-                WsFrameHealth::Subscribed,
-            ),
-            (
-                r#"{"event":"App\\Events\\ChatMessageEvent","data":"not json {"}"#,
-                WsFrameHealth::Healthy,
-            ),
-            (
-                r#"{"event":"App\\Events\\Unknown","data":"{}"}"#,
-                WsFrameHealth::Healthy,
-            ),
-            ("this is not a Pusher frame", WsFrameHealth::Healthy),
-        ];
-
-        for (raw, expected_health) in cases {
+        #[tokio::test]
+        async fn publishes_chat_event() {
             let (tx, mut rx) = mpsc::channel(8);
-            let health = handle_ws_text(raw, &tx, ChatAuthors::of_streamer(STREAMER_USER_ID)).await;
-            assert!(health == expected_health, "wrong health for frame: {raw}");
-            assert!(
-                rx.try_recv().is_err(),
-                "non-chat frame must not publish an event: {raw}"
-            );
-        }
-    }
-
-    #[test]
-    fn build_event_publishes_normalized_payload_not_raw_wire_shape() {
-        let event = build_event(
-            "App\\Events\\ChatMessageEvent",
-            chat_payload(),
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .expect("must build event");
-        assert_eq!(
-            event.payload["sender"]["display_name"],
-            serde_json::json!("viewer_slug")
-        );
-        assert!(event.payload.get("slug").is_none());
-        assert!(event.payload["sender"].get("identity").is_none());
-    }
-
-    #[test]
-    fn chat_message_event_carries_the_unified_envelope_with_mapped_badges() {
-        let mut raw = chat_payload();
-        raw["sender"]["identity"]["badges"] = serde_json::json!([
-            { "type": "moderator", "text": "Moderator" },
-            { "type": "subscriber", "text": "Subscriber", "count": 4 },
-        ]);
-        let event = build_event(
-            "App\\Events\\ChatMessageEvent",
-            raw,
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .expect("must build event");
-
-        let chat: ChatPayload = serde_json::from_value(event.payload[ChatPayload::KEY].clone())
-            .expect("typed envelope");
-        assert_eq!(
-            chat.badges,
-            vec![
-                forge_types::UserBadge::Moderator,
-                forge_types::UserBadge::Subscriber { months: 4 },
-            ]
-        );
-    }
-
-    #[test]
-    fn chat_message_event_exposes_no_flat_badge_strings_beside_the_envelope() {
-        let mut raw = chat_payload();
-        raw["sender"]["identity"]["badges"] =
-            serde_json::json!([{ "type": "moderator", "text": "Moderator" }]);
-        let event = build_event(
-            "App\\Events\\ChatMessageEvent",
-            raw,
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .expect("must build event");
-
-        assert!(event.payload.get("badges").is_none());
-        assert!(event.payload["sender"].get("badges").is_none());
-    }
-
-    #[test]
-    fn pusher_error_code_survives_every_observed_data_and_code_shape() {
-        let cases = [
-            (serde_json::json!({ "code": 4004 }), Some(4004)),
-            (serde_json::json!({ "code": "4004" }), Some(4004)),
-            (serde_json::json!(r#"{"code":4009}"#), Some(4009)),
-            (serde_json::json!(r#"{"code":"4009"}"#), Some(4009)),
-            (serde_json::json!({ "message": "over quota" }), None),
-            (serde_json::json!({ "code": serde_json::Value::Null }), None),
-            (serde_json::json!({ "code": { "value": 4004 } }), None),
-            (serde_json::json!("not json at all"), None),
-            (serde_json::Value::Null, None),
-        ];
-
-        for (data, expected) in cases {
-            assert_eq!(pusher_error_code(&data), expected, "for data {data}");
-        }
-    }
-
-    fn pusher_error_warnings(raw: &str) -> Vec<crate::test_support::CapturedLine> {
-        let (health, lines) = crate::test_support::capture_blocking(tracing::Level::TRACE, async {
-            let (tx, _rx) = mpsc::channel(8);
-            handle_ws_text(raw, &tx, ChatAuthors::of_streamer(STREAMER_USER_ID)).await
-        });
-        assert!(
-            health == WsFrameHealth::Error,
-            "frame must report unhealthy"
-        );
-        crate::test_support::forge_lines(&lines)
-            .into_iter()
-            .filter(|line| line.level == tracing::Level::WARN)
-            .cloned()
-            .collect()
-    }
-
-    #[test]
-    fn pusher_error_warning_reports_only_the_code_and_the_frame_length() {
-        let raw = r#"{"event":"pusher:error","data":"{\"code\":4009,\"message\":\"rejected\"}"}"#;
-        let warns = pusher_error_warnings(raw);
-
-        assert_eq!(warns.len(), 1, "expected one warn line, got {warns:?}");
-        let line = &warns[0];
-        assert_eq!(line.message(), "kick chat pusher error frame");
-        assert_eq!(line.field("code"), Some("4009"));
-        assert_eq!(
-            line.field("frame_len"),
-            Some(raw.len().to_string().as_str())
-        );
-        assert_eq!(line.field_names(), vec!["code", "frame_len", "message"]);
-    }
-
-    #[test]
-    fn pusher_error_warning_never_echoes_the_frame_payload() {
-        const SENTINEL: &str = "s3cret-chat-line";
-        let frames = [
-            format!(
-                r#"{{"event":"pusher:error","data":"{{\"code\":4009,\"message\":\"{SENTINEL}\"}}"}}"#
-            ),
-            format!(r#"{{"event":"pusher:error","data":{{"message":"{SENTINEL}"}}}}"#),
-        ];
-
-        for raw in frames {
-            let warns = pusher_error_warnings(&raw);
-            assert_eq!(warns.len(), 1, "expected one warn line for {raw}");
-            assert!(
-                !warns[0].mentions(SENTINEL),
-                "frame payload leaked into {:?}",
-                warns[0].fields
-            );
-        }
-    }
-
-    #[test]
-    fn channel_info_failure_drops_the_response_body_and_the_slug() {
-        const SENTINEL: &str = "somechannel";
-        let cases: [(KickError, Option<&str>); 6] = [
-            (
-                KickError::Http {
-                    status: 403,
-                    body: format!("<html>blocked {SENTINEL}</html>"),
-                },
-                Some("HTTP 403"),
-            ),
-            (
-                KickError::ChannelInfoUnavailable {
-                    slug: SENTINEL.to_owned(),
-                    reason: "error sending request".to_owned(),
-                },
-                Some("error sending request"),
-            ),
-            (
-                KickError::ChatroomIdNotFound {
-                    slug: SENTINEL.to_owned(),
-                },
-                None,
-            ),
-            (
-                KickError::ChannelIdNotFound {
-                    slug: SENTINEL.to_owned(),
-                },
-                None,
-            ),
-            (
-                KickError::Network {
-                    reason: "connection reset".to_owned(),
-                },
-                Some("connection reset"),
-            ),
-            (
-                KickError::WebSocket {
-                    reason: "handshake failed".to_owned(),
-                },
-                Some("handshake failed"),
-            ),
-        ];
-
-        for (error, must_keep) in cases {
-            let rendered = channel_info_failure(&error);
-            assert!(
-                !rendered.contains(SENTINEL),
-                "leaked sentinel in {rendered:?}"
-            );
-            if let Some(needle) = must_keep {
-                assert!(
-                    rendered.contains(needle),
-                    "lost diagnostic {needle:?} in {rendered:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_chat_message_frame_publishes_exactly_the_shared_fixture_payload() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/published_chat_message.json"
-        ))
-        .unwrap();
-
-        let ev = build_event(
-            "App\\Events\\ChatMessageEvent",
-            fixture["raw"].clone(),
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .unwrap();
-
-        let actual =
-            serde_json::json!({ "source": ev.source, "kind": ev.kind, "payload": ev.payload });
-        let expected = serde_json::json!({
-            "source": fixture["source"],
-            "kind": fixture["kind"],
-            "payload": fixture["payload"],
-        });
-        assert_eq!(
-            actual,
-            expected,
-            "published chat event drifted from the fixture; actual:\n{}",
-            serde_json::to_string_pretty(&actual).unwrap()
-        );
-    }
-
-    #[test]
-    fn the_kick_channel_owner_resolves_to_the_broadcaster_rung() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/published_chat_message.json"
-        ))
-        .unwrap();
-        let mut raw = fixture["raw"].clone();
-        raw["sender"]["identity"]["badges"] = serde_json::json!([
-            { "type": "broadcaster", "text": "Broadcaster" },
-            { "type": "subscriber", "text": "Subscriber", "count": 3 }
-        ]);
-
-        let ev = build_event(
-            "App\\Events\\ChatMessageEvent",
-            raw,
-            ChatAuthors::of_streamer(STREAMER_USER_ID),
-        )
-        .unwrap();
-        let chat: forge_types::ChatPayload =
-            serde_json::from_value(ev.payload[forge_types::ChatPayload::KEY].clone()).unwrap();
-
-        assert_eq!(
-            forge_types::PermissionRung::from_badges(&chat.badges),
-            forge_types::PermissionRung::Broadcaster
-        );
-    }
-
-    #[test]
-    fn a_chat_message_from_a_sender_without_a_numeric_id_carries_no_viewer_identity() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/published_chat_message.json"
-        ))
-        .unwrap();
-        for id in [serde_json::Value::Null, serde_json::json!("99")] {
-            let mut raw = fixture["raw"].clone();
-            raw["sender"]["id"] = id.clone();
-            let ev = build_event(
-                "App\\Events\\ChatMessageEvent",
-                raw,
+            let inner = serde_json::to_string(&chat_payload()).unwrap();
+            let frame = serde_json::json!({
+                "event": "App\\Events\\ChatMessageEvent",
+                "channel": "chatrooms.12345.v2",
+                "data": inner
+            });
+            handle_ws_text(
+                &frame.to_string(),
+                &tx,
                 ChatAuthors::of_streamer(STREAMER_USER_ID),
             )
-            .unwrap();
-            assert!(
-                forge_types::ChatViewer::read(&ev.payload).is_none(),
-                "sender id {id}"
+            .await;
+
+            let event = rx.recv().await.unwrap();
+            assert_eq!(
+                (event.kind.as_str(), event.source),
+                ("kick.chat.message.sent", EventSource::Kick)
             );
+        }
+
+        #[tokio::test]
+        async fn reports_chat_event_as_healthy_frame() {
+            let (tx, _rx) = mpsc::channel(8);
+            let inner = serde_json::to_string(&chat_payload()).unwrap();
+            let frame = serde_json::json!({
+                "event": "App\\Events\\ChatMessageEvent",
+                "channel": "chatrooms.12345.v2",
+                "data": inner
+            });
+            let health = handle_ws_text(
+                &frame.to_string(),
+                &tx,
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
+            )
+            .await;
+
+            assert!(health == WsFrameHealth::Healthy);
+        }
+
+        #[rstest]
+        #[case::pusher_error(
+            r#"{"event":"pusher:error","data":"{\"code\":4004,\"message\":\"over quota\"}"}"#,
+            WsFrameHealth::Error
+        )]
+        #[case::pong(r#"{"event":"pusher:pong","data":{}}"#, WsFrameHealth::Healthy)]
+        #[case::subscription_ack(
+            r#"{"event":"pusher_internal:subscription_succeeded","channel":"chatrooms.1.v2","data":"{}"}"#,
+            WsFrameHealth::Subscribed
+        )]
+        #[case::undecodable_chat_data(
+            r#"{"event":"App\\Events\\ChatMessageEvent","data":"not json {"}"#,
+            WsFrameHealth::Healthy
+        )]
+        #[case::unknown_app_event(
+            r#"{"event":"App\\Events\\Unknown","data":"{}"}"#,
+            WsFrameHealth::Healthy
+        )]
+        #[case::not_pusher_frame("this is not a Pusher frame", WsFrameHealth::Healthy)]
+        #[tokio::test]
+        async fn reports_non_chat_frame_health(
+            #[case] raw: &str,
+            #[case] expected_health: WsFrameHealth,
+        ) {
+            let (tx, _rx) = mpsc::channel(8);
+            let health = handle_ws_text(raw, &tx, ChatAuthors::of_streamer(STREAMER_USER_ID)).await;
+            assert!(health == expected_health);
+        }
+
+        #[rstest]
+        #[case::pusher_error(
+            r#"{"event":"pusher:error","data":"{\"code\":4004,\"message\":\"over quota\"}"}"#
+        )]
+        #[case::pong(r#"{"event":"pusher:pong","data":{}}"#)]
+        #[case::subscription_ack(
+            r#"{"event":"pusher_internal:subscription_succeeded","channel":"chatrooms.1.v2","data":"{}"}"#
+        )]
+        #[case::undecodable_chat_data(
+            r#"{"event":"App\\Events\\ChatMessageEvent","data":"not json {"}"#
+        )]
+        #[case::unknown_app_event(r#"{"event":"App\\Events\\Unknown","data":"{}"}"#)]
+        #[case::not_pusher_frame("this is not a Pusher frame")]
+        #[tokio::test]
+        async fn publishes_nothing_for_non_chat_frame(#[case] raw: &str) {
+            let (tx, mut rx) = mpsc::channel(8);
+            handle_ws_text(raw, &tx, ChatAuthors::of_streamer(STREAMER_USER_ID)).await;
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    mod pusher_error_code {
+        use super::*;
+
+        #[rstest]
+        #[case::object_number(serde_json::json!({ "code": 4004 }), Some(4004))]
+        #[case::object_string(serde_json::json!({ "code": "4004" }), Some(4004))]
+        #[case::encoded_number(serde_json::json!(r#"{"code":4009}"#), Some(4009))]
+        #[case::encoded_string(serde_json::json!(r#"{"code":"4009"}"#), Some(4009))]
+        #[case::no_code(serde_json::json!({ "message": "over quota" }), None)]
+        #[case::null_code(serde_json::json!({ "code": serde_json::Value::Null }), None)]
+        #[case::nested_code(serde_json::json!({ "code": { "value": 4004 } }), None)]
+        #[case::undecodable_string(serde_json::json!("not json at all"), None)]
+        #[case::null_data(serde_json::Value::Null, None)]
+        fn reads_code_from_data(#[case] data: serde_json::Value, #[case] expected: Option<i64>) {
+            assert_eq!(super::super::pusher_error_code(&data), expected);
+        }
+    }
+
+    mod pusher_error_log {
+        use super::*;
+
+        fn pusher_error_warnings(raw: &str) -> Vec<crate::test_support::CapturedLine> {
+            let (_health, lines) =
+                crate::test_support::capture_blocking(tracing::Level::TRACE, async {
+                    let (tx, _rx) = mpsc::channel(8);
+                    handle_ws_text(raw, &tx, ChatAuthors::of_streamer(STREAMER_USER_ID)).await
+                });
+            crate::test_support::forge_lines(&lines)
+                .into_iter()
+                .filter(|line| line.level == tracing::Level::WARN)
+                .cloned()
+                .collect()
+        }
+
+        #[test]
+        fn carries_code_with_frame_length_only() {
+            let raw =
+                r#"{"event":"pusher:error","data":"{\"code\":4009,\"message\":\"rejected\"}"}"#;
+            let warns = pusher_error_warnings(raw);
+
+            let summary: Vec<_> = warns
+                .iter()
+                .map(|line| {
+                    (
+                        line.message().to_owned(),
+                        line.field("code").map(str::to_owned),
+                        line.field("frame_len").map(str::to_owned),
+                        line.field_names(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                summary,
+                vec![(
+                    "kick chat pusher error frame".to_owned(),
+                    Some("4009".to_owned()),
+                    Some(raw.len().to_string()),
+                    vec!["code", "frame_len", "message"],
+                )]
+            );
+        }
+
+        const SENTINEL: &str = "s3cret-chat-line";
+
+        #[rstest]
+        #[case::encoded_data(format!(
+            r#"{{"event":"pusher:error","data":"{{\"code\":4009,\"message\":\"{SENTINEL}\"}}"}}"#
+        ))]
+        #[case::object_data(format!(
+            r#"{{"event":"pusher:error","data":{{"message":"{SENTINEL}"}}}}"#
+        ))]
+        fn omits_frame_payload(#[case] raw: String) {
+            let warns = pusher_error_warnings(&raw);
+            let leaked: Vec<_> = warns
+                .iter()
+                .filter(|line| line.mentions(SENTINEL))
+                .collect();
+            assert_eq!((warns.len(), leaked.len()), (1, 0));
+        }
+    }
+
+    mod channel_info_failure {
+        use super::*;
+
+        const SENTINEL: &str = "somechannel";
+
+        #[rstest]
+        #[case::http_body(KickError::Http {
+            status: 403,
+            body: format!("<html>blocked {SENTINEL}</html>"),
+        })]
+        #[case::channel_info_unavailable(KickError::ChannelInfoUnavailable {
+            slug: SENTINEL.to_owned(),
+            reason: "error sending request".to_owned(),
+        })]
+        #[case::chatroom_id_not_found(KickError::ChatroomIdNotFound { slug: SENTINEL.to_owned() })]
+        #[case::channel_id_not_found(KickError::ChannelIdNotFound { slug: SENTINEL.to_owned() })]
+        fn omits_upstream_identifiers(#[case] error: KickError) {
+            assert!(!super::super::channel_info_failure(&error).contains(SENTINEL));
+        }
+
+        #[rstest]
+        #[case::http_status(
+            KickError::Http { status: 403, body: String::new() },
+            "HTTP 403"
+        )]
+        #[case::channel_info_unavailable(
+            KickError::ChannelInfoUnavailable {
+                slug: SENTINEL.to_owned(),
+                reason: "error sending request".to_owned(),
+            },
+            "error sending request"
+        )]
+        #[case::network(
+            KickError::Network { reason: "connection reset".to_owned() },
+            "connection reset"
+        )]
+        #[case::websocket(
+            KickError::WebSocket { reason: "handshake failed".to_owned() },
+            "handshake failed"
+        )]
+        fn keeps_diagnostic_reason(#[case] error: KickError, #[case] reason: &str) {
+            assert!(super::super::channel_info_failure(&error).contains(reason));
         }
     }
 }

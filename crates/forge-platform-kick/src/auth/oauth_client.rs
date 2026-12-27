@@ -171,6 +171,7 @@ mod tests {
     use forge_platform_core::PkceAuthorization;
     use forge_platform_core::{PlatformEndpoints, PlatformError};
     use reqwest::StatusCode;
+    use rstest::rstest;
     use serde_json::json;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -269,265 +270,281 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn default_endpoints_put_the_authorize_page_and_token_post_on_the_advertised_urls() {
-        let defaults = PlatformEndpoints::default();
-        let client = KickOAuthClient::new(
-            &defaults,
-            super::kick_oauth_gateway(&defaults, granting_limiter()).unwrap(),
-            OAUTH_CLIENT_ID.to_owned(),
-            forge_types::Secret::new(OAUTH_CLIENT_SECRET),
-        );
-        assert_eq!(
-            (
-                client.authorize_endpoint().to_owned(),
-                format!(
-                    "{}{TOKEN_PATH}",
-                    defaults.base_url(crate::endpoint_surfaces::KICK_OAUTH)
-                )
-            ),
-            (
-                KICK_AUTHORIZE_ENDPOINT.to_owned(),
-                KICK_TOKEN_ENDPOINT.to_owned()
-            )
-        );
+    #[derive(Clone, Copy)]
+    enum Grant {
+        Refresh,
+        Exchange,
     }
 
-    #[tokio::test]
-    async fn code_exchange_posts_the_pkce_form_and_decodes_the_grant() {
-        let server = token_endpoint_answering(grant()).await;
-
-        let grant = oauth_client_at(&server.uri())
-            .exchange_code(&authorization())
-            .await
-            .unwrap();
-
-        assert_eq!(
-            (
-                sent_form(&server).await,
-                grant.access_token.expose(),
-                grant
-                    .refresh_token
-                    .as_ref()
-                    .map(forge_types::OAuthToken::expose),
-                grant.expires_in
-            ),
-            (
-                form(&[
-                    ("client_id", OAUTH_CLIENT_ID),
-                    ("client_secret", OAUTH_CLIENT_SECRET),
-                    ("code", CODE),
-                    ("code_verifier", CODE_VERIFIER),
-                    ("grant_type", "authorization_code"),
-                    ("redirect_uri", REDIRECT_URI),
-                ]),
-                "kick-new-access",
-                Some("kick-new-refresh"),
-                Some(7200)
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn refresh_posts_the_refresh_grant_form() {
-        let server = token_endpoint_answering(grant()).await;
-
-        oauth_client_at(&server.uri())
-            .refresh(REFRESH_TOKEN)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            sent_form(&server).await,
-            form(&[
-                ("client_id", OAUTH_CLIENT_ID),
-                ("client_secret", OAUTH_CLIENT_SECRET),
-                ("grant_type", "refresh_token"),
-                ("refresh_token", REFRESH_TOKEN),
-            ])
-        );
-    }
-
-    #[tokio::test]
-    async fn refresh_maps_each_token_endpoint_answer_to_its_platform_error() {
-        for (label, reply, expected) in [
-            (
-                "400 documented Invalid request",
-                status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "Invalid request"})),
-                Mapped::Reauth,
-            ),
-            (
-                "400 invalid_grant",
-                status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "invalid_grant"})),
-                Mapped::Reauth,
-            ),
-            (
-                "400 plain text",
-                status(StatusCode::BAD_REQUEST).set_body_string("nope"),
-                Mapped::Reauth,
-            ),
-            (
-                "401",
-                status(StatusCode::UNAUTHORIZED).set_body_string("unauthorized"),
-                Mapped::Reauth,
-            ),
-            (
-                "403",
-                status(StatusCode::FORBIDDEN),
-                Mapped::Http(StatusCode::FORBIDDEN),
-            ),
-            (
-                "429 without a hint",
-                status(StatusCode::TOO_MANY_REQUESTS),
-                Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS),
-            ),
-            (
-                "429 with Retry-After",
-                status(StatusCode::TOO_MANY_REQUESTS).insert_header("retry-after", "12"),
-                Mapped::RateLimited(12),
-            ),
-            (
-                "500",
-                status(StatusCode::INTERNAL_SERVER_ERROR),
-                Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR),
-            ),
-            (
-                "undecodable 200",
-                status(StatusCode::OK).set_body_string("<html>not a token</html>"),
-                Mapped::Malformed,
-            ),
-            (
-                "200 without access_token",
-                status(StatusCode::OK).set_body_json(json!({"expires_in": 3600})),
-                Mapped::Malformed,
-            ),
-        ] {
-            let error =
-                grant_error(reply, async |client| client.refresh(REFRESH_TOKEN).await).await;
-            assert!(maps_to(&error, &expected), "{label}: {error:?}");
+    impl Grant {
+        async fn request(self, client: &KickOAuthClient) -> Result<TokenGrant, PlatformError> {
+            match self {
+                Grant::Refresh => client.refresh(REFRESH_TOKEN).await,
+                Grant::Exchange => client.exchange_code(&authorization()).await,
+            }
         }
-    }
 
-    #[tokio::test]
-    async fn code_exchange_maps_each_token_endpoint_answer_to_its_platform_error() {
-        for (label, reply, expected) in [
-            (
-                "400 is a refused code, not a reauth",
-                status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "Invalid request"})),
-                Mapped::Http(StatusCode::BAD_REQUEST),
-            ),
-            (
-                "401",
-                status(StatusCode::UNAUTHORIZED),
-                Mapped::Http(StatusCode::UNAUTHORIZED),
-            ),
-            (
-                "429 without a hint",
-                status(StatusCode::TOO_MANY_REQUESTS),
-                Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS),
-            ),
-            (
-                "undecodable 200",
-                status(StatusCode::OK).set_body_string("<html>not a token</html>"),
-                Mapped::Malformed,
-            ),
-        ] {
-            let error = grant_error(reply, async |client| {
-                client.exchange_code(&authorization()).await
-            })
-            .await;
-            assert!(maps_to(&error, &expected), "{label}: {error:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn an_exhausted_budget_refuses_both_grants_without_a_request() {
-        let server = token_endpoint_answering(grant()).await;
-        let client = oauth_client_limited_by(&server.uri(), exhausted_limiter());
-
-        let refresh = client.refresh(REFRESH_TOKEN).await.err();
-        let exchange = client.exchange_code(&authorization()).await.err();
-
-        assert!(
-            matches!(refresh, Some(PlatformError::RateLimitExhausted))
-                && matches!(exchange, Some(PlatformError::RateLimitExhausted))
-                && server.received_requests().await.unwrap().is_empty(),
-            "{refresh:?} / {exchange:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_unreachable_token_endpoint_maps_to_network_without_the_url() {
-        let host = "127.0.0.1:1";
-
-        let error = oauth_client_at(&format!("http://{host}"))
-            .refresh(REFRESH_TOKEN)
-            .await
-            .err();
-
-        let Some(PlatformError::Network { reason }) = &error else {
-            panic!("expected Network, got {error:?}");
-        };
-        assert!(
-            !reason.contains(host) && !reason.contains(REFRESH_TOKEN),
-            "{reason}"
-        );
-    }
-
-    #[tokio::test]
-    async fn secrets_sent_to_the_token_endpoint_never_reach_an_error() {
-        let refresh_secrets = [OAUTH_CLIENT_SECRET, REFRESH_TOKEN];
-        let exchange_secrets = [OAUTH_CLIENT_SECRET, CODE, CODE_VERIFIER];
-        for code in [
-            StatusCode::BAD_REQUEST,
-            StatusCode::UNAUTHORIZED,
-            StatusCode::FORBIDDEN,
-            StatusCode::INTERNAL_SERVER_ERROR,
-        ] {
-            let echo = |secrets: &[&str]| {
-                status(code).set_body_json(json!({ "error": "x", "echo": secrets.join(" ") }))
-            };
-            let refused_refresh = grant_error(echo(&refresh_secrets), async |client| {
-                client.refresh(REFRESH_TOKEN).await
-            })
-            .await;
-            let refused_exchange = grant_error(echo(&exchange_secrets), async |client| {
-                client.exchange_code(&authorization()).await
-            })
-            .await;
-
-            for (error, secrets) in [
-                (refused_refresh, refresh_secrets.as_slice()),
-                (refused_exchange, exchange_secrets.as_slice()),
-            ] {
-                for surface in [error.to_string(), format!("{error:?}")] {
-                    for secret in secrets {
-                        assert!(!surface.contains(secret), "{code}: {surface}");
-                    }
-                }
+        fn secrets(self) -> &'static [&'static str] {
+            match self {
+                Grant::Refresh => &[OAUTH_CLIENT_SECRET, REFRESH_TOKEN],
+                Grant::Exchange => &[OAUTH_CLIENT_SECRET, CODE, CODE_VERIFIER],
             }
         }
     }
 
-    #[tokio::test]
-    async fn token_grants_go_to_the_oauth_override_and_never_the_api_host() {
-        let oauth = token_endpoint_answering(grant()).await;
-        let api = token_endpoint_answering(grant()).await;
-        let endpoints = endpoints_at(&[
-            (crate::endpoint_surfaces::KICK_OAUTH, &oauth.uri()),
-            (crate::endpoint_surfaces::KICK_PUBLIC_API, &api.uri()),
-        ]);
-        let client = oauth_client_over(&endpoints, granting_limiter());
+    mod endpoints {
+        use super::*;
 
-        client.refresh(REFRESH_TOKEN).await.unwrap();
-        client.exchange_code(&authorization()).await.unwrap();
+        #[test]
+        fn default_to_advertised_urls() {
+            let defaults = PlatformEndpoints::default();
+            let client = KickOAuthClient::new(
+                &defaults,
+                super::super::kick_oauth_gateway(&defaults, granting_limiter()).unwrap(),
+                OAUTH_CLIENT_ID.to_owned(),
+                forge_types::Secret::new(OAUTH_CLIENT_SECRET),
+            );
+            assert_eq!(
+                (
+                    client.authorize_endpoint().to_owned(),
+                    format!(
+                        "{}{TOKEN_PATH}",
+                        defaults.base_url(crate::endpoint_surfaces::KICK_OAUTH)
+                    )
+                ),
+                (
+                    KICK_AUTHORIZE_ENDPOINT.to_owned(),
+                    KICK_TOKEN_ENDPOINT.to_owned()
+                )
+            );
+        }
 
-        assert_eq!(
-            (
-                oauth.received_requests().await.unwrap().len(),
-                api.received_requests().await.unwrap().len()
-            ),
-            (2, 0)
-        );
+        #[tokio::test]
+        async fn send_grants_to_oauth_override_never_api_host() {
+            let oauth = token_endpoint_answering(grant()).await;
+            let api = token_endpoint_answering(grant()).await;
+            let endpoints = endpoints_at(&[
+                (crate::endpoint_surfaces::KICK_OAUTH, &oauth.uri()),
+                (crate::endpoint_surfaces::KICK_PUBLIC_API, &api.uri()),
+            ]);
+            let client = oauth_client_over(&endpoints, granting_limiter());
+
+            client.refresh(REFRESH_TOKEN).await.unwrap();
+            client.exchange_code(&authorization()).await.unwrap();
+
+            assert_eq!(
+                (
+                    oauth.received_requests().await.unwrap().len(),
+                    api.received_requests().await.unwrap().len()
+                ),
+                (2, 0)
+            );
+        }
+    }
+
+    mod exchange_code {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_pkce_form_then_decodes_grant() {
+            let server = token_endpoint_answering(grant()).await;
+
+            let grant = oauth_client_at(&server.uri())
+                .exchange_code(&authorization())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (
+                    sent_form(&server).await,
+                    grant.access_token.expose(),
+                    grant
+                        .refresh_token
+                        .as_ref()
+                        .map(forge_types::OAuthToken::expose),
+                    grant.expires_in
+                ),
+                (
+                    form(&[
+                        ("client_id", OAUTH_CLIENT_ID),
+                        ("client_secret", OAUTH_CLIENT_SECRET),
+                        ("code", CODE),
+                        ("code_verifier", CODE_VERIFIER),
+                        ("grant_type", "authorization_code"),
+                        ("redirect_uri", REDIRECT_URI),
+                    ]),
+                    "kick-new-access",
+                    Some("kick-new-refresh"),
+                    Some(7200)
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::bad_request_is_refused_code_not_reauth(
+            status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "Invalid request"})),
+            Mapped::Http(StatusCode::BAD_REQUEST)
+        )]
+        #[case::unauthorized(
+            status(StatusCode::UNAUTHORIZED),
+            Mapped::Http(StatusCode::UNAUTHORIZED)
+        )]
+        #[case::throttled_without_hint(
+            status(StatusCode::TOO_MANY_REQUESTS),
+            Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS)
+        )]
+        #[case::undecodable_success(
+            status(StatusCode::OK).set_body_string("<html>not a token</html>"),
+            Mapped::Malformed
+        )]
+        #[tokio::test]
+        async fn maps_answer_to_platform_error(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: Mapped,
+        ) {
+            let error = grant_error(reply, async |client| {
+                client.exchange_code(&authorization()).await
+            })
+            .await;
+            assert!(maps_to(&error, &expected), "{error:?}");
+        }
+    }
+
+    mod refresh {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_refresh_grant_form() {
+            let server = token_endpoint_answering(grant()).await;
+
+            oauth_client_at(&server.uri())
+                .refresh(REFRESH_TOKEN)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                sent_form(&server).await,
+                form(&[
+                    ("client_id", OAUTH_CLIENT_ID),
+                    ("client_secret", OAUTH_CLIENT_SECRET),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", REFRESH_TOKEN),
+                ])
+            );
+        }
+
+        #[rstest]
+        #[case::documented_invalid_request(
+            status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "Invalid request"})),
+            Mapped::Reauth
+        )]
+        #[case::invalid_grant(
+            status(StatusCode::BAD_REQUEST).set_body_json(json!({"error": "invalid_grant"})),
+            Mapped::Reauth
+        )]
+        #[case::plain_text_bad_request(
+            status(StatusCode::BAD_REQUEST).set_body_string("nope"),
+            Mapped::Reauth
+        )]
+        #[case::unauthorized(
+            status(StatusCode::UNAUTHORIZED).set_body_string("unauthorized"),
+            Mapped::Reauth
+        )]
+        #[case::forbidden(status(StatusCode::FORBIDDEN), Mapped::Http(StatusCode::FORBIDDEN))]
+        #[case::throttled_without_hint(
+            status(StatusCode::TOO_MANY_REQUESTS),
+            Mapped::RateLimited(NO_HINT_RETRY_AFTER_SECS)
+        )]
+        #[case::throttled_with_retry_after(
+            status(StatusCode::TOO_MANY_REQUESTS).insert_header("retry-after", "12"),
+            Mapped::RateLimited(12)
+        )]
+        #[case::server_error(
+            status(StatusCode::INTERNAL_SERVER_ERROR),
+            Mapped::Http(StatusCode::INTERNAL_SERVER_ERROR)
+        )]
+        #[case::undecodable_success(
+            status(StatusCode::OK).set_body_string("<html>not a token</html>"),
+            Mapped::Malformed
+        )]
+        #[case::success_without_access_token(
+            status(StatusCode::OK).set_body_json(json!({"expires_in": 3600})),
+            Mapped::Malformed
+        )]
+        #[tokio::test]
+        async fn maps_answer_to_platform_error(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: Mapped,
+        ) {
+            let error =
+                grant_error(reply, async |client| client.refresh(REFRESH_TOKEN).await).await;
+            assert!(maps_to(&error, &expected), "{error:?}");
+        }
+
+        #[tokio::test]
+        async fn maps_unreachable_endpoint_to_network_without_url_or_token() {
+            let host = "127.0.0.1:1";
+
+            let error = oauth_client_at(&format!("http://{host}"))
+                .refresh(REFRESH_TOKEN)
+                .await
+                .err();
+
+            let Some(PlatformError::Network { reason }) = &error else {
+                panic!("expected Network, got {error:?}");
+            };
+            assert!(
+                !reason.contains(host) && !reason.contains(REFRESH_TOKEN),
+                "{reason}"
+            );
+        }
+    }
+
+    mod grants {
+        use super::*;
+
+        #[rstest]
+        #[case::refresh(Grant::Refresh)]
+        #[case::exchange(Grant::Exchange)]
+        #[tokio::test]
+        async fn refuse_without_request_when_budget_is_exhausted(#[case] grant_kind: Grant) {
+            let server = token_endpoint_answering(grant()).await;
+            let client = oauth_client_limited_by(&server.uri(), exhausted_limiter());
+
+            let outcome = grant_kind.request(&client).await.err();
+
+            assert!(
+                matches!(outcome, Some(PlatformError::RateLimitExhausted))
+                    && server.received_requests().await.unwrap().is_empty(),
+                "{outcome:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::refresh_bad_request(Grant::Refresh, StatusCode::BAD_REQUEST)]
+        #[case::refresh_unauthorized(Grant::Refresh, StatusCode::UNAUTHORIZED)]
+        #[case::refresh_forbidden(Grant::Refresh, StatusCode::FORBIDDEN)]
+        #[case::refresh_server_error(Grant::Refresh, StatusCode::INTERNAL_SERVER_ERROR)]
+        #[case::exchange_bad_request(Grant::Exchange, StatusCode::BAD_REQUEST)]
+        #[case::exchange_unauthorized(Grant::Exchange, StatusCode::UNAUTHORIZED)]
+        #[case::exchange_forbidden(Grant::Exchange, StatusCode::FORBIDDEN)]
+        #[case::exchange_server_error(Grant::Exchange, StatusCode::INTERNAL_SERVER_ERROR)]
+        #[tokio::test]
+        async fn keep_echoed_secrets_out_of_error(
+            #[case] grant_kind: Grant,
+            #[case] code: StatusCode,
+        ) {
+            let secrets = grant_kind.secrets();
+            let echo =
+                status(code).set_body_json(json!({ "error": "x", "echo": secrets.join(" ") }));
+
+            let error = grant_error(echo, async |client| grant_kind.request(client).await).await;
+
+            for surface in [error.to_string(), format!("{error:?}")] {
+                for secret in secrets {
+                    assert!(!surface.contains(secret), "{surface}");
+                }
+            }
+        }
     }
 }

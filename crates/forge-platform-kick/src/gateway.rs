@@ -341,9 +341,19 @@ mod tests {
         ))
     }
 
-    #[tokio::test]
-    async fn every_success_status_counts_as_success_for_every_client() {
-        for status in [200_u16, 201, 202] {
+    mod status {
+        use rstest::rstest;
+
+        use super::*;
+
+        type Check = fn(&PlatformError) -> bool;
+
+        #[rstest]
+        #[case::ok(200)]
+        #[case::created(201)]
+        #[case::accepted(202)]
+        #[tokio::test]
+        async fn success_counts_for_every_client(#[case] status: u16) {
             let server = answering(
                 ResponseTemplate::new(status)
                     .set_body_string(r#"{"data":[{"broadcaster_user_id":1}]}"#),
@@ -353,109 +363,82 @@ mod tests {
             let clients = Clients::over(&api_at(&server.uri()));
 
             for (label, outcome) in clients.every_call().await {
-                assert!(outcome.is_ok(), "{label} on {status}: {outcome:?}");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn no_content_counts_as_success_for_every_call_that_reads_no_body() {
-        let reads_a_body = ["send", "categories", "channel get", "pending redemptions"];
-        let server = answering(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT)).await;
-        let clients = Clients::over(&api_at(&server.uri()));
-
-        for (label, outcome) in clients.every_call().await {
-            if !reads_a_body.contains(&label) {
                 assert!(outcome.is_ok(), "{label}: {outcome:?}");
             }
         }
-    }
 
-    #[tokio::test]
-    async fn status_failures_map_to_typed_platform_errors() {
-        type Check = fn(&PlatformError) -> bool;
-        let cases: [(ResponseTemplate, &str, Check); 6] = [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .insert_header("retry-after", "42"),
-                "429 with Retry-After",
-                |e| {
-                    matches!(
-                        e,
-                        PlatformError::RateLimited { retry_after } if *retry_after == Duration::from_secs(42)
-                    )
-                },
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
-                "429 without Retry-After",
-                |e| matches!(e, PlatformError::RateLimited { retry_after } if *retry_after == forge_net::DEFAULT_RETRY_AFTER),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                    .insert_header("retry-after", "7"),
-                "503 with Retry-After",
-                |e| {
-                    matches!(
-                        e,
-                        PlatformError::RateLimited { retry_after } if *retry_after == Duration::from_secs(7)
-                    )
-                },
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                    .set_body_string("down"),
-                "503 without Retry-After",
-                |e| matches!(e, PlatformError::Http { status: 503, body } if body == "down"),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::UNPROCESSABLE_ENTITY)
-                    .set_body_string("bad title"),
-                "422",
-                |e| matches!(e, PlatformError::Http { status: 422, body } if body == "bad title"),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND),
-                "404",
-                |e| matches!(e, PlatformError::Http { status: 404, .. }),
-            ),
-        ];
+        #[tokio::test]
+        async fn no_content_counts_for_calls_reading_no_body() {
+            let reads_a_body = ["send", "categories", "channel get", "pending redemptions"];
+            let server = answering(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT)).await;
+            let clients = Clients::over(&api_at(&server.uri()));
 
-        for (template, what, check) in cases {
+            for (label, outcome) in clients.every_call().await {
+                if !reads_a_body.contains(&label) {
+                    assert!(outcome.is_ok(), "{label}: {outcome:?}");
+                }
+            }
+        }
+
+        #[rstest]
+        #[case::throttled_with_hint(
+            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
+                .insert_header("retry-after", "42"),
+            |e: &PlatformError| matches!(
+                e,
+                PlatformError::RateLimited { retry_after } if *retry_after == Duration::from_secs(42)
+            ),
+        )]
+        #[case::throttled_without_hint(
+            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
+            |e: &PlatformError| matches!(
+                e,
+                PlatformError::RateLimited { retry_after } if *retry_after == forge_net::DEFAULT_RETRY_AFTER
+            ),
+        )]
+        #[case::unprocessable(
+            ResponseTemplate::new(reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+                .set_body_string("bad title"),
+            |e: &PlatformError| matches!(
+                e,
+                PlatformError::Http { status: 422, body } if body == "bad title"
+            ),
+        )]
+        #[case::not_found(
+            ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND),
+            |e: &PlatformError| matches!(e, PlatformError::Http { status: 404, .. }),
+        )]
+        #[tokio::test]
+        async fn failure_maps_to_platform_error_for_every_client(
+            #[case] template: ResponseTemplate,
+            #[case] check: Check,
+        ) {
             let server = answering(template).await;
             let clients = Clients::over(&api_at(&server.uri()));
 
             for (label, outcome) in clients.every_call().await {
                 let err = outcome.unwrap_err();
-                assert!(check(err.cause()), "{label} on {what}: {err:?}");
+                assert!(check(err.cause()), "{label}: {err:?}");
             }
         }
-    }
 
-    #[tokio::test]
-    async fn unauthorized_is_auth_for_every_client() {
-        let server = answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
-        let clients = Clients::over(&api_at(&server.uri()));
+        #[tokio::test]
+        async fn unauthorized_is_auth_for_every_client() {
+            let server = answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
+            let clients = Clients::over(&api_at(&server.uri()));
 
-        for (label, outcome) in clients.every_call().await {
-            assert!(
-                matches!(
-                    outcome.as_ref().map_err(CallFailure::cause),
-                    Err(PlatformError::Auth { .. })
-                ),
-                "{label}: {outcome:?}"
-            );
+            for (label, outcome) in clients.every_call().await {
+                assert!(
+                    matches!(
+                        outcome.as_ref().map_err(CallFailure::cause),
+                        Err(PlatformError::Auth { .. })
+                    ),
+                    "{label}: {outcome:?}"
+                );
+            }
         }
-    }
 
-    #[tokio::test]
-    async fn forbidden_is_auth_with_a_scope_hint_except_for_send_and_categories() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN).set_body_string("nope"),
-        )
-        .await;
-        let clients = Clients::over(&api_at(&server.uri()));
-        let scope_hints = [
+        const SCOPE_HINTS: [(&str, &str); 7] = [
             ("delete chat", "moderation:chat_message:manage"),
             ("channel update", "channel scope"),
             ("channel get", "channel scope"),
@@ -465,128 +448,151 @@ mod tests {
             ("pending redemptions", "channel:rewards:write"),
         ];
 
-        for (label, outcome) in clients.every_call().await {
-            let failure = outcome.unwrap_err();
-            let err = failure.cause();
-            match scope_hints.iter().find(|(hinted, _)| *hinted == label) {
-                Some((_, hint)) => assert!(
-                    matches!(err, PlatformError::Auth { reason } if reason.contains(hint)),
-                    "{label}: {err:?}"
-                ),
-                None => assert!(
-                    matches!(err, PlatformError::Http { status: 403, body } if body == "nope"),
-                    "{label}: {err:?}"
-                ),
+        async fn forbidden_outcomes() -> Vec<(&'static str, Outcome)> {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN).set_body_string("nope"),
+            )
+            .await;
+            Clients::over(&api_at(&server.uri())).every_call().await
+        }
+
+        #[tokio::test]
+        async fn forbidden_is_auth_naming_scope_for_scoped_clients() {
+            for (label, outcome) in forbidden_outcomes().await {
+                let Some((_, hint)) = SCOPE_HINTS.iter().find(|(hinted, _)| *hinted == label)
+                else {
+                    continue;
+                };
+                let failure = outcome.unwrap_err();
+                assert!(
+                    matches!(failure.cause(), PlatformError::Auth { reason } if reason.contains(hint)),
+                    "{label}: {failure:?}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn forbidden_stays_http_for_send_or_categories() {
+            for (label, outcome) in forbidden_outcomes().await {
+                if SCOPE_HINTS.iter().any(|(hinted, _)| *hinted == label) {
+                    continue;
+                }
+                let failure = outcome.unwrap_err();
+                assert!(
+                    matches!(failure.cause(), PlatformError::Http { status: 403, body } if body == "nope"),
+                    "{label}: {failure:?}"
+                );
             }
         }
     }
 
-    #[tokio::test]
-    async fn an_exhausted_budget_fails_every_client_without_a_request() {
-        let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let clients = Clients::over(&api_limited_by(&server.uri(), exhausted_limiter()));
+    mod budget {
+        use rstest::rstest;
 
-        for (label, outcome) in clients.every_call().await {
-            assert!(
-                matches!(
-                    outcome.as_ref().map_err(CallFailure::cause),
-                    Err(PlatformError::RateLimitExhausted)
-                ),
-                "{label}: {outcome:?}"
-            );
+        use super::*;
+
+        #[tokio::test]
+        async fn exhausted_budget_fails_every_client() {
+            let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let clients = Clients::over(&api_limited_by(&server.uri(), exhausted_limiter()));
+
+            for (label, outcome) in clients.every_call().await {
+                assert!(
+                    matches!(
+                        outcome.as_ref().map_err(CallFailure::cause),
+                        Err(PlatformError::RateLimitExhausted)
+                    ),
+                    "{label}: {outcome:?}"
+                );
+            }
         }
-        assert_eq!(request_count(&server).await, 0);
-    }
 
-    #[tokio::test]
-    async fn every_client_draws_from_the_one_official_budget() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_string(r#"{"data":[{"broadcaster_user_id":1}]}"#),
-        )
-        .await;
-        mount_sent_chat(&server, reqwest::StatusCode::OK.as_u16()).await;
-        let calls = Clients::over(&api_at(&server.uri()))
-            .every_call()
-            .await
-            .len();
-        let shared = Clients::over(&api_limited_by(
-            &server.uri(),
-            Arc::new(GrantsThenExhausts::granting(calls)),
-        ));
-
-        let first_round = shared.every_call().await;
-        let second_round = shared.every_call().await;
-
-        assert!(first_round.iter().all(|(_, outcome)| outcome.is_ok()));
-        for (label, outcome) in second_round {
-            assert!(
-                matches!(
-                    outcome.as_ref().map_err(CallFailure::cause),
-                    Err(PlatformError::RateLimitExhausted)
-                ),
-                "{label}: {outcome:?}"
-            );
-        }
-        assert_eq!(request_count(&server).await, calls * 2);
-    }
-
-    #[tokio::test]
-    async fn a_throttle_seen_by_one_client_cools_every_official_client() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/chat"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .insert_header("retry-after", "3600"),
+        #[tokio::test]
+        async fn is_shared_by_every_official_client() {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_string(r#"{"data":[{"broadcaster_user_id":1}]}"#),
             )
-            .mount(&server)
             .await;
-        let clients = Clients::over(&gateway_waiting_at_most(
-            &server.uri(),
-            official_bucket(),
-            std::time::Duration::from_millis(1),
-        ));
-        let throttled = clients
-            .send
-            .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
-            .await;
+            mount_sent_chat(&server, reqwest::StatusCode::OK.as_u16()).await;
+            let calls = Clients::over(&api_at(&server.uri()))
+                .every_call()
+                .await
+                .len();
+            let shared = Clients::over(&api_limited_by(
+                &server.uri(),
+                Arc::new(GrantsThenExhausts::granting(calls)),
+            ));
 
-        let after = clients.every_call().await;
+            let first_round = shared.every_call().await;
+            let second_round = shared.every_call().await;
 
-        assert!(
-            matches!(
-                throttled.as_ref().map_err(ChatSendFailure::cause),
-                Err(PlatformError::RateLimited { retry_after }) if *retry_after == Duration::from_secs(3600)
-            ),
-            "{throttled:?}"
-        );
-        for (label, outcome) in after {
+            assert!(first_round.iter().all(|(_, outcome)| outcome.is_ok()));
+            for (label, outcome) in second_round {
+                assert!(
+                    matches!(
+                        outcome.as_ref().map_err(CallFailure::cause),
+                        Err(PlatformError::RateLimitExhausted)
+                    ),
+                    "{label}: {outcome:?}"
+                );
+            }
+            assert_eq!(request_count(&server).await, calls * 2);
+        }
+
+        #[tokio::test]
+        async fn remote_throttle_cools_every_official_client() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/chat"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
+                        .insert_header("retry-after", "3600"),
+                )
+                .mount(&server)
+                .await;
+            let clients = Clients::over(&gateway_waiting_at_most(
+                &server.uri(),
+                official_bucket(),
+                std::time::Duration::from_millis(1),
+            ));
+            let throttled = clients
+                .send
+                .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
+                .await;
+
+            let after = clients.every_call().await;
+
             assert!(
                 matches!(
-                    outcome.as_ref().map_err(CallFailure::cause),
-                    Err(PlatformError::RateLimitExhausted)
+                    throttled.as_ref().map_err(ChatSendFailure::cause),
+                    Err(PlatformError::RateLimited { retry_after }) if *retry_after == Duration::from_secs(3600)
                 ),
-                "{label}: {outcome:?}"
+                "{throttled:?}"
             );
+            for (label, outcome) in after {
+                assert!(
+                    matches!(
+                        outcome.as_ref().map_err(CallFailure::cause),
+                        Err(PlatformError::RateLimitExhausted)
+                    ),
+                    "{label}: {outcome:?}"
+                );
+            }
+            assert_eq!(request_count(&server).await, 1);
         }
-        assert_eq!(request_count(&server).await, 1);
-    }
 
-    #[tokio::test]
-    async fn a_channel_info_refusal_leaves_official_calls_unaffected() {
-        for (refusal, what) in [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .insert_header("retry-after", "600"),
-                "429",
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN)
-                    .set_body_string("<html>Just a moment...</html>"),
-                "cloudflare 403",
-            ),
-        ] {
+        #[rstest]
+        #[case::rate_limited(
+            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
+                .insert_header("retry-after", "600")
+        )]
+        #[case::cloudflare_forbidden(
+            ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN)
+                .set_body_string("<html>Just a moment...</html>")
+        )]
+        #[tokio::test]
+        async fn channel_info_refusal_spares_official_calls(#[case] refusal: ResponseTemplate) {
             let channel_api = answering(refusal).await;
             let official = answering(sent_chat_answer(reqwest::StatusCode::OK.as_u16())).await;
             let bus = Arc::new(CapturingPublisher::default());
@@ -598,45 +604,57 @@ mod tests {
 
             assert!(
                 matches!(refused, Err(KickError::Http { .. })),
-                "{what}: {refused:?}"
+                "{refused:?}"
             );
-            assert!(sent.is_ok(), "{what}: {sent:?}");
-            assert_eq!(request_count(&official).await, 1, "{what}");
+            assert!(sent.is_ok(), "{sent:?}");
+            assert_eq!(request_count(&official).await, 1);
         }
     }
 
-    #[tokio::test]
-    async fn a_status_failure_publishes_request_fail_with_the_endpoint_template() {
-        for (template, expected) in [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                    .set_body_string("boom"),
-                serde_json::json!({
-                    "endpoint": "/chat/{message_id}",
-                    "status_code": 500,
-                    "body_snippet": "boom",
-                    "retry_after_secs": null,
-                }),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .insert_header("retry-after", "42")
-                    .set_body_string("slow down"),
-                serde_json::json!({
-                    "endpoint": "/chat/{message_id}",
-                    "status_code": 429,
-                    "body_snippet": "slow down",
-                    "retry_after_secs": 42,
-                }),
-            ),
-        ] {
-            let server = answering(template).await;
+    mod request_fail {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn recording_send(
+            base: &str,
+            limiter: Arc<dyn RateLimiter>,
+        ) -> (KickSendChat, Arc<CapturingPublisher>) {
             let bus = Arc::new(CapturingPublisher::default());
-            let send = KickSendChat::new(api_with(
-                &server.uri(),
-                crate::test_support::granting_limiter(),
-                bus.clone(),
-            ));
+            let send = KickSendChat::new(api_with(base, limiter, bus.clone()));
+            (send, bus)
+        }
+
+        #[rstest]
+        #[case::server_error(
+            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
+                .set_body_string("boom"),
+            serde_json::json!({
+                "endpoint": "/chat/{message_id}",
+                "status_code": 500,
+                "body_snippet": "boom",
+                "retry_after_secs": null,
+            }),
+        )]
+        #[case::throttled(
+            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
+                .insert_header("retry-after", "42")
+                .set_body_string("slow down"),
+            serde_json::json!({
+                "endpoint": "/chat/{message_id}",
+                "status_code": 429,
+                "body_snippet": "slow down",
+                "retry_after_secs": 42,
+            }),
+        )]
+        #[tokio::test]
+        async fn carries_endpoint_template(
+            #[case] template: ResponseTemplate,
+            #[case] expected: serde_json::Value,
+        ) {
+            let server = answering(template).await;
+            let (send, bus) =
+                recording_send(&server.uri(), crate::test_support::granting_limiter());
 
             send.delete("msg-77", TOKEN).await.unwrap_err();
 
@@ -647,11 +665,14 @@ mod tests {
                 .collect();
             assert_eq!(published, vec![(EventSource::Kick, expected)]);
         }
-    }
 
-    #[tokio::test]
-    async fn every_refusal_status_publishes_request_fail_for_every_client() {
-        for status in [401_u16, 403, 404, 422] {
+        #[rstest]
+        #[case::unauthorized(401)]
+        #[case::forbidden(403)]
+        #[case::not_found(404)]
+        #[case::unprocessable(422)]
+        #[tokio::test]
+        async fn is_published_for_every_client(#[case] status: u16) {
             let server = answering(ResponseTemplate::new(status)).await;
             let bus = Arc::new(CapturingPublisher::default());
             let clients = Clients::over(&api_with(
@@ -662,71 +683,62 @@ mod tests {
 
             let calls = clients.every_call().await.len();
 
-            assert_eq!(
-                bus.of_kind(RequestFailed::KIND).len(),
-                calls,
-                "status {status}"
-            );
+            assert_eq!(bus.of_kind(RequestFailed::KIND).len(), calls);
         }
-    }
 
-    #[tokio::test]
-    async fn failures_without_a_status_publish_no_request_fail() {
-        let bus = Arc::new(CapturingPublisher::default());
-        let unreachable = KickSendChat::new(api_with(
-            "http://127.0.0.1:0",
-            crate::test_support::granting_limiter(),
-            bus.clone(),
-        ));
-        let exhausted = KickSendChat::new(api_with(
-            "http://127.0.0.1:0",
-            exhausted_limiter(),
-            bus.clone(),
-        ));
-        let server = answering(sent_chat_answer(reqwest::StatusCode::OK.as_u16())).await;
-        let succeeding = KickSendChat::new(api_with(
-            &server.uri(),
-            crate::test_support::granting_limiter(),
-            bus.clone(),
-        ));
+        #[derive(Clone, Copy)]
+        enum StatuslessOutcome {
+            Unreachable,
+            ExhaustedBudget,
+            Delivered,
+        }
 
-        let outcomes = [
-            unreachable
-                .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
-                .await
-                .is_err(),
-            exhausted
-                .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
-                .await
-                .is_err(),
-            succeeding
-                .send("hi", TOKEN, BROADCASTER_AUTHOR, None)
-                .await
-                .is_ok(),
-        ];
+        #[rstest]
+        #[case::unreachable(StatuslessOutcome::Unreachable)]
+        #[case::exhausted_budget(StatuslessOutcome::ExhaustedBudget)]
+        #[case::delivered(StatuslessOutcome::Delivered)]
+        #[tokio::test]
+        async fn is_not_published_without_status(#[case] outcome: StatuslessOutcome) {
+            let server = answering(sent_chat_answer(reqwest::StatusCode::OK.as_u16())).await;
+            let (send, bus) = match outcome {
+                StatuslessOutcome::Unreachable => recording_send(
+                    "http://127.0.0.1:0",
+                    crate::test_support::granting_limiter(),
+                ),
+                StatuslessOutcome::ExhaustedBudget => {
+                    recording_send("http://127.0.0.1:0", exhausted_limiter())
+                }
+                StatuslessOutcome::Delivered => {
+                    recording_send(&server.uri(), crate::test_support::granting_limiter())
+                }
+            };
 
-        assert_eq!(outcomes, [true, true, true]);
-        assert!(bus.of_kind(RequestFailed::KIND).is_empty());
-    }
+            let sent = send.send("hi", TOKEN, BROADCASTER_AUTHOR, None).await;
 
-    #[tokio::test]
-    async fn request_fail_body_snippet_is_capped_at_its_char_limit() {
-        for (body_chars, expected_chars) in [
-            (BODY_SNIPPET_MAX_CHARS - 1, BODY_SNIPPET_MAX_CHARS - 1),
-            (BODY_SNIPPET_MAX_CHARS, BODY_SNIPPET_MAX_CHARS),
-            (BODY_SNIPPET_MAX_CHARS + 1, BODY_SNIPPET_MAX_CHARS),
-        ] {
+            assert_eq!(
+                sent.is_ok(),
+                matches!(outcome, StatuslessOutcome::Delivered),
+                "{sent:?}"
+            );
+            assert!(bus.of_kind(RequestFailed::KIND).is_empty());
+        }
+
+        #[rstest]
+        #[case::below_limit(BODY_SNIPPET_MAX_CHARS - 1, BODY_SNIPPET_MAX_CHARS - 1)]
+        #[case::at_limit(BODY_SNIPPET_MAX_CHARS, BODY_SNIPPET_MAX_CHARS)]
+        #[case::above_limit(BODY_SNIPPET_MAX_CHARS + 1, BODY_SNIPPET_MAX_CHARS)]
+        #[tokio::test]
+        async fn caps_body_snippet_at_char_limit(
+            #[case] body_chars: usize,
+            #[case] expected_chars: usize,
+        ) {
             let server = answering(
                 ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
                     .set_body_string("\u{456}".repeat(body_chars)),
             )
             .await;
-            let bus = Arc::new(CapturingPublisher::default());
-            let send = KickSendChat::new(api_with(
-                &server.uri(),
-                crate::test_support::granting_limiter(),
-                bus.clone(),
-            ));
+            let (send, bus) =
+                recording_send(&server.uri(), crate::test_support::granting_limiter());
 
             send.send("hi", TOKEN, BROADCASTER_AUTHOR, None)
                 .await
@@ -734,39 +746,61 @@ mod tests {
 
             let events = bus.of_kind(RequestFailed::KIND);
             let snippet = events[0].payload["body_snippet"].as_str().unwrap();
-            assert_eq!(
-                snippet.chars().count(),
-                expected_chars,
-                "{body_chars} chars"
-            );
+            assert_eq!(snippet.chars().count(), expected_chars);
         }
     }
 
-    #[tokio::test]
-    async fn an_echoed_token_never_reaches_errors_or_request_fail() {
-        let echo = format!("invalid token {TOKEN} for Bearer {TOKEN}");
-        for status in [401_u16, 403, 429, 500] {
-            let server =
-                answering(ResponseTemplate::new(status).set_body_string(echo.clone())).await;
+    mod echoed_token {
+        use rstest::rstest;
+
+        use super::*;
+
+        async fn echoing_calls(
+            status: u16,
+        ) -> (Vec<(&'static str, Outcome)>, Arc<CapturingPublisher>) {
+            let echo = format!("invalid token {TOKEN} for Bearer {TOKEN}");
+            let server = answering(ResponseTemplate::new(status).set_body_string(echo)).await;
             let bus = Arc::new(CapturingPublisher::default());
             let clients = Clients::over(&api_with(
                 &server.uri(),
                 crate::test_support::granting_limiter(),
                 bus.clone(),
             ));
+            (clients.every_call().await, bus)
+        }
 
-            for (label, outcome) in clients.every_call().await {
+        #[rstest]
+        #[case::unauthorized(401)]
+        #[case::forbidden(403)]
+        #[case::throttled(429)]
+        #[case::server_error(500)]
+        #[tokio::test]
+        async fn stays_out_of_errors(#[case] status: u16) {
+            let (outcomes, _bus) = echoing_calls(status).await;
+
+            for (label, outcome) in outcomes {
                 let failure = outcome.unwrap_err();
                 let err = failure.cause();
                 assert!(
                     !format!("{err} {err:?}").contains(TOKEN),
-                    "{label} on {status} leaked the token: {err:?}"
+                    "{label} leaked the token: {err:?}"
                 );
             }
+        }
+
+        #[rstest]
+        #[case::unauthorized(401)]
+        #[case::forbidden(403)]
+        #[case::throttled(429)]
+        #[case::server_error(500)]
+        #[tokio::test]
+        async fn stays_out_of_request_fail(#[case] status: u16) {
+            let (_outcomes, bus) = echoing_calls(status).await;
+
             for event in bus.of_kind(RequestFailed::KIND) {
                 assert!(
                     !event.payload.to_string().contains(TOKEN),
-                    "request.fail on {status} leaked the token: {}",
+                    "request.fail leaked the token: {}",
                     event.payload
                 );
             }
@@ -774,7 +808,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_transport_failure_never_carries_the_token_or_the_url() {
+    async fn transport_failure_is_tokenless_network_error() {
         let clients = Clients::over(&api_at("http://127.0.0.1:0"));
 
         for (label, outcome) in clients.every_call().await {

@@ -118,13 +118,14 @@ fn moderator_identity(event: &Event) -> ActorIdentity {
 mod tests {
     use super::*;
 
+    use rstest::rstest;
     use serde_json::json;
 
     fn ban_event(payload: serde_json::Value) -> Event {
         Event::new(EventSource::Kick, "kick.moderation.banned", payload)
     }
 
-    fn a_five_minute_timeout() -> Event {
+    fn five_minute_timeout() -> Event {
         ban_event(json!({
             "banned_user": { "id": 77, "username": "bad_actor" },
             "moderator": { "id": 2, "username": "mod" },
@@ -134,58 +135,52 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn a_ban_names_the_banned_user_as_principal_and_the_moderator_in_its_own_block() {
-        let stack = BanDescriptor.build_arg_stack(&a_five_minute_timeout());
-        for (name, value) in [
-            ("user_id", "77"),
-            ("user_login", "bad_actor"),
-            ("moderator_id", "2"),
-            ("moderator_login", "mod"),
-            ("moderator_platform", "kick"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+    mod arg_stack {
+        use super::*;
+
+        #[rstest]
+        #[case::user_id("user_id", "77")]
+        #[case::user_login("user_login", "bad_actor")]
+        #[case::moderator_id("moderator_id", "2")]
+        #[case::moderator_login("moderator_login", "mod")]
+        #[case::moderator_platform("moderator_platform", "kick")]
+        fn publishes_target_as_principal_beside_moderator_block(
+            #[case] name: &str,
+            #[case] value: &str,
+        ) {
+            let stack = BanDescriptor.build_arg_stack(&five_minute_timeout());
+            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
         }
-    }
 
-    #[test]
-    fn a_ban_actor_the_wire_gives_no_display_name_is_shown_under_the_login() {
-        let stack = BanDescriptor.build_arg_stack(&a_five_minute_timeout());
-        assert_eq!(
-            stack.get("user_name"),
-            Some(&Variant::String("bad_actor".to_owned()))
-        );
-        assert_eq!(
-            stack.get("moderator_name"),
-            Some(&Variant::String("mod".to_owned()))
-        );
-    }
+        #[rstest]
+        #[case::target("user_name", "bad_actor")]
+        #[case::moderator("moderator_name", "mod")]
+        fn name_falls_back_to_login_without_display_name(#[case] name: &str, #[case] login: &str) {
+            let stack = BanDescriptor.build_arg_stack(&five_minute_timeout());
+            assert_eq!(stack.get(name), Some(&Variant::String(login.to_owned())));
+        }
 
-    #[test]
-    fn the_ban_terms_come_from_the_payload_with_a_permanent_ban_reading_as_zero_seconds() {
-        for (duration, reason, expected_secs, expected_reason) in [
-            (json!(300), json!("spam"), 300, "spam"),
-            (json!(0), json!(null), 0, ""),
-            (json!(1_209_600), json!("raid bot"), 1_209_600, "raid bot"),
-        ] {
+        #[rstest]
+        #[case::timeout(json!(300), json!("spam"), 300, "spam")]
+        #[case::permanent_reads_zero(json!(0), json!(null), 0, "")]
+        #[case::two_weeks(json!(1_209_600), json!("raid bot"), 1_209_600, "raid bot")]
+        fn publishes_duration_beside_reason(
+            #[case] duration: serde_json::Value,
+            #[case] reason: serde_json::Value,
+            #[case] expected_secs: i64,
+            #[case] expected_reason: &str,
+        ) {
             let stack = BanDescriptor.build_arg_stack(&ban_event(json!({
                 "banned_user": { "id": 77, "username": "bad_actor" },
-                "duration_seconds": duration.clone(),
-                "reason": reason.clone()
+                "duration_seconds": duration,
+                "reason": reason
             })));
             assert_eq!(
-                stack.get("duration_seconds"),
-                Some(&Variant::Int(expected_secs)),
-                "duration {duration}"
-            );
-            assert_eq!(
-                stack.get("reason"),
-                Some(&Variant::String(expected_reason.to_owned())),
-                "reason {reason}"
+                (stack.get("duration_seconds"), stack.get("reason")),
+                (
+                    Some(&Variant::Int(expected_secs)),
+                    Some(&Variant::String(expected_reason.to_owned()))
+                )
             );
         }
     }

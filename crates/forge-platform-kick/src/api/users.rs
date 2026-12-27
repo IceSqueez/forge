@@ -161,97 +161,107 @@ mod tests {
         server.received_requests().await.unwrap_or_default()
     }
 
-    #[tokio::test]
-    async fn every_numeric_viewer_is_asked_for_as_its_own_id_parameter() {
-        let server = kick_answering(no_users()).await;
+    mod avatars {
+        use rstest::rstest;
 
-        source_at(&server)
-            .avatars(&ids(&["11", "not-a-number", " 22 ", ""]))
+        use super::*;
+
+        #[tokio::test]
+        async fn sends_each_numeric_id_as_own_parameter() {
+            let server = kick_answering(no_users()).await;
+
+            source_at(&server)
+                .avatars(&ids(&["11", "not-a-number", " 22 ", ""]))
+                .await;
+
+            let sent = requests(&server).await;
+            assert_eq!(
+                sent.iter().map(id_params).collect::<Vec<_>>(),
+                vec![ids(&["11", "22"])]
+            );
+        }
+
+        #[tokio::test]
+        async fn caps_ids_per_request() {
+            let server = kick_answering(no_users()).await;
+            let viewers: Vec<String> = (1..=USERS_PER_REQUEST + 1).map(|n| n.to_string()).collect();
+
+            source_at(&server).avatars(&viewers).await;
+
+            let sent = requests(&server).await;
+            assert_eq!(id_params(&sent[0]), viewers[..USERS_PER_REQUEST].to_vec());
+        }
+
+        #[tokio::test]
+        async fn answers_empty_without_request_when_no_id_is_numeric() {
+            let server = kick_answering(no_users()).await;
+
+            let lookup = source_at(&server).avatars(&ids(&["ada", ""])).await;
+
+            assert_eq!(
+                (lookup, requests(&server).await.len()),
+                (AvatarLookup::Answered(HashMap::new()), 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn maps_ids_to_pictures_skipping_incomplete_rows() {
+            let server = kick_answering(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    { "user_id": 11, "name": "ada", "profile_picture": "https://files.kick.com/a.webp" },
+                    { "user_id": 22, "name": "bob", "profile_picture": "" },
+                    { "user_id": 33, "name": "cyd", "profile_picture": null },
+                    { "name": "dan", "profile_picture": "https://files.kick.com/d.webp" }
+                ]
+            })))
             .await;
 
-        let sent = requests(&server).await;
-        assert_eq!(sent.len(), 1);
-        assert_eq!(id_params(&sent[0]), ids(&["11", "22"]));
-    }
+            let lookup = source_at(&server).avatars(&ids(&["11", "22", "33"])).await;
 
-    #[tokio::test]
-    async fn one_lookup_asks_for_at_most_fifty_viewers() {
-        let server = kick_answering(no_users()).await;
-        let viewers: Vec<String> = (1..=USERS_PER_REQUEST + 1).map(|n| n.to_string()).collect();
+            assert_eq!(
+                lookup,
+                AvatarLookup::Answered(HashMap::from([(
+                    "11".to_owned(),
+                    "https://files.kick.com/a.webp".to_owned()
+                )]))
+            );
+        }
 
-        source_at(&server).avatars(&viewers).await;
-
-        let sent = requests(&server).await;
-        assert_eq!(id_params(&sent[0]), viewers[..USERS_PER_REQUEST].to_vec());
-    }
-
-    #[tokio::test]
-    async fn no_numeric_viewer_is_answered_empty_without_calling_kick() {
-        let server = kick_answering(no_users()).await;
-
-        let lookup = source_at(&server).avatars(&ids(&["ada", ""])).await;
-
-        assert_eq!(lookup, AvatarLookup::Answered(HashMap::new()));
-        assert!(requests(&server).await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn the_users_answer_maps_each_id_to_its_profile_picture_skipping_incomplete_rows() {
-        let server = kick_answering(ResponseTemplate::new(200).set_body_json(json!({
-            "data": [
-                { "user_id": 11, "name": "ada", "profile_picture": "https://files.kick.com/a.webp" },
-                { "user_id": 22, "name": "bob", "profile_picture": "" },
-                { "user_id": 33, "name": "cyd", "profile_picture": null },
-                { "name": "dan", "profile_picture": "https://files.kick.com/d.webp" }
-            ]
-        })))
-        .await;
-
-        let lookup = source_at(&server).avatars(&ids(&["11", "22", "33"])).await;
-
-        assert_eq!(
-            lookup,
-            AvatarLookup::Answered(HashMap::from([(
-                "11".to_owned(),
-                "https://files.kick.com/a.webp".to_owned()
-            )]))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refused_or_unreadable_lookup_is_unavailable() {
-        for response in [
-            ResponseTemplate::new(401),
-            ResponseTemplate::new(403),
-            ResponseTemplate::new(429),
-            ResponseTemplate::new(200).set_body_string("not json"),
-        ] {
+        #[rstest]
+        #[case::unauthorized(ResponseTemplate::new(401))]
+        #[case::forbidden(ResponseTemplate::new(403))]
+        #[case::throttled(ResponseTemplate::new(429))]
+        #[case::undecodable_body(ResponseTemplate::new(200).set_body_string("not json"))]
+        #[tokio::test]
+        async fn is_unavailable_when_lookup_fails(#[case] response: ResponseTemplate) {
             let server = kick_answering(response).await;
 
             let lookup = source_at(&server).avatars(&ids(&["11"])).await;
 
             assert_eq!(lookup, AvatarLookup::Unavailable);
         }
-    }
 
-    #[test]
-    fn a_refused_lookup_never_logs_the_token() {
-        for status in [401_u16, 403, 429, 500] {
+        #[rstest]
+        #[case::unauthorized(401)]
+        #[case::forbidden(403)]
+        #[case::throttled(429)]
+        #[case::server_error(500)]
+        fn refusal_log_omits_token(#[case] status: u16) {
             let (lookup, lines) = capture_blocking(tracing::Level::TRACE, async {
                 let server = kick_answering(ResponseTemplate::new(status)).await;
                 source_at(&server).avatars(&ids(&["11"])).await
             });
 
-            assert_eq!(lookup, AvatarLookup::Unavailable, "status {status}");
+            assert_eq!(lookup, AvatarLookup::Unavailable);
             assert!(
                 lines
                     .iter()
                     .any(|line| line.message().contains("viewer avatars unavailable")),
-                "status {status} left no line to audit"
+                "no line to audit"
             );
             assert!(
                 lines.iter().all(|line| !line.mentions(ACCESS_TOKEN)),
-                "status {status} logged the token: {lines:?}"
+                "logged the token: {lines:?}"
             );
         }
     }

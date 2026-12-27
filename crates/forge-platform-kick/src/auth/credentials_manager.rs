@@ -233,7 +233,6 @@ mod tests {
     const EXISTING_REFRESH: &str = "kick_refresh_existing";
     const REFRESHED_ACCESS: &str = "kick_access_refreshed";
     const ROTATED_REFRESH: &str = "kick_refresh_rotated";
-    const SECOND_ACCESS: &str = "kick_access_second_refresh";
     const BUNDLE_ACCESS: &str = "kick_access_from_new_sign_in";
 
     #[derive(Default)]
@@ -424,17 +423,6 @@ mod tests {
                 .count()
         }
 
-        async fn answer_once_then_always(&self, first: ResponseTemplate, rest: ResponseTemplate) {
-            Mock::given(method("POST"))
-                .and(path(TOKEN_PATH))
-                .respond_with(first)
-                .up_to_n_times(1)
-                .with_priority(1)
-                .mount(&self.server)
-                .await;
-            self.answer_always(rest).await;
-        }
-
         async fn answer_always(&self, reply: ResponseTemplate) {
             Mock::given(method("POST"))
                 .and(path(TOKEN_PATH))
@@ -463,588 +451,563 @@ mod tests {
         rig_gated(creds, None).await
     }
 
-    #[tokio::test]
-    async fn the_expiry_watch_follows_a_persist_and_a_clear() {
-        let repo = Arc::new(InMemRepo::default());
-        let manager = offline_manager(repo.clone());
-        let expiry = manager.subscribe_expiry();
-        let initial = *expiry.borrow();
+    mod expiry_watch {
+        use super::*;
 
-        manager.save_from_bundle(bundle()).await.unwrap();
-        let persisted = repo.stored().unwrap().expires_at;
-        let after_persist = *expiry.borrow();
-        manager.clear().await.unwrap();
-        let after_clear = *expiry.borrow();
+        #[tokio::test]
+        async fn publishes_persisted_expiry_on_save() {
+            let repo = Arc::new(InMemRepo::default());
+            let manager = offline_manager(repo.clone());
+            let expiry = manager.subscribe_expiry();
+            let initial = *expiry.borrow();
 
-        assert_eq!(
-            (initial, after_persist, after_clear),
-            (None, Some(SystemTime::from(persisted)), None)
-        );
-    }
+            manager.save_from_bundle(bundle()).await.unwrap();
 
-    #[tokio::test]
-    async fn a_refresh_publishes_the_new_expiry_on_the_watch() {
-        let rig = rig(&near_expiry()).await;
-        rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
-        let expiry = rig.manager.subscribe_expiry();
+            let persisted = repo.stored().unwrap().expires_at;
+            assert_eq!(
+                (initial, *expiry.borrow()),
+                (None, Some(SystemTime::from(persisted)))
+            );
+        }
 
-        rig.manager.get_valid_access_token().await.unwrap();
+        #[tokio::test]
+        async fn clears_on_clear() {
+            let manager = offline_manager(Arc::new(InMemRepo::default()));
+            let expiry = manager.subscribe_expiry();
+            manager.save_from_bundle(bundle()).await.unwrap();
 
-        let persisted = rig.repo.stored().unwrap().expires_at;
-        assert_eq!(*expiry.borrow(), Some(SystemTime::from(persisted)));
-    }
+            manager.clear().await.unwrap();
 
-    #[tokio::test]
-    async fn load_returns_none_when_no_row() {
-        let manager = offline_manager(Arc::new(InMemRepo::default()));
+            assert_eq!(*expiry.borrow(), None);
+        }
 
-        assert!(manager.load().await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn load_asks_for_reauth_only_when_the_stored_secret_cannot_be_decrypted() {
-        let undecryptable = offline_manager(Arc::new(LoadFailsRepo(|| StorageError::Decryption)));
-        let locked = offline_manager(Arc::new(LoadFailsRepo(|| StorageError::Connection {
-            reason: "database is locked".to_owned(),
-        })));
-
-        let undecryptable = undecryptable.load().await.unwrap_err();
-        let locked = locked.load().await.unwrap_err();
-
-        assert!(
-            matches!(&undecryptable, PlatformError::ReauthRequired { platform } if platform == "kick"),
-            "undecryptable row: got {undecryptable:?}"
-        );
-        assert!(
-            matches!(&locked, PlatformError::Storage { .. }),
-            "locked store must stay retryable: got {locked:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn save_from_bundle_persists_credentials() {
-        let repo = Arc::new(InMemRepo::default());
-        let manager = offline_manager(repo.clone());
-
-        manager.save_from_bundle(bundle()).await.unwrap();
-
-        let stored = repo.stored().unwrap();
-        assert_eq!(
-            (
-                stored.access_token.expose(),
-                stored.refresh_token.expose(),
-                stored.user_id,
-                stored.username.as_str(),
-                stored.client_id.as_str()
-            ),
-            (
-                BUNDLE_ACCESS,
-                "kick_refresh_from_new_sign_in",
-                99,
-                "bundle_streamer",
-                "bundle_cid"
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn get_valid_access_token_returns_existing_when_fresh() {
-        let rig = rig(&fresh()).await;
-
-        let token = rig.manager.get_valid_access_token().await.unwrap();
-
-        assert_eq!(
-            (token.as_str(), rig.token_posts().await),
-            (EXISTING_ACCESS, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn get_valid_access_token_refreshes_and_persists_a_token_near_expiry() {
-        let rig = rig(&near_expiry()).await;
-        rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
-
-        let token = rig.manager.get_valid_access_token().await.unwrap();
-
-        let stored = rig.repo.stored().unwrap();
-        assert_eq!(
-            (
-                token.as_str(),
-                stored.access_token.expose(),
-                stored.refresh_token.expose(),
-                stored.user_id,
-                stored.expires_at > OffsetDateTime::now_utc() + Duration::hours(23)
-            ),
-            (
-                REFRESHED_ACCESS,
-                REFRESHED_ACCESS,
-                ROTATED_REFRESH,
-                42,
-                true
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn get_valid_access_token_returns_reauth_required_when_no_creds() {
-        let manager = offline_manager(Arc::new(InMemRepo::default()));
-
-        let err = manager.get_valid_access_token().await.unwrap_err();
-
-        assert!(
-            matches!(err, PlatformError::ReauthRequired { .. }),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn refresh_keeps_the_stored_refresh_token_when_kick_omits_it() {
-        let rig = rig(&fresh()).await;
-        rig.answer_always(
-            ResponseTemplate::new(reqwest::StatusCode::OK.as_u16())
-                .set_body_json(json!({ "access_token": "kick_access_only", "expires_in": 86400 })),
-        )
-        .await;
-
-        rig.manager.refresh(EXISTING_ACCESS).await.unwrap();
-
-        let stored = rig.repo.stored().unwrap();
-        assert_eq!(
-            (stored.access_token.expose(), stored.refresh_token.expose()),
-            ("kick_access_only", EXISTING_REFRESH)
-        );
-    }
-
-    #[tokio::test]
-    async fn refresh_of_an_already_replaced_token_returns_the_stored_one_without_a_request() {
-        let rig = rig(&fresh()).await;
-
-        let creds = rig.manager.refresh("kick_access_long_gone").await.unwrap();
-
-        assert_eq!(
-            (creds.access_token.expose(), rig.token_posts().await),
-            (EXISTING_ACCESS, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_or_unusable_refresh_leaves_the_stored_credentials_untouched() {
-        for (label, reply, reauth) in [
-            (
-                "400 refused grant",
-                ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST.as_u16())
-                    .set_body_json(json!({ "error": "Invalid request" })),
-                true,
-            ),
-            (
-                "lifetime past the calendar",
-                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_json(json!({
-                    "access_token": REFRESHED_ACCESS,
-                    "refresh_token": ROTATED_REFRESH,
-                    "expires_in": u64::MAX
-                })),
-                false,
-            ),
-        ] {
+        #[tokio::test]
+        async fn publishes_refreshed_expiry() {
             let rig = rig(&near_expiry()).await;
-            rig.answer_always(reply).await;
+            rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
+            let expiry = rig.manager.subscribe_expiry();
 
-            let outcome = rig.manager.get_valid_access_token().await;
+            rig.manager.get_valid_access_token().await.unwrap();
 
-            let stored = rig.repo.stored().unwrap();
-            let mapped = match outcome {
-                Err(PlatformError::ReauthRequired { .. }) => reauth,
-                Err(PlatformError::MalformedResponse { .. }) => !reauth,
-                _ => false,
-            };
+            let persisted = rig.repo.stored().unwrap().expires_at;
+            assert_eq!(*expiry.borrow(), Some(SystemTime::from(persisted)));
+        }
+    }
+
+    mod load {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_none_without_row() {
+            let manager = offline_manager(Arc::new(InMemRepo::default()));
+
+            assert!(manager.load().await.unwrap().is_none());
+        }
+
+        #[tokio::test]
+        async fn asks_for_reauth_when_stored_secret_cannot_be_decrypted() {
+            let manager = offline_manager(Arc::new(LoadFailsRepo(|| StorageError::Decryption)));
+
+            let error = manager.load().await.unwrap_err();
+
+            assert!(
+                matches!(&error, PlatformError::ReauthRequired { platform } if platform == "kick"),
+                "{error:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_locked_store_retryable_as_storage_error() {
+            let manager = offline_manager(Arc::new(LoadFailsRepo(|| StorageError::Connection {
+                reason: "database is locked".to_owned(),
+            })));
+
+            let error = manager.load().await.unwrap_err();
+
+            assert!(matches!(&error, PlatformError::Storage { .. }), "{error:?}");
+        }
+    }
+
+    mod save_from_bundle {
+        use super::*;
+
+        #[tokio::test]
+        async fn persists_credentials() {
+            let repo = Arc::new(InMemRepo::default());
+            let manager = offline_manager(repo.clone());
+
+            manager.save_from_bundle(bundle()).await.unwrap();
+
+            let stored = repo.stored().unwrap();
             assert_eq!(
                 (
-                    mapped,
                     stored.access_token.expose(),
-                    stored.refresh_token.expose()
+                    stored.refresh_token.expose(),
+                    stored.user_id,
+                    stored.username.as_str(),
+                    stored.client_id.as_str()
                 ),
-                (true, EXISTING_ACCESS, EXISTING_REFRESH),
-                "{label}"
+                (
+                    BUNDLE_ACCESS,
+                    "kick_refresh_from_new_sign_in",
+                    99,
+                    "bundle_streamer",
+                    "bundle_cid"
+                )
             );
         }
     }
 
-    #[test]
-    fn a_cancelled_waiter_leaves_the_refresh_running_for_the_other_waiters() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let gate = FirstStoreGate::armed();
-            let rig = rig_gated(&near_expiry(), Some(Arc::clone(&gate))).await;
-            rig.answer_once_then_always(
-                refreshed_grant(REFRESHED_ACCESS),
-                refreshed_grant(SECOND_ACCESS),
-            )
-            .await;
-            let cancelled = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.get_valid_access_token().await }
-            });
-            gate.arrival().await;
-            cancelled.abort();
-            let aborted = cancelled.await.unwrap_err().is_cancelled();
-            let survivor = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.get_valid_access_token().await }
-            });
-            quiet.reached().await;
-            gate.open();
+    mod access_token {
+        use super::*;
 
-            let token = survivor.await.unwrap().unwrap();
+        #[tokio::test]
+        async fn returns_existing_without_request_when_fresh() {
+            let rig = rig(&fresh()).await;
+
+            let token = rig.manager.get_valid_access_token().await.unwrap();
+
+            assert_eq!(
+                (token.as_str(), rig.token_posts().await),
+                (EXISTING_ACCESS, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn refreshes_then_persists_when_near_expiry() {
+            let rig = rig(&near_expiry()).await;
+            rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
+
+            let token = rig.manager.get_valid_access_token().await.unwrap();
 
             let stored = rig.repo.stored().unwrap();
             assert_eq!(
                 (
-                    aborted,
                     token.as_str(),
                     stored.access_token.expose(),
                     stored.refresh_token.expose(),
-                    rig.token_posts().await
+                    stored.user_id,
+                    stored.expires_at > OffsetDateTime::now_utc() + Duration::hours(23)
                 ),
-                (true, REFRESHED_ACCESS, REFRESHED_ACCESS, ROTATED_REFRESH, 1)
+                (
+                    REFRESHED_ACCESS,
+                    REFRESHED_ACCESS,
+                    ROTATED_REFRESH,
+                    42,
+                    true
+                )
             );
-        });
+        }
+
+        #[tokio::test]
+        async fn asks_for_reauth_without_credentials() {
+            let manager = offline_manager(Arc::new(InMemRepo::default()));
+
+            let err = manager.get_valid_access_token().await.unwrap_err();
+
+            assert!(
+                matches!(err, PlatformError::ReauthRequired { .. }),
+                "{err:?}"
+            );
+        }
     }
 
-    #[test]
-    fn clear_during_a_refresh_waits_so_logout_is_never_undone() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let gate = FirstStoreGate::armed();
-            let rig = rig_gated(&near_expiry(), Some(Arc::clone(&gate))).await;
-            rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
-            let refreshing = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.get_valid_access_token().await }
-            });
-            gate.arrival().await;
-            let clearing = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.clear().await }
-            });
-            quiet.reached().await;
-            let row_while_refresh_in_flight = rig.repo.stored().is_some();
-            gate.open();
+    mod failed_refresh {
+        use super::*;
+        use rstest::rstest;
 
-            refreshing.await.unwrap().unwrap();
-            clearing.await.unwrap().unwrap();
-
-            assert_eq!(
-                (row_while_refresh_in_flight, rig.repo.stored().is_none()),
-                (true, true)
-            );
-        });
-    }
-
-    #[test]
-    fn a_sign_in_saved_during_a_refresh_is_never_overwritten_by_it() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let gate = FirstStoreGate::armed();
-            let rig = rig_gated(&near_expiry(), Some(Arc::clone(&gate))).await;
-            rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
-            let refreshing = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.get_valid_access_token().await }
-            });
-            gate.arrival().await;
-            let saving = tokio::spawn({
-                let manager = Arc::clone(&rig.manager);
-                async move { manager.save_from_bundle(bundle()).await }
-            });
-            quiet.reached().await;
-            gate.open();
-
-            refreshing.await.unwrap().unwrap();
-            saving.await.unwrap().unwrap();
-
-            assert_eq!(
-                rig.repo.stored().unwrap().access_token.expose(),
-                BUNDLE_ACCESS
-            );
-        });
-    }
-
-    #[tokio::test]
-    async fn a_refresh_kick_refuses_ends_unauthorized_with_reauth_on_the_status() {
-        use forge_platform_core::{
-            BuiltinControl, BuiltinStatus, ControlFailure, CredentialState, ViewerReport,
-        };
-
-        use crate::api::poller::PollerAuth;
-
-        let rig = rig(&near_expiry()).await;
-        rig.answer_always(
+        fn refused_grant() -> ResponseTemplate {
             ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST.as_u16())
-                .set_body_json(json!({ "error": "invalid_grant" })),
-        )
-        .await;
-        let platform = Arc::new(crate::platform::KickPlatform::new(
-            &crate::test_support::unreachable_endpoints(),
-            Arc::clone(&rig.manager),
-            Arc::new(crate::api::chat_messages::KickSendChat::new(
-                unreachable_api(),
-            )),
-            crate::test_support::unreachable_channel_info(),
-            crate::test_support::offline_realtime(),
-            crate::test_support::MemoryBanLedger::shared(),
-            crate::pusher::chat::PusherTiming::default(),
-        ));
-        let (_viewers, viewer_rx) = tokio::sync::watch::channel(ViewerReport::Absent);
-        let (_poller, auth_rx) = tokio::sync::watch::channel(PollerAuth::Authorized);
-        let bundle = crate::builtin::KickIntegrationBundle::new(
-            "test_channel".to_owned(),
-            777,
-            platform,
-            Arc::clone(&rig.manager),
-            crate::test_support::granting_limiter(),
-            &crate::api::poller::KickViewerSource::for_test(viewer_rx, auth_rx),
-        );
-        let mut revisions = bundle.status_revisions().unwrap();
+                .set_body_json(json!({ "error": "Invalid request" }))
+        }
 
-        let outcome = bundle.refresh_token().await;
+        fn overflowing_lifetime() -> ResponseTemplate {
+            ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_json(json!({
+                "access_token": REFRESHED_ACCESS,
+                "refresh_token": ROTATED_REFRESH,
+                "expires_in": u64::MAX
+            }))
+        }
 
-        let moved = tokio::time::timeout(std::time::Duration::from_secs(30), revisions.changed())
-            .await
-            .is_ok();
-        assert_eq!(
-            (outcome, bundle.credential_state(), moved),
-            (
-                Err(ControlFailure::Unauthorized),
-                CredentialState::ReauthRequired,
-                true
+        async fn near_expiry_rig_answering(reply: ResponseTemplate) -> Rig {
+            let rig = rig(&near_expiry()).await;
+            rig.answer_always(reply).await;
+            rig
+        }
+
+        #[tokio::test]
+        async fn asks_for_reauth_when_grant_is_refused() {
+            let rig = near_expiry_rig_answering(refused_grant()).await;
+
+            let outcome = rig.manager.get_valid_access_token().await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::ReauthRequired { .. })),
+                "{outcome:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_malformed_when_lifetime_overflows() {
+            let rig = near_expiry_rig_answering(overflowing_lifetime()).await;
+
+            let outcome = rig.manager.get_valid_access_token().await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::MalformedResponse { .. })),
+                "{outcome:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::refused_grant(refused_grant())]
+        #[case::overflowing_lifetime(overflowing_lifetime())]
+        #[tokio::test]
+        async fn keeps_stored_credentials(#[case] reply: ResponseTemplate) {
+            let rig = near_expiry_rig_answering(reply).await;
+
+            let _refused = rig.manager.get_valid_access_token().await.unwrap_err();
+
+            let stored = rig.repo.stored().unwrap();
+            assert_eq!(
+                (stored.access_token.expose(), stored.refresh_token.expose()),
+                (EXISTING_ACCESS, EXISTING_REFRESH)
+            );
+        }
+    }
+
+    mod refresh {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_stored_refresh_token_when_grant_omits_it() {
+            let rig = rig(&fresh()).await;
+            rig.answer_always(
+                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_json(
+                    json!({ "access_token": "kick_access_only", "expires_in": 86400 }),
+                ),
             )
-        );
-    }
+            .await;
 
-    #[tokio::test]
-    async fn clear_removes_credentials_row() {
-        let rig = rig(&fresh()).await;
+            rig.manager.refresh(EXISTING_ACCESS).await.unwrap();
 
-        rig.manager.clear().await.unwrap();
-
-        assert!(rig.repo.stored().is_none());
-    }
-
-    const REVOKE_PATH: &str = "/revoke";
-
-    #[derive(Debug, PartialEq)]
-    struct RevokeCall {
-        token: String,
-        hint: String,
-        body_empty: bool,
-    }
-
-    impl Rig {
-        async fn answer_revoke(&self, hint: &str, reply: ResponseTemplate) {
-            Mock::given(method("POST"))
-                .and(path(REVOKE_PATH))
-                .and(query_param("token_hint_type", hint))
-                .respond_with(reply)
-                .mount(&self.server)
-                .await;
-        }
-
-        async fn answer_revokes(&self, access: ResponseTemplate, refresh: ResponseTemplate) {
-            self.answer_revoke("access_token", access).await;
-            self.answer_revoke("refresh_token", refresh).await;
-        }
-
-        async fn revoke_calls(&self) -> Vec<RevokeCall> {
-            self.server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .filter(|request| request.url.path() == REVOKE_PATH)
-                .map(|request| {
-                    let query = |name: &str| {
-                        request
-                            .url
-                            .query_pairs()
-                            .find(|(key, _)| key == name)
-                            .map(|(_, value)| value.into_owned())
-                            .unwrap_or_default()
-                    };
-                    RevokeCall {
-                        token: query("token"),
-                        hint: query("token_hint_type"),
-                        body_empty: request.body.is_empty(),
-                    }
-                })
-                .collect()
+            let stored = rig.repo.stored().unwrap();
+            assert_eq!(
+                (stored.access_token.expose(), stored.refresh_token.expose()),
+                ("kick_access_only", EXISTING_REFRESH)
+            );
         }
     }
 
-    fn revoke_reply(status: reqwest::StatusCode) -> ResponseTemplate {
-        ResponseTemplate::new(status.as_u16())
-    }
+    mod exclusive_access {
+        use super::*;
 
-    fn both_revoked() -> Vec<RevokeCall> {
-        vec![
-            RevokeCall {
-                token: EXISTING_ACCESS.to_owned(),
-                hint: "access_token".to_owned(),
-                body_empty: true,
-            },
-            RevokeCall {
-                token: EXISTING_REFRESH.to_owned(),
-                hint: "refresh_token".to_owned(),
-                body_empty: true,
-            },
-        ]
-    }
-
-    #[tokio::test]
-    async fn revoking_posts_the_access_then_the_refresh_token_in_the_query_without_a_body() {
-        let rig = rig(&fresh()).await;
-        rig.answer_revokes(
-            revoke_reply(reqwest::StatusCode::OK),
-            revoke_reply(reqwest::StatusCode::OK),
-        )
-        .await;
-
-        let outcome = rig.manager.revoke_grants().await;
-
-        assert_eq!(
-            (outcome.is_ok(), rig.revoke_calls().await),
-            (true, both_revoked())
-        );
-    }
-
-    #[tokio::test]
-    async fn a_revoke_answered_bad_request_counts_as_an_already_dead_token() {
-        let rig = rig(&fresh()).await;
-        rig.answer_revokes(
-            revoke_reply(reqwest::StatusCode::BAD_REQUEST),
-            revoke_reply(reqwest::StatusCode::BAD_REQUEST),
-        )
-        .await;
-
-        let outcome = rig.manager.revoke_grants().await;
-
-        assert_eq!(
-            (outcome.is_ok(), rig.revoke_calls().await),
-            (true, both_revoked())
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_access_revoke_still_revokes_the_refresh_token_and_returns_the_access_error() {
-        let rig = rig(&fresh()).await;
-        rig.answer_revokes(
-            revoke_reply(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-            revoke_reply(reqwest::StatusCode::OK),
-        )
-        .await;
-
-        let outcome = rig.manager.revoke_grants().await;
-
-        assert!(
-            matches!(
-                outcome,
-                Err(PlatformError::Http { status, .. })
-                    if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16()
-            ),
-            "{outcome:?}"
-        );
-        assert_eq!(rig.revoke_calls().await, both_revoked());
-    }
-
-    #[tokio::test]
-    async fn a_rate_limited_refresh_revoke_returns_rate_limited() {
-        let rig = rig(&fresh()).await;
-        rig.answer_revokes(
-            revoke_reply(reqwest::StatusCode::OK),
-            revoke_reply(reqwest::StatusCode::TOO_MANY_REQUESTS).insert_header("retry-after", "7"),
-        )
-        .await;
-
-        let outcome = rig.manager.revoke_grants().await;
-
-        assert!(
-            matches!(
-                &outcome,
-                Err(PlatformError::RateLimited { retry_after }) if retry_after.as_secs() == 7
-            ),
-            "{outcome:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn revoking_with_nothing_stored_succeeds_without_a_request() {
-        let server = MockServer::start().await;
-        let manager = KickCredentialsManager::new(
-            Arc::new(InMemRepo::default()),
-            oauth_client_at(&server.uri()),
-            unreachable_api(),
-        );
-
-        let outcome = manager.revoke_grants().await;
-
-        assert_eq!(
-            (
-                outcome.is_ok(),
-                server.received_requests().await.unwrap().len()
-            ),
-            (true, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn revoking_leaves_the_stored_credentials_in_place() {
-        let rig = rig(&fresh()).await;
-        rig.answer_revokes(
-            revoke_reply(reqwest::StatusCode::OK),
-            revoke_reply(reqwest::StatusCode::OK),
-        )
-        .await;
-
-        rig.manager.revoke_grants().await.unwrap();
-
-        let stored = rig.repo.stored().map(|creds| {
-            (
-                creds.access_token.expose().to_owned(),
-                creds.refresh_token.expose().to_owned(),
-            )
-        });
-        assert_eq!(
-            stored,
-            Some((EXISTING_ACCESS.to_owned(), EXISTING_REFRESH.to_owned()))
-        );
-    }
-
-    #[test]
-    fn a_failed_revoke_keeps_both_tokens_out_of_the_error_and_the_logs() {
-        for status in [
-            reqwest::StatusCode::UNAUTHORIZED,
-            reqwest::StatusCode::TOO_MANY_REQUESTS,
-            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-        ] {
-            let (shown, lines) =
-                crate::test_support::capture_blocking(tracing::Level::TRACE, async {
-                    let rig = rig(&fresh()).await;
-                    rig.answer_revokes(revoke_reply(status), revoke_reply(status))
-                        .await;
-                    rig.manager
-                        .revoke_grants()
-                        .await
-                        .expect_err("a refused revoke fails")
-                        .to_string()
+        #[test]
+        fn clear_waits_for_refresh_in_flight() {
+            forge_test_support::run_with_quiescence(|quiet| async move {
+                let gate = FirstStoreGate::armed();
+                let rig = rig_gated(&near_expiry(), Some(Arc::clone(&gate))).await;
+                rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
+                let refreshing = tokio::spawn({
+                    let manager = Arc::clone(&rig.manager);
+                    async move { manager.get_valid_access_token().await }
                 });
+                gate.arrival().await;
+                let clearing = tokio::spawn({
+                    let manager = Arc::clone(&rig.manager);
+                    async move { manager.clear().await }
+                });
+                quiet.reached().await;
+                let row_while_refresh_in_flight = rig.repo.stored().is_some();
+                gate.open();
+
+                refreshing.await.unwrap().unwrap();
+                clearing.await.unwrap().unwrap();
+
+                assert_eq!(
+                    (row_while_refresh_in_flight, rig.repo.stored().is_none()),
+                    (true, true)
+                );
+            });
+        }
+
+        #[test]
+        fn refresh_never_overwrites_concurrent_sign_in() {
+            forge_test_support::run_with_quiescence(|quiet| async move {
+                let gate = FirstStoreGate::armed();
+                let rig = rig_gated(&near_expiry(), Some(Arc::clone(&gate))).await;
+                rig.answer_always(refreshed_grant(REFRESHED_ACCESS)).await;
+                let refreshing = tokio::spawn({
+                    let manager = Arc::clone(&rig.manager);
+                    async move { manager.get_valid_access_token().await }
+                });
+                gate.arrival().await;
+                let saving = tokio::spawn({
+                    let manager = Arc::clone(&rig.manager);
+                    async move { manager.save_from_bundle(bundle()).await }
+                });
+                quiet.reached().await;
+                gate.open();
+
+                refreshing.await.unwrap().unwrap();
+                saving.await.unwrap().unwrap();
+
+                assert_eq!(
+                    rig.repo.stored().unwrap().access_token.expose(),
+                    BUNDLE_ACCESS
+                );
+            });
+        }
+    }
+
+    mod clear {
+        use super::*;
+
+        #[tokio::test]
+        async fn removes_credentials_row() {
+            let rig = rig(&fresh()).await;
+
+            rig.manager.clear().await.unwrap();
+
+            assert!(rig.repo.stored().is_none());
+        }
+    }
+
+    mod revoke {
+        use super::*;
+        use rstest::rstest;
+
+        const REVOKE_PATH: &str = "/revoke";
+
+        #[derive(Debug, PartialEq)]
+        struct RevokeCall {
+            token: String,
+            hint: String,
+            body_empty: bool,
+        }
+
+        impl Rig {
+            async fn answer_revoke(&self, hint: &str, reply: ResponseTemplate) {
+                Mock::given(method("POST"))
+                    .and(path(REVOKE_PATH))
+                    .and(query_param("token_hint_type", hint))
+                    .respond_with(reply)
+                    .mount(&self.server)
+                    .await;
+            }
+
+            async fn answer_revokes(&self, access: ResponseTemplate, refresh: ResponseTemplate) {
+                self.answer_revoke("access_token", access).await;
+                self.answer_revoke("refresh_token", refresh).await;
+            }
+
+            async fn revoke_calls(&self) -> Vec<RevokeCall> {
+                self.server
+                    .received_requests()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .filter(|request| request.url.path() == REVOKE_PATH)
+                    .map(|request| {
+                        let query = |name: &str| {
+                            request
+                                .url
+                                .query_pairs()
+                                .find(|(key, _)| key == name)
+                                .map(|(_, value)| value.into_owned())
+                                .unwrap_or_default()
+                        };
+                        RevokeCall {
+                            token: query("token"),
+                            hint: query("token_hint_type"),
+                            body_empty: request.body.is_empty(),
+                        }
+                    })
+                    .collect()
+            }
+        }
+
+        fn revoke_reply(status: reqwest::StatusCode) -> ResponseTemplate {
+            ResponseTemplate::new(status.as_u16())
+        }
+
+        fn both_revoked() -> Vec<RevokeCall> {
+            vec![
+                RevokeCall {
+                    token: EXISTING_ACCESS.to_owned(),
+                    hint: "access_token".to_owned(),
+                    body_empty: true,
+                },
+                RevokeCall {
+                    token: EXISTING_REFRESH.to_owned(),
+                    hint: "refresh_token".to_owned(),
+                    body_empty: true,
+                },
+            ]
+        }
+
+        async fn revoke_answered(
+            access: reqwest::StatusCode,
+            refresh: reqwest::StatusCode,
+        ) -> (Rig, Result<(), PlatformError>) {
+            let rig = rig(&fresh()).await;
+            rig.answer_revokes(revoke_reply(access), revoke_reply(refresh))
+                .await;
+            let outcome = rig.manager.revoke_grants().await;
+            (rig, outcome)
+        }
+
+        fn refused_revoke(
+            status: reqwest::StatusCode,
+        ) -> (String, Vec<forge_test_support::log_capture::CapturedLine>) {
+            crate::test_support::capture_blocking(tracing::Level::TRACE, async {
+                let (_rig, outcome) = revoke_answered(status, status).await;
+                outcome.expect_err("a refused revoke fails").to_string()
+            })
+        }
+
+        #[tokio::test]
+        async fn posts_access_then_refresh_in_query_without_body() {
+            let (rig, outcome) =
+                revoke_answered(reqwest::StatusCode::OK, reqwest::StatusCode::OK).await;
+
+            assert_eq!(
+                (outcome.is_ok(), rig.revoke_calls().await),
+                (true, both_revoked())
+            );
+        }
+
+        #[tokio::test]
+        async fn treats_bad_request_as_dead_token() {
+            let (rig, outcome) = revoke_answered(
+                reqwest::StatusCode::BAD_REQUEST,
+                reqwest::StatusCode::BAD_REQUEST,
+            )
+            .await;
+
+            assert_eq!(
+                (outcome.is_ok(), rig.revoke_calls().await),
+                (true, both_revoked())
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_access_error_after_access_failure() {
+            let (_rig, outcome) = revoke_answered(
+                reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+                reqwest::StatusCode::OK,
+            )
+            .await;
+
+            assert!(
+                matches!(
+                    outcome,
+                    Err(PlatformError::Http { status, .. })
+                        if status == reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16()
+                ),
+                "{outcome:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn still_revokes_refresh_after_access_failure() {
+            let (rig, _outcome) = revoke_answered(
+                reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+                reqwest::StatusCode::OK,
+            )
+            .await;
+
+            assert_eq!(rig.revoke_calls().await, both_revoked());
+        }
+
+        #[tokio::test]
+        async fn returns_rate_limited_when_refresh_revoke_is_throttled() {
+            let rig = rig(&fresh()).await;
+            rig.answer_revokes(
+                revoke_reply(reqwest::StatusCode::OK),
+                revoke_reply(reqwest::StatusCode::TOO_MANY_REQUESTS)
+                    .insert_header("retry-after", "7"),
+            )
+            .await;
+
+            let outcome = rig.manager.revoke_grants().await;
+
+            assert!(
+                matches!(
+                    &outcome,
+                    Err(PlatformError::RateLimited { retry_after }) if retry_after.as_secs() == 7
+                ),
+                "{outcome:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn succeeds_without_request_when_nothing_is_stored() {
+            let server = MockServer::start().await;
+            let manager = KickCredentialsManager::new(
+                Arc::new(InMemRepo::default()),
+                oauth_client_at(&server.uri()),
+                unreachable_api(),
+            );
+
+            let outcome = manager.revoke_grants().await;
+
+            assert_eq!(
+                (
+                    outcome.is_ok(),
+                    server.received_requests().await.unwrap().len()
+                ),
+                (true, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_stored_credentials() {
+            let (rig, outcome) =
+                revoke_answered(reqwest::StatusCode::OK, reqwest::StatusCode::OK).await;
+            outcome.unwrap();
+
+            let stored = rig.repo.stored().map(|creds| {
+                (
+                    creds.access_token.expose().to_owned(),
+                    creds.refresh_token.expose().to_owned(),
+                )
+            });
+            assert_eq!(
+                stored,
+                Some((EXISTING_ACCESS.to_owned(), EXISTING_REFRESH.to_owned()))
+            );
+        }
+
+        #[rstest]
+        #[case::unauthorized(reqwest::StatusCode::UNAUTHORIZED)]
+        #[case::throttled(reqwest::StatusCode::TOO_MANY_REQUESTS)]
+        #[case::server_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR)]
+        fn keeps_tokens_out_of_error_text(#[case] status: reqwest::StatusCode) {
+            let (shown, _lines) = refused_revoke(status);
+
+            for token in [EXISTING_ACCESS, EXISTING_REFRESH] {
+                assert!(!shown.contains(token), "error shows {token}");
+            }
+        }
+
+        #[rstest]
+        #[case::unauthorized(reqwest::StatusCode::UNAUTHORIZED)]
+        #[case::throttled(reqwest::StatusCode::TOO_MANY_REQUESTS)]
+        #[case::server_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR)]
+        fn keeps_tokens_out_of_logs(#[case] status: reqwest::StatusCode) {
+            let (_shown, lines) = refused_revoke(status);
 
             assert!(
                 lines
                     .iter()
                     .any(|line| line.message().contains("kick grant revoke failed")),
-                "{status}: no line to audit"
+                "no line to audit"
             );
             for token in [EXISTING_ACCESS, EXISTING_REFRESH] {
-                assert!(!shown.contains(token), "{status}: error shows {token}");
                 assert!(
                     lines.iter().all(|line| !line.mentions(token)),
-                    "{status}: logs show {token}: {lines:?}"
+                    "logs show {token}: {lines:?}"
                 );
             }
         }

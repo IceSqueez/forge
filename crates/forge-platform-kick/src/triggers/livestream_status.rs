@@ -107,65 +107,56 @@ impl TriggerKindDescriptor for LivestreamStatusDescriptor {
 mod tests {
     use super::*;
 
+    use rstest::rstest;
     use serde_json::json;
 
-    #[test]
-    fn the_status_and_the_nested_category_are_read_from_the_payload() {
-        for (payload, live, title, category_id, category_name) in [
-            (
-                json!({
-                    "is_live": true,
-                    "stream_title": "Late night coding",
-                    "category": { "id": 42, "name": "Just Chatting" }
-                }),
-                true,
-                "Late night coding",
-                "42",
-                "Just Chatting",
-            ),
-            (
-                json!({ "is_live": false, "stream_title": "Offline" }),
-                false,
-                "Offline",
-                "",
-                "",
-            ),
-            (
-                json!({ "is_live": true, "category": { "id": null, "name": "Retro" } }),
-                true,
-                "",
-                "",
-                "Retro",
-            ),
-            (
-                json!({ "is_live": true, "category": { "name": "Software & Game Dev" } }),
-                true,
-                "",
-                "",
-                "Software & Game Dev",
-            ),
-        ] {
+    mod arg_stack {
+        use super::*;
+
+        #[rstest]
+        #[case::live_full(
+            json!({
+                "is_live": true,
+                "stream_title": "Late night coding",
+                "category": { "id": 42, "name": "Just Chatting" }
+            }),
+            true,
+            ["Late night coding", "42", "Just Chatting"],
+        )]
+        #[case::offline(
+            json!({ "is_live": false, "stream_title": "Offline" }),
+            false,
+            ["Offline", "", ""],
+        )]
+        #[case::null_category_id(
+            json!({ "is_live": true, "category": { "id": null, "name": "Retro" } }),
+            true,
+            ["", "", "Retro"],
+        )]
+        #[case::no_category_id(
+            json!({ "is_live": true, "category": { "name": "Software & Game Dev" } }),
+            true,
+            ["", "", "Software & Game Dev"],
+        )]
+        fn publishes_status_with_stream_details(
+            #[case] payload: serde_json::Value,
+            #[case] live: bool,
+            #[case] expected: [&str; 3],
+        ) {
             let stack = LivestreamStatusDescriptor.build_arg_stack(&Event::new(
                 EventSource::Kick,
                 "kick.livestream.status.updated",
-                payload.clone(),
+                payload,
             ));
+            let published = ["stream_title", "category_id", "category_name"]
+                .map(|name| stack.get(name).cloned());
             assert_eq!(
-                stack.get("is_live"),
-                Some(&Variant::Bool(live)),
-                "{payload}"
+                (stack.get("is_live").cloned(), published),
+                (
+                    Some(Variant::Bool(live)),
+                    expected.map(|value| Some(Variant::String(value.to_owned())))
+                )
             );
-            for (name, value) in [
-                ("stream_title", title),
-                ("category_id", category_id),
-                ("category_name", category_name),
-            ] {
-                assert_eq!(
-                    stack.get(name),
-                    Some(&Variant::String(value.to_owned())),
-                    "'{name}' for {payload}"
-                );
-            }
         }
     }
 }

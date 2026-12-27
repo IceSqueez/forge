@@ -275,6 +275,7 @@ mod tests {
     use forge_events::{EventChannel, EventSource, EventSubscription};
     use forge_events::{PlatformConnectionChanged, TypedEvent};
     use futures::FutureExt;
+    use rstest::rstest;
 
     use super::*;
     use crate::pusher::chat::tests::handle_reporting;
@@ -328,9 +329,14 @@ mod tests {
         End,
     }
 
-    #[tokio::test]
-    async fn a_retired_session_publishes_neither_events_nor_status() {
-        for retirement in [Retirement::NewerBegin, Retirement::End] {
+    mod retired_session {
+        use super::*;
+
+        #[rstest]
+        #[case::newer_begin(Retirement::NewerBegin)]
+        #[case::end(Retirement::End)]
+        #[tokio::test]
+        async fn publishes_nothing(#[case] retirement: Retirement) {
             let (sessions, mut stream) = sessions();
             let retired = sessions.publisher(&sessions.begin().await);
             match retirement {
@@ -349,134 +355,156 @@ mod tests {
                     drain(&mut stream).len(),
                     *sessions.state_receiver().borrow()
                 ),
-                ((false, false), 0, ConnectionState::Disconnected),
-                "{retirement:?}"
+                ((false, false), 0, ConnectionState::Disconnected)
             );
         }
     }
 
-    #[tokio::test]
-    async fn the_live_session_publishes_its_events_and_status() {
-        let (sessions, mut stream) = sessions();
-        let live = sessions.publisher(&sessions.begin().await);
-        let event = chat_event();
-        let event_id = event.id;
+    mod live_session {
+        use super::*;
 
-        let accepted = (
-            live.publish_event(event),
-            live.publish_status(status(ConnectionState::Connected)),
-        );
+        #[tokio::test]
+        async fn forwards_event_with_status() {
+            let (sessions, mut stream) = sessions();
+            let live = sessions.publisher(&sessions.begin().await);
+            let event = chat_event();
+            let event_id = event.id;
 
-        let published: Vec<_> = drain(&mut stream).into_iter().map(|e| e.id).collect();
-        assert_eq!(
-            (
-                accepted,
-                published.first().copied(),
-                published.len(),
-                *sessions.state_receiver().borrow()
-            ),
-            ((true, true), Some(event_id), 2, ConnectionState::Connected)
-        );
+            let accepted = (
+                live.publish_event(event),
+                live.publish_status(status(ConnectionState::Connected)),
+            );
+
+            let published: Vec<_> = drain(&mut stream).into_iter().map(|e| e.id).collect();
+            assert_eq!(
+                (
+                    accepted,
+                    published.first().copied(),
+                    published.len(),
+                    *sessions.state_receiver().borrow()
+                ),
+                ((true, true), Some(event_id), 2, ConnectionState::Connected)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn installing_a_superseded_connect_stops_its_handle_instead_of_installing_it() {
-        let (sessions, _stream) = sessions();
-        let superseded = sessions.begin().await;
-        drop(sessions.begin().await);
-        let handle_cancel = CancellationToken::new();
-        let mut handle = handle_reporting(ConnectionState::Connected, handle_cancel.clone());
-        let joined = Arc::new(AtomicBool::new(false));
-        let joined_flag = Arc::clone(&joined);
-        handle.attach(async move {
-            handle_cancel.cancelled().await;
-            joined_flag.store(true, Ordering::SeqCst);
-        });
+    mod install {
+        use super::*;
 
-        sessions.install(superseded, handle).await;
+        #[tokio::test]
+        async fn stops_superseded_handle() {
+            let (sessions, _stream) = sessions();
+            let superseded = sessions.begin().await;
+            drop(sessions.begin().await);
+            let handle_cancel = CancellationToken::new();
+            let mut handle = handle_reporting(ConnectionState::Connected, handle_cancel.clone());
+            let joined = Arc::new(AtomicBool::new(false));
+            let joined_flag = Arc::clone(&joined);
+            handle.attach(async move {
+                handle_cancel.cancelled().await;
+                joined_flag.store(true, Ordering::SeqCst);
+            });
 
-        assert_eq!(
-            (joined.load(Ordering::SeqCst), sessions.connection_state()),
-            (true, ConnectionState::Connecting)
-        );
+            sessions.install(superseded, handle).await;
+
+            assert_eq!(
+                (joined.load(Ordering::SeqCst), sessions.connection_state()),
+                (true, ConnectionState::Connecting)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn abandoning_a_superseded_connect_leaves_the_newer_session_in_place() {
-        let (sessions, mut stream) = sessions();
-        let superseded = sessions.begin().await;
-        drop(sessions.begin().await);
+    mod abandon {
+        use super::*;
 
-        sessions.abandon(&superseded);
+        #[tokio::test]
+        async fn keeps_newer_session() {
+            let (sessions, mut stream) = sessions();
+            let superseded = sessions.begin().await;
+            drop(sessions.begin().await);
 
-        assert_eq!(
-            (sessions.connection_state(), drain(&mut stream).len()),
-            (ConnectionState::Connecting, 0)
-        );
+            sessions.abandon(&superseded);
+
+            assert_eq!(
+                (sessions.connection_state(), drain(&mut stream).len()),
+                (ConnectionState::Connecting, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn settles_disconnected_unexpected_after_live_link() {
+            let (sessions, mut stream) = sessions();
+            let previous = sessions.publisher(&sessions.begin().await);
+            previous.publish_status(status(ConnectionState::Connected));
+            let failing = sessions.begin().await;
+            drain(&mut stream);
+
+            sessions.abandon(&failing);
+
+            assert_eq!(
+                (link_announcements(&mut stream), sessions.connection_state()),
+                (
+                    vec![("disconnected".to_owned(), Some(false))],
+                    ConnectionState::Disconnected
+                )
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_failed_reconnect_after_a_live_link_settles_disconnected_unexpected() {
-        let (sessions, mut stream) = sessions();
-        let previous = sessions.publisher(&sessions.begin().await);
-        previous.publish_status(status(ConnectionState::Connected));
-        let failing = sessions.begin().await;
-        drain(&mut stream);
+    mod end {
+        use super::*;
 
-        sessions.abandon(&failing);
+        #[tokio::test]
+        async fn announces_disconnected_expected_once_when_repeated() {
+            let (sessions, mut stream) = sessions();
+            let live = sessions.publisher(&sessions.begin().await);
+            live.publish_status(status(ConnectionState::Connected));
+            drain(&mut stream);
 
-        assert_eq!(
-            (link_announcements(&mut stream), sessions.connection_state()),
-            (
-                vec![("disconnected".to_owned(), Some(false))],
-                ConnectionState::Disconnected
-            )
-        );
+            sessions.end().await;
+            sessions.end().await;
+
+            assert_eq!(
+                link_announcements(&mut stream),
+                vec![("disconnected".to_owned(), Some(true))]
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn ending_twice_announces_disconnected_expected_only_once() {
-        let (sessions, mut stream) = sessions();
-        let live = sessions.publisher(&sessions.begin().await);
-        live.publish_status(status(ConnectionState::Connected));
-        drain(&mut stream);
+    mod abandon_failed {
+        use super::*;
 
-        sessions.end().await;
-        sessions.end().await;
+        #[tokio::test]
+        async fn ignores_superseded_settings_failure() {
+            let (sessions, _stream) = sessions();
+            let superseded = sessions.begin().await;
+            drop(sessions.begin().await);
 
-        assert_eq!(
-            link_announcements(&mut stream),
-            vec![("disconnected".to_owned(), Some(true))]
-        );
+            sessions.abandon_failed(&superseded, ChatLinkFailure::SettingsUnavailable);
+
+            assert_eq!(
+                (sessions.failure(), sessions.connection_state()),
+                (None, ConnectionState::Connecting)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_superseded_connect_failing_on_settings_records_no_failure_and_keeps_the_newer_session()
-     {
-        let (sessions, _stream) = sessions();
-        let superseded = sessions.begin().await;
-        drop(sessions.begin().await);
+    mod failure {
+        use super::*;
 
-        sessions.abandon_failed(&superseded, ChatLinkFailure::SettingsUnavailable);
+        #[tokio::test]
+        async fn lasts_until_next_begin() {
+            let (sessions, _stream) = sessions();
+            let failing = sessions.begin().await;
+            sessions.abandon_failed(&failing, ChatLinkFailure::SettingsRejected);
+            let recorded = sessions.failure();
 
-        assert_eq!(
-            (sessions.failure(), sessions.connection_state()),
-            (None, ConnectionState::Connecting)
-        );
-    }
+            drop(sessions.begin().await);
 
-    #[tokio::test]
-    async fn a_settings_failure_lasts_until_the_next_connect_begins() {
-        let (sessions, _stream) = sessions();
-        let failing = sessions.begin().await;
-        sessions.abandon_failed(&failing, ChatLinkFailure::SettingsRejected);
-        let recorded = sessions.failure();
-
-        drop(sessions.begin().await);
-
-        assert_eq!(
-            (recorded, sessions.failure()),
-            (Some(ChatLinkFailure::SettingsRejected), None)
-        );
+            assert_eq!(
+                (recorded, sessions.failure()),
+                (Some(ChatLinkFailure::SettingsRejected), None)
+            );
+        }
     }
 }

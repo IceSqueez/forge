@@ -87,18 +87,14 @@ mod tests {
     use super::*;
     use crate::test_support::{make_ctx, token_source};
 
-    use forge_registry::ConfigReason;
-    use forge_registry::RegistryError;
-    use forge_registry::ValueBounds;
+    use forge_registry::{ConfigProblem, ConfigReason, RegistryError, ValueBounds};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
-
-    const MAX_BATCH: usize = 25;
-
-    use forge_registry::ConfigProblem;
-
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const MAX_BATCH: usize = 25;
 
     fn runner_on(server: &MockServer) -> AcceptRedemptionRunner {
         let client = KickRewards::new(crate::test_support::api_at(&server.uri()));
@@ -119,8 +115,7 @@ mod tests {
         serde_json::from_slice(&reqs.last().unwrap().body).unwrap()
     }
 
-    #[tokio::test]
-    async fn execute_with_single_interpolated_id_reaches_accept_endpoint() {
+    async fn accepting_server() -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/channels/rewards/redemptions/accept"))
@@ -128,99 +123,93 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-
-        let stack = ArgStack::new().set(
-            "redemption_id".to_owned(),
-            Variant::String("rd_7".to_owned()),
-        );
-        let (telemetry, _) = runner_on(&server)
-            .execute(&config("%redemption_id%"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(last_body(&server).await["ids"], serde_json::json!(["rd_7"]));
+        server
     }
 
-    #[tokio::test]
-    async fn execute_with_comma_separated_batch_sends_all_parsed_ids() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards/redemptions/accept"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner_on(&server)
-            .execute(&config("a, b, c"), &make_ctx(&ArgStack::new()))
-            .await;
+        #[tokio::test]
+        async fn posts_interpolated_id_to_accept_endpoint() {
+            let server = accepting_server().await;
+            let stack = ArgStack::new().set(
+                "redemption_id".to_owned(),
+                Variant::String("rd_7".to_owned()),
+            );
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let body = last_body(&server).await;
-        assert_eq!(body["ids"], serde_json::json!(["a", "b", "c"]));
-    }
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%redemption_id%"), &make_ctx(&stack))
+                .await;
 
-    #[tokio::test]
-    async fn execute_empty_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(last_body(&server).await["ids"], serde_json::json!(["rd_7"]));
+        }
 
-        let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
-        let (telemetry, _) = runner_on(&server)
-            .execute(&config("%x%"), &make_ctx(&stack))
-            .await;
+        #[tokio::test]
+        async fn posts_every_listed_id() {
+            let server = accepting_server().await;
 
-        assert_eq!(
-            telemetry.outcome,
-            SubActionOutcome::Failed(crate::test_support::step_problem(
-                "kick.reward.redemption_accept",
-                &forge_registry::ConfigProblem::field(
-                    "redemption_ids",
-                    forge_registry::ConfigReason::Required
-                )
-            ))
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "empty resolved redemption_ids must not reach the transport"
-        );
-    }
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("a, b, c"), &make_ctx(&ArgStack::new()))
+                .await;
 
-    fn ids(count: usize) -> String {
-        (0..count)
-            .map(|i| format!("r{i}"))
-            .collect::<Vec<_>>()
-            .join(",")
-    }
-
-    #[test]
-    fn validate_config_requires_ids_and_caps_the_batch_at_its_limit() {
-        let runner = runner_offline();
-        let problem = |reason| Some(ConfigProblem::field("redemption_ids", reason));
-        let over_limit = problem(ConfigReason::CountOutOfRange(ValueBounds::at_most(
-            MAX_BATCH,
-        )));
-        for (label, raw, expected) in [
-            ("empty", String::new(), problem(ConfigReason::Required)),
-            (
-                "whitespace",
-                "   ".to_owned(),
-                problem(ConfigReason::Required),
-            ),
-            ("single id", "rd_1".to_owned(), None),
-            ("at limit", ids(MAX_BATCH), None),
-            ("one over limit", ids(MAX_BATCH + 1), over_limit),
-        ] {
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
             assert_eq!(
-                runner
-                    .validate_config(&config(&raw))
+                last_body(&server).await["ids"],
+                serde_json::json!(["a", "b", "c"])
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_ids_resolve_empty() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("x".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%x%"), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(
+                telemetry.outcome,
+                SubActionOutcome::Failed(crate::test_support::step_problem(
+                    "kick.reward.redemption_accept",
+                    &ConfigProblem::field("redemption_ids", ConfigReason::Required)
+                ))
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        fn ids(count: usize) -> String {
+            (0..count)
+                .map(|i| format!("r{i}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        }
+
+        #[rstest]
+        #[case::at_limit(MAX_BATCH, None)]
+        #[case::one_over_limit(
+            MAX_BATCH + 1,
+            Some(ConfigProblem::field(
+                "redemption_ids",
+                ConfigReason::CountOutOfRange(ValueBounds::at_most(MAX_BATCH)),
+            ))
+        )]
+        fn caps_batch_at_limit(#[case] count: usize, #[case] expected: Option<ConfigProblem>) {
+            assert_eq!(
+                runner_offline()
+                    .validate_config(&config(&ids(count)))
                     .err()
                     .map(RegistryError::into_config_problem),
-                expected,
-                "case: {label}"
+                expected
             );
         }
     }

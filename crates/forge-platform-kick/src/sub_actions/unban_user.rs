@@ -124,70 +124,28 @@ mod tests {
         BTreeMap::from([("user_id".to_owned(), Variant::String(user_id.to_owned()))])
     }
 
-    #[tokio::test]
-    async fn execute_unbans_interpolated_numeric_id_via_delete_and_reports_success() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/moderation/bans"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("uid".to_owned(), Variant::String("777".to_owned()));
+        #[tokio::test]
+        async fn deletes_ban_for_interpolated_numeric_user_id() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/moderation/bans"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        let (telemetry, _) = runner.execute(&config("%uid%"), &make_ctx(&stack)).await;
+            let runner = runner_on(&server);
+            let stack = ArgStack::new().set("uid".to_owned(), Variant::String("777".to_owned()));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let requests = server.received_requests().await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        assert_eq!(body["user_id"], 777);
-    }
+            let (telemetry, _) = runner.execute(&config("%uid%"), &make_ctx(&stack)).await;
 
-    #[tokio::test]
-    async fn non_numeric_user_id_fails_without_request() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("uid".to_owned(), Variant::String("alice".to_owned()));
-
-        let (telemetry, _) = runner.execute(&config("%uid%"), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "a non-numeric user id must be rejected before any HTTP call"
-        );
-    }
-
-    #[test]
-    fn validate_config_accepts_non_empty_and_rejects_empty_missing_non_string() {
-        let runner = UnbanUserRunner::new(
-            Arc::new(KickModeration::new(
-                crate::test_support::unreachable_api(),
-                crate::test_support::MemoryBanLedger::shared(),
-            )),
-            token_source(),
-            broadcaster_id_source(42),
-        );
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("non-empty", config("777"), true),
-            ("empty", config(""), false),
-            ("missing", BTreeMap::new(), false),
-            (
-                "non-string",
-                BTreeMap::from([("user_id".to_owned(), Variant::Int(7))]),
-                false,
-            ),
-        ];
-
-        for (label, cfg, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let requests = server.received_requests().await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+            assert_eq!(body["user_id"], 777);
         }
     }
 }

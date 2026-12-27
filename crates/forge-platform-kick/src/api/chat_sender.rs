@@ -147,18 +147,23 @@ mod tests {
         server.received_requests().await.unwrap().len()
     }
 
-    const EVERY_LINE: [ChatLine<'static>; 3] = [
-        ChatLine::Message { as_bot: false },
-        ChatLine::Message { as_bot: true },
-        ChatLine::Reply {
-            parent_message_id: "parent-7",
-        },
-    ];
+    const PLAIN: ChatLine<'static> = ChatLine::Message { as_bot: false };
+    const BOT: ChatLine<'static> = ChatLine::Message { as_bot: true };
+    const REPLY: ChatLine<'static> = ChatLine::Reply {
+        parent_message_id: "parent-7",
+    };
 
-    #[tokio::test]
-    async fn a_missing_token_is_not_delivered_before_any_request_and_before_the_broadcaster_lookup()
-    {
-        for line in EVERY_LINE {
+    mod send {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::message(PLAIN)]
+        #[case::bot(BOT)]
+        #[case::reply(REPLY)]
+        #[tokio::test]
+        async fn stops_without_request_at_token_stage(#[case] line: ChatLine<'static>) {
             let server = chat_server(sent_answer()).await;
 
             let undelivered = sender(&server, failing_token(), failing_broadcaster_id())
@@ -172,20 +177,15 @@ mod tests {
                     undelivered.failure.delivery(),
                     request_count(&server).await
                 ),
-                (ChatSendStage::Token, FailedDelivery::NotDelivered, 0),
-                "{line:?}"
+                (ChatSendStage::Token, FailedDelivery::NotDelivered, 0)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_missing_broadcaster_id_is_not_delivered_before_any_request() {
-        for line in [
-            ChatLine::Message { as_bot: false },
-            ChatLine::Reply {
-                parent_message_id: "parent-7",
-            },
-        ] {
+        #[rstest]
+        #[case::message(PLAIN)]
+        #[case::reply(REPLY)]
+        #[tokio::test]
+        async fn stops_without_request_at_broadcaster_stage(#[case] line: ChatLine<'static>) {
             let server = chat_server(sent_answer()).await;
 
             let undelivered = sender(&server, token_source(), failing_broadcaster_id())
@@ -199,47 +199,32 @@ mod tests {
                     undelivered.failure.delivery(),
                     request_count(&server).await
                 ),
-                (ChatSendStage::Broadcaster, FailedDelivery::NotDelivered, 0),
-                "{line:?}"
+                (ChatSendStage::Broadcaster, FailedDelivery::NotDelivered, 0)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_bot_line_sends_without_resolving_the_broadcaster_id() {
-        let server = chat_server(sent_answer()).await;
+        #[tokio::test]
+        async fn bot_line_skips_broadcaster_lookup() {
+            let server = chat_server(sent_answer()).await;
 
-        let outcome = sender(&server, token_source(), failing_broadcaster_id())
-            .send("hi", ChatLine::Message { as_bot: true })
-            .await;
+            let outcome = sender(&server, token_source(), failing_broadcaster_id())
+                .send("hi", BOT)
+                .await;
 
-        assert!(outcome.is_ok(), "{:?}", outcome.err());
-    }
+            assert!(outcome.is_ok(), "{:?}", outcome.err());
+        }
 
-    #[tokio::test]
-    async fn each_line_hands_off_with_its_author_and_reply_parent() {
-        for (line, expected_type, expected_broadcaster, expected_parent) in [
-            (
-                ChatLine::Message { as_bot: false },
-                "user",
-                serde_json::json!(42),
-                serde_json::Value::Null,
-            ),
-            (
-                ChatLine::Message { as_bot: true },
-                "bot",
-                serde_json::Value::Null,
-                serde_json::Value::Null,
-            ),
-            (
-                ChatLine::Reply {
-                    parent_message_id: "parent-7",
-                },
-                "user",
-                serde_json::json!(42),
-                serde_json::json!("parent-7"),
-            ),
-        ] {
+        #[rstest]
+        #[case::message(PLAIN, "user", serde_json::json!(42), serde_json::Value::Null)]
+        #[case::bot(BOT, "bot", serde_json::Value::Null, serde_json::Value::Null)]
+        #[case::reply(REPLY, "user", serde_json::json!(42), serde_json::json!("parent-7"))]
+        #[tokio::test]
+        async fn hands_off_line_as_its_author(
+            #[case] line: ChatLine<'static>,
+            #[case] expected_type: &str,
+            #[case] expected_broadcaster: serde_json::Value,
+            #[case] expected_parent: serde_json::Value,
+        ) {
             let server = chat_server(sent_answer()).await;
 
             sender(&server, token_source(), broadcaster_id_source(42))
@@ -259,28 +244,27 @@ mod tests {
                     &serde_json::json!(expected_type),
                     &expected_broadcaster,
                     &expected_parent
-                ),
-                "{line:?}"
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_failure_answered_by_kick_is_attributed_to_the_hand_off_with_its_class() {
-        let server = chat_server(
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(serde_json::json!({ "data": { "is_sent": false } })),
-        )
-        .await;
+        #[tokio::test]
+        async fn attributes_kick_refusal_to_hand_off() {
+            let server = chat_server(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "data": { "is_sent": false } })),
+            )
+            .await;
 
-        let undelivered = sender(&server, token_source(), broadcaster_id_source(42))
-            .send("hi", ChatLine::Message { as_bot: false })
-            .await
-            .expect_err("is_sent false must not deliver");
+            let undelivered = sender(&server, token_source(), broadcaster_id_source(42))
+                .send("hi", PLAIN)
+                .await
+                .expect_err("is_sent false must not deliver");
 
-        assert_eq!(
-            (undelivered.stage, undelivered.failure.delivery()),
-            (ChatSendStage::HandOff, FailedDelivery::NotDelivered)
-        );
+            assert_eq!(
+                (undelivered.stage, undelivered.failure.delivery()),
+                (ChatSendStage::HandOff, FailedDelivery::NotDelivered)
+            );
+        }
     }
 }

@@ -126,122 +126,134 @@ async fn received_routes(server: &MockServer) -> Vec<(String, String)> {
         .collect()
 }
 
-#[tokio::test]
-async fn public_api_override_carries_every_rest_client_to_the_override_host() {
-    let server = MockServer::start().await;
-    Mock::given(wiremock::matchers::any())
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "data": [] })),
-        )
-        .mount(&server)
-        .await;
-    let endpoints = endpoints(&[(
-        forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API,
-        format!("{}/public/v1", server.uri()),
-    )]);
+mod public_api {
+    use super::*;
 
-    let sender = KickSendChat::new(api(&endpoints));
-    sender
-        .send("hi", "tok", ChatAuthor::Broadcaster { user_id: 7 }, None)
-        .await
-        .ok();
-    sender.delete("msg-1", "tok").await.ok();
-    KickModeration::new(api(&endpoints), ban_ledger())
-        .ban(
-            BanSubject {
-                target_user_id: 9,
-                broadcaster_user_id: 7,
-            },
-            BanNote::default(),
-            "tok",
-        )
-        .await
-        .ok();
-    KickChannel::new(api(&endpoints))
-        .get_channel("tok")
-        .await
-        .ok();
-    KickRewards::new(api(&endpoints))
-        .delete("reward-1", "tok")
-        .await
-        .ok();
-    KickCategories::new(api(&endpoints))
-        .search("tok", "chess")
-        .await
-        .ok();
+    #[tokio::test]
+    async fn override_routes_every_rest_client() {
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "data": [] })),
+            )
+            .mount(&server)
+            .await;
+        let endpoints = endpoints(&[(
+            forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API,
+            format!("{}/public/v1", server.uri()),
+        )]);
 
-    let expected: Vec<(String, String)> = [
-        ("POST", "/public/v1/chat"),
-        ("DELETE", "/public/v1/chat/msg-1"),
-        ("POST", "/public/v1/moderation/bans"),
-        ("GET", "/public/v1/channels"),
-        ("DELETE", "/public/v1/channels/rewards/reward-1"),
-        ("GET", "/public/v1/categories"),
-    ]
-    .into_iter()
-    .map(|(verb, route)| (verb.to_owned(), route.to_owned()))
-    .collect();
-    assert_eq!(received_routes(&server).await, expected);
+        let sender = KickSendChat::new(api(&endpoints));
+        sender
+            .send("hi", "tok", ChatAuthor::Broadcaster { user_id: 7 }, None)
+            .await
+            .ok();
+        sender.delete("msg-1", "tok").await.ok();
+        KickModeration::new(api(&endpoints), ban_ledger())
+            .ban(
+                BanSubject {
+                    target_user_id: 9,
+                    broadcaster_user_id: 7,
+                },
+                BanNote::default(),
+                "tok",
+            )
+            .await
+            .ok();
+        KickChannel::new(api(&endpoints))
+            .get_channel("tok")
+            .await
+            .ok();
+        KickRewards::new(api(&endpoints))
+            .delete("reward-1", "tok")
+            .await
+            .ok();
+        KickCategories::new(api(&endpoints))
+            .search("tok", "chess")
+            .await
+            .ok();
+
+        let expected: Vec<(String, String)> = [
+            ("POST", "/public/v1/chat"),
+            ("DELETE", "/public/v1/chat/msg-1"),
+            ("POST", "/public/v1/moderation/bans"),
+            ("GET", "/public/v1/channels"),
+            ("DELETE", "/public/v1/channels/rewards/reward-1"),
+            ("GET", "/public/v1/categories"),
+        ]
+        .into_iter()
+        .map(|(verb, route)| (verb.to_owned(), route.to_owned()))
+        .collect();
+        assert_eq!(received_routes(&server).await, expected);
+    }
 }
 
-#[tokio::test]
-async fn channel_api_override_carries_the_channel_info_fetch_to_the_override_host() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/channels/streamer"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                "id": CHANNEL_ID,
-                "chatroom": { "id": CHATROOM_ID },
-                "livestream": { "viewer_count": 31 }
-            })),
-        )
-        .mount(&server)
-        .await;
-    let endpoints = endpoints(&[(
-        forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
-        format!("{}/api/v2", server.uri()),
-    )]);
+mod channel_api {
+    use super::*;
 
-    let info = channel_info(&endpoints).fetch("streamer").await.unwrap();
+    #[tokio::test]
+    async fn override_routes_channel_info_fetch() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v2/channels/streamer"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                    "id": CHANNEL_ID,
+                    "chatroom": { "id": CHATROOM_ID },
+                    "livestream": { "viewer_count": 31 }
+                })),
+            )
+            .mount(&server)
+            .await;
+        let endpoints = endpoints(&[(
+            forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
+            format!("{}/api/v2", server.uri()),
+        )]);
 
-    assert_eq!(info.chatroom_id, CHATROOM_ID);
+        let info = channel_info(&endpoints).fetch("streamer").await.unwrap();
+
+        assert_eq!(info.chatroom_id, CHATROOM_ID);
+    }
 }
 
-#[tokio::test]
-async fn oauth_override_carries_the_token_refresh_to_the_override_host() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/oauth/token"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                "access_token": "fresh-access",
-                "refresh_token": "fresh-refresh",
-                "expires_in": 3600
-            })),
-        )
-        .mount(&server)
-        .await;
-    let endpoints = endpoints(&[(
-        forge_platform_kick::endpoint_surfaces::KICK_OAUTH,
-        format!("{}/oauth", server.uri()),
-    )]);
-    let manager = manager(&endpoints);
-    manager
-        .save_from_bundle(KickAuthBundle {
-            access_token: OAuthToken::new("stale-access"),
-            refresh_token: OAuthToken::new("stale-refresh"),
-            user_id: 7,
-            username: "streamer".to_owned(),
-            client_id: "client".to_owned(),
-            expires_at: OffsetDateTime::UNIX_EPOCH,
-        })
-        .await
-        .unwrap();
+mod oauth {
+    use super::*;
 
-    let token = manager.get_valid_access_token().await.unwrap();
+    #[tokio::test]
+    async fn override_routes_token_refresh() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/oauth/token"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
+                    "access_token": "fresh-access",
+                    "refresh_token": "fresh-refresh",
+                    "expires_in": 3600
+                })),
+            )
+            .mount(&server)
+            .await;
+        let endpoints = endpoints(&[(
+            forge_platform_kick::endpoint_surfaces::KICK_OAUTH,
+            format!("{}/oauth", server.uri()),
+        )]);
+        let manager = manager(&endpoints);
+        manager
+            .save_from_bundle(KickAuthBundle {
+                access_token: OAuthToken::new("stale-access"),
+                refresh_token: OAuthToken::new("stale-refresh"),
+                user_id: 7,
+                username: "streamer".to_owned(),
+                client_id: "client".to_owned(),
+                expires_at: OffsetDateTime::UNIX_EPOCH,
+            })
+            .await
+            .unwrap();
 
-    assert_eq!(token, "fresh-access");
+        let token = manager.get_valid_access_token().await.unwrap();
+
+        assert_eq!(token, "fresh-access");
+    }
 }
 
 async fn mount_channel(server: &MockServer) {
@@ -327,102 +339,110 @@ fn expected_handshake() -> (String, Value) {
     )
 }
 
-#[tokio::test]
-async fn realtime_and_chat_socket_overrides_carry_the_offered_key_handshake_to_the_override_host() {
-    let channel_api = MockServer::start().await;
-    mount_channel(&channel_api).await;
-    let (socket_base, peer) = spawn_pusher_peer().await;
-    let endpoints = endpoints(&[
-        (
-            forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
-            format!("{}/api/v2", channel_api.uri()),
-        ),
-        (
-            forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
-            format!("{}/api/v1", channel_api.uri()),
-        ),
-        (
-            forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
-            socket_base,
-        ),
-    ]);
-    let (event_tx, _event_rx) = mpsc::channel(8);
+mod chat_socket {
+    use super::*;
 
-    let handle = KickChat::new(
-        &endpoints,
-        "streamer".to_owned(),
-        STREAMER_USER_ID,
-        channel_info(&endpoints),
-        realtime(&endpoints),
-        PusherTiming::default(),
-    )
-    .connect(event_tx)
-    .await
-    .unwrap();
-    let handshake = peer.handshake().await;
-    handle.shutdown();
+    #[tokio::test]
+    async fn overrides_route_offered_key_handshake() {
+        let channel_api = MockServer::start().await;
+        mount_channel(&channel_api).await;
+        let (socket_base, peer) = spawn_pusher_peer().await;
+        let endpoints = endpoints(&[
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
+                format!("{}/api/v2", channel_api.uri()),
+            ),
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
+                format!("{}/api/v1", channel_api.uri()),
+            ),
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
+                socket_base,
+            ),
+        ]);
+        let (event_tx, _event_rx) = mpsc::channel(8);
 
-    assert_eq!(handshake, expected_handshake());
-}
-
-#[tokio::test]
-async fn platform_carries_its_overrides_into_the_chat_session_and_the_sender() {
-    let server = MockServer::start().await;
-    mount_channel(&server).await;
-    Mock::given(method("POST"))
-        .and(path("/public/v1/chat"))
-        .respond_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(json!({ "data": { "is_sent": true } })),
+        let handle = KickChat::new(
+            &endpoints,
+            "streamer".to_owned(),
+            STREAMER_USER_ID,
+            channel_info(&endpoints),
+            realtime(&endpoints),
+            PusherTiming::default(),
         )
-        .expect(1)
-        .mount(&server)
-        .await;
-    let (socket_base, peer) = spawn_pusher_peer().await;
-    let endpoints = endpoints(&[
-        (
-            forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API,
-            format!("{}/public/v1", server.uri()),
-        ),
-        (
-            forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
-            format!("{}/api/v2", server.uri()),
-        ),
-        (
-            forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
-            format!("{}/api/v1", server.uri()),
-        ),
-        (
-            forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
-            socket_base,
-        ),
-    ]);
-    let manager = manager(&endpoints);
-    manager
-        .save_from_bundle(KickAuthBundle {
-            access_token: OAuthToken::new("live-access"),
-            refresh_token: OAuthToken::new("live-refresh"),
-            user_id: 7,
-            username: "streamer".to_owned(),
-            client_id: "client".to_owned(),
-            expires_at: OffsetDateTime::from_unix_timestamp(FAR_FUTURE_UNIX).unwrap(),
-        })
+        .connect(event_tx)
         .await
         .unwrap();
-    let platform = KickPlatform::new(
-        &endpoints,
-        Arc::new(manager),
-        Arc::new(KickSendChat::new(api(&endpoints))),
-        channel_info(&endpoints),
-        realtime(&endpoints),
-        ban_ledger(),
-        PusherTiming::default(),
-    );
+        let handshake = peer.handshake().await;
+        handle.shutdown();
 
-    platform.connect().await.unwrap();
-    platform.send_message("streamer", "hello").await.unwrap();
-    let handshake = peer.handshake().await;
-    platform.disconnect().await.unwrap();
+        assert_eq!(handshake, expected_handshake());
+    }
+}
 
-    assert_eq!(handshake, expected_handshake());
+mod platform {
+    use super::*;
+
+    #[tokio::test]
+    async fn carries_overrides_into_chat_session_with_sender() {
+        let server = MockServer::start().await;
+        mount_channel(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/public/v1/chat"))
+            .respond_with(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(json!({ "data": { "is_sent": true } })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (socket_base, peer) = spawn_pusher_peer().await;
+        let endpoints = endpoints(&[
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API,
+                format!("{}/public/v1", server.uri()),
+            ),
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
+                format!("{}/api/v2", server.uri()),
+            ),
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
+                format!("{}/api/v1", server.uri()),
+            ),
+            (
+                forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
+                socket_base,
+            ),
+        ]);
+        let manager = manager(&endpoints);
+        manager
+            .save_from_bundle(KickAuthBundle {
+                access_token: OAuthToken::new("live-access"),
+                refresh_token: OAuthToken::new("live-refresh"),
+                user_id: 7,
+                username: "streamer".to_owned(),
+                client_id: "client".to_owned(),
+                expires_at: OffsetDateTime::from_unix_timestamp(FAR_FUTURE_UNIX).unwrap(),
+            })
+            .await
+            .unwrap();
+        let platform = KickPlatform::new(
+            &endpoints,
+            Arc::new(manager),
+            Arc::new(KickSendChat::new(api(&endpoints))),
+            channel_info(&endpoints),
+            realtime(&endpoints),
+            ban_ledger(),
+            PusherTiming::default(),
+        );
+
+        platform.connect().await.unwrap();
+        platform.send_message("streamer", "hello").await.unwrap();
+        let handshake = peer.handshake().await;
+        platform.disconnect().await.unwrap();
+
+        assert_eq!(handshake, expected_handshake());
+    }
 }

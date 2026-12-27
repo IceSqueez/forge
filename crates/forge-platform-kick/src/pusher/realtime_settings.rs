@@ -183,6 +183,7 @@ struct OfferedCredentials {
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
     use serde_json::{Value, json};
     use wiremock::matchers::{body_partial_json, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -242,100 +243,90 @@ mod tests {
         ))
     }
 
-    #[tokio::test]
-    async fn the_request_asks_for_pusher_on_the_channel_connection_route() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path(CONNECTION_ROUTE))
-            .and(body_partial_json(json!({
-                "capabilities": { "accepted_providers": [{ "provider": "pusher" }] }
-            })))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(offer("freshkey", "eu1")),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-        let store = Arc::new(MemoryRealtimeConnections::default());
-
-        let current = realtime_at(&server.uri(), store).current(CHANNEL_ID).await;
-
-        assert_eq!(current.unwrap(), settings("freshkey", "eu1"));
+    fn ok() -> ResponseTemplate {
+        ResponseTemplate::new(reqwest::StatusCode::OK)
     }
 
-    #[tokio::test]
-    async fn current_stores_an_answer_that_differs_from_the_stored_settings() {
-        let server = kick_offering("freshkey", "eu-1").await;
-        let store = holding_stored();
+    mod current {
+        use super::*;
 
-        let current = realtime_at(&server.uri(), store.clone())
-            .current(CHANNEL_ID)
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn requests_pusher_on_connection_route() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path(CONNECTION_ROUTE))
+                .and(body_partial_json(json!({
+                    "capabilities": { "accepted_providers": [{ "provider": "pusher" }] }
+                })))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(offer("freshkey", "eu1")),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let store = Arc::new(MemoryRealtimeConnections::default());
 
-        assert_eq!(
-            (current, store.replacements()),
-            (
-                settings("freshkey", "eu-1"),
-                vec![pusher("freshkey", "eu-1")]
-            )
-        );
-    }
+            let current = realtime_at(&server.uri(), store).current(CHANNEL_ID).await;
 
-    #[tokio::test]
-    async fn current_does_not_rewrite_an_answer_equal_to_the_stored_settings() {
-        let server = kick_offering(STORED_APP_KEY, STORED_CLUSTER).await;
-        let store = holding_stored();
+            assert_eq!(current.unwrap(), settings("freshkey", "eu1"));
+        }
 
-        let current = realtime_at(&server.uri(), store.clone())
-            .current(CHANNEL_ID)
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn stores_changed_answer() {
+            let server = kick_offering("freshkey", "eu-1").await;
+            let store = holding_stored();
 
-        assert_eq!((current, store.replacements()), (stored(), Vec::new()));
-    }
+            let current = realtime_at(&server.uri(), store.clone())
+                .current(CHANNEL_ID)
+                .await
+                .unwrap();
 
-    #[tokio::test]
-    async fn current_falls_back_to_the_stored_settings_when_kick_gives_no_usable_answer() {
-        let ok = || ResponseTemplate::new(reqwest::StatusCode::OK);
-        let cases = [
-            (
-                "error status",
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN).set_body_string("blocked"),
-            ),
-            (
-                "server error",
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-            ),
-            ("not json", ok().set_body_string("<html>")),
-            ("no data", ok().set_body_json(json!({ "connections": [] }))),
-            ("no connections", ok().set_body_json(json!({ "data": {} }))),
-            (
-                "only another provider",
-                ok().set_body_json(json!({ "data": { "connections": [{
-                    "provider": "centrifugo",
-                    "credentials": { "app_key": "otherkey", "cluster": "eu1" }
-                }] } })),
-            ),
-            (
-                "pusher without credentials",
-                ok().set_body_json(
-                    json!({ "data": { "connections": [{ "provider": "pusher" }] } }),
-                ),
-            ),
-            (
-                "pusher without a cluster",
-                ok().set_body_json(json!({ "data": { "connections": [{
-                    "provider": "pusher",
-                    "credentials": { "app_key": "freshkey" }
-                }] } })),
-            ),
-            ("empty app key", ok().set_body_json(offer("", "eu1"))),
-            ("empty cluster", ok().set_body_json(offer("freshkey", ""))),
-        ];
+            assert_eq!(
+                (current, store.replacements()),
+                (
+                    settings("freshkey", "eu-1"),
+                    vec![pusher("freshkey", "eu-1")]
+                )
+            );
+        }
 
-        for (case, template) in cases {
+        #[tokio::test]
+        async fn skips_unchanged_answer() {
+            let server = kick_offering(STORED_APP_KEY, STORED_CLUSTER).await;
+            let store = holding_stored();
+
+            let current = realtime_at(&server.uri(), store.clone())
+                .current(CHANNEL_ID)
+                .await
+                .unwrap();
+
+            assert_eq!((current, store.replacements()), (stored(), Vec::new()));
+        }
+
+        #[rstest]
+        #[case::error_status(
+            ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN).set_body_string("blocked")
+        )]
+        #[case::server_error(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR))]
+        #[case::not_json(ok().set_body_string("<html>"))]
+        #[case::no_data(ok().set_body_json(json!({ "connections": [] })))]
+        #[case::no_connections(ok().set_body_json(json!({ "data": {} })))]
+        #[case::only_another_provider(ok().set_body_json(json!({ "data": { "connections": [{
+            "provider": "centrifugo",
+            "credentials": { "app_key": "otherkey", "cluster": "eu1" }
+        }] } })))]
+        #[case::pusher_without_credentials(ok().set_body_json(
+            json!({ "data": { "connections": [{ "provider": "pusher" }] } })
+        ))]
+        #[case::pusher_without_cluster(ok().set_body_json(json!({ "data": { "connections": [{
+            "provider": "pusher",
+            "credentials": { "app_key": "freshkey" }
+        }] } })))]
+        #[case::empty_app_key(ok().set_body_json(offer("", "eu1")))]
+        #[case::empty_cluster(ok().set_body_json(offer("freshkey", "")))]
+        #[tokio::test]
+        async fn falls_back_to_stored_without_usable_answer(#[case] template: ResponseTemplate) {
             let server = kick_answering(template).await;
             let store = holding_stored();
 
@@ -345,42 +336,42 @@ mod tests {
 
             assert_eq!(
                 (current.ok(), store.replacements()),
-                (Some(stored()), Vec::new()),
-                "{case}"
+                (Some(stored()), Vec::new())
             );
         }
-    }
 
-    #[tokio::test]
-    async fn current_uses_the_first_usable_pusher_offer_when_kick_offers_several() {
-        let server = kick_answering(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
-            json!({ "data": { "connections": [
-                { "provider": "centrifugo", "credentials": { "app_key": "otherkey", "cluster": "x" } },
-                { "provider": "pusher", "credentials": { "app_key": "", "cluster": "eu1" } },
-                { "provider": "pusher", "credentials": { "app_key": "freshkey", "cluster": "eu1" } }
-            ] } }),
-        ))
-        .await;
-
-        let current = realtime_at(&server.uri(), holding_stored())
-            .current(CHANNEL_ID)
+        #[tokio::test]
+        async fn uses_first_usable_offer() {
+            let server = kick_answering(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                json!({ "data": { "connections": [
+                    { "provider": "centrifugo", "credentials": { "app_key": "otherkey", "cluster": "x" } },
+                    { "provider": "pusher", "credentials": { "app_key": "", "cluster": "eu1" } },
+                    { "provider": "pusher", "credentials": { "app_key": "freshkey", "cluster": "eu1" } }
+                ] } }),
+            ))
             .await;
 
-        assert_eq!(current.unwrap(), settings("freshkey", "eu1"));
-    }
+            let current = realtime_at(&server.uri(), holding_stored())
+                .current(CHANNEL_ID)
+                .await;
 
-    #[tokio::test]
-    async fn an_offered_key_or_cluster_that_could_reshape_the_socket_url_is_never_used_or_stored() {
-        for (app_key, cluster) in [
-            ("key/../evil", "us2"),
-            ("key?cluster=x", "us2"),
-            ("key with space", "us2"),
-            ("ключ", "us2"),
-            ("freshkey", "us2.evil.example"),
-            ("freshkey", "us2/path"),
-            ("freshkey", "us2:443"),
-            ("freshkey", "us2@evil"),
-        ] {
+            assert_eq!(current.unwrap(), settings("freshkey", "eu1"));
+        }
+
+        #[rstest]
+        #[case::key_path_traversal("key/../evil", "us2")]
+        #[case::key_query("key?cluster=x", "us2")]
+        #[case::key_space("key with space", "us2")]
+        #[case::key_non_ascii("ключ", "us2")]
+        #[case::cluster_host("freshkey", "us2.evil.example")]
+        #[case::cluster_path("freshkey", "us2/path")]
+        #[case::cluster_port("freshkey", "us2:443")]
+        #[case::cluster_userinfo("freshkey", "us2@evil")]
+        #[tokio::test]
+        async fn never_uses_offer_reshaping_socket_url(
+            #[case] app_key: &str,
+            #[case] cluster: &str,
+        ) {
             let server = kick_offering(app_key, cluster).await;
             let store = holding_stored();
 
@@ -390,57 +381,62 @@ mod tests {
 
             assert_eq!(
                 (current.ok(), store.replacements()),
-                (Some(stored()), Vec::new()),
-                "{app_key:?} / {cluster:?}"
+                (Some(stored()), Vec::new())
+            );
+        }
+
+        #[tokio::test]
+        async fn is_unavailable_without_answer_or_stored_row() {
+            let current = realtime_at(
+                UNREACHABLE_HTTP,
+                Arc::new(MemoryRealtimeConnections::default()),
+            )
+            .current(CHANNEL_ID)
+            .await;
+
+            assert!(
+                matches!(current, Err(KickError::RealtimeSettingsUnavailable)),
+                "{current:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn ignores_unsafe_stored_row() {
+            let current = realtime_at(
+                UNREACHABLE_HTTP,
+                Arc::new(MemoryRealtimeConnections::holding("key/../evil", "us2")),
+            )
+            .current(CHANNEL_ID)
+            .await;
+
+            assert!(
+                matches!(current, Err(KickError::RealtimeSettingsUnavailable)),
+                "{current:?}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn current_with_no_answer_and_nothing_stored_is_unavailable() {
-        let current = realtime_at(
-            UNREACHABLE_HTTP,
-            Arc::new(MemoryRealtimeConnections::default()),
-        )
-        .current(CHANNEL_ID)
-        .await;
+    mod replacement_for {
+        use super::*;
 
-        assert!(
-            matches!(current, Err(KickError::RealtimeSettingsUnavailable)),
-            "{current:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_stored_row_with_unsafe_characters_is_not_used_as_a_fallback() {
-        let current = realtime_at(
-            UNREACHABLE_HTTP,
-            Arc::new(MemoryRealtimeConnections::holding("key/../evil", "us2")),
-        )
-        .current(CHANNEL_ID)
-        .await;
-
-        assert!(
-            matches!(current, Err(KickError::RealtimeSettingsUnavailable)),
-            "{current:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn replacement_for_offers_only_settings_that_differ_from_the_rejected_ones() {
-        for (offered, want, want_stored) in [
-            (stored(), None, Vec::new()),
-            (
-                settings("freshkey", STORED_CLUSTER),
-                Some(settings("freshkey", STORED_CLUSTER)),
-                vec![pusher("freshkey", STORED_CLUSTER)],
-            ),
-            (
-                settings(STORED_APP_KEY, "eu1"),
-                Some(settings(STORED_APP_KEY, "eu1")),
-                vec![pusher(STORED_APP_KEY, "eu1")],
-            ),
-        ] {
+        #[rstest]
+        #[case::same_settings(stored(), None, Vec::new())]
+        #[case::new_key(
+            settings("freshkey", STORED_CLUSTER),
+            Some(settings("freshkey", STORED_CLUSTER)),
+            vec![pusher("freshkey", STORED_CLUSTER)]
+        )]
+        #[case::new_cluster(
+            settings(STORED_APP_KEY, "eu1"),
+            Some(settings(STORED_APP_KEY, "eu1")),
+            vec![pusher(STORED_APP_KEY, "eu1")]
+        )]
+        #[tokio::test]
+        async fn offers_only_settings_differing_from_rejected(
+            #[case] offered: PusherSettings,
+            #[case] want: Option<PusherSettings>,
+            #[case] want_stored: Vec<RealtimeConnection>,
+        ) {
             let server = kick_offering(&offered.app_key, &offered.cluster).await;
             let store = holding_stored();
 
@@ -448,22 +444,18 @@ mod tests {
                 .replacement_for(CHANNEL_ID, &stored())
                 .await;
 
-            assert_eq!(
-                (replacement, store.replacements()),
-                (want, want_stored),
-                "{offered:?}"
-            );
+            assert_eq!((replacement, store.replacements()), (want, want_stored));
         }
-    }
 
-    #[tokio::test]
-    async fn replacement_for_never_falls_back_to_the_stored_settings() {
-        let store = Arc::new(MemoryRealtimeConnections::holding("otherkey", "eu1"));
+        #[tokio::test]
+        async fn ignores_stored_row() {
+            let store = Arc::new(MemoryRealtimeConnections::holding("otherkey", "eu1"));
 
-        let replacement = realtime_at(UNREACHABLE_HTTP, store)
-            .replacement_for(CHANNEL_ID, &stored())
-            .await;
+            let replacement = realtime_at(UNREACHABLE_HTTP, store)
+                .replacement_for(CHANNEL_ID, &stored())
+                .await;
 
-        assert_eq!(replacement, None);
+            assert_eq!(replacement, None);
+        }
     }
 }

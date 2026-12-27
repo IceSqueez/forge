@@ -28,29 +28,33 @@ mod tests {
         serde_json::from_str(SAVED_BUNDLE).expect("a saved bundle loads")
     }
 
-    #[test]
-    fn a_saved_bundle_loads_its_tokens_and_saves_back_byte_identical() {
-        let loaded = saved();
+    mod saved_bundle {
+        use super::*;
 
-        assert_eq!(
-            (
-                loaded.access_token.expose(),
-                loaded.refresh_token.expose(),
-                loaded.user_id
-            ),
-            (ACCESS, REFRESH, u64::MAX)
-        );
-        assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
-    }
+        #[test]
+        fn loads_tokens_then_saves_back_byte_identical() {
+            let loaded = saved();
 
-    #[test]
-    fn debug_of_saved_credentials_never_carries_a_token() {
-        let loaded = saved();
+            assert_eq!(
+                (
+                    loaded.access_token.expose(),
+                    loaded.refresh_token.expose(),
+                    loaded.user_id
+                ),
+                (ACCESS, REFRESH, u64::MAX)
+            );
+            assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
+        }
 
-        let rendered = format!("{loaded:?} {loaded:#?}");
+        #[test]
+        fn debug_output_omits_tokens() {
+            let loaded = saved();
 
-        for secret in [ACCESS, REFRESH] {
-            assert!(!rendered.contains(secret), "leaked: {rendered}");
+            let rendered = format!("{loaded:?} {loaded:#?}");
+
+            for secret in [ACCESS, REFRESH] {
+                assert!(!rendered.contains(secret), "leaked: {rendered}");
+            }
         }
     }
 }

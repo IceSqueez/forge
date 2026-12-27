@@ -124,257 +124,249 @@ mod tests {
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    const BROADCASTER: ChatAuthor = ChatAuthor::Broadcaster { user_id: 42 };
+
     fn sender_on(server: &MockServer) -> KickSendChat {
         KickSendChat::new(crate::test_support::api_at(&server.uri()))
     }
 
-    async fn chat_server() -> MockServer {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/chat"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
-            )
-            .mount(&server)
-            .await;
-        server
-    }
+    mod send {
+        use rstest::rstest;
 
-    async fn bodies(server: &MockServer) -> Vec<serde_json::Value> {
-        server
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .map(|request| serde_json::from_slice(&request.body).unwrap())
-            .collect()
-    }
+        use super::*;
 
-    #[tokio::test]
-    async fn send_body_author_mode_drives_type_and_broadcaster_id_presence() {
-        for (author, expected_type, expects_broadcaster_id) in [
-            (ChatAuthor::Broadcaster { user_id: 42 }, "user", true),
-            (ChatAuthor::Bot, "bot", false),
-        ] {
+        async fn chat_server() -> MockServer {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/chat"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+                )
+                .mount(&server)
+                .await;
+            server
+        }
+
+        async fn sent_body(author: ChatAuthor, reply_to: Option<&str>) -> serde_json::Value {
             let server = chat_server().await;
 
             sender_on(&server)
-                .send("hi", "tok", author, None)
+                .send("reply", "tok", author, reply_to)
                 .await
                 .unwrap();
 
-            let body = &bodies(&server).await[0];
+            let requests = server.received_requests().await.unwrap();
+            serde_json::from_slice(&requests[0].body).unwrap()
+        }
+
+        #[rstest]
+        #[case::broadcaster(BROADCASTER, "user", true)]
+        #[case::bot(ChatAuthor::Bot, "bot", false)]
+        #[tokio::test]
+        async fn body_type_follows_author(
+            #[case] author: ChatAuthor,
+            #[case] expected_type: &str,
+            #[case] carries_broadcaster_id: bool,
+        ) {
+            let body = sent_body(author, None).await;
+
             assert_eq!(
                 (
                     body["type"].as_str(),
                     body.get("broadcaster_user_id").is_some()
                 ),
-                (Some(expected_type), expects_broadcaster_id),
-                "{author:?}"
+                (Some(expected_type), carries_broadcaster_id)
             );
+        }
+
+        #[tokio::test]
+        async fn omits_reply_parent_on_plain_line() {
+            let body = sent_body(BROADCASTER, None).await;
+
+            assert!(body.get("reply_to_message_id").is_none(), "{body}");
+        }
+
+        #[tokio::test]
+        async fn sets_reply_parent_on_reply() {
+            let body = sent_body(BROADCASTER, Some("parent-7")).await;
+
+            assert_eq!(
+                (
+                    &body["reply_to_message_id"],
+                    &body["content"],
+                    &body["broadcaster_user_id"]
+                ),
+                (
+                    &serde_json::json!("parent-7"),
+                    &serde_json::json!("reply"),
+                    &serde_json::json!(42)
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn sends_token_as_bearer_credential() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/chat"))
+                .and(header("authorization", "Bearer tok-123"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let result = sender_on(&server)
+                .send("hi", "tok-123", BROADCASTER, None)
+                .await;
+
+            assert!(result.is_ok(), "{result:?}");
         }
     }
 
-    #[tokio::test]
-    async fn reply_to_message_id_is_sent_only_on_replies() {
-        let server = chat_server().await;
-        let sender = sender_on(&server);
+    mod outcome {
+        use rstest::rstest;
 
-        let author = ChatAuthor::Broadcaster { user_id: 42 };
-        sender.send("plain", "tok", author, None).await.unwrap();
-        sender
-            .send("reply", "tok", author, Some("parent-7"))
-            .await
-            .unwrap();
+        use super::*;
 
-        let sent = bodies(&server).await;
-        assert!(sent[0].get("reply_to_message_id").is_none(), "{}", sent[0]);
-        assert_eq!(
-            (
-                &sent[1]["reply_to_message_id"],
-                &sent[1]["content"],
-                &sent[1]["broadcaster_user_id"]
-            ),
-            (
-                &serde_json::json!("parent-7"),
-                &serde_json::json!("reply"),
-                &serde_json::json!(42)
-            )
-        );
-    }
+        async fn send_answered_with(answer: ResponseTemplate) -> ChatSendOutcome {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/chat"))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+            sender_on(&server)
+                .send("hi", "tok", BROADCASTER, None)
+                .await
+        }
 
-    #[tokio::test]
-    async fn send_carries_the_token_as_a_bearer_credential() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/chat"))
-            .and(header("authorization", "Bearer tok-123"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
+        fn delivery(outcome: &ChatSendOutcome) -> Option<FailedDelivery> {
+            outcome.as_ref().err().map(ChatSendFailure::delivery)
+        }
 
-        let result = sender_on(&server)
-            .send(
-                "hi",
-                "tok-123",
-                ChatAuthor::Broadcaster { user_id: 42 },
-                None,
-            )
-            .await;
+        fn ok() -> ResponseTemplate {
+            ResponseTemplate::new(reqwest::StatusCode::OK)
+        }
 
-        assert!(result.is_ok(), "{result:?}");
-    }
-
-    const BROADCASTER: ChatAuthor = ChatAuthor::Broadcaster { user_id: 42 };
-
-    async fn send_answered_with(answer: ResponseTemplate) -> ChatSendOutcome {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/chat"))
-            .respond_with(answer)
-            .mount(&server)
-            .await;
-        sender_on(&server)
-            .send("hi", "tok", BROADCASTER, None)
-            .await
-    }
-
-    fn delivery(outcome: &ChatSendOutcome) -> Option<FailedDelivery> {
-        outcome.as_ref().err().map(ChatSendFailure::delivery)
-    }
-
-    #[tokio::test]
-    async fn an_explicit_sent_flag_delivers_with_the_answered_message_id() {
-        let outcome = send_answered_with(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+        #[tokio::test]
+        async fn sent_flag_delivers_with_answered_message_id() {
+            let outcome = send_answered_with(ok().set_body_json(
                 serde_json::json!({ "data": { "is_sent": true, "message_id": "k-1" } }),
-            ),
-        )
-        .await;
+            ))
+            .await;
 
-        assert_eq!(
-            outcome.ok().map(|sent| sent.message_id),
-            Some(Some("k-1".to_owned()))
-        );
-    }
+            assert_eq!(
+                outcome.ok().map(|sent| sent.message_id),
+                Some(Some("k-1".to_owned()))
+            );
+        }
 
-    #[tokio::test]
-    async fn a_false_sent_flag_is_not_delivered_with_the_fixed_reason_and_envelope_detail() {
-        for (message, expected_reason) in [
-            (
-                serde_json::json!("Slow mode is on"),
-                "send-chat answered is_sent false: Slow mode is on",
-            ),
-            (serde_json::json!("   "), "send-chat answered is_sent false"),
-            (serde_json::Value::Null, "send-chat answered is_sent false"),
-        ] {
-            let outcome = send_answered_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": { "is_sent": false, "message_id": "k-2" },
-                    "message": message,
-                })),
-            )
+        #[rstest]
+        #[case::with_message(
+            serde_json::json!("Slow mode is on"),
+            "send-chat answered is_sent false: Slow mode is on"
+        )]
+        #[case::blank_message(serde_json::json!("   "), "send-chat answered is_sent false")]
+        #[case::null_message(serde_json::Value::Null, "send-chat answered is_sent false")]
+        #[tokio::test]
+        async fn false_sent_flag_is_not_delivered_with_fixed_reason(
+            #[case] message: serde_json::Value,
+            #[case] expected_reason: &str,
+        ) {
+            let outcome = send_answered_with(ok().set_body_json(serde_json::json!({
+                "data": { "is_sent": false, "message_id": "k-2" },
+                "message": message,
+            })))
             .await;
 
             let failure = outcome.expect_err("an is_sent false answer must not deliver");
             assert!(
                 failure.delivery() == FailedDelivery::NotDelivered
                     && matches!(failure.cause(), PlatformError::Refused { reason } if reason == expected_reason),
-                "{message}: {failure:?}"
+                "{failure:?}"
             );
         }
-    }
 
-    #[tokio::test]
-    async fn an_answer_without_a_boolean_sent_flag_is_unconfirmed() {
-        let ok = || ResponseTemplate::new(reqwest::StatusCode::OK);
-        for (label, answer) in [
-            ("no data", ok().set_body_json(serde_json::json!({}))),
-            (
-                "no flag",
-                ok().set_body_json(serde_json::json!({ "data": { "message_id": "k-3" } })),
-            ),
-            (
-                "null flag",
-                ok().set_body_json(serde_json::json!({ "data": { "is_sent": null } })),
-            ),
-            (
-                "string flag",
-                ok().set_body_json(serde_json::json!({ "data": { "is_sent": "true" } })),
-            ),
-            (
-                "numeric flag",
-                ok().set_body_json(serde_json::json!({ "data": { "is_sent": 1 } })),
-            ),
-            ("unreadable body", ok().set_body_string("<html>ok</html>")),
-            (
-                "no content",
-                ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT),
-            ),
-        ] {
+        #[rstest]
+        #[case::no_data(ok().set_body_json(serde_json::json!({})))]
+        #[case::no_flag(ok().set_body_json(serde_json::json!({ "data": { "message_id": "k-3" } })))]
+        #[case::null_flag(ok().set_body_json(serde_json::json!({ "data": { "is_sent": null } })))]
+        #[case::string_flag(ok().set_body_json(serde_json::json!({ "data": { "is_sent": "true" } })))]
+        #[case::numeric_flag(ok().set_body_json(serde_json::json!({ "data": { "is_sent": 1 } })))]
+        #[case::unreadable_body(ok().set_body_string("<html>ok</html>"))]
+        #[case::no_content(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))]
+        #[tokio::test]
+        async fn is_unconfirmed_without_boolean_sent_flag(#[case] answer: ResponseTemplate) {
             let outcome = send_answered_with(answer).await;
 
             assert_eq!(
                 delivery(&outcome),
                 Some(FailedDelivery::Unconfirmed),
-                "{label}: {outcome:?}"
+                "{outcome:?}"
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_refusing_status_is_not_delivered_and_a_server_error_is_unconfirmed() {
-        for (status, expected) in [
-            (reqwest::StatusCode::FORBIDDEN, FailedDelivery::NotDelivered),
-            (
-                reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-                FailedDelivery::Unconfirmed,
-            ),
-        ] {
+        #[rstest]
+        #[case::forbidden_not_delivered(
+            reqwest::StatusCode::FORBIDDEN,
+            FailedDelivery::NotDelivered
+        )]
+        #[case::server_error_unconfirmed(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            FailedDelivery::Unconfirmed
+        )]
+        #[tokio::test]
+        async fn failure_status_sets_delivery(
+            #[case] status: reqwest::StatusCode,
+            #[case] expected: FailedDelivery,
+        ) {
             let outcome = send_answered_with(
                 ResponseTemplate::new(status)
                     .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
             )
             .await;
 
-            assert_eq!(delivery(&outcome), Some(expected), "{status}");
+            assert_eq!(delivery(&outcome), Some(expected));
+        }
+
+        #[tokio::test]
+        async fn transport_failure_after_hand_off_is_unconfirmed() {
+            let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", closed.local_addr().unwrap());
+            drop(closed);
+
+            let outcome = KickSendChat::new(crate::test_support::api_at(&base))
+                .send("hi", "tok", BROADCASTER, None)
+                .await;
+
+            assert_eq!(
+                delivery(&outcome),
+                Some(FailedDelivery::Unconfirmed),
+                "{outcome:?}"
+            );
         }
     }
 
-    #[tokio::test]
-    async fn a_transport_failure_after_hand_off_is_unconfirmed() {
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", closed.local_addr().unwrap());
-        drop(closed);
+    mod delete {
+        use super::*;
 
-        let outcome = KickSendChat::new(crate::test_support::api_at(&base))
-            .send("hi", "tok", BROADCASTER, None)
-            .await;
+        #[tokio::test]
+        async fn targets_message_id_path() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/chat/msg-77"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        assert_eq!(
-            delivery(&outcome),
-            Some(FailedDelivery::Unconfirmed),
-            "{outcome:?}"
-        );
-    }
+            let result = sender_on(&server).delete("msg-77", "tok").await;
 
-    #[tokio::test]
-    async fn delete_targets_the_message_id_path() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/chat/msg-77"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let result = sender_on(&server).delete("msg-77", "tok").await;
-
-        assert!(result.is_ok(), "{result:?}");
+            assert!(result.is_ok(), "{result:?}");
+        }
     }
 }

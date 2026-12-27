@@ -142,94 +142,93 @@ mod tests {
         QuickActionFieldValue::Text(value.to_owned())
     }
 
-    #[tokio::test]
-    async fn the_title_and_the_category_id_as_its_number_text_fill_their_fields() {
-        let values = read(
-            channel(
-                "Speedrun night",
-                json!({ "id": 4_294_967_301_u64, "name": "Just Chatting" }),
-            ),
-            &[config_keys::TITLE, config_keys::CATEGORY_ID],
-        )
-        .await;
+    mod read_current {
+        use super::*;
 
-        assert_eq!(
-            values,
-            BTreeMap::from([
-                (config_keys::TITLE.to_owned(), text("Speedrun night")),
-                (config_keys::CATEGORY_ID.to_owned(), text("4294967301")),
-            ])
-        );
-    }
+        use rstest::rstest;
 
-    #[tokio::test]
-    async fn only_the_requested_keys_are_answered() {
-        let values = read(
-            channel(
-                "Speedrun night",
-                json!({ "id": 77, "name": "Just Chatting" }),
-            ),
-            &[config_keys::CATEGORY_ID, config_keys::TAGS],
-        )
-        .await;
+        #[tokio::test]
+        async fn fills_title_with_category_id_as_number_text() {
+            let values = read(
+                channel(
+                    "Speedrun night",
+                    json!({ "id": 4_294_967_301_u64, "name": "Just Chatting" }),
+                ),
+                &[config_keys::TITLE, config_keys::CATEGORY_ID],
+            )
+            .await;
 
-        assert_eq!(
-            values.keys().map(String::as_str).collect::<Vec<_>>(),
-            vec![config_keys::CATEGORY_ID]
-        );
-    }
+            assert_eq!(
+                values,
+                BTreeMap::from([
+                    (config_keys::TITLE.to_owned(), text("Speedrun night")),
+                    (config_keys::CATEGORY_ID.to_owned(), text("4294967301")),
+                ])
+            );
+        }
 
-    #[tokio::test]
-    async fn an_empty_title_and_a_missing_category_are_left_out() {
-        let values = read(
-            channel("", json!({ "name": "" })),
-            &[config_keys::TITLE, config_keys::CATEGORY_ID],
-        )
-        .await;
+        #[tokio::test]
+        async fn answers_only_requested_keys() {
+            let values = read(
+                channel(
+                    "Speedrun night",
+                    json!({ "id": 77, "name": "Just Chatting" }),
+                ),
+                &[config_keys::CATEGORY_ID, config_keys::TAGS],
+            )
+            .await;
 
-        assert!(values.is_empty(), "{values:?}");
-    }
+            assert_eq!(
+                values.keys().map(String::as_str).collect::<Vec<_>>(),
+                vec![config_keys::CATEGORY_ID]
+            );
+        }
 
-    #[tokio::test]
-    async fn a_failed_channel_read_answers_an_empty_map() {
-        for (label, reply) in [
-            (
-                "server error",
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-            ),
-            (
-                "no channel row",
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "data": [] })),
-            ),
-        ] {
+        #[rstest]
+        #[case::empty_title(config_keys::TITLE)]
+        #[case::missing_category(config_keys::CATEGORY_ID)]
+        #[tokio::test]
+        async fn omits_blank_field(#[case] key: &str) {
+            let values = read(channel("", json!({ "name": "" })), &[key]).await;
+
+            assert!(values.is_empty(), "{values:?}");
+        }
+
+        #[rstest]
+        #[case::server_error(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR))]
+        #[case::no_channel_row(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({ "data": [] }))
+        )]
+        #[tokio::test]
+        async fn is_empty_when_channel_read_fails(#[case] reply: ResponseTemplate) {
             let server = serving(reply).await;
 
             let values = reader_at(&server, signed_in())
                 .read_current(&[config_keys::TITLE.to_owned()])
                 .await;
 
-            assert!(values.is_empty(), "{label}: {values:?}");
+            assert!(values.is_empty(), "{values:?}");
         }
-    }
 
-    #[tokio::test]
-    async fn signed_out_reads_nothing_and_never_asks_for_the_channel() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path(CHANNELS_PATH))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(channel("Speedrun night", json!({ "id": 77 }))),
-            )
-            .expect(0)
-            .mount(&server)
-            .await;
+        #[tokio::test]
+        async fn is_empty_without_request_when_signed_out() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path(CHANNELS_PATH))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(channel("Speedrun night", json!({ "id": 77 }))),
+                )
+                .expect(0)
+                .mount(&server)
+                .await;
 
-        let values = reader_at(&server, Arc::new(MemoryCredentials::default()))
-            .read_current(&[config_keys::TITLE.to_owned()])
-            .await;
+            let values = reader_at(&server, Arc::new(MemoryCredentials::default()))
+                .read_current(&[config_keys::TITLE.to_owned()])
+                .await;
 
-        assert!(values.is_empty(), "{values:?}");
-        server.verify().await;
+            assert!(values.is_empty(), "{values:?}");
+            server.verify().await;
+        }
     }
 }

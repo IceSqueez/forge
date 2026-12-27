@@ -59,6 +59,7 @@ mod tests {
     use std::time::Duration;
 
     use forge_types::MessageArg;
+    use rstest::rstest;
 
     use super::*;
 
@@ -79,233 +80,194 @@ mod tests {
         PlatformError::Serialization(serde_json::from_str::<u8>(UPSTREAM).unwrap_err())
     }
 
-    #[test]
-    fn every_platform_error_variant_maps_to_its_code() {
-        let cases: Vec<(&str, PlatformError, &str)> = vec![
-            (
-                "rate limited",
-                PlatformError::RateLimited {
-                    retry_after: Duration::from_secs(7),
-                },
-                "kick.rate_limited",
-            ),
-            (
-                "client budget",
-                PlatformError::RateLimitExhausted,
-                "kick.rate_budget_exhausted",
-            ),
-            (
-                "daily quota",
-                PlatformError::QuotaExhausted,
-                "kick.rate_budget_exhausted",
-            ),
-            (
-                "reauth",
-                PlatformError::ReauthRequired {
-                    platform: "kick".into(),
-                },
-                "kick.reauth_required",
-            ),
-            (
-                "auth",
-                PlatformError::Auth {
-                    reason: UPSTREAM.into(),
-                },
-                "kick.auth_refused",
-            ),
-            (
-                "device sign-in ended",
-                PlatformError::DeviceAuthEnded(forge_platform_core::DeviceAuthEnd::Expired),
-                "kick.auth_refused",
-            ),
-            (
-                "http",
-                PlatformError::Http {
-                    status: 403,
-                    body: UPSTREAM.into(),
-                },
-                "kick.request_refused",
-            ),
-            (
-                "malformed",
-                PlatformError::MalformedResponse {
-                    reason: UPSTREAM.into(),
-                },
-                "kick.response_unreadable",
-            ),
-            (
-                "serialization",
-                serialization_error(),
-                "kick.response_unreadable",
-            ),
-            (
-                "network",
-                PlatformError::Network {
-                    reason: UPSTREAM.into(),
-                },
-                "kick.request_failed",
-            ),
-            (
-                "refused",
-                PlatformError::Refused {
-                    reason: UPSTREAM.into(),
-                },
-                "kick.request_failed",
-            ),
-            ("io", io_error(), "kick.request_failed"),
-            (
-                "loopback",
-                PlatformError::LoopbackPortInUse { port: 1 },
-                "kick.request_failed",
-            ),
-            (
-                "unsupported",
-                PlatformError::Unsupported {
-                    feature: "f".into(),
-                },
-                "kick.request_failed",
-            ),
-            (
-                "endpoint override",
-                PlatformError::EndpointOverrideRefused {
-                    variable: "V",
-                    reason: forge_platform_core::EndpointRefusal::NotLoopback,
-                },
-                "kick.request_failed",
-            ),
-        ];
-        for (case, error, code) in cases {
-            assert_eq!(failed(&error).code_or_text(), code, "{case}");
+    fn upstream_network() -> PlatformError {
+        PlatformError::Network {
+            reason: UPSTREAM.into(),
         }
     }
 
-    #[test]
-    fn upstream_text_travels_only_as_detail_never_as_an_argument() {
-        let errors = [
-            PlatformError::Auth {
-                reason: UPSTREAM.into(),
+    mod failed {
+        use super::*;
+
+        #[rstest]
+        #[case::rate_limited(
+            PlatformError::RateLimited { retry_after: Duration::from_secs(7) },
+            "kick.rate_limited"
+        )]
+        #[case::client_budget(PlatformError::RateLimitExhausted, "kick.rate_budget_exhausted")]
+        #[case::daily_quota(PlatformError::QuotaExhausted, "kick.rate_budget_exhausted")]
+        #[case::reauth(
+            PlatformError::ReauthRequired { platform: "kick".into() },
+            "kick.reauth_required"
+        )]
+        #[case::auth(PlatformError::Auth { reason: UPSTREAM.into() }, "kick.auth_refused")]
+        #[case::device_sign_in_ended(
+            PlatformError::DeviceAuthEnded(forge_platform_core::DeviceAuthEnd::Expired),
+            "kick.auth_refused"
+        )]
+        #[case::http(
+            PlatformError::Http { status: 403, body: UPSTREAM.into() },
+            "kick.request_refused"
+        )]
+        #[case::malformed(
+            PlatformError::MalformedResponse { reason: UPSTREAM.into() },
+            "kick.response_unreadable"
+        )]
+        #[case::serialization(serialization_error(), "kick.response_unreadable")]
+        #[case::network(upstream_network(), "kick.request_failed")]
+        #[case::refused(PlatformError::Refused { reason: UPSTREAM.into() }, "kick.request_failed")]
+        #[case::io(io_error(), "kick.request_failed")]
+        #[case::loopback(PlatformError::LoopbackPortInUse { port: 1 }, "kick.request_failed")]
+        #[case::unsupported(
+            PlatformError::Unsupported { feature: "f".into() },
+            "kick.request_failed"
+        )]
+        #[case::endpoint_override(
+            PlatformError::EndpointOverrideRefused {
+                variable: "V",
+                reason: forge_platform_core::EndpointRefusal::NotLoopback,
             },
-            PlatformError::MalformedResponse {
-                reason: UPSTREAM.into(),
-            },
-            PlatformError::Network {
-                reason: UPSTREAM.into(),
-            },
-            PlatformError::Refused {
-                reason: UPSTREAM.into(),
-            },
-            io_error(),
-        ];
-        for error in errors {
+            "kick.request_failed"
+        )]
+        fn maps_error_to_code(#[case] error: PlatformError, #[case] code: &str) {
+            assert_eq!(failed(&error).code_or_text(), code);
+        }
+
+        #[rstest]
+        #[case::auth(PlatformError::Auth { reason: UPSTREAM.into() })]
+        #[case::malformed(PlatformError::MalformedResponse { reason: UPSTREAM.into() })]
+        #[case::network(upstream_network())]
+        #[case::refused(PlatformError::Refused { reason: UPSTREAM.into() })]
+        #[case::io(io_error())]
+        fn carries_upstream_text_only_as_detail(#[case] error: PlatformError) {
             let text = failed(&error);
             let message = message(&text);
-            assert!(
-                message
-                    .detail()
-                    .is_some_and(|d| d.as_str().contains(UPSTREAM)),
-                "{error:?}"
+
+            assert_eq!(
+                (
+                    message
+                        .detail()
+                        .is_some_and(|d| d.as_str().contains(UPSTREAM)),
+                    message
+                        .args()
+                        .any(|(_, v)| format!("{v:?}").contains(UPSTREAM)),
+                    message.code().to_string().contains(UPSTREAM),
+                ),
+                (true, false, false)
             );
+        }
+
+        #[test]
+        fn drops_http_body() {
+            let text = failed(&PlatformError::Http {
+                status: 500,
+                body: UPSTREAM.into(),
+            });
+            let message = message(&text);
+
+            assert!(message.detail().is_none());
             assert!(
                 message
                     .args()
-                    .all(|(_, v)| !format!("{v:?}").contains(UPSTREAM)),
-                "{error:?}"
+                    .all(|(_, v)| !format!("{v:?}").contains(UPSTREAM))
             );
-            assert!(!message.code().to_string().contains(UPSTREAM));
+        }
+
+        #[test]
+        fn carries_http_status_as_integer() {
+            let text = failed(&PlatformError::Http {
+                status: 429,
+                body: String::new(),
+            });
+
+            assert_eq!(message(&text).arg("status"), Some(&MessageArg::Int(429)));
+        }
+
+        #[test]
+        fn carries_retry_delay_without_detail() {
+            let text = failed(&PlatformError::RateLimited {
+                retry_after: Duration::from_secs(42),
+            });
+
+            assert_eq!(
+                (
+                    message(&text).arg("seconds"),
+                    message(&text).detail().is_none()
+                ),
+                (Some(&MessageArg::Int(42)), true)
+            );
+        }
+
+        #[test]
+        fn reauth_carries_no_detail_or_args() {
+            let text = failed(&PlatformError::ReauthRequired {
+                platform: UPSTREAM.into(),
+            });
+            let message = message(&text);
+
+            assert_eq!(
+                (message.detail().is_none(), message.args().count()),
+                (true, 0)
+            );
         }
     }
 
-    #[test]
-    fn http_refusal_drops_the_upstream_body_entirely() {
-        let text = failed(&PlatformError::Http {
-            status: 500,
-            body: UPSTREAM.into(),
-        });
-        let message = message(&text);
+    mod outcome {
+        use super::*;
 
-        assert!(message.detail().is_none());
-        assert!(
-            message
-                .args()
-                .all(|(_, v)| !format!("{v:?}").contains(UPSTREAM))
-        );
-    }
+        #[test]
+        fn is_success_for_ok() {
+            assert_eq!(outcome(&Ok::<(), _>(())), SubActionOutcome::Success);
+        }
 
-    #[test]
-    fn http_refusal_carries_the_status_as_an_integer_argument() {
-        let text = failed(&PlatformError::Http {
-            status: 429,
-            body: String::new(),
-        });
-
-        assert_eq!(message(&text).arg("status"), Some(&MessageArg::Int(429)));
-    }
-
-    #[test]
-    fn rate_limit_carries_the_retry_delay_and_no_detail() {
-        let text = failed(&PlatformError::RateLimited {
-            retry_after: Duration::from_secs(42),
-        });
-
-        assert_eq!(message(&text).arg("seconds"), Some(&MessageArg::Int(42)));
-        assert!(message(&text).detail().is_none());
-    }
-
-    #[test]
-    fn reauth_text_does_not_leak_the_platform_error_display() {
-        let text = failed(&PlatformError::ReauthRequired {
-            platform: UPSTREAM.into(),
-        });
-
-        let message = message(&text);
-        assert!(message.detail().is_none());
-        assert_eq!(message.args().count(), 0);
-    }
-
-    #[test]
-    fn outcome_is_success_for_ok_and_a_coded_failure_for_err() {
-        assert_eq!(outcome(&Ok::<(), _>(())), SubActionOutcome::Success);
-        assert!(matches!(
-            outcome(&Err::<(), _>(PlatformError::RateLimitExhausted)),
-            SubActionOutcome::Failed(reason)
-                if reason.code_or_text() == "kick.rate_budget_exhausted"
-        ));
-    }
-
-    #[test]
-    fn token_and_broadcaster_failures_use_their_own_codes_with_the_cause_as_detail() {
-        let cause = PlatformError::Network {
-            reason: UPSTREAM.into(),
-        };
-
-        let token = token_failed(&cause);
-        let broadcaster = broadcaster_failed(&cause);
-
-        assert_eq!(token.code_or_text(), "kick.token_unavailable");
-        assert_eq!(broadcaster.code_or_text(), "kick.broadcaster_unavailable");
-        for text in [&token, &broadcaster] {
-            assert!(
-                message(text)
-                    .detail()
-                    .is_some_and(|d| d.as_str().contains(UPSTREAM))
-            );
-            assert_eq!(message(text).args().count(), 0);
+        #[test]
+        fn is_coded_failure_for_err() {
+            assert!(matches!(
+                outcome(&Err::<(), _>(PlatformError::RateLimitExhausted)),
+                SubActionOutcome::Failed(reason)
+                    if reason.code_or_text() == "kick.rate_budget_exhausted"
+            ));
         }
     }
 
-    #[test]
-    fn reauth_during_token_or_broadcaster_lookup_asks_for_sign_in_again() {
-        let reauth = || PlatformError::ReauthRequired {
-            platform: "kick".into(),
-        };
+    mod lookup_failure {
+        use super::*;
 
-        assert_eq!(
-            token_failed(&reauth()).code_or_text(),
-            "kick.reauth_required"
-        );
-        assert_eq!(
-            broadcaster_failed(&reauth()).code_or_text(),
-            "kick.reauth_required"
-        );
+        type Lookup = fn(&PlatformError) -> UserText;
+
+        #[rstest]
+        #[case::token(token_failed as Lookup, "kick.token_unavailable")]
+        #[case::broadcaster(broadcaster_failed as Lookup, "kick.broadcaster_unavailable")]
+        fn uses_own_code(#[case] lookup: Lookup, #[case] code: &str) {
+            assert_eq!(lookup(&upstream_network()).code_or_text(), code);
+        }
+
+        #[rstest]
+        #[case::token(token_failed as Lookup)]
+        #[case::broadcaster(broadcaster_failed as Lookup)]
+        fn carries_cause_only_as_detail(#[case] lookup: Lookup) {
+            let text = lookup(&upstream_network());
+
+            assert_eq!(
+                (
+                    message(&text)
+                        .detail()
+                        .is_some_and(|d| d.as_str().contains(UPSTREAM)),
+                    message(&text).args().count()
+                ),
+                (true, 0)
+            );
+        }
+
+        #[rstest]
+        #[case::token(token_failed as Lookup)]
+        #[case::broadcaster(broadcaster_failed as Lookup)]
+        fn asks_for_sign_in_on_reauth(#[case] lookup: Lookup) {
+            let reauth = PlatformError::ReauthRequired {
+                platform: "kick".into(),
+            };
+
+            assert_eq!(lookup(&reauth).code_or_text(), "kick.reauth_required");
+        }
     }
 }

@@ -146,7 +146,7 @@ mod tests {
         Event::new(EventSource::Kick, "kick.chat.message.sent", payload)
     }
 
-    fn a_message_from_a_named_viewer() -> Event {
+    fn message_from_named_viewer() -> Event {
         chat_event(json!({
             "message_id": "msg-1",
             "content": "hello stream",
@@ -160,121 +160,9 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn a_kick_chat_message_publishes_no_emote_codes() {
-        let event = Event::new(
-            EventSource::Kick,
-            "kick.chat.message.sent",
-            serde_json::json!({
-                "message_text": "LUL",
-                "content": "LUL",
-                forge_types::ChatPayload::KEY: {
-                    "platform_msg_id": "m-1",
-                    "author": "viewer",
-                    "author_color": null,
-                    "segments": [{ "type": "emote", "id": "1", "name": "LUL" }],
-                    "badges": [],
-                    "is_event": false,
-                    "event_detail": null,
-                },
-            }),
-        );
-
-        let stack = ChatDescriptor.build_arg_stack(&event);
-
-        assert_eq!(stack.get("message_emotes"), None);
-    }
-
-    #[test]
-    fn the_login_and_the_display_name_never_swap_slots() {
-        let stack = ChatDescriptor.build_arg_stack(&a_message_from_a_named_viewer());
-        for (name, value) in [
-            ("user_id", "42"),
-            ("user_login", "viewer_slug"),
-            ("user_name", "Viewer Display"),
-            ("user_platform", "kick"),
-            ("message_text", "hello stream"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
-        }
-    }
-
-    #[test]
-    fn a_sender_the_wire_gives_no_display_name_is_shown_under_the_login_in_every_name_slot() {
-        let stack = ChatDescriptor.build_arg_stack(&chat_event(json!({
-            "content": "hi",
-            "sender": { "id": 42, "username": "viewer_slug", "display_name": "" }
-        })));
-        for name in ["user_name", "user_login", "display_name"] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String("viewer_slug".to_owned())),
-                "'{name}'"
-            );
-        }
-    }
-
-    #[test]
-    fn the_message_envelope_fields_are_read_straight_from_the_payload() {
-        for (reply_wire, expected_reply) in [
-            (json!("parent-99"), "parent-99"),
-            (json!(null), ""),
-            (json!(7), ""),
-        ] {
-            let stack = ChatDescriptor.build_arg_stack(&chat_event(json!({
-                "message_id": "msg-1",
-                "content": "hello stream",
-                "reply_to_message_id": reply_wire.clone(),
-                "sender": { "id": 42, "color": "#00FF00" }
-            })));
-            assert_eq!(
-                stack.get("reply_to_id"),
-                Some(&Variant::String(expected_reply.to_owned())),
-                "reply wire {reply_wire}"
-            );
-            for name in ["message_id", "chat.message_id"] {
-                assert_eq!(
-                    stack.get(name),
-                    Some(&Variant::String("msg-1".to_owned())),
-                    "'{name}'"
-                );
-            }
-            assert_eq!(
-                stack.get("color"),
-                Some(&Variant::String("#00FF00".to_owned()))
-            );
-        }
-    }
-
-    #[test]
-    fn the_first_time_chatter_filter_admits_only_a_viewers_first_message() {
-        let filtered = TriggerConfig::from([(FIRST_CHATTERS_ONLY.to_owned(), Variant::Bool(true))]);
-        for (config, first_message, admitted) in [
-            (ChatDescriptor.default_config(), false, true),
-            (filtered.clone(), true, true),
-            (filtered, false, false),
-        ] {
-            let mut event = a_message_from_a_named_viewer();
-            ChatViewer {
-                first_message,
-                ..ChatViewer::new("42", "viewer")
-            }
-            .attach(&mut event.payload);
-            assert_eq!(
-                ChatDescriptor.matches_trigger(&config, &event),
-                admitted,
-                "config {config:?} first {first_message}"
-            );
-        }
-    }
-
     const STREAMER_USER_ID: u64 = 7;
 
-    fn a_received_pusher_line(identity: serde_json::Value) -> Event {
+    fn received_pusher_line(identity: serde_json::Value) -> Event {
         crate::pusher::chat::build_event(
             "App\\Events\\ChatMessageEvent",
             json!({
@@ -294,39 +182,164 @@ mod tests {
         .expect("a chat frame builds an event")
     }
 
-    #[test]
-    fn a_received_line_publishes_the_identity_color_as_both_the_name_color_and_the_legacy_color() {
-        let event = a_received_pusher_line(json!({ "color": "#75FD46", "badges": [] }));
+    mod arg_stack {
+        use super::*;
 
-        let stack = ChatDescriptor.build_arg_stack(&event);
+        use rstest::rstest;
 
-        assert_eq!(
-            (stack.get("user_color"), stack.get("color")),
-            (
-                Some(&Variant::String("#75FD46".to_owned())),
-                Some(&Variant::String("#75FD46".to_owned()))
-            )
-        );
+        #[test]
+        fn omits_message_emotes() {
+            let event = Event::new(
+                EventSource::Kick,
+                "kick.chat.message.sent",
+                serde_json::json!({
+                    "message_text": "LUL",
+                    "content": "LUL",
+                    forge_types::ChatPayload::KEY: {
+                        "platform_msg_id": "m-1",
+                        "author": "viewer",
+                        "author_color": null,
+                        "segments": [{ "type": "emote", "id": "1", "name": "LUL" }],
+                        "badges": [],
+                        "is_event": false,
+                        "event_detail": null,
+                    },
+                }),
+            );
+
+            let stack = ChatDescriptor.build_arg_stack(&event);
+
+            assert_eq!(stack.get("message_emotes"), None);
+        }
+
+        #[rstest]
+        #[case::user_id("user_id", "42")]
+        #[case::user_login("user_login", "viewer_slug")]
+        #[case::user_name("user_name", "Viewer Display")]
+        #[case::user_platform("user_platform", "kick")]
+        #[case::message_text("message_text", "hello stream")]
+        fn keeps_login_apart_from_display_name(#[case] name: &str, #[case] value: &str) {
+            let stack = ChatDescriptor.build_arg_stack(&message_from_named_viewer());
+            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+        }
+
+        #[rstest]
+        #[case::user_name("user_name")]
+        #[case::user_login("user_login")]
+        #[case::display_name("display_name")]
+        fn name_slot_falls_back_to_login_without_display_name(#[case] name: &str) {
+            let stack = ChatDescriptor.build_arg_stack(&chat_event(json!({
+                "content": "hi",
+                "sender": { "id": 42, "username": "viewer_slug", "display_name": "" }
+            })));
+            assert_eq!(
+                stack.get(name),
+                Some(&Variant::String("viewer_slug".to_owned()))
+            );
+        }
+
+        #[rstest]
+        #[case::string(json!("parent-99"), "parent-99")]
+        #[case::null(json!(null), "")]
+        #[case::number(json!(7), "")]
+        fn reply_to_id_reads_only_string(
+            #[case] reply_wire: serde_json::Value,
+            #[case] expected_reply: &str,
+        ) {
+            let stack = ChatDescriptor.build_arg_stack(&chat_event(json!({
+                "content": "hello stream",
+                "reply_to_message_id": reply_wire,
+            })));
+            assert_eq!(
+                stack.get("reply_to_id"),
+                Some(&Variant::String(expected_reply.to_owned()))
+            );
+        }
+
+        #[rstest]
+        #[case::message_id("message_id", "msg-1")]
+        #[case::chat_message_id("chat.message_id", "msg-1")]
+        #[case::color("color", "#00FF00")]
+        fn reads_envelope_field_from_payload(#[case] name: &str, #[case] value: &str) {
+            let stack = ChatDescriptor.build_arg_stack(&chat_event(json!({
+                "message_id": "msg-1",
+                "content": "hello stream",
+                "sender": { "id": 42, "color": "#00FF00" }
+            })));
+            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+        }
+
+        #[test]
+        fn publishes_identity_color_under_both_names() {
+            let event = received_pusher_line(json!({ "color": "#75FD46", "badges": [] }));
+
+            let stack = ChatDescriptor.build_arg_stack(&event);
+
+            assert_eq!(
+                (stack.get("user_color"), stack.get("color")),
+                (
+                    Some(&Variant::String("#75FD46".to_owned())),
+                    Some(&Variant::String("#75FD46".to_owned()))
+                )
+            );
+        }
+
+        fn badged_line() -> Event {
+            received_pusher_line(json!({
+                "color": "#75FD46",
+                "badges": [
+                    { "type": "moderator", "text": "Moderator" },
+                    { "type": "subscriber", "text": "Subscriber", "count": 4 },
+                ]
+            }))
+        }
+
+        #[test]
+        fn publishes_sender_badges() {
+            let stack = ChatDescriptor.build_arg_stack(&badged_line());
+
+            assert_eq!(
+                stack.get("user_badges"),
+                Some(&Variant::String("MOD SUB".to_owned()))
+            );
+        }
+
+        #[test]
+        fn publishes_empty_avatar() {
+            let stack = ChatDescriptor.build_arg_stack(&badged_line());
+
+            assert_eq!(
+                stack.get("user_avatar"),
+                Some(&Variant::String(String::new()))
+            );
+        }
     }
 
-    #[test]
-    fn a_received_line_publishes_the_senders_badges_and_an_empty_avatar() {
-        let event = a_received_pusher_line(json!({
-            "color": "#75FD46",
-            "badges": [
-                { "type": "moderator", "text": "Moderator" },
-                { "type": "subscriber", "text": "Subscriber", "count": 4 },
-            ]
-        }));
+    mod first_chatters_filter {
+        use super::*;
 
-        let stack = ChatDescriptor.build_arg_stack(&event);
+        use rstest::rstest;
 
-        assert_eq!(
-            (stack.get("user_badges"), stack.get("user_avatar")),
-            (
-                Some(&Variant::String("MOD SUB".to_owned())),
-                Some(&Variant::String(String::new()))
-            )
-        );
+        fn filtered() -> TriggerConfig {
+            TriggerConfig::from([(FIRST_CHATTERS_ONLY.to_owned(), Variant::Bool(true))])
+        }
+
+        #[rstest]
+        #[case::unfiltered_repeat(ChatDescriptor.default_config(), false, true)]
+        #[case::filtered_first(filtered(), true, true)]
+        #[case::filtered_repeat(filtered(), false, false)]
+        fn admits_only_first_message_when_filtered(
+            #[case] config: TriggerConfig,
+            #[case] first_message: bool,
+            #[case] admitted: bool,
+        ) {
+            let mut event = message_from_named_viewer();
+            ChatViewer {
+                first_message,
+                ..ChatViewer::new("42", "viewer")
+            }
+            .attach(&mut event.payload);
+            assert_eq!(ChatDescriptor.matches_trigger(&config, &event), admitted);
+        }
     }
 }

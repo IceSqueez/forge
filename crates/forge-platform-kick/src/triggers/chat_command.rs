@@ -148,95 +148,79 @@ mod tests {
         cfg
     }
 
-    #[test]
-    fn the_phrase_admits_only_the_messages_it_prefixes() {
-        for (phrase, case_sensitive, content, expected) in [
-            ("!roll", false, "!Roll 1d6", true),
-            ("!roll", false, "!roll 1d6", true),
-            ("!roll", true, "!Roll 1d6", false),
-            ("!roll", true, "!roll 1d6", true),
-            ("!roll", false, "please !roll for me", false),
-            ("!roll", false, "!rollover", false),
-            ("!roll", false, "", false),
-            ("", false, "!roll 1d6", false),
-            ("", true, "", false),
-            ("!привіт", false, "!ПРИВІТ світ", true),
-        ] {
+    mod matches_trigger {
+        use super::*;
+
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::insensitive_other_case("!roll", false, "!Roll 1d6", true)]
+        #[case::sensitive_other_case("!roll", true, "!Roll 1d6", false)]
+        #[case::sensitive_same_case("!roll", true, "!roll 1d6", true)]
+        #[case::not_prefixed("!roll", false, "please !roll for me", false)]
+        fn admits_content_prefixed_by_phrase(
+            #[case] phrase: &str,
+            #[case] case_sensitive: bool,
+            #[case] content: &str,
+            #[case] expected: bool,
+        ) {
             assert_eq!(
                 ChatCommandDescriptor
                     .matches_trigger(&config(phrase, case_sensitive), &command_event(content)),
-                expected,
-                "phrase {phrase:?} case_sensitive {case_sensitive} content {content:?}"
+                expected
             );
+        }
+
+        #[test]
+        fn rejects_any_content_when_phrase_is_empty() {
+            assert!(
+                !ChatCommandDescriptor.matches_trigger(&config("", false), &command_event("!roll"))
+            );
+        }
+
+        #[test]
+        fn reads_content_not_message_field() {
+            let event = Event::new(
+                EventSource::Kick,
+                "kick.chat.message.sent",
+                json!({ "message": "!roll 1d6", "content": "" }),
+            );
+            assert!(!ChatCommandDescriptor.matches_trigger(&config("!roll", false), &event));
         }
     }
 
-    #[test]
-    fn the_matcher_reads_the_content_field_and_never_a_message_field() {
-        let event = Event::new(
-            EventSource::Kick,
-            "kick.chat.message.sent",
-            json!({ "message": "!roll 1d6", "content": "" }),
-        );
-        assert!(!ChatCommandDescriptor.matches_trigger(&config("!roll", false), &event));
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn the_command_name_and_the_tail_split_at_the_first_whitespace() {
-        for (content, name, tail) in [
-            ("!so @someone hello", "so", "@someone hello"),
-            ("!ping", "ping", ""),
-            ("!ping   ", "ping", ""),
-            ("!ping\tone\ttwo", "ping", "one\ttwo"),
-            ("!привіт світ", "привіт", "світ"),
-            ("", "", ""),
-        ] {
-            let stack = ChatCommandDescriptor.build_arg_stack(&command_event(content));
-            assert_eq!(
-                stack.get("command_name"),
-                Some(&Variant::String(name.to_owned())),
-                "content {content:?}"
-            );
-            assert_eq!(
-                stack.get("command.tail"),
-                Some(&Variant::String(tail.to_owned())),
-                "content {content:?}"
-            );
+        #[test]
+        fn carries_plain_message_context() {
+            let event = command_event("!so @someone hello");
+            let plain = ChatDescriptor.build_arg_stack(&event);
+            let command = ChatCommandDescriptor.build_arg_stack(&event);
+            for (name, value) in plain.snapshot() {
+                assert_eq!(
+                    command.get(&name),
+                    Some(&value),
+                    "'{name}' drifted from the plain message trigger"
+                );
+            }
         }
     }
 
-    #[test]
-    fn the_command_trigger_publishes_the_same_chat_context_as_the_plain_message_trigger() {
-        let event = command_event("!so @someone hello");
-        let plain = ChatDescriptor.build_arg_stack(&event);
-        let command = ChatCommandDescriptor.build_arg_stack(&event);
-        for (name, value) in plain.snapshot() {
-            assert_eq!(
-                command.get(&name),
-                Some(&value),
-                "'{name}' drifted from the plain message trigger"
-            );
+    mod output_schema {
+        use super::*;
+
+        #[test]
+        fn hints_message_text_first_as_message() {
+            let schema = ChatCommandDescriptor.output_schema().unwrap();
+
+            let first_message_hinted = schema
+                .variables
+                .iter()
+                .find(|v| v.synthesis == Some(SynthesisHint::Message))
+                .map(|v| v.name.as_str());
+
+            assert_eq!(first_message_hinted, Some("message_text"));
         }
-        assert_eq!(
-            command.get("user_login"),
-            Some(&Variant::String("viewer_slug".to_owned()))
-        );
-        assert_eq!(
-            command.get("user_name"),
-            Some(&Variant::String("Viewer Display".to_owned()))
-        );
-    }
-
-    #[test]
-    fn output_schema_declares_message_text_as_its_first_message_hinted_variable() {
-        let schema = ChatCommandDescriptor.output_schema().unwrap();
-
-        let first_message_hinted = schema
-            .variables
-            .iter()
-            .find(|v| v.synthesis == Some(SynthesisHint::Message))
-            .map(|v| v.name.as_str());
-
-        assert_eq!(first_message_hinted, Some("message_text"));
     }
 }

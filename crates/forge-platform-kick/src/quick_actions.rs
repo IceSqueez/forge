@@ -263,7 +263,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_title_and_category_fields_read_their_current_value_and_tags_do_not() {
+    fn current_value_keys_are_title_with_category_only() {
         let readable: Vec<String> = catalog()
             .iter()
             .flat_map(QuickAction::current_value_keys)

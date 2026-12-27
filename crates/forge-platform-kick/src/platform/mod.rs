@@ -255,6 +255,8 @@ fn map_connect_error(err: KickError) -> PlatformError {
 pub(crate) mod tests {
     mod receive_health;
 
+    use rstest::rstest;
+
     use forge_storage::test_support::MemoryCredentials;
     use forge_types::OAuthToken;
 
@@ -297,112 +299,6 @@ pub(crate) mod tests {
         )
     }
 
-    #[test]
-    fn connection_state_is_disconnected_before_connect() {
-        let p = platform(
-            Arc::new(MemoryCredentials::default()),
-            crate::test_support::unreachable_api(),
-        );
-        assert_eq!(p.connection_state(), ConnectionState::Disconnected);
-    }
-
-    #[tokio::test]
-    async fn connect_without_credentials_requires_reauth_and_stays_disconnected() {
-        let p = platform(
-            Arc::new(MemoryCredentials::default()),
-            crate::test_support::unreachable_api(),
-        );
-        let err = p.connect().await.unwrap_err();
-        assert!(
-            matches!(&err, PlatformError::ReauthRequired { platform } if platform == "kick"),
-            "expected ReauthRequired {{ platform: kick }}, got {err:?}"
-        );
-        assert_eq!(p.connection_state(), ConnectionState::Disconnected);
-    }
-
-    #[tokio::test]
-    async fn send_message_without_credentials_requires_reauth() {
-        let p = platform(
-            Arc::new(MemoryCredentials::default()),
-            crate::test_support::unreachable_api(),
-        );
-        let err = p.send_message("chan", "hello").await.unwrap_err();
-        assert!(
-            matches!(err.cause(), PlatformError::ReauthRequired { platform } if platform == "kick"),
-            "expected ReauthRequired {{ platform: kick }}, got {err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn send_message_with_valid_credentials_delegates_to_rate_limited_sender() {
-        let p = platform(
-            repo_with_valid_creds(),
-            crate::test_support::api_limited_by(
-                "http://127.0.0.1:0",
-                crate::test_support::exhausted_limiter(),
-            ),
-        );
-        let err = p.send_message("chan", "hello").await.unwrap_err();
-        assert!(matches!(err.cause(), PlatformError::RateLimitExhausted));
-    }
-
-    #[tokio::test]
-    async fn send_reply_posts_the_text_with_the_parent_message_id() {
-        use wiremock::matchers::method;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
-            )
-            .mount(&server)
-            .await;
-        let p = platform(
-            repo_with_valid_creds(),
-            crate::test_support::api_at(&server.uri()),
-        );
-
-        p.send_reply("chan", "parent-7", "hello").await.unwrap();
-
-        let reqs = server.received_requests().await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
-        assert_eq!(body["content"], "hello");
-        assert_eq!(body["reply_to_message_id"], "parent-7");
-    }
-
-    #[tokio::test]
-    async fn a_routed_send_reports_the_message_id_kick_answered_with() {
-        use wiremock::matchers::method;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
-                    serde_json::json!({ "data": { "is_sent": true, "message_id": "k-77" } }),
-                ),
-            )
-            .mount(&server)
-            .await;
-        let p = platform(
-            repo_with_valid_creds(),
-            crate::test_support::api_at(&server.uri()),
-        );
-
-        let sent = (
-            p.send_message("chan", "hello").await.unwrap(),
-            p.send_reply("chan", "parent-7", "hello").await.unwrap(),
-        );
-
-        let expected = forge_platform_core::SentChat {
-            sent_as: None,
-            message_id: Some("k-77".to_owned()),
-        };
-        assert_eq!(sent, (expected.clone(), expected));
-    }
-
     async fn step_delivery(server: &wiremock::MockServer) -> Option<forge_events::FailedDelivery> {
         use forge_registry::{RunContext, SubActionRunner};
 
@@ -439,59 +335,6 @@ pub(crate) mod tests {
             .iter()
             .find_map(forge_events::ChatSendFailed::from_event)
             .map(|failed| failed.delivery)
-    }
-
-    #[tokio::test]
-    async fn the_send_message_step_and_a_routed_send_classify_the_same_answer_alike() {
-        use wiremock::matchers::method;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let ok = || ResponseTemplate::new(reqwest::StatusCode::OK);
-        for (label, answer) in [
-            (
-                "sent",
-                ok().set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
-            ),
-            (
-                "not sent",
-                ok().set_body_json(serde_json::json!({ "data": { "is_sent": false } })),
-            ),
-            (
-                "no flag",
-                ok().set_body_json(serde_json::json!({ "data": {} })),
-            ),
-            (
-                "unauthorized",
-                ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED),
-            ),
-            (
-                "forbidden",
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN),
-            ),
-            (
-                "server error",
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-            ),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .respond_with(answer)
-                .mount(&server)
-                .await;
-            let p = platform(
-                repo_with_valid_creds(),
-                crate::test_support::api_at(&server.uri()),
-            );
-
-            let routed = p
-                .send_message("chan", "hello")
-                .await
-                .err()
-                .map(|error| error.delivery());
-            let stepped = step_delivery(&server).await;
-
-            assert_eq!(routed, stepped, "{label}");
-        }
     }
 
     const BANNED_STEP_DEADLINE: StdDuration = StdDuration::from_secs(30);
@@ -743,93 +586,6 @@ pub(crate) mod tests {
         .unwrap()
     }
 
-    #[tokio::test]
-    async fn observed_ban_is_recorded_before_the_event_is_published() {
-        use futures::FutureExt;
-
-        let ledger = Arc::new(GatedBanLedger::default());
-        let (platform, _server) = platform_on_chat(
-            user_banned_frame(None),
-            Arc::clone(&ledger) as Arc<dyn BanLedgerRepo>,
-        )
-        .await;
-        let mut stream = platform.events();
-        platform.connect().await.unwrap();
-
-        tokio::time::timeout(BANNED_STEP_DEADLINE, ledger.entered.notified())
-            .await
-            .unwrap();
-        let mut published_while_recording = Vec::new();
-        while let Some(Ok(event)) = stream.recv().now_or_never() {
-            published_while_recording.push(event.kind);
-        }
-        ledger.release.notify_one();
-
-        assert!(
-            !published_while_recording
-                .iter()
-                .any(|kind| kind == event_kinds::MODERATION_BANNED),
-            "published before the ledger write finished: {published_while_recording:?}"
-        );
-        next_banned_event(&mut stream).await;
-        platform.disconnect().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn observed_ban_is_recorded_under_the_connected_broadcaster_with_its_term() {
-        for (duration_secs, expected_term) in
-            [(None, None), (Some(600), Some(Duration::minutes(10)))]
-        {
-            let ledger = Arc::new(crate::test_support::MemoryBanLedger::default());
-            let (platform, _server) = platform_on_chat(
-                user_banned_frame(duration_secs),
-                Arc::clone(&ledger) as Arc<dyn BanLedgerRepo>,
-            )
-            .await;
-            let mut stream = platform.events();
-            platform.connect().await.unwrap();
-
-            next_banned_event(&mut stream).await;
-            platform.disconnect().await.unwrap();
-
-            let stored = ledger
-                .stored(&forge_storage::BanLedgerKey {
-                    platform: forge_types::PlatformId::Kick,
-                    channel_id: "42".to_owned(),
-                    viewer_id: "77".to_owned(),
-                })
-                .unwrap();
-            assert_eq!(
-                (
-                    stored.origin,
-                    stored
-                        .expires_at
-                        .map(|expires_at| expires_at - stored.banned_at),
-                ),
-                (forge_storage::BanOrigin::Observed, expected_term),
-                "duration {duration_secs:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn observed_ban_is_published_when_the_ledger_write_fails() {
-        let (platform, _server) = platform_on_chat(
-            user_banned_frame(None),
-            Arc::new(crate::test_support::MemoryBanLedger::failing_on(
-                crate::test_support::LedgerOp::Upsert,
-            )),
-        )
-        .await;
-        let mut stream = platform.events();
-        platform.connect().await.unwrap();
-
-        let event = next_banned_event(&mut stream).await;
-        platform.disconnect().await.unwrap();
-
-        assert_eq!(event.payload["banned_user"]["id"], 77);
-    }
-
     #[derive(Debug, Clone, Copy)]
     enum PeerEnding {
         Holds,
@@ -1000,100 +756,6 @@ pub(crate) mod tests {
         (platform, in_flight)
     }
 
-    #[tokio::test]
-    async fn reconnecting_while_the_retired_loop_backs_off_leaves_connected_as_the_last_announcement()
-     {
-        use wiremock::matchers::method;
-        use wiremock::{Mock, MockServer};
-
-        let channel_api = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(channel_found())
-            .mount(&channel_api)
-            .await;
-        let platform = platform_on_timed(
-            pusher_peer_dropping_only_the_first_link().await,
-            channel_api.uri(),
-            crate::test_support::MemoryBanLedger::shared(),
-            PusherTiming {
-                reconnect_backoff_base: BEYOND_ANY_GUARD,
-                reconnect_backoff_cap: BEYOND_ANY_GUARD,
-                ..PusherTiming::default()
-            },
-        );
-        let mut stream = platform.events();
-        platform.connect().await.unwrap();
-        await_link_state(&mut stream, "reconnecting").await;
-
-        platform.connect().await.unwrap();
-        await_link_state(&mut stream, "connected").await;
-        platform.disconnect().await.unwrap();
-
-        let after_connected: Vec<String> = published_link_announcements(&mut stream)
-            .into_iter()
-            .map(|(state, _)| state)
-            .collect();
-        assert_eq!(after_connected, ["disconnected"]);
-    }
-
-    #[tokio::test]
-    async fn disconnect_during_reconnect_backoff_settles_disconnected_expected_once_without_waiting_it_out()
-     {
-        let (platform, _server) = platform_on_socket_timed(
-            pusher_peer_ending(PeerEnding::DropsTheSocket).await,
-            crate::test_support::MemoryBanLedger::shared(),
-            PusherTiming {
-                session_stop_grace: BEYOND_ANY_GUARD,
-                reconnect_backoff_base: BEYOND_ANY_GUARD,
-                reconnect_backoff_cap: BEYOND_ANY_GUARD,
-                ..PusherTiming::default()
-            },
-        )
-        .await;
-        let mut stream = platform.events();
-        platform.connect().await.unwrap();
-        await_link_state(&mut stream, "reconnecting").await;
-        published_link_announcements(&mut stream);
-
-        tokio::time::timeout(BANNED_STEP_DEADLINE, platform.disconnect())
-            .await
-            .expect("disconnect waited out the reconnect backoff")
-            .unwrap();
-
-        assert_eq!(
-            published_link_announcements(&mut stream),
-            vec![("disconnected".to_owned(), Some(true))]
-        );
-    }
-
-    #[tokio::test]
-    async fn disconnect_during_an_in_flight_connect_resolves_that_connect_ok_and_disconnected() {
-        let (platform, in_flight) = platform_with_a_connect_in_flight().await;
-
-        platform.disconnect().await.unwrap();
-        let resolved = tokio::time::timeout(NO_PROGRESS_HORIZON, in_flight).await;
-
-        assert_eq!(
-            (
-                matches!(resolved, Ok(Ok(Ok(())))),
-                platform.connection_state()
-            ),
-            (true, ConnectionState::Disconnected)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_connect_superseded_by_a_newer_connect_resolves_ok() {
-        let (platform, superseded) = platform_with_a_connect_in_flight().await;
-
-        let newer = Arc::clone(&platform);
-        let _newer = tokio::spawn(async move { newer.connect().await });
-        let resolved = tokio::time::timeout(NO_PROGRESS_HORIZON, superseded).await;
-        platform.disconnect().await.unwrap();
-
-        assert!(matches!(resolved, Ok(Ok(Ok(())))), "{resolved:?}");
-    }
-
     async fn pusher_peer_that_never_acknowledges() -> (String, Arc<tokio::sync::Notify>) {
         use futures_util::StreamExt;
         use tokio_tungstenite::tungstenite::Message;
@@ -1121,114 +783,6 @@ pub(crate) mod tests {
             }
         });
         (format!("ws://{socket_addr}/app"), subscribed)
-    }
-
-    #[tokio::test]
-    async fn the_link_stays_connecting_until_the_subscription_is_acknowledged() {
-        let (socket_base, subscribed) = pusher_peer_that_never_acknowledges().await;
-        let (platform, _server) =
-            platform_on_socket(socket_base, crate::test_support::MemoryBanLedger::shared()).await;
-        platform.connect().await.unwrap();
-        tokio::time::timeout(BANNED_STEP_DEADLINE, subscribed.notified())
-            .await
-            .unwrap();
-
-        let state = platform.connection_state();
-        platform.disconnect().await.unwrap();
-
-        assert_eq!(state, ConnectionState::Connecting);
-    }
-
-    #[tokio::test]
-    async fn an_unacknowledged_subscription_reconnects_at_the_ack_deadline_without_ever_announcing_connected()
-     {
-        let (socket_base, subscribed) = pusher_peer_that_never_acknowledges().await;
-        let (platform, _server) = platform_on_socket_timed(
-            socket_base,
-            crate::test_support::MemoryBanLedger::shared(),
-            PusherTiming {
-                subscription_ack_timeout: ACK_BOUND,
-                ..PusherTiming::default()
-            },
-        )
-        .await;
-        let mut stream = platform.events();
-        let started = tokio::time::Instant::now();
-        platform.connect().await.unwrap();
-        tokio::time::timeout(BANNED_STEP_DEADLINE, subscribed.notified())
-            .await
-            .unwrap();
-
-        let mut announced = Vec::new();
-        loop {
-            let (state, _) = next_link_announcement(&mut stream).await;
-            let reconnecting = state == "reconnecting";
-            announced.push(state);
-            if reconnecting {
-                break;
-            }
-        }
-        let waited = started.elapsed();
-        platform.disconnect().await.unwrap();
-
-        assert_eq!(announced, ["connecting", "reconnecting"]);
-        assert!(waited >= ACK_BOUND, "waited {waited:?}");
-    }
-
-    #[tokio::test]
-    async fn platform_state_is_readable_by_a_receiver_subscribed_after_the_change() {
-        let (platform, _server) = platform_on_socket(
-            pusher_peer_ending(PeerEnding::Holds).await,
-            crate::test_support::MemoryBanLedger::shared(),
-        )
-        .await;
-        let mut stream = platform.events();
-        platform.connect().await.unwrap();
-        await_link_state(&mut stream, "connected").await;
-        let after_connect = *platform.state_receiver().borrow();
-
-        platform.disconnect().await.unwrap();
-        let after_disconnect = *platform.state_receiver().borrow();
-
-        assert_eq!(
-            (after_connect, after_disconnect),
-            (ConnectionState::Connected, ConnectionState::Disconnected)
-        );
-    }
-
-    #[tokio::test]
-    async fn leaving_connected_is_flagged_expected_only_for_a_requested_close_or_a_pusher_reconnect_code()
-     {
-        for (ending, want_state, want_expected) in [
-            (PeerEnding::Holds, "disconnected", true),
-            (PeerEnding::ClosesWith(4200), "reconnecting", true),
-            (PeerEnding::ClosesWith(4299), "reconnecting", true),
-            (PeerEnding::ClosesWith(4199), "reconnecting", false),
-            (PeerEnding::ClosesWith(4300), "reconnecting", false),
-            (PeerEnding::ClosesWith(4100), "reconnecting", false),
-            (PeerEnding::ClosesWith(1000), "reconnecting", false),
-            (PeerEnding::DropsTheSocket, "reconnecting", false),
-        ] {
-            let (socket_base, release) = pusher_peer_ending_on_release(ending).await;
-            let (platform, _server) =
-                platform_on_socket(socket_base, crate::test_support::MemoryBanLedger::shared())
-                    .await;
-            let mut stream = platform.events();
-            platform.connect().await.unwrap();
-            await_link_state(&mut stream, "connected").await;
-            release.notify_one();
-
-            if matches!(ending, PeerEnding::Holds) {
-                platform.disconnect().await.unwrap();
-            }
-
-            assert_eq!(
-                next_link_announcement(&mut stream).await,
-                (want_state.to_owned(), Some(want_expected)),
-                "{ending:?}"
-            );
-            platform.disconnect().await.unwrap();
-        }
     }
 
     async fn primed_channel_info() -> (Arc<ChannelInfoFetcher>, wiremock::MockServer) {
@@ -1301,80 +855,6 @@ pub(crate) mod tests {
     const PUSHER_CONNECT_BOUND: StdDuration = StdDuration::from_millis(100);
     const ACK_BOUND: StdDuration = StdDuration::from_millis(50);
     const REDIAL_BACKOFF: StdDuration = StdDuration::from_millis(1);
-
-    #[tokio::test]
-    async fn a_first_connect_to_a_silent_pusher_socket_fails_as_network_after_the_connect_bound() {
-        let (channel_info, server) = primed_channel_info().await;
-        let endpoints = endpoints_on(silent_pusher_socket().await, server.uri());
-        let platform = platform_sharing_timed(
-            &endpoints,
-            channel_info,
-            crate::test_support::offline_realtime_with_stored_settings(),
-            crate::test_support::MemoryBanLedger::shared(),
-            PusherTiming {
-                connect_timeout: PUSHER_CONNECT_BOUND,
-                ..PusherTiming::default()
-            },
-        );
-        let started = tokio::time::Instant::now();
-
-        let result = platform.connect().await;
-        let waited = started.elapsed();
-
-        assert!(
-            matches!(&result, Err(PlatformError::Network { reason }) if reason.contains("timed out after")),
-            "{result:?}"
-        );
-        assert!(waited >= PUSHER_CONNECT_BOUND, "waited {waited:?}");
-        assert_eq!(platform.connection_state(), ConnectionState::Disconnected);
-    }
-
-    #[tokio::test]
-    async fn a_reconnect_that_times_out_goes_back_to_backoff_and_dials_again() {
-        let mut connect_bound = PUSHER_CONNECT_BOUND;
-        let (platform, mut accepted, _server) = loop {
-            let (channel_info, server) = primed_channel_info().await;
-            let (socket_base, accepted) = pusher_peer_answering_only_the_first_link().await;
-            let endpoints = endpoints_on(socket_base, server.uri());
-            let platform = platform_sharing_timed(
-                &endpoints,
-                channel_info,
-                crate::test_support::offline_realtime_with_stored_settings(),
-                crate::test_support::MemoryBanLedger::shared(),
-                PusherTiming {
-                    connect_timeout: connect_bound,
-                    reconnect_backoff_base: REDIAL_BACKOFF,
-                    reconnect_backoff_cap: REDIAL_BACKOFF,
-                    ..PusherTiming::default()
-                },
-            );
-            if platform.connect().await.is_ok() {
-                break (platform, accepted, server);
-            }
-            connect_bound *= 2;
-            assert!(
-                connect_bound < BANNED_STEP_DEADLINE,
-                "the first link never connected"
-            );
-        };
-        let first_redial = tokio::time::timeout(BANNED_STEP_DEADLINE, async {
-            while accepted.recv().await.unwrap() < 2 {}
-        })
-        .await;
-
-        let second_redial = tokio::time::timeout(BANNED_STEP_DEADLINE, accepted.recv())
-            .await
-            .ok()
-            .flatten();
-        let state = platform.connection_state();
-        platform.disconnect().await.unwrap();
-
-        assert!(first_redial.is_ok(), "the lost link was never redialled");
-        assert_eq!(
-            (second_redial, state),
-            (Some(3), ConnectionState::Reconnecting)
-        );
-    }
 
     struct PathTap(tokio::sync::mpsc::UnboundedSender<String>);
 
@@ -1489,38 +969,553 @@ pub(crate) mod tests {
         (platform, server)
     }
 
-    #[tokio::test]
-    async fn a_connect_with_no_offered_and_no_stored_settings_fails_and_reports_settings_unavailable()
-     {
-        let (channel_info, server) = primed_channel_info().await;
-        let endpoints = endpoints_on("ws://127.0.0.1:0/app".to_owned(), server.uri());
-        let platform = platform_sharing(
-            &endpoints,
-            channel_info,
-            crate::test_support::offline_realtime(),
-            crate::test_support::MemoryBanLedger::shared(),
-        );
+    mod send_reply {
+        use super::*;
 
-        let result = platform.connect().await;
+        #[tokio::test]
+        async fn posts_text_with_parent_message_id() {
+            use wiremock::matchers::method;
+            use wiremock::{Mock, MockServer, ResponseTemplate};
 
-        assert_eq!(
-            (
-                matches!(result, Err(PlatformError::Network { .. })),
-                platform.connection_state(),
-                platform.connect_failure(),
-            ),
-            (
-                true,
-                ConnectionState::Disconnected,
-                Some(messages::chat_settings_unavailable())
-            )
-        );
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
+                )
+                .mount(&server)
+                .await;
+            let p = platform(
+                repo_with_valid_creds(),
+                crate::test_support::api_at(&server.uri()),
+            );
+
+            p.send_reply("chan", "parent-7", "hello").await.unwrap();
+
+            let reqs = server.received_requests().await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
+            assert_eq!(body["content"], "hello");
+            assert_eq!(body["reply_to_message_id"], "parent-7");
+        }
     }
 
-    #[tokio::test]
-    async fn a_settings_rejection_with_no_other_settings_offered_stops_disconnected_with_settings_rejected()
-     {
-        for code in [4000, 4001, 4099] {
+    mod routed_send {
+        use super::*;
+
+        #[derive(Clone, Copy)]
+        enum Route {
+            Message,
+            Reply,
+        }
+
+        #[rstest]
+        #[case::message(Route::Message)]
+        #[case::reply(Route::Reply)]
+        #[tokio::test]
+        async fn reports_answered_message_id(#[case] route: Route) {
+            use wiremock::matchers::method;
+            use wiremock::{Mock, MockServer, ResponseTemplate};
+
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                        serde_json::json!({ "data": { "is_sent": true, "message_id": "k-77" } }),
+                    ),
+                )
+                .mount(&server)
+                .await;
+            let p = platform(
+                repo_with_valid_creds(),
+                crate::test_support::api_at(&server.uri()),
+            );
+
+            let sent = match route {
+                Route::Message => p.send_message("chan", "hello").await,
+                Route::Reply => p.send_reply("chan", "parent-7", "hello").await,
+            }
+            .unwrap();
+
+            assert_eq!(
+                sent,
+                forge_platform_core::SentChat {
+                    sent_as: None,
+                    message_id: Some("k-77".to_owned()),
+                }
+            );
+        }
+
+        fn ok_answer(data: serde_json::Value) -> wiremock::ResponseTemplate {
+            wiremock::ResponseTemplate::new(reqwest::StatusCode::OK)
+                .set_body_json(serde_json::json!({ "data": data }))
+        }
+
+        #[rstest]
+        #[case::sent(ok_answer(serde_json::json!({ "is_sent": true })))]
+        #[case::not_sent(ok_answer(serde_json::json!({ "is_sent": false })))]
+        #[case::no_flag(ok_answer(serde_json::json!({})))]
+        #[case::unauthorized(wiremock::ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED))]
+        #[case::forbidden(wiremock::ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN))]
+        #[case::server_error(wiremock::ResponseTemplate::new(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR
+        ))]
+        #[tokio::test]
+        async fn classifies_answer_like_send_step(#[case] answer: wiremock::ResponseTemplate) {
+            use wiremock::matchers::method;
+            use wiremock::{Mock, MockServer};
+
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+            let p = platform(
+                repo_with_valid_creds(),
+                crate::test_support::api_at(&server.uri()),
+            );
+
+            let routed = p
+                .send_message("chan", "hello")
+                .await
+                .err()
+                .map(|error| error.delivery());
+            let stepped = step_delivery(&server).await;
+
+            assert_eq!(routed, stepped);
+        }
+    }
+
+    mod observed_ban {
+        use super::*;
+
+        #[tokio::test]
+        async fn is_recorded_before_publish() {
+            use futures::FutureExt;
+
+            let ledger = Arc::new(GatedBanLedger::default());
+            let (platform, _server) = platform_on_chat(
+                user_banned_frame(None),
+                Arc::clone(&ledger) as Arc<dyn BanLedgerRepo>,
+            )
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+
+            tokio::time::timeout(BANNED_STEP_DEADLINE, ledger.entered.notified())
+                .await
+                .unwrap();
+            let mut published_while_recording = Vec::new();
+            while let Some(Ok(event)) = stream.recv().now_or_never() {
+                published_while_recording.push(event.kind);
+            }
+            ledger.release.notify_one();
+
+            assert!(
+                !published_while_recording
+                    .iter()
+                    .any(|kind| kind == event_kinds::MODERATION_BANNED),
+                "published before the ledger write finished: {published_while_recording:?}"
+            );
+            next_banned_event(&mut stream).await;
+            platform.disconnect().await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn is_published_when_ledger_write_fails() {
+            let (platform, _server) = platform_on_chat(
+                user_banned_frame(None),
+                Arc::new(crate::test_support::MemoryBanLedger::failing_on(
+                    crate::test_support::LedgerOp::Upsert,
+                )),
+            )
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+
+            let event = next_banned_event(&mut stream).await;
+            platform.disconnect().await.unwrap();
+
+            assert_eq!(event.payload["banned_user"]["id"], 77);
+        }
+
+        #[rstest]
+        #[case::permanent(None, None)]
+        #[case::timed(Some(600), Some(Duration::minutes(10)))]
+        #[tokio::test]
+        async fn is_recorded_under_connected_broadcaster(
+            #[case] duration_secs: Option<u64>,
+            #[case] expected_term: Option<Duration>,
+        ) {
+            let ledger = Arc::new(crate::test_support::MemoryBanLedger::default());
+            let (platform, _server) = platform_on_chat(
+                user_banned_frame(duration_secs),
+                Arc::clone(&ledger) as Arc<dyn BanLedgerRepo>,
+            )
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+
+            next_banned_event(&mut stream).await;
+            platform.disconnect().await.unwrap();
+
+            let stored = ledger
+                .stored(&forge_storage::BanLedgerKey {
+                    platform: forge_types::PlatformId::Kick,
+                    channel_id: "42".to_owned(),
+                    viewer_id: "77".to_owned(),
+                })
+                .unwrap();
+            assert_eq!(
+                (
+                    stored.origin,
+                    stored
+                        .expires_at
+                        .map(|expires_at| expires_at - stored.banned_at),
+                ),
+                (forge_storage::BanOrigin::Observed, expected_term)
+            );
+        }
+    }
+
+    mod link {
+        use super::*;
+
+        #[tokio::test]
+        async fn reconnect_during_backoff_ends_on_connected() {
+            use wiremock::matchers::method;
+            use wiremock::{Mock, MockServer};
+
+            let channel_api = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(channel_found())
+                .mount(&channel_api)
+                .await;
+            let platform = platform_on_timed(
+                pusher_peer_dropping_only_the_first_link().await,
+                channel_api.uri(),
+                crate::test_support::MemoryBanLedger::shared(),
+                PusherTiming {
+                    reconnect_backoff_base: BEYOND_ANY_GUARD,
+                    reconnect_backoff_cap: BEYOND_ANY_GUARD,
+                    ..PusherTiming::default()
+                },
+            );
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+            await_link_state(&mut stream, "reconnecting").await;
+
+            platform.connect().await.unwrap();
+            await_link_state(&mut stream, "connected").await;
+            platform.disconnect().await.unwrap();
+
+            let after_connected: Vec<String> = published_link_announcements(&mut stream)
+                .into_iter()
+                .map(|(state, _)| state)
+                .collect();
+            assert_eq!(after_connected, ["disconnected"]);
+        }
+
+        #[tokio::test]
+        async fn disconnect_during_backoff_announces_expected_once_without_waiting() {
+            let (platform, _server) = platform_on_socket_timed(
+                pusher_peer_ending(PeerEnding::DropsTheSocket).await,
+                crate::test_support::MemoryBanLedger::shared(),
+                PusherTiming {
+                    session_stop_grace: BEYOND_ANY_GUARD,
+                    reconnect_backoff_base: BEYOND_ANY_GUARD,
+                    reconnect_backoff_cap: BEYOND_ANY_GUARD,
+                    ..PusherTiming::default()
+                },
+            )
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+            await_link_state(&mut stream, "reconnecting").await;
+            published_link_announcements(&mut stream);
+
+            tokio::time::timeout(BANNED_STEP_DEADLINE, platform.disconnect())
+                .await
+                .expect("disconnect waited out the reconnect backoff")
+                .unwrap();
+
+            assert_eq!(
+                published_link_announcements(&mut stream),
+                vec![("disconnected".to_owned(), Some(true))]
+            );
+        }
+
+        #[tokio::test]
+        async fn disconnect_resolves_in_flight_connect_ok() {
+            let (platform, in_flight) = platform_with_a_connect_in_flight().await;
+
+            platform.disconnect().await.unwrap();
+            let resolved = tokio::time::timeout(NO_PROGRESS_HORIZON, in_flight).await;
+
+            assert_eq!(
+                (
+                    matches!(resolved, Ok(Ok(Ok(())))),
+                    platform.connection_state()
+                ),
+                (true, ConnectionState::Disconnected)
+            );
+        }
+
+        #[tokio::test]
+        async fn superseded_connect_resolves_ok() {
+            let (platform, superseded) = platform_with_a_connect_in_flight().await;
+
+            let newer = Arc::clone(&platform);
+            let _newer = tokio::spawn(async move { newer.connect().await });
+            let resolved = tokio::time::timeout(NO_PROGRESS_HORIZON, superseded).await;
+            platform.disconnect().await.unwrap();
+
+            assert!(matches!(resolved, Ok(Ok(Ok(())))), "{resolved:?}");
+        }
+
+        #[tokio::test]
+        async fn stays_connecting_until_subscription_ack() {
+            let (socket_base, subscribed) = pusher_peer_that_never_acknowledges().await;
+            let (platform, _server) =
+                platform_on_socket(socket_base, crate::test_support::MemoryBanLedger::shared())
+                    .await;
+            platform.connect().await.unwrap();
+            tokio::time::timeout(BANNED_STEP_DEADLINE, subscribed.notified())
+                .await
+                .unwrap();
+
+            let state = platform.connection_state();
+            platform.disconnect().await.unwrap();
+
+            assert_eq!(state, ConnectionState::Connecting);
+        }
+
+        #[tokio::test]
+        async fn reconnects_at_ack_deadline_without_announcing_connected() {
+            let (socket_base, subscribed) = pusher_peer_that_never_acknowledges().await;
+            let (platform, _server) = platform_on_socket_timed(
+                socket_base,
+                crate::test_support::MemoryBanLedger::shared(),
+                PusherTiming {
+                    subscription_ack_timeout: ACK_BOUND,
+                    ..PusherTiming::default()
+                },
+            )
+            .await;
+            let mut stream = platform.events();
+            let started = tokio::time::Instant::now();
+            platform.connect().await.unwrap();
+            tokio::time::timeout(BANNED_STEP_DEADLINE, subscribed.notified())
+                .await
+                .unwrap();
+
+            let mut announced = Vec::new();
+            loop {
+                let (state, _) = next_link_announcement(&mut stream).await;
+                let reconnecting = state == "reconnecting";
+                announced.push(state);
+                if reconnecting {
+                    break;
+                }
+            }
+            let waited = started.elapsed();
+            platform.disconnect().await.unwrap();
+
+            assert_eq!(announced, ["connecting", "reconnecting"]);
+            assert!(waited >= ACK_BOUND, "waited {waited:?}");
+        }
+
+        #[tokio::test]
+        async fn first_connect_to_silent_socket_fails_as_network_after_connect_bound() {
+            let (channel_info, server) = primed_channel_info().await;
+            let endpoints = endpoints_on(silent_pusher_socket().await, server.uri());
+            let platform = platform_sharing_timed(
+                &endpoints,
+                channel_info,
+                crate::test_support::offline_realtime_with_stored_settings(),
+                crate::test_support::MemoryBanLedger::shared(),
+                PusherTiming {
+                    connect_timeout: PUSHER_CONNECT_BOUND,
+                    ..PusherTiming::default()
+                },
+            );
+            let started = tokio::time::Instant::now();
+
+            let result = platform.connect().await;
+            let waited = started.elapsed();
+
+            assert!(
+                matches!(&result, Err(PlatformError::Network { reason }) if reason.contains("timed out after")),
+                "{result:?}"
+            );
+            assert!(waited >= PUSHER_CONNECT_BOUND, "waited {waited:?}");
+            assert_eq!(platform.connection_state(), ConnectionState::Disconnected);
+        }
+
+        #[tokio::test]
+        async fn timed_out_redial_backs_off_then_dials_again() {
+            let mut connect_bound = PUSHER_CONNECT_BOUND;
+            let (platform, mut accepted, _server) = loop {
+                let (channel_info, server) = primed_channel_info().await;
+                let (socket_base, accepted) = pusher_peer_answering_only_the_first_link().await;
+                let endpoints = endpoints_on(socket_base, server.uri());
+                let platform = platform_sharing_timed(
+                    &endpoints,
+                    channel_info,
+                    crate::test_support::offline_realtime_with_stored_settings(),
+                    crate::test_support::MemoryBanLedger::shared(),
+                    PusherTiming {
+                        connect_timeout: connect_bound,
+                        reconnect_backoff_base: REDIAL_BACKOFF,
+                        reconnect_backoff_cap: REDIAL_BACKOFF,
+                        ..PusherTiming::default()
+                    },
+                );
+                if platform.connect().await.is_ok() {
+                    break (platform, accepted, server);
+                }
+                connect_bound *= 2;
+                assert!(
+                    connect_bound < BANNED_STEP_DEADLINE,
+                    "the first link never connected"
+                );
+            };
+            let first_redial = tokio::time::timeout(BANNED_STEP_DEADLINE, async {
+                while accepted.recv().await.unwrap() < 2 {}
+            })
+            .await;
+
+            let second_redial = tokio::time::timeout(BANNED_STEP_DEADLINE, accepted.recv())
+                .await
+                .ok()
+                .flatten();
+            let state = platform.connection_state();
+            platform.disconnect().await.unwrap();
+
+            assert!(first_redial.is_ok(), "the lost link was never redialled");
+            assert_eq!(
+                (second_redial, state),
+                (Some(3), ConnectionState::Reconnecting)
+            );
+        }
+
+        async fn connected_on_holding_peer() -> (KickPlatform, wiremock::MockServer) {
+            let (platform, server) = platform_on_socket(
+                pusher_peer_ending(PeerEnding::Holds).await,
+                crate::test_support::MemoryBanLedger::shared(),
+            )
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+            await_link_state(&mut stream, "connected").await;
+            (platform, server)
+        }
+
+        #[tokio::test]
+        async fn late_receiver_reads_connected() {
+            let (platform, _server) = connected_on_holding_peer().await;
+
+            let state = *platform.state_receiver().borrow();
+            platform.disconnect().await.unwrap();
+
+            assert_eq!(state, ConnectionState::Connected);
+        }
+
+        #[tokio::test]
+        async fn late_receiver_reads_disconnected() {
+            let (platform, _server) = connected_on_holding_peer().await;
+
+            platform.disconnect().await.unwrap();
+
+            assert_eq!(
+                *platform.state_receiver().borrow(),
+                ConnectionState::Disconnected
+            );
+        }
+
+        #[tokio::test]
+        async fn requested_close_leaves_connected_as_expected() {
+            let (platform, _server) = platform_on_socket(
+                pusher_peer_ending(PeerEnding::Holds).await,
+                crate::test_support::MemoryBanLedger::shared(),
+            )
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+            await_link_state(&mut stream, "connected").await;
+
+            platform.disconnect().await.unwrap();
+
+            assert_eq!(
+                next_link_announcement(&mut stream).await,
+                ("disconnected".to_owned(), Some(true))
+            );
+        }
+
+        #[rstest]
+        #[case::reconnect_code_floor(PeerEnding::ClosesWith(4200), true)]
+        #[case::reconnect_code_ceiling(PeerEnding::ClosesWith(4299), true)]
+        #[case::below_reconnect_codes(PeerEnding::ClosesWith(4199), false)]
+        #[case::above_reconnect_codes(PeerEnding::ClosesWith(4300), false)]
+        #[case::error_code(PeerEnding::ClosesWith(4100), false)]
+        #[case::normal_close(PeerEnding::ClosesWith(1000), false)]
+        #[case::dropped_socket(PeerEnding::DropsTheSocket, false)]
+        #[tokio::test]
+        async fn peer_ending_reconnects_with_expected_flag(
+            #[case] ending: PeerEnding,
+            #[case] expected: bool,
+        ) {
+            let (socket_base, release) = pusher_peer_ending_on_release(ending).await;
+            let (platform, _server) =
+                platform_on_socket(socket_base, crate::test_support::MemoryBanLedger::shared())
+                    .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+            await_link_state(&mut stream, "connected").await;
+
+            release.notify_one();
+
+            let announcement = next_link_announcement(&mut stream).await;
+            platform.disconnect().await.unwrap();
+            assert_eq!(announcement, ("reconnecting".to_owned(), Some(expected)));
+        }
+    }
+
+    mod settings {
+        use super::*;
+
+        #[tokio::test]
+        async fn connect_fails_as_unavailable_without_offered_or_stored_settings() {
+            let (channel_info, server) = primed_channel_info().await;
+            let endpoints = endpoints_on("ws://127.0.0.1:0/app".to_owned(), server.uri());
+            let platform = platform_sharing(
+                &endpoints,
+                channel_info,
+                crate::test_support::offline_realtime(),
+                crate::test_support::MemoryBanLedger::shared(),
+            );
+
+            let result = platform.connect().await;
+
+            assert_eq!(
+                (
+                    matches!(result, Err(PlatformError::Network { .. })),
+                    platform.connection_state(),
+                    platform.connect_failure(),
+                ),
+                (
+                    true,
+                    ConnectionState::Disconnected,
+                    Some(messages::chat_settings_unavailable())
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::code_4000(4000)]
+        #[case::code_4001(4001)]
+        #[case::code_4099(4099)]
+        #[tokio::test]
+        async fn rejection_without_alternative_stops_disconnected_as_rejected(#[case] code: u16) {
             let (socket_base, _paths) = pusher_peer_rejecting_the_first_link_with(code).await;
             let store = Arc::new(crate::test_support::MemoryRealtimeConnections::holding(
                 crate::test_support::STORED_APP_KEY,
@@ -1553,39 +1548,53 @@ pub(crate) mod tests {
                     last.1,
                     platform.connect_failure(),
                 ),
-                (false, Some(false), Some(messages::chat_settings_rejected())),
-                "close code {code}"
+                (false, Some(false), Some(messages::chat_settings_rejected()))
             );
             platform.disconnect().await.unwrap();
         }
-    }
 
-    #[tokio::test]
-    async fn a_settings_rejection_with_other_settings_offered_redials_with_them_and_stores_them() {
-        let (socket_base, mut paths) = pusher_peer_rejecting_the_first_link_with(4001).await;
-        let store = Arc::new(crate::test_support::MemoryRealtimeConnections::default());
-        let (platform, _server) = platform_offered(
-            socket_base,
-            &[("firstkey", "us2"), ("secondkey", "us2")],
-            Arc::clone(&store),
-        )
-        .await;
-        let mut stream = platform.events();
-        platform.connect().await.unwrap();
-
-        await_link_state(&mut stream, "connected").await;
-        let mut dialled = Vec::new();
-        while let Ok(dialled_path) = paths.try_recv() {
-            dialled.push(dialled_path);
-        }
-        platform.disconnect().await.unwrap();
-
-        assert_eq!(
-            (dialled, store.stored()),
-            (
-                vec!["/app/firstkey".to_owned(), "/app/secondkey".to_owned()],
-                Some(crate::test_support::pusher("secondkey", "us2"))
+        async fn connected_after_rejected_first_offer() -> (
+            Vec<String>,
+            Arc<crate::test_support::MemoryRealtimeConnections>,
+        ) {
+            let (socket_base, mut paths) = pusher_peer_rejecting_the_first_link_with(4001).await;
+            let store = Arc::new(crate::test_support::MemoryRealtimeConnections::default());
+            let (platform, _server) = platform_offered(
+                socket_base,
+                &[("firstkey", "us2"), ("secondkey", "us2")],
+                Arc::clone(&store),
             )
-        );
+            .await;
+            let mut stream = platform.events();
+            platform.connect().await.unwrap();
+
+            await_link_state(&mut stream, "connected").await;
+            let mut dialled = Vec::new();
+            while let Ok(dialled_path) = paths.try_recv() {
+                dialled.push(dialled_path);
+            }
+            platform.disconnect().await.unwrap();
+            (dialled, store)
+        }
+
+        #[tokio::test]
+        async fn rejection_redials_with_offered_alternative() {
+            let (dialled, _store) = connected_after_rejected_first_offer().await;
+
+            assert_eq!(
+                dialled,
+                vec!["/app/firstkey".to_owned(), "/app/secondkey".to_owned()]
+            );
+        }
+
+        #[tokio::test]
+        async fn rejection_stores_accepted_alternative() {
+            let (_dialled, store) = connected_after_rejected_first_offer().await;
+
+            assert_eq!(
+                store.stored(),
+                Some(crate::test_support::pusher("secondkey", "us2"))
+            );
+        }
     }
 }

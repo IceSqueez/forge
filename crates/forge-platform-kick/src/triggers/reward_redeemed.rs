@@ -126,7 +126,7 @@ mod tests {
         )
     }
 
-    fn a_redemption_with_a_note() -> Event {
+    fn redemption_with_note() -> Event {
         redemption_event(json!({
             "id": "rdm-1",
             "reward": { "id": "rwd-2", "title": "Hydrate" },
@@ -135,50 +135,56 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn the_redeemer_is_read_through_the_official_api_key_names() {
-        let stack = RewardRedeemedDescriptor.build_arg_stack(&a_redemption_with_a_note());
-        for (name, value) in [
-            ("user_id", "123"),
-            ("user_login", "v"),
-            ("redemption_id", "rdm-1"),
-            ("reward_id", "rwd-2"),
-            ("reward_title", "Hydrate"),
-        ] {
+    mod arg_stack {
+        use super::*;
+
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::user_id("user_id", "123")]
+        #[case::user_login("user_login", "v")]
+        #[case::redemption_id("redemption_id", "rdm-1")]
+        #[case::reward_id("reward_id", "rwd-2")]
+        #[case::reward_title("reward_title", "Hydrate")]
+        fn reads_official_api_key_names(#[case] name: &str, #[case] value: &str) {
+            let stack = RewardRedeemedDescriptor.build_arg_stack(&redemption_with_note());
+            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+        }
+
+        #[test]
+        fn publishes_user_input_as_message_text() {
+            let stack = RewardRedeemedDescriptor.build_arg_stack(&redemption_with_note());
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+                stack.get("message_text"),
+                Some(&Variant::String("drink up".to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn the_user_input_is_published_as_the_canonical_message_text() {
-        let stack = RewardRedeemedDescriptor.build_arg_stack(&a_redemption_with_a_note());
-        assert_eq!(
-            stack.get("message_text"),
-            Some(&Variant::String("drink up".to_owned()))
-        );
-    }
+        fn anonymous_redemption() -> Event {
+            redemption_event(json!({
+                "id": "rdm-9",
+                "reward": { "id": "rwd-9", "title": "Anonymous reward" },
+                "user_input": ""
+            }))
+        }
 
-    #[test]
-    fn a_redemption_the_wire_attributes_to_nobody_names_an_empty_redeemer() {
-        let stack = RewardRedeemedDescriptor.build_arg_stack(&redemption_event(json!({
-            "id": "rdm-9",
-            "reward": { "id": "rwd-9", "title": "Anonymous reward" },
-            "user_input": ""
-        })));
-        for name in ["user_id", "user_login", "user_name", "message_text"] {
+        #[rstest]
+        #[case::user_id("user_id")]
+        #[case::user_login("user_login")]
+        #[case::user_name("user_name")]
+        #[case::message_text("message_text")]
+        fn leaves_redeemer_empty_when_absent(#[case] name: &str) {
+            let stack = RewardRedeemedDescriptor.build_arg_stack(&anonymous_redemption());
+            assert_eq!(stack.get(name), Some(&Variant::String(String::new())));
+        }
+
+        #[test]
+        fn keeps_reward_id_when_redeemer_is_absent() {
+            let stack = RewardRedeemedDescriptor.build_arg_stack(&anonymous_redemption());
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(String::new())),
-                "'{name}'"
+                stack.get("reward_id"),
+                Some(&Variant::String("rwd-9".to_owned()))
             );
         }
-        assert_eq!(
-            stack.get("reward_id"),
-            Some(&Variant::String("rwd-9".to_owned()))
-        );
     }
 }

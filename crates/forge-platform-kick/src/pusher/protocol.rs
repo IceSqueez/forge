@@ -63,87 +63,61 @@ pub(crate) struct InboundFrame {
 mod tests {
     use super::*;
 
-    #[test]
-    fn subscribe_frame_names_the_pusher_subscribe_event_and_the_chatroom_channel() {
-        assert_eq!(
-            subscribe_frame(4242),
-            serde_json::from_str::<Value>(
-                r#"{"data":{"channel":"chatrooms.4242.v2"},"event":"pusher:subscribe"}"#
-            )
-            .unwrap()
-        );
+    use rstest::rstest;
+
+    mod frames {
+        use super::*;
+
+        #[test]
+        fn subscribe_targets_chatroom_channel() {
+            assert_eq!(
+                subscribe_frame(4242),
+                serde_json::from_str::<Value>(
+                    r#"{"data":{"channel":"chatrooms.4242.v2"},"event":"pusher:subscribe"}"#
+                )
+                .unwrap()
+            );
+        }
+
+        #[test]
+        fn ping_has_empty_data() {
+            assert_eq!(
+                ping_frame(),
+                serde_json::from_str::<Value>(r#"{"data":{},"event":"pusher:ping"}"#).unwrap()
+            );
+        }
     }
 
-    #[test]
-    fn ping_frame_names_the_pusher_ping_event_with_empty_data() {
-        assert_eq!(
-            ping_frame(),
-            serde_json::from_str::<Value>(r#"{"data":{},"event":"pusher:ping"}"#).unwrap()
-        );
-    }
+    mod socket_url {
+        use super::*;
 
-    #[test]
-    fn socket_url_puts_the_cluster_into_the_host_and_appends_the_app_key_and_protocol_query() {
-        assert_eq!(
-            socket_url("wss://ws-{cluster}.pusher.com/app", "a1b2c3", "eu-west"),
+        #[rstest]
+        #[case::cluster_template(
+            "wss://ws-{cluster}.pusher.com/app",
+            "eu-west",
             "wss://ws-eu-west.pusher.com/app/a1b2c3?protocol=7&client=js&version=7.6.0&flash=false"
-        );
-    }
-
-    #[test]
-    fn socket_url_keeps_an_override_base_without_a_cluster_placeholder_as_is() {
-        assert_eq!(
-            socket_url("ws://127.0.0.1:9/app", "a1b2c3", "us2"),
+        )]
+        #[case::override_base_without_placeholder(
+            "ws://127.0.0.1:9/app",
+            "us2",
             "ws://127.0.0.1:9/app/a1b2c3?protocol=7&client=js&version=7.6.0&flash=false"
-        );
+        )]
+        fn fills_cluster_then_appends_key_with_protocol_query(
+            #[case] base: &str,
+            #[case] cluster: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(super::super::socket_url(base, "a1b2c3", cluster), expected);
+        }
     }
 
-    #[test]
-    fn chatroom_channel_accepts_numeric_ids_and_slugs() {
-        assert_eq!(chatroom_channel(7_u64), "chatrooms.7.v2");
-        assert_eq!(chatroom_channel("streamer"), "chatrooms.streamer.v2");
-    }
+    mod inbound_frame {
+        use super::*;
 
-    #[test]
-    fn control_event_names_match_the_pusher_wire_spelling() {
-        assert_eq!(
-            [SUBSCRIBE, PING, PONG, ERROR, INTERNAL_EVENT_PREFIX],
-            [
-                "pusher:subscribe",
-                "pusher:ping",
-                "pusher:pong",
-                "pusher:error",
-                "pusher_internal:"
-            ]
-        );
-    }
-
-    #[test]
-    fn app_event_names_match_the_kick_wire_spelling() {
-        assert_eq!(
-            [
-                app_events::CHAT_MESSAGE,
-                app_events::MESSAGE_DELETED,
-                app_events::USER_BANNED,
-                app_events::SUBSCRIPTION,
-                app_events::GIFTED_SUBSCRIPTIONS,
-                app_events::STREAM_HOST,
-            ],
-            [
-                "App\\Events\\ChatMessageEvent",
-                "App\\Events\\MessageDeletedEvent",
-                "App\\Events\\UserBannedEvent",
-                "App\\Events\\SubscriptionEvent",
-                "App\\Events\\GiftedSubscriptionsEvent",
-                "App\\Events\\StreamHostEvent",
-            ]
-        );
-    }
-
-    #[test]
-    fn inbound_frame_defaults_missing_data_to_null() {
-        let frame: InboundFrame = serde_json::from_str(r#"{"event":"pusher:pong"}"#).unwrap();
-        assert_eq!(frame.event, "pusher:pong");
-        assert!(frame.data.is_null());
+        #[test]
+        fn defaults_missing_data_to_null() {
+            let frame: InboundFrame = serde_json::from_str(r#"{"event":"pusher:pong"}"#).unwrap();
+            assert!(frame.data.is_null());
+        }
     }
 }

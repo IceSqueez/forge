@@ -35,7 +35,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn http_error_display_names_status_and_class_and_never_the_body() {
+    fn http_error_display_names_status_class_without_body() {
         let e = KickError::Http {
             status: 403,
             body: "<html>secret-slug</html>".into(),

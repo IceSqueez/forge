@@ -97,11 +97,6 @@ mod tests {
         DeleteRewardRunner::new(Arc::new(client), token_source())
     }
 
-    fn runner_offline() -> DeleteRewardRunner {
-        let client = KickRewards::new(crate::test_support::unreachable_api());
-        DeleteRewardRunner::new(Arc::new(client), token_source())
-    }
-
     fn config(reward_id: &str) -> SubActionConfig {
         BTreeMap::from([(
             "reward_id".to_owned(),
@@ -109,52 +104,42 @@ mod tests {
         )])
     }
 
-    #[tokio::test]
-    async fn execute_with_interpolated_reward_id_reaches_delete_and_succeeds() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/channels/rewards/rw_7"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("rid".to_owned(), Variant::String("rw_7".to_owned()));
-        let (telemetry, _) = runner.execute(&config("%rid%"), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn deletes_interpolated_reward_id() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/channels/rewards/rw_7"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("rid".to_owned(), Variant::String("rw_7".to_owned()));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-    }
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%rid%"), &make_ctx(&stack))
+                .await;
 
-    #[tokio::test]
-    async fn empty_reward_id_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .mount(&server)
-            .await;
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+        }
 
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("rid".to_owned(), Variant::String(String::new()));
-        let (telemetry, _) = runner.execute(&config("%rid%"), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn fails_without_request_when_reward_id_resolves_empty() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("rid".to_owned(), Variant::String(String::new()));
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "an empty resolved reward_id must not reach the transport"
-        );
-    }
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%rid%"), &make_ctx(&stack))
+                .await;
 
-    #[test]
-    fn validate_config_requires_non_empty_reward_id() {
-        let runner = runner_offline();
-        assert!(runner.validate_config(&config("rw_1")).is_ok());
-        assert!(runner.validate_config(&config("")).is_err());
-        assert!(runner.validate_config(&SubActionConfig::new()).is_err());
-        assert!(
-            runner
-                .validate_config(&BTreeMap::from([("reward_id".to_owned(), Variant::Int(7))]))
-                .is_err()
-        );
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
     }
 }

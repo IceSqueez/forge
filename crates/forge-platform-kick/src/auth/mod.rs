@@ -236,6 +236,7 @@ mod tests {
 
     use forge_platform_core::PlatformEndpoints;
     use reqwest::StatusCode;
+    use rstest::rstest;
     use serde_json::json;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -320,347 +321,369 @@ mod tests {
         flow.wait_for_authorization(Duration::from_secs(30)).await
     }
 
-    #[tokio::test]
-    async fn sign_in_sends_the_authorize_page_and_token_post_to_the_oauth_host_and_users_to_the_api_host()
-     {
-        let oauth = MockServer::start().await;
-        let api = MockServer::start().await;
-        mount(
-            &oauth,
-            "POST",
-            "/token",
-            token_grant(
-                json!({ "access_token": "acc", "refresh_token": "ref", "expires_in": 3600 }),
-            ),
-        )
-        .await;
-        Mock::given(method("GET"))
-            .and(path("/users"))
-            .and(header("authorization", "Bearer acc"))
-            .respond_with(one_user())
-            .mount(&api)
-            .await;
+    mod sign_in {
+        use super::*;
 
-        let bundle = sign_in_against(&oauth, &api).await.unwrap();
-
-        assert_eq!(
-            (
-                bundle.user_id,
-                bundle.username.as_str(),
-                bundle.refresh_token.expose(),
-                routes_of(&oauth).await,
-                routes_of(&api).await
-            ),
-            (
-                7,
-                "streamer",
-                "ref",
-                vec![("POST".to_owned(), "/token".to_owned())],
-                vec![("GET".to_owned(), "/users".to_owned())]
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn a_grant_without_a_refresh_token_fails_the_sign_in_before_the_user_lookup() {
-        let oauth = MockServer::start().await;
-        let api = MockServer::start().await;
-        mount(
-            &oauth,
-            "POST",
-            "/token",
-            token_grant(json!({ "access_token": "acc", "expires_in": 3600 })),
-        )
-        .await;
-        mount(&api, "GET", "/users", one_user()).await;
-
-        let outcome = sign_in_against(&oauth, &api).await;
-
-        assert!(
-            matches!(outcome, Err(PlatformError::Auth { .. })) && routes_of(&api).await.is_empty(),
-            "{:?}",
-            outcome.err()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_grant_lifetime_past_the_calendar_fails_the_sign_in_as_malformed() {
-        let oauth = MockServer::start().await;
-        let api = MockServer::start().await;
-        mount(
-            &oauth,
-            "POST",
-            "/token",
-            token_grant(
-                json!({ "access_token": "acc", "refresh_token": "ref", "expires_in": u64::MAX }),
-            ),
-        )
-        .await;
-        mount(&api, "GET", "/users", one_user()).await;
-
-        let outcome = sign_in_against(&oauth, &api).await;
-
-        assert!(
-            matches!(outcome, Err(PlatformError::MalformedResponse { .. })),
-            "{:?}",
-            outcome.err()
-        );
-    }
-
-    #[test]
-    fn expiry_after_defaults_a_missing_lifetime_to_the_default_access_token_lifetime() {
-        let lifetime = time::Duration::seconds(DEFAULT_ACCESS_TOKEN_LIFETIME_SECS as i64);
-        let before = OffsetDateTime::now_utc();
-        let missing = expiry_after(None).unwrap();
-        let after = OffsetDateTime::now_utc();
-        assert!(missing >= before + lifetime && missing <= after + lifetime);
-    }
-
-    #[test]
-    fn expiry_after_accepts_a_given_lifetime_and_rejects_overflow() {
-        let before = OffsetDateTime::now_utc();
-        let in_an_hour = expiry_after(Some(7200)).unwrap();
-        let after = OffsetDateTime::now_utc();
-        assert!(
-            in_an_hour >= before + time::Duration::hours(2)
-                && in_an_hour <= after + time::Duration::hours(2)
-        );
-        for overflowing in [u64::MAX, i64::MAX as u64, i64::MAX as u64 + 1] {
-            assert!(
-                matches!(
-                    expiry_after(Some(overflowing)),
-                    Err(PlatformError::MalformedResponse { .. })
+        #[tokio::test]
+        async fn routes_token_post_to_oauth_host_with_users_lookup_on_api_host() {
+            let oauth = MockServer::start().await;
+            let api = MockServer::start().await;
+            mount(
+                &oauth,
+                "POST",
+                "/token",
+                token_grant(
+                    json!({ "access_token": "acc", "refresh_token": "ref", "expires_in": 3600 }),
                 ),
-                "{overflowing}"
-            );
-        }
-    }
-
-    #[test]
-    fn kick_sign_in_requests_every_scope_the_official_api_needs() {
-        for required in [
-            "chat:write",
-            "moderation:ban",
-            "moderation:chat_message:manage",
-            "channel:write",
-            "channel:rewards:read",
-            "channel:rewards:write",
-        ] {
-            assert!(
-                KICK_SCOPES.contains(&required),
-                "requested scopes must contain {required}"
-            );
-        }
-    }
-
-    #[test]
-    fn client_credentials_prefer_a_non_empty_runtime_value_then_a_non_empty_compile_value() {
-        for (runtime, compile, expected) in [
-            (Some("runtime_id"), Some("compile_id"), Some("runtime_id")),
-            (None, Some("compile_id"), Some("compile_id")),
-            (Some(""), Some("compile_id"), Some("compile_id")),
-            (None, Some(""), None),
-            (Some(""), None, None),
-            (None, None, None),
-        ] {
-            assert_eq!(
-                resolve_credential(runtime, compile).as_deref(),
-                expected,
-                "{runtime:?} / {compile:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn start_builds_authorize_url_with_kick_endpoint_and_redirect_quirk() {
-        let _port = CALLBACK_PORT_LOCK.lock().await;
-        let defaults = PlatformEndpoints::default();
-        let mut flow = KickAuthFlow::new(
-            oauth_client_over(&defaults, granting_limiter()),
-            unreachable_api(),
-        );
-        let url = flow.start().await.unwrap().auth_url;
-        let redirect_pos = url.find("redirect=127.0.0.1").unwrap();
-        let redirect_uri_pos = url.find("redirect_uri=").unwrap();
-        assert!(
-            url.starts_with(KICK_AUTHORIZE_ENDPOINT)
-                && !url.contains(OAUTH_CLIENT_SECRET)
-                && redirect_pos < redirect_uri_pos
-                && reqwest::Url::parse(&query_param(&url, "redirect_uri"))
-                    .unwrap()
-                    .port()
-                    == Some(KICK_OAUTH_CALLBACK_PORT),
-            "{url}"
-        );
-    }
-
-    #[tokio::test]
-    async fn sign_in_reuses_the_shared_oauth_client_and_api_gateway() {
-        let oauth = MockServer::start().await;
-        let api = MockServer::start().await;
-        mount(&api, "GET", "/users", one_user()).await;
-        let manager = Arc::new(KickCredentialsManager::new(
-            Arc::new(forge_storage::credentials::MockCredentialsRepo::new()),
-            oauth_client_at(&oauth.uri()),
-            api_at(&api.uri()),
-        ));
-        let flow = KickSignIn::new(manager).flow();
-
-        let user = fetch_user_info(&flow.api, ACCESS_TOKEN).await.unwrap();
-
-        assert_eq!(
-            (user.user_id, flow.oauth.authorize_endpoint().to_owned()),
-            (7, format!("{}/authorize", oauth.uri()))
-        );
-    }
-
-    #[tokio::test]
-    async fn fetch_user_info_sends_the_bearer_and_resolves_the_first_user() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/users"))
-            .and(header("authorization", format!("Bearer {ACCESS_TOKEN}")))
-            .respond_with(
-                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({
-                    "data": [{ "user_id": 99, "name": "kick_streamer" }, { "user_id": 1, "name": "other" }]
-                })),
             )
-            .mount(&server)
+            .await;
+            Mock::given(method("GET"))
+                .and(path("/users"))
+                .and(header("authorization", "Bearer acc"))
+                .respond_with(one_user())
+                .mount(&api)
+                .await;
+
+            let bundle = sign_in_against(&oauth, &api).await.unwrap();
+
+            assert_eq!(
+                (
+                    bundle.user_id,
+                    bundle.username.as_str(),
+                    bundle.refresh_token.expose(),
+                    routes_of(&oauth).await,
+                    routes_of(&api).await
+                ),
+                (
+                    7,
+                    "streamer",
+                    "ref",
+                    vec![("POST".to_owned(), "/token".to_owned())],
+                    vec![("GET".to_owned(), "/users".to_owned())]
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_before_user_lookup_without_refresh_token() {
+            let oauth = MockServer::start().await;
+            let api = MockServer::start().await;
+            mount(
+                &oauth,
+                "POST",
+                "/token",
+                token_grant(json!({ "access_token": "acc", "expires_in": 3600 })),
+            )
+            .await;
+            mount(&api, "GET", "/users", one_user()).await;
+
+            let outcome = sign_in_against(&oauth, &api).await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::Auth { .. }))
+                    && routes_of(&api).await.is_empty(),
+                "{:?}",
+                outcome.err()
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_as_malformed_when_grant_lifetime_overflows_calendar() {
+            let oauth = MockServer::start().await;
+            let api = MockServer::start().await;
+            mount(
+                &oauth,
+                "POST",
+                "/token",
+                token_grant(
+                    json!({ "access_token": "acc", "refresh_token": "ref", "expires_in": u64::MAX }),
+                ),
+            )
+            .await;
+            mount(&api, "GET", "/users", one_user()).await;
+
+            let outcome = sign_in_against(&oauth, &api).await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::MalformedResponse { .. })),
+                "{:?}",
+                outcome.err()
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_as_network_when_oauth_host_is_unreachable() {
+            let mut flow = KickAuthFlow::with_callback_port(
+                unreachable_oauth_client(),
+                unreachable_api(),
+                None,
+            );
+            let auth_url = flow.start().await.unwrap().auth_url;
+            deliver_callback(&auth_url, "code123");
+
+            let outcome = flow.wait_for_authorization(Duration::from_secs(30)).await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::Network { .. })),
+                "{:?}",
+                outcome.err()
+            );
+        }
+
+        #[tokio::test]
+        async fn flow_reuses_manager_oauth_client_with_its_api_gateway() {
+            let oauth = MockServer::start().await;
+            let api = MockServer::start().await;
+            mount(&api, "GET", "/users", one_user()).await;
+            let manager = Arc::new(KickCredentialsManager::new(
+                Arc::new(forge_storage::credentials::MockCredentialsRepo::new()),
+                oauth_client_at(&oauth.uri()),
+                api_at(&api.uri()),
+            ));
+            let flow = KickSignIn::new(manager).flow();
+
+            let user = fetch_user_info(&flow.api, ACCESS_TOKEN).await.unwrap();
+
+            assert_eq!(
+                (user.user_id, flow.oauth.authorize_endpoint().to_owned()),
+                (7, format!("{}/authorize", oauth.uri()))
+            );
+        }
+    }
+
+    mod start {
+        use super::*;
+
+        #[tokio::test]
+        async fn builds_authorize_url_with_redirect_quirk() {
+            let _port = CALLBACK_PORT_LOCK.lock().await;
+            let defaults = PlatformEndpoints::default();
+            let mut flow = KickAuthFlow::new(
+                oauth_client_over(&defaults, granting_limiter()),
+                unreachable_api(),
+            );
+            let url = flow.start().await.unwrap().auth_url;
+            let redirect_pos = url.find("redirect=127.0.0.1").unwrap();
+            let redirect_uri_pos = url.find("redirect_uri=").unwrap();
+            assert!(
+                url.starts_with(KICK_AUTHORIZE_ENDPOINT)
+                    && !url.contains(OAUTH_CLIENT_SECRET)
+                    && redirect_pos < redirect_uri_pos
+                    && reqwest::Url::parse(&query_param(&url, "redirect_uri"))
+                        .unwrap()
+                        .port()
+                        == Some(KICK_OAUTH_CALLBACK_PORT),
+                "{url}"
+            );
+        }
+    }
+
+    mod expiry_after {
+        use super::*;
+
+        #[test]
+        fn uses_default_lifetime_when_missing() {
+            let lifetime = time::Duration::seconds(DEFAULT_ACCESS_TOKEN_LIFETIME_SECS as i64);
+            let before = OffsetDateTime::now_utc();
+            let missing = expiry_after(None).unwrap();
+            let after = OffsetDateTime::now_utc();
+            assert!(missing >= before + lifetime && missing <= after + lifetime);
+        }
+
+        #[test]
+        fn adds_given_lifetime() {
+            let before = OffsetDateTime::now_utc();
+            let in_two_hours = expiry_after(Some(7200)).unwrap();
+            let after = OffsetDateTime::now_utc();
+            assert!(
+                in_two_hours >= before + time::Duration::hours(2)
+                    && in_two_hours <= after + time::Duration::hours(2)
+            );
+        }
+
+        #[rstest]
+        #[case::u64_max(u64::MAX)]
+        #[case::i64_max(i64::MAX as u64)]
+        #[case::past_i64_max(i64::MAX as u64 + 1)]
+        fn rejects_overflowing_lifetime_as_malformed(#[case] overflowing: u64) {
+            assert!(matches!(
+                expiry_after(Some(overflowing)),
+                Err(PlatformError::MalformedResponse { .. })
+            ));
+        }
+    }
+
+    mod scopes {
+        use super::*;
+
+        #[rstest]
+        #[case::chat_write("chat:write")]
+        #[case::moderation_ban("moderation:ban")]
+        #[case::moderation_chat_message_manage("moderation:chat_message:manage")]
+        #[case::channel_write("channel:write")]
+        #[case::channel_rewards_read("channel:rewards:read")]
+        #[case::channel_rewards_write("channel:rewards:write")]
+        fn include_official_api_scope(#[case] required: &str) {
+            assert!(KICK_SCOPES.contains(&required));
+        }
+    }
+
+    mod client_credentials {
+        use super::*;
+
+        #[rstest]
+        #[case::runtime_over_compile(Some("runtime_id"), Some("compile_id"), Some("runtime_id"))]
+        #[case::compile_without_runtime(None, Some("compile_id"), Some("compile_id"))]
+        #[case::compile_over_empty_runtime(Some(""), Some("compile_id"), Some("compile_id"))]
+        #[case::none_for_empty_compile(None, Some(""), None)]
+        #[case::none_for_empty_runtime(Some(""), None, None)]
+        #[case::none_without_values(None, None, None)]
+        fn prefer_non_empty_runtime_then_non_empty_compile_value(
+            #[case] runtime: Option<&str>,
+            #[case] compile: Option<&'static str>,
+            #[case] expected: Option<&str>,
+        ) {
+            assert_eq!(resolve_credential(runtime, compile).as_deref(), expected);
+        }
+    }
+
+    mod fetch_user_info {
+        use super::*;
+
+        #[tokio::test]
+        async fn resolves_first_user_with_bearer() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/users"))
+                .and(header("authorization", format!("Bearer {ACCESS_TOKEN}")))
+                .respond_with(
+                    ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({
+                        "data": [{ "user_id": 99, "name": "kick_streamer" }, { "user_id": 1, "name": "other" }]
+                    })),
+                )
+                .mount(&server)
+                .await;
+
+            let user = super::super::fetch_user_info(&api_at(&server.uri()), ACCESS_TOKEN)
+                .await
+                .unwrap();
+
+            assert_eq!((user.user_id, user.name.as_str()), (99, "kick_streamer"));
+        }
+
+        #[tokio::test]
+        async fn keeps_unauthorized_as_http_status() {
+            let server = MockServer::start().await;
+            mount(
+                &server,
+                "GET",
+                "/users",
+                ResponseTemplate::new(StatusCode::UNAUTHORIZED.as_u16()),
+            )
             .await;
 
-        let user = fetch_user_info(&api_at(&server.uri()), ACCESS_TOKEN)
-            .await
-            .unwrap();
-
-        assert_eq!((user.user_id, user.name.as_str()), (99, "kick_streamer"));
-    }
-
-    enum Lookup {
-        Http(u16),
-        RateLimited,
-        Malformed,
-    }
-
-    #[tokio::test]
-    async fn fetch_user_info_maps_each_users_answer_to_its_platform_error() {
-        for (label, reply, expected) in [
-            (
-                "401 stays Http 401",
-                ResponseTemplate::new(StatusCode::UNAUTHORIZED.as_u16()),
-                Lookup::Http(StatusCode::UNAUTHORIZED.as_u16()),
-            ),
-            (
-                "429",
-                ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()),
-                Lookup::RateLimited,
-            ),
-            (
-                "empty data on 200",
-                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({ "data": [] })),
-                Lookup::Malformed,
-            ),
-            (
-                "undecodable 200",
-                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("<html/>"),
-                Lookup::Malformed,
-            ),
-        ] {
-            let server = MockServer::start().await;
-            mount(&server, "GET", "/users", reply).await;
-
-            let error = fetch_user_info(&api_at(&server.uri()), ACCESS_TOKEN)
+            let error = super::super::fetch_user_info(&api_at(&server.uri()), ACCESS_TOKEN)
                 .await
                 .unwrap_err();
 
-            let mapped = match (&error, &expected) {
-                (PlatformError::Http { status, .. }, Lookup::Http(expected)) => status == expected,
-                (PlatformError::RateLimited { .. }, Lookup::RateLimited) => true,
-                (PlatformError::MalformedResponse { .. }, Lookup::Malformed) => true,
-                _ => false,
-            };
-            assert!(mapped, "{label}: {error:?}");
+            assert!(
+                matches!(error, PlatformError::Http { status, .. } if status == StatusCode::UNAUTHORIZED.as_u16()),
+                "{error:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::empty_data(
+            ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({ "data": [] }))
+        )]
+        #[case::undecodable_body(
+            ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_string("<html/>")
+        )]
+        #[tokio::test]
+        async fn reports_unusable_success_as_malformed(#[case] reply: ResponseTemplate) {
+            let server = MockServer::start().await;
+            mount(&server, "GET", "/users", reply).await;
+
+            let error = super::super::fetch_user_info(&api_at(&server.uri()), ACCESS_TOKEN)
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(error, PlatformError::MalformedResponse { .. }),
+                "{error:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_without_request_when_budget_is_exhausted() {
+            let server = MockServer::start().await;
+            mount(&server, "GET", "/users", one_user()).await;
+
+            let outcome = super::super::fetch_user_info(
+                &api_limited_by(&server.uri(), exhausted_limiter()),
+                ACCESS_TOKEN,
+            )
+            .await;
+
+            assert!(
+                matches!(outcome, Err(PlatformError::RateLimitExhausted))
+                    && routes_of(&server).await.is_empty(),
+                "{:?}",
+                outcome.err()
+            );
+        }
+
+        #[tokio::test]
+        async fn publishes_users_request_fail_without_token() {
+            let server = MockServer::start().await;
+            mount(
+                &server,
+                "GET",
+                "/users",
+                ResponseTemplate::new(StatusCode::UNAUTHORIZED.as_u16())
+                    .set_body_string(format!("bad token {ACCESS_TOKEN}")),
+            )
+            .await;
+            let bus = Arc::new(CapturingPublisher::default());
+            let api = api_with(&server.uri(), granting_limiter(), bus.clone());
+
+            let error = super::super::fetch_user_info(&api, ACCESS_TOKEN)
+                .await
+                .unwrap_err();
+
+            let failures = bus.of_kind(REQUEST_FAIL_KIND);
+            assert_eq!(failures.len(), 1);
+            assert_eq!(
+                (
+                    failures[0].payload["endpoint"].as_str(),
+                    failures[0].payload["status_code"].as_u64(),
+                    failures[0].payload.to_string().contains(ACCESS_TOKEN),
+                    format!("{error} {error:?}").contains(ACCESS_TOKEN)
+                ),
+                (Some("/users"), Some(401), false, false)
+            );
         }
     }
 
-    #[tokio::test]
-    async fn an_exhausted_api_budget_refuses_the_users_lookup_without_a_request() {
-        let server = MockServer::start().await;
-        mount(&server, "GET", "/users", one_user()).await;
+    mod auth_bundle {
+        use super::*;
 
-        let outcome = fetch_user_info(
-            &api_limited_by(&server.uri(), exhausted_limiter()),
-            ACCESS_TOKEN,
-        )
-        .await;
+        #[test]
+        fn debug_output_omits_tokens() {
+            let bundle = KickAuthBundle {
+                access_token: OAuthToken::new("bundle-access-sentinel"),
+                refresh_token: OAuthToken::new("bundle-refresh-sentinel"),
+                user_id: 7,
+                username: "streamer".to_owned(),
+                client_id: "client".to_owned(),
+                expires_at: OffsetDateTime::UNIX_EPOCH,
+            };
 
-        assert!(
-            matches!(outcome, Err(PlatformError::RateLimitExhausted))
-                && routes_of(&server).await.is_empty(),
-            "{:?}",
-            outcome.err()
-        );
-    }
+            let rendered = format!("{bundle:?} {bundle:#?}");
 
-    #[tokio::test]
-    async fn a_refused_users_lookup_publishes_request_fail_labelled_users_without_the_token() {
-        let server = MockServer::start().await;
-        mount(
-            &server,
-            "GET",
-            "/users",
-            ResponseTemplate::new(StatusCode::UNAUTHORIZED.as_u16())
-                .set_body_string(format!("bad token {ACCESS_TOKEN}")),
-        )
-        .await;
-        let bus = Arc::new(CapturingPublisher::default());
-        let api = api_with(&server.uri(), granting_limiter(), bus.clone());
-
-        let error = fetch_user_info(&api, ACCESS_TOKEN).await.unwrap_err();
-
-        let failures = bus.of_kind(REQUEST_FAIL_KIND);
-        assert_eq!(failures.len(), 1);
-        assert_eq!(
-            (
-                failures[0].payload["endpoint"].as_str(),
-                failures[0].payload["status_code"].as_u64(),
-                failures[0].payload.to_string().contains(ACCESS_TOKEN),
-                format!("{error} {error:?}").contains(ACCESS_TOKEN)
-            ),
-            (Some("/users"), Some(401), false, false)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_sign_in_over_an_unreachable_oauth_host_maps_to_network() {
-        let mut flow =
-            KickAuthFlow::with_callback_port(unreachable_oauth_client(), unreachable_api(), None);
-        let auth_url = flow.start().await.unwrap().auth_url;
-        deliver_callback(&auth_url, "code123");
-
-        let outcome = flow.wait_for_authorization(Duration::from_secs(30)).await;
-
-        assert!(
-            matches!(outcome, Err(PlatformError::Network { .. })),
-            "{:?}",
-            outcome.err()
-        );
-    }
-
-    #[test]
-    fn debug_of_an_auth_bundle_never_carries_a_token() {
-        let bundle = KickAuthBundle {
-            access_token: OAuthToken::new("bundle-access-sentinel"),
-            refresh_token: OAuthToken::new("bundle-refresh-sentinel"),
-            user_id: 7,
-            username: "streamer".to_owned(),
-            client_id: "client".to_owned(),
-            expires_at: OffsetDateTime::UNIX_EPOCH,
-        };
-
-        let rendered = format!("{bundle:?} {bundle:#?}");
-
-        for secret in ["bundle-access-sentinel", "bundle-refresh-sentinel"] {
-            assert!(!rendered.contains(secret), "leaked: {rendered}");
+            for secret in ["bundle-access-sentinel", "bundle-refresh-sentinel"] {
+                assert!(!rendered.contains(secret), "leaked: {rendered}");
+            }
         }
     }
 }

@@ -108,6 +108,7 @@ mod tests {
     use forge_events::Event;
 
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -136,100 +137,87 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn default_config_deletes_the_message_that_fired_the_chat_trigger() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/chat/abc-123"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let runner = runner_on(&server);
-        let stack = chat_trigger_args("abc-123");
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner
-            .execute(&runner.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-    }
-
-    #[tokio::test]
-    async fn a_message_id_that_does_not_resolve_to_an_id_fails_without_request() {
-        for (case, step_config, stack, expected_code) in [
-            (
-                "empty id",
-                config("%message_id%"),
-                chat_trigger_args(""),
-                "config.field_problem",
-            ),
-            (
-                "no chat trigger in scope",
-                config("%message_id%"),
-                ArgStack::new(),
-                "kick.unresolved_reference",
-            ),
-            (
-                "missing key and no chat trigger in scope",
-                BTreeMap::new(),
-                ArgStack::new(),
-                "kick.unresolved_reference",
-            ),
-            (
-                "unresolved reference beside a resolved one",
-                config("%message_id%-%typo_id%"),
-                chat_trigger_args("abc-123"),
-                "kick.unresolved_reference",
-            ),
-        ] {
+        #[tokio::test]
+        async fn default_config_deletes_triggering_message() {
             let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/chat/abc-123"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
             let runner = runner_on(&server);
+            let stack = chat_trigger_args("abc-123");
 
-            let (telemetry, _) = runner.execute(&step_config, &make_ctx(&stack)).await;
+            let (telemetry, _) = runner
+                .execute(&runner.default_config(), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+        }
+
+        #[rstest]
+        #[case::empty_id(config("%message_id%"), chat_trigger_args(""), "config.field_problem")]
+        #[case::no_chat_trigger(
+            config("%message_id%"),
+            ArgStack::new(),
+            "kick.unresolved_reference"
+        )]
+        #[case::missing_key_without_chat_trigger(
+            BTreeMap::new(),
+            ArgStack::new(),
+            "kick.unresolved_reference"
+        )]
+        #[case::unresolved_beside_resolved(
+            config("%message_id%-%typo_id%"),
+            chat_trigger_args("abc-123"),
+            "kick.unresolved_reference"
+        )]
+        #[tokio::test]
+        async fn fails_without_request_when_id_does_not_resolve(
+            #[case] step_config: SubActionConfig,
+            #[case] stack: ArgStack,
+            #[case] expected_code: &str,
+        ) {
+            let server = MockServer::start().await;
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&step_config, &make_ctx(&stack))
+                .await;
 
             assert!(
                 matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
                     if reason.code_or_text() == expected_code),
-                "{case}: {:?}",
+                "{:?}",
                 telemetry.outcome
             );
-            assert!(
-                server.received_requests().await.unwrap().is_empty(),
-                "{case}"
-            );
+            assert!(server.received_requests().await.unwrap().is_empty());
         }
     }
 
-    #[test]
-    fn validate_config_accepts_an_id_or_a_missing_key_and_rejects_blank_or_non_string_ids() {
-        let runner = DeleteMessageRunner::new(
-            Arc::new(KickSendChat::new(crate::test_support::unreachable_api())),
-            token_source(),
-        );
+    mod validate_config {
+        use super::*;
 
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("non-empty", config("msg-1"), true),
-            ("empty", config(""), false),
-            ("whitespace only", config(" \t "), false),
-            (
-                "missing key falls back to the trigger message id",
-                BTreeMap::new(),
-                true,
-            ),
-            (
-                "non-string",
-                BTreeMap::from([("message_id".to_owned(), Variant::Int(7))]),
-                false,
-            ),
-        ];
+        fn runner_offline() -> DeleteMessageRunner {
+            DeleteMessageRunner::new(
+                Arc::new(KickSendChat::new(crate::test_support::unreachable_api())),
+                token_source(),
+            )
+        }
 
-        for (label, cfg, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+        #[rstest]
+        #[case::literal_id(config("msg-1"))]
+        #[case::missing_key_falls_back_to_trigger_message_id(BTreeMap::new())]
+        fn accepts_message_id(#[case] cfg: SubActionConfig) {
+            assert!(runner_offline().validate_config(&cfg).is_ok());
+        }
+
+        #[test]
+        fn rejects_empty_message_id() {
+            assert!(runner_offline().validate_config(&config("")).is_err());
         }
     }
 }

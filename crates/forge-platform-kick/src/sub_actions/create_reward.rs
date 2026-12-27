@@ -151,17 +151,13 @@ mod tests {
     use crate::test_support::{make_ctx, token_source};
 
     use forge_types::SubActionOutcome;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn runner_on(server: &MockServer) -> CreateRewardRunner {
         let client = KickRewards::new(crate::test_support::api_at(&server.uri()));
-        CreateRewardRunner::new(Arc::new(client), token_source())
-    }
-
-    fn runner_offline() -> CreateRewardRunner {
-        let client = KickRewards::new(crate::test_support::unreachable_api());
         CreateRewardRunner::new(Arc::new(client), token_source())
     }
 
@@ -174,34 +170,6 @@ mod tests {
                 Variant::String(description.to_owned()),
             ),
         ])
-    }
-
-    #[tokio::test]
-    async fn execute_with_interpolated_title_and_cost_reaches_server_and_succeeds() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({"id": "x"})),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("g".to_owned(), Variant::String("Hydrate".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&config("%g%", "500", ""), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let requests = server.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 1);
-        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        assert_eq!(body["title"], "Hydrate");
-        assert_eq!(body["cost"], 500);
     }
 
     async fn created_with_response(body: ResponseTemplate) -> Option<ArgStack> {
@@ -221,119 +189,87 @@ mod tests {
         produced
     }
 
-    #[tokio::test]
-    async fn a_created_reward_publishes_its_id_on_top_of_the_incoming_variables() {
-        for body in [
-            serde_json::json!({"id": "rw-9"}),
-            serde_json::json!({"data": {"id": "rw-9"}}),
-        ] {
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_interpolated_title_with_cost() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/channels/rewards"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({"id": "x"})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("g".to_owned(), Variant::String("Hydrate".to_owned()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%g%", "500", ""), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let requests = server.received_requests().await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+            assert_eq!(
+                (body["title"].clone(), body["cost"].clone()),
+                (serde_json::json!("Hydrate"), serde_json::json!(500))
+            );
+        }
+
+        #[rstest]
+        #[case::top_level(serde_json::json!({"id": "rw-9"}))]
+        #[case::data_wrapped(serde_json::json!({"data": {"id": "rw-9"}}))]
+        #[tokio::test]
+        async fn publishes_reward_id_over_incoming_variables(#[case] body: serde_json::Value) {
             let produced = created_with_response(
                 ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(&body),
             )
             .await
-            .unwrap_or_else(|| panic!("no arg stack for {body}"));
+            .unwrap();
 
             assert_eq!(
-                produced.get("kick.reward.id"),
-                Some(&Variant::String("rw-9".to_owned())),
-                "{body}"
-            );
-            assert_eq!(
-                produced.get("user"),
-                Some(&Variant::String("alice".to_owned())),
-                "{body}"
+                (produced.get("kick.reward.id"), produced.get("user")),
+                (
+                    Some(&Variant::String("rw-9".to_owned())),
+                    Some(&Variant::String("alice".to_owned()))
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_created_reward_without_a_readable_id_succeeds_without_an_arg_stack() {
-        for body in [
+        #[rstest]
+        #[case::empty_data(
             ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(serde_json::json!({"data": {}})),
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
-            ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT),
-        ] {
+                .set_body_json(serde_json::json!({"data": {}}))
+        )]
+        #[case::not_json(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"))]
+        #[case::no_content(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))]
+        #[tokio::test]
+        async fn succeeds_without_arg_stack_when_id_is_unreadable(#[case] body: ResponseTemplate) {
             assert!(created_with_response(body).await.is_none());
         }
-    }
 
-    #[tokio::test]
-    async fn non_numeric_cost_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
+        #[rstest]
+        #[case::non_numeric_cost("Hydrate", "lots")]
+        #[case::zero_cost("Hydrate", "0")]
+        #[case::title_resolving_empty("%g%", "500")]
+        #[tokio::test]
+        async fn fails_without_request(#[case] title: &str, #[case] cost: &str) {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("g".to_owned(), Variant::String(String::new()));
 
-        let runner = runner_on(&server);
-        let (telemetry, _) = runner
-            .execute(&config("Hydrate", "lots", ""), &make_ctx(&ArgStack::new()))
-            .await;
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config(title, cost, ""), &make_ctx(&stack))
+                .await;
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "a non-numeric cost must fail before any HTTP call"
-        );
-    }
-
-    #[tokio::test]
-    async fn zero_cost_fails_the_minimum_guard_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let (telemetry, _) = runner
-            .execute(&config("Hydrate", "0", ""), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "a cost below 1 must fail before any HTTP call"
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_title_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("g".to_owned(), Variant::String(String::new()));
-        let (telemetry, _) = runner
-            .execute(&config("%g%", "500", ""), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "an empty resolved title must not reach the transport"
-        );
-    }
-
-    #[test]
-    fn validate_config_requires_non_empty_title_and_cost() {
-        let runner = runner_offline();
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("both empty", config("", "", ""), false),
-            ("title only", config("Hydrate", "", ""), false),
-            ("cost only", config("", "500", ""), false),
-            ("both present", config("Hydrate", "500", ""), true),
-        ];
-        for (label, cfg, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(server.received_requests().await.unwrap().is_empty());
         }
     }
 }

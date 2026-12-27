@@ -257,252 +257,261 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn create_posts_to_rewards_endpoint_with_only_required_fields() {
+    async fn serving(http_method: &str, endpoint: &str, template: ResponseTemplate) -> MockServer {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards"))
-            .respond_with(
+        Mock::given(method(http_method))
+            .and(path(endpoint))
+            .respond_with(template)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    mod create {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_only_required_fields() {
+            let server = serving(
+                "POST",
+                "/channels/rewards",
                 ResponseTemplate::new(reqwest::StatusCode::OK)
                     .set_body_json(serde_json::json!({"id": "x"})),
             )
-            .expect(1)
-            .mount(&server)
             .await;
 
-        let result = rewards_on(&server).create(minimal_create(), "tok").await;
-        assert!(result.is_ok());
+            rewards_on(&server)
+                .create(minimal_create(), "tok")
+                .await
+                .unwrap();
 
-        let body = last_body(&server).await;
-        assert_eq!(body["title"], "Hydrate");
-        assert_eq!(body["cost"], 500);
-        for omitted in [
-            "description",
-            "background_color",
-            "is_enabled",
-            "is_user_input_required",
-            "should_redemptions_skip_request_queue",
-        ] {
-            assert!(
-                body.get(omitted).is_none(),
-                "unset optional field {omitted} must be skipped from the body"
+            assert_eq!(
+                last_body(&server).await,
+                serde_json::json!({ "title": "Hydrate", "cost": 500 })
+            );
+        }
+
+        #[rstest]
+        #[case::top_level_id(
+            ResponseTemplate::new(reqwest::StatusCode::CREATED)
+                .set_body_json(serde_json::json!({"id": "rw_1"})),
+            Some("rw_1")
+        )]
+        #[case::nested_data_id(
+            ResponseTemplate::new(reqwest::StatusCode::CREATED)
+                .set_body_json(serde_json::json!({"data": {"id": "rw_2"}})),
+            Some("rw_2")
+        )]
+        #[case::no_id(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({})),
+            None
+        )]
+        #[case::undecodable_body(
+            ResponseTemplate::new(reqwest::StatusCode::CREATED).set_body_string("created"),
+            None
+        )]
+        #[tokio::test]
+        async fn returns_answered_reward_id(
+            #[case] answer: ResponseTemplate,
+            #[case] expected: Option<&str>,
+        ) {
+            let server = serving("POST", "/channels/rewards", answer).await;
+
+            let id = rewards_on(&server).create(minimal_create(), "tok").await;
+
+            assert_eq!(id.unwrap().as_deref(), expected);
+        }
+    }
+
+    mod update {
+        use super::*;
+
+        #[tokio::test]
+        async fn patches_only_provided_fields() {
+            let server = serving(
+                "PATCH",
+                "/channels/rewards/rw_9",
+                ResponseTemplate::new(reqwest::StatusCode::OK),
+            )
+            .await;
+            let params = UpdateRewardParams {
+                title: Some("New".to_owned()),
+                cost: None,
+                description: None,
+            };
+
+            rewards_on(&server)
+                .update("rw_9", params, "tok")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                last_body(&server).await,
+                serde_json::json!({ "title": "New" })
             );
         }
     }
 
-    #[tokio::test]
-    async fn create_returns_id_from_top_level_id_field() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::CREATED)
-                    .set_body_json(serde_json::json!({"id": "rw_1"})),
-            )
-            .mount(&server)
-            .await;
+    mod delete {
+        use super::*;
 
-        let id = rewards_on(&server).create(minimal_create(), "tok").await;
-        assert_eq!(id.unwrap(), Some("rw_1".to_owned()));
-    }
+        #[tokio::test]
+        async fn targets_reward_id() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/channels/rewards/rw_9"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
 
-    #[tokio::test]
-    async fn create_returns_id_from_nested_data_id_when_top_level_absent() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::CREATED)
-                    .set_body_json(serde_json::json!({"data": {"id": "rw_2"}})),
-            )
-            .mount(&server)
-            .await;
+            let result = rewards_on(&server).delete("rw_9", "tok").await;
 
-        let id = rewards_on(&server).create(minimal_create(), "tok").await;
-        assert_eq!(id.unwrap(), Some("rw_2".to_owned()));
-    }
-
-    #[tokio::test]
-    async fn create_returns_none_when_success_body_carries_no_id() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({})),
-            )
-            .mount(&server)
-            .await;
-
-        let id = rewards_on(&server).create(minimal_create(), "tok").await;
-        assert_eq!(id.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn update_patches_reward_by_id_with_only_provided_fields() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .and(path("/channels/rewards/rw_9"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let params = UpdateRewardParams {
-            title: Some("New".to_owned()),
-            cost: None,
-            description: None,
-        };
-        let result = rewards_on(&server).update("rw_9", params, "tok").await;
-        assert!(result.is_ok());
-
-        let body = last_body(&server).await;
-        assert_eq!(body["title"], "New");
-        for omitted in ["cost", "description", "is_paused", "is_enabled"] {
-            assert!(
-                body.get(omitted).is_none(),
-                "unset update field {omitted} must be skipped from the body"
-            );
+            assert!(result.is_ok(), "{result:?}");
         }
     }
 
-    #[tokio::test]
-    async fn delete_issues_delete_to_reward_by_id() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/channels/rewards/rw_9"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
+    mod redemptions {
+        use rstest::rstest;
 
-        let result = rewards_on(&server).delete("rw_9", "tok").await;
-        assert!(result.is_ok());
-    }
+        use super::*;
 
-    fn ids(n: usize) -> Vec<String> {
-        (0..n).map(|i| format!("rd_{i}")).collect()
-    }
+        #[derive(Clone, Copy, Debug)]
+        enum Decision {
+            Accept,
+            Reject,
+        }
 
-    #[tokio::test]
-    async fn accept_redemptions_posts_ids_array_to_accept_endpoint() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards/redemptions/accept"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
+        async fn decide(
+            rewards: &KickRewards,
+            decision: Decision,
+            ids: &[String],
+        ) -> Result<(), PlatformError> {
+            match decision {
+                Decision::Accept => rewards.accept_redemptions(ids, "tok").await,
+                Decision::Reject => rewards.reject_redemptions(ids, "tok").await,
+            }
+        }
 
-        let batch = vec!["rd_a".to_owned(), "rd_b".to_owned()];
-        let result = rewards_on(&server).accept_redemptions(&batch, "tok").await;
-        assert!(result.is_ok());
+        fn ids(n: usize) -> Vec<String> {
+            (0..n).map(|i| format!("rd_{i}")).collect()
+        }
 
-        let body = last_body(&server).await;
-        assert_eq!(body["ids"], serde_json::json!(["rd_a", "rd_b"]));
-    }
-
-    #[tokio::test]
-    async fn reject_redemptions_posts_ids_array_to_reject_endpoint() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards/redemptions/reject"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let batch = vec!["rd_a".to_owned(), "rd_b".to_owned()];
-        let result = rewards_on(&server).reject_redemptions(&batch, "tok").await;
-        assert!(result.is_ok());
-
-        let body = last_body(&server).await;
-        assert_eq!(body["ids"], serde_json::json!(["rd_a", "rd_b"]));
-    }
-
-    #[tokio::test]
-    async fn accept_redemptions_empty_ids_errors_without_reaching_server() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let err = rewards_on(&server)
-            .accept_redemptions(&[], "tok")
-            .await
-            .unwrap_err();
-
-        assert!(matches!(err, PlatformError::Refused { .. }));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "the client-side empty guard must short-circuit before any HTTP call"
-        );
-    }
-
-    #[tokio::test]
-    async fn accept_redemptions_at_batch_limit_reaches_server() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards/redemptions/accept"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let result = rewards_on(&server)
-            .accept_redemptions(&ids(MAX_REDEMPTION_BATCH), "tok")
-            .await;
-        assert!(result.is_ok(), "{MAX_REDEMPTION_BATCH} ids is at the limit");
-    }
-
-    #[tokio::test]
-    async fn accept_redemptions_one_over_batch_limit_errors_without_reaching_server() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let err = rewards_on(&server)
-            .accept_redemptions(&ids(MAX_REDEMPTION_BATCH + 1), "tok")
-            .await
-            .unwrap_err();
-
-        assert!(matches!(err, PlatformError::Refused { .. }));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "the oversize-batch guard must short-circuit before any HTTP call"
-        );
-    }
-
-    #[tokio::test]
-    async fn list_pending_redemptions_queries_pending_status_and_accepts_empty_data() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels/rewards/redemptions"))
-            .and(query_param("status", "pending"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "data": []
-                })),
+        #[rstest]
+        #[case::accept(Decision::Accept, "/channels/rewards/redemptions/accept")]
+        #[case::reject(Decision::Reject, "/channels/rewards/redemptions/reject")]
+        #[tokio::test]
+        async fn posts_ids_to_decision_endpoint(
+            #[case] decision: Decision,
+            #[case] endpoint: &str,
+        ) {
+            let server = serving(
+                "POST",
+                endpoint,
+                ResponseTemplate::new(reqwest::StatusCode::OK),
             )
-            .expect(1)
-            .mount(&server)
+            .await;
+            let batch = vec!["rd_a".to_owned(), "rd_b".to_owned()];
+
+            decide(&rewards_on(&server), decision, &batch)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                last_body(&server).await,
+                serde_json::json!({ "ids": ["rd_a", "rd_b"] })
+            );
+        }
+
+        #[rstest]
+        #[case::empty(0)]
+        #[case::one_over_limit(MAX_REDEMPTION_BATCH + 1)]
+        #[tokio::test]
+        async fn refuses_batch_without_request(#[case] size: usize) {
+            let server = serving(
+                "POST",
+                "/channels/rewards/redemptions/accept",
+                ResponseTemplate::new(reqwest::StatusCode::OK),
+            )
             .await;
 
-        let records = rewards_on(&server)
-            .list_pending_redemptions("tok")
-            .await
-            .unwrap();
-        assert!(records.is_empty());
+            let result = decide(&rewards_on(&server), Decision::Accept, &ids(size)).await;
+
+            assert!(
+                matches!(result, Err(PlatformError::Refused { .. })),
+                "{result:?}"
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn sends_batch_at_limit() {
+            let server = serving(
+                "POST",
+                "/channels/rewards/redemptions/accept",
+                ResponseTemplate::new(reqwest::StatusCode::OK),
+            )
+            .await;
+
+            let result = decide(
+                &rewards_on(&server),
+                Decision::Accept,
+                &ids(MAX_REDEMPTION_BATCH),
+            )
+            .await;
+
+            assert!(result.is_ok(), "{result:?}");
+        }
     }
 
-    #[tokio::test]
-    async fn list_pending_redemptions_maps_each_nested_path_onto_records() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels/rewards/redemptions"))
-            .respond_with(
+    mod list_pending {
+        use super::*;
+
+        async fn pending_from(
+            answer: ResponseTemplate,
+        ) -> Result<Vec<RedemptionRecord>, PlatformError> {
+            let server = serving("GET", "/channels/rewards/redemptions", answer).await;
+            rewards_on(&server).list_pending_redemptions("tok").await
+        }
+
+        #[tokio::test]
+        async fn queries_pending_status() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/channels/rewards/redemptions"))
+                .and(query_param("status", "pending"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({ "data": [] })),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let records = rewards_on(&server)
+                .list_pending_redemptions("tok")
+                .await
+                .unwrap();
+
+            assert!(records.is_empty());
+        }
+
+        fn fields(record: &RedemptionRecord) -> (&str, &str, &str, u64, &str, &str) {
+            (
+                record.id.as_str(),
+                record.reward_id.as_str(),
+                record.reward_title.as_str(),
+                record.redeemer_user_id,
+                record.redeemer_username.as_str(),
+                record.user_input.as_str(),
+            )
+        }
+
+        #[tokio::test]
+        async fn maps_nested_fields_onto_records() {
+            let records = pending_from(
                 ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
                     "data": [
                         {
@@ -520,36 +529,21 @@ mod tests {
                     ]
                 })),
             )
-            .mount(&server)
-            .await;
-
-        let records = rewards_on(&server)
-            .list_pending_redemptions("tok")
             .await
             .unwrap();
-        assert_eq!(records.len(), 2);
 
-        assert_eq!(records[0].id, "rd_1");
-        assert_eq!(records[0].reward_id, "rw_1");
-        assert_eq!(records[0].reward_title, "Hydrate");
-        assert_eq!(records[0].redeemer_user_id, 100);
-        assert_eq!(records[0].redeemer_username, "alice");
-        assert_eq!(records[0].user_input, "stay healthy");
+            assert_eq!(
+                records.iter().map(fields).collect::<Vec<_>>(),
+                vec![
+                    ("rd_1", "rw_1", "Hydrate", 100, "alice", "stay healthy"),
+                    ("rd_2", "rw_2", "Stretch", 200, "bob", "do it"),
+                ]
+            );
+        }
 
-        assert_eq!(records[1].id, "rd_2");
-        assert_eq!(records[1].reward_id, "rw_2");
-        assert_eq!(records[1].reward_title, "Stretch");
-        assert_eq!(records[1].redeemer_user_id, 200);
-        assert_eq!(records[1].redeemer_username, "bob");
-        assert_eq!(records[1].user_input, "do it");
-    }
-
-    #[tokio::test]
-    async fn list_pending_redemptions_missing_redeemer_defaults_while_reward_stays_populated() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels/rewards/redemptions"))
-            .respond_with(
+        #[tokio::test]
+        async fn defaults_missing_redeemer() {
+            let records = pending_from(
                 ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
                     "data": [{
                         "id": "rd_1",
@@ -558,51 +552,27 @@ mod tests {
                     }]
                 })),
             )
-            .mount(&server)
-            .await;
-
-        let records = rewards_on(&server)
-            .list_pending_redemptions("tok")
             .await
             .unwrap();
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].redeemer_user_id, 0);
-        assert_eq!(records[0].redeemer_username, "");
-        assert_eq!(records[0].reward_id, "rw_1");
-        assert_eq!(records[0].reward_title, "Hydrate");
-    }
 
-    #[tokio::test]
-    async fn create_keeps_a_success_with_an_undecodable_body_as_created_without_id() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/channels/rewards"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::CREATED).set_body_string("created"),
+            assert_eq!(
+                records.iter().map(fields).collect::<Vec<_>>(),
+                vec![("rd_1", "rw_1", "Hydrate", 0, "", "no redeemer block")]
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_undecodable_body_as_malformed() {
+            let result = pending_from(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("[oops"),
             )
-            .mount(&server)
             .await;
 
-        let id = rewards_on(&server).create(minimal_create(), "tok").await;
-
-        assert_eq!(id.unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn list_pending_redemptions_reports_an_undecodable_success_body_as_malformed() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/channels/rewards/redemptions"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("[oops"))
-            .mount(&server)
-            .await;
-
-        let result = rewards_on(&server).list_pending_redemptions("tok").await;
-
-        assert!(
-            matches!(result, Err(PlatformError::MalformedResponse { .. })),
-            "{:?}",
-            result.map(|records| records.len())
-        );
+            assert!(
+                matches!(result, Err(PlatformError::MalformedResponse { .. })),
+                "{:?}",
+                result.map(|records| records.len())
+            );
+        }
     }
 }

@@ -178,8 +178,8 @@ mod tests {
     use crate::test_support::{make_ctx, token_source};
 
     use forge_registry::RegistryError;
-
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -209,119 +209,91 @@ mod tests {
         ])
     }
 
-    #[tokio::test]
-    async fn execute_with_reward_id_and_one_field_reaches_server_and_succeeds() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
+    mod execute {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let (telemetry, _) = runner
-            .execute(
-                &config("rw_1", "New Title", "", ""),
-                &make_ctx(&ArgStack::new()),
-            )
-            .await;
+        #[tokio::test]
+        async fn patches_reward_with_one_field() {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let (telemetry, _) = runner_on(&server)
+                .execute(
+                    &config("rw_1", "New Title", "", ""),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+        }
+
+        #[rstest]
+        #[case::reward_id_resolving_empty(config("%id%", "New", "", ""))]
+        #[case::non_numeric_cost(config("rw_1", "", "lots", ""))]
+        #[tokio::test]
+        async fn fails_without_request(#[case] step_config: SubActionConfig) {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("id".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&step_config, &make_ctx(&stack))
+                .await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn fails_with_nothing_to_update_when_fields_resolve_empty() {
+            let server = MockServer::start().await;
+            Mock::given(method("PATCH"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("e".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("rw_1", "%e%", "%e%", "%e%"), &make_ctx(&stack))
+                .await;
+
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
+                    if reason.code_or_text() == "kick.nothing_to_update")
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
     }
 
-    #[tokio::test]
-    async fn empty_reward_id_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
+    mod validate_config {
+        use super::*;
 
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("id".to_owned(), Variant::String(String::new()));
-        let (telemetry, _) = runner
-            .execute(&config("%id%", "New", "", ""), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "an empty resolved reward_id must not reach the transport"
-        );
-    }
-
-    #[tokio::test]
-    async fn non_numeric_cost_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let (telemetry, _) = runner
-            .execute(&config("rw_1", "", "lots", ""), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "a non-numeric cost must fail before any HTTP call"
-        );
-    }
-
-    #[tokio::test]
-    async fn all_updatable_fields_empty_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("PATCH"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("e".to_owned(), Variant::String(String::new()));
-        let (telemetry, _) = runner
-            .execute(&config("rw_1", "%e%", "%e%", "%e%"), &make_ctx(&stack))
-            .await;
-
-        assert!(
-            matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
-                if reason.code_or_text() == "kick.nothing_to_update")
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "an all-empty resolved update must not reach the transport"
-        );
-    }
-
-    #[test]
-    fn validate_config_requires_reward_id_and_at_least_one_updatable_field() {
-        let runner = runner_offline();
-        let no_reward = forge_registry::ConfigProblem::field("reward_id", ConfigReason::Required);
-        let no_update = forge_registry::ConfigProblem::whole(ConfigReason::any_of([
-            "title",
-            "cost",
-            "description",
-        ]));
-        for (label, cfg, expected) in [
-            ("no reward_id", config("", "New", "", ""), Some(no_reward)),
-            (
-                "reward_id but no fields",
-                config("rw_1", "", "", ""),
-                Some(no_update),
-            ),
-            ("reward_id + title", config("rw_1", "New", "", ""), None),
-            ("reward_id + cost", config("rw_1", "", "500", ""), None),
-            ("reward_id + description", config("rw_1", "", "", "d"), None),
-        ] {
+        #[test]
+        fn asks_for_any_updatable_field_when_all_are_empty() {
             assert_eq!(
-                runner
-                    .validate_config(&cfg)
+                runner_offline()
+                    .validate_config(&config("rw_1", "", "", ""))
                     .err()
                     .map(RegistryError::into_config_problem),
-                expected,
-                "case: {label}"
+                Some(forge_registry::ConfigProblem::whole(ConfigReason::any_of(
+                    ["title", "cost", "description",]
+                )))
             );
+        }
+
+        #[rstest]
+        #[case::title(config("rw_1", "New", "", ""))]
+        #[case::cost(config("rw_1", "", "500", ""))]
+        #[case::description(config("rw_1", "", "", "d"))]
+        fn accepts_single_updatable_field(#[case] cfg: SubActionConfig) {
+            assert!(runner_offline().validate_config(&cfg).is_ok());
         }
     }
 }

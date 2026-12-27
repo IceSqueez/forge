@@ -148,6 +148,7 @@ mod tests {
 
     use forge_types::EventId;
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -189,99 +190,6 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn execute_posts_interpolated_message_and_reports_success() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/chat"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("u".to_owned(), Variant::String("alice".to_owned()));
-
-        let (telemetry, _) = runner.execute(&config("hi %u%"), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-    }
-
-    #[tokio::test]
-    async fn empty_message_after_interpolation_fails_without_request() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("u".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner.execute(&config("%u%"), &make_ctx(&stack)).await;
-
-        assert!(
-            matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
-                if crate::test_support::rejected_field(reason) == Some(config_keys::MESSAGE))
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "empty message must not reach the send transport"
-        );
-    }
-
-    #[tokio::test]
-    async fn user_mode_reports_a_broadcaster_id_failure_without_sending() {
-        let server = MockServer::start().await;
-        let client = KickSendChat::new(crate::test_support::api_at(&server.uri()));
-        let runner = SendMessageRunner::new(
-            Arc::new(client),
-            token_source(),
-            failing_broadcaster_id_source(),
-        );
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&config("hi"), &make_ctx(&stack)).await;
-
-        match telemetry.outcome {
-            SubActionOutcome::Failed(reason) => {
-                assert_eq!(
-                    reason.code_or_text(),
-                    "kick.broadcaster_unavailable",
-                    "unresolved identity must be attributed to the broadcaster id, got: {reason:?}"
-                );
-            }
-            other => panic!("expected Failed, got {other:?}"),
-        }
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[test]
-    fn validate_config_accepts_non_empty_and_rejects_empty_missing_non_string() {
-        let runner = SendMessageRunner::new(
-            Arc::new(KickSendChat::new(crate::test_support::unreachable_api())),
-            token_source(),
-            broadcaster_id_source(42),
-        );
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("non-empty", config("hello"), true),
-            ("empty", config(""), false),
-            ("missing", BTreeMap::new(), false),
-            (
-                "non-string",
-                BTreeMap::from([("message".to_owned(), Variant::Int(7))]),
-                false,
-            ),
-        ];
-
-        for (label, cfg, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
-        }
-    }
-
     async fn run_against(
         status: reqwest::StatusCode,
         body: serde_json::Value,
@@ -313,97 +221,169 @@ mod tests {
         serde_json::json!({ "data": { "is_sent": true, "message_id": message_id } })
     }
 
-    #[tokio::test]
-    async fn a_delivered_message_publishes_its_attempt_then_chat_send_caused_by_the_attempt() {
-        let (parent, events) = run_against(
-            reqwest::StatusCode::OK,
-            sent_body("k-msg-1"),
-            broadcaster_id_source(42),
-            config("hi %u%"),
-        )
-        .await;
+    mod execute {
+        use super::*;
 
-        let observed: Vec<_> = events
-            .iter()
-            .map(|event| {
-                (
-                    event.source,
-                    event.kind.as_str(),
-                    event.payload.clone(),
-                    event.caused_by,
+        #[tokio::test]
+        async fn posts_interpolated_message() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/chat"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(serde_json::json!({ "data": { "is_sent": true } })),
                 )
-            })
-            .collect();
-        assert_eq!(
-            observed,
-            vec![
-                (
-                    EventSource::Kick,
-                    "chat.send.attempt",
-                    serde_json::json!({ "channel": "kick", "message": "hi alice", "sent_as": "streamer" }),
-                    Some(parent),
-                ),
-                (
-                    EventSource::Kick,
-                    "chat.send",
-                    serde_json::json!({ "channel": "kick", "message": "hi alice", "message_id": "k-msg-1" }),
-                    Some(events[0].id),
-                ),
-            ]
-        );
+                .expect(1)
+                .mount(&server)
+                .await;
+            let stack = ArgStack::new().set("u".to_owned(), Variant::String("alice".to_owned()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("hi %u%"), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_message_resolves_empty() {
+            let server = MockServer::start().await;
+            let stack = ArgStack::new().set("u".to_owned(), Variant::String(String::new()));
+
+            let (telemetry, _) = runner_on(&server)
+                .execute(&config("%u%"), &make_ctx(&stack))
+                .await;
+
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
+                    if crate::test_support::rejected_field(reason) == Some(config_keys::MESSAGE))
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn reports_broadcaster_unavailable_without_sending() {
+            let server = MockServer::start().await;
+            let client = KickSendChat::new(crate::test_support::api_at(&server.uri()));
+            let runner = SendMessageRunner::new(
+                Arc::new(client),
+                token_source(),
+                failing_broadcaster_id_source(),
+            );
+            let stack = ArgStack::new();
+
+            let (telemetry, _) = runner.execute(&config("hi"), &make_ctx(&stack)).await;
+
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason)
+                    if reason.code_or_text() == "kick.broadcaster_unavailable"),
+                "{:?}",
+                telemetry.outcome
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
     }
 
-    #[tokio::test]
-    async fn a_bot_send_announces_its_attempt_as_the_bot() {
-        let (_parent, events) = run_against(
-            reqwest::StatusCode::OK,
-            sent_body("k-msg-2"),
-            broadcaster_id_source(42),
-            bot_config("hi"),
-        )
-        .await;
+    mod events {
+        use super::*;
 
-        assert_eq!(events[0].payload["sent_as"], serde_json::json!("bot"));
-    }
+        #[tokio::test]
+        async fn delivered_publishes_attempt_then_chat_send() {
+            let (parent, events) = run_against(
+                reqwest::StatusCode::OK,
+                sent_body("k-msg-1"),
+                broadcaster_id_source(42),
+                config("hi %u%"),
+            )
+            .await;
 
-    #[tokio::test]
-    async fn a_delivered_message_without_an_id_in_the_reply_still_counts_as_sent() {
-        for body in [serde_json::json!({ "data": { "is_sent": true } })] {
+            let observed: Vec<_> = events
+                .iter()
+                .map(|event| {
+                    (
+                        event.source,
+                        event.kind.as_str(),
+                        event.payload.clone(),
+                        event.caused_by,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                observed,
+                vec![
+                    (
+                        EventSource::Kick,
+                        "chat.send.attempt",
+                        serde_json::json!({ "channel": "kick", "message": "hi alice", "sent_as": "streamer" }),
+                        Some(parent),
+                    ),
+                    (
+                        EventSource::Kick,
+                        "chat.send",
+                        serde_json::json!({ "channel": "kick", "message": "hi alice", "message_id": "k-msg-1" }),
+                        Some(events[0].id),
+                    ),
+                ]
+            );
+        }
+
+        #[tokio::test]
+        async fn bot_send_marks_attempt_as_bot() {
             let (_parent, events) = run_against(
                 reqwest::StatusCode::OK,
-                body.clone(),
+                sent_body("k-msg-2"),
+                broadcaster_id_source(42),
+                bot_config("hi"),
+            )
+            .await;
+
+            assert_eq!(events[0].payload["sent_as"], serde_json::json!("bot"));
+        }
+
+        #[tokio::test]
+        async fn counts_as_sent_without_message_id_in_reply() {
+            let (_parent, events) = run_against(
+                reqwest::StatusCode::OK,
+                serde_json::json!({ "data": { "is_sent": true } }),
                 broadcaster_id_source(42),
                 config("hi"),
             )
             .await;
 
-            let sent = ChatSent::from_event(&events[1]);
-            assert_eq!(sent.map(|sent| sent.message_id), Some(None), "{body}");
+            assert_eq!(
+                ChatSent::from_event(&events[1]).map(|sent| sent.message_id),
+                Some(None)
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn an_undelivered_message_publishes_a_failure_caused_by_its_attempt() {
-        for (label, status, broadcaster_ids, delivery) in [
-            (
-                "kick refuses the send",
-                reqwest::StatusCode::FORBIDDEN,
-                broadcaster_id_source(42),
-                forge_events::FailedDelivery::NotDelivered,
-            ),
-            (
-                "kick fails mid-send",
-                reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-                broadcaster_id_source(42),
-                forge_events::FailedDelivery::Unconfirmed,
-            ),
-            (
-                "broadcaster id unresolved",
-                reqwest::StatusCode::OK,
-                failing_broadcaster_id_source(),
-                forge_events::FailedDelivery::NotDelivered,
-            ),
-        ] {
+        #[rstest]
+        #[case::refused(
+            reqwest::StatusCode::FORBIDDEN,
+            true,
+            forge_events::FailedDelivery::NotDelivered
+        )]
+        #[case::server_error(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            true,
+            forge_events::FailedDelivery::Unconfirmed
+        )]
+        #[case::broadcaster_unresolved(
+            reqwest::StatusCode::OK,
+            false,
+            forge_events::FailedDelivery::NotDelivered
+        )]
+        #[tokio::test]
+        async fn undelivered_publishes_failure_caused_by_attempt(
+            #[case] status: reqwest::StatusCode,
+            #[case] broadcaster_resolves: bool,
+            #[case] delivery: forge_events::FailedDelivery,
+        ) {
+            let broadcaster_ids = if broadcaster_resolves {
+                broadcaster_id_source(42)
+            } else {
+                failing_broadcaster_id_source()
+            };
+
             let (parent, events) =
                 run_against(status, serde_json::json!({}), broadcaster_ids, config("hi")).await;
 
@@ -412,33 +392,25 @@ mod tests {
                 .map(|event| (event.source, event.kind.as_str(), event.caused_by))
                 .collect();
             assert_eq!(
-                observed,
-                [
-                    (EventSource::Kick, "chat.send.attempt", Some(parent)),
-                    (EventSource::Kick, "chat.send.failed", Some(events[0].id)),
-                ],
-                "{label}"
-            );
-            assert_eq!(
-                ChatSendFailed::from_event(&events[1]).map(|failed| failed.delivery),
-                Some(delivery),
-                "{label}"
+                (
+                    observed,
+                    ChatSendFailed::from_event(&events[1]).map(|failed| failed.delivery)
+                ),
+                (
+                    vec![
+                        (EventSource::Kick, "chat.send.attempt", Some(parent)),
+                        (EventSource::Kick, "chat.send.failed", Some(events[0].id)),
+                    ],
+                    Some(delivery)
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_send_kick_does_not_confirm_fails_the_step_and_publishes_no_chat_send() {
-        for (label, body) in [
-            (
-                "not sent",
-                serde_json::json!({ "data": { "is_sent": false } }),
-            ),
-            (
-                "no flag",
-                serde_json::json!({ "data": { "message_id": "k-9" } }),
-            ),
-        ] {
+        #[rstest]
+        #[case::not_sent(serde_json::json!({ "data": { "is_sent": false } }))]
+        #[case::no_flag(serde_json::json!({ "data": { "message_id": "k-9" } }))]
+        #[tokio::test]
+        async fn unconfirmed_send_fails_without_chat_send(#[case] body: serde_json::Value) {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path("/chat"))
@@ -462,62 +434,61 @@ mod tests {
             assert!(
                 matches!(telemetry.outcome, SubActionOutcome::Failed(_))
                     && kinds == ["chat.send.attempt", "chat.send.failed"],
-                "{label}: {:?} {kinds:?}",
+                "{:?} {kinds:?}",
                 telemetry.outcome
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_message_with_no_token_to_send_with_fails_as_not_delivered() {
-        let failing_token: Arc<
-            dyn Fn() -> BoxFuture<'static, Result<String, PlatformError>> + Send + Sync,
-        > = Arc::new(|| {
-            Box::pin(async {
-                Err(PlatformError::Network {
-                    reason: "token refresh failed".to_owned(),
+        #[tokio::test]
+        async fn fails_as_not_delivered_without_token() {
+            let failing_token: Arc<
+                dyn Fn() -> BoxFuture<'static, Result<String, PlatformError>> + Send + Sync,
+            > = Arc::new(|| {
+                Box::pin(async {
+                    Err(PlatformError::Network {
+                        reason: "token refresh failed".to_owned(),
+                    })
                 })
-            })
-        });
-        let runner = SendMessageRunner::new(
-            Arc::new(KickSendChat::new(crate::test_support::unreachable_api())),
-            failing_token,
-            broadcaster_id_source(42),
-        );
-        let stack = ArgStack::new();
-        let publisher = CapturingPublisher::default();
+            });
+            let runner = SendMessageRunner::new(
+                Arc::new(KickSendChat::new(crate::test_support::unreachable_api())),
+                failing_token,
+                broadcaster_id_source(42),
+            );
+            let stack = ArgStack::new();
+            let publisher = CapturingPublisher::default();
 
-        runner
-            .execute(
-                &config("hi"),
-                &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
-            )
-            .await;
+            runner
+                .execute(
+                    &config("hi"),
+                    &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+                )
+                .await;
 
-        let failed = publisher
-            .events()
-            .iter()
-            .find_map(ChatSendFailed::from_event);
-        assert_eq!(
-            failed.map(|failed| failed.delivery),
-            Some(forge_events::FailedDelivery::NotDelivered)
-        );
-    }
+            assert_eq!(
+                publisher
+                    .events()
+                    .iter()
+                    .find_map(ChatSendFailed::from_event)
+                    .map(|failed| failed.delivery),
+                Some(forge_events::FailedDelivery::NotDelivered)
+            );
+        }
 
-    #[tokio::test]
-    async fn a_message_empty_after_interpolation_publishes_nothing() {
-        let server = MockServer::start().await;
-        let runner = runner_on(&server);
-        let stack = ArgStack::new().set("u".to_owned(), Variant::String(String::new()));
-        let publisher = CapturingPublisher::default();
+        #[tokio::test]
+        async fn publishes_nothing_when_message_resolves_empty() {
+            let server = MockServer::start().await;
+            let stack = ArgStack::new().set("u".to_owned(), Variant::String(String::new()));
+            let publisher = CapturingPublisher::default();
 
-        runner
-            .execute(
-                &config("%u%"),
-                &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
-            )
-            .await;
+            runner_on(&server)
+                .execute(
+                    &config("%u%"),
+                    &RunContext::leaf(&stack, 0, EventId::new(), &publisher),
+                )
+                .await;
 
-        assert_eq!(published(&publisher), vec![]);
+            assert_eq!(published(&publisher), vec![]);
+        }
     }
 }

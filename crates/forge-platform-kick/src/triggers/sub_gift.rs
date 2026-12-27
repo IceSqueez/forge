@@ -122,6 +122,7 @@ fn recipient_logins(event: &Event) -> Variant {
 mod tests {
     use super::*;
 
+    use rstest::rstest;
     use serde_json::json;
 
     fn gift_event(payload: serde_json::Value) -> Event {
@@ -132,7 +133,7 @@ mod tests {
         )
     }
 
-    fn a_batch_of_three() -> Event {
+    fn batch_of_three() -> Event {
         gift_event(json!({
             "gifter": { "id": 200, "username": "generous_viewer" },
             "giftees": [
@@ -145,56 +146,76 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn the_gifter_fills_both_the_principal_and_the_gifter_block_and_the_first_giftee_the_recipient()
-    {
-        let stack = SubGiftDescriptor.build_arg_stack(&a_batch_of_three());
-        for (name, value) in [
-            ("user_id", "200"),
-            ("user_login", "generous_viewer"),
-            ("gifter_id", "200"),
-            ("gifter_login", "generous_viewer"),
-            ("recipient_login", "user_a"),
-            ("sub_tier", "tier1"),
-        ] {
+    mod arg_stack {
+        use super::*;
+
+        #[rstest]
+        #[case::user_id("user_id", "200")]
+        #[case::user_login("user_login", "generous_viewer")]
+        #[case::gifter_id("gifter_id", "200")]
+        #[case::gifter_login("gifter_login", "generous_viewer")]
+        #[case::recipient_login("recipient_login", "user_a")]
+        #[case::sub_tier("sub_tier", "tier1")]
+        fn publishes_gifter_as_principal_with_first_giftee_as_recipient(
+            #[case] name: &str,
+            #[case] value: &str,
+        ) {
+            let stack = SubGiftDescriptor.build_arg_stack(&batch_of_three());
+            assert_eq!(stack.get(name), Some(&Variant::String(value.to_owned())));
+        }
+
+        #[test]
+        fn publishes_gift_count() {
+            let stack = SubGiftDescriptor.build_arg_stack(&batch_of_three());
+            assert_eq!(stack.get("gift_count"), Some(&Variant::Int(3)));
+        }
+
+        #[test]
+        fn keeps_empty_recipient_id_beside_login() {
+            let stack = SubGiftDescriptor.build_arg_stack(&batch_of_three());
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+                (stack.get("recipient_id"), stack.get("recipient_name")),
+                (
+                    Some(&Variant::String(String::new())),
+                    Some(&Variant::String("user_a".to_owned()))
+                )
             );
         }
-        assert_eq!(stack.get("gift_count"), Some(&Variant::Int(3)));
     }
 
-    #[test]
-    fn a_giftee_the_wire_gives_no_id_keeps_an_empty_recipient_id_beside_a_real_login() {
-        let stack = SubGiftDescriptor.build_arg_stack(&a_batch_of_three());
-        assert_eq!(
-            stack.get("recipient_id"),
-            Some(&Variant::String(String::new()))
-        );
-        assert_eq!(
-            stack.get("recipient_name"),
-            Some(&Variant::String("user_a".to_owned()))
-        );
-    }
+    mod missing_giftees {
+        use super::*;
 
-    #[test]
-    fn a_gift_batch_the_wire_sends_without_giftees_names_no_recipient() {
-        for giftees in [json!([]), json!(null), json!({}), json!("user_a")] {
-            let stack = SubGiftDescriptor.build_arg_stack(&gift_event(json!({
+        fn batch_with(giftees: serde_json::Value) -> Event {
+            gift_event(json!({
                 "gifter": { "id": 200, "username": "generous_viewer" },
-                "giftees": giftees.clone(),
+                "giftees": giftees,
                 "count": 1,
                 "tier": "tier1"
-            })));
-            for name in ["recipient_id", "recipient_login", "recipient_name"] {
-                assert_eq!(
-                    stack.get(name),
-                    Some(&Variant::String(String::new())),
-                    "'{name}' for giftees {giftees}"
-                );
-            }
+            }))
+        }
+
+        #[rstest]
+        #[case::empty_list(json!([]))]
+        #[case::null(json!(null))]
+        #[case::object(json!({}))]
+        #[case::string(json!("user_a"))]
+        fn name_no_recipient(
+            #[case] giftees: serde_json::Value,
+            #[values("recipient_id", "recipient_login", "recipient_name")] slot: &str,
+        ) {
+            let stack = SubGiftDescriptor.build_arg_stack(&batch_with(giftees));
+            assert_eq!(stack.get(slot), Some(&Variant::String(String::new())));
+        }
+
+        #[rstest]
+        #[case::empty_list(json!([]))]
+        #[case::null(json!(null))]
+        #[case::object(json!({}))]
+        #[case::string(json!("user_a"))]
+        fn list_no_recipients(#[case] giftees: serde_json::Value) {
+            let stack = SubGiftDescriptor.build_arg_stack(&batch_with(giftees));
+            assert_eq!(stack.get("recipients").cloned(), logins(&[]));
         }
     }
 
@@ -214,58 +235,56 @@ mod tests {
         ))
     }
 
-    #[test]
-    fn every_giftee_of_a_batch_is_listed_in_wire_order_and_reachable_by_index() {
-        let stack = SubGiftDescriptor.build_arg_stack(&a_batch_of_three());
+    mod recipients {
+        use super::*;
 
-        assert_eq!(
-            stack.get("recipients").cloned(),
-            logins(&["user_a", "user_b", "user_c"])
-        );
-        assert_eq!(stack.interpolate("%recipients.2%"), "user_c");
-    }
+        #[test]
+        fn lists_giftees_in_wire_order() {
+            let stack = SubGiftDescriptor.build_arg_stack(&batch_of_three());
 
-    #[test]
-    fn a_batch_without_a_giftee_list_lists_no_recipients() {
-        for giftees in [json!([]), json!(null), json!({}), json!("user_a")] {
             assert_eq!(
-                recipient_logins_of(giftees.clone()),
-                logins(&[]),
-                "{giftees}"
+                stack.get("recipients").cloned(),
+                logins(&["user_a", "user_b", "user_c"])
+            );
+        }
+
+        #[test]
+        fn skips_entries_without_string_login() {
+            assert_eq!(
+                recipient_logins_of(json!([
+                    null,
+                    42,
+                    "bare_string",
+                    [],
+                    { "id": 1 },
+                    { "username": null },
+                    { "username": 7 },
+                    { "username": "user_a" }
+                ])),
+                logins(&["user_a"])
+            );
+        }
+
+        #[test]
+        fn keeps_template_like_login_as_text() {
+            assert_eq!(
+                recipient_logins_of(json!([{ "username": "%gifter_login%<script>" }])),
+                logins(&["%gifter_login%<script>"])
             );
         }
     }
 
-    #[test]
-    fn hostile_giftee_entries_are_skipped_and_hostile_logins_stay_inert_text() {
-        assert_eq!(
-            recipient_logins_of(json!([
-                null,
-                42,
-                "bare_string",
-                [],
-                { "id": 1 },
-                { "username": null },
-                { "username": 7 },
-                { "username": "%gifter_login%<script>" }
-            ])),
-            logins(&["%gifter_login%<script>"])
-        );
-    }
+    mod gift_count {
+        use super::*;
 
-    #[test]
-    fn a_batch_the_wire_gives_no_count_counts_one_gift_under_the_canonical_and_the_legacy_name() {
-        let one = Some(Variant::Int(1));
-        for payload in [json!({ "count": null }), json!({})] {
-            let stack = SubGiftDescriptor.build_arg_stack(&gift_event(payload.clone()));
-            assert_eq!(
-                (
-                    stack.get("gift_count").cloned(),
-                    stack.get("count").cloned()
-                ),
-                (one.clone(), one.clone()),
-                "payload {payload}"
-            );
+        #[rstest]
+        #[case::null_count(json!({ "count": null }), "gift_count")]
+        #[case::null_count_legacy(json!({ "count": null }), "count")]
+        #[case::absent_count(json!({}), "gift_count")]
+        #[case::absent_count_legacy(json!({}), "count")]
+        fn defaults_to_one(#[case] payload: serde_json::Value, #[case] name: &str) {
+            let stack = SubGiftDescriptor.build_arg_stack(&gift_event(payload));
+            assert_eq!(stack.get(name), Some(&Variant::Int(1)));
         }
     }
 }

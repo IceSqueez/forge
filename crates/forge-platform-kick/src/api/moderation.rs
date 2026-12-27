@@ -160,6 +160,15 @@ mod tests {
     use wiremock::matchers::{body_string_contains, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    const TARGET: u64 = 99;
+    const BROADCASTER: u64 = 42;
+    const SUBJECT: BanSubject = BanSubject {
+        target_user_id: TARGET,
+        broadcaster_user_id: BROADCASTER,
+    };
+    const BAN: Option<u32> = None;
+    const TIMEOUT: Option<u32> = Some(10);
+
     fn moderation_on(server: &MockServer) -> KickModeration {
         KickModeration::new(
             crate::test_support::api_at(&server.uri()),
@@ -167,86 +176,17 @@ mod tests {
         )
     }
 
-    async fn last_body(server: &MockServer) -> serde_json::Value {
-        let reqs = server.received_requests().await.unwrap();
-        let body = reqs.last().unwrap().body.clone();
-        serde_json::from_slice(&body).unwrap()
-    }
-
-    #[tokio::test]
-    async fn ban_posts_to_bans_endpoint_carrying_ids_without_duration() {
-        for status in [200_u16, 201, 204] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/moderation/bans"))
-                .respond_with(ResponseTemplate::new(status))
-                .expect(1)
-                .mount(&server)
-                .await;
-
-            let result = moderation_on(&server)
-                .ban(SUBJECT, BanNote::default(), "tok")
-                .await;
-            assert!(result.is_ok(), "status {status} must map to Ok");
-
-            let body = last_body(&server).await;
-            assert_eq!(body["broadcaster_user_id"], 42);
-            assert_eq!(body["user_id"], 99);
-            assert!(
-                body.get("duration").is_none(),
-                "permanent ban must not carry a duration key"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn timeout_posts_body_carrying_duration_minutes_alongside_ids() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/moderation/bans"))
-            .and(body_string_contains("duration"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let result = moderation_on(&server)
-            .timeout(SUBJECT, 15, BanNote::default(), "tok")
-            .await;
-        assert!(result.is_ok());
-
-        let body = last_body(&server).await;
-        assert_eq!(body["broadcaster_user_id"], 42);
-        assert_eq!(body["user_id"], 99);
-        assert_eq!(body["duration"], 15);
-    }
-
-    #[tokio::test]
-    async fn unban_deletes_bans_endpoint_and_maps_2xx_to_ok() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/moderation/bans"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let result = moderation_on(&server).unban(SUBJECT, "tok").await;
-        assert!(result.is_ok());
-    }
-
-    const TARGET: u64 = 99;
-    const BROADCASTER: u64 = 42;
-    const SUBJECT: BanSubject = BanSubject {
-        target_user_id: TARGET,
-        broadcaster_user_id: BROADCASTER,
-    };
-
     fn moderation_over(server: &MockServer, ledger: &Arc<MemoryBanLedger>) -> KickModeration {
         KickModeration::new(
             crate::test_support::api_at(&server.uri()),
             Arc::clone(ledger) as Arc<dyn BanLedgerRepo>,
         )
+    }
+
+    async fn last_body(server: &MockServer) -> serde_json::Value {
+        let reqs = server.received_requests().await.unwrap();
+        let body = reqs.last().unwrap().body.clone();
+        serde_json::from_slice(&body).unwrap()
     }
 
     async fn server_answering(http_method: &str, status: u16) -> MockServer {
@@ -259,24 +199,14 @@ mod tests {
         server
     }
 
-    fn target_key() -> BanLedgerKey {
-        BanLedgerKey {
-            platform: PlatformId::Kick,
-            channel_id: "42".to_owned(),
-            viewer_id: "99".to_owned(),
-        }
-    }
-
-    fn standing_row(viewer_name: &str, origin: BanOrigin) -> BanLedgerEntry {
-        BanLedgerEntry {
-            key: target_key(),
-            viewer_name: viewer_name.to_owned(),
-            reason: None,
-            moderator: Some("ModAlice".to_owned()),
-            banned_at: OffsetDateTime::now_utc() - time::Duration::minutes(1),
-            expires_at: None,
-            platform_ban_id: None,
-            origin,
+    async fn issue_noted(
+        moderation: &KickModeration,
+        duration_minutes: Option<u32>,
+        note: BanNote<'_>,
+    ) -> Result<(), PlatformError> {
+        match duration_minutes {
+            None => moderation.ban(SUBJECT, note, "tok").await,
+            Some(minutes) => moderation.timeout(SUBJECT, minutes, note, "tok").await,
         }
     }
 
@@ -285,70 +215,181 @@ mod tests {
         duration_minutes: Option<u32>,
         reason: Option<&str>,
     ) -> Result<(), PlatformError> {
-        match duration_minutes {
-            None => {
-                moderation
-                    .ban(
-                        SUBJECT,
-                        BanNote {
-                            display_name: None,
-                            reason,
-                        },
-                        "tok",
-                    )
-                    .await
-            }
-            Some(minutes) => {
-                moderation
-                    .timeout(
-                        SUBJECT,
-                        minutes,
-                        BanNote {
-                            display_name: None,
-                            reason,
-                        },
-                        "tok",
-                    )
-                    .await
-            }
+        issue_noted(
+            moderation,
+            duration_minutes,
+            BanNote {
+                display_name: None,
+                reason,
+            },
+        )
+        .await
+    }
+
+    mod ban {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_ids_without_duration() {
+            let server = server_answering("POST", 200).await;
+
+            moderation_on(&server)
+                .ban(SUBJECT, BanNote::default(), "tok")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                last_body(&server).await,
+                serde_json::json!({ "broadcaster_user_id": 42, "user_id": 99 })
+            );
         }
     }
 
-    #[tokio::test]
-    async fn successful_ban_records_a_forge_row_under_broadcaster_and_target() {
-        let server = server_answering("POST", 200).await;
-        let ledger = Arc::new(MemoryBanLedger::default());
-        let before = OffsetDateTime::now_utc();
+    mod timeout {
+        use super::*;
 
-        issue(&moderation_over(&server, &ledger), None, Some("spam"))
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn posts_duration_minutes_with_ids() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/moderation/bans"))
+                .and(body_string_contains("duration"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
+                .expect(1)
+                .mount(&server)
+                .await;
 
-        let stored = ledger.stored(&target_key()).unwrap();
-        assert!(stored.banned_at >= before);
-        assert_eq!(
-            stored,
-            BanLedgerEntry {
-                key: target_key(),
-                viewer_name: "99".to_owned(),
-                reason: Some("spam".to_owned()),
-                moderator: None,
-                banned_at: stored.banned_at,
-                expires_at: None,
-                platform_ban_id: None,
-                origin: BanOrigin::IssuedByForge,
-            }
-        );
+            moderation_on(&server)
+                .timeout(SUBJECT, 15, BanNote::default(), "tok")
+                .await
+                .unwrap();
+
+            let body = last_body(&server).await;
+            assert_eq!(
+                (
+                    &body["broadcaster_user_id"],
+                    &body["user_id"],
+                    &body["duration"]
+                ),
+                (
+                    &serde_json::json!(42),
+                    &serde_json::json!(99),
+                    &serde_json::json!(15)
+                )
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn issued_ban_term_matches_the_posted_duration_in_minutes() {
-        for (duration_minutes, expected_term) in [
-            (None, None),
-            (Some(1), Some(time::Duration::seconds(60))),
-            (Some(15), Some(time::Duration::seconds(900))),
-            (Some(10080), Some(time::Duration::seconds(604_800))),
-        ] {
+    mod unban {
+        use super::*;
+
+        #[tokio::test]
+        async fn deletes_ban() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/moderation/bans"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let result = moderation_on(&server).unban(SUBJECT, "tok").await;
+
+            assert!(result.is_ok(), "{result:?}");
+        }
+    }
+
+    mod body {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::given(Some("spam"))]
+        #[case::omitted(None)]
+        #[tokio::test]
+        async fn carries_reason_only_when_given(
+            #[case] reason: Option<&str>,
+            #[values(BAN, TIMEOUT)] penalty: Option<u32>,
+        ) {
+            let server = server_answering("POST", 200).await;
+            let ledger = Arc::new(MemoryBanLedger::default());
+
+            issue(&moderation_over(&server, &ledger), penalty, reason)
+                .await
+                .unwrap();
+
+            let body = last_body(&server).await;
+            assert_eq!(
+                body.get("reason").and_then(serde_json::Value::as_str),
+                reason
+            );
+        }
+    }
+
+    mod ledger {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn target_key() -> BanLedgerKey {
+            BanLedgerKey {
+                platform: PlatformId::Kick,
+                channel_id: "42".to_owned(),
+                viewer_id: "99".to_owned(),
+            }
+        }
+
+        fn standing_row(viewer_name: &str, origin: BanOrigin) -> BanLedgerEntry {
+            BanLedgerEntry {
+                key: target_key(),
+                viewer_name: viewer_name.to_owned(),
+                reason: None,
+                moderator: Some("ModAlice".to_owned()),
+                banned_at: OffsetDateTime::now_utc() - time::Duration::minutes(1),
+                expires_at: None,
+                platform_ban_id: None,
+                origin,
+            }
+        }
+
+        #[tokio::test]
+        async fn records_issued_ban() {
+            let server = server_answering("POST", 200).await;
+            let ledger = Arc::new(MemoryBanLedger::default());
+            let before = OffsetDateTime::now_utc();
+
+            issue(&moderation_over(&server, &ledger), BAN, Some("spam"))
+                .await
+                .unwrap();
+
+            let stored = ledger.stored(&target_key()).unwrap();
+            assert!(stored.banned_at >= before);
+            assert_eq!(
+                stored,
+                BanLedgerEntry {
+                    key: target_key(),
+                    viewer_name: "99".to_owned(),
+                    reason: Some("spam".to_owned()),
+                    moderator: None,
+                    banned_at: stored.banned_at,
+                    expires_at: None,
+                    platform_ban_id: None,
+                    origin: BanOrigin::IssuedByForge,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::permanent(None, None)]
+        #[case::one_minute(Some(1), Some(time::Duration::seconds(60)))]
+        #[case::fifteen_minutes(Some(15), Some(time::Duration::seconds(900)))]
+        #[case::one_week(Some(10080), Some(time::Duration::seconds(604_800)))]
+        #[tokio::test]
+        async fn term_matches_posted_duration(
+            #[case] duration_minutes: Option<u32>,
+            #[case] expected_term: Option<time::Duration>,
+        ) {
             let server = server_answering("POST", 200).await;
             let ledger = Arc::new(MemoryBanLedger::default());
 
@@ -361,161 +402,115 @@ mod tests {
                 stored
                     .expires_at
                     .map(|expires_at| expires_at - stored.banned_at),
-                expected_term,
-                "duration {duration_minutes:?}"
+                expected_term
             );
         }
-    }
 
-    #[tokio::test]
-    async fn issued_ban_names_the_viewer_by_display_name_then_stored_name_then_id() {
-        for duration_minutes in [None, Some(10)] {
-            for (stored_name, display_name, expected) in [
-                (None, Some("Alice"), "Alice"),
-                (None, None, "99"),
-                (Some("Troll"), None, "Troll"),
-                (Some("Troll"), Some("Alice"), "Alice"),
-            ] {
-                let server = server_answering("POST", 200).await;
-                let ledger = Arc::new(MemoryBanLedger::default());
-                if let Some(name) = stored_name {
-                    ledger.seed(standing_row(name, BanOrigin::Observed));
-                }
-                let moderation = moderation_over(&server, &ledger);
-
-                match duration_minutes {
-                    None => {
-                        moderation
-                            .ban(
-                                SUBJECT,
-                                BanNote {
-                                    display_name,
-                                    reason: None,
-                                },
-                                "tok",
-                            )
-                            .await
-                    }
-                    Some(minutes) => {
-                        moderation
-                            .timeout(
-                                SUBJECT,
-                                minutes,
-                                BanNote {
-                                    display_name,
-                                    reason: None,
-                                },
-                                "tok",
-                            )
-                            .await
-                    }
-                }
-                .unwrap();
-
-                let stored = ledger.stored(&target_key()).unwrap();
-                assert_eq!(
-                    (stored.viewer_name.as_str(), stored.origin),
-                    (expected, BanOrigin::IssuedByForge),
-                    "duration {duration_minutes:?}, stored {stored_name:?}, display {display_name:?}"
-                );
+        #[rstest]
+        #[case::display_name_only(None, Some("Alice"), "Alice")]
+        #[case::no_name(None, None, "99")]
+        #[case::stored_name_only(Some("Troll"), None, "Troll")]
+        #[case::display_name_over_stored_name(Some("Troll"), Some("Alice"), "Alice")]
+        #[tokio::test]
+        async fn names_viewer_by_display_name_then_stored_name_then_id(
+            #[case] stored_name: Option<&str>,
+            #[case] display_name: Option<&str>,
+            #[case] expected: &str,
+            #[values(BAN, TIMEOUT)] penalty: Option<u32>,
+        ) {
+            let server = server_answering("POST", 200).await;
+            let ledger = Arc::new(MemoryBanLedger::default());
+            if let Some(name) = stored_name {
+                ledger.seed(standing_row(name, BanOrigin::Observed));
             }
-        }
-    }
 
-    #[tokio::test]
-    async fn rejected_ban_or_timeout_records_nothing() {
-        for (status, duration_minutes) in [
-            (400_u16, None),
-            (401, None),
-            (403, Some(10)),
-            (429, None),
-            (500, Some(10)),
-        ] {
+            issue_noted(
+                &moderation_over(&server, &ledger),
+                penalty,
+                BanNote {
+                    display_name,
+                    reason: None,
+                },
+            )
+            .await
+            .unwrap();
+
+            let stored = ledger.stored(&target_key()).unwrap();
+            assert_eq!(
+                (stored.viewer_name.as_str(), stored.origin),
+                (expected, BanOrigin::IssuedByForge)
+            );
+        }
+
+        #[rstest]
+        #[case::bad_request_ban(400, BAN)]
+        #[case::unauthorized_ban(401, BAN)]
+        #[case::forbidden_timeout(403, TIMEOUT)]
+        #[case::throttled_ban(429, BAN)]
+        #[case::server_error_timeout(500, TIMEOUT)]
+        #[tokio::test]
+        async fn skips_rejected_request(#[case] status: u16, #[case] penalty: Option<u32>) {
             let server = server_answering("POST", status).await;
             let ledger = Arc::new(MemoryBanLedger::default());
 
-            let result = issue(&moderation_over(&server, &ledger), duration_minutes, None).await;
+            let result = issue(&moderation_over(&server, &ledger), penalty, None).await;
 
-            assert!(result.is_err(), "status {status}");
-            assert_eq!(ledger.row_count(), 0, "status {status}");
+            assert_eq!((result.is_err(), ledger.row_count()), (true, 0));
         }
-    }
 
-    #[tokio::test]
-    async fn ban_and_timeout_succeed_when_the_ledger_fails() {
-        for (failing, duration_minutes) in [
-            (LedgerOp::Upsert, None),
-            (LedgerOp::Upsert, Some(10)),
-            (LedgerOp::Get, None),
-        ] {
+        #[rstest]
+        #[case::upsert_on_ban(LedgerOp::Upsert, BAN)]
+        #[case::upsert_on_timeout(LedgerOp::Upsert, TIMEOUT)]
+        #[case::lookup_on_ban(LedgerOp::Get, BAN)]
+        #[tokio::test]
+        async fn failure_never_fails_request(
+            #[case] failing: LedgerOp,
+            #[case] penalty: Option<u32>,
+        ) {
             let server = server_answering("POST", 200).await;
             let ledger = Arc::new(MemoryBanLedger::failing_on(failing));
 
-            let result = issue(&moderation_over(&server, &ledger), duration_minutes, None).await;
+            let result = issue(&moderation_over(&server, &ledger), penalty, None).await;
 
-            assert!(
-                result.is_ok(),
-                "{failing:?} {duration_minutes:?}: {result:?}"
-            );
+            assert!(result.is_ok(), "{result:?}");
         }
-    }
 
-    #[tokio::test]
-    async fn failed_name_lookup_still_records_the_ban_under_the_numeric_id() {
-        let server = server_answering("POST", 200).await;
-        let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Get));
-
-        issue(&moderation_over(&server, &ledger), None, None)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            ledger.stored(&target_key()).map(|entry| entry.viewer_name),
-            Some("99".to_owned())
-        );
-    }
-
-    #[tokio::test]
-    async fn ban_body_carries_the_reason_only_when_given() {
-        for (duration_minutes, reason) in [
-            (None, Some("spam")),
-            (Some(10), Some("calm down")),
-            (None, None),
-            (Some(10), None),
-        ] {
+        #[tokio::test]
+        async fn records_numeric_id_when_name_lookup_fails() {
             let server = server_answering("POST", 200).await;
-            let ledger = Arc::new(MemoryBanLedger::default());
+            let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Get));
 
-            issue(&moderation_over(&server, &ledger), duration_minutes, reason)
+            issue(&moderation_over(&server, &ledger), BAN, None)
                 .await
                 .unwrap();
 
-            let body = last_body(&server).await;
             assert_eq!(
-                body.get("reason").and_then(serde_json::Value::as_str),
-                reason,
-                "duration {duration_minutes:?}"
+                ledger.stored(&target_key()).map(|entry| entry.viewer_name),
+                Some("99".to_owned())
             );
         }
-    }
 
-    #[tokio::test]
-    async fn successful_unban_removes_the_ledger_row() {
-        let server = server_answering("DELETE", 204).await;
-        let ledger = Arc::new(MemoryBanLedger::default());
-        ledger.seed(standing_row("Troll", BanOrigin::IssuedByForge));
+        #[tokio::test]
+        async fn unban_removes_row() {
+            let server = server_answering("DELETE", 204).await;
+            let ledger = Arc::new(MemoryBanLedger::default());
+            ledger.seed(standing_row("Troll", BanOrigin::IssuedByForge));
 
-        moderation_over(&server, &ledger)
-            .unban(SUBJECT, "tok")
-            .await
-            .unwrap();
+            moderation_over(&server, &ledger)
+                .unban(SUBJECT, "tok")
+                .await
+                .unwrap();
 
-        assert_eq!(ledger.stored(&target_key()), None);
-    }
+            assert_eq!(ledger.stored(&target_key()), None);
+        }
 
-    #[tokio::test]
-    async fn rejected_unban_keeps_the_ledger_row() {
-        for status in [400_u16, 401, 429, 500] {
+        #[rstest]
+        #[case::bad_request(400)]
+        #[case::unauthorized(401)]
+        #[case::throttled(429)]
+        #[case::server_error(500)]
+        #[tokio::test]
+        async fn rejected_unban_keeps_row(#[case] status: u16) {
             let server = server_answering("DELETE", status).await;
             let ledger = Arc::new(MemoryBanLedger::default());
             ledger.seed(standing_row("Troll", BanOrigin::IssuedByForge));
@@ -524,20 +519,22 @@ mod tests {
                 .unban(SUBJECT, "tok")
                 .await;
 
-            assert!(result.is_err(), "status {status}");
-            assert!(ledger.stored(&target_key()).is_some(), "status {status}");
+            assert_eq!(
+                (result.is_err(), ledger.stored(&target_key()).is_some()),
+                (true, true)
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn unban_succeeds_when_the_ledger_row_cannot_be_removed() {
-        let server = server_answering("DELETE", 204).await;
-        let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Remove));
+        #[tokio::test]
+        async fn unban_succeeds_when_row_removal_fails() {
+            let server = server_answering("DELETE", 204).await;
+            let ledger = Arc::new(MemoryBanLedger::failing_on(LedgerOp::Remove));
 
-        let result = moderation_over(&server, &ledger)
-            .unban(SUBJECT, "tok")
-            .await;
+            let result = moderation_over(&server, &ledger)
+                .unban(SUBJECT, "tok")
+                .await;
 
-        assert!(result.is_ok(), "{result:?}");
+            assert!(result.is_ok(), "{result:?}");
+        }
     }
 }

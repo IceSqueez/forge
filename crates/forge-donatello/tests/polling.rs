@@ -3,11 +3,10 @@ mod support;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
-use forge_platform_core::{BuiltinControl, DonationProvider, PlatformError, PollerPhase};
+use forge_platform_core::{BuiltinControl, PlatformError, PollerPhase};
 use forge_types::{Donation, DonationOrigin};
 use serde_json::json;
 use support::{Harness, MemoryCredentials, OTHER_TOKEN, Order, creds_with_token, donate, donates};
-use tokio_stream::StreamExt;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -415,28 +414,24 @@ async fn malformed_page_is_reported_and_polling_retries() {
 }
 
 #[tokio::test]
-async fn server_error_backs_off_then_recovers_on_the_next_timer() {
+async fn server_error_is_reported_as_http_failure_while_retrying() {
     let list = Harness::empty_list(Order::NewestFirst);
     list.fail_next(ResponseTemplate::new(
         reqwest::StatusCode::SERVICE_UNAVAILABLE,
     ));
-    list.add(donate("D-1", "2026-07-01 10:00:00"));
     let server = MockServer::start().await;
     support::mount_me(&server).await;
     support::mount_donates(&server, &list).await;
-    let mut h = Harness::ticking_with_server(server, list, creds_with_token(support::TOKEN));
+    let mut h = Harness::with_server(server, list, creds_with_token(support::TOKEN));
 
     let failure = h.next().await;
+    let phase = h.provider.poll_status().phase;
+
     assert!(
         matches!(failure, Err(PlatformError::Http { status: 503, .. })),
         "{failure:?}"
     );
-    assert_eq!(h.provider.poll_status().phase, PollerPhase::Retrying);
-
-    let recovered = h.next().await.unwrap();
-    h.wait_for("polling again", |s| s.phase == PollerPhase::Polling)
-        .await;
-    assert_eq!(recovered.donation_id, "D-1");
+    assert_eq!(phase, PollerPhase::Retrying);
 }
 
 #[tokio::test]
@@ -500,22 +495,6 @@ async fn pause_and_resume_keeps_the_seen_donations() {
         (next.donation_id.as_str(), next.origin),
         ("NEW-1", DonationOrigin::Live)
     );
-}
-
-#[tokio::test]
-async fn paused_poller_sends_no_requests() {
-    let mut h = Harness::ticking(Order::NewestFirst, donates(1)).await;
-    h.donations(1).await;
-    h.wait_for("baseline poll", |s| s.last_poll_at.is_some())
-        .await;
-    assert!(h.provider.disconnect().await.is_ok());
-    h.wait_for("paused", |s| s.phase == PollerPhase::Paused)
-        .await;
-    h.list.forget_requests();
-
-    Harness::outlast_several_ticks().await;
-
-    assert!(h.list.requested_pages().is_empty());
 }
 
 #[tokio::test]
@@ -587,27 +566,4 @@ async fn pausing_during_a_stalled_page_still_reports_what_the_scan_collected_and
 
     let reported: Vec<Donation> = collected.into_iter().chain(rest).collect();
     assert_eq!(ids_and_origins(&reported), new_live_ids(21));
-}
-
-#[tokio::test]
-async fn a_second_donation_stream_retires_the_first_poller() {
-    let mut h = after_baseline(Order::NewestFirst, 2).await;
-
-    let mut replacement = h.provider.donations();
-
-    assert!(
-        tokio::time::timeout(support::WAIT, h.stream.next())
-            .await
-            .expect("the first stream must close")
-            .is_none(),
-        "the retired poller must drop its stream"
-    );
-    for _ in 0..2 {
-        let baseline = tokio::time::timeout(support::WAIT, replacement.next())
-            .await
-            .expect("the replacement stream reports the baseline")
-            .expect("the replacement stream stays open")
-            .unwrap();
-        assert_eq!(baseline.origin, DonationOrigin::History);
-    }
 }

@@ -53,70 +53,87 @@ async fn published_flags(bus: &EventBus, viewer_ids: &[&str]) -> Vec<bool> {
     flags
 }
 
-#[tokio::test]
-async fn every_subscriber_and_the_recent_ring_see_the_stamp_made_at_publish() {
-    let bus = bus_with(Some(empty_history_ledger().await));
-    let mut sub = bus.subscribe();
-    let line = chat_line("alice");
-    let id = line.id;
-    bus.publish(line);
+mod publish_stamp {
+    use super::*;
 
-    let delivered = timeout(RECV_TIMEOUT, sub.recv()).await.unwrap().unwrap();
-    let kept = bus.lookup(id).unwrap();
-    for event in [delivered, kept] {
-        assert!(ChatViewer::read(&event.payload).unwrap().first_message);
+    #[tokio::test]
+    async fn reaches_subscriber() {
+        let bus = bus_with(Some(empty_history_ledger().await));
+        let mut sub = bus.subscribe();
+
+        bus.publish(chat_line("alice"));
+
+        let delivered = timeout(RECV_TIMEOUT, sub.recv()).await.unwrap().unwrap();
+        assert!(ChatViewer::read(&delivered.payload).unwrap().first_message);
+    }
+
+    #[tokio::test]
+    async fn is_kept_in_recent_ring() {
+        let bus = bus_with(Some(empty_history_ledger().await));
+        let line = chat_line("alice");
+        let id = line.id;
+
+        bus.publish(line);
+
+        let kept = bus.lookup(id).unwrap();
+        assert!(ChatViewer::read(&kept.payload).unwrap().first_message);
     }
 }
 
 #[tokio::test]
-async fn a_bus_without_a_ledger_flags_nobody_as_a_first_chatter() {
+async fn bus_without_ledger_flags_nobody_first() {
     let bus = bus_with(None);
+
     assert_eq!(
         published_flags(&bus, &["alice", "alice"]).await,
         [false, false]
     );
 }
 
-#[tokio::test]
-async fn back_to_back_lines_of_one_viewer_from_many_threads_yield_exactly_one_first() {
-    let bus = bus_with(Some(empty_history_ledger().await));
-    let mut sub = bus.subscribe();
-    let barrier = std::sync::Barrier::new(CONCURRENT_PUBLISHERS);
-    std::thread::scope(|scope| {
+mod ledger {
+    use super::*;
+
+    #[tokio::test]
+    async fn concurrent_lines_of_one_viewer_yield_one_first() {
+        let bus = bus_with(Some(empty_history_ledger().await));
+        let mut sub = bus.subscribe();
+        let barrier = std::sync::Barrier::new(CONCURRENT_PUBLISHERS);
+        std::thread::scope(|scope| {
+            for _ in 0..CONCURRENT_PUBLISHERS {
+                scope.spawn(|| {
+                    barrier.wait();
+                    bus.publish(chat_line("alice"));
+                });
+            }
+        });
+
+        let mut firsts = 0;
         for _ in 0..CONCURRENT_PUBLISHERS {
-            scope.spawn(|| {
-                barrier.wait();
-                bus.publish(chat_line("alice"));
-            });
+            let event = timeout(RECV_TIMEOUT, sub.recv()).await.unwrap().unwrap();
+            if ChatViewer::read(&event.payload).unwrap().first_message {
+                firsts += 1;
+            }
         }
-    });
-
-    let mut firsts = 0;
-    for _ in 0..CONCURRENT_PUBLISHERS {
-        let event = timeout(RECV_TIMEOUT, sub.recv()).await.unwrap().unwrap();
-        if ChatViewer::read(&event.payload).unwrap().first_message {
-            firsts += 1;
-        }
+        assert_eq!(firsts, 1);
     }
-    assert_eq!(firsts, 1);
-}
 
-#[tokio::test]
-async fn a_viewer_greeted_before_a_restart_is_not_first_again_after_it() {
-    let (backend, _media) = forge_storage_sqlite::test_support::sandboxed_backend()
-        .await
-        .into_parts();
-    let viewers: Arc<dyn ViewerRepo> = backend.viewer_repo();
+    #[tokio::test]
+    async fn greeted_viewer_is_not_first_after_restart() {
+        let (backend, _media) = forge_storage_sqlite::test_support::sandboxed_backend()
+            .await
+            .into_parts();
+        let viewers: Arc<dyn ViewerRepo> = backend.viewer_repo();
 
-    let before = bus_with(Some(FirstChatLedger::load(viewers.as_ref()).await.unwrap()));
-    spawn_viewer_tracker(Arc::clone(&before), Arc::clone(&viewers));
-    assert_eq!(published_flags(&before, &["alice"]).await, [true]);
-    before.shutdown();
-    before.await_flush().await;
+        let before = bus_with(Some(FirstChatLedger::load(viewers.as_ref()).await.unwrap()));
+        spawn_viewer_tracker(Arc::clone(&before), Arc::clone(&viewers));
+        assert_eq!(published_flags(&before, &["alice"]).await, [true]);
+        before.shutdown();
+        before.await_flush().await;
 
-    let after = bus_with(Some(FirstChatLedger::load(viewers.as_ref()).await.unwrap()));
-    assert_eq!(
-        published_flags(&after, &["alice", "bob"]).await,
-        [false, true]
-    );
+        let after = bus_with(Some(FirstChatLedger::load(viewers.as_ref()).await.unwrap()));
+        assert_eq!(
+            published_flags(&after, &["alice", "bob"]).await,
+            [false, true]
+        );
+    }
 }

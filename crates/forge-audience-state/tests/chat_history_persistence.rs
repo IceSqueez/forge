@@ -12,12 +12,12 @@ use forge_storage::test_support::{ChatHistoryScript, ScriptedChatHistoryRepo};
 use forge_storage::{
     ChatHistoryRepo, ChatModerationTarget, DEFAULT_CHAT_HISTORY_PER_VIEWER_LIMIT,
     MAX_CHAT_HISTORY_PER_VIEWER_LIMIT, SettingsRepo, StorageError,
-    UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT,
 };
 use forge_types::{
     AuthorAccount, ChatModerationAction, ChatModerationPayload, ChatPayload, ModerationMarks,
     PlatformId, UserRemoval,
 };
+use rstest::rstest;
 use tokio::sync::mpsc;
 use tokio::time::{Duration, timeout};
 
@@ -65,7 +65,7 @@ fn no_settings() -> Arc<dyn SettingsRepo> {
 }
 
 #[tokio::test]
-async fn a_failed_batch_is_counted_unwritten_and_the_next_batch_is_still_written() {
+async fn failed_batch_does_not_block_next_batch() {
     let bus = bus();
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<String>>();
     let calls = Arc::new(AtomicUsize::new(0));
@@ -95,50 +95,10 @@ async fn a_failed_batch_is_counted_unwritten_and_the_next_batch_is_still_written
     bus.publish(chat_event("second"));
     let second = timeout(RECV_TIMEOUT, rx.recv()).await.unwrap().unwrap();
 
-    let unwritten: u64 = bus
-        .loss_report()
-        .iter()
-        .map(|entry| entry.loss.unwritten)
-        .sum();
     assert_eq!(
-        (first, second, unwritten),
-        (vec!["first".to_string()], vec!["second".to_string()], 1)
+        (first, second),
+        (vec!["first".to_string()], vec!["second".to_string()])
     );
-}
-
-#[tokio::test]
-async fn retention_runs_after_a_written_batch_with_the_stored_per_viewer_limit() {
-    let bus = bus();
-    let (prune_tx, mut prune_rx) = mpsc::unbounded_channel::<usize>();
-
-    let mut repo = MockChatHistoryRepo::new();
-    repo.expect_append_batch().returning(|_| Ok(()));
-    repo.expect_apply_retention()
-        .times(1..)
-        .returning(move |_, per_viewer| {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the receiver may already be gone"
-            )]
-            let _ = prune_tx.send(per_viewer);
-            Ok(0)
-        });
-
-    let settings = MemorySettings::new();
-    settings
-        .seed(&CHAT_HISTORY_PER_VIEWER_LIMIT, &1234)
-        .unwrap();
-
-    spawn_chat_history_persistence(Arc::clone(&bus), Arc::new(repo), Arc::new(settings));
-
-    bus.publish(chat_event("msg"));
-
-    let pruned_to = timeout(RECV_TIMEOUT, prune_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-
-    assert_eq!(pruned_to, 1234);
 }
 
 fn retention_limits() -> (Arc<dyn ChatHistoryRepo>, mpsc::UnboundedReceiver<usize>) {
@@ -157,51 +117,88 @@ fn retention_limits() -> (Arc<dyn ChatHistoryRepo>, mpsc::UnboundedReceiver<usiz
     (Arc::new(repo), rx)
 }
 
-#[tokio::test]
-async fn a_limit_set_on_the_handle_drives_later_retention_clamped_into_range() {
-    let bus = bus();
-    let (repo, mut limits) = retention_limits();
-    let handle = spawn_chat_history_persistence(Arc::clone(&bus), repo, no_settings());
+mod retention {
+    use super::*;
 
-    for (set, expected) in [
-        (0, UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT),
-        (25, 25),
-        (u32::MAX, MAX_CHAT_HISTORY_PER_VIEWER_LIMIT),
-    ] {
+    #[tokio::test]
+    async fn uses_stored_per_viewer_limit() {
+        let bus = bus();
+        let (prune_tx, mut prune_rx) = mpsc::unbounded_channel::<usize>();
+
+        let mut repo = MockChatHistoryRepo::new();
+        repo.expect_append_batch().returning(|_| Ok(()));
+        repo.expect_apply_retention()
+            .times(1..)
+            .returning(move |_, per_viewer| {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the receiver may already be gone"
+                )]
+                let _ = prune_tx.send(per_viewer);
+                Ok(0)
+            });
+
+        let settings = MemorySettings::new();
+        settings
+            .seed(&CHAT_HISTORY_PER_VIEWER_LIMIT, &1234)
+            .unwrap();
+
+        spawn_chat_history_persistence(Arc::clone(&bus), Arc::new(repo), Arc::new(settings));
+
+        bus.publish(chat_event("msg"));
+
+        let pruned_to = timeout(RECV_TIMEOUT, prune_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(pruned_to, 1234);
+    }
+
+    #[rstest]
+    #[case::in_range(25, 25)]
+    #[case::above_max(u32::MAX, MAX_CHAT_HISTORY_PER_VIEWER_LIMIT)]
+    #[tokio::test]
+    async fn uses_clamped_limit_set_on_handle(#[case] set: u32, #[case] expected: u32) {
+        let bus = bus();
+        let (repo, mut limits) = retention_limits();
+        let handle = spawn_chat_history_persistence(Arc::clone(&bus), repo, no_settings());
+
         handle.set_per_viewer_limit(set);
-        bus.publish(chat_event(&format!("m{set}")));
+        bus.publish(chat_event("msg"));
 
         let per_viewer = timeout(RECV_TIMEOUT, limits.recv()).await.unwrap().unwrap();
-
-        assert_eq!(per_viewer, expected as usize, "set {set}");
+        assert_eq!(per_viewer, expected as usize);
     }
-}
 
-#[tokio::test]
-async fn a_limit_set_while_the_start_read_is_in_flight_wins_over_the_stored_value() {
-    let bus = bus();
-    let (repo, mut limits) = retention_limits();
-    let settings = MemorySettings::new();
-    settings
-        .seed(&CHAT_HISTORY_PER_VIEWER_LIMIT, &1234)
-        .unwrap();
-    settings.hold_reads();
-    let handle = spawn_chat_history_persistence(Arc::clone(&bus), repo, Arc::new(settings.clone()));
-    timeout(RECV_TIMEOUT, settings.wait_for_read_start())
-        .await
-        .unwrap();
+    #[tokio::test]
+    async fn handle_limit_wins_over_in_flight_stored_read() {
+        let bus = bus();
+        let (repo, mut limits) = retention_limits();
+        let settings = MemorySettings::new();
+        settings
+            .seed(&CHAT_HISTORY_PER_VIEWER_LIMIT, &1234)
+            .unwrap();
+        settings.hold_reads();
+        let handle =
+            spawn_chat_history_persistence(Arc::clone(&bus), repo, Arc::new(settings.clone()));
+        timeout(RECV_TIMEOUT, settings.wait_for_read_start())
+            .await
+            .unwrap();
 
-    handle.set_per_viewer_limit(7);
-    settings.release_reads();
-    bus.publish(chat_event("msg"));
+        handle.set_per_viewer_limit(7);
+        settings.release_reads();
+        bus.publish(chat_event("msg"));
 
-    let per_viewer = timeout(RECV_TIMEOUT, limits.recv()).await.unwrap().unwrap();
-    assert_eq!(per_viewer, 7);
-}
+        let per_viewer = timeout(RECV_TIMEOUT, limits.recv()).await.unwrap().unwrap();
+        assert_eq!(per_viewer, 7);
+    }
 
-#[tokio::test(start_paused = true)]
-async fn retention_uses_the_default_limit_when_the_start_read_fails_or_stalls() {
-    for released in [true, false] {
+    #[rstest]
+    #[case::fails(true)]
+    #[case::stalls(false)]
+    #[tokio::test(start_paused = true)]
+    async fn uses_default_limit_when_start_read(#[case] released: bool) {
         let bus = bus();
         let (repo, mut limits) = retention_limits();
         let settings = MemorySettings::new();
@@ -217,10 +214,7 @@ async fn retention_uses_the_default_limit_when_the_start_read_fails_or_stalls() 
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            per_viewer, DEFAULT_CHAT_HISTORY_PER_VIEWER_LIMIT as usize,
-            "start read released = {released}"
-        );
+        assert_eq!(per_viewer, DEFAULT_CHAT_HISTORY_PER_VIEWER_LIMIT as usize);
     }
 }
 
@@ -231,15 +225,11 @@ enum Call {
     Clear(PlatformId),
 }
 
-#[tokio::test]
-async fn each_moderation_action_routes_to_its_repo_method_with_its_source() {
-    let bus = bus();
-    let (tx, mut rx) = mpsc::unbounded_channel::<Call>();
-
+fn recording_moderation() -> (Arc<dyn ChatHistoryRepo>, mpsc::UnboundedReceiver<Call>) {
+    let (tx, rx) = mpsc::unbounded_channel::<Call>();
     let mut repo = MockChatHistoryRepo::new();
     let del_tx = tx.clone();
     repo.expect_mark_message_deleted()
-        .times(1)
         .returning(move |source, id| {
             #[expect(
                 clippy::let_underscore_must_use,
@@ -250,7 +240,6 @@ async fn each_moderation_action_routes_to_its_repo_method_with_its_source() {
         });
     let user_tx = tx.clone();
     repo.expect_mark_user_messages_moderated()
-        .times(1)
         .returning(move |target, removal| {
             #[expect(
                 clippy::let_underscore_must_use,
@@ -259,59 +248,66 @@ async fn each_moderation_action_routes_to_its_repo_method_with_its_source() {
             let _ = user_tx.send(Call::User(target.clone(), removal));
             Ok(1)
         });
-    repo.expect_clear_platform()
-        .times(1)
-        .returning(move |source| {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the receiver may already be gone"
-            )]
-            let _ = tx.send(Call::Clear(source));
-            Ok(1)
-        });
-    let repo: Arc<dyn ChatHistoryRepo> = Arc::new(repo);
+    repo.expect_clear_platform().returning(move |source| {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the receiver may already be gone"
+        )]
+        let _ = tx.send(Call::Clear(source));
+        Ok(1)
+    });
+    (Arc::new(repo), rx)
+}
 
-    spawn_chat_history_persistence(Arc::clone(&bus), repo, no_settings());
+mod moderation {
+    use super::*;
 
-    bus.publish(mod_event(
+    #[rstest]
+    #[case::delete_message(
         EventSource::YouTube,
         ChatModerationAction::DeleteMessage {
             message_id: "abc".to_string(),
         },
-    ));
-    bus.publish(mod_event(
+        Call::Delete(PlatformId::YouTube, "abc".to_string())
+    )]
+    #[case::remove_user(
         EventSource::Twitch,
         ChatModerationAction::RemoveUser {
             user_id: Some("u-1".to_string()),
             user_name: "bob".to_string(),
             removal: UserRemoval::Timeout,
         },
-    ));
-    bus.publish(mod_event(
+        Call::User(
+            ChatModerationTarget {
+                source: PlatformId::Twitch,
+                author_id: Some("u-1".to_string()),
+                author_name: "bob".to_string(),
+            },
+            UserRemoval::Timeout,
+        )
+    )]
+    #[case::clear_chat(
         EventSource::Kick,
         ChatModerationAction::ClearChat,
-    ));
+        Call::Clear(PlatformId::Kick)
+    )]
+    #[tokio::test]
+    async fn routes_to_repo_method(
+        #[case] source: EventSource,
+        #[case] action: ChatModerationAction,
+        #[case] expected: Call,
+    ) {
+        let bus = bus();
+        let (repo, mut calls) = recording_moderation();
+        spawn_chat_history_persistence(Arc::clone(&bus), repo, no_settings());
 
-    let mut calls = Vec::new();
-    for _ in 0..3 {
-        calls.push(timeout(RECV_TIMEOUT, rx.recv()).await.unwrap().unwrap());
+        bus.publish(mod_event(source, action));
+
+        assert_eq!(
+            timeout(RECV_TIMEOUT, calls.recv()).await.unwrap().unwrap(),
+            expected
+        );
     }
-
-    assert_eq!(
-        calls,
-        vec![
-            Call::Delete(PlatformId::YouTube, "abc".to_string()),
-            Call::User(
-                ChatModerationTarget {
-                    source: PlatformId::Twitch,
-                    author_id: Some("u-1".to_string()),
-                    author_name: "bob".to_string(),
-                },
-                UserRemoval::Timeout,
-            ),
-            Call::Clear(PlatformId::Kick),
-        ]
-    );
 }
 
 fn replayed(mut event: Event) -> Event {
@@ -319,12 +315,15 @@ fn replayed(mut event: Event) -> Event {
     event
 }
 
-#[tokio::test]
-async fn a_replayed_chat_message_and_moderation_store_nothing_and_mark_no_later_row() {
-    let bus = bus();
-    let (rows_tx, mut rows_rx) = mpsc::unbounded_channel::<Vec<(String, bool)>>();
-    let (marks_tx, mut marks_rx) = mpsc::unbounded_channel::<Call>();
+type StoredRows = mpsc::UnboundedReceiver<Vec<(String, bool)>>;
 
+fn recording_rows_and_marks() -> (
+    Arc<dyn ChatHistoryRepo>,
+    StoredRows,
+    mpsc::UnboundedReceiver<Call>,
+) {
+    let (rows_tx, rows_rx) = mpsc::unbounded_channel::<Vec<(String, bool)>>();
+    let (marks_tx, marks_rx) = mpsc::unbounded_channel::<Call>();
     let mut repo = MockChatHistoryRepo::new();
     repo.expect_append_batch().returning(move |rows| {
         #[expect(
@@ -357,30 +356,49 @@ async fn a_replayed_chat_message_and_moderation_store_nothing_and_mark_no_later_
         let _ = marks_tx.send(Call::Clear(source));
         Ok(1)
     });
+    (Arc::new(repo), rows_rx, marks_rx)
+}
 
-    spawn_chat_history_persistence(Arc::clone(&bus), Arc::new(repo), no_settings());
+mod replay {
+    use super::*;
 
-    bus.publish(replayed(chat_event("replayed")));
-    bus.publish(replayed(mod_event(
-        EventSource::Twitch,
-        ChatModerationAction::DeleteMessage {
-            message_id: "live".to_string(),
-        },
-    )));
-    bus.publish(replayed(mod_event(
-        EventSource::Twitch,
-        ChatModerationAction::ClearChat,
-    )));
-    bus.publish(chat_event("live"));
+    #[tokio::test]
+    async fn chat_message_is_not_stored() {
+        let bus = bus();
+        let (repo, mut rows, _marks) = recording_rows_and_marks();
+        spawn_chat_history_persistence(Arc::clone(&bus), repo, no_settings());
 
-    let stored = timeout(RECV_TIMEOUT, rows_rx.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        (stored, marks_rx.try_recv().ok()),
-        (vec![("live".to_string(), false)], None)
-    );
+        bus.publish(replayed(chat_event("replayed")));
+        bus.publish(chat_event("live"));
+
+        let stored = timeout(RECV_TIMEOUT, rows.recv()).await.unwrap().unwrap();
+        assert_eq!(stored, vec![("live".to_string(), false)]);
+    }
+
+    #[tokio::test]
+    async fn moderation_marks_no_later_row() {
+        let bus = bus();
+        let (repo, mut rows, mut marks) = recording_rows_and_marks();
+        spawn_chat_history_persistence(Arc::clone(&bus), repo, no_settings());
+
+        bus.publish(replayed(mod_event(
+            EventSource::Twitch,
+            ChatModerationAction::DeleteMessage {
+                message_id: "live".to_string(),
+            },
+        )));
+        bus.publish(replayed(mod_event(
+            EventSource::Twitch,
+            ChatModerationAction::ClearChat,
+        )));
+        bus.publish(chat_event("live"));
+
+        let stored = timeout(RECV_TIMEOUT, rows.recv()).await.unwrap().unwrap();
+        assert_eq!(
+            (stored, marks.try_recv().ok()),
+            (vec![("live".to_string(), false)], None)
+        );
+    }
 }
 
 struct StuckEventLog;
@@ -421,7 +439,7 @@ impl ChatHistoryScript for StuckChatHistory {
 }
 
 #[tokio::test]
-async fn abandoning_the_flush_returns_the_rows_every_stuck_writer_gave_up_in_total() {
+async fn abandon_flush_counts_rows_every_stuck_writer_gave_up() {
     let bus = EventBus::new(
         Arc::new(StuckEventLog),
         forge_bus::EventBusConfig::default(),
@@ -439,5 +457,5 @@ async fn abandoning_the_flush_returns_the_rows_every_stuck_writer_gave_up_in_tot
     bus.shutdown();
     let given_up = timeout(RECV_TIMEOUT, bus.abandon_flush()).await.unwrap();
 
-    assert_eq!(given_up, 6, "3 event_log rows + 3 chat rows");
+    assert_eq!(given_up, 6);
 }

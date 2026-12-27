@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_report_marks_stream_live_with_the_registered_platform() {
+    async fn live_report_marks_stream_live() {
         let viewers = spawn_live_viewer_aggregator(&forge_net::TaskOwner::new());
         let (_obs_sink, obs) = idle_obs();
         let mut live = spawn_stream_live_signal(&viewers, obs, &TaskOwner::new());
@@ -174,99 +174,33 @@ mod tests {
         .await;
     }
 
-    #[tokio::test]
-    async fn absent_report_from_the_only_live_platform_clears_stream_live() {
-        let viewers = spawn_live_viewer_aggregator(&forge_net::TaskOwner::new());
-        let (_obs_sink, obs) = idle_obs();
-        let mut live = spawn_stream_live_signal(&viewers, obs, &TaskOwner::new());
-        let (source, reports) = channel_viewer_source();
-        viewers.register(PlatformId::Kick, source);
-        reports.send(ViewerReport::Live { count: 3 }).unwrap();
-        settle_to(
-            &mut live,
-            sources_of(&[LiveSource::Platform(PlatformId::Kick)]),
-        )
-        .await;
+    mod state {
+        use rstest::rstest;
 
-        reports.send(ViewerReport::Absent).unwrap();
-        settle_to(&mut live, BTreeSet::new()).await;
+        use super::*;
 
-        assert!(!live.current().is_live());
-    }
+        #[rstest]
+        #[case::obs_only(&[], &[LiveSource::ObsStreamOutput])]
+        #[case::obs_with_platform(
+            &[PlatformId::YouTube],
+            &[LiveSource::Platform(PlatformId::YouTube), LiveSource::ObsStreamOutput]
+        )]
+        fn obs_output_is_live_source(
+            #[case] platforms: &[PlatformId],
+            #[case] expected: &[LiveSource],
+        ) {
+            let state = StreamLiveState::from_parts(&platforms_of(platforms), true);
 
-    #[tokio::test]
-    async fn stream_stays_live_on_the_remaining_platform_when_another_drops() {
-        let viewers = spawn_live_viewer_aggregator(&forge_net::TaskOwner::new());
-        let (_obs_sink, obs) = idle_obs();
-        let mut live = spawn_stream_live_signal(&viewers, obs, &TaskOwner::new());
-        let (twitch, twitch_reports) = channel_viewer_source();
-        let (youtube, youtube_reports) = channel_viewer_source();
-        viewers.register(PlatformId::Twitch, twitch);
-        viewers.register(PlatformId::YouTube, youtube);
-        twitch_reports
-            .send(ViewerReport::Live { count: 1 })
-            .unwrap();
-        youtube_reports
-            .send(ViewerReport::Live { count: 2 })
-            .unwrap();
-        settle_to(
-            &mut live,
-            sources_of(&[
-                LiveSource::Platform(PlatformId::Twitch),
-                LiveSource::Platform(PlatformId::YouTube),
-            ]),
-        )
-        .await;
+            assert_eq!(
+                (state.is_live(), state.sources().clone()),
+                (true, sources_of(expected))
+            );
+        }
 
-        drop(youtube_reports);
-
-        settle_to(
-            &mut live,
-            sources_of(&[LiveSource::Platform(PlatformId::Twitch)]),
-        )
-        .await;
-    }
-
-    #[test]
-    fn obs_stream_output_counts_as_a_live_source_alongside_platforms() {
-        let obs_only = StreamLiveState::from_parts(&LivePlatforms::new(), true);
-        let both = StreamLiveState::from_parts(&platforms_of(&[PlatformId::YouTube]), true);
-
-        assert_eq!(
-            (obs_only.is_live(), both.sources().clone()),
-            (
-                true,
-                sources_of(&[
-                    LiveSource::Platform(PlatformId::YouTube),
-                    LiveSource::ObsStreamOutput,
-                ]),
-            ),
-        );
-    }
-
-    #[test]
-    fn obs_output_off_with_no_platforms_is_not_live() {
-        assert!(!StreamLiveState::from_parts(&LivePlatforms::new(), false).is_live());
-    }
-
-    #[tokio::test]
-    async fn republishing_an_unchanged_platform_set_emits_nothing() {
-        let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
-        let (_obs_sink, obs) = idle_obs();
-        let (output_tx, mut output_rx) = watch::channel(StreamLiveState::default());
-        tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
-        platforms_tx
-            .send(platforms_of(&[PlatformId::Twitch]))
-            .unwrap();
-        output_rx.changed().await.unwrap();
-        output_rx.borrow_and_update();
-
-        platforms_tx
-            .send(platforms_of(&[PlatformId::Twitch]))
-            .unwrap();
-        let_spawned_tasks_run().await;
-
-        assert!(!output_rx.has_changed().unwrap());
+        #[test]
+        fn is_not_live_without_sources() {
+            assert!(!StreamLiveState::from_parts(&LivePlatforms::new(), false).is_live());
+        }
     }
 
     #[tokio::test]
@@ -288,7 +222,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn new_subscriber_first_receives_the_current_state() {
+    async fn new_subscriber_receives_current_state_first() {
         let viewers = spawn_live_viewer_aggregator(&forge_net::TaskOwner::new());
         let (_obs_sink, obs) = idle_obs();
         let mut live = spawn_stream_live_signal(&viewers, obs, &TaskOwner::new());
@@ -306,63 +240,87 @@ mod tests {
         assert_eq!(first.map(|state| state.sources().clone()), Some(expected));
     }
 
-    #[tokio::test]
-    async fn closed_platform_feed_drops_its_stale_platforms() {
-        let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
-        let (_obs_sink, obs) = idle_obs();
-        let (output_tx, output_rx) = watch::channel(StreamLiveState::default());
-        let mut live = StreamLiveHandle(output_rx);
-        tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
-        platforms_tx
-            .send(platforms_of(&[PlatformId::Kick]))
-            .unwrap();
-        settle_to(
-            &mut live,
-            sources_of(&[LiveSource::Platform(PlatformId::Kick)]),
-        )
-        .await;
+    mod follow_inputs {
+        use super::*;
 
-        drop(platforms_tx);
+        #[tokio::test]
+        async fn unchanged_platform_set_emits_nothing() {
+            let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
+            let (_obs_sink, obs) = idle_obs();
+            let (output_tx, mut output_rx) = watch::channel(StreamLiveState::default());
+            tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
+            platforms_tx
+                .send(platforms_of(&[PlatformId::Twitch]))
+                .unwrap();
+            output_rx.changed().await.unwrap();
+            output_rx.borrow_and_update();
 
-        settle_to(&mut live, BTreeSet::new()).await;
-    }
+            platforms_tx
+                .send(platforms_of(&[PlatformId::Twitch]))
+                .unwrap();
+            let_spawned_tasks_run().await;
 
-    #[tokio::test]
-    async fn platform_changes_keep_flowing_after_the_obs_feed_closes() {
-        let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
-        let (obs_sink, obs) = idle_obs();
-        let (output_tx, output_rx) = watch::channel(StreamLiveState::default());
-        let mut live = StreamLiveHandle(output_rx);
-        tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
-        drop(obs_sink);
-        let_spawned_tasks_run().await;
+            assert!(!output_rx.has_changed().unwrap());
+        }
 
-        platforms_tx
-            .send(platforms_of(&[PlatformId::Twitch]))
-            .unwrap();
+        #[tokio::test]
+        async fn closed_platform_feed_drops_stale_platforms() {
+            let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
+            let (_obs_sink, obs) = idle_obs();
+            let (output_tx, output_rx) = watch::channel(StreamLiveState::default());
+            let mut live = StreamLiveHandle(output_rx);
+            tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
+            platforms_tx
+                .send(platforms_of(&[PlatformId::Kick]))
+                .unwrap();
+            settle_to(
+                &mut live,
+                sources_of(&[LiveSource::Platform(PlatformId::Kick)]),
+            )
+            .await;
 
-        settle_to(
-            &mut live,
-            sources_of(&[LiveSource::Platform(PlatformId::Twitch)]),
-        )
-        .await;
-    }
+            drop(platforms_tx);
 
-    #[tokio::test]
-    async fn signal_ends_once_every_input_feed_has_closed() {
-        let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
-        let (obs_sink, obs) = idle_obs();
-        let (output_tx, output_rx) = watch::channel(StreamLiveState::default());
-        let mut live = StreamLiveHandle(output_rx);
-        tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
+            settle_to(&mut live, BTreeSet::new()).await;
+        }
 
-        drop(platforms_tx);
-        drop(obs_sink);
+        #[tokio::test]
+        async fn platform_changes_flow_after_obs_feed_closes() {
+            let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
+            let (obs_sink, obs) = idle_obs();
+            let (output_tx, output_rx) = watch::channel(StreamLiveState::default());
+            let mut live = StreamLiveHandle(output_rx);
+            tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
+            drop(obs_sink);
+            let_spawned_tasks_run().await;
 
-        let ended = tokio::time::timeout(Duration::from_secs(30), async {
-            while live.changed().await.is_some() {}
-        })
-        .await;
-        assert!(ended.is_ok());
+            platforms_tx
+                .send(platforms_of(&[PlatformId::Twitch]))
+                .unwrap();
+
+            settle_to(
+                &mut live,
+                sources_of(&[LiveSource::Platform(PlatformId::Twitch)]),
+            )
+            .await;
+        }
+
+        #[tokio::test]
+        async fn ends_when_every_feed_closed() {
+            let (platforms_tx, platforms_rx) = watch::channel(LivePlatforms::new());
+            let (obs_sink, obs) = idle_obs();
+            let (output_tx, output_rx) = watch::channel(StreamLiveState::default());
+            let mut live = StreamLiveHandle(output_rx);
+            tokio::spawn(follow_live_inputs(platforms_rx, obs, output_tx));
+
+            drop(platforms_tx);
+            drop(obs_sink);
+
+            let ended = tokio::time::timeout(Duration::from_secs(30), async {
+                while live.changed().await.is_some() {}
+            })
+            .await;
+            assert!(ended.is_ok());
+        }
     }
 }

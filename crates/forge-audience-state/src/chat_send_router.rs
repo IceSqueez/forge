@@ -544,55 +544,96 @@ mod tests {
         assert_eq!(emitted, golden, "{fixture} drifted");
     }
 
-    #[tokio::test]
-    async fn broadcast_request_reaches_every_platform_router() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let (kick, mut kick_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        let _kick = route(&bus, kick, PlatformId::Kick).await;
-
-        bus.publish(rhai(json!({ "message": "hello" })));
-
-        assert_eq!(
-            (
-                next_call(&mut twitch_rx).await,
-                next_call(&mut kick_rx).await
-            ),
-            (plain("twitch", "hello"), plain("kick", "hello"))
-        );
+    async fn twitch_and_kick(
+        bus: &Arc<EventBus>,
+    ) -> (
+        [TaskGroup; 2],
+        mpsc::UnboundedReceiver<PlatformCall>,
+        mpsc::UnboundedReceiver<PlatformCall>,
+    ) {
+        let (twitch, twitch_rx) = mock(MockSpec::default());
+        let (kick, kick_rx) = mock(MockSpec::default());
+        let routers = [
+            route(bus, twitch, PlatformId::Twitch).await,
+            route(bus, kick, PlatformId::Kick).await,
+        ];
+        (routers, twitch_rx, kick_rx)
     }
 
-    #[tokio::test]
-    async fn blank_target_request_reaches_every_platform_router() {
-        for blank in ["", "   "] {
-            let bus = bus();
-            let (twitch, mut twitch_rx) = mock(MockSpec::default());
-            let (kick, mut kick_rx) = mock(MockSpec::default());
-            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-            let _kick = route(&bus, kick, PlatformId::Kick).await;
+    fn plain_request() -> serde_json::Value {
+        json!({ "message": "m" })
+    }
 
-            bus.publish(rhai(json!({ "target": blank, "message": "everyone" })));
+    fn reply_request() -> serde_json::Value {
+        json!({ "message": "m", "reply_to_message_id": "msg-1" })
+    }
+
+    fn whisper_request() -> serde_json::Value {
+        json!({ "message": "m", "whisper_to_login": "viewer" })
+    }
+
+    fn refused_network() -> ChatSendFailure {
+        ChatSendFailure::refused(PlatformError::Network {
+            reason: "refused despite a network-shaped cause".to_owned(),
+        })
+    }
+
+    fn unconfirmed_refusal() -> ChatSendFailure {
+        ChatSendFailure::unconfirmed(PlatformError::Refused {
+            reason: "unconfirmed despite a refusal-shaped cause".to_owned(),
+        })
+    }
+
+    fn chat_sent_as(event: &Event) -> Option<ActingSender> {
+        ChatSent::from_event(event).and_then(|sent| sent.sent_as)
+    }
+
+    fn whisper_sent_as(event: &Event) -> Option<ActingSender> {
+        WhisperSent::from_event(event).and_then(|sent| sent.sent_as)
+    }
+
+    fn sent_with(sender: SenderPreference) -> PlatformCall {
+        PlatformCall::Message {
+            channel: "twitch".to_owned(),
+            text: "m".to_owned(),
+            sender,
+        }
+    }
+
+    mod routing {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::no_target(json!({ "message": "hello" }))]
+        #[case::empty_target(json!({ "target": "", "message": "hello" }))]
+        #[case::blank_target(json!({ "target": "   ", "message": "hello" }))]
+        #[tokio::test]
+        async fn untargeted_request_reaches_every_router(#[case] payload: serde_json::Value) {
+            let bus = bus();
+            let (_routers, mut twitch_rx, mut kick_rx) = twitch_and_kick(&bus).await;
+
+            bus.publish(rhai(payload));
 
             assert_eq!(
                 (
                     next_call(&mut twitch_rx).await,
                     next_call(&mut kick_rx).await
                 ),
-                (plain("twitch", "everyone"), plain("kick", "everyone")),
-                "target {blank:?}"
+                (plain("twitch", "hello"), plain("kick", "hello"))
             );
         }
-    }
 
-    #[tokio::test]
-    async fn targeted_request_routes_only_to_the_named_platform_in_any_case_or_padding() {
-        for target in ["twitch", " twitch ", "Twitch", "TWITCH"] {
+        #[rstest]
+        #[case::lowercase("twitch")]
+        #[case::padded(" twitch ")]
+        #[case::capitalised("Twitch")]
+        #[case::uppercase("TWITCH")]
+        #[tokio::test]
+        async fn targeted_request_reaches_named_router_only(#[case] target: &str) {
             let bus = bus();
-            let (twitch, mut twitch_rx) = mock(MockSpec::default());
-            let (kick, mut kick_rx) = mock(MockSpec::default());
-            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-            let _kick = route(&bus, kick, PlatformId::Kick).await;
+            let (_routers, mut twitch_rx, mut kick_rx) = twitch_and_kick(&bus).await;
 
             bus.publish(rhai(json!({ "target": target, "message": "for-twitch" })));
             bus.publish(rhai(json!({ "target": "kick", "message": "sentinel" })));
@@ -602,57 +643,62 @@ mod tests {
                     next_call(&mut twitch_rx).await,
                     next_call(&mut kick_rx).await
                 ),
-                (plain("twitch", "for-twitch"), plain("kick", "sentinel")),
-                "target {target:?}"
+                (plain("twitch", "for-twitch"), plain("kick", "sentinel"))
             );
         }
-    }
 
-    #[tokio::test]
-    async fn request_targeted_at_a_non_platform_word_reaches_no_router() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+        #[rstest]
+        #[case::discord("discord")]
+        #[case::obs("obs")]
+        #[case::domain("twitch.tv")]
+        #[tokio::test]
+        async fn non_platform_target_reaches_no_router(#[case] target: &str) {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-        for target in ["discord", "obs", "twitch.tv"] {
             bus.publish(rhai(json!({ "target": target, "message": "nowhere" })));
+            bus.publish(rhai(json!({ "message": "sentinel" })));
+
+            assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "sentinel"));
         }
-        bus.publish(rhai(json!({ "message": "sentinel" })));
 
-        assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "sentinel"));
-    }
+        #[rstest]
+        #[case::twitch(EventSource::Twitch, "sentinel")]
+        #[case::server(EventSource::Server, "sentinel")]
+        #[case::http(EventSource::Http, "sentinel")]
+        #[case::core(EventSource::Core, "probe")]
+        #[case::rhai(EventSource::Rhai, "probe")]
+        #[tokio::test]
+        async fn routes_only_automation_sources(
+            #[case] source: EventSource,
+            #[case] first_sent: &str,
+        ) {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-    #[tokio::test]
-    async fn only_core_and_rhai_requests_are_routed() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        for (source, message) in [
-            (EventSource::Twitch, "loop-risk"),
-            (EventSource::Server, "external"),
-            (EventSource::Http, "external"),
-            (EventSource::Core, "from-core"),
-            (EventSource::Rhai, "from-rhai"),
-        ] {
             bus.publish(request(
                 source,
-                json!({ "target": "twitch", "message": message }),
+                json!({ "target": "twitch", "message": "probe" }),
             ));
-        }
+            bus.publish(rhai(json!({ "message": "sentinel" })));
 
-        assert_eq!(
-            (
-                next_call(&mut twitch_rx).await,
-                next_call(&mut twitch_rx).await
-            ),
-            (plain("twitch", "from-core"), plain("twitch", "from-rhai"))
-        );
+            assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", first_sent));
+        }
     }
 
-    #[tokio::test]
-    async fn successful_send_publishes_chat_send_from_the_platform_source_caused_by_the_request() {
-        for platform_id in PlatformId::ALL {
+    mod outcome {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        #[tokio::test]
+        async fn success_publishes_chat_sent_caused_by_request(#[case] platform_id: PlatformId) {
             let bus = bus();
             let mut observer = bus.subscribe();
             let (platform, _rx) = mock(MockSpec::default());
@@ -675,18 +721,15 @@ mod tests {
                         sent_as: None,
                         message_id: None,
                     })
-                ),
-                "{platform_id:?}"
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_delivered_send_carries_the_message_id_the_platform_answered_with() {
-        for request in [
-            json!({ "message": "hi" }),
-            json!({ "message": "hi", "reply_to_message_id": "parent-1" }),
-        ] {
+        #[rstest]
+        #[case::plain(plain_request())]
+        #[case::reply(reply_request())]
+        #[tokio::test]
+        async fn chat_sent_carries_platform_message_id(#[case] payload: serde_json::Value) {
             let bus = bus();
             let mut observer = bus.subscribe();
             let (twitch, _rx) = mock(MockSpec {
@@ -695,89 +738,94 @@ mod tests {
             });
             let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-            bus.publish(rhai(request.clone()));
+            bus.publish(rhai(payload));
 
             let sent = next_of_kind(&mut observer, ChatSent::KIND).await;
             assert_eq!(
                 ChatSent::from_event(&sent).and_then(|sent| sent.message_id),
-                Some("tw-msg-1".to_owned()),
-                "{request}"
+                Some("tw-msg-1".to_owned())
             );
         }
-    }
 
-    #[tokio::test]
-    async fn platform_send_error_publishes_failure_with_its_text_caused_by_the_request() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, _rx) = mock(MockSpec {
-            failure: Some(duplicate_unconfirmed),
-            ..MockSpec::default()
-        });
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        let req = rhai(json!({ "message": "hi" }));
-        let req_id = req.id;
+        #[tokio::test]
+        async fn platform_error_publishes_failure_caused_by_request() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec {
+                failure: Some(duplicate_unconfirmed),
+                ..MockSpec::default()
+            });
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+            let req = rhai(json!({ "message": "hi" }));
+            let req_id = req.id;
 
-        bus.publish(req);
+            bus.publish(req);
 
-        let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
-        assert_eq!(
-            (failed.caused_by, ChatSendFailed::from_event(&failed)),
-            (
-                Some(req_id),
-                Some(ChatSendFailed {
-                    channel: "twitch".to_owned(),
-                    error: "network failure: msg_duplicate: identical message".to_owned(),
-                    delivery: FailedDelivery::Unconfirmed,
-                })
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn a_platform_failure_reaches_the_bus_with_the_class_the_platform_gave_it() {
-        let crossed: [(fn() -> ChatSendFailure, FailedDelivery); 2] = [
-            (
-                || {
-                    ChatSendFailure::refused(PlatformError::Network {
-                        reason: "refused despite a network-shaped cause".to_owned(),
+            let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
+            assert_eq!(
+                (failed.caused_by, ChatSendFailed::from_event(&failed)),
+                (
+                    Some(req_id),
+                    Some(ChatSendFailed {
+                        channel: "twitch".to_owned(),
+                        error: "network failure: msg_duplicate: identical message".to_owned(),
+                        delivery: FailedDelivery::Unconfirmed,
                     })
-                },
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                || {
-                    ChatSendFailure::unconfirmed(PlatformError::Refused {
-                        reason: "unconfirmed despite a refusal-shaped cause".to_owned(),
-                    })
-                },
-                FailedDelivery::Unconfirmed,
-            ),
-        ];
-        for (failure, expected) in crossed {
-            for request in [
-                json!({ "message": "m" }),
-                json!({ "message": "m", "reply_to_message_id": "msg-1" }),
-                json!({ "message": "m", "whisper_to_login": "viewer" }),
-            ] {
-                let bus = bus();
-                let mut observer = bus.subscribe();
-                let (twitch, _rx) = mock(MockSpec {
-                    failure: Some(failure),
-                    ..MockSpec::default()
-                });
-                let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+                )
+            );
+        }
 
-                bus.publish(rhai(request.clone()));
+        #[rstest]
+        #[case::refused(refused_network, FailedDelivery::NotDelivered)]
+        #[case::unconfirmed(unconfirmed_refusal, FailedDelivery::Unconfirmed)]
+        #[tokio::test]
+        async fn failure_keeps_platform_delivery_class(
+            #[case] failure: fn() -> ChatSendFailure,
+            #[case] expected: FailedDelivery,
+            #[values(plain_request(), reply_request(), whisper_request())]
+            payload: serde_json::Value,
+        ) {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec {
+                failure: Some(failure),
+                ..MockSpec::default()
+            });
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-                let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
-                assert_eq!(delivery_of(&failed), Some(expected), "{request}");
-            }
+            bus.publish(rhai(payload));
+
+            let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
+            assert_eq!(delivery_of(&failed), Some(expected));
+        }
+
+        #[rstest]
+        #[case::plain(plain_request(), ChatSent::KIND, chat_sent_as)]
+        #[case::reply(reply_request(), ChatSent::KIND, chat_sent_as)]
+        #[case::whisper(whisper_request(), WhisperSent::KIND, whisper_sent_as)]
+        #[tokio::test]
+        async fn records_acting_identity(
+            #[case] payload: serde_json::Value,
+            #[case] kind: &str,
+            #[case] sent_as: fn(&Event) -> Option<ActingSender>,
+        ) {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec {
+                acting: Some(bot_acting()),
+                ..MockSpec::default()
+            });
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(payload));
+
+            let outcome = next_of_kind(&mut observer, kind).await;
+            assert_eq!(sent_as(&outcome), Some(bot_acting()));
         }
     }
 
     #[tokio::test]
-    async fn requests_are_sent_one_at_a_time_in_publish_order() {
+    async fn requests_are_sent_singly_in_publish_order() {
         let gate = Arc::new(Semaphore::new(0));
         let bus = bus();
         let (twitch, mut twitch_rx) = mock(MockSpec {
@@ -809,7 +857,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn blocked_send_queues_up_to_capacity_and_fails_only_the_first_overflow_request() {
+    async fn blocked_send_fails_first_request_past_queue_capacity() {
         let bus = bus();
         let mut observer = bus.subscribe();
         let (twitch, mut twitch_rx) = mock(MockSpec {
@@ -830,407 +878,428 @@ mod tests {
         let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
         assert_eq!(
             (failed.caused_by, delivery_of(&failed)),
-            (Some(overflow_id), Some(FailedDelivery::NotDelivered)),
-            "the reader must keep accepting while a send blocks, rejecting only past capacity"
+            (Some(overflow_id), Some(FailedDelivery::NotDelivered))
         );
     }
 
-    #[tokio::test]
-    async fn lagged_bus_reader_reports_the_lag_as_event_loss_and_keeps_serving() {
-        const OBSERVER_CAPACITY: usize = 64;
-        const FLOOD: usize = OBSERVER_CAPACITY * 2;
-        let config = BusTunables {
-            bus_observer_capacity: OBSERVER_CAPACITY,
-            ..BusTunables::default()
-        };
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig {
-                config,
-                ..forge_bus::EventBusConfig::default()
-            },
-        );
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        for _ in 0..FLOOD {
-            bus.publish(Event::new(
-                EventSource::Core,
-                "noise",
-                serde_json::Value::Null,
-            ));
+    mod lag {
+        use super::*;
+
+        async fn served_after_flood() -> (Arc<EventBus>, EventSubscription, PlatformCall) {
+            const OBSERVER_CAPACITY: usize = 64;
+            const FLOOD: usize = OBSERVER_CAPACITY * 2;
+            let config = BusTunables {
+                bus_observer_capacity: OBSERVER_CAPACITY,
+                ..BusTunables::default()
+            };
+            let bus = EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig {
+                    config,
+                    ..forge_bus::EventBusConfig::default()
+                },
+            );
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let router = route(&bus, twitch, PlatformId::Twitch).await;
+            for _ in 0..FLOOD {
+                bus.publish(Event::new(
+                    EventSource::Core,
+                    "noise",
+                    serde_json::Value::Null,
+                ));
+            }
+            let observer = bus.subscribe();
+
+            bus.publish(rhai(json!({ "message": "after-lag" })));
+            let call = next_call(&mut twitch_rx).await;
+            drop(router);
+            (bus, observer, call)
         }
-        let mut observer = bus.subscribe();
 
-        bus.publish(rhai(json!({ "message": "after-lag" })));
-        assert_eq!(
-            next_call(&mut twitch_rx).await,
-            plain("twitch", "after-lag")
-        );
+        #[tokio::test]
+        async fn is_reported_as_event_loss() {
+            let (bus, _observer, _call) = served_after_flood().await;
 
-        assert!(drain_of_kind(&mut observer, ChatSendFailed::KIND).is_empty());
-        let router_loss = bus
-            .loss_report()
-            .into_iter()
-            .find(|row| row.consumer == CHAT_SEND_ROUTER)
-            .map(|row| row.loss.skipped);
-        assert!(
-            router_loss.is_some_and(|skipped| skipped > 0),
-            "{router_loss:?}"
-        );
-    }
+            let router_loss = bus
+                .loss_report()
+                .into_iter()
+                .find(|row| row.consumer == CHAT_SEND_ROUTER)
+                .map(|row| row.loss.skipped);
+            assert!(
+                router_loss.is_some_and(|skipped| skipped > 0),
+                "{router_loss:?}"
+            );
+        }
 
-    #[tokio::test]
-    async fn whisper_request_calls_send_whisper_with_the_trimmed_recipient() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        bus.publish(rhai(
-            json!({ "message": "psst", "whisper_to_login": " viewer " }),
-        ));
-
-        assert_eq!(
-            next_call(&mut twitch_rx).await,
-            PlatformCall::Whisper {
-                recipient: "viewer".to_owned(),
-                text: "psst".to_owned(),
-                sender: SenderPreference::Default,
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn null_whisper_recipient_is_sent_as_a_plain_message() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        bus.publish(rhai(
-            json!({ "message": "hello", "whisper_to_login": null }),
-        ));
-
-        assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "hello"));
-    }
-
-    #[tokio::test]
-    async fn failed_whisper_is_never_retried_as_a_public_message() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec {
-            failure: Some(|| {
-                ChatSendFailure::refused(PlatformError::Refused {
-                    reason: "missing whisper scope".to_owned(),
-                })
-            }),
-            ..MockSpec::default()
-        });
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        bus.publish(rhai(json!({
-            "target": "twitch",
-            "message": "psst",
-            "whisper_to_login": "viewer",
-        })));
-        bus.publish(rhai(json!({ "message": "sentinel" })));
-
-        let first = next_call(&mut twitch_rx).await;
-        assert_eq!(
-            (
-                matches!(first, PlatformCall::Whisper { .. }),
-                next_call(&mut twitch_rx).await
-            ),
-            (true, plain("twitch", "sentinel")),
-            "a failed whisper must not be retried as a public message"
-        );
-    }
-
-    #[tokio::test]
-    async fn targeted_whisper_on_a_platform_without_whispers_fails_unsent() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (kick, mut kick_rx) = mock(MockSpec::default());
-        let _kick = route(&bus, kick, PlatformId::Kick).await;
-        let req = rhai(json!({
-            "target": "kick",
-            "message": "psst",
-            "whisper_to_login": "viewer",
-        }));
-        let req_id = req.id;
-
-        bus.publish(req);
-        bus.publish(rhai(json!({ "message": "sentinel" })));
-
-        let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
-        assert_eq!(
-            (
-                failed.caused_by,
-                ChatSendFailed::from_event(&failed).map(|f| (f.error, f.delivery)),
-                next_call(&mut kick_rx).await,
-            ),
-            (
-                Some(req_id),
-                Some((
-                    whispers_unsupported_reason("kick"),
-                    FailedDelivery::NotDelivered
-                )),
-                plain("kick", "sentinel"),
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn broadcast_whisper_goes_to_twitch_while_kick_stays_silent_without_failing() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let (kick, mut kick_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        let _kick = route(&bus, kick, PlatformId::Kick).await;
-
-        bus.publish(rhai(
-            json!({ "message": "psst", "whisper_to_login": "viewer" }),
-        ));
-        bus.publish(rhai(json!({ "target": "kick", "message": "sentinel" })));
-
-        let twitch_call = next_call(&mut twitch_rx).await;
-        let kick_call = next_call(&mut kick_rx).await;
-        assert_eq!(
-            (
-                matches!(twitch_call, PlatformCall::Whisper { .. }),
-                kick_call,
-                drain_of_kind(&mut observer, ChatSendFailed::KIND).len(),
-            ),
-            (true, plain("kick", "sentinel"), 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn delivered_whisper_publishes_whisper_sent_without_the_message_text() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, _rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        let req = rhai(json!({
-            "message": "WHISPER_TEXT_SENTINEL",
-            "whisper_to_login": "viewer",
-        }));
-        let req_id = req.id;
-
-        bus.publish(req);
-
-        let sent = next_of_kind(&mut observer, WhisperSent::KIND).await;
-        assert_eq!(
-            (
-                sent.source,
-                sent.caused_by,
-                sent.payload.to_string().contains("WHISPER_TEXT_SENTINEL"),
-                WhisperSent::from_event(&sent),
-            ),
-            (
-                EventSource::Twitch,
-                Some(req_id),
-                false,
-                Some(WhisperSent {
-                    channel: "twitch".to_owned(),
-                    whisper_to_login: "viewer".to_owned(),
-                    sent_as: None,
-                })
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn reply_request_calls_send_reply_with_the_trimmed_parent_id() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        bus.publish(rhai(
-            json!({ "message": "hello", "reply_to_message_id": " msg-1 " }),
-        ));
-
-        assert_eq!(
-            next_call(&mut twitch_rx).await,
-            PlatformCall::Reply {
-                channel: "twitch".to_owned(),
-                parent: "msg-1".to_owned(),
-                text: "hello".to_owned(),
-                sender: SenderPreference::Default,
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn reply_request_with_a_blank_or_null_parent_is_sent_as_a_plain_message() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        for parent in [json!(""), json!("  "), json!(null)] {
-            bus.publish(rhai(
-                json!({ "message": "hello", "reply_to_message_id": parent }),
-            ));
+        #[tokio::test]
+        async fn router_keeps_serving() {
+            let (_bus, mut observer, call) = served_after_flood().await;
 
             assert_eq!(
-                next_call(&mut twitch_rx).await,
-                plain("twitch", "hello"),
-                "parent {parent}"
+                (
+                    call,
+                    drain_of_kind(&mut observer, ChatSendFailed::KIND).len()
+                ),
+                (plain("twitch", "after-lag"), 0)
             );
         }
     }
 
-    #[tokio::test]
-    async fn request_carrying_both_reply_and_whisper_keys_is_sent_as_a_whisper() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+    mod whisper {
+        use rstest::rstest;
 
-        bus.publish(rhai(json!({
-            "message": "psst",
-            "reply_to_message_id": "msg-1",
-            "whisper_to_login": "viewer",
-        })));
+        use super::*;
 
-        assert!(matches!(
-            next_call(&mut twitch_rx).await,
-            PlatformCall::Whisper { .. }
-        ));
+        #[tokio::test]
+        async fn sends_to_trimmed_recipient() {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(
+                json!({ "message": "psst", "whisper_to_login": " viewer " }),
+            ));
+
+            assert_eq!(
+                next_call(&mut twitch_rx).await,
+                PlatformCall::Whisper {
+                    recipient: "viewer".to_owned(),
+                    text: "psst".to_owned(),
+                    sender: SenderPreference::Default,
+                }
+            );
+        }
+
+        #[tokio::test]
+        async fn null_recipient_sends_plain_message() {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(
+                json!({ "message": "hello", "whisper_to_login": null }),
+            ));
+
+            assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "hello"));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[tokio::test]
+        async fn blank_recipient_fails_unsent(#[case] recipient: &str) {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+            let mut observer = bus.subscribe();
+
+            bus.publish(rhai(
+                json!({ "message": "psst", "whisper_to_login": recipient }),
+            ));
+            bus.publish(rhai(json!({ "message": "after" })));
+
+            assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "after"));
+            let refusals: Vec<Option<(String, FailedDelivery)>> =
+                drain_of_kind(&mut observer, ChatSendFailed::KIND)
+                    .iter()
+                    .map(|event| ChatSendFailed::from_event(event).map(|f| (f.error, f.delivery)))
+                    .collect();
+            assert_eq!(
+                refusals,
+                vec![Some((
+                    BLANK_WHISPER_RECIPIENT.to_owned(),
+                    FailedDelivery::NotDelivered
+                ))]
+            );
+        }
+
+        #[tokio::test]
+        async fn failure_is_not_retried_publicly() {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec {
+                failure: Some(|| {
+                    ChatSendFailure::refused(PlatformError::Refused {
+                        reason: "missing whisper scope".to_owned(),
+                    })
+                }),
+                ..MockSpec::default()
+            });
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(json!({
+                "target": "twitch",
+                "message": "psst",
+                "whisper_to_login": "viewer",
+            })));
+            bus.publish(rhai(json!({ "message": "sentinel" })));
+
+            let first = next_call(&mut twitch_rx).await;
+            assert_eq!(
+                (
+                    matches!(first, PlatformCall::Whisper { .. }),
+                    next_call(&mut twitch_rx).await
+                ),
+                (true, plain("twitch", "sentinel"))
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_unsent_on_platform_without_whispers() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (kick, mut kick_rx) = mock(MockSpec::default());
+            let _kick = route(&bus, kick, PlatformId::Kick).await;
+            let req = rhai(json!({
+                "target": "kick",
+                "message": "psst",
+                "whisper_to_login": "viewer",
+            }));
+            let req_id = req.id;
+
+            bus.publish(req);
+            bus.publish(rhai(json!({ "message": "sentinel" })));
+
+            let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
+            assert_eq!(
+                (
+                    failed.caused_by,
+                    ChatSendFailed::from_event(&failed).map(|f| (f.error, f.delivery)),
+                    next_call(&mut kick_rx).await,
+                ),
+                (
+                    Some(req_id),
+                    Some((
+                        whispers_unsupported_reason("kick"),
+                        FailedDelivery::NotDelivered
+                    )),
+                    plain("kick", "sentinel"),
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn broadcast_skips_platform_without_whispers() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (_routers, mut twitch_rx, mut kick_rx) = twitch_and_kick(&bus).await;
+
+            bus.publish(rhai(
+                json!({ "message": "psst", "whisper_to_login": "viewer" }),
+            ));
+            bus.publish(rhai(json!({ "target": "kick", "message": "sentinel" })));
+
+            let twitch_call = next_call(&mut twitch_rx).await;
+            let kick_call = next_call(&mut kick_rx).await;
+            assert_eq!(
+                (
+                    matches!(twitch_call, PlatformCall::Whisper { .. }),
+                    kick_call,
+                    drain_of_kind(&mut observer, ChatSendFailed::KIND).len(),
+                ),
+                (true, plain("kick", "sentinel"), 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn sent_event_omits_message_text() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+            let req = rhai(json!({
+                "message": "WHISPER_TEXT_SENTINEL",
+                "whisper_to_login": "viewer",
+            }));
+            let req_id = req.id;
+
+            bus.publish(req);
+
+            let sent = next_of_kind(&mut observer, WhisperSent::KIND).await;
+            assert_eq!(
+                (
+                    sent.source,
+                    sent.caused_by,
+                    sent.payload.to_string().contains("WHISPER_TEXT_SENTINEL"),
+                    WhisperSent::from_event(&sent),
+                ),
+                (
+                    EventSource::Twitch,
+                    Some(req_id),
+                    false,
+                    Some(WhisperSent {
+                        channel: "twitch".to_owned(),
+                        whisper_to_login: "viewer".to_owned(),
+                        sent_as: None,
+                    })
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn wins_over_reply() {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(json!({
+                "message": "psst",
+                "reply_to_message_id": "msg-1",
+                "whisper_to_login": "viewer",
+            })));
+
+            assert!(matches!(
+                next_call(&mut twitch_rx).await,
+                PlatformCall::Whisper { .. }
+            ));
+        }
     }
 
-    #[tokio::test]
-    async fn each_send_kind_hands_the_requested_sender_to_the_platform() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+    mod reply {
+        use rstest::rstest;
 
-        for (payload, expected) in [
-            (
-                json!({ "message": "m", "sender": null }),
-                plain("twitch", "m"),
-            ),
-            (
-                json!({ "message": "m", "sender": "default" }),
-                plain("twitch", "m"),
-            ),
-            (
-                json!({ "message": "m", "sender": "streamer" }),
-                PlatformCall::Message {
-                    channel: "twitch".to_owned(),
-                    text: "m".to_owned(),
-                    sender: SenderPreference::Streamer,
-                },
-            ),
-            (
-                json!({ "message": "m", "reply_to_message_id": "msg-1", "sender": "bot" }),
+        use super::*;
+
+        #[tokio::test]
+        async fn sends_to_trimmed_parent() {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(
+                json!({ "message": "hello", "reply_to_message_id": " msg-1 " }),
+            ));
+
+            assert_eq!(
+                next_call(&mut twitch_rx).await,
                 PlatformCall::Reply {
                     channel: "twitch".to_owned(),
                     parent: "msg-1".to_owned(),
-                    text: "m".to_owned(),
-                    sender: SenderPreference::BotOnly,
-                },
-            ),
-            (
-                json!({ "message": "m", "whisper_to_login": "viewer", "sender": "streamer" }),
-                PlatformCall::Whisper {
-                    recipient: "viewer".to_owned(),
-                    text: "m".to_owned(),
-                    sender: SenderPreference::Streamer,
-                },
-            ),
-        ] {
-            bus.publish(rhai(payload.clone()));
+                    text: "hello".to_owned(),
+                    sender: SenderPreference::Default,
+                }
+            );
+        }
 
-            assert_eq!(next_call(&mut twitch_rx).await, expected, "{payload}");
+        #[rstest]
+        #[case::empty(json!(""))]
+        #[case::blank(json!("  "))]
+        #[case::null(json!(null))]
+        #[tokio::test]
+        async fn blank_parent_sends_plain_message(#[case] parent: serde_json::Value) {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(
+                json!({ "message": "hello", "reply_to_message_id": parent }),
+            ));
+
+            assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "hello"));
         }
     }
 
+    mod sender {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::null(json!({ "message": "m", "sender": null }), plain("twitch", "m"))]
+        #[case::default(json!({ "message": "m", "sender": "default" }), plain("twitch", "m"))]
+        #[case::streamer(json!({ "message": "m", "sender": "streamer" }), sent_with(SenderPreference::Streamer))]
+        #[case::bot_reply(
+            json!({ "message": "m", "reply_to_message_id": "msg-1", "sender": "bot" }),
+            PlatformCall::Reply {
+                channel: "twitch".to_owned(),
+                parent: "msg-1".to_owned(),
+                text: "m".to_owned(),
+                sender: SenderPreference::BotOnly,
+            }
+        )]
+        #[case::streamer_whisper(
+            json!({ "message": "m", "whisper_to_login": "viewer", "sender": "streamer" }),
+            PlatformCall::Whisper {
+                recipient: "viewer".to_owned(),
+                text: "m".to_owned(),
+                sender: SenderPreference::Streamer,
+            }
+        )]
+        #[tokio::test]
+        async fn is_handed_to_platform(
+            #[case] payload: serde_json::Value,
+            #[case] expected: PlatformCall,
+        ) {
+            let bus = bus();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+            bus.publish(rhai(payload));
+
+            assert_eq!(next_call(&mut twitch_rx).await, expected);
+        }
+
+        #[tokio::test]
+        async fn unknown_fails_unsent_naming_value() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, mut twitch_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+            let req = rhai(json!({ "message": "hi", "sender": "Bot" }));
+            let req_id = req.id;
+
+            bus.publish(req);
+            bus.publish(rhai(json!({ "message": "sentinel" })));
+
+            let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
+            assert_eq!(
+                (
+                    failed.caused_by,
+                    ChatSendFailed::from_event(&failed).map(|f| (f.error, f.delivery)),
+                    next_call(&mut twitch_rx).await,
+                ),
+                (
+                    Some(req_id),
+                    Some((
+                        "Bot".parse::<SenderPreference>().unwrap_err().to_string(),
+                        FailedDelivery::NotDelivered
+                    )),
+                    plain("twitch", "sentinel"),
+                )
+            );
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::null(serde_json::Value::Null)]
+    #[case::empty(json!({}))]
+    #[case::numeric_message(json!({ "message": 7 }))]
+    #[case::numeric_sender(json!({ "message": "m", "sender": 7 }))]
+    #[case::numeric_target(json!({ "message": "m", "target": 7 }))]
+    #[case::numeric_whisper(json!({ "message": "m", "whisper_to_login": 7 }))]
+    #[case::array_reply(json!({ "message": "m", "reply_to_message_id": ["msg-1"] }))]
     #[tokio::test]
-    async fn unknown_sender_fails_the_request_unsent_naming_the_value() {
+    async fn malformed_request_is_dropped_without_failure(#[case] malformed: serde_json::Value) {
         let bus = bus();
         let mut observer = bus.subscribe();
         let (twitch, mut twitch_rx) = mock(MockSpec::default());
         let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        let req = rhai(json!({ "message": "hi", "sender": "Bot" }));
-        let req_id = req.id;
 
-        bus.publish(req);
+        bus.publish(rhai(malformed));
         bus.publish(rhai(json!({ "message": "sentinel" })));
 
-        let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
-        assert_eq!(
-            (
-                failed.caused_by,
-                ChatSendFailed::from_event(&failed).map(|f| (f.error, f.delivery)),
-                next_call(&mut twitch_rx).await,
-            ),
-            (
-                Some(req_id),
-                Some((
-                    "Bot".parse::<SenderPreference>().unwrap_err().to_string(),
-                    FailedDelivery::NotDelivered
-                )),
-                plain("twitch", "sentinel"),
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn request_with_a_malformed_field_is_dropped_without_sending_or_failing() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        for malformed in [
-            serde_json::Value::Null,
-            json!({}),
-            json!({ "message": 7 }),
-            json!({ "message": "m", "sender": 7 }),
-            json!({ "message": "m", "target": 7 }),
-            json!({ "message": "m", "whisper_to_login": 7 }),
-            json!({ "message": "m", "reply_to_message_id": ["msg-1"] }),
-        ] {
-            bus.publish(rhai(malformed));
-        }
-        bus.publish(rhai(json!({ "message": "sentinel" })));
-
-        assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "sentinel"));
+        let first_call = next_call(&mut twitch_rx).await;
         next_of_kind(&mut observer, ChatSent::KIND).await;
-        assert_eq!(drain_of_kind(&mut observer, ChatSendFailed::KIND).len(), 0);
-    }
-
-    #[tokio::test]
-    async fn every_outcome_event_records_the_identity_the_platform_says_acted() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, _rx) = mock(MockSpec {
-            acting: Some(bot_acting()),
-            ..MockSpec::default()
-        });
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-
-        bus.publish(rhai(json!({ "message": "plain" })));
-        let plain_sent = next_of_kind(&mut observer, ChatSent::KIND).await;
-        bus.publish(rhai(
-            json!({ "message": "reply", "reply_to_message_id": "msg-1" }),
-        ));
-        let reply_sent = next_of_kind(&mut observer, ChatSent::KIND).await;
-        bus.publish(rhai(
-            json!({ "message": "psst", "whisper_to_login": "viewer" }),
-        ));
-        let whisper_sent = next_of_kind(&mut observer, WhisperSent::KIND).await;
-
         assert_eq!(
             (
-                ChatSent::from_event(&plain_sent).and_then(|e| e.sent_as),
-                ChatSent::from_event(&reply_sent).and_then(|e| e.sent_as),
-                WhisperSent::from_event(&whisper_sent).and_then(|e| e.sent_as),
+                first_call,
+                drain_of_kind(&mut observer, ChatSendFailed::KIND).len()
             ),
-            (Some(bot_acting()), Some(bot_acting()), Some(bot_acting()))
+            (plain("twitch", "sentinel"), 0)
         );
     }
 
     #[tokio::test]
-    async fn aborting_the_router_tasks_releases_the_platform() {
+    async fn abort_releases_platform() {
         let bus = bus();
         let (twitch, mut twitch_rx) = mock(MockSpec::default());
         let router = route(&bus, twitch, PlatformId::Twitch).await;
@@ -1245,93 +1314,74 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn chat_sent_payloads_match_the_golden() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, _twitch_rx) = mock(MockSpec {
-            acting: Some(bot_acting()),
-            ..MockSpec::default()
-        });
-        let (kick, _kick_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        let _kick = route(&bus, kick, PlatformId::Kick).await;
+    mod golden {
+        use super::*;
 
-        let mut sent = Vec::new();
-        for payload in [
-            json!({ "message": "golden plain", "target": "twitch" }),
-            json!({ "message": "golden reply", "target": "twitch", "reply_to_message_id": "msg-1" }),
-            json!({ "message": "golden kick", "target": "kick" }),
-        ] {
-            bus.publish(rhai(payload));
-            sent.push(next_of_kind(&mut observer, ChatSent::KIND).await);
+        #[tokio::test]
+        async fn chat_sent_payloads() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _twitch_rx) = mock(MockSpec {
+                acting: Some(bot_acting()),
+                ..MockSpec::default()
+            });
+            let (kick, _kick_rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+            let _kick = route(&bus, kick, PlatformId::Kick).await;
+
+            let mut sent = Vec::new();
+            for payload in [
+                json!({ "message": "golden plain", "target": "twitch" }),
+                json!({ "message": "golden reply", "target": "twitch", "reply_to_message_id": "msg-1" }),
+                json!({ "message": "golden kick", "target": "kick" }),
+            ] {
+                bus.publish(rhai(payload));
+                sent.push(next_of_kind(&mut observer, ChatSent::KIND).await);
+            }
+
+            assert_matches_golden(&sent, "chat.send.json");
         }
 
-        assert_matches_golden(&sent, "chat.send.json");
-    }
+        #[tokio::test]
+        async fn chat_send_failed_payloads() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec {
+                failure: Some(duplicate_unconfirmed),
+                ..MockSpec::default()
+            });
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-    #[tokio::test]
-    async fn chat_send_failed_payloads_match_the_golden() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, _rx) = mock(MockSpec {
-            failure: Some(duplicate_unconfirmed),
-            ..MockSpec::default()
-        });
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+            let mut failed = Vec::new();
+            for payload in [
+                json!({ "message": "golden", "sender": "Bot" }),
+                json!({ "message": "golden" }),
+            ] {
+                bus.publish(rhai(payload));
+                failed.push(next_of_kind(&mut observer, ChatSendFailed::KIND).await);
+            }
 
-        let mut failed = Vec::new();
-        for payload in [
-            json!({ "message": "golden", "sender": "Bot" }),
-            json!({ "message": "golden" }),
-        ] {
-            bus.publish(rhai(payload));
-            failed.push(next_of_kind(&mut observer, ChatSendFailed::KIND).await);
+            assert_matches_golden(&failed, "chat.send.failed.json");
         }
-
-        assert_matches_golden(&failed, "chat.send.failed.json");
     }
 
-    #[tokio::test]
-    async fn a_blank_whisper_recipient_fails_without_reaching_the_platform() {
-        let bus = bus();
-        let (twitch, mut twitch_rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-        let mut observer = bus.subscribe();
+    mod attempt {
+        use rstest::rstest;
 
-        for blank in ["", "   "] {
-            bus.publish(rhai(
-                json!({ "message": "psst", "whisper_to_login": blank }),
-            ));
-        }
-        bus.publish(rhai(json!({ "message": "after" })));
+        use super::*;
 
-        assert_eq!(next_call(&mut twitch_rx).await, plain("twitch", "after"));
-        let refusals: Vec<bool> = drain_of_kind(&mut observer, ChatSendFailed::KIND)
-            .iter()
-            .map(|event| {
-                ChatSendFailed::from_event(event).is_some_and(|failed| {
-                    failed.error == BLANK_WHISPER_RECIPIENT
-                        && failed.delivery == FailedDelivery::NotDelivered
-                })
-            })
-            .collect();
-        assert_eq!(refusals, vec![true, true]);
-    }
-
-    #[tokio::test]
-    async fn an_automation_send_announces_its_attempt_before_the_platform_takes_it() {
-        for (payload, sent_as) in [
-            (
-                json!({ "message": "m", "sender": "streamer" }),
-                Some(SenderRole::Streamer),
-            ),
-            (
-                json!({ "message": "m", "reply_to_message_id": "msg-1", "sender": "bot" }),
-                Some(SenderRole::Bot),
-            ),
-            (json!({ "message": "m" }), None),
-        ] {
+        #[rstest]
+        #[case::streamer(json!({ "message": "m", "sender": "streamer" }), Some(SenderRole::Streamer))]
+        #[case::bot_reply(
+            json!({ "message": "m", "reply_to_message_id": "msg-1", "sender": "bot" }),
+            Some(SenderRole::Bot)
+        )]
+        #[case::default(json!({ "message": "m" }), None)]
+        #[tokio::test]
+        async fn automation_send_announces_attempt_before_platform_takes_it(
+            #[case] payload: serde_json::Value,
+            #[case] sent_as: Option<SenderRole>,
+        ) {
             let bus = bus();
             let mut observer = bus.subscribe();
             let (twitch, mut twitch_rx) = mock(MockSpec {
@@ -1339,7 +1389,7 @@ mod tests {
                 ..MockSpec::default()
             });
             let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
-            let req = from_automation(payload.clone());
+            let req = from_automation(payload);
             let req_id = req.id;
 
             bus.publish(req);
@@ -1369,26 +1419,18 @@ mod tests {
                         },
                         outcomes_caused_by: Some(req_id),
                     })
-                )],
-                "{payload}"
+                )]
             );
         }
-    }
 
-    #[tokio::test]
-    async fn attempt_carries_origin_request_declared() {
-        for (label, req, origin) in [
-            (
-                "undeclared without a cause",
-                rhai(json!({ "message": "m" })),
-                SendOrigin::Automation,
-            ),
-            (
-                "operator with a cause",
-                from_automation(json!({ "message": "m", "origin": "operator" })),
-                SendOrigin::Operator,
-            ),
-        ] {
+        #[rstest]
+        #[case::undeclared_without_cause(rhai(json!({ "message": "m" })), SendOrigin::Automation)]
+        #[case::operator_with_cause(
+            from_automation(json!({ "message": "m", "origin": "operator" })),
+            SendOrigin::Operator
+        )]
+        #[tokio::test]
+        async fn carries_declared_origin(#[case] req: Event, #[case] origin: SendOrigin) {
             let bus = bus();
             let mut observer = bus.subscribe();
             let (twitch, _rx) = mock(MockSpec::default());
@@ -1402,56 +1444,54 @@ mod tests {
                 .filter_map(CorrelatedChatSendAttempt::from_event)
                 .map(|announced| announced.attempt.origin)
                 .collect();
-            assert_eq!(origins, vec![origin], "{label}");
+            assert_eq!(origins, vec![origin]);
         }
-    }
 
-    #[tokio::test]
-    async fn whisper_announces_no_attempt() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, _rx) = mock(MockSpec::default());
-        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+        #[tokio::test]
+        async fn is_not_announced_for_whisper() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, _rx) = mock(MockSpec::default());
+            let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
 
-        bus.publish(from_automation(
-            json!({ "message": "m", "whisper_to_login": "viewer" }),
-        ));
+            bus.publish(from_automation(whisper_request()));
 
-        let attempts = events_until(&mut observer, WhisperSent::KIND)
-            .await
-            .into_iter()
-            .filter(|event| event.kind == ChatSendAttempt::KIND)
-            .count();
-        assert_eq!(attempts, 0);
-    }
+            let attempts = events_until(&mut observer, WhisperSent::KIND)
+                .await
+                .into_iter()
+                .filter(|event| event.kind == ChatSendAttempt::KIND)
+                .count();
+            assert_eq!(attempts, 0);
+        }
 
-    #[tokio::test]
-    async fn a_send_aborted_after_its_attempt_reports_an_unconfirmed_outcome() {
-        let bus = bus();
-        let mut observer = bus.subscribe();
-        let (twitch, mut twitch_rx) = mock(MockSpec {
-            gate: Some(Arc::new(Semaphore::new(0))),
-            ..MockSpec::default()
-        });
-        let router = route(&bus, twitch, PlatformId::Twitch).await;
-        let req = from_automation(json!({ "message": "m" }));
-        let req_id = req.id;
-        bus.publish(req);
-        next_call(&mut twitch_rx).await;
+        #[tokio::test]
+        async fn abort_after_attempt_reports_unconfirmed() {
+            let bus = bus();
+            let mut observer = bus.subscribe();
+            let (twitch, mut twitch_rx) = mock(MockSpec {
+                gate: Some(Arc::new(Semaphore::new(0))),
+                ..MockSpec::default()
+            });
+            let router = route(&bus, twitch, PlatformId::Twitch).await;
+            let req = from_automation(json!({ "message": "m" }));
+            let req_id = req.id;
+            bus.publish(req);
+            next_call(&mut twitch_rx).await;
 
-        router.abort_all();
+            router.abort_all();
 
-        let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
-        assert_eq!(
-            (failed.caused_by, ChatSendFailed::from_event(&failed)),
-            (
-                Some(req_id),
-                Some(ChatSendFailed {
-                    channel: "twitch".to_owned(),
-                    error: SEND_INTERRUPTED.to_owned(),
-                    delivery: FailedDelivery::Unconfirmed,
-                })
-            )
-        );
+            let failed = next_of_kind(&mut observer, ChatSendFailed::KIND).await;
+            assert_eq!(
+                (failed.caused_by, ChatSendFailed::from_event(&failed)),
+                (
+                    Some(req_id),
+                    Some(ChatSendFailed {
+                        channel: "twitch".to_owned(),
+                        error: SEND_INTERRUPTED.to_owned(),
+                        delivery: FailedDelivery::Unconfirmed,
+                    })
+                )
+            );
+        }
     }
 }

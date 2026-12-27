@@ -91,7 +91,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_tracker_records_every_message_of_a_burst_larger_than_the_observer_buffer() {
+    async fn records_every_message_of_burst_over_observer_capacity() {
         let (recorded_tx, mut recorded) = mpsc::unbounded_channel();
         let mut repo = MockViewerRepo::new();
         repo.expect_record_messages().returning(move |messages| {
@@ -129,9 +129,6 @@ mod tests {
                 _ => break,
             }
         }
-        assert_eq!(
-            seen, logins,
-            "the tracker is a lossless consumer; a burst must not cost it any viewer"
-        );
+        assert_eq!(seen, logins);
     }
 }

@@ -143,28 +143,45 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_known_status_stays_fresh_until_its_lifetime_ends() {
+    fn following() -> KnownFollow {
         let observed_at = OffsetDateTime::from_unix_timestamp(OBSERVED_UNIX_SECS).unwrap();
-        let following_since = observed_at - Duration::days(30);
-        for (follow, lifetime) in [
-            (
-                KnownFollow::FollowingSince(following_since),
-                Duration::days(7),
-            ),
-            (KnownFollow::Hidden, Duration::days(7)),
-            (KnownFollow::NotFollowing, Duration::hours(1)),
-        ] {
+        KnownFollow::FollowingSince(observed_at - Duration::days(30))
+    }
+
+    mod freshness {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::following(following(), Duration::days(7))]
+        #[case::hidden(KnownFollow::Hidden, Duration::days(7))]
+        #[case::not_following(KnownFollow::NotFollowing, Duration::hours(1))]
+        fn status_is_fresh_just_before_lifetime_ends(
+            #[case] follow: KnownFollow,
+            #[case] lifetime: Duration,
+        ) {
+            let observed_at = OffsetDateTime::from_unix_timestamp(OBSERVED_UNIX_SECS).unwrap();
             let entry = observed(key(), follow, observed_at);
-            let end = observed_at + lifetime;
-            assert!(
-                is_fresh(&entry, end - Duration::nanoseconds(1)),
-                "{follow:?} must still be fresh just before its lifetime ends"
-            );
-            assert!(
-                !is_fresh(&entry, end),
-                "{follow:?} must expire once its lifetime ends"
-            );
+
+            assert!(is_fresh(
+                &entry,
+                observed_at + lifetime - Duration::nanoseconds(1)
+            ));
+        }
+
+        #[rstest]
+        #[case::following(following(), Duration::days(7))]
+        #[case::hidden(KnownFollow::Hidden, Duration::days(7))]
+        #[case::not_following(KnownFollow::NotFollowing, Duration::hours(1))]
+        fn status_expires_when_lifetime_ends(
+            #[case] follow: KnownFollow,
+            #[case] lifetime: Duration,
+        ) {
+            let observed_at = OffsetDateTime::from_unix_timestamp(OBSERVED_UNIX_SECS).unwrap();
+            let entry = observed(key(), follow, observed_at);
+
+            assert!(!is_fresh(&entry, observed_at + lifetime));
         }
     }
 }

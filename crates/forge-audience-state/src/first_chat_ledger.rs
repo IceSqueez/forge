@@ -87,81 +87,121 @@ mod tests {
         ChatViewer::read(&event.payload).map(|viewer| viewer.first_message)
     }
 
-    #[tokio::test]
-    async fn only_the_first_message_of_an_unseen_viewer_is_stamped_first() {
-        let ledger = ledger_knowing(vec![]).await;
-        let flags: Vec<Option<bool>> = (0..3)
-            .map(|_| stamped(&ledger, line(EventSource::Twitch, "42", false)))
-            .collect();
-        assert_eq!(flags, [Some(true), Some(false), Some(false)]);
+    fn replayed(mut event: Event) -> Event {
+        event.replay = true;
+        event
     }
 
-    #[tokio::test]
-    async fn a_viewer_from_the_persisted_history_is_never_first_even_when_the_line_claims_it() {
-        let ledger = ledger_knowing(vec![known(PlatformId::Kick, "42")]).await;
-        assert_eq!(
-            stamped(&ledger, line(EventSource::Kick, "42", true)),
-            Some(false)
-        );
-    }
+    mod stamp {
+        use rstest::rstest;
 
-    #[tokio::test]
-    async fn the_same_viewer_id_on_another_platform_is_a_different_viewer() {
-        let ledger = ledger_knowing(vec![known(PlatformId::Twitch, "42")]).await;
-        let flags: Vec<Option<bool>> = [EventSource::YouTube, EventSource::Kick]
-            .into_iter()
-            .map(|source| stamped(&ledger, line(source, "42", false)))
-            .collect();
-        assert_eq!(flags, [Some(true), Some(true)]);
-    }
+        use super::*;
 
-    #[tokio::test]
-    async fn a_replayed_line_keeps_its_recorded_flag_and_does_not_use_up_the_first_message() {
-        let ledger = ledger_knowing(vec![]).await;
-        let mut replay = line(EventSource::Twitch, "42", false);
-        replay.replay = true;
-        assert_eq!(stamped(&ledger, replay), Some(false));
-        assert_eq!(
-            stamped(&ledger, line(EventSource::Twitch, "42", false)),
-            Some(true)
-        );
-    }
+        #[tokio::test]
+        async fn marks_only_first_message_of_unseen_viewer() {
+            let ledger = ledger_knowing(vec![]).await;
+            let flags: Vec<Option<bool>> = (0..3)
+                .map(|_| stamped(&ledger, line(EventSource::Twitch, "42", false)))
+                .collect();
 
-    #[tokio::test]
-    async fn a_line_from_a_source_without_viewers_is_left_alone_and_does_not_use_up_the_first_message()
-     {
-        let ledger = ledger_knowing(vec![]).await;
-        assert_eq!(
-            stamped(&ledger, line(EventSource::Core, "42", false)),
-            Some(false)
-        );
-        assert_eq!(
-            stamped(&ledger, line(EventSource::Twitch, "42", false)),
-            Some(true)
-        );
-    }
+            assert_eq!(flags, [Some(true), Some(false), Some(false)]);
+        }
 
-    #[tokio::test]
-    async fn an_event_without_a_viewer_identity_is_left_byte_for_byte_unchanged() {
-        let ledger = ledger_knowing(vec![]).await;
-        for payload in [
-            serde_json::json!({ "user": { "id": "42", "login": "viewer" } }),
-            serde_json::json!({ ChatViewer::KEY: { "id": "", "name": "viewer" } }),
-        ] {
+        #[tokio::test]
+        async fn never_marks_known_viewer_first_when_line_claims_it() {
+            let ledger = ledger_knowing(vec![known(PlatformId::Kick, "42")]).await;
+
+            assert_eq!(
+                stamped(&ledger, line(EventSource::Kick, "42", true)),
+                Some(false)
+            );
+        }
+
+        #[rstest]
+        #[case::youtube(EventSource::YouTube)]
+        #[case::kick(EventSource::Kick)]
+        #[tokio::test]
+        async fn treats_same_id_on_other_platform_as_new_viewer(#[case] source: EventSource) {
+            let ledger = ledger_knowing(vec![known(PlatformId::Twitch, "42")]).await;
+
+            assert_eq!(stamped(&ledger, line(source, "42", false)), Some(true));
+        }
+
+        #[rstest]
+        #[case::legacy_user_block(serde_json::json!({ "user": { "id": "42", "login": "viewer" } }))]
+        #[case::empty_viewer_id(serde_json::json!({ ChatViewer::KEY: { "id": "", "name": "viewer" } }))]
+        #[tokio::test]
+        async fn leaves_event_unchanged_without_viewer_identity(
+            #[case] payload: serde_json::Value,
+        ) {
+            let ledger = ledger_knowing(vec![]).await;
             let mut event = Event::new(EventSource::Twitch, "chat.line", payload.clone());
+
             ledger.stamp(&mut event);
+
             assert_eq!(event.payload, payload);
         }
     }
 
+    mod replayed_line {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_recorded_flag() {
+            let ledger = ledger_knowing(vec![]).await;
+
+            assert_eq!(
+                stamped(&ledger, replayed(line(EventSource::Twitch, "42", false))),
+                Some(false)
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_consume_first_message() {
+            let ledger = ledger_knowing(vec![]).await;
+            stamped(&ledger, replayed(line(EventSource::Twitch, "42", false)));
+
+            assert_eq!(
+                stamped(&ledger, line(EventSource::Twitch, "42", false)),
+                Some(true)
+            );
+        }
+    }
+
+    mod viewerless_source {
+        use super::*;
+
+        #[tokio::test]
+        async fn line_is_left_unchanged() {
+            let ledger = ledger_knowing(vec![]).await;
+
+            assert_eq!(
+                stamped(&ledger, line(EventSource::Core, "42", false)),
+                Some(false)
+            );
+        }
+
+        #[tokio::test]
+        async fn does_not_consume_first_message() {
+            let ledger = ledger_knowing(vec![]).await;
+            stamped(&ledger, line(EventSource::Core, "42", false));
+
+            assert_eq!(
+                stamped(&ledger, line(EventSource::Twitch, "42", false)),
+                Some(true)
+            );
+        }
+    }
+
     #[tokio::test]
-    async fn an_unreadable_viewer_history_fails_the_load() {
+    async fn load_fails_when_viewer_history_unreadable() {
         let mut repo = MockViewerRepo::new();
         repo.expect_list().return_once(|| {
             Err(StorageError::Connection {
                 reason: "closed".to_owned(),
             })
         });
+
         assert!(matches!(
             FirstChatLedger::load(&repo).await,
             Err(StorageError::Connection { .. })

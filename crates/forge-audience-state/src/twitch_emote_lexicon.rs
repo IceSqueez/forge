@@ -100,11 +100,16 @@ pub fn spawn_twitch_emote_learning(bus: &EventBus, lexicon: TwitchEmoteLexicon, 
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use forge_types::ChatPayload;
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
     use forge_bus::NullEventLogRepo;
+
+    const HANG_GUARD: Duration = Duration::from_secs(30);
 
     fn chat_event(source: EventSource, codes: &[String]) -> Event {
         let segments: Vec<serde_json::Value> = codes
@@ -146,47 +151,61 @@ mod tests {
         !lexicon.codes_in(code).is_empty()
     }
 
-    #[test]
-    fn only_twitch_chat_teaches_emote_codes() {
-        for (source, expected) in [
-            (EventSource::Twitch, owned(&["LUL"])),
-            (EventSource::Kick, vec![]),
-            (EventSource::YouTube, vec![]),
-        ] {
-            let lexicon = TwitchEmoteLexicon::default();
-            lexicon.learn_from(&chat_event(source, &owned(&["LUL"])));
+    #[rstest]
+    #[case::twitch(EventSource::Twitch, owned(&["LUL"]))]
+    #[case::kick(EventSource::Kick, vec![])]
+    #[case::youtube(EventSource::YouTube, vec![])]
+    fn learns_codes_only_from_twitch_chat(
+        #[case] source: EventSource,
+        #[case] expected: Vec<String>,
+    ) {
+        let lexicon = TwitchEmoteLexicon::default();
+        lexicon.learn_from(&chat_event(source, &owned(&["LUL"])));
 
-            assert_eq!(lexicon.codes_in("LUL hi"), expected, "{source:?}");
-        }
+        assert_eq!(lexicon.codes_in("LUL hi"), expected);
     }
 
-    #[test]
-    fn the_oldest_code_is_forgotten_only_once_capacity_is_exceeded() {
-        for (learned, oldest_kept) in [
-            (LEARNED_TWITCH_EMOTE_CAPACITY, true),
-            (LEARNED_TWITCH_EMOTE_CAPACITY + 1, false),
-        ] {
+    mod capacity {
+        use super::*;
+
+        #[rstest]
+        #[case::at_capacity(LEARNED_TWITCH_EMOTE_CAPACITY, true)]
+        #[case::one_over(LEARNED_TWITCH_EMOTE_CAPACITY + 1, false)]
+        fn forgets_oldest_code_only_past_capacity(
+            #[case] learned: usize,
+            #[case] oldest_kept: bool,
+        ) {
             let codes: Vec<String> = (0..learned).map(code).collect();
 
             let lexicon = learned_from_twitch(&codes);
 
-            assert_eq!(knows(&lexicon, &code(0)), oldest_kept, "learned {learned}");
-            assert!(knows(&lexicon, &code(1)), "learned {learned}");
-            assert!(knows(&lexicon, &code(learned - 1)), "learned {learned}");
+            assert_eq!(
+                (
+                    knows(&lexicon, &code(0)),
+                    knows(&lexicon, &code(1)),
+                    knows(&lexicon, &code(learned - 1))
+                ),
+                (oldest_kept, true, true)
+            );
         }
-    }
 
-    #[test]
-    fn seeing_a_code_again_makes_it_the_most_recent() {
-        let mut codes: Vec<String> = (0..LEARNED_TWITCH_EMOTE_CAPACITY).map(code).collect();
-        codes.push(code(0));
-        codes.push("NewEmote".to_owned());
+        #[test]
+        fn seen_again_code_becomes_most_recent() {
+            let mut codes: Vec<String> = (0..LEARNED_TWITCH_EMOTE_CAPACITY).map(code).collect();
+            codes.push(code(0));
+            codes.push("NewEmote".to_owned());
 
-        let lexicon = learned_from_twitch(&codes);
+            let lexicon = learned_from_twitch(&codes);
 
-        assert!(knows(&lexicon, &code(0)));
-        assert!(!knows(&lexicon, &code(1)));
-        assert!(knows(&lexicon, "NewEmote"));
+            assert_eq!(
+                (
+                    knows(&lexicon, &code(0)),
+                    knows(&lexicon, &code(1)),
+                    knows(&lexicon, "NewEmote")
+                ),
+                (true, false, true)
+            );
+        }
     }
 
     #[test]
@@ -199,24 +218,43 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn the_learning_task_learns_from_the_bus_until_stopped() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let lexicon = TwitchEmoteLexicon::default();
-        let tasks = TaskOwner::new();
-        spawn_twitch_emote_learning(&bus, lexicon.clone(), &tasks);
+    mod learning_task {
+        use super::*;
 
-        bus.publish(chat_event(EventSource::Twitch, &owned(&["LUL"])));
-        while lexicon.codes_in("LUL hi").is_empty() {
-            tokio::task::yield_now().await;
+        async fn learned_once() -> (TwitchEmoteLexicon, TaskOwner) {
+            let bus = EventBus::new(
+                Arc::new(NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
+            let lexicon = TwitchEmoteLexicon::default();
+            let tasks = TaskOwner::new();
+            spawn_twitch_emote_learning(&bus, lexicon.clone(), &tasks);
+
+            bus.publish(chat_event(EventSource::Twitch, &owned(&["LUL"])));
+            let learned = tokio::time::timeout(HANG_GUARD, async {
+                while lexicon.codes_in("LUL hi").is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+            assert!(learned.is_ok(), "the task never learned the published code");
+            (lexicon, tasks)
         }
 
-        let stopped = tasks.shutdown(std::time::Duration::from_secs(30)).await;
+        #[tokio::test]
+        async fn learns_from_bus() {
+            let (lexicon, _tasks) = learned_once().await;
 
-        assert_eq!(stopped, forge_net::TaskShutdown::Drained);
-        assert_eq!(lexicon.codes_in("LUL hi"), owned(&["LUL"]));
+            assert_eq!(lexicon.codes_in("LUL hi"), owned(&["LUL"]));
+        }
+
+        #[tokio::test]
+        async fn drains_on_shutdown() {
+            let (_lexicon, tasks) = learned_once().await;
+
+            let stopped = tasks.shutdown(HANG_GUARD).await;
+
+            assert_eq!(stopped, forge_net::TaskShutdown::Drained);
+        }
     }
 }

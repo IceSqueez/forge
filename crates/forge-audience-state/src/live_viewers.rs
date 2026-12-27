@@ -242,6 +242,8 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    use rstest::rstest;
+
     use crate::test_support::channel_viewer_source as channel_source;
 
     async fn settle_to<S>(stream: &mut S, expected: LiveViewerCount)
@@ -293,7 +295,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn absent_on_the_last_reporting_slot_yields_empty() {
+    async fn absent_on_last_reporting_slot_yields_empty() {
         let handle = spawn_live_viewer_aggregator(&TaskOwner::new());
         let mut sub = Box::pin(handle.subscribe());
         let (src, tx) = channel_source();
@@ -399,58 +401,53 @@ mod tests {
         slots
     }
 
-    #[test]
-    fn commands_from_a_superseded_generation_never_touch_the_current_slot() {
-        let cases: Vec<(&str, Vec<AggregatorCommand>, LiveViewerCount)> = vec![
-            (
-                "stale live report after the replacement attached",
-                vec![
-                    attach(PlatformId::Twitch, 1),
-                    live(PlatformId::Twitch, 1, 5),
-                    attach(PlatformId::Twitch, 2),
-                    live(PlatformId::Twitch, 2, 3),
-                    live(PlatformId::Twitch, 1, 9),
-                ],
-                LiveViewerCount::Reporting(3),
-            ),
-            (
-                "stale absent report after the replacement reported",
-                vec![
-                    attach(PlatformId::Twitch, 1),
-                    attach(PlatformId::Twitch, 2),
-                    live(PlatformId::Twitch, 2, 4),
-                    absent(PlatformId::Twitch, 1),
-                ],
-                LiveViewerCount::Reporting(4),
-            ),
-            (
-                "stale detach from the replaced forwarder ending late",
-                vec![
-                    attach(PlatformId::Twitch, 1),
-                    attach(PlatformId::Twitch, 2),
-                    live(PlatformId::Twitch, 2, 4),
-                    detach(PlatformId::Twitch, 1),
-                ],
-                LiveViewerCount::Reporting(4),
-            ),
-            (
-                "queued report from the source an unregister removed",
-                vec![
-                    attach(PlatformId::Twitch, 1),
-                    live(PlatformId::Twitch, 1, 6),
-                    detach(PlatformId::Twitch, 2),
-                    live(PlatformId::Twitch, 1, 6),
-                ],
-                LiveViewerCount::Empty,
-            ),
-        ];
-        for (case, commands, expected) in cases {
-            assert_eq!(replay(commands).total(), expected, "{case}");
-        }
+    #[rstest]
+    #[case::stale_live_report(
+        vec![
+            attach(PlatformId::Twitch, 1),
+            live(PlatformId::Twitch, 1, 5),
+            attach(PlatformId::Twitch, 2),
+            live(PlatformId::Twitch, 2, 3),
+            live(PlatformId::Twitch, 1, 9),
+        ],
+        LiveViewerCount::Reporting(3)
+    )]
+    #[case::stale_absent_report(
+        vec![
+            attach(PlatformId::Twitch, 1),
+            attach(PlatformId::Twitch, 2),
+            live(PlatformId::Twitch, 2, 4),
+            absent(PlatformId::Twitch, 1),
+        ],
+        LiveViewerCount::Reporting(4)
+    )]
+    #[case::stale_detach(
+        vec![
+            attach(PlatformId::Twitch, 1),
+            attach(PlatformId::Twitch, 2),
+            live(PlatformId::Twitch, 2, 4),
+            detach(PlatformId::Twitch, 1),
+        ],
+        LiveViewerCount::Reporting(4)
+    )]
+    #[case::report_after_unregister(
+        vec![
+            attach(PlatformId::Twitch, 1),
+            live(PlatformId::Twitch, 1, 6),
+            detach(PlatformId::Twitch, 2),
+            live(PlatformId::Twitch, 1, 6),
+        ],
+        LiveViewerCount::Empty
+    )]
+    fn superseded_generation_is_ignored(
+        #[case] commands: Vec<AggregatorCommand>,
+        #[case] expected: LiveViewerCount,
+    ) {
+        assert_eq!(replay(commands).total(), expected);
     }
 
     #[test]
-    fn attaching_a_replacement_clears_the_previous_sources_count() {
+    fn replacement_attach_clears_previous_count() {
         let slots = replay(vec![
             attach(PlatformId::Kick, 1),
             live(PlatformId::Kick, 1, 8),
@@ -460,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_generation_on_one_platform_does_not_lock_out_older_generations_elsewhere() {
+    fn newer_generation_does_not_lock_out_other_platforms() {
         let slots = replay(vec![
             attach(PlatformId::Twitch, 5),
             live(PlatformId::Twitch, 5, 1),
@@ -470,7 +467,7 @@ mod tests {
     }
 
     #[test]
-    fn live_platforms_list_every_platform_with_a_live_report_including_zero_viewers() {
+    fn live_platforms_list_every_live_reporting_platform_including_zero_viewers() {
         let slots = replay(vec![
             live(PlatformId::Twitch, 1, 0),
             live(PlatformId::Kick, 2, 4),
@@ -484,7 +481,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn registering_again_for_a_platform_replaces_its_previous_source() {
+    async fn registering_again_replaces_previous_source() {
         let handle = spawn_live_viewer_aggregator(&TaskOwner::new());
         let mut sub = Box::pin(handle.subscribe());
         let (first, first_tx) = channel_source();
@@ -503,7 +500,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn simultaneous_registrations_leave_a_source_whose_reports_still_count() {
+    async fn simultaneous_registrations_keep_counting_source() {
         const ROUNDS: usize = 64;
         const COUNTS: [u64; 2] = [10, 20];
         for _ in 0..ROUNDS {
@@ -563,40 +560,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unregister_drops_the_platform_viewers() {
-        let handle = spawn_live_viewer_aggregator(&TaskOwner::new());
-        let mut sub = Box::pin(handle.subscribe());
-        let (twitch, twitch_tx) = channel_source();
-        let (youtube, youtube_tx) = channel_source();
-        handle.register(PlatformId::Twitch, twitch);
-        handle.register(PlatformId::YouTube, youtube);
-        twitch_tx.send(ViewerReport::Live { count: 5 }).unwrap();
-        youtube_tx.send(ViewerReport::Live { count: 2 }).unwrap();
-        settle_to(&mut sub, LiveViewerCount::Reporting(7)).await;
-
-        handle.unregister(PlatformId::Twitch);
-
-        settle_to(&mut sub, LiveViewerCount::Reporting(2)).await;
-    }
-
-    #[tokio::test]
-    async fn unregister_drops_the_platform_from_the_live_set() {
-        let handle = spawn_live_viewer_aggregator(&TaskOwner::new());
-        let (twitch, twitch_tx) = channel_source();
-        let (kick, kick_tx) = channel_source();
-        handle.register(PlatformId::Twitch, twitch);
-        handle.register(PlatformId::Kick, kick);
-        twitch_tx.send(ViewerReport::Live { count: 0 }).unwrap();
-        kick_tx.send(ViewerReport::Live { count: 3 }).unwrap();
-        settle_platforms(&handle, &[PlatformId::Twitch, PlatformId::Kick]).await;
-
-        handle.unregister(PlatformId::Twitch);
-
-        settle_platforms(&handle, &[PlatformId::Kick]).await;
-    }
-
-    #[tokio::test]
-    async fn platform_reports_again_after_unregister_and_fresh_register() {
+    async fn platform_reports_again_after_reregister() {
         let handle = spawn_live_viewer_aggregator(&TaskOwner::new());
         let mut sub = Box::pin(handle.subscribe());
         let (first, first_tx) = channel_source();
@@ -611,5 +575,42 @@ mod tests {
         second_tx.send(ViewerReport::Live { count: 4 }).unwrap();
 
         settle_to(&mut sub, LiveViewerCount::Reporting(4)).await;
+    }
+
+    mod unregister {
+        use super::*;
+
+        #[tokio::test]
+        async fn drops_platform_viewers() {
+            let handle = spawn_live_viewer_aggregator(&TaskOwner::new());
+            let mut sub = Box::pin(handle.subscribe());
+            let (twitch, twitch_tx) = channel_source();
+            let (youtube, youtube_tx) = channel_source();
+            handle.register(PlatformId::Twitch, twitch);
+            handle.register(PlatformId::YouTube, youtube);
+            twitch_tx.send(ViewerReport::Live { count: 5 }).unwrap();
+            youtube_tx.send(ViewerReport::Live { count: 2 }).unwrap();
+            settle_to(&mut sub, LiveViewerCount::Reporting(7)).await;
+
+            handle.unregister(PlatformId::Twitch);
+
+            settle_to(&mut sub, LiveViewerCount::Reporting(2)).await;
+        }
+
+        #[tokio::test]
+        async fn drops_platform_from_live_set() {
+            let handle = spawn_live_viewer_aggregator(&TaskOwner::new());
+            let (twitch, twitch_tx) = channel_source();
+            let (kick, kick_tx) = channel_source();
+            handle.register(PlatformId::Twitch, twitch);
+            handle.register(PlatformId::Kick, kick);
+            twitch_tx.send(ViewerReport::Live { count: 0 }).unwrap();
+            kick_tx.send(ViewerReport::Live { count: 3 }).unwrap();
+            settle_platforms(&handle, &[PlatformId::Twitch, PlatformId::Kick]).await;
+
+            handle.unregister(PlatformId::Twitch);
+
+            settle_platforms(&handle, &[PlatformId::Kick]).await;
+        }
     }
 }

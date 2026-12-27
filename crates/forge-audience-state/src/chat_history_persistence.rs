@@ -363,104 +363,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_mark_that_follows_its_row_in_one_batch_lands_on_the_stored_row() {
-        let mut rig = rig().await;
-        let now = OffsetDateTime::now_utc();
-
-        flush(
-            &mut rig.sink,
-            vec![
-                row("m1", PlatformId::Twitch, "bob", now),
-                mark(PlatformId::Twitch, delete("m1"), now),
-            ],
-        )
-        .await;
-
-        assert_eq!(marks_of(&rig, "m1").await, deleted_only());
-    }
-
-    #[tokio::test]
-    async fn a_row_that_arrives_after_its_delete_mark_is_stored_deleted() {
-        let mut rig = rig().await;
-        let now = OffsetDateTime::now_utc();
-        flush(
-            &mut rig.sink,
-            vec![mark(PlatformId::Twitch, delete("m1"), now)],
-        )
-        .await;
-
-        flush(
-            &mut rig.sink,
-            vec![row("m1", PlatformId::Twitch, "bob", now)],
-        )
-        .await;
-
-        assert_eq!(marks_of(&rig, "m1").await, deleted_only());
-    }
-
-    #[tokio::test]
-    async fn a_user_removal_marks_that_users_late_rows_received_before_it_only() {
-        for (removal, removed) in [
-            (
-                UserRemoval::Timeout,
-                ModerationMarks {
-                    deleted: true,
-                    timed_out: true,
-                    banned: false,
-                },
-            ),
-            (
-                UserRemoval::Ban,
-                ModerationMarks {
-                    deleted: true,
-                    timed_out: false,
-                    banned: true,
-                },
-            ),
-        ] {
-            let mut rig = rig().await;
-            let at = OffsetDateTime::now_utc();
-            let action = ChatModerationAction::RemoveUser {
-                user_id: None,
-                user_name: "bob".to_string(),
-                removal,
-            };
-            flush(&mut rig.sink, vec![mark(PlatformId::Twitch, action, at)]).await;
-
-            flush(
-                &mut rig.sink,
-                vec![
-                    row("before", PlatformId::Twitch, "bob", at - MINUTE),
-                    row("after", PlatformId::Twitch, "bob", at + MINUTE),
-                    row("other-user", PlatformId::Twitch, "alice", at - MINUTE),
-                    row("other-source", PlatformId::Kick, "bob", at - MINUTE),
-                ],
-            )
-            .await;
-
-            assert_eq!(
-                [
-                    marks_of(&rig, "before").await,
-                    marks_of(&rig, "after").await,
-                    marks_of(&rig, "other-user").await,
-                    marks_of(&rig, "other-source").await,
-                ],
-                [
-                    removed,
-                    ModerationMarks::default(),
-                    ModerationMarks::default(),
-                    ModerationMarks::default(),
-                ],
-                "removal = {removal:?}"
-            );
-        }
-    }
-
     struct MarkCase {
-        name: &'static str,
         row_source: PlatformId,
-        row_id: &'static str,
         row_author: &'static str,
         row_author_id: Option<&'static str>,
         source: PlatformId,
@@ -496,86 +400,24 @@ mod tests {
         }
     }
 
-    fn mark_cases() -> Vec<MarkCase> {
-        let case = |name, row_author, row_author_id, action, expected| MarkCase {
-            name,
+    fn on_twitch(
+        row_author: &'static str,
+        row_author_id: Option<&'static str>,
+        action: ChatModerationAction,
+        expected: ModerationMarks,
+    ) -> MarkCase {
+        MarkCase {
             row_source: PlatformId::Twitch,
-            row_id: "m1",
             row_author,
             row_author_id,
             source: PlatformId::Twitch,
             action,
             expected,
-        };
-        vec![
-            case(
-                "id match with a renamed author",
-                "NewName",
-                Some("u1"),
-                remove(Some("u1"), "OldName", UserRemoval::Ban),
-                banned(),
-            ),
-            case(
-                "id mismatch with the same name",
-                "bob",
-                Some("u2"),
-                remove(Some("u1"), "bob", UserRemoval::Ban),
-                ModerationMarks::default(),
-            ),
-            case(
-                "row without an id falls back to a case-insensitive name",
-                "Bob",
-                None,
-                remove(Some("u1"), "bob", UserRemoval::Timeout),
-                timed_out(),
-            ),
-            case(
-                "event without an id falls back to a case-insensitive name",
-                "BOB",
-                Some("u1"),
-                remove(None, "bob", UserRemoval::Timeout),
-                timed_out(),
-            ),
-            case(
-                "name fallback with a different name",
-                "alice",
-                None,
-                remove(None, "bob", UserRemoval::Ban),
-                ModerationMarks::default(),
-            ),
-            case(
-                "name fallback folds ASCII case only",
-                "Стрімер",
-                None,
-                remove(None, "стрімер", UserRemoval::Ban),
-                ModerationMarks::default(),
-            ),
-            MarkCase {
-                row_source: PlatformId::Kick,
-                ..case(
-                    "id match on another platform",
-                    "bob",
-                    Some("u1"),
-                    remove(Some("u1"), "bob", UserRemoval::Ban),
-                    ModerationMarks::default(),
-                )
-            },
-            MarkCase {
-                source: PlatformId::YouTube,
-                ..case(
-                    "delete of the same message id on another platform",
-                    "bob",
-                    None,
-                    delete("m1"),
-                    ModerationMarks::default(),
-                )
-            },
-        ]
+        }
     }
 
     fn case_row(case: &MarkCase, received_at: OffsetDateTime) -> ChatRecord {
-        let ChatRecord::Row(mut written) =
-            row(case.row_id, case.row_source, case.row_author, received_at)
+        let ChatRecord::Row(mut written) = row("m1", case.row_source, case.row_author, received_at)
         else {
             unreachable!("row always builds a chat row");
         };
@@ -583,114 +425,269 @@ mod tests {
         ChatRecord::Row(written)
     }
 
-    #[tokio::test]
-    async fn a_mark_on_already_stored_rows_matches_the_author_by_id_then_by_name() {
-        for case in mark_cases() {
+    mod mark {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn lands_on_row_from_same_batch() {
+            let mut rig = rig().await;
+            let now = OffsetDateTime::now_utc();
+
+            flush(
+                &mut rig.sink,
+                vec![
+                    row("m1", PlatformId::Twitch, "bob", now),
+                    mark(PlatformId::Twitch, delete("m1"), now),
+                ],
+            )
+            .await;
+
+            assert_eq!(marks_of(&rig, "m1").await, deleted_only());
+        }
+
+        #[tokio::test]
+        async fn late_row_is_stored_deleted() {
+            let mut rig = rig().await;
+            let now = OffsetDateTime::now_utc();
+            flush(
+                &mut rig.sink,
+                vec![mark(PlatformId::Twitch, delete("m1"), now)],
+            )
+            .await;
+
+            flush(
+                &mut rig.sink,
+                vec![row("m1", PlatformId::Twitch, "bob", now)],
+            )
+            .await;
+
+            assert_eq!(marks_of(&rig, "m1").await, deleted_only());
+        }
+
+        #[rstest]
+        #[case::id_match_renamed_author(on_twitch(
+            "NewName",
+            Some("u1"),
+            remove(Some("u1"), "OldName", UserRemoval::Ban),
+            banned()
+        ))]
+        #[case::id_mismatch_same_name(on_twitch(
+            "bob",
+            Some("u2"),
+            remove(Some("u1"), "bob", UserRemoval::Ban),
+            ModerationMarks::default()
+        ))]
+        #[case::row_without_id_name_fallback(on_twitch(
+            "Bob",
+            None,
+            remove(Some("u1"), "bob", UserRemoval::Timeout),
+            timed_out()
+        ))]
+        #[case::event_without_id_name_fallback(on_twitch(
+            "BOB",
+            Some("u1"),
+            remove(None, "bob", UserRemoval::Timeout),
+            timed_out()
+        ))]
+        #[case::name_fallback_different_name(on_twitch(
+            "alice",
+            None,
+            remove(None, "bob", UserRemoval::Ban),
+            ModerationMarks::default()
+        ))]
+        #[case::name_fallback_ascii_case_only(on_twitch(
+            "Стрімер",
+            None,
+            remove(None, "стрімер", UserRemoval::Ban),
+            ModerationMarks::default()
+        ))]
+        #[case::id_match_other_platform(MarkCase { row_source: PlatformId::Kick, ..on_twitch("bob", Some("u1"), remove(Some("u1"), "bob", UserRemoval::Ban), ModerationMarks::default()) })]
+        #[case::delete_same_id_other_platform(MarkCase { source: PlatformId::YouTube, ..on_twitch("bob", None, delete("m1"), ModerationMarks::default()) })]
+        #[tokio::test]
+        async fn matches_stored_row_author(#[case] case: MarkCase) {
             let mut rig = rig().await;
             let at = OffsetDateTime::now_utc();
             flush(&mut rig.sink, vec![case_row(&case, at - MINUTE)]).await;
 
+            flush(&mut rig.sink, vec![mark(case.source, case.action, at)]).await;
+
+            assert_eq!(marks_of(&rig, "m1").await, case.expected);
+        }
+
+        #[rstest]
+        #[case::id_match_renamed_author(on_twitch(
+            "NewName",
+            Some("u1"),
+            remove(Some("u1"), "OldName", UserRemoval::Ban),
+            banned()
+        ))]
+        #[case::id_mismatch_same_name(on_twitch(
+            "bob",
+            Some("u2"),
+            remove(Some("u1"), "bob", UserRemoval::Ban),
+            ModerationMarks::default()
+        ))]
+        #[case::row_without_id_name_fallback(on_twitch(
+            "Bob",
+            None,
+            remove(Some("u1"), "bob", UserRemoval::Timeout),
+            timed_out()
+        ))]
+        #[case::event_without_id_name_fallback(on_twitch(
+            "BOB",
+            Some("u1"),
+            remove(None, "bob", UserRemoval::Timeout),
+            timed_out()
+        ))]
+        #[case::name_fallback_different_name(on_twitch(
+            "alice",
+            None,
+            remove(None, "bob", UserRemoval::Ban),
+            ModerationMarks::default()
+        ))]
+        #[case::name_fallback_ascii_case_only(on_twitch(
+            "Стрімер",
+            None,
+            remove(None, "стрімер", UserRemoval::Ban),
+            ModerationMarks::default()
+        ))]
+        #[case::id_match_other_platform(MarkCase { row_source: PlatformId::Kick, ..on_twitch("bob", Some("u1"), remove(Some("u1"), "bob", UserRemoval::Ban), ModerationMarks::default()) })]
+        #[case::delete_same_id_other_platform(MarkCase { source: PlatformId::YouTube, ..on_twitch("bob", None, delete("m1"), ModerationMarks::default()) })]
+        #[tokio::test]
+        async fn matches_late_row_author(#[case] case: MarkCase) {
+            let mut rig = rig().await;
+            let at = OffsetDateTime::now_utc();
             flush(
                 &mut rig.sink,
                 vec![mark(case.source, case.action.clone(), at)],
             )
             .await;
 
+            flush(&mut rig.sink, vec![case_row(&case, at - MINUTE)]).await;
+
+            assert_eq!(marks_of(&rig, "m1").await, case.expected);
+        }
+
+        #[tokio::test]
+        async fn oldest_is_forgotten_past_memory() {
+            let mut rig = rig().await;
+            let now = OffsetDateTime::now_utc();
+            let marks = (0..=MODERATION_MEMORY)
+                .map(|i| mark(PlatformId::Twitch, delete(&format!("d{i}")), now))
+                .collect();
+            flush(&mut rig.sink, marks).await;
+
+            flush(
+                &mut rig.sink,
+                vec![
+                    row("d0", PlatformId::Twitch, "bob", now),
+                    row("d1", PlatformId::Twitch, "bob", now),
+                ],
+            )
+            .await;
+
             assert_eq!(
-                marks_of(&rig, case.row_id).await,
-                case.expected,
-                "{}",
-                case.name
+                [marks_of(&rig, "d0").await, marks_of(&rig, "d1").await],
+                [ModerationMarks::default(), deleted_only()]
             );
         }
     }
 
-    #[tokio::test]
-    async fn a_mark_on_rows_arriving_after_it_matches_the_author_like_the_stored_rows() {
-        for case in mark_cases() {
+    mod user_removal {
+        use rstest::rstest;
+
+        use super::*;
+
+        async fn late_row_after_removal(
+            removal: UserRemoval,
+            id: &str,
+            source: PlatformId,
+            author: &str,
+            offset: time::Duration,
+        ) -> ModerationMarks {
             let mut rig = rig().await;
             let at = OffsetDateTime::now_utc();
             flush(
                 &mut rig.sink,
-                vec![mark(case.source, case.action.clone(), at)],
+                vec![mark(PlatformId::Twitch, remove(None, "bob", removal), at)],
             )
             .await;
 
-            flush(&mut rig.sink, vec![case_row(&case, at - MINUTE)]).await;
+            flush(&mut rig.sink, vec![row(id, source, author, at + offset)]).await;
 
+            marks_of(&rig, id).await
+        }
+
+        #[rstest]
+        #[case::timeout(UserRemoval::Timeout, timed_out())]
+        #[case::ban(UserRemoval::Ban, banned())]
+        #[tokio::test]
+        async fn marks_late_rows_received_before_it(
+            #[case] removal: UserRemoval,
+            #[case] expected: ModerationMarks,
+        ) {
             assert_eq!(
-                marks_of(&rig, case.row_id).await,
-                case.expected,
-                "{}",
-                case.name
+                late_row_after_removal(removal, "before", PlatformId::Twitch, "bob", -MINUTE).await,
+                expected
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_chat_clear_marks_late_rows_of_its_source_received_before_it_only() {
-        let mut rig = rig().await;
-        let at = OffsetDateTime::now_utc();
-        flush(
-            &mut rig.sink,
-            vec![mark(
-                PlatformId::YouTube,
-                ChatModerationAction::ClearChat,
-                at,
-            )],
-        )
-        .await;
-
-        flush(
-            &mut rig.sink,
-            vec![
-                row("before", PlatformId::YouTube, "bob", at - MINUTE),
-                row("after", PlatformId::YouTube, "bob", at + MINUTE),
-                row("other-source", PlatformId::Twitch, "bob", at - MINUTE),
-            ],
-        )
-        .await;
-
-        assert_eq!(
-            [
-                marks_of(&rig, "before").await,
-                marks_of(&rig, "after").await,
-                marks_of(&rig, "other-source").await,
-            ],
-            [
-                deleted_only(),
-                ModerationMarks::default(),
+        #[rstest]
+        #[case::received_after("after", PlatformId::Twitch, "bob", MINUTE)]
+        #[case::other_user("other-user", PlatformId::Twitch, "alice", -MINUTE)]
+        #[case::other_source("other-source", PlatformId::Kick, "bob", -MINUTE)]
+        #[tokio::test]
+        async fn leaves_unrelated_late_rows(
+            #[values(UserRemoval::Timeout, UserRemoval::Ban)] removal: UserRemoval,
+            #[case] id: &str,
+            #[case] source: PlatformId,
+            #[case] author: &str,
+            #[case] offset: time::Duration,
+        ) {
+            assert_eq!(
+                late_row_after_removal(removal, id, source, author, offset).await,
                 ModerationMarks::default()
-            ]
-        );
+            );
+        }
+    }
+
+    mod chat_clear {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::before_on_source(PlatformId::YouTube, -MINUTE, deleted_only())]
+        #[case::after_on_source(PlatformId::YouTube, MINUTE, ModerationMarks::default())]
+        #[case::other_source(PlatformId::Twitch, -MINUTE, ModerationMarks::default())]
+        #[tokio::test]
+        async fn marks_late_row(
+            #[case] source: PlatformId,
+            #[case] offset: time::Duration,
+            #[case] expected: ModerationMarks,
+        ) {
+            let mut rig = rig().await;
+            let at = OffsetDateTime::now_utc();
+            flush(
+                &mut rig.sink,
+                vec![mark(
+                    PlatformId::YouTube,
+                    ChatModerationAction::ClearChat,
+                    at,
+                )],
+            )
+            .await;
+
+            flush(&mut rig.sink, vec![row("late", source, "bob", at + offset)]).await;
+
+            assert_eq!(marks_of(&rig, "late").await, expected);
+        }
     }
 
     #[tokio::test]
-    async fn the_oldest_mark_is_forgotten_once_the_memory_overflows_by_one() {
-        let mut rig = rig().await;
-        let now = OffsetDateTime::now_utc();
-        let marks = (0..=MODERATION_MEMORY)
-            .map(|i| mark(PlatformId::Twitch, delete(&format!("d{i}")), now))
-            .collect();
-        flush(&mut rig.sink, marks).await;
-
-        flush(
-            &mut rig.sink,
-            vec![
-                row("d0", PlatformId::Twitch, "bob", now),
-                row("d1", PlatformId::Twitch, "bob", now),
-            ],
-        )
-        .await;
-
-        assert_eq!(
-            [marks_of(&rig, "d0").await, marks_of(&rig, "d1").await],
-            [ModerationMarks::default(), deleted_only()]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_batch_counts_every_row_it_carried_as_unwritten() {
+    async fn failed_batch_counts_rows_unwritten() {
         let mut repo = MockChatHistoryRepo::new();
         repo.expect_append_batch().returning(|_| {
             Err(StorageError::Connection {
@@ -759,43 +756,7 @@ mod tests {
         rx.try_recv().unwrap()
     }
 
-    #[tokio::test]
-    async fn retention_covers_each_distinct_viewer_of_the_written_batch_once() {
-        let authors = retained_authors(vec![
-            by("a", PlatformId::Twitch, Some("u1")),
-            by("b", PlatformId::Twitch, Some("u1")),
-            by("c", PlatformId::Kick, Some("u1")),
-            by("d", PlatformId::YouTube, Some("u2")),
-            by("e", PlatformId::Twitch, None),
-        ])
-        .await;
-
-        assert_eq!(
-            (authors.len(), authors.into_iter().collect::<HashSet<_>>()),
-            (
-                3,
-                HashSet::from([
-                    key(PlatformId::Twitch, "u1"),
-                    key(PlatformId::Kick, "u1"),
-                    key(PlatformId::YouTube, "u2"),
-                ])
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn a_batch_without_viewer_ids_still_runs_retention_for_the_authorless_bound() {
-        let authors = retained_authors(vec![
-            by("a", PlatformId::Twitch, None),
-            by("b", PlatformId::Kick, None),
-        ])
-        .await;
-
-        assert!(authors.is_empty(), "{} viewer keys", authors.len());
-    }
-
-    #[tokio::test]
-    async fn an_unlimited_limit_retains_no_viewer_keys_until_a_number_is_set_again() {
+    async fn retained_by_limits(limits: &[u32]) -> Vec<(Vec<ChatAuthorKey>, usize)> {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let mut repo = MockChatHistoryRepo::new();
         repo.expect_append_batch().returning(|_| Ok(()));
@@ -820,16 +781,12 @@ mod tests {
         };
 
         let mut retained = Vec::new();
-        for limit in [UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT, 25] {
-            handle.set_per_viewer_limit(limit);
+        for limit in limits {
+            handle.set_per_viewer_limit(*limit);
             flush(&mut sink, vec![by("m", PlatformId::Twitch, Some("u1"))]).await;
             retained.push(rx.try_recv().unwrap());
         }
-
-        assert_eq!(
-            retained,
-            vec![(Vec::new(), 0), (vec![key(PlatformId::Twitch, "u1")], 25),]
-        );
+        retained
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -901,9 +858,80 @@ mod tests {
             .map(|entry| entry.loss.unwritten)
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn no_retention_runs_after_a_failed_or_stalled_append() {
-        for append in [Outcome::Fails, Outcome::Stalls] {
+    struct StuckAppends {
+        appending: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl ChatHistoryScript for StuckAppends {
+        async fn append_rows(&self, _: &[UnifiedChatRow]) -> Result<(), StorageError> {
+            self.appending.notify_one();
+            std::future::pending().await
+        }
+    }
+
+    mod retention {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn covers_each_distinct_viewer_once() {
+            let authors = retained_authors(vec![
+                by("a", PlatformId::Twitch, Some("u1")),
+                by("b", PlatformId::Twitch, Some("u1")),
+                by("c", PlatformId::Kick, Some("u1")),
+                by("d", PlatformId::YouTube, Some("u2")),
+                by("e", PlatformId::Twitch, None),
+            ])
+            .await;
+
+            assert_eq!(
+                (authors.len(), authors.into_iter().collect::<HashSet<_>>()),
+                (
+                    3,
+                    HashSet::from([
+                        key(PlatformId::Twitch, "u1"),
+                        key(PlatformId::Kick, "u1"),
+                        key(PlatformId::YouTube, "u2"),
+                    ])
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn runs_for_batch_without_viewer_ids() {
+            let authors = retained_authors(vec![
+                by("a", PlatformId::Twitch, None),
+                by("b", PlatformId::Kick, None),
+            ])
+            .await;
+
+            assert!(authors.is_empty(), "{} viewer keys", authors.len());
+        }
+
+        #[tokio::test]
+        async fn unlimited_limit_retains_no_viewer_keys() {
+            let retained = retained_by_limits(&[UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT]).await;
+
+            assert_eq!(retained, vec![(Vec::new(), 0)]);
+        }
+
+        #[tokio::test]
+        async fn numeric_limit_after_unlimited_retains_viewer_keys() {
+            let retained = retained_by_limits(&[UNLIMITED_CHAT_HISTORY_PER_VIEWER_LIMIT, 25]).await;
+
+            assert_eq!(
+                retained.last(),
+                Some(&(vec![key(PlatformId::Twitch, "u1")], 25))
+            );
+        }
+
+        #[rstest]
+        #[case::failed(Outcome::Fails)]
+        #[case::stalled(Outcome::Stalls)]
+        #[tokio::test(start_paused = true)]
+        async fn is_skipped_after_unfinished_append(#[case] append: Outcome) {
             let repo = ScriptedRepo::new(append, Outcome::Succeeds);
             let mut sink = sink_over(
                 Arc::new(ScriptedChatHistoryRepo(repo.clone())),
@@ -915,13 +943,14 @@ mod tests {
 
             flush(&mut sink, vec![by("m", PlatformId::Twitch, Some("u1"))]).await;
 
-            assert_eq!(repo.retention_runs(), 0, "append {append:?}");
+            assert_eq!(repo.retention_runs(), 0);
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_failed_or_stalled_retention_is_skipped_and_the_next_batch_is_still_written() {
-        for retention in [Outcome::Fails, Outcome::Stalls] {
+        #[rstest]
+        #[case::failed(Outcome::Fails)]
+        #[case::stalled(Outcome::Stalls)]
+        #[tokio::test(start_paused = true)]
+        async fn failure_does_not_block_next_batch(#[case] retention: Outcome) {
             let bus = EventBus::new(
                 Arc::new(NullEventLogRepo),
                 forge_bus::EventBusConfig::default(),
@@ -946,26 +975,13 @@ mod tests {
                     vec![vec!["first".to_string()], vec!["second".to_string()]],
                     2,
                     0,
-                ),
-                "retention {retention:?}"
+                )
             );
         }
     }
 
-    struct StuckAppends {
-        appending: Arc<tokio::sync::Notify>,
-    }
-
-    #[async_trait::async_trait]
-    impl ChatHistoryScript for StuckAppends {
-        async fn append_rows(&self, _: &[UnifiedChatRow]) -> Result<(), StorageError> {
-            self.appending.notify_one();
-            std::future::pending().await
-        }
-    }
-
     #[tokio::test]
-    async fn an_abandon_while_rows_before_a_mark_are_committing_counts_the_rows_after_it_too() {
+    async fn abandon_counts_rows_after_mark_while_committing() {
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
@@ -999,9 +1015,6 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(
-            given_up >= 2,
-            "both chat rows went unstored, {given_up} counted"
-        );
+        assert!(given_up >= 2, "{given_up} rows counted");
     }
 }

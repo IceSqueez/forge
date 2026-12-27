@@ -94,3 +94,86 @@ impl IntegrationSetup for PersistedSetup {
         Ok(applied)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forge_donatello::{
+        DEFAULT_POLL_INTERVAL, DONATELLO_POLL_INTERVAL_SECS, DonatelloConfig, DonatelloProvider,
+        MAX_POLL_INTERVAL, MIN_POLL_INTERVAL,
+    };
+    use forge_platform_core::{DonationProvider, PlatformEndpoints};
+
+    use futures_util::StreamExt as _;
+
+    use super::*;
+    use crate::test_support::test_backend;
+
+    async fn interval_after_restoring(stored: Option<&str>) -> Duration {
+        let (backend, _writes) = test_backend();
+        if let Some(stored) = stored {
+            backend.seed_raw(&DONATELLO_POLL_INTERVAL_SECS, stored);
+        }
+        let config = DonatelloConfig::new(&PlatformEndpoints::default());
+        let gateway =
+            forge_donatello::donatello_gateway(&config, forge_donatello::default_rate_limiter())
+                .expect("the gateway builds offline");
+        let provider = Arc::new(DonatelloProvider::new(
+            config,
+            backend.credentials_repo(),
+            gateway,
+            Arc::new(forge_events::test_support::NullPublisher),
+        ));
+
+        PersistedSetup::new(
+            Arc::clone(&provider) as Arc<dyn IntegrationSetup>,
+            vec![&DONATELLO_POLL_INTERVAL_SECS],
+            backend.settings_repo(),
+        )
+        .restore()
+        .await;
+
+        let mut feed = provider.donations();
+        let first = feed.next().await;
+        assert!(
+            matches!(first, Some(Err(_))),
+            "without a token the first poll reports the missing token"
+        );
+        provider.poll_status().poll_interval
+    }
+
+    #[tokio::test]
+    async fn a_stored_interval_is_applied_and_held_inside_the_allowed_range() {
+        for (stored, expected) in [
+            ("60", Duration::from_secs(60)),
+            (" 45 ", Duration::from_secs(45)),
+            ("3", MIN_POLL_INTERVAL),
+            ("100000", MAX_POLL_INTERVAL),
+        ] {
+            assert_eq!(
+                interval_after_restoring(Some(stored)).await,
+                expected,
+                "{stored:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_or_missing_interval_leaves_the_default_polling_pace() {
+        for stored in [
+            None,
+            Some(""),
+            Some("abc"),
+            Some("-5"),
+            Some("1.5"),
+            Some("99999999999999999999"),
+        ] {
+            assert_eq!(
+                interval_after_restoring(stored).await,
+                DEFAULT_POLL_INTERVAL,
+                "{stored:?}"
+            );
+        }
+    }
+}

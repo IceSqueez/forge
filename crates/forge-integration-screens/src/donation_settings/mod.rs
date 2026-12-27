@@ -504,7 +504,9 @@ fn user_texts(texts: &[UserText]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use forge_storage::CredentialsRepo;
     use forge_storage::test_support::MemoryCredentials;
+    use forge_types::VerbatimText;
 
     use forge_donatello::{DONATELLO_CREDENTIAL_ID, DonatelloConfig, DonatelloProvider};
     use forge_monobank::{MonobankConfig, MonobankProvider, MonobankRateLimits};
@@ -515,14 +517,13 @@ mod tests {
     use super::*;
     use crate::test_support::{
         alive_tasks, install_presentation, runtime, settle_until, settle_until_tasks_drain_to,
-        test_backend,
     };
 
     const SAVED_JAR: &str = "jar-saved";
     const OTHER_JAR: &str = "jar-other";
     const PASTED: &str = "pasted-token";
 
-    type Build = fn(&Arc<MemoryCredentials>) -> DonationService;
+    type Build = fn(&Arc<MemoryCredentials>) -> (IntegrationId, Arc<dyn IntegrationSetup>);
 
     fn saved_monobank() -> MemoryCredentials {
         MemoryCredentials::holding(
@@ -535,29 +536,35 @@ mod tests {
         MemoryCredentials::holding(DONATELLO_CREDENTIAL_ID, "stored-token")
     }
 
-    fn monobank(vault: &Arc<MemoryCredentials>) -> DonationService {
+    fn monobank(vault: &Arc<MemoryCredentials>) -> (IntegrationId, Arc<dyn IntegrationSetup>) {
         let config = MonobankConfig::new(&PlatformEndpoints::default());
         let gateways = forge_monobank::monobank_gateways(&config, MonobankRateLimits::official())
             .expect("the gateways build offline");
-        DonationService::of(Arc::new(MonobankProvider::new(
-            config,
-            Arc::clone(vault) as Arc<dyn CredentialsRepo>,
-            gateways,
-            Arc::new(forge_events::test_support::NullPublisher),
-        )))
+        (
+            forge_monobank::MONOBANK_INTEGRATION.id,
+            Arc::new(MonobankProvider::new(
+                config,
+                Arc::clone(vault) as Arc<dyn CredentialsRepo>,
+                gateways,
+                Arc::new(forge_events::test_support::NullPublisher),
+            )),
+        )
     }
 
-    fn donatello(vault: &Arc<MemoryCredentials>) -> DonationService {
+    fn donatello(vault: &Arc<MemoryCredentials>) -> (IntegrationId, Arc<dyn IntegrationSetup>) {
         let config = DonatelloConfig::new(&PlatformEndpoints::default());
         let gateway =
             forge_donatello::donatello_gateway(&config, forge_donatello::default_rate_limiter())
                 .expect("the gateway builds offline");
-        DonationService::of(Arc::new(DonatelloProvider::new(
-            config,
-            Arc::clone(vault) as Arc<dyn CredentialsRepo>,
-            gateway,
-            Arc::new(forge_events::test_support::NullPublisher),
-        )))
+        (
+            forge_donatello::DONATELLO_INTEGRATION.id,
+            Arc::new(DonatelloProvider::new(
+                config,
+                Arc::clone(vault) as Arc<dyn CredentialsRepo>,
+                gateway,
+                Arc::new(forge_events::test_support::NullPublisher),
+            )),
+        )
     }
 
     fn open(
@@ -567,11 +574,10 @@ mod tests {
         vault: &Arc<MemoryCredentials>,
     ) -> Entity<DonationSettingsView> {
         install_presentation(cx);
-        let (settings, _writes) = test_backend();
+        let (integration, setup) = build(vault);
         let launch = DonationSettingsLaunch {
-            service: build(vault),
-            credentials: Arc::clone(vault) as Arc<dyn CredentialsRepo>,
-            settings: settings.settings_repo(),
+            integration,
+            setup,
             rt_handle: rt.handle().clone(),
         };
         let view = cx.new(|cx| DonationSettingsView::new(launch, cx));
@@ -590,16 +596,15 @@ mod tests {
         cx.run_until_parked();
     }
 
-    fn jar(id: &str) -> AccountTarget {
-        AccountTarget {
+    fn jar(id: &str) -> SetupTarget {
+        SetupTarget {
             id: id.to_owned(),
-            title: None,
-            currency: None,
-            goal: None,
+            title: VerbatimText::new(id).into(),
+            details: Vec::new(),
         }
     }
 
-    fn jars(ids: &[&str]) -> Vec<AccountTarget> {
+    fn jars(ids: &[&str]) -> Vec<SetupTarget> {
         ids.iter().map(|id| jar(id)).collect()
     }
 
@@ -797,12 +802,14 @@ mod tests {
         });
 
         view.read_with(cx, |view, _| {
+            let none_available = view
+                .declaration
+                .target_choice
+                .as_ref()
+                .map(|choice| user_text_string(&choice.none_available));
             assert_eq!(view.picked_jar, None);
             assert_eq!(view.busy, None);
-            assert_eq!(
-                view.outcome,
-                Some(Outcome::Problem(tr!("donation_jar_none")))
-            );
+            assert_eq!(view.outcome, none_available.map(Outcome::Problem));
         });
     }
 

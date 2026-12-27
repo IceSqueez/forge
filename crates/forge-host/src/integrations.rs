@@ -310,6 +310,21 @@ impl ObsInstallSeed {
     }
 }
 
+#[async_trait::async_trait]
+impl forge_obs::ObsClientSlot for ObsInstallSeed {
+    fn live(&self) -> Option<Arc<forge_obs::ObsClient>> {
+        InstallSeed::live(self)
+    }
+
+    async fn retire(&self) {
+        self.disconnect_live().await;
+    }
+
+    fn install(&self, client: Arc<forge_obs::ObsClient>) {
+        InstallSeed::install(self, client);
+    }
+}
+
 impl SeededClient for forge_obs::ObsClient {
     type Sink = forge_obs::SwitchableObsSink;
 
@@ -449,6 +464,7 @@ pub(crate) async fn build_integrations(
     );
     let mut sign_out_routes = SignOutRoutes::default();
     sign_out_routes.register(forge_obs::OBS_INTEGRATION.id, obs.sign_out_route());
+    pre_connection.register_setup(forge_obs::OBS_INTEGRATION.id, Arc::new(obs.setup()));
     factories.push(Arc::new(obs));
     let vtube = wire_vtube(sub_actions, backend, bus, builtins.clone());
     let vtube_install_seed = vtube.seed();

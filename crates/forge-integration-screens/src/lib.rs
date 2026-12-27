@@ -26,6 +26,7 @@ mod obs_credentials_form;
 mod obs_settings_modal;
 mod platforms;
 mod quick_action_controls;
+mod setup_progress;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod twitch_bot_presence;

@@ -14,6 +14,9 @@ impl IntegrationDetail {
         setup: Arc<dyn IntegrationSetup>,
         cx: &mut Context<Self>,
     ) {
+        if has_extension(self.ports.status.id(), DetailExtension::ObsSettingsModal) {
+            return;
+        }
         let launch = DonationSettingsLaunch {
             integration: self.ports.status.id().clone(),
             setup,

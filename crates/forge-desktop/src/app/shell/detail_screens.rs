@@ -9,9 +9,13 @@ impl AppShell {
     ) -> AnyView {
         let builtin = match id.as_str() {
             forge_obs::vocabulary::INTEGRATION_ID => {
-                match handles.integrations.obs_install_seed.live() {
-                    Some(client) => Some(client.builtin_object()),
-                    None => return Self::obs_connect_screen(handles, cx),
+                match (
+                    handles.integrations.obs_install_seed.live(),
+                    handles.integrations.pre_connection.setup(id),
+                ) {
+                    (Some(client), _) => Some(client.builtin_object()),
+                    (None, Some(setup)) => return Self::obs_connect_screen(setup, handles, cx),
+                    (None, None) => None,
                 }
             }
             forge_vtube::vocabulary::INTEGRATION_ID => {
@@ -55,27 +59,19 @@ impl AppShell {
     }
 
     fn detail_services(id: &IntegrationId, handles: &Arc<RuntimeHandles>) -> DetailServices {
-        let credentials = handles.backend.credentials_repo();
-        let settings = handles.backend.settings_repo();
         let history = handles.backend.history_repo();
         let trigger_registry = handles.automation.trigger_registry.clone();
-        let bus = Arc::clone(&handles.core.bus) as Arc<dyn EventPublisher>;
         let rt_handle = handles.rt_handle.clone();
         let action_engine = handles.automation.action_engine.clone();
         let slot = handles.integrations.supervisor.slot(id);
-        let obs_install_seed = handles.integrations.obs_install_seed.clone();
         let sign_out = handles.integrations.sign_out.clone();
         DetailServices {
             rt_handle,
             action_engine,
-            credentials,
-            settings,
             history,
             trigger_registry,
-            bus,
             slot,
             pre_connection: handles.integrations.pre_connection.clone(),
-            obs_install_seed,
             sign_out,
         }
     }
@@ -133,14 +129,13 @@ impl AppShell {
         view.into()
     }
 
-    fn obs_connect_screen(handles: &Arc<RuntimeHandles>, cx: &mut Context<Self>) -> AnyView {
-        let credentials = handles.backend.credentials_repo();
-        let settings = handles.backend.settings_repo();
-        let bus = Arc::clone(&handles.core.bus) as Arc<dyn EventPublisher>;
+    fn obs_connect_screen(
+        setup: Arc<dyn IntegrationSetup>,
+        handles: &Arc<RuntimeHandles>,
+        cx: &mut Context<Self>,
+    ) -> AnyView {
         let rt_handle = handles.rt_handle.clone();
-        let seed = handles.integrations.obs_install_seed.clone();
-        let connect =
-            cx.new(|cx| ObsConnectView::new(rt_handle, credentials, settings, bus, seed, cx));
+        let connect = cx.new(|cx| ObsConnectView::new(rt_handle, setup, cx));
         Self::follow_nav(&connect, cx);
         cx.subscribe(&connect, |this, _view, _: &ObsConnected, cx| {
             this.enable_integration(&forge_obs::OBS_INTEGRATION.id);

@@ -10,6 +10,7 @@ use forge_components::{
     FocusNextField, FocusPreviousField, Toasts, client_corners, reveal_focus_after_tab, toast_layer,
 };
 use forge_events::EventPublisher;
+use forge_platform_core::IntegrationSetup;
 use forge_types::IntegrationId;
 use gpui::{
     AnyElement, AnyView, App, AppContext, ClickEvent, Context, Entity, EventEmitter, FocusHandle,

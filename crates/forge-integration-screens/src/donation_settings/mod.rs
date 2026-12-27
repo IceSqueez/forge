@@ -5,11 +5,12 @@ use forge_components::{InputEvent, TextInput, tr};
 use forge_host::declaration_of;
 use forge_platform_core::{
     IntegrationSetup, QuickActionFieldKind, QuickActionFieldValue, SetupDeclaration, SetupDraft,
-    SetupFailure, SetupField, SetupProgress, SetupStep, SetupSuccess, SetupTarget,
+    SetupFailure, SetupField, SetupStep, SetupSuccess, SetupTarget,
 };
 use forge_types::{IntegrationId, UserText};
 use forge_ui_base::{ErrorSink, user_text_string};
-use futures_util::StreamExt as _;
+
+use crate::setup_progress::settled_step;
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
 
 mod render;
@@ -464,18 +465,6 @@ impl DonationSettingsView {
     fn is_remove_pending(&self) -> bool {
         self.remove_pending
     }
-}
-
-async fn settled_step(mut progress: SetupProgress) -> Option<SetupStep> {
-    let mut last = None;
-    while let Some(step) = progress.next().await {
-        let settled = step.is_settled();
-        last = Some(step);
-        if settled {
-            break;
-        }
-    }
-    last
 }
 
 fn interval_of(value: &QuickActionFieldValue) -> Option<Duration> {

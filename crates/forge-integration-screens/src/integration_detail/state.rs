@@ -4,10 +4,9 @@ use crate::obs_settings_modal::ObsSettingsModal;
 use crate::twitch_bot_section::TwitchBotSection;
 use forge_components::Confirm;
 use forge_engine::ActionEngineHandle;
-use forge_events::{ConnectionState, EventPublisher};
+use forge_events::ConnectionState;
 use forge_host::BuiltinObject;
 use forge_host::IntegrationSignOut;
-use forge_host::ObsInstallSeed;
 use forge_host::PreConnectionPorts;
 use forge_integration_lifecycle::IntegrationSlot;
 use forge_platform_core::{
@@ -17,7 +16,7 @@ use forge_platform_core::{
 };
 use forge_registry::TriggerRegistry;
 use forge_run_kit::InFlightSteps;
-use forge_storage::{CredentialsRepo, HistoryRepo, SettingsRepo};
+use forge_storage::HistoryRepo;
 use gpui::{Entity, Subscription, Task};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -26,14 +25,10 @@ use std::time::Instant;
 pub struct DetailServices {
     pub rt_handle: tokio::runtime::Handle,
     pub action_engine: ActionEngineHandle,
-    pub credentials: Arc<dyn CredentialsRepo>,
-    pub settings: Arc<dyn SettingsRepo>,
     pub history: Arc<dyn HistoryRepo>,
     pub trigger_registry: Arc<TriggerRegistry>,
-    pub bus: Arc<dyn EventPublisher>,
     pub slot: Option<IntegrationSlot<BuiltinObject>>,
     pub pre_connection: PreConnectionPorts,
-    pub obs_install_seed: ObsInstallSeed,
     pub sign_out: IntegrationSignOut,
 }
 

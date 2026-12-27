@@ -153,6 +153,34 @@ const CONDITION_PREVIEW: MessageCode =
 const SOURCE_CONDITION_ARG: &str = "source";
 const SCENE_CONDITION_ARG: &str = "scene";
 
+pub(crate) const SETUP_HOST_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_host_label");
+pub(crate) const SETUP_PORT_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_port_label");
+pub(crate) const SETUP_PASSWORD_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_password_label");
+pub(crate) const SETUP_PASSWORD_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_password_hint");
+pub(crate) const SETUP_AUTO_RECONNECT_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_auto_reconnect_label");
+pub(crate) const SETUP_AUTO_RECONNECT_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_auto_reconnect_hint");
+pub(crate) const SETUP_CONNECT_ON_LAUNCH_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_label");
+pub(crate) const SETUP_CONNECT_ON_LAUNCH_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_hint");
+const SETUP_PROBE_DETAIL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_probe_detail");
+pub(crate) const SETUP_INVALID_PORT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_invalid_port");
+pub(crate) const SETUP_PROBLEM_STORAGE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_storage");
+pub(crate) const SETUP_PROBLEM_LOCAL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_local");
+const VERSION_ARG: &str = "version";
+const SCENES_ARG: &str = "scenes";
+const RTT_ARG: &str = "rtt";
+
 pub const OBS_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: INTEGRATION_ID,
     codes: &[
@@ -284,6 +312,18 @@ pub const OBS_MESSAGES: MessageCatalog = MessageCatalog {
         labels::SOURCE_TOTAL,
         labels::WS_BADGE,
         labels::WS_BADGE_UPTIME,
+        SETUP_HOST_LABEL,
+        SETUP_PORT_LABEL,
+        SETUP_PASSWORD_LABEL,
+        SETUP_PASSWORD_HINT,
+        SETUP_AUTO_RECONNECT_LABEL,
+        SETUP_AUTO_RECONNECT_HINT,
+        SETUP_CONNECT_ON_LAUNCH_LABEL,
+        SETUP_CONNECT_ON_LAUNCH_HINT,
+        SETUP_PROBE_DETAIL,
+        SETUP_INVALID_PORT,
+        SETUP_PROBLEM_STORAGE,
+        SETUP_PROBLEM_LOCAL,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),
@@ -407,6 +447,17 @@ pub(crate) fn condition_scene(scene: &str) -> MessageRef {
 
 pub(crate) fn condition_preview(scene: &str) -> MessageRef {
     MessageRef::new(CONDITION_PREVIEW).with_arg(SCENE_CONDITION_ARG, VerbatimText::new(scene))
+}
+
+pub(crate) fn setup_probe_detail(version: &str, scenes: usize, round_trip_ms: u64) -> MessageRef {
+    MessageRef::new(SETUP_PROBE_DETAIL)
+        .with_arg(VERSION_ARG, VerbatimText::new(version))
+        .with_arg(SCENES_ARG, scenes)
+        .with_arg(RTT_ARG, round_trip_ms)
+}
+
+pub(crate) fn setup_unreachable() -> MessageRef {
+    MessageRef::new(NOTHING_ANSWERED)
 }
 
 #[cfg(test)]

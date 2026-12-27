@@ -574,6 +574,15 @@ impl ObsFactory {
     pub(crate) fn sign_out_route(&self) -> SignOutRoute {
         SignOutRoute::obs(Arc::clone(&self.creds), self.seed.clone())
     }
+
+    pub(crate) fn setup(&self) -> forge_obs::ObsSetup {
+        forge_obs::ObsSetup::new(
+            Arc::clone(&self.creds),
+            Arc::clone(&self.settings),
+            publisher(&self.bus),
+            Arc::new(self.seed.clone()),
+        )
+    }
 }
 
 async fn connects_on_launch(settings: &dyn SettingsRepo, setting: &Setting<Flag>) -> bool {

@@ -7,7 +7,6 @@ use forge_components::{PushToast, ToastKind, tr};
 use forge_platform_core::{ControlFailure, HeaderAction};
 use forge_ui_base::{NavRequested, Screen};
 use gpui::{Context, Entity, Window, prelude::*};
-use std::sync::Arc;
 
 enum ControlVerb {
     Reconnect,
@@ -56,13 +55,11 @@ impl IntegrationDetail {
     }
 
     fn open_obs_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(setup) = self.services.pre_connection.setup(self.ports.status.id()) else {
+            return;
+        };
         let rt_handle = self.services.rt_handle.clone();
-        let credentials = Arc::clone(&self.services.credentials);
-        let settings = Arc::clone(&self.services.settings);
-        let bus = Arc::clone(&self.services.bus);
-        let seed = self.services.obs_install_seed.clone();
-        let modal =
-            cx.new(|cx| ObsSettingsModal::new(rt_handle, credentials, settings, bus, seed, cx));
+        let modal = cx.new(|cx| ObsSettingsModal::new(rt_handle, setup, cx));
         focus_inside_modal(window, cx, |window, cx| {
             modal.update(cx, |m, cx| m.focus(window, cx))
         });

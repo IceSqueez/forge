@@ -6,15 +6,13 @@ use forge_components::{
     ActivePresentation, ForgePalette, Icon, destructive_button_with_icon, modal, overlay, scaled,
     tr,
 };
-use forge_events::EventPublisher;
-use forge_storage::{CredentialsRepo, SettingsRepo};
+use forge_platform_core::IntegrationSetup;
 use gpui::{
     ClickEvent, Context, Entity, EventEmitter, Pixels, Rems, Subscription, Window, div, prelude::*,
     px,
 };
 
 use crate::obs_credentials_form::{ObsConnected, ObsCredentialsForm, ObsSubmit};
-use forge_host::ObsInstallSeed;
 
 const MODAL_WIDTH: Rems = design_rems(460.0);
 const FOOTER_GAP: Pixels = px(12.0);
@@ -36,23 +34,11 @@ impl EventEmitter<ObsSettingsModalEvent> for ObsSettingsModal {}
 impl ObsSettingsModal {
     pub(crate) fn new(
         rt_handle: tokio::runtime::Handle,
-        credentials: Arc<dyn CredentialsRepo>,
-        settings: Arc<dyn SettingsRepo>,
-        bus: Arc<dyn EventPublisher>,
-        seed: ObsInstallSeed,
+        setup: Arc<dyn IntegrationSetup>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let form = cx.new(|cx| {
-            ObsCredentialsForm::new(
-                rt_handle,
-                credentials,
-                settings,
-                bus,
-                seed,
-                ObsSubmit::SaveAndReconnect,
-                cx,
-            )
-        });
+        let form =
+            cx.new(|cx| ObsCredentialsForm::new(rt_handle, setup, ObsSubmit::SaveAndReconnect, cx));
         let form_sub = cx.subscribe(&form, |_, _, _: &ObsConnected, cx| {
             cx.emit(ObsSettingsModalEvent::Saved)
         });

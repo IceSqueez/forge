@@ -1,13 +1,11 @@
 use std::sync::Arc;
 
 use forge_components::{ActivePresentation, ForgePalette, Icon, tr};
-use forge_events::EventPublisher;
-use forge_storage::{CredentialsRepo, SettingsRepo};
+use forge_platform_core::IntegrationSetup;
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, prelude::*};
 
 use crate::connect_scaffold::{ConnectPage, GuideStep, fragment, mono_fragment};
 use crate::obs_credentials_form::{DEFAULT_PORT, ObsConnected, ObsCredentialsForm, ObsSubmit};
-use forge_host::ObsInstallSeed;
 use forge_ui_base::NavRequested;
 
 pub struct ObsConnectView {
@@ -21,23 +19,10 @@ impl EventEmitter<ObsConnected> for ObsConnectView {}
 impl ObsConnectView {
     pub fn new(
         rt_handle: tokio::runtime::Handle,
-        credentials: Arc<dyn CredentialsRepo>,
-        settings: Arc<dyn SettingsRepo>,
-        bus: Arc<dyn EventPublisher>,
-        seed: ObsInstallSeed,
+        setup: Arc<dyn IntegrationSetup>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let form = cx.new(|cx| {
-            ObsCredentialsForm::new(
-                rt_handle,
-                credentials,
-                settings,
-                bus,
-                seed,
-                ObsSubmit::Connect,
-                cx,
-            )
-        });
+        let form = cx.new(|cx| ObsCredentialsForm::new(rt_handle, setup, ObsSubmit::Connect, cx));
         let form_sub = cx.subscribe(&form, |_, _, _: &ObsConnected, cx| cx.emit(ObsConnected));
 
         Self {

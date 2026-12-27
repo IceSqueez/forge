@@ -2,10 +2,16 @@ use forge_components::design_rems;
 use gpui::Rems;
 use std::sync::Arc;
 
-use forge_components::{ActivePresentation, Icon, KeyActivated, TextInput, icon, scaled, tr};
-use forge_events::EventPublisher;
-use forge_storage::{CredentialsRepo, SettingsRepo, write_setting};
-use forge_types::Secret;
+use forge_components::{
+    ActivePresentation, Icon, KeyActivated, PushToast, TextInput, ToastKind, icon, scaled, tr,
+};
+use forge_obs::vocabulary::setup_fields::{HOST, PASSWORD, PORT};
+use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
+use forge_platform_core::{
+    IntegrationSetup, QuickActionFieldValue, SetupDraft, SetupFailure, SetupStep, SetupSuccess,
+    StoredSetup,
+};
+use forge_ui_base::user_text_string;
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, EventEmitter, Focusable, Subscription, Window, div,
     prelude::*,
@@ -14,14 +20,13 @@ use gpui::{
 use crate::connect_scaffold::{
     AttemptStatus, BOX_PAD_H, ConnectFlag, ConnectFlagSpec, ConnectFlags, EndpointFields,
     FIELD_BLOCK_GAP, FormButtons, StripLook, endpoint_input, endpoint_row, field_label, flag_rows,
-    form_buttons, input_box, persist_flag, read_endpoint,
+    form_buttons, input_box,
 };
-use forge_host::ObsInstallSeed;
-use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
-use forge_ui_base::RepoFailure;
+use crate::setup_progress::settled_step;
 
 const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 4455;
+const LINE_JOINER: &str = " ";
 
 const EYE_GLYPH: Rems = design_rems(13.0);
 
@@ -67,37 +72,40 @@ impl ObsSubmit {
     }
 }
 
-struct Prefill {
-    host: String,
-    port: String,
-    password: Secret,
-    flags: ConnectFlags,
-}
-
-struct ProbeReport {
-    websocket_version: String,
-    scene_count: usize,
-    round_trip_ms: u64,
-}
-
-struct FormValues {
-    host: String,
-    port: u16,
-    password: Secret,
-}
-
-impl FormValues {
-    fn endpoint(&self) -> forge_obs::ObsEndpoint {
-        forge_obs::ObsEndpoint::new(&self.host, self.port, self.password.expose())
+fn flag_key(flag: ConnectFlag) -> &'static str {
+    match flag {
+        ConnectFlag::AutoReconnect => FLAGS.auto_reconnect.name(),
+        ConnectFlag::ConnectOnLaunch => FLAGS.connect_on_launch.name(),
     }
+}
+
+fn stored_text(stored: &StoredSetup, key: &str) -> Option<String> {
+    match stored.values.get(key)? {
+        QuickActionFieldValue::Text(text) => Some(text.clone()),
+        QuickActionFieldValue::Int(number) => Some(number.to_string()),
+        QuickActionFieldValue::Toggle(_) => None,
+    }
+}
+
+fn stored_flag(stored: &StoredSetup, flag: ConnectFlag) -> Option<bool> {
+    match stored.live_values.get(flag_key(flag))? {
+        QuickActionFieldValue::Toggle(on) => Some(*on),
+        _ => None,
+    }
+}
+
+fn success_detail(success: &SetupSuccess) -> String {
+    success
+        .lines
+        .iter()
+        .map(user_text_string)
+        .collect::<Vec<_>>()
+        .join(LINE_JOINER)
 }
 
 pub(crate) struct ObsCredentialsForm {
     rt_handle: tokio::runtime::Handle,
-    credentials: Arc<dyn CredentialsRepo>,
-    settings: Arc<dyn SettingsRepo>,
-    bus: Arc<dyn EventPublisher>,
-    seed: ObsInstallSeed,
+    setup: Arc<dyn IntegrationSetup>,
     submit: ObsSubmit,
     host: Entity<TextInput>,
     port: Entity<TextInput>,
@@ -114,10 +122,7 @@ impl EventEmitter<ObsConnected> for ObsCredentialsForm {}
 impl ObsCredentialsForm {
     pub(crate) fn new(
         rt_handle: tokio::runtime::Handle,
-        credentials: Arc<dyn CredentialsRepo>,
-        settings: Arc<dyn SettingsRepo>,
-        bus: Arc<dyn EventPublisher>,
-        seed: ObsInstallSeed,
+        setup: Arc<dyn IntegrationSetup>,
         submit: ObsSubmit,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -133,10 +138,7 @@ impl ObsCredentialsForm {
 
         let mut form = Self {
             rt_handle,
-            credentials,
-            settings,
-            bus,
-            seed,
+            setup,
             submit,
             host,
             port,
@@ -156,57 +158,52 @@ impl ObsCredentialsForm {
     }
 
     fn load_prefill(&mut self, cx: &mut Context<Self>) {
-        let credentials = Arc::clone(&self.credentials);
-        let settings = Arc::clone(&self.settings);
+        let setup = Arc::clone(&self.setup);
         forge_ui_base::run_async(
             &self.rt_handle,
-            async move { load_prefill(credentials, settings).await },
-            |this, prefill, cx| this.apply_prefill(prefill, cx),
+            async move { setup.stored().await },
+            |this, stored, cx| match stored {
+                Ok(stored) => this.apply_prefill(&stored, cx),
+                Err(failure) => {
+                    tracing::warn!(%failure, "obs stored connection settings could not be read");
+                }
+            },
             cx,
         );
     }
 
-    fn apply_prefill(&mut self, prefill: Prefill, cx: &mut Context<Self>) {
-        self.host
-            .update(cx, |input, cx| input.set_content(prefill.host, cx));
-        self.port
-            .update(cx, |input, cx| input.set_content(prefill.port, cx));
-        self.password.update(cx, |input, cx| {
-            input.set_content(prefill.password.expose().to_owned(), cx)
-        });
-        self.flags = prefill.flags;
+    fn apply_prefill(&mut self, stored: &StoredSetup, cx: &mut Context<Self>) {
+        for (input, key) in [
+            (&self.host, HOST),
+            (&self.port, PORT),
+            (&self.password, PASSWORD),
+        ] {
+            if let Some(text) = stored_text(stored, key) {
+                input.update(cx, |input, cx| input.set_content(text, cx));
+            }
+        }
+        let defaults = ConnectFlags::default();
+        self.flags = ConnectFlags {
+            auto_reconnect: stored_flag(stored, ConnectFlag::AutoReconnect)
+                .unwrap_or(defaults.auto_reconnect),
+            connect_on_launch: stored_flag(stored, ConnectFlag::ConnectOnLaunch)
+                .unwrap_or(defaults.connect_on_launch),
+        };
         cx.notify();
     }
 
-    fn read_form(&mut self, cx: &mut Context<Self>) -> Option<FormValues> {
-        let (host, port) = read_endpoint(
-            self.host.read(cx).content(),
-            self.port.read(cx).content(),
-            DEFAULT_HOST,
-            DEFAULT_PORT,
-        );
-        let password = Secret::new(self.password.read(cx).content());
-
-        match port {
-            Some(port) => {
-                self.port
-                    .update(cx, |input, cx| input.set_invalid(false, cx));
-                Some(FormValues {
-                    host,
-                    port,
-                    password,
-                })
-            }
-            None => {
-                self.port
-                    .update(cx, |input, cx| input.set_invalid(true, cx));
-                self.banner = Some(AttemptStatus::Failure {
-                    title: tr!("obs_connect_error_title"),
-                    detail: tr!("obs_connect_error_invalid_port"),
-                });
-                cx.notify();
-                None
-            }
+    fn draft(&self, cx: &Context<Self>) -> SetupDraft {
+        let text = |input: &Entity<TextInput>| {
+            QuickActionFieldValue::Text(input.read(cx).content().to_owned())
+        };
+        SetupDraft {
+            values: [
+                (HOST.to_owned(), text(&self.host)),
+                (PORT.to_owned(), text(&self.port)),
+                (PASSWORD.to_owned(), text(&self.password)),
+            ]
+            .into(),
+            target: None,
         }
     }
 
@@ -220,50 +217,82 @@ impl ObsCredentialsForm {
 
     fn on_toggle_flag(&mut self, flag: ConnectFlag, cx: &mut Context<Self>) {
         let value = self.flags.flip(flag);
-        if flag == ConnectFlag::AutoReconnect
-            && let Some(client) = self.seed.live()
-        {
-            client.set_auto_reconnect(value);
-        }
-        persist_flag(&self.rt_handle, &self.settings, &FLAGS, flag, value, cx);
+        let setup = Arc::clone(&self.setup);
+        forge_ui_base::run_async(
+            &self.rt_handle,
+            async move {
+                setup
+                    .adjust(flag_key(flag), QuickActionFieldValue::Toggle(value))
+                    .await
+            },
+            |_, applied, cx| {
+                if let Err(failure) = applied {
+                    tracing::warn!(%failure, "obs connection flag could not be changed");
+                    cx.push_toast(ToastKind::Error, (FLAGS.save_failed)());
+                }
+            },
+            cx,
+        );
         cx.notify();
+    }
+
+    fn begin(&mut self, busy_text: String, cx: &mut Context<Self>) {
+        self.busy = true;
+        self.banner = Some(AttemptStatus::Busy(busy_text));
+        cx.notify();
+    }
+
+    fn failure_banner(
+        &mut self,
+        failure: &SetupFailure,
+        title: String,
+        cx: &mut Context<Self>,
+    ) -> AttemptStatus {
+        let port_rejected = failure.field.as_deref() == Some(PORT);
+        self.port
+            .update(cx, |input, cx| input.set_invalid(port_rejected, cx));
+        AttemptStatus::Failure {
+            title: if failure.field.is_some() {
+                tr!("obs_connect_error_title")
+            } else {
+                title
+            },
+            detail: user_text_string(&failure.message),
+        }
+    }
+
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        self.busy = false;
+        self.port
+            .update(cx, |input, cx| input.set_invalid(false, cx));
     }
 
     fn on_test(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let Some(form) = self.read_form(cx) else {
-            return;
-        };
-        self.busy = true;
-        self.banner = Some(AttemptStatus::Busy(tr!("obs_connect_testing")));
+        let progress = Arc::clone(&self.setup).probe(self.draft(cx));
+        self.begin(tr!("obs_connect_testing"), cx);
         forge_ui_base::run_async(
             &self.rt_handle,
-            async move { probe(form).await },
-            |this, result, cx| this.apply_probe(result, cx),
+            settled_step(progress),
+            |this, step, cx| this.apply_probe(step, cx),
             cx,
         );
-        cx.notify();
     }
 
-    fn apply_probe(&mut self, result: Result<ProbeReport, AttemptError>, cx: &mut Context<Self>) {
-        self.busy = false;
-        self.banner = Some(match result {
-            Ok(report) => AttemptStatus::Success {
+    fn apply_probe(&mut self, step: Option<SetupStep>, cx: &mut Context<Self>) {
+        self.settle(cx);
+        self.banner = match step {
+            Some(SetupStep::Succeeded(success)) => Some(AttemptStatus::Success {
                 title: tr!("obs_connect_test_successful"),
-                detail: tr!(
-                    "obs_connect_test_detail",
-                    version = report.websocket_version,
-                    scenes = i64::try_from(report.scene_count).unwrap_or(i64::MAX),
-                    rtt = i64::try_from(report.round_trip_ms).unwrap_or(i64::MAX)
-                ),
-            },
-            Err(error) => AttemptStatus::Failure {
-                title: tr!("obs_connect_test_failed"),
-                detail: error.describe(),
-            },
-        });
+                detail: success_detail(&success),
+            }),
+            Some(SetupStep::Failed(failure)) => {
+                Some(self.failure_banner(&failure, tr!("obs_connect_test_failed"), cx))
+            }
+            _ => None,
+        };
         cx.notify();
     }
 
@@ -271,39 +300,27 @@ impl ObsCredentialsForm {
         if self.busy {
             return;
         }
-        let Some(form) = self.read_form(cx) else {
-            return;
-        };
-        self.busy = true;
-        self.banner = Some(AttemptStatus::Busy(tr!("obs_connect_connecting")));
-
-        let credentials = Arc::clone(&self.credentials);
-        let settings = Arc::clone(&self.settings);
-        let bus = Arc::clone(&self.bus);
-        let seed = self.seed.clone();
-        let flags = self.flags;
+        let progress = Arc::clone(&self.setup).commit(self.draft(cx));
+        self.begin(tr!("obs_connect_connecting"), cx);
         forge_ui_base::run_async(
             &self.rt_handle,
-            async move { connect_obs(credentials, settings, bus, seed, form, flags).await },
-            |this, result, cx| this.apply_connect(result, cx),
+            settled_step(progress),
+            |this, step, cx| this.apply_connect(step, cx),
             cx,
         );
-        cx.notify();
     }
 
-    fn apply_connect(&mut self, result: Result<(), AttemptError>, cx: &mut Context<Self>) {
-        self.busy = false;
-        match result {
-            Ok(()) => {
+    fn apply_connect(&mut self, step: Option<SetupStep>, cx: &mut Context<Self>) {
+        self.settle(cx);
+        match step {
+            Some(SetupStep::Succeeded(_)) => {
                 self.banner = None;
                 cx.emit(ObsConnected);
             }
-            Err(error) => {
-                self.banner = Some(AttemptStatus::Failure {
-                    title: tr!("obs_connect_failed"),
-                    detail: error.describe(),
-                });
+            Some(SetupStep::Failed(failure)) => {
+                self.banner = Some(self.failure_banner(&failure, tr!("obs_connect_failed"), cx));
             }
+            _ => self.banner = None,
         }
         cx.notify();
     }
@@ -392,98 +409,4 @@ impl Render for ObsCredentialsForm {
             .children(banner)
             .child(buttons)
     }
-}
-
-async fn load_prefill(
-    credentials: Arc<dyn CredentialsRepo>,
-    settings: Arc<dyn SettingsRepo>,
-) -> Prefill {
-    let stored = match forge_obs::credentials::load(&*credentials).await {
-        Ok(stored) => stored,
-        Err(e) => {
-            tracing::warn!(error = %e, "obs stored credentials could not be read");
-            None
-        }
-    };
-    let (host, port, password) = match stored {
-        Some(stored) => (
-            stored.host,
-            stored.port,
-            stored.password.unwrap_or_else(|| Secret::new("")),
-        ),
-        None => (DEFAULT_HOST.to_owned(), DEFAULT_PORT, Secret::new("")),
-    };
-
-    Prefill {
-        host,
-        port: port.to_string(),
-        password,
-        flags: ConnectFlags::load(&*settings, &FLAGS).await,
-    }
-}
-
-enum AttemptError {
-    Obs(forge_obs::ObsError),
-    Stored(RepoFailure),
-}
-
-impl AttemptError {
-    fn describe(&self) -> String {
-        match self {
-            Self::Obs(error) => {
-                tracing::warn!(error = %error, "obs connection attempt failed");
-                match error {
-                    forge_obs::ObsError::Connect(_) => tr!("obs_connect_error_unreachable"),
-                    forge_obs::ObsError::Authentication => tr!("obs_connect_error_auth"),
-                    forge_obs::ObsError::Timeout => tr!("obs_connect_error_timeout"),
-                    _ => tr!("obs_connect_error_unknown"),
-                }
-            }
-            Self::Stored(failure) => failure.text(),
-        }
-    }
-}
-
-async fn probe(form: FormValues) -> Result<ProbeReport, AttemptError> {
-    let result = forge_obs::probe_connection(&form.endpoint())
-        .await
-        .map_err(AttemptError::Obs)?;
-    Ok(ProbeReport {
-        websocket_version: result.obs_websocket_version,
-        scene_count: result.scene_count,
-        round_trip_ms: result.round_trip_ms,
-    })
-}
-
-async fn connect_obs(
-    credentials: Arc<dyn CredentialsRepo>,
-    settings: Arc<dyn SettingsRepo>,
-    bus: Arc<dyn EventPublisher>,
-    seed: ObsInstallSeed,
-    form: FormValues,
-    flags: ConnectFlags,
-) -> Result<(), AttemptError> {
-    let endpoint = form.endpoint();
-    forge_obs::probe_connection(&endpoint)
-        .await
-        .map_err(AttemptError::Obs)?;
-
-    forge_obs::credentials::store(&*credentials, &endpoint)
-        .await
-        .map_err(|e| AttemptError::Stored(e.into()))?;
-    write_setting(&*settings, &OBS_AUTO_RECONNECT, &flags.auto_reconnect)
-        .await
-        .map_err(|e| AttemptError::Stored(e.into()))?;
-    write_setting(&*settings, &OBS_CONNECT_ON_LAUNCH, &flags.connect_on_launch)
-        .await
-        .map_err(|e| AttemptError::Stored(e.into()))?;
-
-    seed.disconnect_live().await;
-
-    let client = forge_obs::credentials::load_and_connect(&*credentials, bus)
-        .await
-        .map_err(AttemptError::Obs)?;
-    client.set_auto_reconnect(flags.auto_reconnect);
-    seed.install(client);
-    Ok(())
 }

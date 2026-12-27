@@ -170,12 +170,19 @@ impl SubActionRunner for ChatSendMessageRunner {
 #[cfg(test)]
 mod tests {
 
-    use forge_registry::{CancelSignal, ControlCell, TelemetrySink};
-    use forge_types::{EventId, SubActionOutcome, unknown_chat_target_message};
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+    use forge_registry::{
+        CancelSignal, ChainExecutor, ChildChainOutcome, ControlCell, TelemetrySink,
+    };
+    use forge_types::{
+        EventId, IntegrationAvailability, SubActionOutcome, SubActionStep,
+        unknown_chat_target_message,
+    };
 
     use super::*;
 
-    use forge_engine::gated_leaf_executor;
     use forge_events::test_support::CapturingPublisher;
     use forge_integration_lifecycle::IntegrationGate;
 
@@ -183,6 +190,28 @@ mod tests {
     use forge_registry::RegistryError;
     use forge_types::Variant;
     use rstest::rstest;
+
+    struct GatedExecutor(IntegrationGate);
+
+    #[async_trait]
+    impl ChainExecutor for GatedExecutor {
+        async fn run_child_chain(
+            &self,
+            _steps: &[SubActionStep],
+            _arg_stack: &ArgStack,
+            _parent_event_id: EventId,
+        ) -> Result<ChildChainOutcome, RegistryError> {
+            unreachable!("chat send runs no child chain")
+        }
+
+        fn cancel_signal(&self) -> CancelSignal {
+            CancelSignal::new()
+        }
+
+        fn integration_availability(&self) -> Option<Arc<dyn IntegrationAvailability>> {
+            Some(Arc::new(self.0.clone()))
+        }
+    }
 
     fn gate_disabling(ids: &[&'static str]) -> IntegrationGate {
         let gate = IntegrationGate::new();
@@ -197,7 +226,7 @@ mod tests {
         gate: IntegrationGate,
     ) -> (SubActionOutcome, Vec<serde_json::Value>) {
         let publisher = CapturingPublisher::default();
-        let executor = gated_leaf_executor(gate, CancelSignal::new());
+        let executor = GatedExecutor(gate);
         let args = ArgStack::new();
         let ctx = RunContext {
             arg_stack: &args,
@@ -397,7 +426,7 @@ mod tests {
         async fn mixed_case_name_of_disabled_platform_keeps_disabled_outcome() {
             let publisher = CapturingPublisher::default();
             let gate = gate_disabling(&["twitch"]);
-            let executor = gated_leaf_executor(gate.clone(), CancelSignal::new());
+            let executor = GatedExecutor(gate.clone());
             let args = ArgStack::new();
             let config = config_with_target(Some("Twitch"));
             let ctx = RunContext {

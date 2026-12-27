@@ -332,11 +332,18 @@ impl StoredLoginFollower for TwitchBotAccount {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use wiremock::ResponseTemplate;
 
     use super::*;
     use crate::auth::TWITCH_BOT_SCOPES;
     use crate::test_support::bot_account::{BOT_LOGIN, BotHarness, CLIENT_ID};
+
+    impl TwitchBotAccount {
+        pub(crate) fn current_status(&self) -> BotStatus {
+            self.state.read_recover().status.clone()
+        }
+    }
 
     fn connected() -> BotStatus {
         BotStatus::Connected {
@@ -350,24 +357,23 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::valid(200, connected())]
+    #[case::invalid(401, reauth())]
+    #[case::inconclusive(503, connected())]
     #[tokio::test]
-    async fn sync_status_maps_each_validation_verdict_to_a_bot_status() {
-        let cases = [
-            ("valid", 200, connected()),
-            ("invalid", 401, reauth()),
-            ("inconclusive", 503, connected()),
-        ];
+    async fn sync_status_maps_validation_verdict_to_bot_status(
+        #[case] validate_status: u16,
+        #[case] expected: BotStatus,
+    ) {
+        let harness = BotHarness::with_bot_row().await;
+        harness
+            .mount_validate(validate_status, TWITCH_BOT_SCOPES, CLIENT_ID)
+            .await;
 
-        for (label, status, expected) in cases {
-            let harness = BotHarness::with_bot_row().await;
-            harness
-                .mount_validate(status, TWITCH_BOT_SCOPES, CLIENT_ID)
-                .await;
+        harness.bot.sync_status().await;
 
-            harness.bot.sync_status().await;
-
-            assert_eq!(harness.bot.status(), expected, "{label}");
-        }
+        assert_eq!(harness.bot.current_status(), expected);
     }
 
     #[tokio::test]
@@ -399,7 +405,7 @@ mod tests {
 
         harness.bot.sync_status().await;
 
-        assert_eq!(harness.bot.status(), reauth());
+        assert_eq!(harness.bot.current_status(), reauth());
         assert!(
             harness.requests_to("/validate").await.is_empty(),
             "a token that cannot be refreshed must not be validated"
@@ -412,7 +418,7 @@ mod tests {
 
         harness.bot.sync_status().await;
 
-        assert_eq!(harness.bot.status(), BotStatus::NotConnected);
+        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
         assert!(harness.bot.connected_user_id().is_none());
         assert!(
             harness
@@ -458,5 +464,174 @@ mod tests {
             harness.bot.identity().await,
             Err(BotUnavailable::ReauthRequired)
         ));
+    }
+
+    mod streamer_change {
+        use std::sync::Weak;
+        use std::time::Duration;
+
+        use async_trait::async_trait;
+        use forge_platform_core::AccountRoleId;
+        use forge_types::OAuthToken;
+        use tokio::sync::Notify;
+
+        use super::*;
+        use crate::auth::{TwitchAuthBundle, UserInfo};
+        use crate::error::TwitchError;
+        use crate::helix::{HelixFailure, HelixRequest};
+        use crate::test_support::MockTransport;
+        use crate::test_support::bot_account::BOT_USER_ID;
+        use crate::test_support::oauth_client_at;
+
+        const HANG_GUARD: Duration = Duration::from_secs(30);
+        const NEXT_STREAMER_ID: &str = "5150";
+        const NEXT_STREAMER_LOGIN: &str = "next_streamer";
+
+        fn listed() -> Result<serde_json::Value, TwitchError> {
+            Ok(serde_json::json!({"data": [{"user_id": BOT_USER_ID, "user_login": BOT_LOGIN}]}))
+        }
+
+        fn unlisted() -> Result<serde_json::Value, TwitchError> {
+            Ok(serde_json::json!({"data": []}))
+        }
+
+        fn next_streamer_grant() -> TwitchAuthBundle {
+            TwitchAuthBundle {
+                access_token: OAuthToken::new("NEXT_STREAMER_ACCESS_SENTINEL_w7"),
+                refresh_token: Some(OAuthToken::new("NEXT_STREAMER_REFRESH_SENTINEL_w7")),
+                user_info: UserInfo {
+                    id: NEXT_STREAMER_ID.to_owned(),
+                    login: NEXT_STREAMER_LOGIN.to_owned(),
+                },
+                expires_at: None,
+            }
+        }
+
+        fn streamer_manager(harness: &BotHarness) -> TwitchCredentialsManager {
+            let manager = TwitchCredentialsManager::new(
+                oauth_client_at(&harness.server.uri(), CLIENT_ID),
+                Arc::clone(&harness.repo) as Arc<dyn CredentialsRepo>,
+            );
+            manager.report_stored_login_to(Arc::downgrade(&harness.bot) as Weak<_>);
+            manager
+        }
+
+        async fn not_moderator_bot() -> BotHarness {
+            let harness = BotHarness::connected().await;
+            harness
+                .broadcaster
+                .route_to(Arc::new(MockTransport::returning(unlisted())));
+            harness.bot.refresh_moderator_status().await;
+            assert_eq!(harness.bot.moderator_status(), BotModerator::NotModerator);
+            harness
+        }
+
+        async fn moderator_becomes(harness: &BotHarness, expected: BotModerator) {
+            tokio::time::timeout(HANG_GUARD, async {
+                while harness.bot.moderator_status() != expected {
+                    harness.bus.published.notified().await;
+                }
+            })
+            .await
+            .expect("moderator status must settle on its own");
+        }
+
+        fn bot_remediations(harness: &BotHarness) -> Vec<String> {
+            harness.bot.roles.watch().current().roles[&AccountRoleId::new(role_snapshot::BOT_ROLE)]
+                .remediations
+                .iter()
+                .map(|remediation| remediation.operation.clone())
+                .collect()
+        }
+
+        struct HeldModeratorLookup {
+            arrived: Notify,
+            release: Notify,
+        }
+
+        #[async_trait]
+        impl HelixTransport for HeldModeratorLookup {
+            async fn dispatch(&self, _: HelixRequest) -> Result<serde_json::Value, HelixFailure> {
+                self.arrived.notify_one();
+                self.release.notified().await;
+                Ok(listed().unwrap())
+            }
+        }
+
+        #[tokio::test]
+        async fn clear_forgets_known_moderator_status() {
+            let harness = not_moderator_bot().await;
+
+            streamer_manager(&harness).clear().await.unwrap();
+
+            assert_eq!(harness.bot.moderator_status(), BotModerator::Unknown);
+        }
+
+        #[tokio::test]
+        async fn clear_drops_make_moderator_remediation() {
+            let harness = not_moderator_bot().await;
+            assert_eq!(
+                bot_remediations(&harness),
+                vec![role_snapshot::MAKE_MODERATOR]
+            );
+
+            streamer_manager(&harness).clear().await.unwrap();
+
+            assert!(bot_remediations(&harness).is_empty());
+        }
+
+        #[tokio::test]
+        async fn adopt_rechecks_moderator_against_new_broadcaster_id() {
+            let harness = not_moderator_bot().await;
+            let lookups = Arc::new(MockTransport::returning(listed()));
+            harness.broadcaster.route_to(Arc::clone(&lookups) as _);
+
+            streamer_manager(&harness)
+                .adopt(&next_streamer_grant())
+                .await
+                .unwrap();
+            moderator_becomes(&harness, BotModerator::Moderator).await;
+
+            assert!(
+                lookups
+                    .last_request()
+                    .query
+                    .contains(&("broadcaster_id".to_owned(), NEXT_STREAMER_ID.to_owned()))
+            );
+        }
+
+        #[tokio::test]
+        async fn adopt_sets_moderator_status_for_new_streamer() {
+            let harness = not_moderator_bot().await;
+            harness
+                .broadcaster
+                .route_to(Arc::new(MockTransport::returning(listed())));
+
+            streamer_manager(&harness)
+                .adopt(&next_streamer_grant())
+                .await
+                .unwrap();
+
+            moderator_becomes(&harness, BotModerator::Moderator).await;
+        }
+
+        #[tokio::test]
+        async fn lookup_answered_after_clear_leaves_moderator_unknown() {
+            let harness = BotHarness::connected().await;
+            let held = Arc::new(HeldModeratorLookup {
+                arrived: Notify::new(),
+                release: Notify::new(),
+            });
+            harness.broadcaster.route_to(Arc::clone(&held) as _);
+            let bot = Arc::clone(&harness.bot);
+            let lookup = tokio::spawn(async move { bot.refresh_moderator_status().await });
+            held.arrived.notified().await;
+
+            streamer_manager(&harness).clear().await.unwrap();
+            held.release.notify_one();
+            lookup.await.unwrap();
+
+            assert_eq!(harness.bot.moderator_status(), BotModerator::Unknown);
+        }
     }
 }

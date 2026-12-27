@@ -144,3 +144,145 @@ async fn the_assembly_reports_configured_only_once_credentials_are_stored() {
 
     assert_eq!((before, after), (false, true));
 }
+
+mod streamer_in_account_roles {
+    use std::ffi::OsString;
+    use std::time::Duration;
+
+    use forge_platform_core::SignInCancelled;
+    use forge_platform_twitch::endpoint_surfaces::{ENDPOINT_SURFACES, TWITCH_API, TWITCH_OAUTH};
+    use serde_json::json;
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+
+    const HANG_GUARD: Duration = Duration::from_secs(30);
+    const SIGNED_IN_ID: &str = "5150";
+
+    async fn granting(server: &MockServer, login: &str) {
+        let answers = [
+            (
+                "/oauth2/device",
+                json!({
+                    "device_code": "DEV123",
+                    "user_code": "WXYZ-1234",
+                    "verification_uri": "https://www.twitch.tv/activate",
+                    "expires_in": 600,
+                    "interval": 1
+                }),
+            ),
+            (
+                "/oauth2/token",
+                json!({ "access_token": "granted-access", "expires_in": 3600 }),
+            ),
+            (
+                "/oauth2/validate",
+                json!({
+                    "client_id": "assembly-test-client",
+                    "login": login,
+                    "user_id": SIGNED_IN_ID,
+                    "scopes": []
+                }),
+            ),
+            (
+                "/helix/users",
+                json!({ "data": [{ "id": SIGNED_IN_ID, "login": login }] }),
+            ),
+        ];
+        for (route, body) in answers {
+            Mock::given(path(route))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body))
+                .mount(server)
+                .await;
+        }
+    }
+
+    fn assembly_at(repo: &Arc<CountingRepo>, server: &MockServer) -> TwitchAssembly {
+        let oauth_base = format!("{}/oauth2", server.uri());
+        let api_base = server.uri();
+        let endpoints = PlatformEndpoints::resolve(ENDPOINT_SURFACES, move |variable| {
+            if variable == TWITCH_OAUTH.env_var() {
+                Some(OsString::from(oauth_base.clone()))
+            } else if variable == TWITCH_API.env_var() {
+                Some(OsString::from(api_base.clone()))
+            } else {
+                None
+            }
+        })
+        .unwrap();
+        let bus: Arc<dyn EventPublisher> = Arc::new(forge_events::test_support::NullPublisher);
+        TwitchAssembly::new(
+            &mut SubActionRegistry::new(),
+            Arc::clone(repo) as Arc<dyn CredentialsRepo>,
+            &bus,
+            &endpoints,
+            "assembly-test-client".to_owned(),
+        )
+        .unwrap()
+    }
+
+    async fn sign_in(assembly: &TwitchAssembly) {
+        let never: SignInCancelled = Box::pin(std::future::pending());
+        let mut attempt = assembly.device_code_sign_in().attempt();
+        attempt.start().await.unwrap();
+        tokio::time::timeout(HANG_GUARD, attempt.complete(never))
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    fn sender_account(assembly: &TwitchAssembly) -> Option<String> {
+        assembly
+            .account_roles()
+            .watch()
+            .current()
+            .sender
+            .map(|line| line.account)
+    }
+
+    #[tokio::test]
+    async fn sign_in_shows_new_streamer_as_sender() {
+        let server = MockServer::start().await;
+        granting(&server, "fresh_streamer").await;
+        let assembly = assembly_at(&Arc::new(CountingRepo::default()), &server);
+
+        sign_in(&assembly).await;
+
+        assert_eq!(
+            sender_account(&assembly).as_deref(),
+            Some("@fresh_streamer")
+        );
+    }
+
+    #[tokio::test]
+    async fn sign_in_as_another_streamer_replaces_previous_sender() {
+        let server = MockServer::start().await;
+        granting(&server, "next_streamer").await;
+        let repo = Arc::new(CountingRepo::default());
+        store_streamer(&repo, "previous_streamer").await;
+        let assembly = assembly_at(&repo, &server);
+        assembly.bot().sync_status().await;
+        assert_eq!(
+            sender_account(&assembly).as_deref(),
+            Some("@previous_streamer")
+        );
+
+        sign_in(&assembly).await;
+
+        assert_eq!(sender_account(&assembly).as_deref(), Some("@next_streamer"));
+    }
+
+    #[tokio::test]
+    async fn clear_removes_streamer_from_sender() {
+        let repo = Arc::new(CountingRepo::default());
+        store_streamer(&repo, "streamer").await;
+        let assembly = assembly_over(&repo);
+        assembly.bot().sync_status().await;
+        assert_eq!(sender_account(&assembly).as_deref(), Some("@streamer"));
+
+        assembly.credentials_manager().clear().await.unwrap();
+
+        assert_eq!(sender_account(&assembly), None);
+    }
+}

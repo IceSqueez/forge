@@ -249,7 +249,7 @@ mod tests {
         harness.bot.logout().await.unwrap();
 
         assert_eq!(harness.bot.moderator_status(), BotModerator::Unknown);
-        assert_eq!(harness.bot.status(), BotStatus::NotConnected);
+        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
     }
 
     fn http(status: u16, message: &str) -> Result<serde_json::Value, TwitchError> {

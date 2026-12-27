@@ -107,7 +107,7 @@ mod tests {
 
     use super::*;
     use crate::auth::{DeviceTiming, TwitchAuthFlowConfig};
-    use crate::credentials::TWITCH_CREDENTIAL_ID;
+    use crate::credentials::{self, TWITCH_CREDENTIAL_ID};
     use crate::test_support::{helix_gateway_at, oauth_client_at};
 
     const CLIENT: &str = "test_client";
@@ -189,7 +189,10 @@ mod tests {
                     ..TwitchAuthFlowConfig::default()
                 },
             ),
-            creds,
+            manager: Arc::new(TwitchCredentialsManager::new(
+                oauth_client_at(&server.uri(), CLIENT),
+                creds,
+            )),
         })
     }
 
@@ -226,7 +229,10 @@ mod tests {
                 oauth_client_at(&server.uri(), CLIENT),
                 helix_gateway_at(&server.uri()),
             ),
-            Arc::new(MemoryCredentials::default()),
+            Arc::new(TwitchCredentialsManager::new(
+                oauth_client_at(&server.uri(), CLIENT),
+                Arc::new(MemoryCredentials::default()),
+            )),
         );
 
         let prompt = port.attempt().start().await.unwrap();

@@ -209,6 +209,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn start_requests_bot_scopes() {
+        let harness = device_harness().await;
+
+        BotDeviceCodeSignIn::new(Arc::clone(&harness.bot))
+            .attempt()
+            .start()
+            .await
+            .unwrap();
+
+        let body =
+            String::from_utf8_lossy(&harness.requests_to("/device").await[0].body).into_owned();
+        let requested = reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
+            .unwrap()
+            .query_pairs()
+            .find(|(key, _)| key == "scopes")
+            .map(|(_, value)| value.into_owned());
+        assert_eq!(requested, Some(TWITCH_BOT_SCOPES.join(" ")));
+    }
+
+    #[tokio::test]
+    async fn complete_cancelled_before_first_poll_neither_polls_nor_stores() {
+        let harness = device_harness().await;
+        let mut attempt = BotDeviceCodeSignIn::new(Arc::clone(&harness.bot)).attempt();
+        attempt.start().await.unwrap();
+
+        let outcome = attempt.complete(Box::pin(std::future::ready(()))).await;
+
+        assert!(
+            matches!(
+                outcome,
+                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
+            ),
+            "{outcome:?}"
+        );
+        assert!(harness.requests_to("/token").await.is_empty());
+        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
+    }
+
+    #[tokio::test]
     async fn complete_refuses_streamer_own_account() {
         let harness = granting_streamer_account().await;
 

@@ -194,7 +194,7 @@ mod tests {
         harness.bot.logout().await.unwrap();
 
         assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
-        assert_eq!(harness.bot.status(), BotStatus::NotConnected);
+        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
         assert!(harness.bot.connected_user_id().is_none());
         let last_status = harness
             .bus
@@ -206,65 +206,6 @@ mod tests {
             last_status,
             serde_json::json!({"status": "not_connected", "login": null, "moderator": "unknown"})
         );
-    }
-
-    #[tokio::test]
-    async fn await_login_before_begin_login_reports_not_started() {
-        let harness = BotHarness::without_bot_row().await;
-
-        let result = harness.bot.await_login().await;
-
-        assert!(matches!(result, Err(TwitchError::BotLoginNotStarted)));
-    }
-
-    #[tokio::test]
-    async fn begin_login_requests_exactly_the_bot_scopes() {
-        let harness = BotHarness::without_bot_row().await;
-        harness.mount("POST", "/device", device_response()).await;
-
-        harness.bot.begin_login().await.unwrap();
-
-        let body = String::from_utf8_lossy(&harness.requests_to("/device").await[0].body)
-            .replace("%3A", ":")
-            .replace('+', " ");
-        let requested = body
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("scopes="))
-            .unwrap()
-            .to_owned();
-        assert_eq!(requested, crate::auth::TWITCH_BOT_SCOPES.join(" "));
-    }
-
-    fn device_response() -> ResponseTemplate {
-        ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-            "device_code": "BOT_DEVICE",
-            "user_code": "ABCD-EFGH",
-            "verification_uri": "https://www.twitch.tv/activate",
-            "expires_in": 1800,
-            "interval": 5,
-        }))
-    }
-
-    #[test]
-    fn cancel_login_aborts_a_pending_bot_login_without_polling_or_storing() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let harness = BotHarness::without_bot_row().await;
-            harness.mount("POST", "/device", device_response()).await;
-            harness.bot.begin_login().await.unwrap();
-            let bot = Arc::clone(&harness.bot);
-            let pending = tokio::spawn(async move { bot.await_login().await });
-            quiet.reached().await;
-
-            harness.bot.cancel_login();
-            let result = pending.await.unwrap();
-
-            assert!(
-                matches!(result, Err(TwitchError::BotLoginCancelled)),
-                "got {result:?}"
-            );
-            assert!(harness.requests_to("/token").await.is_empty());
-            assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
-        });
     }
 
     fn grant_for(user_id: &str, login: &str) -> TwitchAuthBundle {
@@ -302,7 +243,7 @@ mod tests {
         );
         assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
         assert_eq!(harness.repo.raw(TWITCH_CREDENTIAL_ID), broadcaster_before);
-        assert_eq!(harness.bot.status(), BotStatus::NotConnected);
+        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
         let revoked = revoked_tokens(&harness).await;
         assert_eq!(revoked.len(), 2, "{revoked:?}");
         assert!(
@@ -378,7 +319,7 @@ mod tests {
             login: BOT_LOGIN.to_owned(),
         };
         assert_eq!(status, expected);
-        assert_eq!(harness.bot.status(), expected);
+        assert_eq!(harness.bot.current_status(), expected);
         assert_eq!(
             harness.bot.connected_user_id().as_deref(),
             Some(BOT_USER_ID)
@@ -452,7 +393,7 @@ mod tests {
             assert_eq!(
                 (
                     harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID),
-                    harness.bot.status(),
+                    harness.bot.current_status(),
                     revoked.iter().any(|body| body.contains(ROTATED_BOT_ACCESS)),
                     revoked
                         .iter()

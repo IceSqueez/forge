@@ -133,30 +133,6 @@ mod tests {
     }
 
     #[test]
-    fn bot_status_payload_round_trips_back_to_the_status() {
-        let status = BotStatus::ReauthRequired {
-            login: "forgebot".to_owned(),
-        };
-        let payload =
-            serde_json::to_value(BotStatusChanged::new(&status, BotModerator::Unknown)).unwrap();
-
-        let back: BotStatusChanged = serde_json::from_value(payload).unwrap();
-
-        assert_eq!(back.bot_status(), Some(status));
-    }
-
-    #[test]
-    fn bot_status_without_a_login_on_a_signed_in_tag_is_rejected() {
-        let event = BotStatusChanged {
-            status: BotStatusTag::Connected,
-            login: None,
-            moderator: BotModerator::Unknown,
-        };
-
-        assert_eq!(event.bot_status(), None);
-    }
-
-    #[test]
     fn sender_fallback_payload_is_level_operation_reason() {
         let payload = serde_json::to_value(SenderFallback {
             level: FallbackLevel::Warning,

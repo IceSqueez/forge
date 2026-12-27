@@ -748,7 +748,7 @@ mod tests {
         rig.send(MESSAGE, SenderPreference::Default).await.unwrap();
 
         assert!(matches!(
-            rig.harness.bot.status(),
+            rig.harness.bot.current_status(),
             BotStatus::ReauthRequired { .. }
         ));
         assert_eq!(
@@ -843,7 +843,7 @@ mod tests {
                     "{preference:?} {label} must not be resent"
                 );
                 assert_eq!(
-                    rig.harness.bot.status(),
+                    rig.harness.bot.current_status(),
                     BotStatus::Connected {
                         login: BOT_LOGIN.to_owned()
                     }
@@ -897,7 +897,10 @@ mod tests {
             assert_eq!(rig.streamer.call_count(), 0, "validate {validate_status}");
             assert!(rig.fallbacks().is_empty(), "validate {validate_status}");
             assert!(
-                matches!(rig.harness.bot.status(), BotStatus::Connected { .. }),
+                matches!(
+                    rig.harness.bot.current_status(),
+                    BotStatus::Connected { .. }
+                ),
                 "validate {validate_status}"
             );
         }
@@ -912,7 +915,7 @@ mod tests {
         assert_eq!(acting, as_streamer());
         assert_eq!(rig.streamer.last_request().path, WHISPER_PATH);
         assert!(matches!(
-            rig.harness.bot.status(),
+            rig.harness.bot.current_status(),
             BotStatus::ReauthRequired { .. }
         ));
     }

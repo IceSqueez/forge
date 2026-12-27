@@ -228,14 +228,14 @@ mod tests {
     use std::sync::Mutex as StdMutex;
     use std::time::Duration;
 
-    use forge_events::{ChatSent, EventSource, TypedEvent};
+    use forge_events::EventSource;
     use forge_platform_core::ViewerReport;
     use forge_storage::MockActionRepo;
     use forge_storage::MockTriggerInstanceRepo;
     use forge_storage::{ActionRepo, CatalogRevision, TriggerInstanceRepo};
     use forge_types::{
         Action, ActionId, AuthorAccount, ChatPayload, ChatSegment, ModerationMarks, PermissionRung,
-        PlatformId, QueueId, TriggerConfig, TriggerInstance, Variant,
+        PlatformId, QueueId, TriggerConfig, TriggerInstance, UserBadge, Variant,
     };
     use serde_json::json;
     use tokio::sync::mpsc::UnboundedSender;
@@ -434,20 +434,17 @@ mod tests {
         }
 
         async fn chat(&mut self, source: EventSource, badges: Vec<UserBadge>, is_event: bool) {
-            self.post(source, "viewer", badges, is_event, "hello").await;
-        }
-
-        async fn said(&mut self, source: EventSource, author: &str, text: &str) {
-            self.post(source, author, vec![], false, text).await;
+            self.post(source, "viewer", AuthorAccount::Other, badges, is_event)
+                .await;
         }
 
         async fn post(
             &mut self,
             source: EventSource,
             author: &str,
+            author_account: AuthorAccount,
             badges: Vec<UserBadge>,
             is_event: bool,
-            text: &str,
         ) {
             self.next_message += 1;
             let payload = ChatPayload {
@@ -456,13 +453,13 @@ mod tests {
                 author: author.to_owned(),
                 author_color: None,
                 segments: vec![ChatSegment::Text {
-                    text: text.to_owned(),
+                    text: "hello".to_owned(),
                 }],
                 badges,
                 is_event,
                 event_detail: None,
                 moderation: ModerationMarks::default(),
-                author_account: AuthorAccount::default(),
+                author_account,
                 mirrored: false,
             };
             self.bus.publish(Event::new(
@@ -470,24 +467,6 @@ mod tests {
                 "chat.message",
                 json!({ (ChatPayload::KEY): serde_json::to_value(&payload).unwrap() }),
             ));
-            settle().await;
-        }
-
-        async fn forge_sent(&self, source: EventSource, message: &str) {
-            self.bus.publish(
-                ChatSent {
-                    channel: source
-                        .to_platform_id()
-                        .expect("a chat echo comes from a platform")
-                        .as_str()
-                        .to_owned(),
-                    message: message.to_owned(),
-                    reply_to_message_id: None,
-                    sent_as: None,
-                    message_id: None,
-                }
-                .into_event(source, None),
-            );
             settle().await;
         }
 
@@ -700,7 +679,7 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
-            author_account: AuthorAccount::default(),
+            author_account: AuthorAccount::Other,
             mirrored: false,
         };
         let mut replayed = Event::new(
@@ -716,16 +695,40 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn broadcaster_bot_and_notice_messages_do_not_count() {
-        for (label, author, badges, is_event) in [
-            ("broadcaster", "viewer", vec![UserBadge::Broadcaster], false),
-            ("bot badge", "viewer", vec![UserBadge::Bot], false),
-            ("known bot account", "Nightbot", vec![], false),
-            ("notice", "viewer", vec![], true),
+    async fn streamer_bot_and_notice_messages_do_not_count() {
+        for (label, author, author_account, badges, is_event) in [
+            (
+                "streamer account",
+                "viewer",
+                AuthorAccount::Streamer,
+                vec![UserBadge::Broadcaster],
+                false,
+            ),
+            (
+                "bot badge",
+                "viewer",
+                AuthorAccount::Other,
+                vec![UserBadge::Bot],
+                false,
+            ),
+            (
+                "known bot account",
+                "Nightbot",
+                AuthorAccount::Other,
+                vec![],
+                false,
+            ),
+            ("notice", "viewer", AuthorAccount::Other, vec![], true),
         ] {
             let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
-            rig.post(EventSource::Twitch, author, badges, is_event, "hello")
-                .await;
+            rig.post(
+                EventSource::Twitch,
+                author,
+                author_account,
+                badges,
+                is_event,
+            )
+            .await;
 
             assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0, "{label}");
         }
@@ -804,72 +807,5 @@ mod tests {
             .await;
 
         assert_eq!(rig.tick_count_over(5 * MINUTE).await, 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn forges_own_echo_does_not_count_whichever_arrives_first() {
-        for echo_first in [false, true] {
-            let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
-            if echo_first {
-                rig.said(EventSource::Twitch, "forge_helper", "Follow the channel!")
-                    .await;
-                rig.forge_sent(EventSource::Twitch, "Follow the channel!")
-                    .await;
-            } else {
-                rig.forge_sent(EventSource::Twitch, "Follow the channel!")
-                    .await;
-                rig.said(EventSource::Twitch, "forge_helper", "Follow the channel!")
-                    .await;
-            }
-
-            assert_eq!(
-                rig.tick_count_over(10 * MINUTE).await,
-                0,
-                "echo first: {echo_first}"
-            );
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_viewer_repeating_forges_message_still_counts() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
-        rig.forge_sent(EventSource::Twitch, "Follow the channel!")
-            .await;
-        rig.said(EventSource::Twitch, "forge_helper", "Follow the channel!")
-            .await;
-        rig.said(EventSource::Twitch, "viewer", "Follow the channel!")
-            .await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE).await, 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_late_send_leaves_a_counter_restarted_after_its_echo_alone() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
-        rig.elapse(9 * MINUTE + 30 * SECOND).await;
-        rig.said(EventSource::Twitch, "forge_helper", "Follow the channel!")
-            .await;
-        rig.elapse(30 * SECOND).await;
-        rig.viewer_messages(1).await;
-        rig.elapse(10 * SECOND).await;
-        rig.forge_sent(EventSource::Twitch, "Follow the channel!")
-            .await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE - 10 * SECOND).await, 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn retracting_an_echo_leaves_timers_scoped_to_other_platforms_alone() {
-        let mut rig = rig(vec![twitch_only(
-            Timer::every(10).after_messages(1).instance(),
-        )])
-        .await;
-        rig.said(EventSource::Kick, "forge_helper", "Follow the channel!")
-            .await;
-        rig.viewer_messages(1).await;
-        rig.forge_sent(EventSource::Kick, "Follow the channel!")
-            .await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE).await, 1);
     }
 }

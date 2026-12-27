@@ -22,8 +22,8 @@ use crate::vocabulary::messages::{
 };
 use crate::vocabulary::setup_fields::{HOST, PASSWORD, PORT};
 use crate::{
-    OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH, ObsClient, ObsEndpoint, ObsError, credentials,
-    probe_connection,
+    OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH, ObsClient, ObsConnectConfig, ObsEndpoint, ObsError,
+    ObsTiming, credentials, probe_connection,
 };
 
 const DEFAULT_HOST: &str = "localhost";
@@ -86,14 +86,18 @@ impl ObsSetup {
         credentials::store(&*self.credentials, &endpoint)
             .await
             .map_err(|error| storage_failure(&error))?;
+        let config = ObsConnectConfig {
+            endpoint,
+            timing: ObsTiming::default(),
+        };
         self.clients.retire().await;
-        let client = credentials::load_and_connect(&*self.credentials, Arc::clone(&self.bus))
+        let client = ObsClient::connect(config, Arc::clone(&self.bus))
             .await
             .map_err(|error| attempt_failure(&error))?;
         client.set_auto_reconnect(
             read_setting_or_default(&*self.settings, &OBS_AUTO_RECONNECT).await,
         );
-        self.clients.install(client);
+        self.clients.install(Arc::new(client));
         Ok(SetupSuccess::default())
     }
 

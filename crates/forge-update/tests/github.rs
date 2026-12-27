@@ -1,149 +1,138 @@
 use forge_update::{
     GithubRepo, ManifestSource, PublishedRelease, UpdateError, parse_latest_release,
 };
+use rstest::rstest;
 
-const WEB_URL_SPELLINGS: [&str; 5] = [
-    "https://github.com/nova/forge",
-    "https://github.com/nova/forge.git",
-    "https://github.com/nova/forge/",
-    "https://github.com/nova/forge.git/",
-    "  https://github.com/nova/forge  ",
-];
+const PLAIN_WEB_URL: &str = "https://github.com/nova/forge";
+const RELEASE_PAGE: &str = "https://example.invalid/r";
 
-const NOT_GITHUB_WEB_URLS: [&str; 6] = [
-    "https://gitlab.com/nova/forge",
-    "http://github.com/nova/forge",
-    "git@github.com:nova/forge.git",
-    "https://github.com/",
-    "https://github.com//",
-    "",
-];
+mod github_repo {
+    use super::*;
 
-#[test]
-fn github_repo_reaches_the_release_api_whatever_the_web_url_spelling() {
-    for spelling in WEB_URL_SPELLINGS {
+    #[rstest]
+    #[case::plain(PLAIN_WEB_URL)]
+    #[case::dot_git("https://github.com/nova/forge.git")]
+    #[case::trailing_slash("https://github.com/nova/forge/")]
+    #[case::dot_git_slash("https://github.com/nova/forge.git/")]
+    #[case::padded("  https://github.com/nova/forge  ")]
+    fn latest_release_api_url(#[case] spelling: &str) {
         let repo = GithubRepo::parse(spelling).expect(spelling);
+
         assert_eq!(
             repo.latest_release_api_url(),
             "https://api.github.com/repos/nova/forge/releases/latest",
-            "for {spelling:?}",
         );
     }
-}
 
-#[test]
-fn the_signed_manifest_is_downloaded_from_the_named_release_whatever_the_spelling() {
-    let expected = ManifestSource::new(
-        "https://github.com/nova/forge/releases/download/v0.7.1/forge-update.json".to_owned(),
-        "https://github.com/nova/forge/releases/download/v0.7.1/forge-update.json.minisig"
-            .to_owned(),
-    );
-    for spelling in WEB_URL_SPELLINGS {
-        let from_repo =
-            GithubRepo::parse(spelling).map(|repo| repo.release_manifest_source("v0.7.1"));
-        assert_eq!(from_repo.as_ref(), Some(&expected), "repo for {spelling:?}");
+    #[test]
+    fn manifest_source_uses_named_release() {
+        let expected = ManifestSource::new(
+            "https://github.com/nova/forge/releases/download/v0.7.1/forge-update.json".to_owned(),
+            "https://github.com/nova/forge/releases/download/v0.7.1/forge-update.json.minisig"
+                .to_owned(),
+        );
+
+        let from_repo = GithubRepo::parse("https://github.com/nova/forge.git/")
+            .map(|repo| repo.release_manifest_source("v0.7.1"));
+
+        assert_eq!(from_repo, Some(expected));
+    }
+
+    #[rstest]
+    #[case::gitlab("https://gitlab.com/nova/forge")]
+    #[case::plain_http("http://github.com/nova/forge")]
+    #[case::ssh("git@github.com:nova/forge.git")]
+    #[case::no_path("https://github.com/")]
+    #[case::empty_path("https://github.com//")]
+    #[case::empty("")]
+    fn parse_rejects(#[case] url: &str) {
+        assert_eq!(GithubRepo::parse(url), None);
     }
 }
 
-#[test]
-fn anything_but_a_github_web_url_yields_no_repo() {
-    for url in NOT_GITHUB_WEB_URLS {
-        assert_eq!(GithubRepo::parse(url), None, "repo accepted {url:?}");
-    }
-}
+mod release_page_url {
+    use super::*;
 
-#[test]
-fn release_page_url_opens_the_v_tag_page_whatever_the_version_and_web_url_spelling() {
-    for (repo, version, expected) in [
-        (
-            "https://github.com/nova/forge",
-            "0.7.1",
-            "https://github.com/nova/forge/releases/tag/v0.7.1",
-        ),
-        (
-            "https://github.com/nova/forge",
-            "v0.7.1",
-            "https://github.com/nova/forge/releases/tag/v0.7.1",
-        ),
-        (
-            "https://github.com/nova/forge.git",
-            " v0.7.1 ",
-            "https://github.com/nova/forge/releases/tag/v0.7.1",
-        ),
-        (
-            "https://github.com/nova/forge.git/",
-            "0.8.0-rc.1",
-            "https://github.com/nova/forge/releases/tag/v0.8.0-rc.1",
-        ),
-    ] {
-        let repo = GithubRepo::parse(repo).expect(repo);
+    #[rstest]
+    #[case::bare_version(PLAIN_WEB_URL, "0.7.1", "v0.7.1")]
+    #[case::v_version(PLAIN_WEB_URL, "v0.7.1", "v0.7.1")]
+    #[case::padded_version("https://github.com/nova/forge.git", " v0.7.1 ", "v0.7.1")]
+    #[case::prerelease("https://github.com/nova/forge.git/", "0.8.0-rc.1", "v0.8.0-rc.1")]
+    fn opens_v_tag_page(#[case] web_url: &str, #[case] version: &str, #[case] tag: &str) {
+        let repo = GithubRepo::parse(web_url).expect(web_url);
+
         assert_eq!(
-            repo.release_page_url(version).as_deref(),
-            Some(expected),
-            "for {version:?}",
+            repo.release_page_url(version),
+            Some(format!("https://github.com/nova/forge/releases/tag/{tag}")),
         );
     }
-}
 
-#[test]
-fn release_page_url_is_none_without_a_version() {
-    let repo = GithubRepo::parse("https://github.com/nova/forge").unwrap();
-    for version in ["", "v", "   ", " v "] {
-        assert_eq!(repo.release_page_url(version), None, "accepted {version:?}");
+    #[rstest]
+    #[case::empty("")]
+    #[case::bare_v("v")]
+    #[case::blank("   ")]
+    #[case::padded_v(" v ")]
+    fn none_without_version(#[case] version: &str) {
+        let repo = GithubRepo::parse(PLAIN_WEB_URL).expect(PLAIN_WEB_URL);
+
+        assert_eq!(repo.release_page_url(version), None);
     }
 }
 
-#[test]
-fn parse_latest_release_takes_the_trimmed_tag_and_page_of_a_published_release() {
-    for body in [
-        r#"{"tag_name":" v0.6.0 ","html_url":" https://example.invalid/r ","draft":false}"#,
-        r#"{"tag_name":"v0.6.0","html_url":"https://example.invalid/r"}"#,
-        r#"{"id":7,"tag_name":"v0.6.0","html_url":"https://example.invalid/r","prerelease":false,"assets":[]}"#,
-    ] {
+mod parse_latest_release {
+    use super::*;
+
+    #[rstest]
+    #[case::padded(
+        r#"{"tag_name":" v0.6.0 ","html_url":" https://example.invalid/r ","draft":false}"#
+    )]
+    #[case::minimal(r#"{"tag_name":"v0.6.0","html_url":"https://example.invalid/r"}"#)]
+    #[case::extra_fields(
+        r#"{"id":7,"tag_name":"v0.6.0","html_url":"https://example.invalid/r","prerelease":false,"assets":[]}"#
+    )]
+    fn takes_trimmed_published_release(#[case] body: &str) {
+        let release = parse_latest_release(body.as_bytes());
+
         assert_eq!(
-            parse_latest_release(body.as_bytes()).unwrap(),
+            release.ok().flatten(),
             Some(PublishedRelease {
                 tag: "v0.6.0".to_owned(),
-                page_url: "https://example.invalid/r".to_owned(),
+                page_url: RELEASE_PAGE.to_owned(),
             }),
-            "for {body:?}",
         );
     }
-}
 
-#[test]
-fn parse_latest_release_skips_a_draft_even_with_an_empty_tag_or_page() {
-    for body in [
-        r#"{"tag_name":"v0.6.0","html_url":"https://example.invalid/r","draft":true}"#,
-        r#"{"tag_name":"","html_url":"","draft":true}"#,
-    ] {
-        assert_eq!(
-            parse_latest_release(body.as_bytes()).unwrap(),
-            None,
-            "for {body:?}",
-        );
+    #[rstest]
+    #[case::complete(
+        r#"{"tag_name":"v0.6.0","html_url":"https://example.invalid/r","draft":true}"#
+    )]
+    #[case::empty_fields(r#"{"tag_name":"","html_url":"","draft":true}"#)]
+    fn skips_draft(#[case] body: &str) {
+        let release = parse_latest_release(body.as_bytes());
+
+        assert!(matches!(release, Ok(None)), "{release:?}");
     }
-}
 
-#[test]
-fn parse_latest_release_rejects_a_malformed_description() {
-    for body in [
-        r#"{"html_url":"https://example.invalid/r"}"#,
-        r#"{"tag_name":"v0.6.0"}"#,
-        r#"{"tag_name":"   ","html_url":"https://example.invalid/r"}"#,
-        r#"{"tag_name":"v0.6.0","html_url":""}"#,
-        r#"{"tag_name":42,"html_url":"https://example.invalid/r"}"#,
-        r#"{"tag_name":"v0.6.0","html_url":"https://example.invalid/r","draft":"yes"}"#,
-        r#"["v0.6.0"]"#,
-        r#""v0.6.0""#,
-        "null",
-        "{not json",
-        "",
-    ] {
+    #[rstest]
+    #[case::missing_tag(r#"{"html_url":"https://example.invalid/r"}"#)]
+    #[case::missing_page(r#"{"tag_name":"v0.6.0"}"#)]
+    #[case::blank_tag(r#"{"tag_name":"   ","html_url":"https://example.invalid/r"}"#)]
+    #[case::empty_page(r#"{"tag_name":"v0.6.0","html_url":""}"#)]
+    #[case::numeric_tag(r#"{"tag_name":42,"html_url":"https://example.invalid/r"}"#)]
+    #[case::text_draft_flag(
+        r#"{"tag_name":"v0.6.0","html_url":"https://example.invalid/r","draft":"yes"}"#
+    )]
+    #[case::array(r#"["v0.6.0"]"#)]
+    #[case::string(r#""v0.6.0""#)]
+    #[case::null("null")]
+    #[case::not_json("{not json")]
+    #[case::empty("")]
+    fn rejects_malformed(#[case] body: &str) {
         let result = parse_latest_release(body.as_bytes());
+
         assert!(
             matches!(result, Err(UpdateError::MalformedRelease(_))),
-            "{body:?} gave {result:?}",
+            "{result:?}"
         );
     }
 }

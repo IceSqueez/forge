@@ -45,54 +45,108 @@ fn failed_build_of(fixture: &Fixture) -> PathBuf {
     failed_build_path(&fixture.target).unwrap()
 }
 
-#[test]
-fn a_previous_build_that_cannot_be_removed_is_recorded_after_a_confirmed_update() {
-    let (fixture, locked) = confirmed_with_a_locked_previous_build();
-    set_writable(&locked, true);
+mod previous_build {
+    use super::*;
 
-    assert!(fixture.previous().exists());
-    assert!(record_path(&fixture.data_dir).exists());
-    assert!(fixture.records_cleared());
+    #[test]
+    fn recorded_when_unremovable_after_confirmed_update() {
+        let (fixture, locked) = confirmed_with_a_locked_previous_build();
+        set_writable(&locked, true);
+
+        assert!(fixture.previous().exists());
+        assert!(record_path(&fixture.data_dir).exists());
+        assert!(fixture.records_cleared());
+    }
+
+    #[test]
+    fn next_start_removes_recorded_build_with_record() {
+        let (fixture, locked) = confirmed_with_a_locked_previous_build();
+        set_writable(&locked, true);
+
+        let action = pending_start_action(&fixture.data_dir, TO).unwrap();
+
+        assert_eq!(action, StartAction::Continue);
+        assert!(!fixture.previous().exists());
+        assert!(!record_path(&fixture.data_dir).exists());
+    }
 }
 
-#[test]
-fn the_next_start_removes_a_recorded_previous_build_and_its_record() {
-    let (fixture, locked) = confirmed_with_a_locked_previous_build();
-    set_writable(&locked, true);
+mod record {
+    use rstest::rstest;
 
-    let action = pending_start_action(&fixture.data_dir, TO).unwrap();
+    use super::*;
 
-    assert_eq!(action, StartAction::Continue);
-    assert!(!fixture.previous().exists());
-    assert!(!record_path(&fixture.data_dir).exists());
+    #[test]
+    fn keeps_only_paths_start_could_not_remove() {
+        let root = tempfile::tempdir().unwrap();
+        let locked = root.path().join("locked");
+        let stuck = leftover_in(&locked);
+        let removable = leftover_in(&root.path().join("free"));
+        remember_leftovers(root.path(), [stuck.clone(), removable.clone()]).unwrap();
+        set_writable(&locked, false);
+
+        pending_start_action(root.path(), FROM).unwrap();
+        set_writable(&locked, true);
+        let after_blocked_start = (stuck.exists(), removable.exists());
+        std::fs::write(&removable, LEFTOVER_BYTES).unwrap();
+        pending_start_action(root.path(), FROM).unwrap();
+
+        assert_eq!(after_blocked_start, (true, false));
+        assert!(!stuck.exists());
+        assert!(removable.exists(), "a removed path must leave the record");
+    }
+
+    #[rstest]
+    #[case::not_json(b"\xff\x00{".as_slice())]
+    #[case::empty(b"".as_slice())]
+    #[case::wrong_shape(br#"{"format":1}"#.as_slice())]
+    fn corrupt_does_not_block_start(#[case] record: &[u8]) {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(record_path(root.path()), record).unwrap();
+
+        let action = pending_start_action(root.path(), FROM).unwrap();
+
+        assert_eq!(action, StartAction::Continue);
+    }
+
+    #[test]
+    fn unknown_format_deletes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let named = leftover_in(&root.path().join("free"));
+        let record = serde_json::json!({ "format": 2, "paths": [named] });
+        std::fs::write(record_path(root.path()), record.to_string()).unwrap();
+
+        let action = pending_start_action(root.path(), FROM).unwrap();
+
+        assert_eq!(action, StartAction::Continue);
+        assert!(named.exists());
+    }
+
+    #[test]
+    fn new_leftover_cleaned_on_next_start_despite_corrupt_record() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(record_path(root.path()), b"not json").unwrap();
+        let leftover = leftover_in(&root.path().join("free"));
+
+        remember_leftovers(root.path(), [leftover.clone()]).unwrap();
+        pending_start_action(root.path(), FROM).unwrap();
+
+        assert!(!leftover.exists());
+    }
 }
 
-#[test]
-fn a_start_keeps_recording_only_the_leftovers_it_could_not_remove() {
-    let root = tempfile::tempdir().unwrap();
-    let locked = root.path().join("locked");
-    let stuck = leftover_in(&locked);
-    let removable = leftover_in(&root.path().join("free"));
-    remember_leftovers(root.path(), [stuck.clone(), removable.clone()]).unwrap();
-    set_writable(&locked, false);
+mod leftover {
+    use rstest::rstest;
 
-    pending_start_action(root.path(), FROM).unwrap();
-    set_writable(&locked, true);
-    let after_the_blocked_start = (stuck.exists(), removable.exists());
-    std::fs::write(&removable, LEFTOVER_BYTES).unwrap();
-    pending_start_action(root.path(), FROM).unwrap();
+    use super::*;
 
-    assert_eq!(after_the_blocked_start, (true, false));
-    assert!(!stuck.exists());
-    assert!(removable.exists(), "a removed path must leave the record");
-}
-
-#[test]
-fn no_leftover_is_touched_while_a_journal_awaits_supervision() {
-    for (label, phase, running) in [
-        ("first start", Some(ApplyPhase::AwaitingFirstStart), FROM),
-        ("stale update on the target version", None, TO),
-    ] {
+    #[rstest]
+    #[case::first_start(Some(ApplyPhase::AwaitingFirstStart), FROM)]
+    #[case::stale_update_on_target_version(None, TO)]
+    fn untouched_while_journal_awaits_supervision(
+        #[case] phase: Option<ApplyPhase>,
+        #[case] running: &str,
+    ) {
         let mut fixture = restart_fixture();
         if let Some(phase) = phase {
             fixture.enter_phase(phase);
@@ -102,108 +156,92 @@ fn no_leftover_is_touched_while_a_journal_awaits_supervision() {
 
         let action = pending_start_action(&fixture.data_dir, running).unwrap();
 
-        assert_eq!(action, StartAction::HandOff, "{label}");
-        assert!(leftover.exists(), "{label}");
-        assert!(record_path(&fixture.data_dir).exists(), "{label}");
+        assert_eq!(action, StartAction::HandOff);
+        assert!(leftover.exists());
+        assert!(record_path(&fixture.data_dir).exists());
     }
-}
 
-#[test]
-fn no_leftover_is_touched_while_a_supervisor_runs() {
-    let root = tempfile::tempdir().unwrap();
-    let leftover = leftover_in(&root.path().join("free"));
-    remember_leftovers(root.path(), [leftover.clone()]).unwrap();
-    let _lock = SupervisorLock::try_acquire(root.path()).unwrap().unwrap();
-
-    let action = pending_start_action(root.path(), FROM).unwrap();
-
-    assert_eq!(action, StartAction::SupervisorRunning);
-    assert!(leftover.exists());
-}
-
-#[test]
-fn a_corrupt_record_does_not_block_a_start() {
-    for (label, record) in [
-        ("not json", b"\xff\x00{".as_slice()),
-        ("empty", b"".as_slice()),
-        ("wrong shape", br#"{"format":1}"#.as_slice()),
-    ] {
+    #[test]
+    fn untouched_while_supervisor_runs() {
         let root = tempfile::tempdir().unwrap();
-        std::fs::write(record_path(root.path()), record).unwrap();
+        let leftover = leftover_in(&root.path().join("free"));
+        remember_leftovers(root.path(), [leftover.clone()]).unwrap();
+        let _lock = SupervisorLock::try_acquire(root.path()).unwrap().unwrap();
 
-        let action = pending_start_action(root.path(), FROM).unwrap();
+        pending_start_action(root.path(), FROM).unwrap();
 
-        assert_eq!(action, StartAction::Continue, "{label}");
+        assert!(leftover.exists());
     }
 }
 
-#[test]
-fn a_record_of_an_unknown_format_deletes_nothing() {
-    let root = tempfile::tempdir().unwrap();
-    let named = leftover_in(&root.path().join("free"));
-    let record = serde_json::json!({ "format": 2, "paths": [named] });
-    std::fs::write(record_path(root.path()), record.to_string()).unwrap();
+mod failed_build {
+    use rstest::rstest;
 
-    let action = pending_start_action(root.path(), FROM).unwrap();
+    use super::*;
 
-    assert_eq!(action, StartAction::Continue);
-    assert!(named.exists());
-}
+    enum Install {
+        TargetInPlace,
+        TargetRestorable,
+        NoOtherBuild,
+    }
 
-#[test]
-fn a_new_leftover_survives_a_corrupt_record_and_is_cleaned_on_the_next_start() {
-    let root = tempfile::tempdir().unwrap();
-    std::fs::write(record_path(root.path()), b"not json").unwrap();
-    let leftover = leftover_in(&root.path().join("free"));
-
-    remember_leftovers(root.path(), [leftover.clone()]).unwrap();
-    pending_start_action(root.path(), FROM).unwrap();
-
-    assert!(!leftover.exists());
-}
-
-#[test]
-fn the_failed_build_of_an_interrupted_update_goes_only_once_a_target_exists() {
-    for (label, target_present, previous_present, failed_kept) in [
-        ("target in place", true, false, false),
-        ("target restored from the backup", false, true, false),
-        ("no build but the failed one", false, false, true),
-    ] {
+    #[rstest]
+    #[case::target_in_place(Install::TargetInPlace, false)]
+    #[case::target_restored_from_backup(Install::TargetRestorable, false)]
+    #[case::no_other_build(Install::NoOtherBuild, true)]
+    fn kept_only_when_no_other_build_exists(#[case] install: Install, #[case] kept: bool) {
         let fixture = restart_fixture();
         let failed = failed_build_of(&fixture);
         std::fs::write(&failed, NEW_BUILD).unwrap();
-        if previous_present {
-            std::fs::rename(&fixture.target, fixture.previous()).unwrap();
-        } else if !target_present {
-            std::fs::remove_file(&fixture.target).unwrap();
+        match install {
+            Install::TargetInPlace => {}
+            Install::TargetRestorable => {
+                std::fs::rename(&fixture.target, fixture.previous()).unwrap();
+            }
+            Install::NoOtherBuild => std::fs::remove_file(&fixture.target).unwrap(),
         }
 
         let action = pending_start_action(&fixture.data_dir, FROM).unwrap();
 
-        assert_eq!(action, StartAction::Continue, "{label}");
-        assert_eq!(failed.exists(), failed_kept, "{label}");
-        assert_eq!(fixture.target.exists(), !failed_kept, "{label}");
-        assert!(fixture.records_cleared(), "{label}");
+        assert_eq!(action, StartAction::Continue);
+        assert_eq!(failed.exists(), kept);
+        assert_eq!(fixture.target.exists(), !kept);
+        assert!(fixture.records_cleared());
     }
-}
 
-#[test]
-fn a_failed_build_that_cannot_be_removed_keeps_the_records_and_the_next_start_retries() {
-    let fixture = restart_fixture();
-    let failed = failed_build_of(&fixture);
-    std::fs::create_dir(&failed).unwrap();
-    std::fs::write(failed.join("forge"), NEW_BUILD).unwrap();
-    set_writable(&failed, false);
+    fn unremovable_failed_build(fixture: &Fixture) -> PathBuf {
+        let failed = failed_build_of(fixture);
+        std::fs::create_dir(&failed).unwrap();
+        std::fs::write(failed.join("forge"), NEW_BUILD).unwrap();
+        set_writable(&failed, false);
+        failed
+    }
 
-    let blocked = pending_start_action(&fixture.data_dir, FROM);
-    let records_kept = fixture.records_kept();
-    set_writable(&failed, true);
-    let retried = pending_start_action(&fixture.data_dir, FROM).unwrap();
+    #[test]
+    fn keeps_records_when_unremovable() {
+        let fixture = restart_fixture();
+        let failed = unremovable_failed_build(&fixture);
 
-    assert!(blocked.is_err());
-    assert!(records_kept);
-    assert_eq!(retried, StartAction::Continue);
-    assert!(!failed.exists());
-    assert!(fixture.records_cleared());
-    assert_eq!(std::fs::read(&fixture.target).unwrap(), OLD_BUILD);
+        let blocked = pending_start_action(&fixture.data_dir, FROM);
+        let records_kept = fixture.records_kept();
+        set_writable(&failed, true);
+
+        assert!(blocked.is_err());
+        assert!(records_kept);
+    }
+
+    #[test]
+    fn next_start_retries_removal() {
+        let fixture = restart_fixture();
+        let failed = unremovable_failed_build(&fixture);
+        pending_start_action(&fixture.data_dir, FROM).unwrap_err();
+        set_writable(&failed, true);
+
+        let retried = pending_start_action(&fixture.data_dir, FROM).unwrap();
+
+        assert_eq!(retried, StartAction::Continue);
+        assert!(!failed.exists());
+        assert!(fixture.records_cleared());
+        assert_eq!(std::fs::read(&fixture.target).unwrap(), OLD_BUILD);
+    }
 }

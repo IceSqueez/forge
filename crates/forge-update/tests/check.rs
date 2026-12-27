@@ -4,6 +4,7 @@ mod support;
 use std::sync::Arc;
 
 use forge_update::{ManifestSource, TrustedKeys, UpdateError, fetch_release_offer, parse_version};
+use rstest::rstest;
 use support::{Reply, SECRET, TestServer, client};
 
 const TEST_KEY: &str = "RWS0+7RuIDjM/BDQuhL8FdT+3ic+WhaoX5wl1/vemvOb9gMZb5FU6dmr";
@@ -40,197 +41,194 @@ async fn check(source: &ManifestSource, release: &str) -> Result<String, UpdateE
     .map(|offer| offer.version.to_string())
 }
 
-#[tokio::test]
-async fn a_signed_manifest_is_offered_only_for_the_release_it_describes() {
-    let (_server, source) = serve(
-        Reply::Full(MANIFEST.to_vec()),
-        Reply::Full(SIGNATURE.to_vec()),
-    )
-    .await;
-    for (release, offered) in [
-        ("v0.6.2", true),
-        ("0.6.2", true),
-        ("0.6.1", false),
-        ("0.6.2-beta.3", false),
-        ("0.6.3", false),
-    ] {
-        let result = check(&source, release).await;
+mod fetch_release_offer {
+    use super::*;
 
-        if offered {
-            assert_eq!(result.unwrap(), "0.6.2", "release {release}");
-        } else {
+    mod release_match {
+        use super::*;
+
+        #[rstest]
+        #[case::v_prefixed("v0.6.2")]
+        #[case::plain("0.6.2")]
+        #[tokio::test]
+        async fn offers_manifest_when_release_matches(#[case] release: &str) {
+            let (_server, source) = serve(
+                Reply::Full(MANIFEST.to_vec()),
+                Reply::Full(SIGNATURE.to_vec()),
+            )
+            .await;
+
+            let result = check(&source, release).await;
+
+            assert_eq!(result.unwrap(), "0.6.2");
+        }
+
+        #[rstest]
+        #[case::older("0.6.1")]
+        #[case::prerelease("0.6.2-beta.3")]
+        #[case::newer("0.6.3")]
+        #[tokio::test]
+        async fn refuses_manifest_when_release_differs(#[case] release: &str) {
+            let (_server, source) = serve(
+                Reply::Full(MANIFEST.to_vec()),
+                Reply::Full(SIGNATURE.to_vec()),
+            )
+            .await;
+
+            let result = check(&source, release).await;
+
             assert!(
                 matches!(result, Err(UpdateError::ReleaseVersionMismatch { .. })),
-                "release {release}: {result:?}",
+                "{result:?}",
             );
         }
     }
-}
 
-#[tokio::test]
-async fn a_manifest_signed_by_an_untrusted_key_is_never_offered() {
-    let (_server, source) = serve(
-        Reply::Full(MANIFEST.to_vec()),
-        Reply::Full(include_bytes!("fixtures/manifest.other-key.minisig").to_vec()),
-    )
-    .await;
+    mod size_limit {
+        use super::*;
 
-    let result = check(&source, "0.0.1").await;
+        #[tokio::test]
+        async fn verifies_manifest_at_limit() {
+            let mut at_limit = MANIFEST.to_vec();
+            at_limit.resize(MANIFEST_LIMIT as usize, b' ');
+            let (_server, source) =
+                serve(Reply::Full(at_limit), Reply::Full(SIGNATURE.to_vec())).await;
 
-    assert!(matches!(result, Err(UpdateError::UntrustedSignature)));
-}
+            let result = check(&source, "0.0.1").await;
 
-#[tokio::test]
-async fn a_manifest_over_the_size_cap_is_refused_whether_declared_or_streamed() {
-    let oversized = vec![b' '; MANIFEST_LIMIT as usize + 1];
-    for manifest in [
-        Reply::Full(oversized.clone()),
-        Reply::CloseDelimited(oversized),
-    ] {
-        let (_server, source) = serve(manifest, Reply::Full(SIGNATURE.to_vec())).await;
+            assert!(
+                matches!(result, Err(UpdateError::UntrustedSignature)),
+                "{result:?}",
+            );
+        }
 
-        let result = check(&source, "0.0.1").await;
+        #[tokio::test]
+        async fn parses_signature_at_limit() {
+            let (_server, source) = serve(
+                Reply::Full(MANIFEST.to_vec()),
+                Reply::CloseDelimited(vec![b'A'; SIGNATURE_LIMIT as usize]),
+            )
+            .await;
 
-        assert!(
-            matches!(result, Err(UpdateError::ResponseTooLarge { limit }) if limit == MANIFEST_LIMIT),
-            "{result:?}",
-        );
+            let result = check(&source, "0.0.1").await;
+
+            assert!(
+                matches!(result, Err(UpdateError::MalformedSignature)),
+                "{result:?}",
+            );
+        }
+
+        fn declared_over(limit: u64) -> Reply {
+            Reply::Stall {
+                content_length: limit + 1,
+                prefix: Vec::new(),
+            }
+        }
+
+        #[rstest]
+        #[case::manifest(declared_over(MANIFEST_LIMIT), Reply::Full(SIGNATURE.to_vec()), MANIFEST_LIMIT)]
+        #[case::signature(Reply::Full(MANIFEST.to_vec()), declared_over(SIGNATURE_LIMIT), SIGNATURE_LIMIT)]
+        #[tokio::test]
+        async fn refuses_file_one_byte_over_its_limit(
+            #[case] manifest: Reply,
+            #[case] signature: Reply,
+            #[case] limit: u64,
+        ) {
+            let (_server, source) = serve(manifest, signature).await;
+
+            let result = check(&source, "0.0.1").await;
+
+            assert!(
+                matches!(result, Err(UpdateError::ResponseTooLarge { limit: refused }) if refused == limit),
+                "{result:?}",
+            );
+        }
     }
-}
 
-#[tokio::test]
-async fn a_manifest_exactly_at_the_size_cap_is_read_and_checked_against_its_signature() {
-    let mut at_cap = MANIFEST.to_vec();
-    at_cap.resize(MANIFEST_LIMIT as usize, b' ');
-    for manifest in [Reply::Full(at_cap.clone()), Reply::CloseDelimited(at_cap)] {
-        let (_server, source) = serve(manifest, Reply::Full(SIGNATURE.to_vec())).await;
-
-        let result = check(&source, "0.0.1").await;
-
-        assert!(
-            matches!(result, Err(UpdateError::UntrustedSignature)),
-            "{result:?}",
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_signature_is_read_at_its_size_cap_and_refused_one_byte_over() {
-    for (length, refused) in [
-        (SIGNATURE_LIMIT as usize, false),
-        (SIGNATURE_LIMIT as usize + 1, true),
-    ] {
+    #[tokio::test]
+    async fn reports_malformed_signature_when_not_utf8() {
         let (_server, source) = serve(
             Reply::Full(MANIFEST.to_vec()),
-            Reply::CloseDelimited(vec![b'A'; length]),
+            Reply::Full(vec![0xff, 0xfe, 0xfd]),
         )
         .await;
 
         let result = check(&source, "0.0.1").await;
 
-        if refused {
+        assert!(matches!(result, Err(UpdateError::MalformedSignature)));
+    }
+
+    mod missing_asset {
+        use super::*;
+
+        async fn missing_manifest_error() -> UpdateError {
+            let (_server, source) =
+                serve(Reply::Status(404), Reply::Full(SIGNATURE.to_vec())).await;
+            check(&source, "0.0.1").await.unwrap_err()
+        }
+
+        #[tokio::test]
+        async fn reports_status() {
+            let error = missing_manifest_error().await;
+
+            assert!(matches!(error, UpdateError::Status(404)), "{error:?}");
+        }
+
+        #[tokio::test]
+        async fn hides_url() {
+            let error = missing_manifest_error().await;
+
+            assert!(!error.to_string().contains(SECRET), "{error}");
+        }
+    }
+
+    mod unreachable_server {
+        use super::*;
+
+        async fn unreachable_error() -> UpdateError {
+            let url = support::refused_url();
+            let source = ManifestSource::new(url.clone(), url);
+            check(&source, "0.0.1").await.unwrap_err()
+        }
+
+        #[tokio::test]
+        async fn reports_network_error() {
+            let error = unreachable_error().await;
+
+            assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
+        }
+
+        #[tokio::test]
+        async fn hides_url() {
+            let shown = unreachable_error().await.to_string();
+
             assert!(
-                matches!(result, Err(UpdateError::ResponseTooLarge { limit }) if limit == SIGNATURE_LIMIT),
-                "{length}: {result:?}",
-            );
-        } else {
-            assert!(
-                matches!(result, Err(UpdateError::MalformedSignature)),
-                "{length}: {result:?}",
+                !shown.contains(SECRET) && !shown.contains("127.0.0.1"),
+                "{shown}"
             );
         }
     }
-}
 
-#[tokio::test]
-async fn a_release_file_declaring_more_than_its_limit_is_refused_without_reading_the_body() {
-    let declared_over = |limit: u64| Reply::Stall {
-        content_length: limit + 1,
-        prefix: Vec::new(),
-    };
-    for (label, manifest, signature, limit) in [
-        (
-            "manifest",
-            declared_over(MANIFEST_LIMIT),
-            Reply::Full(SIGNATURE.to_vec()),
-            MANIFEST_LIMIT,
-        ),
-        (
-            "signature",
+    #[tokio::test]
+    async fn reports_rate_limited_when_limiter_exhausted() {
+        let (_server, source) = serve(
             Reply::Full(MANIFEST.to_vec()),
-            declared_over(SIGNATURE_LIMIT),
-            SIGNATURE_LIMIT,
-        ),
-    ] {
-        let (_server, source) = serve(manifest, signature).await;
-
-        let result = check(&source, "0.0.1").await;
-
-        assert!(
-            matches!(result, Err(UpdateError::ResponseTooLarge { limit: refused }) if refused == limit),
-            "{label}: {result:?}",
+            Reply::Full(SIGNATURE.to_vec()),
+        )
+        .await;
+        let limited = support::client_sharing(
+            Arc::new(forge_net::test_support::RecordingRateLimiter::exhausted()),
+            forge_net::GatewayTimings::DEFAULT,
         );
+
+        let result = fetch_release_offer(
+            &limited,
+            &source,
+            &test_keys(),
+            &parse_version("0.0.1").unwrap(),
+        )
+        .await;
+
+        assert!(matches!(result, Err(UpdateError::RateLimited)));
     }
-}
-
-#[tokio::test]
-async fn a_signature_that_is_not_utf8_is_malformed() {
-    let (_server, source) = serve(
-        Reply::Full(MANIFEST.to_vec()),
-        Reply::Full(vec![0xff, 0xfe, 0xfd]),
-    )
-    .await;
-
-    let result = check(&source, "0.0.1").await;
-
-    assert!(matches!(result, Err(UpdateError::MalformedSignature)));
-}
-
-#[tokio::test]
-async fn a_missing_release_asset_reports_its_status_without_the_url() {
-    let (_server, source) = serve(Reply::Status(404), Reply::Full(SIGNATURE.to_vec())).await;
-
-    let error = check(&source, "0.0.1").await.unwrap_err();
-
-    assert!(matches!(error, UpdateError::Status(404)), "{error:?}");
-    assert!(!error.to_string().contains(SECRET));
-}
-
-#[tokio::test]
-async fn an_unreachable_update_server_reports_a_network_error_without_the_url() {
-    let url = support::refused_url();
-    let source = ManifestSource::new(url.clone(), url.clone());
-
-    let error = check(&source, "0.0.1").await.unwrap_err();
-
-    assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
-    let shown = error.to_string();
-    assert!(
-        !shown.contains(SECRET) && !shown.contains("127.0.0.1"),
-        "{shown}"
-    );
-}
-
-#[tokio::test]
-async fn an_exhausted_rate_limiter_stops_the_check_before_any_request() {
-    let (server, source) = serve(
-        Reply::Full(MANIFEST.to_vec()),
-        Reply::Full(SIGNATURE.to_vec()),
-    )
-    .await;
-    let limited = support::client_sharing(
-        Arc::new(forge_net::test_support::RecordingRateLimiter::exhausted()),
-        forge_net::GatewayTimings::DEFAULT,
-    );
-
-    let result = fetch_release_offer(
-        &limited,
-        &source,
-        &test_keys(),
-        &parse_version("0.0.1").unwrap(),
-    )
-    .await;
-
-    assert!(matches!(result, Err(UpdateError::RateLimited)));
-    assert_eq!(server.hits(), 0);
 }

@@ -164,52 +164,42 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_drain_outlasts_interruptions_and_data_and_stops_at_the_first_close_or_real_error() {
-        let cases = [
-            (
-                "interrupted, then data, then closed",
-                vec![
-                    Step::Fails(ErrorKind::Interrupted),
-                    Step::Bytes(5),
-                    Step::Closed,
-                ],
-                3,
-            ),
-            (
-                "a chunk past the buffer, then interrupted twice, then closed",
-                vec![
-                    Step::Bytes(1024),
-                    Step::Fails(ErrorKind::Interrupted),
-                    Step::Fails(ErrorKind::Interrupted),
-                    Step::Closed,
-                ],
-                4,
-            ),
-            ("closed at once", vec![Step::Closed], 1),
-            (
-                "a broken pipe ends it before later data",
-                vec![Step::Fails(ErrorKind::BrokenPipe), Step::Bytes(5)],
-                1,
-            ),
-            (
-                "an error after data ends it",
-                vec![
-                    Step::Bytes(5),
-                    Step::Fails(ErrorKind::Other),
-                    Step::Bytes(5),
-                ],
-                2,
-            ),
-        ];
-        for (label, steps, expected_reads) in cases {
+    mod drain_until_closed {
+        use rstest::rstest;
+
+        use super::{ErrorKind, ScriptedInput, Step, drain_until_closed};
+
+        #[rstest]
+        #[case::close_after_interruption(
+            vec![Step::Fails(ErrorKind::Interrupted), Step::Bytes(5), Step::Closed],
+            3
+        )]
+        #[case::close_after_oversized_chunk(
+            vec![
+                Step::Bytes(1024),
+                Step::Fails(ErrorKind::Interrupted),
+                Step::Fails(ErrorKind::Interrupted),
+                Step::Closed,
+            ],
+            4
+        )]
+        #[case::immediate_close(vec![Step::Closed], 1)]
+        #[case::broken_pipe(vec![Step::Fails(ErrorKind::BrokenPipe), Step::Bytes(5)], 1)]
+        #[case::error_after_data(
+            vec![Step::Bytes(5), Step::Fails(ErrorKind::Other), Step::Bytes(5)],
+            2
+        )]
+        fn stops_reading_at_first_close_or_real_error(
+            #[case] steps: Vec<Step>,
+            #[case] expected_reads: usize,
+        ) {
             let mut reads = 0;
             drain_until_closed(ScriptedInput {
                 steps: steps.into(),
                 reads: &mut reads,
             });
 
-            assert_eq!(reads, expected_reads, "{label}");
+            assert_eq!(reads, expected_reads);
         }
     }
 }

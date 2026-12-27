@@ -4097,6 +4097,7 @@ dependencies = [
  "forge-types",
  "forge-update",
  "minisign-verify",
+ "rstest",
  "serde",
  "serde_json",
  "sha2 0.11.3",

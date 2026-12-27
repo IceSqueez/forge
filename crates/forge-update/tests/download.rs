@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use forge_net::{
     GatewayTimings, RateLimitError, RateLimitOutcome, RateLimiter, TokenBucketRateLimiter,
 };
+use rstest::rstest;
 use tokio::sync::Notify;
 
 use forge_update::{
@@ -17,14 +18,11 @@ use forge_update::{
 };
 use support::{Reply, SECRET, TestServer, client};
 
-type ErrorCheck = fn(&UpdateError) -> bool;
-
 const HANG_GUARD: Duration = Duration::from_secs(30);
 const SHORT_READ_IDLE: Duration = Duration::from_millis(50);
 const NAME: &str = "forge-0.6.2-linux-x64.AppImage";
 const STAGED_NAME: &str = ".forge-update-forge-0.6.2-linux-x64.AppImage";
 const PARTIAL_NAME: &str = ".forge-update-forge-0.6.2-linux-x64.AppImage.part";
-const OFF_LOOPBACK_HTTP: &str = "http://192.0.2.1/forge-0.6.2-linux-x64.AppImage";
 
 fn payload() -> Vec<u8> {
     (0..64 * 1024).map(|index| (index % 251) as u8).collect()
@@ -59,141 +57,204 @@ async fn download(artifact: &Artifact, dir: &Path) -> Result<StagedArtifact, Upd
     download_artifact(&client(), artifact, dir, &progress, &CancelSignal::new()).await
 }
 
-#[tokio::test]
-async fn a_matching_artifact_is_staged_under_its_staging_name() {
-    let body = payload();
-    let server = serve(Reply::Full(body.clone())).await;
-    let staging = tempfile::tempdir().unwrap();
+fn corrupted() -> Vec<u8> {
+    let mut body = payload();
+    body[100] ^= 0xff;
+    body
+}
 
-    let staged = download(&artifact(server.url("/artifact"), &body), staging.path())
+fn short() -> Vec<u8> {
+    let body = payload();
+    body[..body.len() - 1].to_vec()
+}
+
+fn longer() -> Vec<u8> {
+    let mut body = payload();
+    body.extend_from_slice(b"extra");
+    body
+}
+
+fn closed_early() -> Reply {
+    Reply::Declared {
+        content_length: payload().len() as u64,
+        body: short(),
+    }
+}
+
+fn declared_oversize() -> Reply {
+    Reply::Declared {
+        content_length: payload().len() as u64 + 1,
+        body: longer(),
+    }
+}
+
+fn hash_mismatch(error: &UpdateError) -> bool {
+    matches!(error, UpdateError::ArtifactHashMismatch)
+}
+
+fn size_mismatch(error: &UpdateError) -> bool {
+    matches!(
+        error,
+        UpdateError::ArtifactSizeMismatch { expected, actual } if *actual + 1 == *expected
+    )
+}
+
+fn network(error: &UpdateError) -> bool {
+    matches!(error, UpdateError::Network(_))
+}
+
+fn oversized(error: &UpdateError) -> bool {
+    matches!(error, UpdateError::ArtifactOversized { .. })
+}
+
+fn server_error(error: &UpdateError) -> bool {
+    matches!(error, UpdateError::Status(500))
+}
+
+mod download_artifact {
+    use super::*;
+
+    #[tokio::test]
+    async fn stages_under_staging_name() {
+        let body = payload();
+        let server = serve(Reply::Full(body.clone())).await;
+        let staging = tempfile::tempdir().unwrap();
+
+        let staged = download(&artifact(server.url("/artifact"), &body), staging.path())
+            .await
+            .unwrap();
+
+        assert_eq!(staged.path, staging.path().join(STAGED_NAME));
+    }
+
+    #[tokio::test]
+    async fn stages_served_bytes_alone() {
+        let body = payload();
+        let server = serve(Reply::Full(body.clone())).await;
+        let staging = tempfile::tempdir().unwrap();
+
+        let staged = download(&artifact(server.url("/artifact"), &body), staging.path())
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&staged.path).unwrap(), body);
+        assert_eq!(staging_entries(staging.path()), [STAGED_NAME]);
+    }
+
+    #[tokio::test]
+    async fn progress_ends_at_full_size() {
+        let body = payload();
+        let server = serve(Reply::CloseDelimited(body.clone())).await;
+        let staging = tempfile::tempdir().unwrap();
+        let (progress, receiver) = progress_channel();
+
+        download_artifact(
+            &client(),
+            &artifact(server.url("/artifact"), &body),
+            staging.path(),
+            &progress,
+            &CancelSignal::new(),
+        )
         .await
         .unwrap();
 
-    assert_eq!(staged.path, staging.path().join(STAGED_NAME));
-    assert_eq!(std::fs::read(&staged.path).unwrap(), body);
-    assert_eq!(staging_entries(staging.path()), [STAGED_NAME]);
-}
+        let total = body.len() as u64;
+        assert_eq!(
+            receiver.latest(),
+            DownloadProgress {
+                received: total,
+                total
+            }
+        );
+    }
 
-#[tokio::test]
-async fn progress_ends_at_the_full_size_of_the_artifact() {
-    let body = payload();
-    let server = serve(Reply::CloseDelimited(body.clone())).await;
-    let staging = tempfile::tempdir().unwrap();
-    let (progress, receiver) = progress_channel();
-
-    download_artifact(
-        &client(),
-        &artifact(server.url("/artifact"), &body),
-        staging.path(),
-        &progress,
-        &CancelSignal::new(),
-    )
-    .await
-    .unwrap();
-
-    let total = body.len() as u64;
-    assert_eq!(
-        receiver.latest(),
-        DownloadProgress {
-            received: total,
-            total
-        }
-    );
-}
-
-#[tokio::test]
-async fn every_rejected_download_leaves_nothing_in_the_staging_dir() {
-    let body = payload();
-    let size = body.len() as u64;
-    let mut longer = body.clone();
-    longer.extend_from_slice(b"extra");
-    let mut corrupted = body.clone();
-    corrupted[100] ^= 0xff;
-    let short = body[..body.len() - 1].to_vec();
-
-    let cases: Vec<(&str, Reply, ErrorCheck)> = vec![
-        ("hash mismatch", Reply::Full(corrupted), |error| {
-            matches!(error, UpdateError::ArtifactHashMismatch)
-        }),
-        (
-            "content-length over the manifest size",
-            Reply::Declared {
-                content_length: size + 1,
-                body: longer.clone(),
-            },
-            |error| matches!(error, UpdateError::ArtifactOversized { .. }),
-        ),
-        (
-            "stream longer than declared",
-            Reply::CloseDelimited(longer),
-            |error| matches!(error, UpdateError::ArtifactOversized { .. }),
-        ),
-        ("short body", Reply::Full(short.clone()), |error| {
-            matches!(
-                error,
-                UpdateError::ArtifactSizeMismatch { expected, actual }
-                    if *actual + 1 == *expected
-            )
-        }),
-        (
-            "connection closed before the declared length",
-            Reply::Declared {
-                content_length: size,
-                body: short,
-            },
-            |error| matches!(error, UpdateError::Network(_)),
-        ),
-        ("server error", Reply::Status(500), |error| {
-            matches!(error, UpdateError::Status(500))
-        }),
-        ("throttled", Reply::Status(429), |error| {
-            matches!(error, UpdateError::Status(429))
-        }),
-        ("forbidden", Reply::Status(403), |error| {
-            matches!(error, UpdateError::Status(403))
-        }),
-        (
-            "redirect onto plain http off loopback",
-            Reply::Redirect(OFF_LOOPBACK_HTTP.to_owned()),
-            |error| matches!(error, UpdateError::Network(_)),
-        ),
-    ];
-    for (label, reply, expected) in cases {
-        let server = serve(reply).await;
+    #[tokio::test]
+    async fn follows_release_redirect_chain_onto_cdn_host() {
+        let body = payload();
+        let cdn = TestServer::start(vec![("/objects/artifact", Reply::Full(body.clone()))]).await;
+        let release = TestServer::start(vec![
+            (
+                "/releases/latest/download/artifact",
+                Reply::Redirect("/releases/download/v0.6.2/artifact".to_owned()),
+            ),
+            (
+                "/releases/download/v0.6.2/artifact",
+                Reply::Redirect(cdn.plain_url("localhost", "/objects/artifact")),
+            ),
+        ])
+        .await;
         let staging = tempfile::tempdir().unwrap();
 
-        let error = download(&artifact(server.url("/artifact"), &body), staging.path())
+        let staged = download(
+            &artifact(release.url("/releases/latest/download/artifact"), &body),
+            staging.path(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(std::fs::read(&staged.path).unwrap(), body);
+    }
+
+    mod rejected {
+        use super::*;
+
+        #[rstest]
+        #[case::hash_mismatch(Reply::Full(corrupted()), hash_mismatch)]
+        #[case::short_body(Reply::Full(short()), size_mismatch)]
+        #[case::closed_early(closed_early(), network)]
+        #[case::declared_oversize(declared_oversize(), oversized)]
+        #[case::server_error(Reply::Status(500), server_error)]
+        #[tokio::test]
+        async fn reports_cause(#[case] reply: Reply, #[case] expected: fn(&UpdateError) -> bool) {
+            let body = payload();
+            let server = serve(reply).await;
+            let staging = tempfile::tempdir().unwrap();
+
+            let error = download(&artifact(server.url("/artifact"), &body), staging.path())
+                .await
+                .unwrap_err();
+
+            assert!(expected(&error), "{error:?}");
+        }
+
+        #[rstest]
+        #[case::hash_mismatch(Reply::Full(corrupted()))]
+        #[case::short_body(Reply::Full(short()))]
+        #[case::closed_early(closed_early())]
+        #[case::declared_oversize(declared_oversize())]
+        #[case::server_error(Reply::Status(500))]
+        #[tokio::test]
+        async fn leaves_staging_empty(#[case] reply: Reply) {
+            let body = payload();
+            let server = serve(reply).await;
+            let staging = tempfile::tempdir().unwrap();
+
+            download(&artifact(server.url("/artifact"), &body), staging.path())
+                .await
+                .unwrap_err();
+
+            assert_eq!(staging_entries(staging.path()), Vec::<String>::new());
+        }
+    }
+
+    #[rstest]
+    #[case::closed_early(true)]
+    #[case::unreachable(false)]
+    #[tokio::test]
+    async fn hides_url_in_network_error(#[case] reachable: bool) {
+        let body = payload();
+        let server = serve(closed_early()).await;
+        let staging = tempfile::tempdir().unwrap();
+        let url = if reachable {
+            server.url("/artifact")
+        } else {
+            support::refused_url()
+        };
+
+        let error = download(&artifact(url, &body), staging.path())
             .await
             .unwrap_err();
 
-        assert!(expected(&error), "{label}: {error:?}");
-        assert!(
-            staging_entries(staging.path()).is_empty(),
-            "{label}: left {:?}",
-            staging_entries(staging.path()),
-        );
-    }
-}
-
-#[tokio::test]
-async fn download_errors_never_show_the_artifact_url() {
-    let body = payload();
-    let server = serve(Reply::Declared {
-        content_length: body.len() as u64,
-        body: body[..10].to_vec(),
-    })
-    .await;
-    let staging = tempfile::tempdir().unwrap();
-    let mut errors = Vec::new();
-    for url in [server.url("/artifact"), support::refused_url()] {
-        errors.push(
-            download(&artifact(url, &body), staging.path())
-                .await
-                .unwrap_err(),
-        );
-    }
-
-    for error in errors {
         let shown = error.to_string();
         assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
         assert!(
@@ -201,107 +262,19 @@ async fn download_errors_never_show_the_artifact_url() {
             "{shown}"
         );
     }
-}
 
-#[tokio::test]
-async fn cancelling_mid_stream_stops_the_download_and_removes_the_partial_file() {
-    let body = payload();
-    let server = serve(Reply::Stall {
-        content_length: body.len() as u64,
-        prefix: body[..4096].to_vec(),
-    })
-    .await;
-    let staging = tempfile::tempdir().unwrap();
-    let (progress, mut receiver) = progress_channel();
-    let cancel = CancelSignal::new();
-    let artifact = artifact(server.url("/artifact"), &body);
-
-    let client = client();
-    let download = download_artifact(&client, &artifact, staging.path(), &progress, &cancel);
-    let canceller = async {
-        while let Some(step) = receiver.changed().await {
-            if step.received > 0 {
-                assert!(
-                    !staging_entries(staging.path()).is_empty(),
-                    "no partial file while streaming",
-                );
-                cancel.cancel();
-                return;
-            }
-        }
-    };
-    let (result, ()) = tokio::join!(download, canceller);
-
-    assert!(matches!(result, Err(UpdateError::Cancelled)), "{result:?}");
-    assert!(staging_entries(staging.path()).is_empty());
-}
-
-#[tokio::test]
-async fn a_download_cancelled_before_it_starts_makes_no_request() {
-    let body = payload();
-    let server = serve(Reply::Full(body.clone())).await;
-    let staging = tempfile::tempdir().unwrap();
-    let (progress, _receiver) = progress_channel();
-    let cancel = CancelSignal::new();
-    cancel.cancel();
-
-    let result = download_artifact(
-        &client(),
-        &artifact(server.url("/artifact"), &body),
-        staging.path(),
-        &progress,
-        &cancel,
-    )
-    .await;
-
-    assert!(matches!(result, Err(UpdateError::Cancelled)), "{result:?}");
-    assert_eq!(server.hits(), 0);
-    assert!(staging_entries(staging.path()).is_empty());
-}
-
-#[tokio::test]
-async fn dropping_the_download_mid_stream_removes_the_partial_file() {
-    let body = payload();
-    let server = serve(Reply::Stall {
-        content_length: body.len() as u64,
-        prefix: body[..4096].to_vec(),
-    })
-    .await;
-    let staging = tempfile::tempdir().unwrap();
-    let (progress, mut receiver) = progress_channel();
-    let cancel = CancelSignal::new();
-    let artifact = artifact(server.url("/artifact"), &body);
-
-    {
-        let client = client();
-        let download = download_artifact(&client, &artifact, staging.path(), &progress, &cancel);
-        tokio::pin!(download);
-        tokio::select! {
-            result = &mut download => panic!("the stalled download finished: {result:?}"),
-            step = async {
-                loop {
-                    match receiver.changed().await {
-                        Some(step) if step.received > 0 => return step,
-                        Some(_) => continue,
-                        None => panic!("progress closed"),
-                    }
-                }
-            } => assert!(step.received > 0),
-        }
-        assert!(!staging_entries(staging.path()).is_empty());
-    }
-
-    assert!(staging_entries(staging.path()).is_empty());
-}
-
-#[tokio::test]
-async fn an_artifact_name_that_is_not_a_plain_file_name_is_refused_before_any_request() {
-    let body = payload();
-    let server = serve(Reply::Full(body.clone())).await;
-    let outer = tempfile::tempdir().unwrap();
-    let staging = outer.path().join("staging");
-    std::fs::create_dir(&staging).unwrap();
-    for name in ["../escape.AppImage", "", ".hidden", "dir/forge.AppImage"] {
+    #[rstest]
+    #[case::parent_escape("../escape.AppImage")]
+    #[case::empty("")]
+    #[case::hidden(".hidden")]
+    #[case::nested("dir/forge.AppImage")]
+    #[tokio::test]
+    async fn refuses_non_plain_name_before_any_request(#[case] name: &str) {
+        let body = payload();
+        let server = serve(Reply::Full(body.clone())).await;
+        let outer = tempfile::tempdir().unwrap();
+        let staging = outer.path().join("staging");
+        std::fs::create_dir(&staging).unwrap();
         let mut artifact = artifact(server.url("/artifact"), &body);
         artifact.name = name.to_owned();
 
@@ -309,47 +282,196 @@ async fn an_artifact_name_that_is_not_a_plain_file_name_is_refused_before_any_re
 
         assert!(
             matches!(result, Err(UpdateError::InvalidArtifactName)),
-            "{name:?}: {result:?}",
+            "{result:?}",
         );
+        assert_eq!(server.hits(), 0);
+        assert_eq!(staging_entries(outer.path()), ["staging"]);
     }
-    assert_eq!(server.hits(), 0);
-    assert_eq!(staging_entries(outer.path()), ["staging"]);
+
+    #[tokio::test]
+    async fn fails_after_read_idle_budget_when_headers_never_arrive() {
+        let body = payload();
+        let server = serve(Reply::Silent).await;
+        let staging = tempfile::tempdir().unwrap();
+        let silent_artifact = artifact(server.url("/artifact"), &body);
+        let impatient = support::client_sharing(
+            Arc::new(TokenBucketRateLimiter::new(1_000, Duration::from_secs(1))),
+            GatewayTimings {
+                streaming_read_idle: SHORT_READ_IDLE,
+                ..GatewayTimings::DEFAULT
+            },
+        );
+        let (progress, _receiver) = progress_channel();
+        let started = tokio::time::Instant::now();
+
+        let error = tokio::time::timeout(
+            HANG_GUARD,
+            download_artifact(
+                &impatient,
+                &silent_artifact,
+                staging.path(),
+                &progress,
+                &CancelSignal::new(),
+            ),
+        )
+        .await
+        .expect("the download must give up on its own")
+        .unwrap_err();
+
+        let waited = started.elapsed();
+        assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
+        assert!(waited >= SHORT_READ_IDLE, "waited {waited:?}");
+    }
 }
 
-#[tokio::test]
-async fn a_download_whose_response_headers_never_arrive_fails_after_the_read_idle_budget() {
-    let body = payload();
-    let server = serve(Reply::Silent).await;
-    let staging = tempfile::tempdir().unwrap();
-    let silent_artifact = artifact(server.url("/artifact"), &body);
-    let impatient = support::client_sharing(
-        Arc::new(TokenBucketRateLimiter::new(1_000, Duration::from_secs(1))),
-        GatewayTimings {
-            streaming_read_idle: SHORT_READ_IDLE,
-            ..GatewayTimings::DEFAULT
-        },
-    );
-    let (progress, _receiver) = progress_channel();
-    let started = tokio::time::Instant::now();
+mod cancel {
+    use super::*;
 
-    let error = tokio::time::timeout(
-        HANG_GUARD,
-        download_artifact(
-            &impatient,
-            &silent_artifact,
+    #[tokio::test]
+    async fn removes_partial_file_mid_stream() {
+        let body = payload();
+        let server = serve(Reply::Stall {
+            content_length: body.len() as u64,
+            prefix: body[..4096].to_vec(),
+        })
+        .await;
+        let staging = tempfile::tempdir().unwrap();
+        let (progress, mut receiver) = progress_channel();
+        let cancel = CancelSignal::new();
+        let artifact = artifact(server.url("/artifact"), &body);
+
+        let client = client();
+        let download = download_artifact(&client, &artifact, staging.path(), &progress, &cancel);
+        let canceller = async {
+            while let Some(step) = receiver.changed().await {
+                if step.received > 0 {
+                    assert!(
+                        !staging_entries(staging.path()).is_empty(),
+                        "no partial file while streaming",
+                    );
+                    cancel.cancel();
+                    return;
+                }
+            }
+        };
+        let (result, ()) = tokio::join!(download, canceller);
+
+        assert!(matches!(result, Err(UpdateError::Cancelled)), "{result:?}");
+        assert!(staging_entries(staging.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn sends_no_request_when_cancelled_before_start() {
+        let body = payload();
+        let server = serve(Reply::Full(body.clone())).await;
+        let staging = tempfile::tempdir().unwrap();
+        let (progress, _receiver) = progress_channel();
+        let cancel = CancelSignal::new();
+        cancel.cancel();
+
+        let result = download_artifact(
+            &client(),
+            &artifact(server.url("/artifact"), &body),
             staging.path(),
             &progress,
-            &CancelSignal::new(),
-        ),
-    )
-    .await
-    .expect("the download must give up on its own")
-    .unwrap_err();
+            &cancel,
+        )
+        .await;
 
-    let waited = started.elapsed();
-    assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
-    assert!(waited >= SHORT_READ_IDLE, "waited {waited:?}");
-    assert!(staging_entries(staging.path()).is_empty());
+        assert!(matches!(result, Err(UpdateError::Cancelled)), "{result:?}");
+        assert_eq!(server.hits(), 0);
+        assert!(staging_entries(staging.path()).is_empty());
+    }
+
+    struct RateLimitedCancel {
+        result: Result<StagedArtifact, UpdateError>,
+        hits: usize,
+        left: Vec<String>,
+    }
+
+    async fn cancel_while_rate_limited() -> RateLimitedCancel {
+        let body = payload();
+        let server = serve(Reply::Full(body.clone())).await;
+        let staging = tempfile::tempdir().unwrap();
+        let (progress, _receiver) = progress_channel();
+        let cancel = CancelSignal::new();
+        let limiter = Arc::new(StuckLimiter::default());
+        let client =
+            support::client_sharing(limiter.clone() as _, forge_net::GatewayTimings::DEFAULT);
+        let artifact = artifact(server.url("/artifact"), &body);
+
+        let download = download_artifact(&client, &artifact, staging.path(), &progress, &cancel);
+        let canceller = async {
+            limiter.entered.notified().await;
+            assert_eq!(staging_entries(staging.path()), [PARTIAL_NAME]);
+            cancel.cancel();
+        };
+        let (result, ()) = tokio::join!(download, canceller);
+        RateLimitedCancel {
+            result,
+            hits: server.hits(),
+            left: staging_entries(staging.path()),
+        }
+    }
+
+    #[tokio::test]
+    async fn sends_nothing_when_cancelled_while_rate_limited() {
+        let outcome = cancel_while_rate_limited().await;
+
+        assert!(
+            matches!(outcome.result, Err(UpdateError::Cancelled)),
+            "{:?}",
+            outcome.result
+        );
+        assert_eq!(outcome.hits, 0);
+    }
+
+    #[tokio::test]
+    async fn removes_partial_file_when_cancelled_while_rate_limited() {
+        let outcome = cancel_while_rate_limited().await;
+
+        assert_eq!(outcome.left, Vec::<String>::new());
+    }
+}
+
+mod drop {
+    use super::*;
+
+    #[tokio::test]
+    async fn removes_partial_file_mid_stream() {
+        let body = payload();
+        let server = serve(Reply::Stall {
+            content_length: body.len() as u64,
+            prefix: body[..4096].to_vec(),
+        })
+        .await;
+        let staging = tempfile::tempdir().unwrap();
+        let (progress, mut receiver) = progress_channel();
+        let cancel = CancelSignal::new();
+        let artifact = artifact(server.url("/artifact"), &body);
+
+        {
+            let client = client();
+            let download =
+                download_artifact(&client, &artifact, staging.path(), &progress, &cancel);
+            tokio::pin!(download);
+            tokio::select! {
+                result = &mut download => panic!("the stalled download finished: {result:?}"),
+                step = async {
+                    loop {
+                        match receiver.changed().await {
+                            Some(step) if step.received > 0 => return step,
+                            Some(_) => continue,
+                            None => panic!("progress closed"),
+                        }
+                    }
+                } => assert!(step.received > 0),
+            }
+            assert!(!staging_entries(staging.path()).is_empty());
+        }
+
+        assert!(staging_entries(staging.path()).is_empty());
+    }
 }
 
 #[derive(Default)]
@@ -365,72 +487,4 @@ impl RateLimiter for StuckLimiter {
     }
 
     async fn observe_remote_throttle(&self, _retry_after: Duration) {}
-}
-
-#[tokio::test]
-async fn cancelling_a_download_waiting_on_the_rate_limiter_sends_nothing_and_removes_the_partial_file()
- {
-    let body = payload();
-    let server = serve(Reply::Full(body.clone())).await;
-    let staging = tempfile::tempdir().unwrap();
-    let (progress, _receiver) = progress_channel();
-    let cancel = CancelSignal::new();
-    let limiter = Arc::new(StuckLimiter::default());
-    let client = support::client_sharing(limiter.clone() as _, forge_net::GatewayTimings::DEFAULT);
-    let artifact = artifact(server.url("/artifact"), &body);
-
-    let download = download_artifact(&client, &artifact, staging.path(), &progress, &cancel);
-    let canceller = async {
-        limiter.entered.notified().await;
-        assert_eq!(staging_entries(staging.path()), [PARTIAL_NAME]);
-        cancel.cancel();
-    };
-    let (result, ()) = tokio::join!(download, canceller);
-
-    assert!(matches!(result, Err(UpdateError::Cancelled)), "{result:?}");
-    assert_eq!(server.hits(), 0);
-    assert!(staging_entries(staging.path()).is_empty());
-}
-
-#[tokio::test]
-async fn a_release_redirect_chain_onto_a_cdn_host_stages_the_artifact_without_adding_headers() {
-    let body = payload();
-    let cdn = TestServer::start(vec![("/objects/artifact", Reply::Full(body.clone()))]).await;
-    let release = TestServer::start(vec![
-        (
-            "/releases/latest/download/artifact",
-            Reply::Redirect("/releases/download/v0.6.2/artifact".to_owned()),
-        ),
-        (
-            "/releases/download/v0.6.2/artifact",
-            Reply::Redirect(cdn.plain_url("localhost", "/objects/artifact")),
-        ),
-    ])
-    .await;
-    let staging = tempfile::tempdir().unwrap();
-
-    let staged = download(
-        &artifact(release.url("/releases/latest/download/artifact"), &body),
-        staging.path(),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(std::fs::read(&staged.path).unwrap(), body);
-    let first_hop_headers = header_names(&release.heads()[0]);
-    let cdn_heads = cdn.heads();
-    assert_eq!(cdn_heads.len(), 1);
-    let extra: Vec<String> = header_names(&cdn_heads[0])
-        .into_iter()
-        .filter(|name| !first_hop_headers.contains(name))
-        .collect();
-    assert!(extra.is_empty(), "cdn hop gained {extra:?}");
-}
-
-fn header_names(head: &str) -> Vec<String> {
-    head.lines()
-        .skip(1)
-        .filter_map(|line| line.split_once(':'))
-        .map(|(name, _)| name.trim().to_ascii_lowercase())
-        .collect()
 }

@@ -15,7 +15,7 @@ fn payload() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_signed_offer_is_downloaded_digest_checked_and_staged_through_one_client() {
+async fn stages_signed_offer_through_one_client() {
     let body = payload();
     let server = TestServer::start(vec![
         ("/forge-update.json", Reply::Full(MANIFEST.to_vec())),

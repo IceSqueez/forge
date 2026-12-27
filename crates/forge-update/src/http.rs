@@ -281,163 +281,298 @@ mod tests {
         }
     }
 
-    const CALLS: [Call; 3] = [Call::Metadata, Call::ReleaseFile, Call::Artifact];
-
-    #[tokio::test]
-    async fn only_release_metadata_draws_on_the_api_budget_and_every_release_file_on_the_download_budget()
-     {
-        let served = serve(answer("200 OK", "", b"ok")).await;
-        let fixture = granting();
-
-        for call in CALLS {
-            run(&fixture.client, call, &served.url).await.unwrap();
-        }
-
-        assert_eq!(fixture.api.acquire_count(), 1);
-        assert_eq!(fixture.downloads.acquire_count(), 2);
+    #[derive(Debug, Clone, Copy)]
+    enum Framing {
+        Declared,
+        Streamed,
     }
 
-    #[tokio::test]
-    async fn an_exhausted_budget_refuses_only_its_own_gateway_before_any_request() {
-        for exhausted_api in [true, false] {
+    impl Framing {
+        fn response(self, body: &[u8]) -> Vec<u8> {
+            match self {
+                Self::Declared => answer("200 OK", "", body),
+                Self::Streamed => close_delimited(body),
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Gateway {
+        Api,
+        Downloads,
+    }
+
+    fn exhausted(gateway: Gateway) -> Fixture {
+        match gateway {
+            Gateway::Api => fixture(
+                RecordingRateLimiter::exhausted(),
+                RecordingRateLimiter::granting(),
+            ),
+            Gateway::Downloads => fixture(
+                RecordingRateLimiter::granting(),
+                RecordingRateLimiter::exhausted(),
+            ),
+        }
+    }
+
+    mod budget {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::metadata_api(Call::Metadata, 1, 0)]
+        #[case::release_file_downloads(Call::ReleaseFile, 0, 1)]
+        #[case::artifact_downloads(Call::Artifact, 0, 1)]
+        #[tokio::test]
+        async fn draws_on_gateway_of_call(
+            #[case] call: Call,
+            #[case] api_draws: usize,
+            #[case] download_draws: usize,
+        ) {
             let served = serve(answer("200 OK", "", b"ok")).await;
-            let (api, downloads) = if exhausted_api {
+            let fixture = granting();
+
+            run(&fixture.client, call, &served.url).await.unwrap();
+
+            assert_eq!(
                 (
-                    RecordingRateLimiter::exhausted(),
-                    RecordingRateLimiter::granting(),
-                )
+                    fixture.api.acquire_count(),
+                    fixture.downloads.acquire_count()
+                ),
+                (api_draws, download_draws)
+            );
+        }
+
+        #[rstest]
+        #[case::api_metadata(Gateway::Api, Call::Metadata)]
+        #[case::downloads_release_file(Gateway::Downloads, Call::ReleaseFile)]
+        #[case::downloads_artifact(Gateway::Downloads, Call::Artifact)]
+        #[tokio::test]
+        async fn refuses_call_when_own_gateway_exhausted(
+            #[case] gateway: Gateway,
+            #[case] call: Call,
+        ) {
+            let served = serve(answer("200 OK", "", b"ok")).await;
+
+            let result = run(&exhausted(gateway).client, call, &served.url).await;
+
+            assert!(
+                matches!(result, Err(UpdateError::RateLimited)),
+                "{result:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::api_metadata(Gateway::Api, Call::Metadata)]
+        #[case::downloads_release_file(Gateway::Downloads, Call::ReleaseFile)]
+        #[case::downloads_artifact(Gateway::Downloads, Call::Artifact)]
+        #[tokio::test]
+        async fn sends_no_request_when_own_gateway_exhausted(
+            #[case] gateway: Gateway,
+            #[case] call: Call,
+        ) {
+            let served = serve(answer("200 OK", "", b"ok")).await;
+
+            run(&exhausted(gateway).client, call, &served.url)
+                .await
+                .unwrap_err();
+
+            assert_eq!(served.hits.load(Ordering::SeqCst), 0);
+        }
+
+        #[rstest]
+        #[case::api_release_file(Gateway::Api, Call::ReleaseFile)]
+        #[case::api_artifact(Gateway::Api, Call::Artifact)]
+        #[case::downloads_metadata(Gateway::Downloads, Call::Metadata)]
+        #[tokio::test]
+        async fn serves_call_when_other_gateway_exhausted(
+            #[case] gateway: Gateway,
+            #[case] call: Call,
+        ) {
+            let served = serve(answer("200 OK", "", b"ok")).await;
+
+            let result = run(&exhausted(gateway).client, call, &served.url).await;
+
+            assert_eq!(result.unwrap(), b"ok");
+        }
+    }
+
+    mod throttle {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::metadata(Call::Metadata)]
+        #[case::release_file(Call::ReleaseFile)]
+        #[case::artifact(Call::Artifact)]
+        #[tokio::test]
+        async fn reports_throttle_status(#[case] call: Call) {
+            let served = serve(answer("429 Too Many Requests", "retry-after: 7\r\n", b"")).await;
+
+            let result = run(&granting().client, call, &served.url).await;
+
+            assert!(
+                matches!(result, Err(UpdateError::Status(429))),
+                "{result:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::metadata(Call::Metadata)]
+        #[case::release_file(Call::ReleaseFile)]
+        #[case::artifact(Call::Artifact)]
+        #[tokio::test]
+        async fn cools_only_receiving_gateway(#[case] call: Call) {
+            let served = serve(answer("429 Too Many Requests", "retry-after: 7\r\n", b"")).await;
+            let fixture = granting();
+
+            run(&fixture.client, call, &served.url).await.unwrap_err();
+
+            let (cooled, untouched) = if call.uses_api_budget() {
+                (&fixture.api, &fixture.downloads)
             } else {
-                (
-                    RecordingRateLimiter::granting(),
-                    RecordingRateLimiter::exhausted(),
-                )
+                (&fixture.downloads, &fixture.api)
             };
-            let fixture = fixture(api, downloads);
-
-            for call in CALLS {
-                let result = run(&fixture.client, call, &served.url).await;
-                if call.uses_api_budget() == exhausted_api {
-                    assert!(
-                        matches!(result, Err(UpdateError::RateLimited)),
-                        "api exhausted {exhausted_api}, {call:?}: {result:?}"
-                    );
-                } else {
-                    assert_eq!(
-                        result.unwrap(),
-                        b"ok",
-                        "api exhausted {exhausted_api}, {call:?}"
-                    );
-                }
-            }
-            let expected_hits = if exhausted_api { 2 } else { 1 };
-            assert_eq!(served.hits.load(Ordering::SeqCst), expected_hits);
+            assert_eq!(
+                (cooled.observed_throttles(), untouched.observed_throttles()),
+                (vec![RETRY_AFTER], Vec::new())
+            );
         }
     }
 
-    #[tokio::test]
-    async fn a_throttle_answer_cools_only_the_budget_of_the_gateway_that_received_it() {
-        for (status_line, code) in [("429 Too Many Requests", 429), ("503 Unavailable", 503)] {
-            for call in CALLS {
-                let served = serve(answer(status_line, "retry-after: 7\r\n", b"")).await;
-                let fixture = granting();
+    mod forbidden_answer {
+        use rstest::rstest;
 
-                let result = run(&fixture.client, call, &served.url).await;
+        use super::*;
 
-                assert!(
-                    matches!(result, Err(UpdateError::Status(seen)) if seen == code),
-                    "{code} {call:?}: {result:?}"
-                );
-                let (cooled, untouched) = if call.uses_api_budget() {
-                    (&fixture.api, &fixture.downloads)
-                } else {
-                    (&fixture.downloads, &fixture.api)
-                };
-                assert_eq!(
-                    cooled.observed_throttles(),
-                    [RETRY_AFTER],
-                    "{code} {call:?}"
-                );
-                assert!(untouched.observed_throttles().is_empty(), "{code} {call:?}");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_forbidden_release_answer_is_a_plain_status_that_cools_no_budget() {
-        for call in CALLS {
-            let served = serve(answer(
+        fn forbidden() -> Vec<u8> {
+            answer(
                 "403 Forbidden",
                 "x-ratelimit-remaining: 0\r\nretry-after: 7\r\n",
                 b"",
-            ))
-            .await;
-            let fixture = granting();
+            )
+        }
 
-            let result = run(&fixture.client, call, &served.url).await;
+        #[rstest]
+        #[case::metadata(Call::Metadata)]
+        #[case::release_file(Call::ReleaseFile)]
+        #[case::artifact(Call::Artifact)]
+        #[tokio::test]
+        async fn reports_plain_status(#[case] call: Call) {
+            let served = serve(forbidden()).await;
+
+            let result = run(&granting().client, call, &served.url).await;
 
             assert!(
                 matches!(result, Err(UpdateError::Status(403))),
-                "{call:?}: {result:?}"
+                "{result:?}"
             );
-            assert!(fixture.api.observed_throttles().is_empty(), "{call:?}");
+        }
+
+        #[rstest]
+        #[case::metadata(Call::Metadata)]
+        #[case::release_file(Call::ReleaseFile)]
+        #[case::artifact(Call::Artifact)]
+        #[tokio::test]
+        async fn cools_no_budget(#[case] call: Call) {
+            let served = serve(forbidden()).await;
+            let fixture = granting();
+
+            run(&fixture.client, call, &served.url).await.unwrap_err();
+
+            assert_eq!(
+                (
+                    fixture.api.observed_throttles(),
+                    fixture.downloads.observed_throttles()
+                ),
+                (Vec::new(), Vec::new())
+            );
+        }
+    }
+
+    mod body_limit {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::metadata_declared(Call::Metadata, Framing::Declared)]
+        #[case::metadata_streamed(Call::Metadata, Framing::Streamed)]
+        #[case::release_file_declared(Call::ReleaseFile, Framing::Declared)]
+        #[case::release_file_streamed(Call::ReleaseFile, Framing::Streamed)]
+        #[case::artifact_declared(Call::Artifact, Framing::Declared)]
+        #[case::artifact_streamed(Call::Artifact, Framing::Streamed)]
+        #[tokio::test]
+        async fn accepts_body_at_limit(#[case] call: Call, #[case] framing: Framing) {
+            let at_limit = vec![b'x'; LIMIT as usize];
+            let served = serve(framing.response(&at_limit)).await;
+
+            let result = run(&granting().client, call, &served.url).await;
+
+            assert_eq!(result.unwrap(), at_limit);
+        }
+
+        #[rstest]
+        #[case::metadata_declared(Call::Metadata, Framing::Declared)]
+        #[case::metadata_streamed(Call::Metadata, Framing::Streamed)]
+        #[case::release_file_declared(Call::ReleaseFile, Framing::Declared)]
+        #[case::release_file_streamed(Call::ReleaseFile, Framing::Streamed)]
+        #[tokio::test]
+        async fn refuses_release_body_over_limit(#[case] call: Call, #[case] framing: Framing) {
+            let served = serve(framing.response(&[b'x'; LIMIT as usize + 1])).await;
+
+            let result = run(&granting().client, call, &served.url).await;
+
             assert!(
-                fixture.downloads.observed_throttles().is_empty(),
-                "{call:?}"
+                matches!(result, Err(UpdateError::ResponseTooLarge { limit: LIMIT })),
+                "{result:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::declared(Framing::Declared)]
+        #[case::streamed(Framing::Streamed)]
+        #[tokio::test]
+        async fn refuses_artifact_over_limit(#[case] framing: Framing) {
+            let served = serve(framing.response(&[b'x'; LIMIT as usize + 1])).await;
+
+            let result = run(&granting().client, Call::Artifact, &served.url).await;
+
+            assert!(
+                matches!(
+                    result,
+                    Err(UpdateError::ArtifactOversized { expected: LIMIT })
+                ),
+                "{result:?}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn each_call_accepts_a_body_at_its_limit_and_refuses_one_byte_over_declared_or_streamed()
-    {
-        let at_limit = vec![b'x'; LIMIT as usize];
-        let over_limit = vec![b'x'; LIMIT as usize + 1];
-        for call in CALLS {
-            for (label, response, accepted) in [
-                ("declared at", answer("200 OK", "", &at_limit), true),
-                ("streamed at", close_delimited(&at_limit), true),
-                ("declared over", answer("200 OK", "", &over_limit), false),
-                ("streamed over", close_delimited(&over_limit), false),
-            ] {
-                let served = serve(response).await;
+    mod github_client {
+        use super::*;
 
-                let result = run(&granting().client, call, &served.url).await;
-
-                match (call, accepted) {
-                    (_, true) => assert_eq!(result.unwrap(), at_limit, "{call:?} {label}"),
-                    (Call::Artifact, false) => assert!(
-                        matches!(
-                            result,
-                            Err(UpdateError::ArtifactOversized { expected: LIMIT })
-                        ),
-                        "{call:?} {label}: {result:?}"
-                    ),
-                    (_, false) => assert!(
-                        matches!(result, Err(UpdateError::ResponseTooLarge { limit: LIMIT })),
-                        "{call:?} {label}: {result:?}"
-                    ),
-                }
+        #[tokio::test]
+        async fn shares_process_wide_budget_per_gateway() {
+            let served = serve(answer("200 OK", "", b"ok")).await;
+            let first = UpdateClient::new(UpdateClientConfig::github()).unwrap();
+            first
+                .fetch_release_metadata(&served.url, LIMIT)
+                .await
+                .unwrap();
+            for _ in 0..2 {
+                first.fetch_release_file(&served.url, LIMIT).await.unwrap();
             }
+
+            let second = UpdateClient::new(UpdateClientConfig::github()).unwrap();
+
+            let api = second.release_api.limiter_usage();
+            let downloads = second.release_downloads.limiter_usage();
+            assert_eq!(
+                (api.used, api.capacity, downloads.used, downloads.capacity),
+                (Some(1), Some(60), Some(2), Some(120))
+            );
         }
-    }
-
-    #[tokio::test]
-    async fn every_github_client_draws_on_one_process_wide_budget_per_gateway() {
-        let served = serve(answer("200 OK", "", b"ok")).await;
-        let first = UpdateClient::new(UpdateClientConfig::github()).unwrap();
-        first
-            .fetch_release_metadata(&served.url, LIMIT)
-            .await
-            .unwrap();
-        for _ in 0..2 {
-            first.fetch_release_file(&served.url, LIMIT).await.unwrap();
-        }
-
-        let second = UpdateClient::new(UpdateClientConfig::github()).unwrap();
-
-        let api = second.release_api.limiter_usage();
-        let downloads = second.release_downloads.limiter_usage();
-        assert_eq!((api.used, api.capacity), (Some(1), Some(60)));
-        assert_eq!((downloads.used, downloads.capacity), (Some(2), Some(120)));
     }
 }

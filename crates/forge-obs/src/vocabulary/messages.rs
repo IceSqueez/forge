@@ -551,6 +551,11 @@ mod tests {
     fn every_constructor() -> Vec<MessageRef> {
         vec![
             MessageRef::new(SETUP_SUBTITLE),
+            MessageRef::new(SETUP_FORGET_ACTION),
+            MessageRef::new(SETUP_FORGET_TITLE),
+            MessageRef::new(SETUP_FORGET_BODY),
+            MessageRef::new(SETUP_FORGET_DONE),
+            MessageRef::new(SETUP_FORGET_FAILED),
             MessageRef::new(SETUP_GUIDE_INTRO),
             MessageRef::new(SETUP_STEP_MENU_PREFIX),
             MessageRef::new(SETUP_STEP_MENU_PATH),

@@ -3162,16 +3162,13 @@ dependencies = [
  "forge-integration-lifecycle",
  "forge-integration-presence",
  "forge-net",
- "forge-obs",
  "forge-platform-core",
- "forge-platform-twitch",
  "forge-registry",
  "forge-run-kit",
  "forge-storage",
  "forge-test-support",
  "forge-types",
  "forge-ui-base",
- "forge-vtube",
  "futures-util",
  "gpui",
  "rstest",
@@ -3181,7 +3178,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "wiremock",
 ]
 
 [[package]]

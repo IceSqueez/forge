@@ -2447,7 +2447,7 @@ mod tests {
     async fn a_failed_credential_delete_leaves_the_obs_object_installed() {
         let (_listener, port) = listening_port().await;
         let builtins = BuiltinRegistry::default();
-        let seed = ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), builtins.clone());
+        let seed = ObsInstallSeed::new(builtins.clone());
         let client = forge_obs::ObsClient::connect(
             forge_obs::ObsConnectConfig {
                 endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "").unwrap(),

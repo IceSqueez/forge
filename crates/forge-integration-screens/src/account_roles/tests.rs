@@ -48,7 +48,7 @@ fn bot_roles() -> ScriptedAccountRoles {
 }
 
 fn device_code_sign_in(ending: DeviceCodeEnding) -> AccountRoleSignIn {
-    AccountRoleSignIn::DeviceCode(ScriptedDeviceCodeSignIn::ending(ending))
+    AccountRoleSignIn::DeviceCode(ScriptedDeviceCodeSignIn::ending(ending).shared())
 }
 
 fn signing_in_roles(ending: DeviceCodeEnding) -> ScriptedAccountRoles {

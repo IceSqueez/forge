@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
 use forge_host::{BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
-use forge_obs::SwitchableObsSink;
 use forge_storage::CredentialsRepo;
 use forge_storage::test_support::MemoryCredentials;
-use forge_vtube::{SwitchableVTubeSink, VTubeClient, VTubeConfig};
+use forge_vtube::{VTubeClient, VTubeConfig};
 use futures_util::{SinkExt as _, StreamExt as _};
 use gpui::TestAppContext;
 use serde_json::{Value, json};
@@ -183,7 +182,7 @@ fn an_installed_obs_client_fills_the_picker_and_letting_go_empties_it_but_keeps_
     for let_go in [LetGo::Clear, LetGo::DisconnectLive] {
         let rt = current_thread_runtime();
         let builtins = BuiltinRegistry::default();
-        let seed = ObsInstallSeed::new(SwitchableObsSink::new(), builtins.clone());
+        let seed = ObsInstallSeed::new(builtins.clone());
         let fake = rt.block_on(spawn_fake_obs(
             completes_every_handshake,
             Arc::new(studio_with_two_scenes),
@@ -283,7 +282,7 @@ fn an_installed_vtube_client_fills_the_picker_and_letting_go_empties_it_but_keep
     for let_go in [LetGo::Clear, LetGo::DisconnectLive] {
         let rt = current_thread_runtime();
         let builtins = BuiltinRegistry::default();
-        let seed = VTubeInstallSeed::new(SwitchableVTubeSink::new(), builtins.clone());
+        let seed = VTubeInstallSeed::new(builtins.clone());
         let mut picker = Picker::open(cx, VTUBE_HOTKEYS_KEY, "h-spin", &builtins);
 
         let before_install = picker.reload(&rt);

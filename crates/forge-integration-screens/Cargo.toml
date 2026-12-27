@@ -42,19 +42,15 @@ forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle", features = ["test-support"] }
 forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
 forge-net = { path = "../forge-net" }
-forge-obs = { path = "../forge-obs" }
 forge-platform-core = { path = "../forge-platform-core", features = ["test-support"] }
-forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
-forge-vtube = { path = "../forge-vtube" }
 gpui = { workspace = true, features = ["test-support"] }
 rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
-wiremock = { workspace = true }

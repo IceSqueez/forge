@@ -808,7 +808,7 @@ mod tests {
     async fn a_live_obs_client_is_a_registry_object_until_the_seed_lets_go_of_it() {
         let (_listener, port) = listening_but_silent_port().await;
         let registry = BuiltinRegistry::default();
-        let seed = ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), registry.clone());
+        let seed = ObsInstallSeed::new(registry.clone());
         let id = forge_obs::OBS_INTEGRATION.id;
         let serves_options = |registry: &BuiltinRegistry| {
             registry
@@ -850,10 +850,7 @@ mod tests {
 
     #[tokio::test]
     async fn retiring_an_installed_connection_disconnects_it_once_and_forgets_its_failure() {
-        let seed = ObsInstallSeed::new(
-            forge_obs::SwitchableObsSink::new(),
-            BuiltinRegistry::default(),
-        );
+        let seed = ObsInstallSeed::new(BuiltinRegistry::default());
         let connection = Arc::new(RecordedConnection::default());
         seed.install_connection(connection.clone());
         let before = seed.connect_failure().is_some();
@@ -876,10 +873,7 @@ mod tests {
     #[tokio::test]
     async fn retiring_the_live_client_empties_the_slot_and_leaves_it_disconnected() {
         let (_listener, port) = listening_but_silent_port().await;
-        let seed = ObsInstallSeed::new(
-            forge_obs::SwitchableObsSink::new(),
-            BuiltinRegistry::default(),
-        );
+        let seed = ObsInstallSeed::new(BuiltinRegistry::default());
         let client = Arc::new(
             forge_obs::ObsClient::connect(
                 forge_obs::ObsConnectConfig {
@@ -911,10 +905,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_obs_seed_reports_the_live_clients_connect_failure_until_cleared() {
-        let seed = ObsInstallSeed::new(
-            forge_obs::SwitchableObsSink::new(),
-            BuiltinRegistry::default(),
-        );
+        let seed = ObsInstallSeed::new(BuiltinRegistry::default());
         assert!(seed.connect_failure().is_none());
         let client = Arc::new(
             forge_obs::ObsClient::connect(
@@ -946,10 +937,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_vtube_seed_reports_the_live_clients_connect_failure_until_cleared() {
-        let seed = VTubeInstallSeed::new(
-            forge_vtube::SwitchableVTubeSink::new(),
-            BuiltinRegistry::default(),
-        );
+        let seed = VTubeInstallSeed::new(BuiltinRegistry::default());
         assert!(seed.connect_failure().is_none());
         let (backend, _writes) = crate::test_support::test_backend();
         let client = Arc::new(forge_vtube::VTubeClient::connect(

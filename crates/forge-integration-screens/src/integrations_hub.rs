@@ -1283,13 +1283,11 @@ mod tests {
             let (settings, _writes) = test_backend();
             let running = [twitch(), obs(), vtube()];
             let supervisor = idle_supervisor(&rt, settings.settings_repo(), &running);
-            let obs_install_seed =
-                ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), Default::default());
+            let obs_install_seed = ObsInstallSeed::new(Default::default());
             if obs_refused {
                 obs_install_seed.install_connection(Arc::new(Refused("obs")));
             }
-            let vtube_install_seed =
-                VTubeInstallSeed::new(forge_vtube::SwitchableVTubeSink::new(), Default::default());
+            let vtube_install_seed = VTubeInstallSeed::new(Default::default());
             if vtube_refused {
                 vtube_install_seed.install_connection(Arc::new(Refused("vtube")));
             }

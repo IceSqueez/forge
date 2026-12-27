@@ -1,13 +1,13 @@
 use super::*;
 use crate::integration_quick_actions::reachable_quick_actions;
 use forge_bus::EventBus;
-use forge_events::EventPublisher;
 use forge_host::IntegrationSignOut;
 use forge_host::test_support::PlatformCredentialManagers;
 use forge_host::test_support::{SignOutRoute, SignOutRoutes, SlotRebuild};
 use forge_host::{ObsInstallSeed, PreConnectionPorts, VTubeInstallSeed};
 use forge_platform_core::CollectionId;
 use forge_platform_core::QuickAction;
+use forge_platform_core::test_support::{DeviceCodeEnding, ScriptedDeviceCodeSignIn};
 use forge_platform_core::{
     BuiltinCollections, BuiltinContent, BuiltinControl, BuiltinHealth, BuiltinStatus,
     CapabilityFlags, DetailSection, HeaderAction, HealthMetric, QuickActions, SectionIcon,
@@ -40,37 +40,26 @@ fn sign_out_over(
         forge_types::IntegrationId::new("obs"),
         SignOutRoute::obs(
             Arc::clone(&credentials),
-            ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), Default::default()),
+            ObsInstallSeed::new(Default::default()),
         ),
     );
     routes.register(
         forge_types::IntegrationId::new("vtube"),
-        SignOutRoute::vtube(
-            credentials,
-            VTubeInstallSeed::new(forge_vtube::SwitchableVTubeSink::new(), Default::default()),
-        ),
+        SignOutRoute::vtube(credentials, VTubeInstallSeed::new(Default::default())),
     );
     routes.over(slots)
 }
 
 fn twitch_ports(
-    credentials: Arc<dyn CredentialsRepo>,
     roles: Option<Arc<dyn forge_platform_core::IntegrationAccountRoles>>,
 ) -> PreConnectionPorts {
-    let publisher: Arc<dyn EventPublisher> = Arc::new(forge_events::test_support::NullPublisher);
-    let sign_in = forge_platform_twitch::TwitchAssembly::new(
-        &mut forge_registry::SubActionRegistry::new(),
-        credentials,
-        &publisher,
-        &forge_platform_core::PlatformEndpoints::default(),
-        "client".to_owned(),
-    )
-    .expect("the assembly builds offline")
-    .device_code_sign_in();
-    let stand_ins = forge_host::test_support::PreConnectionStandIns::default()
-        .device_code_sign_in(forge_platform_twitch::TWITCH_INTEGRATION.id, sign_in);
+    let twitch = forge_types::IntegrationId::new(PlatformId::Twitch.as_str());
+    let stand_ins = forge_host::test_support::PreConnectionStandIns::default().device_code_sign_in(
+        twitch.clone(),
+        ScriptedDeviceCodeSignIn::ending(DeviceCodeEnding::AwaitingCancel).shared(),
+    );
     match roles {
-        Some(roles) => stand_ins.account_roles(forge_platform_twitch::TWITCH_INTEGRATION.id, roles),
+        Some(roles) => stand_ins.account_roles(twitch, roles),
         None => stand_ins,
     }
     .ports()
@@ -968,7 +957,7 @@ mod quick_action_bridge {
                 PlatformCredentialManagers::default(),
                 Arc::new(NoSlots),
             ),
-            twitch_ports(backend.credentials_repo(), Some(bot_role_port())),
+            twitch_ports(Some(bot_role_port())),
         );
         let roles = view.read_with(cx, |detail, _| detail.sign_in.account_roles.clone());
         let connect_flow = |cx: &mut TestAppContext| {
@@ -1660,13 +1649,12 @@ mod sign_out {
     fn primary_sign_in_request_from_account_roles_keeps_twitch_data(cx: &mut TestAppContext) {
         let rt = runtime();
         let _enter = rt.enter();
-        let (backend, _writes) = crate::test_support::test_backend();
         let detail = erasing_detail_over(
             cx,
             &rt,
             &ShiftingActions::for_integration("twitch", "x"),
             Arc::new(NoStoredRows),
-            twitch_ports(backend.credentials_repo(), Some(bot_role_port())),
+            twitch_ports(Some(bot_role_port())),
         );
         let roles = detail
             .view
@@ -2200,11 +2188,11 @@ mod account_roles_attachment {
                 &rt,
                 ShiftingActions::for_integration("twitch", "x").object(),
                 sign_out_over(
-                    Arc::clone(&credentials),
+                    credentials,
                     PlatformCredentialManagers::default(),
                     Arc::new(NoSlots),
                 ),
-                twitch_ports(credentials, roles),
+                twitch_ports(roles),
             );
 
             assert_eq!(

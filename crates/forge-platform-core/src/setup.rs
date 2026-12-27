@@ -211,3 +211,86 @@ pub trait IntegrationSetup: Send + Sync {
         value: QuickActionFieldValue,
     ) -> SetupOutcome<QuickActionFieldValue>;
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use rstest::rstest;
+    use tokio::sync::oneshot;
+    use tokio_stream::StreamExt as _;
+
+    use super::*;
+
+    fn succeeded() -> SetupStep {
+        SetupStep::Succeeded(SetupSuccess::default())
+    }
+
+    fn settling_on(gate: oneshot::Receiver<()>) -> SetupProgress {
+        SetupProgress::settling(async move {
+            let _released = gate.await;
+            succeeded()
+        })
+    }
+
+    mod settling {
+        use super::*;
+
+        #[tokio::test]
+        async fn announces_busy_then_outcome_then_ends() {
+            let steps: Vec<SetupStep> = SetupProgress::settling(async { succeeded() })
+                .collect()
+                .await;
+
+            assert_eq!(steps, vec![SetupStep::Busy, succeeded()]);
+        }
+
+        #[tokio::test]
+        async fn stays_pending_after_busy_until_outcome_is_ready() {
+            let (_release, gate) = oneshot::channel();
+            let mut progress = settling_on(gate);
+            assert_eq!(progress.next().await, Some(SetupStep::Busy));
+
+            let next = tokio::time::timeout(Duration::ZERO, progress.next()).await;
+
+            assert!(next.is_err(), "{next:?}");
+        }
+
+        #[tokio::test]
+        async fn dropping_progress_cancels_pending_outcome() {
+            let (release, gate) = oneshot::channel();
+            let mut progress = settling_on(gate);
+            assert_eq!(progress.next().await, Some(SetupStep::Busy));
+            let pending = tokio::time::timeout(Duration::ZERO, progress.next()).await;
+            assert!(pending.is_err(), "{pending:?}");
+
+            drop(progress);
+
+            assert!(release.is_closed());
+        }
+    }
+
+    mod draft_text {
+        use super::*;
+
+        #[rstest]
+        #[case::trimmed_text(Some(QuickActionFieldValue::Text("  tok \n".to_owned())), "tok")]
+        #[case::missing_key(None, "")]
+        #[case::non_text_value(Some(QuickActionFieldValue::Int(7)), "")]
+        #[case::blank_text(Some(QuickActionFieldValue::Text("   ".to_owned())), "")]
+        fn reads_trimmed_text_or_empty(
+            #[case] value: Option<QuickActionFieldValue>,
+            #[case] expected: &str,
+        ) {
+            let draft = SetupDraft {
+                values: value
+                    .map(|value| ("token".to_owned(), value))
+                    .into_iter()
+                    .collect(),
+                target: None,
+            };
+
+            assert_eq!(draft.text("token"), expected);
+        }
+    }
+}

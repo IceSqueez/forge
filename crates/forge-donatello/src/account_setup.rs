@@ -200,3 +200,188 @@ impl IntegrationSetup for DonatelloProvider {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use forge_storage::StorageError;
+    use forge_test_support::ftl_variables;
+    use rstest::rstest;
+
+    use super::*;
+    use crate::messages::DONATELLO_MESSAGES;
+
+    fn every_error() -> Vec<DonatelloError> {
+        vec![
+            DonatelloError::MissingToken,
+            DonatelloError::MalformedToken,
+            DonatelloError::Unauthorized,
+            DonatelloError::ProfileIncomplete,
+            DonatelloError::RateLimited {
+                retry_after_secs: 0,
+            },
+            DonatelloError::RateLimited {
+                retry_after_secs: 7,
+            },
+            DonatelloError::RateLimitExhausted,
+            DonatelloError::Http { status: 503 },
+            DonatelloError::Network {
+                reason: String::new(),
+            },
+            DonatelloError::MalformedResponse {
+                reason: String::new(),
+            },
+            DonatelloError::InvalidDonation {
+                donation_id: String::new(),
+                reason: String::new(),
+            },
+            DonatelloError::Credential(StorageError::Decryption),
+            DonatelloError::CredentialBundle {
+                reason: String::new(),
+            },
+            DonatelloError::ClientInit {
+                reason: String::new(),
+            },
+            DonatelloError::NoRuntime,
+        ]
+    }
+
+    fn message_of(text: UserText) -> Option<MessageRef> {
+        match text {
+            UserText::Message(message) => Some(message),
+            UserText::Verbatim(_) => None,
+        }
+    }
+
+    fn every_setup_text() -> Vec<UserText> {
+        let token = token_field();
+        let link = token.link.map(|link| link.label);
+        let mut texts: Vec<UserText> = [token.field.label, poll_setting().label]
+            .into_iter()
+            .chain(token.field.placeholder)
+            .chain(link)
+            .collect();
+        for (anonymous, named) in [
+            (SETUP_TOKEN_WORKS, SETUP_TOKEN_WORKS_AS),
+            (SETUP_TOKEN_SAVED, SETUP_TOKEN_SAVED_AS),
+        ] {
+            texts.push(account_line(None, anonymous.clone(), named.clone()));
+            texts.push(account_line(Some("streamer".to_owned()), anonymous, named));
+        }
+        texts.extend(
+            every_error()
+                .iter()
+                .map(|error| setup_failure(error).message),
+        );
+        texts
+    }
+
+    mod setup_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::missing_token(DonatelloError::MissingToken, MessageRef::new(SETUP_PROBLEM_MISSING))]
+        #[case::malformed_token(
+            DonatelloError::MalformedToken,
+            MessageRef::new(SETUP_PROBLEM_MALFORMED)
+        )]
+        #[case::unauthorized(DonatelloError::Unauthorized, MessageRef::new(SETUP_PROBLEM_REJECTED))]
+        #[case::profile_incomplete(
+            DonatelloError::ProfileIncomplete,
+            MessageRef::new(SETUP_PROBLEM_PROFILE_INCOMPLETE)
+        )]
+        #[case::rate_limited_without_wait(
+            DonatelloError::RateLimited { retry_after_secs: 0 },
+            MessageRef::new(SETUP_PROBLEM_COOLING_DOWN_SOON)
+        )]
+        #[case::rate_limited_for_seconds(
+            DonatelloError::RateLimited { retry_after_secs: 7 },
+            MessageRef::new(SETUP_PROBLEM_COOLING_DOWN).with_arg("seconds", 7_u32)
+        )]
+        #[case::client_budget_exhausted(
+            DonatelloError::RateLimitExhausted,
+            MessageRef::new(SETUP_PROBLEM_COOLING_DOWN_SOON)
+        )]
+        #[case::http_status(
+            DonatelloError::Http { status: 503 },
+            MessageRef::new(SETUP_PROBLEM_SERVICE_ERROR).with_arg("status", 503_u32)
+        )]
+        #[case::network(
+            DonatelloError::Network { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_UNREACHABLE)
+        )]
+        #[case::malformed_response(
+            DonatelloError::MalformedResponse { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_UNREADABLE)
+        )]
+        #[case::invalid_donation(
+            DonatelloError::InvalidDonation { donation_id: String::new(), reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_UNREADABLE)
+        )]
+        #[case::credential_storage(
+            DonatelloError::Credential(StorageError::Decryption),
+            MessageRef::new(SETUP_PROBLEM_STORAGE)
+        )]
+        #[case::credential_bundle(
+            DonatelloError::CredentialBundle { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_STORAGE)
+        )]
+        #[case::client_init(
+            DonatelloError::ClientInit { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_LOCAL)
+        )]
+        #[case::no_runtime(DonatelloError::NoRuntime, MessageRef::new(SETUP_PROBLEM_LOCAL))]
+        fn names_problem_for_error(#[case] error: DonatelloError, #[case] expected: MessageRef) {
+            assert_eq!(super::setup_failure(&error).message, expected.into());
+        }
+    }
+
+    mod account_line {
+        use super::*;
+
+        #[test]
+        fn names_account_when_nickname_is_known() {
+            assert_eq!(
+                account_line(
+                    Some("streamer".to_owned()),
+                    SETUP_TOKEN_WORKS,
+                    SETUP_TOKEN_WORKS_AS
+                ),
+                MessageRef::new(SETUP_TOKEN_WORKS_AS)
+                    .with_arg("name", VerbatimText::new("streamer"))
+                    .into()
+            );
+        }
+
+        #[test]
+        fn falls_back_to_anonymous_text_without_nickname() {
+            assert_eq!(
+                account_line(None, SETUP_TOKEN_WORKS, SETUP_TOKEN_WORKS_AS),
+                SETUP_TOKEN_WORKS.into()
+            );
+        }
+    }
+
+    #[test]
+    fn every_setup_text_is_localized_in_both_languages_with_matching_variables() {
+        let en = ftl_variables(DONATELLO_MESSAGES.en_ftl);
+        let uk = ftl_variables(DONATELLO_MESSAGES.uk_ftl);
+        for message in every_setup_text().into_iter().filter_map(message_of) {
+            let code = message.code();
+            assert!(
+                DONATELLO_MESSAGES.codes.contains(code),
+                "{code} not catalogued"
+            );
+            let passed: BTreeSet<String> =
+                message.args().map(|(name, _)| name.to_owned()).collect();
+            for (language, ftl) in [("en", &en), ("uk", &uk)] {
+                assert_eq!(
+                    ftl.get(&code.ftl_key()),
+                    Some(&passed),
+                    "{code} in {language}"
+                );
+            }
+        }
+    }
+}

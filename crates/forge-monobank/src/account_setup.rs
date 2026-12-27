@@ -210,3 +210,264 @@ impl IntegrationSetup for MonobankProvider {
         Err(SetupFailure::new(SETUP_PROBLEM_LOCAL))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use forge_test_support::ftl_variables;
+    use forge_types::MessageArg;
+    use rstest::rstest;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::messages::MONOBANK_MESSAGES;
+    use crate::wire::JarWire;
+
+    const JAR: &str = "jarAAA111";
+
+    fn jar(wire: Value) -> MonobankJar {
+        MonobankJar::from_wire(serde_json::from_value::<JarWire>(wire).unwrap()).unwrap()
+    }
+
+    fn full_jar() -> MonobankJar {
+        jar(json!({
+            "id": JAR,
+            "title": "На стрім",
+            "currencyCode": 980,
+            "goal": 1_000_000,
+        }))
+    }
+
+    fn bare_jar() -> MonobankJar {
+        jar(json!({ "id": JAR }))
+    }
+
+    fn every_error() -> Vec<MonobankError> {
+        vec![
+            MonobankError::MissingToken,
+            MonobankError::MalformedToken,
+            MonobankError::Unauthorized,
+            MonobankError::MissingJar,
+            MonobankError::JarNotFound,
+            MonobankError::InvalidJarId,
+            MonobankError::CoolingDown {
+                retry_after_secs: 0,
+            },
+            MonobankError::CoolingDown {
+                retry_after_secs: 42,
+            },
+            MonobankError::RateLimited {
+                retry_after_secs: 0,
+            },
+            MonobankError::RateLimited {
+                retry_after_secs: 60,
+            },
+            MonobankError::Http { status: 503 },
+            MonobankError::Network {
+                reason: String::new(),
+            },
+            MonobankError::MalformedResponse {
+                reason: String::new(),
+            },
+            MonobankError::InvalidDonation {
+                donation_id: String::new(),
+                reason: String::new(),
+            },
+            MonobankError::Credential {
+                reason: String::new(),
+            },
+            MonobankError::ClientInit {
+                reason: String::new(),
+            },
+            MonobankError::NoRuntime,
+        ]
+    }
+
+    fn message_of(text: UserText) -> Option<MessageRef> {
+        match text {
+            UserText::Message(message) => Some(message),
+            UserText::Verbatim(_) => None,
+        }
+    }
+
+    fn nested_messages(message: MessageRef) -> Vec<MessageRef> {
+        let nested: Vec<MessageRef> = message
+            .args()
+            .filter_map(|(_, arg)| match arg {
+                MessageArg::Message(nested) => Some(nested.as_ref().clone()),
+                _ => None,
+            })
+            .collect();
+        std::iter::once(message).chain(nested).collect()
+    }
+
+    fn every_setup_text() -> Vec<UserText> {
+        let token = token_field();
+        let link = token.link.map(|link| link.label);
+        let mut texts: Vec<UserText> = [token.field.label, SETUP_JAR_NONE.into()]
+            .into_iter()
+            .chain(token.field.placeholder)
+            .chain(link)
+            .collect();
+        for jar in [full_jar(), bare_jar()] {
+            let target = target_of(&jar);
+            texts.push(target.title);
+            texts.extend(target.details);
+            texts.extend(saved_jar(&jar).lines);
+        }
+        texts.extend(
+            every_error()
+                .iter()
+                .map(|error| setup_failure(error).message),
+        );
+        texts
+    }
+
+    mod setup_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::missing_token(MonobankError::MissingToken, MessageRef::new(SETUP_PROBLEM_MISSING))]
+        #[case::malformed_token(
+            MonobankError::MalformedToken,
+            MessageRef::new(SETUP_PROBLEM_MALFORMED)
+        )]
+        #[case::unauthorized(MonobankError::Unauthorized, MessageRef::new(SETUP_PROBLEM_REJECTED))]
+        #[case::missing_jar(MonobankError::MissingJar, MessageRef::new(SETUP_PROBLEM_NO_JAR))]
+        #[case::unsafe_jar_id(MonobankError::InvalidJarId, MessageRef::new(SETUP_PROBLEM_NO_JAR))]
+        #[case::jar_not_found(
+            MonobankError::JarNotFound,
+            MessageRef::new(SETUP_PROBLEM_JAR_NOT_FOUND)
+        )]
+        #[case::cooling_down_without_wait(
+            MonobankError::CoolingDown { retry_after_secs: 0 },
+            MessageRef::new(SETUP_PROBLEM_COOLING_DOWN_SOON)
+        )]
+        #[case::cooling_down_for_seconds(
+            MonobankError::CoolingDown { retry_after_secs: 42 },
+            MessageRef::new(SETUP_PROBLEM_COOLING_DOWN).with_arg("seconds", 42_u32)
+        )]
+        #[case::rate_limited_without_wait(
+            MonobankError::RateLimited { retry_after_secs: 0 },
+            MessageRef::new(SETUP_PROBLEM_COOLING_DOWN_SOON)
+        )]
+        #[case::rate_limited_for_seconds(
+            MonobankError::RateLimited { retry_after_secs: 60 },
+            MessageRef::new(SETUP_PROBLEM_COOLING_DOWN).with_arg("seconds", 60_u32)
+        )]
+        #[case::http_status(
+            MonobankError::Http { status: 503 },
+            MessageRef::new(SETUP_PROBLEM_SERVICE_ERROR).with_arg("status", 503_u32)
+        )]
+        #[case::network(
+            MonobankError::Network { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_UNREACHABLE)
+        )]
+        #[case::malformed_response(
+            MonobankError::MalformedResponse { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_UNREADABLE)
+        )]
+        #[case::invalid_donation(
+            MonobankError::InvalidDonation { donation_id: String::new(), reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_UNREADABLE)
+        )]
+        #[case::credential_storage(
+            MonobankError::Credential { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_STORAGE)
+        )]
+        #[case::client_init(
+            MonobankError::ClientInit { reason: String::new() },
+            MessageRef::new(SETUP_PROBLEM_LOCAL)
+        )]
+        #[case::no_runtime(MonobankError::NoRuntime, MessageRef::new(SETUP_PROBLEM_LOCAL))]
+        fn names_problem_for_error(#[case] error: MonobankError, #[case] expected: MessageRef) {
+            assert_eq!(super::setup_failure(&error).message, expected.into());
+        }
+    }
+
+    mod target_of {
+        use super::*;
+
+        #[test]
+        fn keys_target_by_jar_id() {
+            assert_eq!(target_of(&full_jar()).id, JAR);
+        }
+
+        #[test]
+        fn titles_target_with_jar_title() {
+            assert_eq!(
+                target_of(&full_jar()).title,
+                VerbatimText::new("На стрім").into()
+            );
+        }
+
+        #[test]
+        fn titles_untitled_jar_with_fallback_text() {
+            assert_eq!(target_of(&bare_jar()).title, SETUP_JAR_UNTITLED.into());
+        }
+
+        #[test]
+        fn details_currency_then_goal() {
+            let details: Vec<String> = target_of(&full_jar())
+                .details
+                .iter()
+                .map(UserText::code_or_text)
+                .collect();
+
+            assert_eq!(details, ["UAH", "monobank.setup_jar_goal"]);
+        }
+
+        #[test]
+        fn details_nothing_for_jar_without_currency_or_goal() {
+            assert_eq!(target_of(&bare_jar()).details, Vec::new());
+        }
+    }
+
+    mod saved_jar {
+        use super::*;
+
+        #[test]
+        fn names_saved_target_by_jar_id() {
+            assert_eq!(saved_jar(&full_jar()).saved_target.as_deref(), Some(JAR));
+        }
+
+        #[test]
+        fn names_jar_title_in_saved_line() {
+            assert_eq!(
+                saved_jar(&full_jar()).lines,
+                vec![
+                    MessageRef::new(SETUP_JAR_SAVED)
+                        .with_arg("jar", VerbatimText::new("На стрім"))
+                        .into()
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn every_setup_text_is_localized_in_both_languages_with_matching_variables() {
+        let en = ftl_variables(MONOBANK_MESSAGES.en_ftl);
+        let uk = ftl_variables(MONOBANK_MESSAGES.uk_ftl);
+        for message in every_setup_text()
+            .into_iter()
+            .filter_map(message_of)
+            .flat_map(nested_messages)
+        {
+            let code = message.code();
+            assert!(
+                MONOBANK_MESSAGES.codes.contains(code),
+                "{code} not catalogued"
+            );
+            let passed: BTreeSet<String> =
+                message.args().map(|(name, _)| name.to_owned()).collect();
+            for (language, ftl) in [("en", &en), ("uk", &uk)] {
+                assert_eq!(
+                    ftl.get(&code.ftl_key()),
+                    Some(&passed),
+                    "{code} in {language}"
+                );
+            }
+        }
+    }
+}

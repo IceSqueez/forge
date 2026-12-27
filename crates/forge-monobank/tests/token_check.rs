@@ -7,15 +7,12 @@ use forge_monobank::{
     CALL_INTERVAL, MonobankError, MonobankJar, MonobankProvider, MonobankRateLimits,
 };
 use forge_net::{RateLimitOutcome, RateLimiter, TokenBucketRateLimiter};
-use forge_platform_core::{
-    IntegrationSetup, PlatformError, QuickActionFieldValue, SetupDraft, SetupStep,
-};
+use forge_platform_core::PlatformError;
 use serde_json::json;
 use support::{
     Bank, CLIENT_INFO, JAR, Limits, MemoryCredentials, OTHER_JAR, OTHER_TOKEN, ScriptedLimiter,
     TOKEN, creds_with, jar_id,
 };
-use tokio_stream::StreamExt as _;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -404,38 +401,6 @@ async fn save_token_stores_nothing_when_monobank_rejects_the_token() {
         "{result:?}"
     );
     assert_eq!(support::stored_bundle(&creds), None);
-}
-
-#[tokio::test]
-async fn save_token_refuses_an_unsafe_jar_id_without_a_request() {
-    let server = mute_server().await;
-
-    for jar in ["../client-info", "a/b", "a b", ""] {
-        let draft = SetupDraft {
-            values: [(
-                "token".to_owned(),
-                QuickActionFieldValue::Text(TOKEN.to_owned()),
-            )]
-            .into(),
-            target: Some(jar.to_owned()),
-        };
-        let steps: Vec<SetupStep> = Arc::new(provider(
-            &server.uri(),
-            Arc::default(),
-            Limits::open().shared(),
-        ))
-        .commit(draft)
-        .collect()
-        .await;
-        assert!(
-            matches!(
-                steps.last(),
-                Some(SetupStep::Failed(failure))
-                    if failure.message.code_or_text().ends_with("setup_problem_no_jar")
-            ),
-            "{jar:?}: {steps:?}"
-        );
-    }
 }
 
 #[tokio::test]

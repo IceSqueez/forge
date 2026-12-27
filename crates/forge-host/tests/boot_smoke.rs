@@ -15,9 +15,10 @@ use forge_host::test_support::{
     open_store, runs_here_in_isolation, seed_integrations_and_server_off, tone,
 };
 use forge_integration_lifecycle::LifecycleState;
+use forge_platform_core::QuickActionFieldValue;
 use forge_registry::GLOBAL_SET_KIND_ID;
 use forge_steps::GLOBAL_VALUE_KEY;
-use forge_storage::{DataProvider, GlobalsRepo, read_setting_or_default};
+use forge_storage::{DataProvider, GlobalsRepo, read_setting_or_default, write_setting};
 use forge_transfer::ScheduleState;
 use forge_types::{
     Action, ActionId, DEFAULT_QUEUE_ID, ExecutionMetadata, ExecutionMode, ExecutionOutcome,
@@ -26,6 +27,7 @@ use forge_types::{
 };
 
 const CUSTOM_EVENT_NAME: &str = "boot_smoke";
+const STORED_POLL_INTERVAL_SECS: u64 = 60;
 const GLOBAL_NAME: &str = "boot_smoke_ran";
 const GLOBAL_VALUE: &str = "the action ran";
 
@@ -196,6 +198,74 @@ fn sign_in_ports_are_keyed_by_integration_id_at_boot() {
                 ["twitch".to_owned()].into(),
                 ["kick".to_owned(), "youtube".to_owned()].into()
             )
+        );
+    });
+}
+
+#[test]
+fn setup_ports_are_keyed_by_integration_id_at_boot() {
+    if !runs_here_in_isolation("setup_ports_are_keyed_by_integration_id_at_boot") {
+        return;
+    }
+    on_app_runtime(async {
+        let booted = boot(fake_identities()).await;
+        let ports = &booted.host.integrations.pre_connection;
+
+        let keyed: std::collections::BTreeSet<String> = declarations()
+            .into_iter()
+            .filter(|declaration| ports.setup(&declaration.id).is_some())
+            .map(|declaration| declaration.id.to_string())
+            .collect();
+
+        assert_eq!(
+            keyed,
+            [
+                "donatello".to_owned(),
+                "monobank".to_owned(),
+                "obs".to_owned()
+            ]
+            .into()
+        );
+    });
+}
+
+#[test]
+fn stored_poll_interval_reaches_donatello_setup_at_boot() {
+    if !runs_here_in_isolation("stored_poll_interval_reaches_donatello_setup_at_boot") {
+        return;
+    }
+    on_app_runtime(async {
+        let backend = open_store().await;
+        seed_integrations_and_server_off(backend.settings_repo().as_ref()).await;
+        write_setting(
+            backend.settings_repo().as_ref(),
+            &forge_donatello::DONATELLO_POLL_INTERVAL_SECS,
+            &STORED_POLL_INTERVAL_SECS,
+        )
+        .await
+        .unwrap();
+        let booted = boot_host(
+            Arc::clone(&backend),
+            fake_identities(),
+            Shared::new("anonymous".to_owned()),
+        )
+        .await;
+        let setup = booted
+            .host
+            .integrations
+            .pre_connection
+            .setup(&forge_donatello::DONATELLO_INTEGRATION.id)
+            .unwrap();
+
+        let stored = setup.stored().await.unwrap();
+
+        assert_eq!(
+            stored
+                .live_values
+                .get(forge_donatello::DONATELLO_POLL_INTERVAL_SECS.name()),
+            Some(&QuickActionFieldValue::Int(
+                i64::try_from(STORED_POLL_INTERVAL_SECS).unwrap()
+            ))
         );
     });
 }

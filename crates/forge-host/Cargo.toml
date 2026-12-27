@@ -79,6 +79,7 @@ tracing-subscriber = { workspace = true, optional = true }
 ulid = { workspace = true }
 
 [dev-dependencies]
+rstest = { workspace = true }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-speak-queue = { path = "../forge-speak-queue", features = ["test-support"] }
 forge-steps = { path = "../forge-steps" }

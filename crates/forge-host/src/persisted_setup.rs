@@ -97,83 +97,218 @@ impl IntegrationSetup for PersistedSetup {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::sync::Mutex;
 
-    use forge_donatello::{
-        DEFAULT_POLL_INTERVAL, DONATELLO_POLL_INTERVAL_SECS, DonatelloConfig, DonatelloProvider,
-        MAX_POLL_INTERVAL, MIN_POLL_INTERVAL,
-    };
-    use forge_platform_core::{DonationProvider, PlatformEndpoints};
-
-    use futures_util::StreamExt as _;
+    use forge_platform_core::{SetupFailure, SetupStep};
+    use forge_storage::SettingDisclosure::Withheld;
+    use forge_storage::SettingPortability::Portable;
+    use forge_types::{MessageCode, RecoverMutex};
+    use rstest::rstest;
 
     use super::*;
-    use crate::test_support::test_backend;
+    use crate::test_support::{ReadFault, test_backend, writes_to};
 
-    async fn interval_after_restoring(stored: Option<&str>) -> Duration {
-        let (backend, _writes) = test_backend();
-        if let Some(stored) = stored {
-            backend.seed_raw(&DONATELLO_POLL_INTERVAL_SECS, stored);
+    static INTERVAL: Setting<Tally> = Setting::new(
+        "tests.setup.interval_secs",
+        Tally { default: 0 },
+        Portable,
+        Withheld,
+    );
+    const APPLIED: i64 = 30;
+    const UNTRACKED: &str = "tests.setup.untracked";
+
+    fn refused() -> SetupFailure {
+        SetupFailure::new(MessageCode::from_static("tests", "refused"))
+    }
+
+    struct RecordingSetup {
+        applies: SetupOutcome<QuickActionFieldValue>,
+        adjusted: Mutex<Vec<(String, QuickActionFieldValue)>>,
+    }
+
+    impl RecordingSetup {
+        fn applying(applies: SetupOutcome<QuickActionFieldValue>) -> Arc<Self> {
+            Arc::new(Self {
+                applies,
+                adjusted: Mutex::default(),
+            })
         }
-        let config = DonatelloConfig::new(&PlatformEndpoints::default());
-        let gateway =
-            forge_donatello::donatello_gateway(&config, forge_donatello::default_rate_limiter())
-                .expect("the gateway builds offline");
-        let provider = Arc::new(DonatelloProvider::new(
-            config,
-            backend.credentials_repo(),
-            gateway,
-            Arc::new(forge_events::test_support::NullPublisher),
-        ));
 
+        fn adjusted(&self) -> Vec<(String, QuickActionFieldValue)> {
+            self.adjusted.lock_recover().clone()
+        }
+    }
+
+    #[async_trait]
+    impl IntegrationSetup for RecordingSetup {
+        fn declaration(&self) -> SetupDeclaration {
+            SetupDeclaration {
+                fields: Vec::new(),
+                live_settings: Vec::new(),
+                target_choice: None,
+                probes: false,
+                forgets: false,
+            }
+        }
+
+        async fn stored(&self) -> SetupOutcome<StoredSetup> {
+            Ok(StoredSetup::default())
+        }
+
+        fn probe(self: Arc<Self>, _draft: SetupDraft) -> SetupProgress {
+            SetupProgress::settling(async { SetupStep::Busy })
+        }
+
+        fn commit(self: Arc<Self>, _draft: SetupDraft) -> SetupProgress {
+            SetupProgress::settling(async { SetupStep::Busy })
+        }
+
+        async fn forget(&self) -> SetupOutcome<()> {
+            Ok(())
+        }
+
+        async fn adjust(
+            &self,
+            key: &str,
+            value: QuickActionFieldValue,
+        ) -> SetupOutcome<QuickActionFieldValue> {
+            self.adjusted.lock_recover().push((key.to_owned(), value));
+            self.applies.clone()
+        }
+    }
+
+    fn persisted(inner: &Arc<RecordingSetup>, settings: Arc<dyn SettingsRepo>) -> PersistedSetup {
         PersistedSetup::new(
-            Arc::clone(&provider) as Arc<dyn IntegrationSetup>,
-            vec![&DONATELLO_POLL_INTERVAL_SECS],
-            backend.settings_repo(),
+            Arc::clone(inner) as Arc<dyn IntegrationSetup>,
+            vec![&INTERVAL],
+            settings,
         )
-        .restore()
-        .await;
-
-        let mut feed = provider.donations();
-        let first = feed.next().await;
-        assert!(
-            matches!(first, Some(Err(_))),
-            "without a token the first poll reports the missing token"
-        );
-        provider.poll_status().poll_interval
     }
 
-    #[tokio::test]
-    async fn a_stored_interval_is_applied_and_held_inside_the_allowed_range() {
-        for (stored, expected) in [
-            ("60", Duration::from_secs(60)),
-            (" 45 ", Duration::from_secs(45)),
-            ("3", MIN_POLL_INTERVAL),
-            ("100000", MAX_POLL_INTERVAL),
-        ] {
+    mod restore {
+        use super::*;
+
+        #[tokio::test]
+        async fn hands_stored_value_to_setup() {
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&INTERVAL, "60");
+            let inner = RecordingSetup::applying(Ok(QuickActionFieldValue::Int(60)));
+
+            persisted(&inner, backend.settings_repo()).restore().await;
+
             assert_eq!(
-                interval_after_restoring(Some(stored)).await,
-                expected,
-                "{stored:?}"
+                inner.adjusted(),
+                vec![(INTERVAL.name().to_owned(), QuickActionFieldValue::Int(60))]
             );
+        }
+
+        #[rstest]
+        #[case::nothing_stored(None)]
+        #[case::undecodable(Some("abc"))]
+        #[case::beyond_signed_range(Some("18446744073709551615"))]
+        #[tokio::test]
+        async fn leaves_setup_untouched_without_usable_value(#[case] stored: Option<&str>) {
+            let (backend, _writes) = test_backend();
+            if let Some(stored) = stored {
+                backend.seed_raw(&INTERVAL, stored);
+            }
+            let inner = RecordingSetup::applying(Ok(QuickActionFieldValue::Int(APPLIED)));
+
+            persisted(&inner, backend.settings_repo()).restore().await;
+
+            assert_eq!(inner.adjusted(), Vec::new());
+        }
+
+        #[tokio::test]
+        async fn leaves_setup_untouched_when_setting_cannot_be_read() {
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&INTERVAL, "60");
+            backend.fault_reads(INTERVAL.name(), ReadFault::Fails);
+            let inner = RecordingSetup::applying(Ok(QuickActionFieldValue::Int(APPLIED)));
+
+            persisted(&inner, backend.settings_repo()).restore().await;
+
+            assert_eq!(inner.adjusted(), Vec::new());
         }
     }
 
-    #[tokio::test]
-    async fn an_unreadable_or_missing_interval_leaves_the_default_polling_pace() {
-        for stored in [
-            None,
-            Some(""),
-            Some("abc"),
-            Some("-5"),
-            Some("1.5"),
-            Some("99999999999999999999"),
-        ] {
+    mod adjust {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_value_setup_applied_rather_than_requested() {
+            let (backend, mut writes) = test_backend();
+            let inner = RecordingSetup::applying(Ok(QuickActionFieldValue::Int(APPLIED)));
+
+            persisted(&inner, backend.settings_repo())
+                .adjust(INTERVAL.name(), QuickActionFieldValue::Int(3))
+                .await
+                .unwrap();
+
             assert_eq!(
-                interval_after_restoring(stored).await,
-                DEFAULT_POLL_INTERVAL,
-                "{stored:?}"
+                writes_to(&mut writes, INTERVAL.name()),
+                [APPLIED.to_string()]
             );
+        }
+
+        #[tokio::test]
+        async fn returns_value_setup_applied() {
+            let (backend, _writes) = test_backend();
+            let inner = RecordingSetup::applying(Ok(QuickActionFieldValue::Int(APPLIED)));
+
+            let applied = persisted(&inner, backend.settings_repo())
+                .adjust(INTERVAL.name(), QuickActionFieldValue::Int(3))
+                .await;
+
+            assert_eq!(applied, Ok(QuickActionFieldValue::Int(APPLIED)));
+        }
+
+        #[rstest]
+        #[case::untracked_key(UNTRACKED, Ok(QuickActionFieldValue::Int(APPLIED)))]
+        #[case::refused_by_setup(INTERVAL.name(), Err(refused()))]
+        #[case::negative_value(INTERVAL.name(), Ok(QuickActionFieldValue::Int(-1)))]
+        #[case::non_integer_value(
+            INTERVAL.name(),
+            Ok(QuickActionFieldValue::Text("30".to_owned()))
+        )]
+        #[tokio::test]
+        async fn keeps_nothing_without_storable_tally(
+            #[case] key: &str,
+            #[case] applies: SetupOutcome<QuickActionFieldValue>,
+        ) {
+            let (backend, mut writes) = test_backend();
+            let inner = RecordingSetup::applying(applies);
+
+            let _applied = persisted(&inner, backend.settings_repo())
+                .adjust(key, QuickActionFieldValue::Int(3))
+                .await;
+
+            assert_eq!(writes_to(&mut writes, key), Vec::<String>::new());
+        }
+
+        #[tokio::test]
+        async fn passes_on_refusal_from_setup() {
+            let (backend, _writes) = test_backend();
+            let inner = RecordingSetup::applying(Err(refused()));
+
+            let applied = persisted(&inner, backend.settings_repo())
+                .adjust(INTERVAL.name(), QuickActionFieldValue::Int(3))
+                .await;
+
+            assert_eq!(applied, Err(refused()));
+        }
+
+        #[tokio::test]
+        async fn returns_applied_value_when_setting_cannot_be_kept() {
+            let (backend, _writes) = test_backend();
+            backend.fail_writes(INTERVAL.name());
+            let inner = RecordingSetup::applying(Ok(QuickActionFieldValue::Int(APPLIED)));
+
+            let applied = persisted(&inner, backend.settings_repo())
+                .adjust(INTERVAL.name(), QuickActionFieldValue::Int(3))
+                .await;
+
+            assert_eq!(applied, Ok(QuickActionFieldValue::Int(APPLIED)));
         }
     }
 }

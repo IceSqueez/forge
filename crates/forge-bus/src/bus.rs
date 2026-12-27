@@ -1175,6 +1175,124 @@ mod tests {
         }
     }
 
+    struct StuckEventLog;
+
+    #[async_trait]
+    impl EventLogRepo for StuckEventLog {
+        async fn insert_batch(&self, _events: &[Arc<Event>]) -> Result<(), StorageError> {
+            std::future::pending().await
+        }
+
+        async fn get(&self, _id: EventId) -> Result<Option<Event>, StorageError> {
+            Ok(None)
+        }
+
+        async fn recent_since(
+            &self,
+            _limit: usize,
+            _since: Option<EventId>,
+        ) -> Result<Vec<Event>, StorageError> {
+            Ok(Vec::new())
+        }
+
+        async fn events_of_kinds_since(
+            &self,
+            _kinds: &[String],
+            _since: time::OffsetDateTime,
+        ) -> Result<Vec<Event>, StorageError> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct StuckSink;
+
+    impl crate::BatchSink for StuckSink {
+        type Item = u32;
+
+        async fn flush(&mut self, _batch: &mut Vec<u32>) {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    mod abandon_flush {
+        use super::*;
+
+        #[tokio::test]
+        async fn sums_rows_every_stuck_writer_gave_up() {
+            let bus = bus_with_caps(Arc::new(StuckEventLog), CHANNEL_CAP, RING_CAP);
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            let (rows, intake) = mpsc::channel(CHANNEL_CAP);
+            tokio::spawn(run_batched(
+                intake,
+                StuckSink,
+                bus.batch_policy(),
+                bus.flush_ticket(),
+            ));
+            published_ids(&bus, 3);
+            for row in 0..2 {
+                rows.send(row).await.unwrap();
+            }
+
+            bus.shutdown();
+            let given_up = tokio::time::timeout(Duration::from_secs(30), bus.abandon_flush())
+                .await
+                .unwrap();
+
+            assert_eq!(given_up, 5);
+        }
+    }
+
+    struct MarkingStamp;
+
+    impl EventStamp for MarkingStamp {
+        fn stamp(&self, event: &mut Event) {
+            event.payload = serde_json::json!({ "stamped": true });
+        }
+    }
+
+    fn stamping_bus() -> Arc<EventBus> {
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            crate::EventBusConfig {
+                stamps: vec![Box::new(MarkingStamp)],
+                ..crate::EventBusConfig::default()
+            },
+        )
+    }
+
+    fn is_stamped(event: &Event) -> bool {
+        event.payload == serde_json::json!({ "stamped": true })
+    }
+
+    mod stamp {
+        use super::*;
+
+        #[tokio::test]
+        async fn applies_before_delivery_to_subscriber() {
+            let bus = stamping_bus();
+            let mut sub = bus.subscribe();
+
+            bus.publish(core_event("chat.line"));
+
+            let delivered = tokio::time::timeout(Duration::from_secs(30), sub.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(is_stamped(&delivered));
+        }
+
+        #[test]
+        fn applies_before_event_enters_ring() {
+            let bus = stamping_bus();
+            let event = core_event("chat.line");
+            let id = event.id;
+
+            bus.publish(event);
+
+            assert!(is_stamped(&bus.lookup(id).unwrap()));
+        }
+    }
+
     fn observer_loss(bus: &EventBus, consumer: &str) -> Option<u64> {
         bus.loss_report()
             .into_iter()

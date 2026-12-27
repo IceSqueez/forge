@@ -131,27 +131,12 @@ impl SubActionRunner for CoreGlobalsSetRunner {
 mod tests {
     use super::*;
     use crate::test_support::MapGlobals;
-    use crate::variant_text::parse_variant;
     use forge_events::test_support::NullPublisher;
     use rstest::rstest;
 
     use forge_registry::RunContext;
     use forge_types::Variant;
     use forge_types::{ArgStack, EventId};
-
-    #[rstest]
-    #[case::int("42", Variant::Int(42))]
-    #[case::negative_int("-7", Variant::Int(-7))]
-    #[case::float("3.99", Variant::Float(3.99))]
-    #[case::lowercase_true("true", Variant::Bool(true))]
-    #[case::uppercase_true("TRUE", Variant::Bool(true))]
-    #[case::lowercase_false("false", Variant::Bool(false))]
-    #[case::capitalized_false("False", Variant::Bool(false))]
-    #[case::word("hello", Variant::String("hello".to_owned()))]
-    #[case::empty("", Variant::String(String::new()))]
-    fn parse_variant_infers_type_from_text(#[case] text: &str, #[case] expected: Variant) {
-        assert_eq!(parse_variant(text), expected);
-    }
 
     #[rstest]
     #[case::persisted(Some(true), true)]

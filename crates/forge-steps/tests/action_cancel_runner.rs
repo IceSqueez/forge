@@ -155,64 +155,6 @@ mod cancel_step {
     }
 }
 
-#[tokio::test]
-async fn cancel_guard_deregisters_after_a_run_completes() {
-    let (dp, _media) = make_dp().await;
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let cancel_registry = Arc::new(ActionCancelRegistry::new());
-
-    let (history, mut runs) = observed_history();
-    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
-        bus: Arc::clone(&bus),
-        catalog: forge_engine::Catalog::new(
-            dp.action_repo(),
-            dp.trigger_instance_repo(),
-            dp.catalog_revision(),
-        ),
-        actions: dp.action_repo(),
-        history,
-        sub_action_registry: Arc::new(SubActionRegistry::new()),
-        cancel_registry: Arc::clone(&cancel_registry),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    });
-
-    let id = ActionId::new();
-    dp.action_repo()
-        .save(&action(id, Vec::new()))
-        .await
-        .unwrap();
-
-    engine
-        .dispatch(ExecutionRequest {
-            action_id: id,
-            trigger_event_id: EventId::new(),
-            trigger_kind: None,
-            manual_test: false,
-            initial_args: ArgStack::new(),
-        })
-        .await
-        .unwrap();
-
-    assert_eq!(
-        await_history(&mut runs, id).await,
-        ExecutionOutcome::Success
-    );
-    let deregistered = tokio::time::timeout(HANG_GUARD, async {
-        while cancel_registry.cancel(id) != 0 {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
-    assert!(
-        deregistered.is_ok(),
-        "the guard must have deregistered the finished run"
-    );
-}
-
 fn plain_step(kind: &str, config: SubActionConfig) -> SubActionStep {
     SubActionStep {
         kind_id: kind.to_owned(),

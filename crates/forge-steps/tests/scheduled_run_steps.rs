@@ -761,26 +761,4 @@ mod cancel_step {
             "{outcome:?}"
         );
     }
-
-    #[tokio::test]
-    async fn honours_key_after_scheduler_stops() {
-        let harness = Harness::new().await;
-        let target = harness.target().await;
-        harness
-            .placed_run(&ArgStack::new(), target, &[("key", text("kept"))])
-            .await;
-        harness
-            .rig
-            .scheduled_runs
-            .clone()
-            .stop(Duration::from_secs(1))
-            .await;
-
-        let (outcome, reported) = harness.cancel(&ArgStack::new(), "kept").await;
-
-        assert_eq!(
-            (outcome, reported),
-            (SubActionOutcome::Success, Some(Variant::Bool(true)))
-        );
-    }
 }

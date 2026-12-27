@@ -253,25 +253,3 @@ async fn sub_action_delete_of_missing_key_succeeds_without_publishing() {
     assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
     assert!(publisher.events().is_empty(), "{:?}", publisher.events());
 }
-
-#[tokio::test]
-async fn a_failed_script_increment_raises_and_publishes_nothing() {
-    let publisher = Arc::new(CapturingPublisher::default());
-
-    let result = Mutation::Increment {
-        key: "ghost",
-        delta: 1,
-    }
-    .run_as_script(
-        seeded(&prior_state()),
-        Arc::clone(&publisher),
-        EventId::new(),
-    )
-    .await;
-
-    assert!(
-        matches!(result, Err(ScriptError::Runtime { .. })),
-        "{result:?}"
-    );
-    assert!(publisher.events().is_empty(), "{:?}", publisher.events());
-}

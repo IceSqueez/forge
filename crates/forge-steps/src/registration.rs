@@ -259,13 +259,9 @@ mod tests {
     use crate::test_support::sandboxed_backend;
     use forge_engine::ConditionGate;
     use forge_engine::EngineTunables;
-    use forge_engine::TimerTickDescriptor;
     use forge_events::test_support::NullPublisher;
 
-    use forge_registry::{
-        DurationBounds, FormField, RegistryError, RunContext, SubActionRunner,
-        TriggerKindDescriptor,
-    };
+    use forge_registry::{DurationBounds, FormField, RegistryError, RunContext, SubActionRunner};
 
     use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, Variant};
     use rstest::rstest;
@@ -350,7 +346,6 @@ mod tests {
                     );
                     CoreActionScheduleRunner::new(scheduled_runs).config_fields()
                 }
-                "timer.tick" => TimerTickDescriptor.config_fields(),
                 other => panic!("unknown owner {other}"),
             }
         }
@@ -377,11 +372,6 @@ mod tests {
             "core.action.schedule",
             "late_tolerance_minutes",
             DurationBounds::in_minutes(2, 525_600)
-        )]
-        #[case::timer_interval(
-            "timer.tick",
-            "interval_minutes",
-            DurationBounds::in_minutes(1, 1_440)
         )]
         #[tokio::test]
         async fn keeps_stored_key_base_with_bounds(

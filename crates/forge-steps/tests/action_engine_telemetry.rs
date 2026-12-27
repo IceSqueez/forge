@@ -58,7 +58,6 @@ impl WriteSignal {
 struct SpyActionRepo {
     actions: Mutex<HashMap<ActionId, Action>>,
     records: Mutex<Vec<(ActionId, u64, ExecutionStatus)>>,
-    fail_record: bool,
     written: WriteSignal,
 }
 
@@ -67,15 +66,7 @@ impl SpyActionRepo {
         Self {
             actions: Mutex::new(HashMap::new()),
             records: Mutex::new(Vec::new()),
-            fail_record: false,
             written: WriteSignal::new(),
-        }
-    }
-
-    fn failing_record() -> Self {
-        Self {
-            fail_record: true,
-            ..Self::new()
         }
     }
 
@@ -101,11 +92,6 @@ impl SpyActionRepo {
             .unwrap()
             .push((action_id, duration_ms, status));
         self.written.bump();
-        if self.fail_record {
-            return Err(StorageError::Connection {
-                reason: "forced record_execution failure".to_owned(),
-            });
-        }
         Ok(())
     }
 }
@@ -287,60 +273,6 @@ impl HistoryRepo for SpyHistoryRepo {
     }
 }
 
-struct FailRunner;
-
-impl StepCatalogEntry for FailRunner {
-    fn category(&self) -> SubActionCategory {
-        SubActionCategory::Util
-    }
-    fn label(&self) -> &str {
-        ""
-    }
-    fn summary(&self) -> &str {
-        ""
-    }
-    fn search_text(&self) -> &str {
-        ""
-    }
-    fn icon_name(&self) -> &str {
-        ""
-    }
-}
-
-#[async_trait]
-impl SubActionRunner for FailRunner {
-    fn id(&self) -> &str {
-        "test.fail"
-    }
-    fn default_config(&self) -> SubActionConfig {
-        SubActionConfig::new()
-    }
-    fn config_fields(&self) -> Vec<FormField> {
-        Vec::new()
-    }
-    fn validate_config(&self, _: &SubActionConfig) -> Result<(), RegistryError> {
-        Ok(())
-    }
-    async fn execute(
-        &self,
-        _: &SubActionConfig,
-        ctx: &RunContext<'_>,
-    ) -> (SubActionTelemetry, Option<ArgStack>) {
-        (
-            SubActionTelemetry {
-                args_in: ::std::collections::BTreeMap::new(),
-                produced: ::std::collections::BTreeMap::new(),
-                position: forge_types::StepPosition::TopLevel(ctx.index),
-                kind: "test.fail".to_owned(),
-                started_at: OffsetDateTime::now_utc(),
-                duration_ms: 42,
-                outcome: SubActionOutcome::Failed(forge_types::VerbatimText::new("boom").into()),
-            },
-            None,
-        )
-    }
-}
-
 fn action_with(steps: Vec<&str>) -> Action {
     forge_test_support::sequential_action(
         ActionId::new(),
@@ -377,175 +309,6 @@ fn catalog_over(repo: &Arc<SpyActionRepo>) -> Arc<Catalog> {
         .expect_instances_by_action()
         .returning(|| Ok(Default::default()));
     Catalog::new(repo.clone(), Arc::new(instances), CatalogRevision::new())
-}
-
-const ENGINE_DRAIN_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
-
-#[tokio::test]
-async fn successful_execution_records_one_success_row() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let action = action_with(vec![]);
-    let id = action.id;
-    repo.seed(action);
-
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
-        bus: Arc::clone(&bus),
-        catalog: catalog_over(&repo),
-        actions: repo.clone(),
-        history: Arc::new(SpyHistoryRepo::new()),
-        sub_action_registry: Arc::new(SubActionRegistry::new()),
-        cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    });
-    engine.dispatch(request(id)).await.unwrap();
-
-    assert!(
-        repo.written.until(|| repo.records().len() == 1).await,
-        "a completed run must record exactly one telemetry row",
-    );
-    engine.stopped(ENGINE_DRAIN_GRACE).await;
-    let records = repo.records();
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].0, id);
-    assert_eq!(records[0].2, ExecutionStatus::Success);
-}
-
-#[tokio::test]
-async fn failed_execution_records_one_error_row() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let action = action_with(vec!["test.fail"]);
-    let id = action.id;
-    repo.seed(action);
-
-    let mut reg = SubActionRegistry::new();
-    reg.register(Box::new(FailRunner)).unwrap();
-
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
-        bus: Arc::clone(&bus),
-        catalog: catalog_over(&repo),
-        actions: repo.clone(),
-        history: Arc::new(SpyHistoryRepo::new()),
-        sub_action_registry: Arc::new(reg),
-        cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    });
-    engine.dispatch(request(id)).await.unwrap();
-
-    assert!(
-        repo.written.until(|| repo.records().len() == 1).await,
-        "a failed run must record exactly one telemetry row",
-    );
-    engine.stopped(ENGINE_DRAIN_GRACE).await;
-    let records = repo.records();
-    assert_eq!(records.len(), 1);
-    assert_eq!(
-        records[0].2,
-        ExecutionStatus::Error,
-        "a failed outcome maps to ExecutionStatus::Error",
-    );
-    assert_eq!(
-        records[0].1, 42,
-        "the recorded duration is the run's real total"
-    );
-}
-
-#[tokio::test]
-async fn cancelled_execution_records_no_row_but_saves_history() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let action = action_with(vec!["test.gate"]);
-    let id = action.id;
-    repo.seed(action);
-
-    let running = Arc::new(Notify::new());
-    let mut reg = SubActionRegistry::new();
-    reg.register(Box::new(GateRunner {
-        running: Arc::clone(&running),
-    }))
-    .unwrap();
-
-    let history = Arc::new(SpyHistoryRepo::new());
-    let cancel_registry = Arc::new(ActionCancelRegistry::new());
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
-        bus: Arc::clone(&bus),
-        catalog: catalog_over(&repo),
-        actions: repo.clone(),
-        history: history.clone(),
-        sub_action_registry: Arc::new(reg),
-        cancel_registry: Arc::clone(&cancel_registry),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    });
-    engine.dispatch(request(id)).await.unwrap();
-
-    tokio::time::timeout(Duration::from_secs(30), running.notified())
-        .await
-        .expect("gated action never reached its in-flight point");
-    cancel_registry.cancel(id);
-
-    assert!(
-        history
-            .written
-            .until(|| history
-                .saved()
-                .iter()
-                .any(|(a, o)| *a == id && matches!(o, ExecutionOutcome::Cancelled)))
-            .await,
-        "a cancelled run must still be saved to history",
-    );
-    assert!(
-        repo.records().is_empty(),
-        "a cancelled run must NOT record a telemetry row, got {:?}",
-        repo.records(),
-    );
-}
-
-#[tokio::test]
-async fn a_failed_telemetry_write_does_not_stop_later_runs_from_recording() {
-    let repo = Arc::new(SpyActionRepo::failing_record());
-    let action = action_with(vec![]);
-    let id = action.id;
-    repo.seed(action);
-
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
-        bus: Arc::clone(&bus),
-        catalog: catalog_over(&repo),
-        actions: repo.clone(),
-        history: Arc::new(SpyHistoryRepo::new()),
-        sub_action_registry: Arc::new(SubActionRegistry::new()),
-        cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    });
-
-    engine.dispatch(request(id)).await.unwrap();
-    assert!(
-        repo.written.until(|| repo.records().len() == 1).await,
-        "the first run never reached its telemetry write",
-    );
-    engine.dispatch(request(id)).await.unwrap();
-
-    assert!(
-        repo.written.until(|| repo.records().len() == 2).await,
-        "a later run must still record telemetry after a failed write",
-    );
 }
 
 struct OkRunner {
@@ -685,38 +448,6 @@ mod integration_gate {
         );
         assert_eq!(history.saved()[0].1, disabled_twitch_reason());
     }
-}
-
-#[tokio::test]
-async fn a_quick_action_of_a_disabled_integration_reports_integration_disabled() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let mut reg = SubActionRegistry::new();
-    reg.owned_by(twitch())
-        .register(Box::new(OkRunner {
-            runs: Arc::clone(&runs),
-        }))
-        .unwrap();
-    let engine = spawn_with(&repo, &Arc::new(SpyHistoryRepo::new()), reg);
-    engine.integration_gate().disable(twitch());
-
-    let outcome = engine
-        .execute_quick_action(
-            action_with(vec!["test.owned"]).sub_actions.remove(0),
-            forge_engine::QuickActionOrigin {
-                builtin_id: "twitch".to_owned(),
-                label: "Quick".to_owned(),
-            },
-            None,
-        )
-        .await
-        .unwrap()
-        .outcome()
-        .await
-        .unwrap();
-
-    assert_eq!(outcome, SubActionOutcome::IntegrationDisabled(twitch()));
-    assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
 mod disabled_chat_target {

@@ -5,9 +5,8 @@ use std::time::Duration;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_engine::{
     ActionCancelRegistry, ActionEngineHandle, Catalog, CatchUpSettle, EngineTunables,
-    FrozenTriggers, QueueScheduler, QueueSchedulerHandle, ScheduledRunsHandle,
-    ScheduledRunsStartParts, ScriptApiDeps, ScriptCatalog, register_core_triggers,
-    reserve_scheduled_runs, spawn_action_engine,
+    FrozenTriggers, QueueScheduler, QueueSchedulerHandle, ScheduledRunsStartParts, ScriptApiDeps,
+    ScriptCatalog, register_core_triggers, reserve_scheduled_runs, spawn_action_engine,
 };
 use forge_events::{EventPublisher, EventSubscription};
 use forge_registry::{OsPorts, SubActionRegistry, SubActionRunner, TriggerRegistry};
@@ -26,7 +25,6 @@ pub(crate) struct CoreStepsRig {
     pub steps: Arc<SubActionRegistry>,
     pub engine: ActionEngineHandle,
     pub queues: QueueSchedulerHandle,
-    pub scheduled_runs: ScheduledRunsHandle,
     _media: TempDir,
 }
 
@@ -84,7 +82,7 @@ impl CoreStepsRig {
             },
         )
         .unwrap();
-        register_scheduled_run_sub_actions(&mut steps, scheduled_runs.clone()).unwrap();
+        register_scheduled_run_sub_actions(&mut steps, scheduled_runs).unwrap();
         let steps = Arc::new(steps);
 
         let mut triggers = TriggerRegistry::new();
@@ -122,7 +120,6 @@ impl CoreStepsRig {
             steps,
             engine,
             queues: queue_handle,
-            scheduled_runs,
             _media: media,
         }
     }

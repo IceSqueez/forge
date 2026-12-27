@@ -463,6 +463,16 @@ fn at_viewer(viewer_id: &str) -> BanCursor {
     }
 }
 
+pub(in crate::chat) fn viewer_at_cursor(
+    vcx: &mut VisualTestContext,
+    panel: &Entity<BannedPanel>,
+) -> Option<String> {
+    panel.read_with(vcx, |panel, _| match panel.row_keys.current() {
+        Some(BanCursor::Viewer { viewer_id, .. }) => Some(viewer_id.clone()),
+        Some(BanCursor::LoadMore(_) | BanCursor::Retry(_)) | None => None,
+    })
+}
+
 fn cursor_at(vcx: &mut VisualTestContext, panel: &Entity<BannedPanel>, row: &BanCursor) -> bool {
     panel.read_with(vcx, |panel, _| panel.row_keys.is_at(row))
 }

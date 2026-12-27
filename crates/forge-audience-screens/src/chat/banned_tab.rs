@@ -204,7 +204,7 @@ mod tests {
     use super::ChatTab;
     use crate::chat::ChatView;
     use crate::chat::banned_panel::tests::{
-        FakeBans, ModerationRunner, engine_with, outcome, registry_with, settle,
+        FakeBans, ModerationRunner, engine_with, outcome, registry_with, settle, viewer_at_cursor,
     };
     use crate::chat::tests::{mount_gated, mount_under_root};
     use crate::chat::viewer_actions::ViewerTarget;
@@ -360,11 +360,11 @@ mod tests {
         }));
     }
 
-    fn stepped_viewer(vcx: &mut VisualTestContext, view: &Entity<ChatView>) -> Vec<String> {
+    fn stepped_viewer(vcx: &mut VisualTestContext, view: &Entity<ChatView>) -> Option<String> {
         vcx.simulate_keystrokes("down");
         let panel = view.read_with(vcx, |view, _| view.banned.panel().cloned());
         let panel = panel.expect("the banned tab is shown");
-        panel.read_with(vcx, |panel, _| panel.viewers_at_cursor())
+        viewer_at_cursor(vcx, &panel)
     }
 
     mod ban_list_fetch {
@@ -528,14 +528,14 @@ mod tests {
 
             click_tab(vcx, &view, ChatTab::Banned);
             settle(vcx, &rt);
-            assert_eq!(stepped_viewer(vcx, &view), ["1"]);
+            assert_eq!(stepped_viewer(vcx, &view).as_deref(), Some("1"));
 
             click_tab(vcx, &view, ChatTab::Feed);
             settle(vcx, &rt);
             click_tab(vcx, &view, ChatTab::Banned);
             settle(vcx, &rt);
 
-            assert_eq!(stepped_viewer(vcx, &view), ["2"]);
+            assert_eq!(stepped_viewer(vcx, &view).as_deref(), Some("2"));
         }
     }
 

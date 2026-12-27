@@ -366,12 +366,23 @@ mod tests {
     }
 
     fn type_text(composer: &Entity<ChatComposer>, vcx: &mut VisualTestContext, text: &str) {
-        vcx.update(|window, cx| {
-            let field = composer.read(cx).input.read(cx).field();
-            field.update(cx, |field, cx| field.focus(window, cx));
+        let centre_column = ClickArea {
+            x: 900.0..1020.0,
+            y: 0.0..120.0,
+            step_x: 120.0,
+            step_y: 4.0,
+        };
+        let focused = click_until(vcx, &centre_column, |vcx| {
+            vcx.update(|window, cx| window.focused(cx).is_some())
         });
+        assert!(focused, "no click focused the message field");
         vcx.simulate_input(text);
         vcx.run_until_parked();
+        assert_eq!(
+            field(composer, vcx),
+            text,
+            "precondition: typed into the field"
+        );
     }
 
     fn field(composer: &Entity<ChatComposer>, vcx: &mut VisualTestContext) -> String {

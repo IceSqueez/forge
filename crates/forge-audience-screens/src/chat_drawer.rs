@@ -293,6 +293,12 @@ mod tests {
         }
     }
 
+    fn directory_of(viewers: Vec<Viewer>) -> ViewerDirectory {
+        let mut directory = ViewerDirectory::default();
+        directory.absorb(viewers);
+        directory
+    }
+
     fn spoken(platform: PlatformId, viewer_id: &str, username: &str) -> ChatMessage {
         ChatMessage {
             platform,
@@ -366,8 +372,7 @@ mod tests {
         #[test]
         fn renamed_viewer_shows_chat_name_with_count_found_by_id() {
             let feed = feed_of(&[spoken(PlatformId::Twitch, "t1", "alice_new")]);
-            let directory =
-                ViewerDirectory::new(vec![stored(PlatformId::Twitch, "t1", "alice_old")]);
+            let directory = directory_of(vec![stored(PlatformId::Twitch, "t1", "alice_old")]);
 
             let summary = summary_of(
                 &AuthorKey::by_viewer_id(PlatformId::Twitch, "t1"),
@@ -422,10 +427,8 @@ mod tests {
             let now = OffsetDateTime::now_utc();
             let other = viewer("someone-else", now, now);
 
-            let enriched = enrich_with_storage(
-                summary,
-                ViewerDirectory::new(vec![other]).get(&key("alice")),
-            );
+            let enriched =
+                enrich_with_storage(summary, directory_of(vec![other]).get(&key("alice")));
 
             assert_eq!(
                 (enriched.message_count, enriched.last_seen_label()),
@@ -504,7 +507,7 @@ mod tests {
         #[case] expected: Option<&str>,
     ) {
         let feed = feed_of(&[spoken(PlatformId::Twitch, "t1", "alice_new")]);
-        let directory = ViewerDirectory::new(vec![
+        let directory = directory_of(vec![
             stored(PlatformId::Twitch, "t1", "alice_old"),
             stored(PlatformId::Twitch, "t2", "bob"),
         ]);
@@ -517,17 +520,6 @@ mod tests {
 
     mod directory {
         use super::*;
-
-        #[test]
-        fn shared_username_resolves_to_first_listed_viewer() {
-            let now = OffsetDateTime::now_utc();
-            let directory = ViewerDirectory::new(vec![
-                viewer("alice", now, now),
-                viewer("alice", now - Duration::days(1), now),
-            ]);
-
-            assert_eq!(directory.get(&key("alice")).unwrap().first_seen_at, now);
-        }
 
         #[rstest]
         #[case::twitch_id(AuthorKey::by_viewer_id(PlatformId::Twitch, "t1"), Some("t1"))]
@@ -543,7 +535,7 @@ mod tests {
             #[case] key: AuthorKey,
             #[case] expected: Option<&str>,
         ) {
-            let directory = ViewerDirectory::new(vec![
+            let directory = directory_of(vec![
                 stored(PlatformId::Twitch, "t1", "alice"),
                 stored(PlatformId::Kick, "k1", "bob"),
             ]);

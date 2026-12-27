@@ -110,6 +110,7 @@ fn rejected(field: Option<&str>, message: MessageRef) -> CollectionFailure {
 fn collection_failure(error: &DiscordError) -> CollectionFailure {
     let field = match error {
         DiscordError::RateLimited { .. } => return CollectionFailure::RateLimited,
+        DiscordError::Connect(_) => return CollectionFailure::Transport,
         DiscordError::Validation(
             ValidationFault::WebhookNameEmpty | ValidationFault::WebhookNameTaken { .. },
         ) => Some(NAME_FIELD),
@@ -128,14 +129,6 @@ fn webhooks_only(collection: &CollectionId) -> CollectionOutcome<()> {
 }
 
 impl DiscordClient {
-    async fn stored_item(&self, name: &str) -> CollectionOutcome<CollectionItem> {
-        let stored = self
-            .load_webhook(name)
-            .await
-            .map_err(|error| collection_failure(&error))?;
-        Ok(webhook_item(name, stored.url.expose()))
-    }
-
     async fn run_test(
         &self,
         subject: CollectionSubject,
@@ -176,7 +169,18 @@ impl BuiltinCollections for DiscordClient {
             .map_err(|error| collection_failure(&error))?;
         let mut items = Vec::with_capacity(names.len());
         for name in &names {
-            items.push(self.stored_item(name).await?);
+            match self.load_webhook(name).await {
+                Ok(stored) => items.push(webhook_item(name, stored.url.expose())),
+                Err(DiscordError::WebhookNotFound { .. }) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        webhook = %name,
+                        reason = error.reason_token(),
+                        "stored discord webhook is unreadable"
+                    );
+                    items.push(webhook_item(name, ""));
+                }
+            }
         }
         Ok(items)
     }
